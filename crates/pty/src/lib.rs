@@ -8,7 +8,7 @@ pub use model::*;
 mod linux;
 #[cfg(all(feature = "process", target_os = "linux"))]
 pub use linux::{
-    ExitObserver, Pty,
+    ExitObserver, ProjectDirectoryGuard, Pty,
     observation::{ObservationProbe, ObservationSample, ProcessObservation},
 };
 #[cfg(not(all(feature = "process", target_os = "linux")))]

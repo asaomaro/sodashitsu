@@ -49,3 +49,6 @@ events:
   - { ts: 2026-11-19T02:42:12Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T8, mode: delegated } }
   - { ts: 2026-11-19T02:42:45Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T7, mode: delegated } }
   - { ts: 2026-11-19T02:44:22Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T7, findings: 0 } }
+  - { ts: 2026-11-19T02:44:22Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T8, findings: 1 } }
+  - { ts: 2026-11-19T02:44:22Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T8, mode: delegated } }
+  - { ts: 2026-11-19T02:46:46Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T8, findings: 0 } }

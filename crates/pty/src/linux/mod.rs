@@ -9,6 +9,7 @@ pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new
 use crate::*;
 use io::{Counters, InputPacket};
 use owned::Master;
+pub use owned::ProjectDirectoryGuard;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -52,6 +53,16 @@ impl Pty {
     pub fn spawn(spec: SpawnSpec, limits: Limits) -> Result<Self, StartError> {
         limits.validate()?;
         let (owned, prepared) = owned::spawn(&spec)?;
+        Ok(Self::from_owned(owned, prepared, limits))
+    }
+
+    pub fn spawn_project(
+        spec: SpawnSpec,
+        limits: Limits,
+        project: ProjectDirectoryGuard,
+    ) -> Result<Self, StartError> {
+        limits.validate()?;
+        let (owned, prepared) = owned::spawn_guarded(&spec, Some(project), || {})?;
         Ok(Self::from_owned(owned, prepared, limits))
     }
     fn from_owned(owned: owned::OwnedChild, prepared: owned::Prepared, limits: Limits) -> Self {

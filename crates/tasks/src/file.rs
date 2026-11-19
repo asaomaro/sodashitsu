@@ -276,6 +276,14 @@ mod linux {
             Ok(())
         }
 
+        pub fn guarded_project(&self) -> Option<(&Path, u64, u64)> {
+            self.verify_directory_on_spawn.then_some((
+                self.directory.logical.as_path(),
+                self.directory.identity.0,
+                self.directory.identity.1,
+            ))
+        }
+
         pub fn matches_directory(&self, device: u64, inode: u64) -> bool {
             self.directory.identity == (device, inode)
         }

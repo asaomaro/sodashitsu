@@ -8,8 +8,10 @@ use rustix::{
     termios::{self, Winsize},
 };
 use std::{
+    ffi::CString,
     io,
-    os::unix::process::CommandExt,
+    os::unix::{ffi::OsStrExt, process::CommandExt},
+    path::Path,
     process::{Child, ExitStatus, Stdio},
     sync::Arc,
 };
@@ -192,7 +194,46 @@ impl Drop for OwnedChild {
     }
 }
 
+/// Verify the configured name and actual child directory at the last
+/// pre-exec step. The caller owns the descriptor used for SpawnSpec.cwd.
+pub struct ProjectDirectoryGuard {
+    name: CString,
+    device: u64,
+    inode: u64,
+}
+
+impl ProjectDirectoryGuard {
+    pub fn new(name: &Path, device: u64, inode: u64) -> Result<Self, StartError> {
+        if !name.is_absolute() {
+            return Err(StartError::InvalidSpec);
+        }
+        let name =
+            CString::new(name.as_os_str().as_bytes()).map_err(|_| StartError::InvalidSpec)?;
+        Ok(Self {
+            name,
+            device,
+            inode,
+        })
+    }
+
+    fn matches(&self) -> bool {
+        // Preallocated C strings make these direct stat syscalls.
+        let matches =
+            |stat: rustix::fs::Stat| stat.st_dev == self.device && stat.st_ino == self.inode;
+        rustix::fs::stat(self.name.as_c_str()).is_ok_and(matches)
+            && rustix::fs::stat(c".").is_ok_and(matches)
+    }
+}
+
 pub(super) fn spawn(spec: &SpawnSpec) -> Result<(OwnedChild, Prepared), StartError> {
+    spawn_guarded(spec, None, || {})
+}
+
+pub(super) fn spawn_guarded(
+    spec: &SpawnSpec,
+    project: Option<ProjectDirectoryGuard>,
+    before_spawn: impl FnOnce(),
+) -> Result<(OwnedChild, Prepared), StartError> {
     spec.validate()?;
     tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
     let notifications = subscribe(SignalKind::child())?;
@@ -217,8 +258,17 @@ pub(super) fn spawn(spec: &SpawnSpec) -> Result<(OwnedChild, Prepared), StartErr
         .stderr(Stdio::from(pair.user));
     let defaults = SigAction::new(SigHandler::SigDfl, SaFlags::empty(), SigSet::empty());
     let empty = SigSet::empty();
-    // SAFETY: after fork this closure only invokes async-signal-safe signal setup, setsid, ioctl,
-    // and errno conversion. Actions/mask are prepared in the parent; no locks/formatting/allocation.
+    let (project, rejection) = if let Some(project) = project {
+        let (read, write) = io::pipe()?;
+        fcntl_setfl(&read, OFlags::NONBLOCK).map_err(io::Error::from)?;
+        fcntl_setfl(&write, OFlags::NONBLOCK).map_err(io::Error::from)?;
+        (Some((project, write)), Some(read))
+    } else {
+        (None, None)
+    };
+    // SAFETY: after fork this closure only invokes async-signal-safe signal setup,
+    // setsid, ioctl, stat, write and errno conversion. Actions, mask and C strings are
+    // prepared in the parent; there are no locks, formatting or allocations.
     unsafe {
         command.pre_exec(move || {
             for signal in [
@@ -239,12 +289,41 @@ pub(super) fn spawn(spec: &SpawnSpec) -> Result<(OwnedChild, Prepared), StartErr
             signal::sigprocmask(SigmaskHow::SIG_SETMASK, Some(&empty), None)
                 .map_err(io::Error::from)?;
             process::setsid().map_err(io::Error::from)?;
-            process::ioctl_tiocsctty(rustix::stdio::stdin()).map_err(io::Error::from)
+            process::ioctl_tiocsctty(rustix::stdio::stdin()).map_err(io::Error::from)?;
+            if let Some((project, rejection)) = &project
+                && !project.matches()
+            {
+                while matches!(
+                    rustix::io::write(rejection, b"X"),
+                    Err(rustix::io::Errno::INTR)
+                ) {}
+                return Err(io::Error::from_raw_os_error(
+                    rustix::io::Errno::STALE.raw_os_error(),
+                ));
+            }
+            Ok(())
         });
     }
     // All fallible I/O/signal registration is complete before creating the std Child.
     // Avoid Tokio's post-spawn pidfd registration failure window before GroupGuard exists.
-    let child = command.spawn()?;
+    before_spawn();
+    let child = command.spawn().map_err(|error| {
+        let rejected = rejection.is_some_and(|pipe| {
+            let mut marker = [0];
+            loop {
+                match rustix::io::read(&pipe, &mut marker) {
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Ok(1) => break marker == *b"X",
+                    _ => break false,
+                }
+            }
+        });
+        if rejected {
+            StartError::DirectoryChanged
+        } else {
+            StartError::Io(error)
+        }
+    })?;
     drop(command); // Do not retain the parent's Stdio/slave copies after successful spawn.
     let pid = Pid::from_raw(child.id() as i32).expect("positive child pid");
     Ok((
@@ -387,5 +466,49 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+    #[tokio::test]
+    async fn project_identity_is_checked_by_the_child_after_pty_preparation() {
+        use std::{
+            fs::{self, File},
+            os::{fd::AsRawFd, unix::fs::MetadataExt},
+        };
+
+        let _serial = SERIAL.lock().await;
+        let root = std::env::temp_dir().join(format!("soda-pty-guard-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let project = root.join("project");
+        let original = root.join("original");
+        fs::create_dir(&project).unwrap();
+        let pinned = File::open(&project).unwrap();
+        let stat = pinned.metadata().unwrap();
+        let guard = ProjectDirectoryGuard::new(&project, stat.dev(), stat.ino()).unwrap();
+        let mut spec = spec("printf 'run' > started");
+        spec.cwd = format!("/proc/self/fd/{}", pinned.as_raw_fd()).into();
+        let observed = spawn_guarded(&spec, Some(guard), || {
+            fs::rename(&project, &original).unwrap();
+            fs::create_dir(&project).unwrap();
+        });
+        let blocked = match observed {
+            Err(StartError::DirectoryChanged) => true,
+            Err(error) => panic!("unexpected PTY error: {error}"),
+            Ok((mut child, _)) => {
+                timeout(Duration::from_secs(3), async {
+                    while !child.group.observed_exit().unwrap() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .unwrap();
+                child.group.final_kill().unwrap();
+                assert_eq!(child.reap().await.unwrap().code(), Some(0));
+                false
+            }
+        };
+        let executed = original.join("started").exists() || project.join("started").exists();
+        drop(pinned);
+        fs::remove_dir_all(root).unwrap();
+        assert!(blocked, "child accepted a former project directory");
+        assert!(!executed, "child executed in a replaced project");
     }
 }

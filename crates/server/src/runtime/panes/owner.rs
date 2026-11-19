@@ -356,6 +356,22 @@ fn spawn_inner(
             return Err(Error::Unsupported);
         }
     }
+    #[cfg(target_os = "linux")]
+    let pty = if let Some((path, device, inode)) = initial
+        .as_ref()
+        .and_then(|initial| initial.guarded_project())
+    {
+        use sodashitsu_pty::{ProjectDirectoryGuard, StartError};
+        let project =
+            ProjectDirectoryGuard::new(path, device, inode).map_err(|_| Error::Conflict)?;
+        Pty::spawn_project(spec, Limits::default(), project).map_err(|error| match error {
+            StartError::DirectoryChanged => Error::Conflict,
+            _ => Error::SpawnFailed,
+        })?
+    } else {
+        Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
+    };
+    #[cfg(not(target_os = "linux"))]
     let pty = Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?;
     drop(initial);
     let observer = pty.exit_observer();

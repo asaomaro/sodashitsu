@@ -137,6 +137,7 @@ pub enum StartError {
     InvalidSpec,
     InvalidGeometry,
     InvalidLimits,
+    DirectoryChanged,
     Io(io::Error),
 }
 impl From<io::Error> for StartError {

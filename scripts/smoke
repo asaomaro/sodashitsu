@@ -40,6 +40,9 @@ case "${1:-}" in
     exit 0
     ;;
   --operator-requests|--operator-launch)
+    if [ "$1" = --operator-launch ]; then
+      "$soda_cargo" test --release --locked --quiet -p sodashitsu-pty --features process
+    fi
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-tasks
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --test runtime -- --test-threads=4
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
