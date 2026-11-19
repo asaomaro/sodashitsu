@@ -14,6 +14,7 @@ async function launch(page: Page, soda: Harness, title: string, timeout = 8000, 
   const result = join(soda.directory, id + '.result');
   const ready = join(soda.directory, id + '.go');
   const runner = join(soda.directory, id + '.sh');
+  const pid = join(soda.directory, id + '.pid');
   await writeFile(form, JSON.stringify({
     title, intro: '一行目\n二行目',
     questions: [
@@ -26,12 +27,14 @@ async function launch(page: Page, soda: Harness, title: string, timeout = 8000, 
   const code = [
     '#!/bin/sh',
     ...(delayed ? [`while [ ! -f ${shell(ready)} ]; do /bin/sleep .02; done`] : []),
+    `printf '%s' "$$" > ${shell(pid)}`,
     `exec ${shell(sodactl)} ask --timeout ${timeout} < ${shell(form)} > ${shell(result)}`,
   ].join('\n');
   await writeFile(runner, code, { mode: 0o700 });
   await input(page).pressSequentially(shell(runner));
   await input(page).press('Enter');
   return {
+    async pid() { return Number(await readFile(pid, 'utf8')); },
     async begin() { await writeFile(ready, '', { mode: 0o600 }); },
     async result() {
       try { return JSON.parse(await readFile(result, 'utf8')); } catch { return null; }
@@ -145,4 +148,48 @@ test('another browser can resolve a question, then reconnect restores one pendin
   await questionDialog(page).getByRole('button', { name: '質問を取り消す' }).click();
   await expect.poll(second.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
   await expect(otherDialog).not.toBeVisible();
+});
+
+test('actual time limit and caller withdrawal remove the form from the current browser', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const expired = await launch(page, soda, '時間切れ', 2200);
+  const dialog = questionDialog(page);
+  await expect(dialog.getByRole('heading', { name: '時間切れ' })).toBeVisible();
+  await expect.poll(expired.result).toEqual({ status: 'timeout' });
+  await expect(dialog).not.toBeVisible();
+  await expect(input(page)).toBeFocused();
+  const withdrawn = await launch(page, soda, '呼出元から撤回');
+  await expect(dialog.getByRole('heading', { name: '呼出元から撤回' })).toBeVisible();
+  process.kill(await withdrawn.pid(), 'SIGTERM');
+  await expect(dialog).not.toBeVisible();
+  await expect(input(page)).toBeFocused();
+  expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(0);
+  expect(await withdrawn.result()).toBeNull();
+});
+
+test('actual CLI returns no screen when the browser does not register', async ({ page, soda }) => {
+  const wire = frames(page);
+  let declined = 0;
+  await page.routeWebSocket('**/api/v1/ws', socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(message => {
+      const packet = JSON.parse(String(message));
+      if (packet.method === 'question_subscribe') {
+        declined++;
+        socket.send(JSON.stringify({ id: packet.id, error: { code: 'unavailable' } }));
+      } else server.send(message);
+    });
+    server.onMessage(message => socket.send(message));
+  });
+  await login(page, soda);
+  await create(page, soda);
+  await expect.poll(() => declined).toBe(1);
+  const run = await launch(page, soda, '表示されない質問');
+  await expect.poll(run.result).toEqual({ status: 'unavailable', reason: 'no_screen' });
+  await expect(questionDialog(page)).not.toBeVisible();
+  await expect(page.locator('[data-question-opener]')).toHaveCount(0);
+  expect(wire.sent.filter(frame => frame.method === 'question_read')).toHaveLength(0);
 });
