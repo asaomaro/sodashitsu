@@ -1,4 +1,4 @@
-use super::{Error, Result, json_failure};
+use super::{Error, Result, bound_text_capacity, json_failure};
 use serde::{Deserialize, Deserializer, Serialize};
 use sodashitsu_protocol::{json, pane_invocation::parse_id};
 use std::{fmt, time::Duration};
@@ -167,11 +167,18 @@ impl Draft {
             max_nodes: 32,
         };
         let value = json::parse(bytes, limits).map_err(json_failure)?;
+        Self::from_value(value)
+    }
+
+    fn from_value(value: serde_json::Value) -> Result<Self> {
+        if !value.is_object() || !value["action"].is_object() || !value["trigger"].is_object() {
+            return Err(Error::Invalid);
+        }
         let raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
         Self::validate(raw)
     }
 
-    fn validate(raw: RawDraft) -> Result<Self> {
+    fn validate(mut raw: RawDraft) -> Result<Self> {
         if raw.label.chars().count() > MAX_LABEL_CHARACTERS
             || raw.action.input().len() > MAX_ACTION_BYTES
         {
@@ -186,6 +193,12 @@ impl Draft {
                 if !(1..=MAX_INTERVAL_MINUTES).contains(&every_minutes))
         {
             return Err(Error::Invalid);
+        }
+        bound_text_capacity(&mut raw.label, MAX_LABEL_CHARACTERS * 4);
+        match &mut raw.action {
+            Action::Agent { text, .. } | Action::Command { command: text, .. } => {
+                bound_text_capacity(text, MAX_ACTION_BYTES);
+            }
         }
         Ok(Self(raw))
     }
@@ -231,7 +244,7 @@ impl Draft {
 
 impl<'de> Deserialize<'de> for Draft {
     fn deserialize<D: Deserializer<'de>>(decoder: D) -> std::result::Result<Self, D::Error> {
-        Self::validate(RawDraft::deserialize(decoder)?).map_err(serde::de::Error::custom)
+        Self::from_value(serde_json::Value::deserialize(decoder)?).map_err(serde::de::Error::custom)
     }
 }
 

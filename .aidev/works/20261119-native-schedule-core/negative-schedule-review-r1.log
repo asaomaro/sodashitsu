@@ -1,0 +1,52 @@
+
+running 20 tests
+.. 2/20
+definition::tests::schedule_definition_drops_oversized_spare_string_capacity --- FAILED
+... 6/20
+definition::tests::schedule_definition_requires_objects_at_each_named_boundary --- FAILED
+.... 11/20
+state::tests::oversized_caller_output_does_not_leave_oversized_retained_storage --- FAILED
+state::tests::persisted_document_rejects_positional_records_and_result_shapes --- FAILED
+.... 17/20
+state::tests::recover_has_headroom_even_when_only_jobs_fill_the_document --- FAILED
+..
+failures:
+
+---- definition::tests::schedule_definition_drops_oversized_spare_string_capacity stdout ----
+
+thread 'definition::tests::schedule_definition_drops_oversized_spare_string_capacity' (3798417) panicked at crates/schedules/src/definition/tests.rs:190:5:
+assertion failed: draft.0.label.capacity() <= 400
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- definition::tests::schedule_definition_requires_objects_at_each_named_boundary stdout ----
+
+thread 'definition::tests::schedule_definition_requires_objects_at_each_named_boundary' (3798418) panicked at crates/schedules/src/definition/tests.rs:161:5:
+assertion failed: matches!(parse(&positional), Err(Error::Invalid))
+
+---- state::tests::oversized_caller_output_does_not_leave_oversized_retained_storage stdout ----
+
+thread 'state::tests::oversized_caller_output_does_not_leave_oversized_retained_storage' (3798427) panicked at crates/schedules/src/state/tests.rs:573:5:
+assertion failed: output.capacity() <= 4 * OUTPUT_CHARACTERS
+
+---- state::tests::persisted_document_rejects_positional_records_and_result_shapes stdout ----
+
+thread 'state::tests::persisted_document_rejects_positional_records_and_result_shapes' (3798428) panicked at crates/schedules/src/state/tests.rs:508:5:
+assertion failed: matches!(Document::parse(b"[1,0,[],[]]"), Err(Error::Invalid))
+
+---- state::tests::recover_has_headroom_even_when_only_jobs_fill_the_document stdout ----
+
+thread 'state::tests::recover_has_headroom_even_when_only_jobs_fill_the_document' (3798429) panicked at crates/schedules/src/state/tests.rs:612:5:
+assertion failed: matches!(document.insert(id(86), create("x".repeat(8119)), at(1)),
+    Err(Error::Limit))
+
+
+failures:
+    definition::tests::schedule_definition_drops_oversized_spare_string_capacity
+    definition::tests::schedule_definition_requires_objects_at_each_named_boundary
+    state::tests::oversized_caller_output_does_not_leave_oversized_retained_storage
+    state::tests::persisted_document_rejects_positional_records_and_result_shapes
+    state::tests::recover_has_headroom_even_when_only_jobs_fill_the_document
+
+test result: FAILED. 15 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.16s
+
+error: test failed, to rerun pass `-p sodashitsu-schedules --lib`

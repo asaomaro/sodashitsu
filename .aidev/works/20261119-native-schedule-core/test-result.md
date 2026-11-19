@@ -19,3 +19,17 @@
 ## 未検証の範囲
 
 サーバーの実ファイルによる書込み・公開、認証からの操作、実プロセス・PTYの実行と終了、Web・TUIの画面は後続。コアの状態と現在の契約を確認した。
+
+## 起動確認
+
+製品 f61183c の隔離worktreeと専用HOMEで、配布用のコア試験15件が通過した。現行文書の読取りと実行計画を確認するライブラリーのsmokeである。恒久のsmoke設定50件を同じバイト列に戻し、隔離worktreeに追跡差分がないことを確認した。[実出力](external-schedule-core-r1.log) [検証情報](external-schedule-core-r1.json)
+
+```text
+smoke: 20261119-native-schedule-core
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --schedule-core
+smoke: pass (exit 0)
+```
+
+## 最終レビュー後の修正
+
+T5では、現行の名前付きオブジェクトの代わりに位置配列を送った場合を拒否した。文字列の保持は実際の上限に収めた。履歴がない文書で、時刻が長くなる分と中断状態に必要な分を登録・読取り時に確保した。8MiBぎりぎりで同じ文書を復元すると容量不足になるケースを、8MiBより3,000バイト小さい正規文書と、8MiBになる追加要求とで検証した。修正前の5件が対象の理由で失敗し、修正後は20件が通過した。[負対照の実出力](negative-schedule-review-r1.log)

@@ -501,3 +501,130 @@ fn byte_budget_evicts_old_finished_history_and_preserves_the_running_snapshot() 
     assert!(restored.runs().nth(1).unwrap().id() > id(10));
     assert_eq!(restored.runs().next_back().unwrap().id(), id(259));
 }
+
+#[test]
+fn persisted_document_rejects_positional_records_and_result_shapes() {
+    use serde_json::{Value, json};
+    assert!(matches!(
+        Document::parse(b"[1,0,[],[]]"),
+        Err(Error::Invalid)
+    ));
+    let state = Document::default()
+        .insert(id(1), once("ready", true, 20), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Manual, 13);
+    let wire: Value = serde_json::from_slice(&state.to_json().unwrap()).unwrap();
+    let job = &wire["jobs"][0];
+    let run = &wire["runs"][0];
+    for (path, shape) in [
+        (
+            "/jobs/0",
+            json!([job["id"], job["draft"], job["next_ms"], job["updated_ms"]]),
+        ),
+        (
+            "/runs/0",
+            json!([
+                run["id"],
+                run["job_id"],
+                run["draft"],
+                run["started_ms"],
+                run["state"]
+            ]),
+        ),
+        (
+            "/runs/0/draft",
+            json!([
+                run["draft"]["label"],
+                run["draft"]["enabled"],
+                run["draft"]["trigger"],
+                run["draft"]["action"],
+                run["draft"]["timeout_seconds"]
+            ]),
+        ),
+        ("/runs/0/state", json!(["running"])),
+    ] {
+        let mut invalid = wire.clone();
+        *invalid.pointer_mut(path).unwrap() = shape;
+        assert!(
+            matches!(
+                Document::parse(&serde_json::to_vec(&invalid).unwrap()),
+                Err(Error::Invalid)
+            ),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn oversized_caller_output_does_not_leave_oversized_retained_storage() {
+    let state = Document::default()
+        .insert(id(1), once("ready", true, 20), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Manual, 13);
+    let mut output = String::with_capacity(4 * 1024 * 1024);
+    output.push_str("東京");
+    let completed = state
+        .finish(id(3), Completion::AgentSent { output }, at(14))
+        .unwrap();
+    let RunState::Finished { output, .. } = completed.runs[0].state() else {
+        unreachable!()
+    };
+    assert_eq!(output, "東京");
+    assert!(output.capacity() <= 4 * OUTPUT_CHARACTERS);
+}
+
+fn jobs_without_history() -> (Document, impl Fn(String) -> Draft) {
+    let create = |command| {
+        Draft::new(
+            "a".into(),
+            true,
+            Trigger::Interval {
+                start_ms: at(1),
+                every_minutes: 1,
+            },
+            Action::Command {
+                workspace_id: id(1001),
+                command,
+            },
+            1,
+        )
+        .unwrap()
+    };
+    let mut document = Document::default();
+    for job in 1..=85 {
+        document.jobs.insert(
+            id(job),
+            Arc::new(Job {
+                id: id(job),
+                draft: Arc::new(create("\u{1}".repeat(16 * 1024))),
+                next_ms: Some(at(1)),
+                updated_ms: at(1),
+            }),
+        );
+    }
+    document.revision = 85;
+    (document, create)
+}
+
+#[test]
+fn recover_has_headroom_even_when_only_jobs_fill_the_document() {
+    let (document, create) = jobs_without_history();
+    assert!(matches!(
+        document.insert(id(86), create("x".repeat(8119)), at(1)),
+        Err(Error::Limit)
+    ));
+    let admitted = document
+        .insert(id(86), create("x".repeat(5119)), at(1))
+        .unwrap();
+    assert_eq!(admitted.runs().len(), 0);
+    assert_eq!(admitted.to_json().unwrap().len(), MAX_DOCUMENT_BYTES - 3000);
+    let admitted = Document::parse(&admitted.to_json().unwrap()).unwrap();
+
+    let next = admitted.recover(at(60_001)).unwrap();
+    assert_eq!(next.jobs().len(), 86);
+    assert!(next.jobs().all(|job| job.next_ms() == Some(at(60_001))));
+    assert!(Document::parse(&next.to_json().unwrap()).is_ok());
+    let latest = admitted.recover(at(UtcMillis::MAX)).unwrap();
+    assert_eq!(latest.jobs().len(), 86);
+    assert!(Document::parse(&latest.to_json().unwrap()).is_ok());
+}

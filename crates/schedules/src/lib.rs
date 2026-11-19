@@ -40,3 +40,9 @@ fn json_failure(error: sodashitsu_protocol::json::Error) -> Error {
         _ => Error::Invalid,
     }
 }
+
+fn bound_text_capacity(text: &mut String, maximum: usize) {
+    if text.capacity() > maximum {
+        *text = text.as_str().to_owned();
+    }
+}

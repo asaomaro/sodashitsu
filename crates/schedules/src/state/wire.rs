@@ -64,9 +64,20 @@ fn encoded_size(value: &impl Serialize) -> Result<usize> {
 impl Document {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let value = json::parse(bytes, JSON_LIMITS).map_err(json_failure)?;
+        if !value.is_object()
+            || !value["jobs"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(serde_json::Value::is_object))
+            || !value["runs"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .all(|row| row.is_object() && row["state"].is_object())
+            })
+        {
+            return Err(Error::Invalid);
+        }
         let input: Wire = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
         let doc = Self::from_wire(input)?;
-        if encoded_size(&doc.view())? > MAX_DOCUMENT_BYTES {
+        if doc.size_with_recovery()? > MAX_DOCUMENT_BYTES {
             return Err(Error::Limit);
         }
         Ok(doc)
@@ -132,7 +143,9 @@ impl Document {
     }
 
     pub(super) fn fit_document(&mut self) -> Result<()> {
-        let mut remaining = encoded_size(&self.view())?.saturating_sub(MAX_DOCUMENT_BYTES);
+        let mut remaining = self
+            .size_with_recovery()?
+            .saturating_sub(MAX_DOCUMENT_BYTES);
         if remaining == 0 {
             return Ok(());
         }
@@ -147,6 +160,28 @@ impl Document {
             }
         }
         Err(Error::Limit)
+    }
+
+    fn size_with_recovery(&self) -> Result<usize> {
+        let digits = |number: u64| number.checked_ilog10().unwrap_or(0) as usize + 1;
+        let max_time_digits = digits(UtcMillis::MAX);
+        let mut extra = digits(u64::MAX) - digits(self.revision);
+        for job in self.jobs() {
+            if let (Trigger::Interval { .. }, Some(next)) = (job.draft.trigger(), job.next_ms) {
+                // Recovery may grow both times, or write null and change true to false.
+                extra += max_time_digits - digits(next.value());
+                extra += max_time_digits - digits(job.updated_ms.value());
+                extra += 1;
+            }
+        }
+        let active = self.runs().filter(|run| run.running()).count();
+        if active != 0 {
+            let largest = RunState::recovered(UtcMillis::new(UtcMillis::MAX)?);
+            extra += active * (encoded_size(&largest)? - encoded_size(&RunState::Running {})?);
+        }
+        encoded_size(&self.view())?
+            .checked_add(extra)
+            .ok_or(Error::Limit)
     }
 }
 

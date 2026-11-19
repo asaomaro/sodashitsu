@@ -147,3 +147,49 @@ fn once_can_be_due_from_a_past_time_and_never_repeats() {
     assert_eq!(parse(&disabled).unwrap().initial_time(at(600_000)), None);
     assert_eq!(parse(&disabled).unwrap().following_time(at(600_000)), None);
 }
+
+#[test]
+fn schedule_definition_requires_objects_at_each_named_boundary() {
+    let source = fixture();
+    let positional = json!([
+        source["label"],
+        source["enabled"],
+        source["trigger"],
+        source["action"],
+        source["timeout_seconds"]
+    ]);
+    assert!(matches!(parse(&positional), Err(Error::Invalid)));
+    assert!(serde_json::from_value::<Draft>(positional).is_err());
+    for (field, shape) in [
+        ("trigger", json!(["once", 0])),
+        ("action", json!(["command", workspace(), "echo demo"])),
+    ] {
+        let mut invalid = source.clone();
+        invalid[field] = shape;
+        assert!(matches!(parse(&invalid), Err(Error::Invalid)), "{field}");
+    }
+}
+
+#[test]
+fn schedule_definition_drops_oversized_spare_string_capacity() {
+    let mut label = String::with_capacity(1024 * 1024);
+    label.push_str("label");
+    let mut input = String::with_capacity(1024 * 1024);
+    input.push_str("content");
+    let draft = Draft::new(
+        label,
+        true,
+        Trigger::Once { at_ms: at(1) },
+        Action::Command {
+            workspace_id: workspace(),
+            command: input,
+        },
+        8,
+    )
+    .unwrap();
+    assert!(draft.0.label.capacity() <= 400);
+    let Action::Command { command, .. } = draft.action() else {
+        unreachable!()
+    };
+    assert!(command.capacity() <= MAX_ACTION_BYTES);
+}

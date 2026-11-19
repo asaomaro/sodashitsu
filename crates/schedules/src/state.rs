@@ -1,4 +1,4 @@
-use super::{Action, Draft, Error, Id, Result, Trigger, UtcMillis};
+use super::{Action, Draft, Error, Id, Result, Trigger, UtcMillis, bound_text_capacity};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 mod wire;
@@ -8,6 +8,7 @@ const JOB_LIMIT: usize = 128;
 const RUN_LIMIT: usize = 500;
 const ACTIVE_LIMIT: usize = 4;
 const OUTPUT_CHARACTERS: usize = 8192;
+const RECOVERY_OUTPUT: &str = "サーバーの終了により中断されました";
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -104,12 +105,22 @@ impl RunState {
         if let Some((end, _)) = output.char_indices().nth(OUTPUT_CHARACTERS) {
             output.truncate(end);
         }
+        bound_text_capacity(&mut output, OUTPUT_CHARACTERS * 4);
         Ok(Self::Finished {
             kind,
             at_ms,
             exit_code,
             output,
         })
+    }
+
+    fn recovered(at_ms: UtcMillis) -> Self {
+        Self::Finished {
+            kind: ResultKind::Interrupted,
+            at_ms,
+            exit_code: None,
+            output: RECOVERY_OUTPUT.into(),
+        }
     }
 }
 
@@ -321,12 +332,7 @@ impl Document {
         }
         for entry in next.runs.iter_mut().filter(|run| run.running()) {
             let run = Arc::make_mut(entry);
-            run.state = RunState::Finished {
-                kind: ResultKind::Interrupted,
-                at_ms: now.max(run.started_ms),
-                exit_code: None,
-                output: "サーバーの終了により中断されました".into(),
-            };
+            run.state = RunState::recovered(now.max(run.started_ms));
         }
         next.fit_document()?;
         Ok(next)
