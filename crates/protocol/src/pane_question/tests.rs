@@ -108,7 +108,7 @@ fn answers_enforce_types_choices_required_and_escaping_limits() {
     }).collect::<Vec<_>>()}))
     .unwrap();
     let answers = (0..10)
-        .map(|id| (format!("q{id}"), json!("\n".repeat(512))))
+        .map(|id| (format!("q{id}"), json!("x\n".repeat(400))))
         .collect();
     assert!(matches!(
         form.answers(Value::Object(answers)),
