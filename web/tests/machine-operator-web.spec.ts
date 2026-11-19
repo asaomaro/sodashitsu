@@ -67,6 +67,7 @@ test('Chromium approves an SDK request on this PC once and opens the reported lo
     fixture.once('error', () => resolve(null));
   });
   let diagnostics = '';
+  let releaseHeld: (() => void) | undefined;
   fixture.stderr.on('data', data => { if (diagnostics.length < 8192) diagnostics += String(data).slice(0, 8192 - diagnostics.length); });
   fixture.stdin.on('error', () => {});
   try {
@@ -91,23 +92,45 @@ test('Chromium approves an SDK request on this PC once and opens the reported lo
         route.send(message);
       });
     });
-    const approvals: { operation: string; selection: string; screen: string; path: string }[] = [];
+    const approvals: { operation: string; selection: string; screen: string; path: string; scope: string; physical: string }[] = [];
     const queried: string[] = [];
+    let holdApproval = false;
+    let heldOperation: string | undefined;
+    let publishHeld!: (location: OperatorLocation) => void;
+    const held = new Promise<OperatorLocation>(resolve => { publishHeld = resolve; });
+    let dropApproval = false;
     let dropped = false;
     await page.route(`**${OPERATOR_LAUNCH}`, async route => {
       const request = route.request();
       const body = request.postDataJSON();
       if (body.action === 'launch') {
         approvals.push({ operation: body.operation_id, selection: body.workspace_id,
-          screen: request.headers()['soda-connection-id'], path: new URL(request.url()).pathname });
-        if (!dropped) {
+          screen: request.headers()['soda-connection-id'], path: new URL(request.url()).pathname,
+          scope: body.scope_id, physical: body.connection_id });
+        if (holdApproval) heldOperation = body.operation_id;
+        if (dropApproval && !dropped) {
           dropped = true;
           const accepted = await route.fetch({ maxRetries: 0 });
           expect(accepted.status()).toBe(202);
           await route.abort('failed');
           return;
         }
-      } else if (body.action === 'status') queried.push(body.operation_id);
+      } else if (body.action === 'status') {
+        queried.push(body.operation_id);
+        if (body.operation_id === heldOperation) {
+          const response = await route.fetch({ maxRetries: 0 });
+          const receipt = await response.json();
+          if (receipt.state === 'launched') {
+            const release = new Promise<void>(resolve => { releaseHeld = resolve; });
+            publishHeld(receipt.location as OperatorLocation);
+            await release;
+            await route.fulfill({ response }).catch(() => {});
+            return;
+          }
+          await route.fulfill({ response });
+          return;
+        }
+      }
       await route.continue();
     });
 
@@ -141,30 +164,64 @@ test('Chromium approves an SDK request on this PC once and opens the reported lo
     await expect(opener).toBeEnabled();
     expect(rootScreens.at(-1)).not.toBe(screen);
     expect(approvals).toHaveLength(0);
+
+    const approvingScreen = rootScreens.at(-1)!;
+    holdApproval = true;
     await opener.click();
     await expect(rows).toHaveCount(4);
+    const staleRow = panel.locator(`[data-operator-request]:not([data-operator-request="${ready.request}"])`).first();
+    const staleRequest = await staleRow.getAttribute('data-operator-request');
+    await staleRow.getByRole('button', { name: 'このPCで起動' }).click();
+    const priorLocation = await held;
+    holdApproval = false;
+    const oldQueries = () => queried.filter(operation => operation === heldOperation).length;
+    const beforeDisconnect = oldQueries();
+    expect(beforeDisconnect).toBeGreaterThan(0);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ screen: approvingScreen, scope: list.postDataJSON().scope_id,
+      physical: list.postDataJSON().connection_id });
+
+    fixture.stdin.write('disconnect\n');
+    await expect(panel).toBeHidden();
+    releaseHeld?.();
+    await expect(opener).toBeEnabled({ timeout: 20_000 });
+    expect(rootScreens.at(-1)).toBe(approvingScreen);
+    const nextList = page.waitForRequest(request => new URL(request.url()).pathname === OPERATOR_LIST);
+    await opener.click();
+    const rebound = (await nextList).postDataJSON();
+    expect(rebound.scope_id).toBe(approvals[0].scope);
+    expect(rebound.connection_id).not.toBe(approvals[0].physical);
+    await expect(rows).toHaveCount(4);
+    await expect(panel.locator(`[data-operator-request="${staleRequest}"]`)).toHaveCount(0);
+    await expect(panel.getByText('このPCで起動しました。')).toHaveCount(0);
     const desired = panel.locator(`[data-operator-request="${ready.request}"]`);
     if (!await desired.count()) await panel.getByRole('button', { name: '続きの依頼' }).click();
     await expect(desired.getByText('task.md')).toBeVisible();
 
     const receipt = page.waitForResponse(async response => {
       if (new URL(response.url()).pathname !== OPERATOR_LAUNCH || response.status() !== 200) return false;
-      if (response.request().postDataJSON().action !== 'status') return false;
+      const body = response.request().postDataJSON();
+      if (body.action !== 'status' || body.operation_id === heldOperation) return false;
       return (await response.json()).state === 'launched';
     });
     const launch = desired.getByRole('button', { name: 'このPCで起動' });
     await expect(launch).toBeEnabled();
+    dropApproval = true;
     await launch.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await expect(desired.getByText('このPCで起動しました。')).toBeVisible();
     const location = (await (await receipt).json()).location as OperatorLocation;
-    expect(approvals).toHaveLength(1);
-    expect(approvals[0]).toMatchObject({ selection: ready.workspace, screen: rootScreens.at(-1), path: OPERATOR_LAUNCH });
-    expect(queried.length).toBeGreaterThan(0);
-    expect(queried.every(operation => operation === approvals[0].operation)).toBe(true);
+    expect(approvals).toHaveLength(2);
+    expect(approvals[1]).toMatchObject({ selection: ready.workspace, screen: approvingScreen,
+      path: OPERATOR_LAUNCH, physical: rebound.connection_id, scope: rebound.scope_id });
+    expect(oldQueries()).toBe(beforeDisconnect);
+    expect(queried.filter(operation => operation !== heldOperation)).toEqual(
+      Array(queried.length - beforeDisconnect).fill(approvals[1].operation));
+    expect(queried.length).toBeGreaterThan(beforeDisconnect);
     await expect.poll(async () => {
       try { return (await readFile(ready.marker, 'utf8')).trim().split('\n').map(line => JSON.parse(line)); }
       catch { return []; }
-    }).toEqual([expect.objectContaining({ pane: location.pane_id, run: location.run_id, argv: 1, terminal: true })]);
+    }).toEqual([priorLocation, location].map(expected =>
+      expect.objectContaining({ pane: expected.pane_id, run: expected.run_id, argv: 1, terminal: true })));
 
     // Give A a different saved focus before reopening the browser view. The visible
     // selected pane must come from the approved receipt, not A's default focus.
@@ -175,6 +232,7 @@ test('Chromium approves an SDK request on this PC once and opens the reported lo
     await expect(page.locator(`[data-agent-opener][data-pane-id="${location.pane_id}"]`)).toBeVisible();
     await expect(opener).toHaveCount(0);
   } finally {
+    releaseHeld?.();
     reader.close();
     fixture.stdin.end();
     const stopped = await Promise.race([exited, new Promise<null>(resolve => {

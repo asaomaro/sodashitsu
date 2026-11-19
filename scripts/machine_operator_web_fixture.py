@@ -44,7 +44,13 @@ def main():
                     print(json.dumps({'url': url, 'token': token, 'machine': machine,
                                       'workspace': workspace, 'request': selected, 'marker': str(marker),
                                       'root': str(root)}), flush=True)
-                    sys.stdin.buffer.read(1)
+                    for line in sys.stdin:
+                        if line.strip() != 'disconnect':
+                            raise AssertionError('private operator browser fixture command')
+                        count = len(peer.traces)
+                        peer.transports[-1].close()
+                        ssh.until(lambda: len(peer.traces) > count and peer.traces[-1].roundtrip or peer.errors, 20)
+                        assert not peer.errors
                     ssh.stop_a(a)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors
