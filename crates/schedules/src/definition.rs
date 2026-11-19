@@ -1,7 +1,10 @@
 use super::{Error, Result, bound_text_capacity, json_failure};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{MapAccess, Visitor, value::MapAccessDeserializer},
+};
 use sodashitsu_protocol::{json, pane_invocation::parse_id};
-use std::{fmt, time::Duration};
+use std::{fmt, marker::PhantomData, time::Duration};
 use uuid::Uuid;
 
 // The input may use six JSON bytes per escaped byte of an action.
@@ -133,7 +136,9 @@ impl Action {
 struct RawDraft {
     label: String,
     enabled: bool,
+    #[serde(deserialize_with = "named")]
     trigger: Trigger,
+    #[serde(deserialize_with = "named")]
     action: Action,
     timeout_seconds: u32,
 }
@@ -171,7 +176,7 @@ impl Draft {
     }
 
     fn from_value(value: serde_json::Value) -> Result<Self> {
-        if !value.is_object() || !value["action"].is_object() || !value["trigger"].is_object() {
+        if !value.is_object() {
             return Err(Error::Invalid);
         }
         let raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
@@ -244,8 +249,28 @@ impl Draft {
 
 impl<'de> Deserialize<'de> for Draft {
     fn deserialize<D: Deserializer<'de>>(decoder: D) -> std::result::Result<Self, D::Error> {
-        Self::from_value(serde_json::Value::deserialize(decoder)?).map_err(serde::de::Error::custom)
+        Self::validate(named(decoder)?).map_err(serde::de::Error::custom)
     }
+}
+
+fn named<'de, D, T>(decoder: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Named<T>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Named<T> {
+        type Value = T;
+
+        fn expecting(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+            output.write_str("a schedule object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, entries: A) -> std::result::Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(entries))
+        }
+    }
+    decoder.deserialize_map(Named(PhantomData))
 }
 
 #[cfg(test)]

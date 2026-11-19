@@ -193,3 +193,28 @@ fn schedule_definition_drops_oversized_spare_string_capacity() {
     };
     assert!(command.capacity() <= MAX_ACTION_BYTES);
 }
+
+#[test]
+fn direct_serde_draft_rejects_duplicate_definition_and_nested_keys() {
+    let source = fixture().to_string();
+    assert!(serde_json::from_str::<Draft>(&source).is_ok());
+    for (old, duplicate) in [
+        (
+            r#""label":"朝の確認""#,
+            r#""label":"別","label":"朝の確認""#,
+        ),
+        (r#""kind":"command""#, r#""kind":"agent","kind":"command""#),
+        (
+            r#""workspace_id":"a1c21809-325a-4190-8012-111111111111""#,
+            r#""workspace_id":"a1c21809-325a-4190-8012-000000000001","workspace_id":"a1c21809-325a-4190-8012-111111111111""#,
+        ),
+    ] {
+        assert!(source.contains(old));
+        let repeated = source.replace(old, duplicate);
+        assert!(serde_json::from_str::<Draft>(&repeated).is_err(), "{old}");
+        assert!(matches!(
+            Draft::parse(repeated.as_bytes()),
+            Err(Error::Invalid)
+        ));
+    }
+}

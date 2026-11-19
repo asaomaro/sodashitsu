@@ -44,3 +44,17 @@ CHECK: ok
 FINDINGS: 0
 
 名前付きの定義と記録、動的な復元余裕、予約と結果の文字列容量を確認した。
+
+## R2 — 独立最終レビュー
+
+CHECK: findings
+FINDINGS: 1
+
+- [should] 公開SerdeのDraftに重複キーを渡すとValueへの変換で先の値が失われる。名前付きのマップで重複を検査する。根拠 crates/schedules/src/definition.rs:245 [conv:-]
+
+### T6
+
+CHECK: ok
+FINDINGS: 0
+
+公開Serde経路が名前付きマップを使い、定義と内部の種類・対象の重複を拒否する。公開parseの型とサイズの検査を確認した。

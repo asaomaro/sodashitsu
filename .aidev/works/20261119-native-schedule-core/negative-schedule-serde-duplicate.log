@@ -1,0 +1,19 @@
+
+running 1 test
+definition::tests::direct_serde_draft_rejects_duplicate_definition_and_nested_keys --- FAILED
+
+failures:
+
+---- definition::tests::direct_serde_draft_rejects_duplicate_definition_and_nested_keys stdout ----
+
+thread 'definition::tests::direct_serde_draft_rejects_duplicate_definition_and_nested_keys' (3817070) panicked at crates/schedules/src/definition/tests.rs:214:9:
+"label":"朝の確認"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    definition::tests::direct_serde_draft_rejects_duplicate_definition_and_nested_keys
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-schedules --lib`

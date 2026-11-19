@@ -33,3 +33,13 @@ smoke: pass (exit 0)
 ## 最終レビュー後の修正
 
 T5では、現行の名前付きオブジェクトの代わりに位置配列を送った場合を拒否した。文字列の保持は実際の上限に収めた。履歴がない文書で、時刻が長くなる分と中断状態に必要な分を登録・読取り時に確保した。8MiBぎりぎりで同じ文書を復元すると容量不足になるケースを、8MiBより3,000バイト小さい正規文書と、8MiBになる追加要求とで検証した。修正前の5件が対象の理由で失敗し、修正後は20件が通過した。[負対照の実出力](negative-schedule-review-r1.log)
+
+製品 bc22e2e の隔離worktreeと専用HOMEの配布プロファイルで、修正を含む全20件が成功した。恒久のsmoke設定50件を復元し、隔離worktreeに追跡差分なし。[実出力](external-schedule-core-r2.log) [検証情報](external-schedule-core-r2.json)
+
+```text
+smoke: 20261119-native-schedule-core
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --schedule-core
+smoke: pass (exit 0)
+```
+
+T6では公開Serde経路で定義の重複を拒否する。公開parseの厳密な形状を保ち、定義のlabel、内部のkind、対象IDの二重指定を直接確認した。修正前はlabelの重複を受理し、修正後は21件が通過した。[負対照の実出力](negative-schedule-serde-duplicate.log)
