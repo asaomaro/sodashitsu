@@ -607,18 +607,28 @@ async fn terminal_operation_admitted_behind_pending_operator_save_does_not_wait_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn terminal_input_admitted_before_operator_save_ends_precedes_new_stop() {
+async fn terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first() {
     use crate::runtime::storage::OperatorRoutingPoint::{BeforeDrain, BeforeRelease};
 
     let f = AgentHttpFixture::with_project().await;
     engine(&f, Some(ENGINE));
     let (ws, id) = socket(&f, &f.cookie).await;
     let (mut viewer, viewer_id) = socket(&f, &f.cookie).await;
+    let shell = f.root.join("record-input-order");
+    fs::write(&shell, "#!/bin/sh\nstty -echo\n: > order-ready\nIFS= read -r first\nIFS= read -r second\nprintf '%s\\n' \"$first\" \"$second\" > order.new\n/bin/mv order.new order\nexec /bin/cat\n").unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
     let other = edit(
         &f,
-        &json!({"op":"add_tab","workspace_id":f.workspace,"cwd":f.root,"shell":"/bin/cat"}),
+        &json!({"op":"add_tab","workspace_id":f.workspace,"cwd":f.root,"shell":shell}),
     )
     .await;
+    tokio::time::timeout(WAIT, async {
+        while !f.root.join("order-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("real shell must start reading its terminal");
     let other_pane = other["pane_id"].clone();
     let status: Value = pane(&f, &other_pane, "status").await.json().await.unwrap();
     let other_run = status["run_id"].clone();
@@ -658,36 +668,48 @@ async fn terminal_input_admitted_before_operator_save_ends_precedes_new_stop() {
     assert_eq!(hub.operator_queue_for_test(), (0, 1));
     assert_eq!(hub.main_queue_len_for_test(), 0);
 
-    let stop = f
+    let input = f
         .client
         .post(format!(
-            "{}/api/v1/panes/{}/stop",
+            "{}/api/v1/panes/{}/input",
             f.server.url(),
             other_pane.as_str().unwrap()
         ))
         .header("cookie", &f.cookie)
         .header("soda-connection-id", &viewer_id)
-        .header("soda-run-id", other_run.as_str().unwrap());
-    let newer = tokio::spawn(stop.send());
+        .header("soda-run-id", other_run.as_str().unwrap())
+        .header("content-type", "application/octet-stream")
+        .body("shared\n");
+    let newer = tokio::spawn(input.send());
     tokio::time::timeout(WAIT, async {
         while hub.main_queue_len_for_test() != 1 {
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("newer stop must enter the shared queue");
+    .expect("newer input must enter the shared queue");
     drain.send(()).unwrap();
 
     let (viewer, received) = older.await.unwrap();
+    assert_eq!(received["result"]["accepted_bytes"], 5);
+    let reply = newer.await.unwrap().unwrap();
+    assert_eq!(reply.status(), StatusCode::ACCEPTED);
+    let reply: Value = reply.json().await.unwrap();
+    assert_eq!(reply["accepted_bytes"], 7);
+    let order = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(order) = fs::read_to_string(f.root.join("order")) {
+                break order;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("real shell must read both inputs");
     assert_eq!(
-        received["result"]["accepted_bytes"], 5,
-        "the newer stop overtook the already admitted input: {received}"
+        order, "live\nshared\n",
+        "the real PTY saw inputs out of order"
     );
-    let stopped = newer.await.unwrap().unwrap();
-    assert_eq!(stopped.status(), StatusCode::OK);
-    let stopped: Value = stopped.json().await.unwrap();
-    assert_eq!(stopped["stopped"], true);
-    assert_eq!(stopped["exit"]["leader_reaped"], true);
     assert_eq!(settled(&f, &launch).await["state"], "launched");
     close(&f, viewer, &viewer_id).await;
     close(&f, ws, &id).await;
