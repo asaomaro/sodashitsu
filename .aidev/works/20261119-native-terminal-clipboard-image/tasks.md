@@ -6,7 +6,7 @@
   AC: AC1, AC3
   点検: MIMEとmagic、本文とID、正常・制御文字・上限。
   検証: 対応4形式・不一致、空・切り詰め、パスや表示名の制限。回収の順と上限はT2。
-- [ ] T2: 実runの資格と非公開の保存、終了を結線する。
+- [x] T2: 実runの資格と非公開の保存、終了を結線する。
   対象: `crates/server/src/runtime/{clipboard_images,http,panes,storage}` と必要なpersistenceの補完、実HTTP・PTY試験。
   依存: T1
   AC: AC1, AC2, AC3, AC5

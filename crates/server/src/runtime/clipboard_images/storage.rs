@@ -1,0 +1,137 @@
+use super::{Failure, Target};
+use crate::runtime::storage::StateFiles;
+use sodashitsu_persist::{
+    Error, Kind, Result, Stage,
+    atomic::{CommitMode, PreparedWrite},
+    file::{BoundedFile, Metadata, ParentDir, ReadPolicy, current_uid},
+    operation::Context,
+};
+use sodashitsu_protocol::clipboard_image::{DIRECTORY, Format, ImageName, MAX_IMAGE_BYTES};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
+const MAX_STORED: usize = 100;
+const MAX_STORED_BYTES: u64 = 256 * 1024 * 1024;
+const DIRECTORY_ENTRIES: usize = 512;
+
+pub(super) fn write(
+    context: &Context,
+    files: &StateFiles,
+    target: &Target,
+    format: Format,
+    bytes: &[u8],
+) -> Result<String> {
+    target.check().map_err(target_error)?;
+    let root = files
+        .checked_parent(context)
+        .map_err(|_| error(Kind::ParentChanged, Stage::Prepare))?;
+    let (parent, _) = ParentDir::create_child_private(context, &root, Path::new(DIRECTORY))?;
+    let name = ImageName::new(
+        sodashitsu_domain::new_id().map_err(|_| error(Kind::Entropy, Stage::Prepare))?,
+        format,
+    )
+    .map_err(|_| error(Kind::InvalidPath, Stage::Prepare))?;
+    let path = name
+        .in_directory(parent.path())
+        .map_err(|_| error(Kind::InvalidPath, Stage::Prepare))?;
+    prune(context, &parent, Some(bytes.len() as u64), now()?)?;
+    let basename = name.to_string();
+    let prepared = PreparedWrite::prepare(context, &parent, Path::new(&basename), bytes)?;
+    prepared.commit_with_check(context, None, CommitMode::CreateOnly, || {
+        target.check().map_err(target_error)?;
+        root.verify_current(context)
+    })?;
+    Ok(path)
+}
+
+pub(super) fn startup(context: &Context, files: &StateFiles) -> Result<()> {
+    let root = files
+        .checked_parent(context)
+        .map_err(|_| error(Kind::ParentChanged, Stage::Open))?;
+    match ParentDir::open_child(context, &root, Path::new(DIRECTORY)) {
+        Ok(parent) => prune(context, &parent, None, now()?),
+        Err(error) if error.kind == Kind::Io(std::io::ErrorKind::NotFound) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn error(kind: Kind, stage: Stage) -> Error {
+    Error::new(kind, stage)
+}
+
+fn target_error(failure: Failure) -> Error {
+    match failure {
+        Failure::Changed | Failure::Unauthorized => error(Kind::ConditionChanged, Stage::Commit),
+        _ => error(Kind::WorkerLost, Stage::Operation),
+    }
+}
+
+fn now() -> Result<i64> {
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| error(Kind::InvalidLimit, Stage::Prepare))?;
+    i64::try_from(elapsed.as_secs()).map_err(|_| error(Kind::InvalidLimit, Stage::Prepare))
+}
+
+fn prune(
+    context: &Context,
+    parent: &ParentDir<'_>,
+    incoming: Option<u64>,
+    timestamp: i64,
+) -> Result<()> {
+    if parent.metadata(context)?.mode & 0o077 != 0 {
+        return Err(error(Kind::Permissions, Stage::Open));
+    }
+    let policy = ReadPolicy {
+        max_bytes: MAX_IMAGE_BYTES,
+        expected_uid: Some(current_uid()?),
+        forbidden_mode: 0o077,
+    };
+    let mut entries = Vec::new();
+    for basename in parent.entry_names(context, DIRECTORY_ENTRIES)? {
+        if !basename
+            .to_str()
+            .is_some_and(|name| ImageName::parse(name).is_some())
+        {
+            continue;
+        }
+        let name = PathBuf::from(basename);
+        // A same-UID entry outside the type and ownership we write belongs to
+        // its creator. Only our private, regular files enter retention.
+        if let Ok(file) = BoundedFile::open_at(context, parent, &name, policy) {
+            let metadata = file.metadata();
+            if metadata.links == 1 && metadata.len != 0 {
+                entries.push((name, metadata));
+            }
+        }
+    }
+    for (name, metadata) in removals(&mut entries, incoming, timestamp) {
+        parent.remove_private_file(context, name, *metadata)?;
+    }
+    Ok(())
+}
+
+fn removals(
+    entries: &mut [(PathBuf, Metadata)],
+    incoming: Option<u64>,
+    timestamp: i64,
+) -> &[(PathBuf, Metadata)] {
+    entries.sort_by(|(a, left), (b, right)| left.mtime.cmp(&right.mtime).then_with(|| a.cmp(b)));
+    let expired_before = timestamp.saturating_sub(RETENTION.as_secs() as i64);
+    let mut bytes =
+        incoming.unwrap_or_default() + entries.iter().map(|(_, info)| info.len).sum::<u64>();
+    let mut count = entries.len() + usize::from(incoming.is_some());
+    let mut remove = 0;
+    for (_, info) in entries.iter() {
+        if info.mtime.0 > expired_before && bytes <= MAX_STORED_BYTES && count <= MAX_STORED {
+            break;
+        }
+        remove += 1;
+        bytes -= info.len;
+        count -= 1;
+    }
+    &entries[..remove]
+}

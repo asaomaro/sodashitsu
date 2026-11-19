@@ -22,6 +22,46 @@ impl ParentDir<'_> {
     ) -> Result<Metadata> {
         create(context, self, name, bytes, executable, || {})
     }
+    /// Delete a verified file entry in a private, caller-owned directory.
+    /// This housekeeping step does not record the caller's public file commit.
+    pub fn remove_private_file(
+        &self,
+        context: &Context,
+        name: &Path,
+        expected: Metadata,
+    ) -> Result<()> {
+        file::check_context(self.context, context)?;
+        file::basename(name)?;
+        self.verify_current(context)?;
+        if self.metadata(context)?.mode & 0o077 != 0 {
+            return Err(Error::new(Kind::Permissions, Stage::Cleanup));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use file::{BoundedFile, ReadPolicy};
+            use nix::unistd::{UnlinkatFlags, unlinkat};
+            let policy = ReadPolicy {
+                max_bytes: usize::try_from(expected.len)
+                    .map_err(|_| Error::new(Kind::TooLarge, Stage::Cleanup))?,
+                expected_uid: Some(file::current_uid()?),
+                forbidden_mode: 0o077,
+            };
+            let file = BoundedFile::open_at(context, self, name, policy)?;
+            if file.metadata() != expected {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup));
+            }
+            self.verify_current(context)?;
+            context.ensure_live()?;
+            unlinkat(&self.file, name, UnlinkatFlags::NoRemoveDir)
+                .map_err(|error| crate::atomic::os(error, Stage::Cleanup))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = expected;
+            Err(Error::new(Kind::Unsupported, Stage::Cleanup))
+        }
+    }
+
     /// Bounded literal names from a separately opened directory description.
     /// Does not follow entries or consume a shared directory stream offset.
     pub fn entry_names(&self, context: &Context, limit: usize) -> Result<Vec<OsString>> {

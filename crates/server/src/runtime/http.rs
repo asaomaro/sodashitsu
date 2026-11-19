@@ -3,6 +3,8 @@ mod agents;
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
 mod artifacts;
+#[cfg(target_os = "linux")]
+mod clipboard_image;
 mod displays;
 mod files;
 #[cfg(target_os = "linux")]
@@ -124,6 +126,18 @@ fn machine_body_limit(_request: &Request) -> Option<usize> {
         None
     }
 }
+fn clipboard_body(request: &Request) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        clipboard_image::direct_body(request)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = request;
+        false
+    }
+}
+
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
     let artifact = artifacts::namespace(request.uri().path());
     let response = if shared.clients.status() != Status::Running {
@@ -134,6 +148,9 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         scoped.unwrap_or_else(|| failure(StatusCode::SERVICE_UNAVAILABLE))
     } else if !valid_origin(&request, &shared) {
         failure(StatusCode::FORBIDDEN)
+    } else if clipboard_body(&request) {
+        // This route acquires its qualified upload permit before polling Body.
+        next.run(request).await
     } else if let Some(response) = artifacts::preflight(&request, &shared) {
         response
     } else if registrations::large_edit(&request)
@@ -164,7 +181,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
-        let machine = machines::sanitize(&response);
+        let machine =
+            machines::sanitize(&response).or_else(|| clipboard_image::sanitize(&response));
         #[cfg(not(target_os = "linux"))]
         let machine: Option<Response> = None;
         machine
@@ -720,7 +738,9 @@ async fn websocket(
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     let router = Router::new();
     #[cfg(target_os = "linux")]
-    let router = router.merge(machines::routes());
+    let router = router
+        .merge(machines::routes())
+        .merge(clipboard_image::routes());
     router
         .merge(files::routes())
         .merge(work::routes())

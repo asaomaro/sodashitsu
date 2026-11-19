@@ -12,7 +12,7 @@
 
 ## APIと寿命
 
-`POST /api/v1/panes/{pane}/clipboard-image` を通常のログインCookie、既存の `Soda-Connection-Id`、 `Soda-Run-Id`、対応する画像の `Content-Type` で送る。本文は生の画像を16MiBまで。先に通常認証、接続と実run、転送枠1件を確保し、受付後20秒まで本文を読む。保存は最大5秒の独立処理で、ブラウザーの通信全体の待ちを30秒までとする。タイムアウト後も、実際のファイル処理が終わるまで枠を保持する。
+`POST /api/v1/panes/{pane}/clipboard-image` を通常のログインCookie、既存の `Soda-Connection-Id`、 `Soda-Run-Id`、対応する画像の `Content-Type` で送る。本文は生の画像を16MiBまで。先に通常認証、接続と実run、転送枠1件を確保し、受付後12秒まで本文を読む。保存は最大5秒の独立処理で、ブラウザーの通信全体の待ちを30秒までとする。通常HTTPのTCP全体20秒の枠に、run確認2秒、本文12秒、保存5秒を収める。タイムアウト後も、実際のファイル処理が終わるまで枠を保持する。
 
 | Content-Type | 先頭の照合 | 保存拡張子 |
 | --- | --- | --- |

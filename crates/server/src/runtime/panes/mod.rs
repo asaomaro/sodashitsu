@@ -18,6 +18,8 @@ use super::{
     storage::StateFiles,
 };
 use crate::auth::{AuthService, Secret};
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use owner::BindingRun;
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
 use std::{path::Path, sync::Arc};
@@ -40,6 +42,8 @@ pub(super) enum Operation {
     Info(Uuid),
     Status(Uuid),
     Start(Uuid),
+    #[cfg(target_os = "linux")]
+    ClipboardRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
     Stop(Uuid, Uuid, ConnectionGrant),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
@@ -61,6 +65,7 @@ impl Operation {
                 | Self::Input(..)
                 | Self::Resize(..)
                 | Self::Observe(..)
+                | Self::ClipboardRun(..)
         )
     }
 }
@@ -485,6 +490,20 @@ impl Hub {
             .map_err(queue_error)?;
         receive.await.map_err(|_| Error::Internal)?
     }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn clipboard_run(
+        &self,
+        secret: Secret,
+        pane: Uuid,
+        run: Uuid,
+        grant: ConnectionGrant,
+    ) -> Result<BindingRun> {
+        let (send, receive) = oneshot::channel();
+        self.call(secret, Operation::ClipboardRun(pane, run, grant, send))
+            .await?;
+        receive.await.map_err(|_| Error::Internal)
+    }
+
     pub async fn observe(
         &self,
         secret: Secret,

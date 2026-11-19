@@ -235,6 +235,8 @@ pub(super) async fn finish_services(
     let work_bindings = shared.work_binding.drain().await;
     #[cfg(target_os = "linux")]
     let operator_requests = shared.operator_requests.drain().await;
+    #[cfg(target_os = "linux")]
+    let clipboard_images = shared.clipboard_images.drain().await;
     let work = shared
         .work
         .shutdown()
@@ -276,6 +278,8 @@ pub(super) async fn finish_services(
     work_bindings?;
     #[cfg(target_os = "linux")]
     operator_requests?;
+    #[cfg(target_os = "linux")]
+    clipboard_images?;
     workspace_files?;
     panes?;
     agents?;

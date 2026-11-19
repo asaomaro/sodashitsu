@@ -46,14 +46,14 @@ pub(super) struct Handle {
     observer: ExitObserver,
 }
 #[cfg(target_os = "linux")]
-pub(super) struct BindingRun {
+pub(in crate::runtime) struct BindingRun {
     stop: watch::Receiver<bool>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
     control: mpsc::WeakSender<Control>,
 }
 #[cfg(target_os = "linux")]
 impl BindingRun {
-    pub(super) async fn ended(&self) {
+    pub(in crate::runtime) async fn ended(&self) {
         let mut stop = self.stop.clone();
         let mut completed = self.completed.clone();
         if !self.is_current() {
@@ -65,7 +65,7 @@ impl BindingRun {
         }
     }
 
-    pub(super) fn is_current(&self) -> bool {
+    pub(in crate::runtime) fn is_current(&self) -> bool {
         self.stop.has_changed().is_ok()
             && !*self.stop.borrow()
             && self.completed.has_changed().is_ok()

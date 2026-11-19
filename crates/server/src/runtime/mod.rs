@@ -8,6 +8,8 @@ mod assets;
 #[cfg(target_os = "linux")]
 pub(crate) mod bridge;
 mod caller;
+#[cfg(target_os = "linux")]
+mod clipboard_images;
 mod displays;
 mod extensions;
 mod files;
@@ -121,6 +123,8 @@ struct Shared {
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
+    #[cfg(target_os = "linux")]
+    clipboard_images: Arc<clipboard_images::Broker>,
     #[cfg(target_os = "linux")]
     git_history: Arc<git_history::Broker>,
     work: Arc<work::Broker>,
@@ -317,6 +321,10 @@ impl Server {
         let panes = Arc::new(panes);
         let agents = panes.agent_context();
         #[cfg(target_os = "linux")]
+        let clipboard_images = clipboard_images::Broker::new(files.clone(), panes.clone());
+        #[cfg(target_os = "linux")]
+        clipboard_images.prune_on_start().await;
+        #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
@@ -346,6 +354,8 @@ impl Server {
             #[cfg(target_os = "linux")]
             git_history: git_history::Broker::new(clients.clone(), workspace_files.clone()),
             workspace_files,
+            #[cfg(target_os = "linux")]
+            clipboard_images,
             work,
             #[cfg(target_os = "linux")]
             work_binding,

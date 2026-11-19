@@ -578,6 +578,21 @@ impl State {
                 slot.error = None;
                 Ok(json!({"started":true}))
             }
+            #[cfg(target_os = "linux")]
+            Operation::ClipboardRun(pane, run, grant, reply) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let slot = self.slots.get(&pane).ok_or(Error::NotFound)?;
+                let owner = slot
+                    .handle
+                    .as_ref()
+                    .filter(|_| slot.active_run(run))
+                    .ok_or(Error::Conflict)?;
+                reply.send(owner.binding_run()).map_err(|_| Error::Closed)?;
+                Ok(json!({ "current": true }))
+            }
             Operation::Observe(id, run, grant, reply) => {
                 grant.check()?;
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
