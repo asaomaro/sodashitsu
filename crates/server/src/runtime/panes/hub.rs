@@ -725,6 +725,10 @@ impl State {
                 );
             }
             #[cfg(target_os = "linux")]
+            Job::PromptRead(job) => self.prompt_read(job),
+            #[cfg(target_os = "linux")]
+            Job::PromptWrite(job) => self.prompt_write(job).await,
+            #[cfg(target_os = "linux")]
             Job::CurrentInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -974,3 +978,7 @@ mod agent_jobs;
 
 #[path = "stop_jobs.rs"]
 mod stop_jobs;
+
+#[cfg(target_os = "linux")]
+#[path = "prompt_input.rs"]
+pub(super) mod prompt_input;

@@ -566,3 +566,187 @@ async fn machine_launch_reports_a_committed_result_after_the_approving_screen_cl
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
+    use crate::runtime::panes::{Operation as PaneOperation, PromptScope};
+    use sodashitsu_protocol::{
+        agent_report::{Engine, Event, InputActivity, SessionId, Source},
+        pane_invocation::{self, Capability, Operation, Reply, Request, Target},
+    };
+    use sodashitsu_pty::InputWrite;
+    use sodashitsu_tasks::operator::Location;
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::with_project().await;
+    let caller = caller(&a);
+    let (_screen, grant) = screen(&a, &caller).await;
+    let (link, mut peer) = attach(&b).await;
+    let pin = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let panes = &a.server.shared.panes;
+    let secret = a.secret();
+    let info = panes
+        .call(secret.clone(), PaneOperation::Status(a.pane))
+        .await
+        .unwrap();
+    let pid = info["pid"].as_u64().unwrap();
+    let env = tokio::time::timeout(WAIT, async {
+        loop {
+            let raw = fs::read(format!("/proc/{pid}/environ")).unwrap();
+            if raw
+                .split(|byte| *byte == 0)
+                .any(|entry| entry.starts_with(b"SODA_PANE_CAPABILITY="))
+            {
+                return raw;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let environment = |name| {
+        let prefix = format!("{name}=");
+        env.split(|byte| *byte == 0)
+            .find_map(|entry| entry.strip_prefix(prefix.as_bytes()))
+            .and_then(|value| std::str::from_utf8(value).ok())
+            .unwrap()
+    };
+    let socket = SocketAddr::from_abstract_name(environment(pane_invocation::SOCKET_ENV))
+        .unwrap()
+        .into();
+    let target = Target {
+        pane_id: a.pane,
+        run_id: a.run,
+    };
+    let capability = || Capability::parse(environment(pane_invocation::CAPABILITY_ENV)).unwrap();
+    let send = |event| {
+        let mut request = Request::status(target, capability());
+        request.operation = Operation::AgentReport(event);
+        let socket = &socket;
+        async move {
+            let mut stream = tokio::net::UnixStream::connect_addr(socket).await.unwrap();
+            stream.write_all(&request.encode()).await.unwrap();
+            let mut response = Vec::new();
+            tokio::time::timeout(WAIT, stream.take(2048).read_to_end(&mut response))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(Reply::parse(&response), Some(Reply::ReportAccepted(target)));
+        }
+    };
+    let ident = |value: Uuid| Id::parse(&value.to_string()).unwrap();
+    let document = panes.current().unwrap();
+    let workspace = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|item| item.id == a.workspace)
+        .unwrap();
+    let tab = workspace
+        .tabs
+        .iter()
+        .find(|tab| tab.panes.iter().any(|pane| pane.id == a.pane))
+        .unwrap();
+    let location = Location {
+        workspace: ident(a.workspace),
+        tab: ident(tab.id),
+        pane: ident(a.pane),
+        run: ident(a.run),
+    };
+    let scope = PromptScope::new(location, Engine::Claude, caller, pin).unwrap();
+    let session = || SessionId::parse("pty-agent-test").unwrap();
+    let ready = || Event::InputActivity {
+        engine: Engine::Claude,
+        session: session(),
+        state: InputActivity::Waiting,
+    };
+    assert!(
+        panes
+            .prompt_agent(scope.clone())
+            .await
+            .unwrap()
+            .session
+            .is_none()
+    );
+    send(Event::Start {
+        engine: Engine::Claude,
+        session: session(),
+        source: Source::Startup,
+    })
+    .await;
+    send(ready()).await;
+    let first = panes.prompt_agent(scope.clone()).await.unwrap();
+    assert!(first.run.is_current());
+    let old = first.waiting.unwrap();
+    panes
+        .call(
+            secret.clone(),
+            PaneOperation::Input(a.pane, a.run, grant.clone(), b"manual\n".to_vec()),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        panes
+            .submit_prompt(scope.clone(), session(), old, b"do not type\r".to_vec())
+            .await,
+        Err(Error::Conflict)
+    ));
+
+    send(ready()).await;
+    let now = panes
+        .prompt_agent(scope.clone())
+        .await
+        .unwrap()
+        .waiting
+        .unwrap();
+    let fixed = b"one tracked instruction\r";
+    let pending = panes
+        .submit_prompt(scope.clone(), session(), now, fixed.to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(WAIT, pending.wait()).await.unwrap(),
+        InputWrite::Written(fixed.len())
+    );
+    assert!(matches!(
+        panes
+            .submit_prompt(scope.clone(), session(), now, fixed.to_vec())
+            .await,
+        Err(Error::Conflict)
+    ));
+
+    send(ready()).await;
+    let old = panes
+        .prompt_agent(scope.clone())
+        .await
+        .unwrap()
+        .waiting
+        .unwrap();
+    send(Event::Start {
+        engine: Engine::Claude,
+        session: SessionId::parse("other-thread").unwrap(),
+        source: Source::Resume,
+    })
+    .await;
+    assert!(matches!(
+        panes
+            .submit_prompt(scope.clone(), session(), old, fixed.to_vec())
+            .await,
+        Err(Error::Conflict)
+    ));
+    link.stop();
+    assert!(peer.wait().await.complete);
+    assert!(panes.prompt_agent(scope).await.is_err());
+    a.finish().await;
+    b.finish().await;
+}

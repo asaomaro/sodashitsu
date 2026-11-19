@@ -26,3 +26,5 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 782 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+- T3で実PTY、ローカルソケットと実ブリッジのPinを使った対象試験が通過した。同じ通常権限から、現行の待機を一度消費して固定の入力を全バイト書けた。通常入力後の古い待機、消費済みの世代、会話の更新、物理接続の停止を拒否した。

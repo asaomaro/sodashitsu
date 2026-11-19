@@ -293,8 +293,17 @@ impl Reports {
 
     /// Compare the generation only within the current pane and run.
     pub fn input_waiting_at(&self, now: Instant) -> Option<WaitingGeneration> {
-        let elapsed = now.checked_duration_since(self.waiting_since?)?;
-        (elapsed < INPUT_WAIT_TTL).then_some(WaitingGeneration(self.waiting_generation))
+        self.input_waiting(now).map(|(generation, _)| generation)
+    }
+
+    /// The deadline stays tied to the observation chosen for the input.
+    pub fn input_waiting(&self, now: Instant) -> Option<(WaitingGeneration, Instant)> {
+        let received = self.waiting_since?;
+        let elapsed = now.checked_duration_since(received)?;
+        (elapsed < INPUT_WAIT_TTL).then_some((
+            WaitingGeneration(self.waiting_generation),
+            received + INPUT_WAIT_TTL,
+        ))
     }
 
     pub fn parent(&self) -> &State {

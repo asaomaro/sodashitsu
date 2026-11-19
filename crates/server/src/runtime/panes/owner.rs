@@ -33,6 +33,13 @@ enum Control {
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
+    #[cfg(target_os = "linux")]
+    PromptInput(
+        Arc<super::PromptScope>,
+        Vec<u8>,
+        Instant,
+        oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
+    ),
     Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
 }
 pub(super) struct Handle {
@@ -154,6 +161,19 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn input_tracked(
+        &self,
+        scope: Arc<super::PromptScope>,
+        bytes: Vec<u8>,
+        deadline: Instant,
+    ) -> Result<sodashitsu_pty::PendingInput> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::PromptInput(scope, bytes, deadline, send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::OutcomeUnknown)?
+    }
     pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<()> {
         let (send, receive) = oneshot::channel();
         self.send
@@ -197,6 +217,14 @@ impl Drop for Handle {
         self.stop();
     }
 }
+fn input_error(error: InputError) -> Error {
+    match error {
+        InputError::Full => Error::Busy,
+        InputError::TooLarge => Error::InvalidInput,
+        InputError::Closed => Error::Conflict,
+    }
+}
+
 fn control_error<T>(error: mpsc::error::TrySendError<T>) -> Error {
     match error {
         mpsc::error::TrySendError::Full(_) => Error::Busy,
@@ -572,8 +600,28 @@ async fn run(
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
-                            pty.try_write(&bytes).map(|_|bytes.len()).map_err(|err|match err {InputError::Full=>Error::Busy,InputError::TooLarge=>Error::InvalidInput,InputError::Closed=>Error::Conflict})
+                            pty.try_write(&bytes).map(|_|bytes.len()).map_err(input_error)
                         };if result.is_ok() && !observation.changed(){closing=true;pty.stop();controls.close();}let _=reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::PromptInput(scope, bytes, deadline, reply)) => {
+                        let result = if reply.is_closed() || Instant::now() >= deadline {
+                            Err(Error::Conflict)
+                        } else if bytes.is_empty() || bytes.len() > 8192 {
+                            Err(Error::InvalidInput)
+                        } else if !pending.is_empty() || pty.pending_write_chunks() != 0 {
+                            Err(Error::Busy)
+                        } else {
+                            scope.check().and_then(|()| {
+                                pty.try_write_tracked(&bytes, deadline).map_err(input_error)
+                            })
+                        };
+                        if result.is_ok() && !observation.changed() {
+                            closing = true;
+                            pty.stop();
+                            controls.close();
+                        }
+                        let _ = reply.send(result);
                     },
                     Some(Control::Resize(grant,geometry,reply))=>{
                         let prepared=if grant.check().is_err(){Err(Error::Unauthorized)}else if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
@@ -608,6 +656,10 @@ async fn run(
                 let _ = reply.send(Err(Error::Closed));
             }
             Control::Input(_, _, reply) => {
+                let _ = reply.send(Err(Error::Conflict));
+            }
+            #[cfg(target_os = "linux")]
+            Control::PromptInput(_, _, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
             Control::Resize(_, _, reply) => {

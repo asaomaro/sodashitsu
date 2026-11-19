@@ -169,10 +169,28 @@ impl Pin {
         self.entry.phase.subscribe()
     }
     pub fn check(&self, caller: &CallerGrant) -> Result<()> {
+        self.check_owner(caller)?;
+        caller.check()?;
+        self.check_connection()
+    }
+
+    /// Check a held scope without renewing the login on an idle poll.
+    pub fn check_held(&self, caller: &CallerGrant) -> Result<()> {
+        self.check_owner(caller)?;
+        if !caller.owner_current() {
+            return Err(Error::Unauthorized);
+        }
+        self.check_connection()
+    }
+
+    fn check_owner(&self, caller: &CallerGrant) -> Result<()> {
         if !caller.belongs_to(&self.inner.clients) || caller.owner() != self.entry.caller.owner() {
             return Err(Error::Unauthorized);
         }
-        caller.check()?;
+        Ok(())
+    }
+
+    fn check_connection(&self) -> Result<()> {
         self.entry.epoch.check()?;
         if *self.inner.stop.borrow()
             || *self.entry.released.borrow()

@@ -8,6 +8,8 @@ mod owner;
 mod question;
 pub(crate) mod render;
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::prompt_input::PromptScope;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) use question::{QuestionAuthor, QuestionOrigin};
 mod snapshot;
 #[cfg(target_os = "linux")]
@@ -123,6 +125,10 @@ enum Job {
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
+    #[cfg(target_os = "linux")]
+    PromptRead(hub::prompt_input::Read),
+    #[cfg(target_os = "linux")]
+    PromptWrite(hub::prompt_input::Write),
     #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,
