@@ -25,3 +25,7 @@ Git関連33件が通過した。実サーバーの通常Cookieで一覧、ステ
 ## T5 Gitの子の資源とgitlink
 
 実Gitと既存経路を含む35件が通過した。子でアドレス空間とCPUのsoft/hard上限を照合した。64MiBの追跡バイナリで、修正前は小さなパッチを返す一方、修正後は定形エラーになった。ローカルの無視設定がある状態で、親indexのgitlink追加・更新・削除は一覧と短いパッチで区別できた。追加した同じ試験を旧製品 `cb5d23b` に載せた負対照では2件が失敗し、試験用worktreeを復元した。[旧実装の再現](r1-negative-working-tree.log) [復元情報](r1-negative-working-tree.json)
+
+## 隔離した配布用バイナリ R2
+
+修正した `011cefb` を外部worktreeと専用HOME・ビルド先に固定し、Rust851件と実起動2本が終了コード0だった。Git子の資源制限と親gitlinkの試験を含む。通常のGit履歴・コミット・状態・差分と、ブリッジの拒否、停止でのGit回収を再確認した。外部worktreeの追跡差分はなく、恒久設定42本を復元した。[生出力](external-git-working-tree-r2.log) [検証情報](external-git-working-tree-r2.json)
