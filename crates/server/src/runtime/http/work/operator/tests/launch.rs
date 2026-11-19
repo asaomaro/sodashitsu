@@ -126,7 +126,7 @@ async fn marker(root: &Path) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_operator_launch_once_after_commit_and_supports_other_panes() {
-    let f = AgentHttpFixture::with_project(true).await;
+    let f = AgentHttpFixture::with_project().await;
     engine(&f, Some(ENGINE));
     let (ws, id) = socket(&f, &f.cookie).await;
     let (foreign, other_id) = socket(&f, &f.cookie).await;
@@ -242,7 +242,7 @@ async fn actual_operator_launch_once_after_commit_and_supports_other_panes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_operator_launch_disconnect_before_commit_leaves_only_an_ordinary_shell() {
-    let f = AgentHttpFixture::with_project(true).await;
+    let f = AgentHttpFixture::with_project().await;
     engine(&f, Some(ENGINE));
     let (ws, id) = socket(&f, &f.cookie).await;
     let launch = accept(&f, &id).await;
@@ -263,7 +263,7 @@ async fn actual_operator_launch_disconnect_before_commit_leaves_only_an_ordinary
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_operator_launch_reaps_a_child_if_its_reserved_tab_was_closed() {
-    let f = AgentHttpFixture::with_project(true).await;
+    let f = AgentHttpFixture::with_project().await;
     engine(&f, Some(ENGINE));
     let (ws, id) = socket(&f, &f.cookie).await;
     let launch = accept(&f, &id).await;
@@ -294,7 +294,7 @@ async fn actual_operator_launch_reaps_a_child_if_its_reserved_tab_was_closed() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_operator_launch_reports_missing_engine_and_os_spawn_failure() {
-    let f = AgentHttpFixture::with_project(true).await;
+    let f = AgentHttpFixture::with_project().await;
     engine(&f, None);
     let (ws, id) = socket(&f, &f.cookie).await;
     let launch = accept(&f, &id).await;
@@ -311,6 +311,34 @@ async fn actual_operator_launch_reports_missing_engine_and_os_spawn_failure() {
     assert_eq!(tabs(&f).tabs.len(), 2);
     let pane_id = json!(tabs(&f).tabs[1].focused_pane_id);
     assert_eq!(pane(&f, &pane_id, "start").await.status(), StatusCode::OK);
+    close(&f, ws, &id).await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_launch_rejects_project_replaced_before_os_spawn() {
+    let f = AgentHttpFixture::with_nested_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let launch = accept(&f, &id).await;
+    let (entered, release) = f.server.shared.panes.pause_next_operator_activation(false);
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    tokio::time::timeout(WAIT, entered).await.unwrap().unwrap();
+    let project = f.root.join("project");
+    let previous = f.root.join("previous-project");
+    fs::rename(&project, &previous).unwrap();
+    fs::create_dir(&project).unwrap();
+    release.send(()).unwrap();
+
+    let receipt = settled(&f, &launch).await;
+    assert_eq!(receipt["state"], "failed");
+    assert_eq!(receipt["failure"], "project_changed");
+    assert!(!previous.join("operator-marker").exists());
+    assert!(!project.join("operator-marker").exists());
+    let pane_id = json!(tabs(&f).tabs[1].focused_pane_id);
+    let status: Value = pane(&f, &pane_id, "status").await.json().await.unwrap();
+    assert_eq!(status["status"], "not_running");
+    assert!(status["run_id"].is_null());
     close(&f, ws, &id).await;
     f.finish().await;
 }

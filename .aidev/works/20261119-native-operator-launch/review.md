@@ -36,3 +36,17 @@ CHECK: ok
 FINDINGS: 0
 
 起動の実バイナリ、既存の依頼確認、公開API、PTYの環境と終了を独立点検した。
+
+### cross R1
+
+CHECK: findings
+FINDINGS: 1
+
+- [must] 最終の物理照合からHubでの確定・OS起動までにパスを差し替えると、保持した旧ディレクトリのFDで起動できる。実起動直前の照合とその間の差し替え試験を追加する。 — 根拠: `panes/operator_jobs.rs` と `panes/owner.rs` [conv:-]
+
+### T5
+
+CHECK: ok
+FINDINGS: 0
+
+保持したディレクトリと現在のプロジェクトをOSの起動を行うブロックで照合する。起動確定後にパスを差し替えた試験で、以前と新しいプロジェクト双方の未起動を確認した。

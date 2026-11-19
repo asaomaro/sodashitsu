@@ -21,23 +21,30 @@ pub(in crate::runtime) struct Fixture {
 }
 impl Fixture {
     pub(in crate::runtime) async fn new() -> Self {
-        Self::with_project(false).await
+        Self::build(None).await
     }
 
-    pub(in crate::runtime) async fn with_project(project: bool) -> Self {
+    pub(in crate::runtime) async fn with_project() -> Self {
+        Self::build(Some("")).await
+    }
+
+    pub(in crate::runtime) async fn with_nested_project() -> Self {
+        Self::build(Some("project")).await
+    }
+
+    async fn build(project: Option<&str>) -> Self {
         let root = std::env::temp_dir().join(format!("soda-agent-http-{}", new_id().unwrap()));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let state = root.join("state");
         fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
         let program = root.join("claude");
         fs::copy("/bin/cat", &program).unwrap();
-        let mut w = Workspace::single(
-            root.to_str().unwrap().into(),
-            program.to_str().unwrap().into(),
-        )
-        .unwrap();
-        if project {
-            w.project_dir = Some(root.to_str().unwrap().into());
+        let cwd = project.map_or_else(|| root.clone(), |name| root.join(name));
+        fs::create_dir_all(&cwd).unwrap();
+        let cwd = cwd.to_str().unwrap();
+        let mut w = Workspace::single(cwd.into(), program.to_str().unwrap().into()).unwrap();
+        if project.is_some() {
+            w.project_dir = Some(cwd.into());
         }
         let workspace = w.id;
         let pane = w.tabs[0].panes[0].id;

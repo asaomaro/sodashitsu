@@ -345,6 +345,7 @@ fn spawn_inner(
     if let Some(initial) = &initial {
         #[cfg(target_os = "linux")]
         {
+            initial.verify_before_spawn().map_err(|_| Error::Conflict)?;
             spec.program = initial.program().to_owned();
             spec.args = initial.args().to_vec();
             spec.cwd = initial.cwd().to_owned();

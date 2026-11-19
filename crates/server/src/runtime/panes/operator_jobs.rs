@@ -149,6 +149,7 @@ async fn execute(
             clients.fault();
             return Err(Activation::Unknown);
         }
+        Err(Error::Conflict) => return Err(failed(LaunchFailure::ProjectChanged)),
         Err(_) => return Err(failed(LaunchFailure::SpawnFailed)),
     };
     #[cfg(test)]

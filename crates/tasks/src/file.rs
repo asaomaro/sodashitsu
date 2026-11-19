@@ -15,6 +15,7 @@ mod linux {
             unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
         },
         path::PathBuf,
+        time::Duration,
     };
     struct Directory {
         logical: PathBuf,
@@ -142,6 +143,7 @@ mod linux {
         program: PathBuf,
         args: Vec<OsString>,
         directory: Directory,
+        verify_directory_on_spawn: bool,
     }
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Phase {
@@ -229,6 +231,7 @@ mod linux {
                 program: self.program,
                 args: self.args,
                 directory: self.directory,
+                verify_directory_on_spawn: false,
             }
         }
     }
@@ -251,6 +254,7 @@ mod linux {
                 program,
                 args: Vec::new(),
                 directory: Directory::open(root, cancel)?,
+                verify_directory_on_spawn: true,
             })
         }
 
@@ -258,6 +262,16 @@ mod linux {
             self.directory.check(cancel)?;
             if resolve(&paths(search_path)?, self.kind, cancel)?.as_ref() != Some(&self.program) {
                 return Err(Error::Changed);
+            }
+            Ok(())
+        }
+
+        /// Recheck the named project after the pane queue and blocking spawn wait.
+        /// The held descriptor prevents the old inode from being recycled.
+        pub fn verify_before_spawn(&self) -> Result<()> {
+            if self.verify_directory_on_spawn {
+                let cancel = Cancellation::new(Duration::from_secs(1)).map_err(artifact)?;
+                self.directory.check(&cancel)?;
             }
             Ok(())
         }
