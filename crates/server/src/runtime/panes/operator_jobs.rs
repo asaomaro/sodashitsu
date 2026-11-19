@@ -1,6 +1,6 @@
 //! Serialize publication and installation with other pane edits. Physical
 //! project checks and PTY startup run under the separate launch owner.
-use super::super::Hub;
+use super::super::{BindingRun, Hub};
 use super::*;
 use crate::runtime::operator_requests::OperatorLaunch;
 use sodashitsu_domain::{Edit, EditError, EditOutcome};
@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 type LaunchResult<T> = std::result::Result<T, Activation>;
 
 pub(in crate::runtime::panes) enum OperatorJob {
+    Binding(Location, oneshot::Sender<Result<BindingRun>>),
     Reserve(
         Arc<OperatorLaunch>,
         PublicationRouting,
@@ -218,6 +219,22 @@ fn enqueue(send: &mpsc::Sender<Job>, job: OperatorJob) -> LaunchResult<()> {
         })
 }
 
+impl Hub {
+    pub(in crate::runtime) async fn operator_binding_run(
+        &self,
+        location: Location,
+    ) -> Result<BindingRun> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::Operator(OperatorJob::Binding(location, reply)))
+            .map_err(super::super::queue_error)?;
+        tokio::time::timeout(std::time::Duration::from_secs(2), receive)
+            .await
+            .map_err(|_| Error::Busy)?
+            .map_err(|_| Error::Closed)?
+    }
+}
+
 impl Slot {
     pub(super) fn operator_pending(&self) -> bool {
         self.operator_hold
@@ -286,12 +303,50 @@ impl Drop for PublicationRouting {
 }
 
 impl State {
+    pub(super) fn operator_location_slot(&mut self, location: Location) -> Result<&mut Slot> {
+        let document = self.current()?;
+        let exists = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id == location.workspace.as_uuid())
+            .and_then(|workspace| {
+                workspace
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == location.tab.as_uuid())
+            })
+            .is_some_and(|tab| {
+                tab.panes
+                    .iter()
+                    .any(|pane| pane.id == location.pane.as_uuid())
+            });
+        if !exists {
+            return Err(Error::NotFound);
+        }
+        self.slots
+            .get_mut(&location.pane.as_uuid())
+            .filter(|slot| slot.active_run(location.run.as_uuid()))
+            .ok_or(Error::Conflict)
+    }
+
     pub(super) async fn operator_job(
         &mut self,
         job: OperatorJob,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) {
         match job {
+            OperatorJob::Binding(location, reply) => {
+                if !reply.is_closed() {
+                    let binding = self.operator_location_slot(location).and_then(|slot| {
+                        slot.handle
+                            .as_ref()
+                            .map(Handle::binding_run)
+                            .ok_or(Error::Conflict)
+                    });
+                    let _ = reply.send(binding);
+                }
+            }
             OperatorJob::Reserve(job, mut routing, reply) => {
                 let result = self.reserve_operator_pane(&job, live).await;
                 #[cfg(test)]

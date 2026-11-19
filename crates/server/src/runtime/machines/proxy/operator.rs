@@ -1,6 +1,6 @@
 use super::{
-    Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, Relay, Request, Scope,
-    StatusCode, header,
+    Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, OwnedSemaphorePermit, Relay,
+    Request, Scope, StatusCode, header,
 };
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_tasks::machine_operator::{self as wire, Reply};
@@ -21,6 +21,40 @@ impl Relay {
         request: &wire::Request,
         connection: Option<&ConnectionGrant>,
     ) -> std::result::Result<Reply, OperatorFailure> {
+        self.exchange_operator(scope, caller, request, connection, None)
+            .await
+    }
+
+    pub(in crate::runtime) async fn read_operator_project(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: wire::project_read::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+    ) -> std::result::Result<wire::project_read::Reply, OperatorFailure> {
+        let Reply::ProjectRead(reply) = self
+            .exchange_operator(
+                scope,
+                caller,
+                &wire::Request::ProjectRead(request),
+                None,
+                Some(slot),
+            )
+            .await?
+        else {
+            return Err(OperatorFailure::Unconfirmed);
+        };
+        Ok(reply)
+    }
+
+    async fn exchange_operator(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: &wire::Request,
+        connection: Option<&ConnectionGrant>,
+        settlement_slot: Option<Arc<OwnedSemaphorePermit>>,
+    ) -> std::result::Result<Reply, OperatorFailure> {
         use OperatorFailure::{Before, Refused, Unconfirmed};
 
         if caller.session().is_bridge() {
@@ -32,10 +66,10 @@ impl Relay {
                 | wire::Request::Finish { .. }
                 | wire::Request::TakePrompt { .. }
                 | wire::Request::CheckPrompt { .. }
-                | wire::Request::FinishPrompt { .. }
-                | wire::Request::ProjectRead(_),
+                | wire::Request::FinishPrompt { .. },
                 None,
             ) => {}
+            (wire::Request::ProjectRead(_), None) if settlement_slot.is_some() => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
                 if grant.is_normal_for(&self.clients) =>
             {
@@ -81,7 +115,13 @@ impl Relay {
             .body(Body::from(body))
             .map_err(|_| Before(Error::Internal))?;
         let observer = self
-            .enqueue(scope.clone(), caller.clone(), http, exchange.clone())
+            .enqueue(
+                scope.clone(),
+                caller.clone(),
+                http,
+                exchange.clone(),
+                settlement_slot,
+            )
             .map_err(Before)?;
         let reply = match observer.await {
             Ok(Ok(reply)) => reply,

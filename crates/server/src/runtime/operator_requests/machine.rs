@@ -1,4 +1,4 @@
-use super::{Broker, Failure, OperatorLaunch, launch::prepare_io};
+use super::{Broker, Failure, OperatorLaunch, launch::prepare_io, project_read};
 use crate::runtime::{
     Error,
     caller::CallerGrant,
@@ -405,6 +405,21 @@ impl Pending {
         else {
             return;
         };
+        let project =
+            match (result, &setup) {
+                (Activation::Launched(location), Some(_)) => wire::Claim::new(*claim.bytes())
+                    .ok()
+                    .map(|claim| project_read::Registration {
+                        relay: self.relay.clone(),
+                        caller: self.caller.clone(),
+                        pin: self.scope.clone(),
+                        workspace: self.target.workspace_id,
+                        request: self.target.request_id,
+                        claim,
+                        location,
+                    }),
+                _ => None,
+            };
         let followup = match (result, setup) {
             (Activation::Launched(location), Some(setup)) if setup.engine == Engine::Claude => {
                 wire::Claim::new(*claim.bytes())
@@ -435,13 +450,20 @@ impl Pending {
             self.caller.clone(),
             self.slot.clone(),
         );
+        let broker = self.broker.clone();
         runtime.spawn(async move {
             let _slot = slot;
             // The relay owns the bounded exchange until settlement. No response
             // can revoke or change the A receipt, and no failure is replayed.
-            let _ = relay.operator(&scope, &caller, &request, None).await;
+            let confirmed = matches!(
+                relay.operator(&scope, &caller, &request, None).await,
+                Ok(wire::Reply::Finished { .. })
+            );
             if let Some(followup) = followup {
                 followup.start();
+            }
+            if confirmed && let Some(project) = project {
+                let _ = broker.register_project_read(project).await;
             }
         });
     }

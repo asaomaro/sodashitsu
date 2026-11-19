@@ -85,8 +85,12 @@ async fn recorded(marker: &Path) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn launch_machine_request_once_in_a_private_local_pty() {
+    use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
+    use sodashitsu_tasks::machine_operator::project_read::Path as ProjectPath;
+
     let a = AgentHttpFixture::new().await;
     let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    fs::write(b.root.join("project/notes.md"), "the B project").unwrap();
     install_engine(&a);
     let caller = caller(&a);
     let (mut socket, grant) = screen(&a, &caller).await;
@@ -145,6 +149,83 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
     assert_eq!(engine["terminal"], true);
     assert_eq!(engine["pane"], receipt["location"]["pane_id"]);
     assert_eq!(engine["run"], receipt["location"]["run_id"]);
+    fs::write(cwd.join("notes.md"), "the A work directory").unwrap();
+    let target = PaneTarget {
+        pane_id: Uuid::parse_str(engine["pane"].as_str().unwrap()).unwrap(),
+        run_id: Uuid::parse_str(engine["run"].as_str().unwrap()).unwrap(),
+    };
+    let path = || ProjectPath::parse("notes.md").unwrap();
+    let broker = &a.server.shared.operator_requests;
+    let reply = tokio::time::timeout(WAIT, async {
+        loop {
+            match broker.read_operator_project(target, path()).await {
+                Ok(reply) => break reply,
+                Err(Error::NotFound) => tokio::time::sleep(Duration::from_millis(10)).await,
+                Err(error) => panic!("{error}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(reply.text(), "the B project");
+    let (observed, release) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_next_operator_observation();
+    let pending = tokio::spawn({
+        let broker = broker.clone();
+        async move { broker.read_operator_project(target, path()).await }
+    });
+    tokio::time::timeout(WAIT, observed).await.unwrap().unwrap();
+    pending.abort();
+    assert!(pending.await.unwrap_err().is_cancelled());
+    let second = broker.project_access(target).unwrap();
+    assert!(matches!(broker.project_access(target), Err(Error::Busy)));
+    release.send(()).unwrap();
+    drop(second);
+    assert_eq!(
+        broker
+            .read_operator_project(target, path())
+            .await
+            .unwrap()
+            .text(),
+        "the B project"
+    );
+    let (retiring, finish_retirement) = services.relay.pause_next_retirement();
+    assert_eq!(
+        broker
+            .read_operator_project(target, path())
+            .await
+            .unwrap()
+            .text(),
+        "the B project"
+    );
+    tokio::time::timeout(WAIT, retiring).await.unwrap().unwrap();
+    let second = broker.project_access(target).unwrap();
+    assert!(matches!(broker.project_access(target), Err(Error::Busy)));
+    finish_retirement.send(()).unwrap();
+    drop(second);
+    for foreign in [
+        PaneTarget {
+            pane_id: a.pane,
+            ..target
+        },
+        PaneTarget {
+            run_id: a.run,
+            ..target
+        },
+    ] {
+        assert_eq!(
+            broker
+                .read_operator_project(foreign, path())
+                .await
+                .unwrap_err(),
+            Error::NotFound
+        );
+    }
     let args = engine["argv"].as_array().unwrap();
     assert_eq!(args.len(), 1);
     assert!(
@@ -179,8 +260,22 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         StatusCode::UNAUTHORIZED,
     )
     .await;
+    let last_seen = a.server.shared.auth.session_last_seen_for_test(&a.secret());
+    assert_eq!(
+        broker
+            .read_operator_project(target, path())
+            .await
+            .unwrap()
+            .text(),
+        "the B project"
+    );
+    assert_eq!(
+        a.server.shared.auth.session_last_seen_for_test(&a.secret()),
+        last_seen
+    );
     link.stop();
     assert!(owner.wait().await.complete);
+    assert!(broker.read_operator_project(target, path()).await.is_err());
     a.finish().await;
     b.finish().await;
 }

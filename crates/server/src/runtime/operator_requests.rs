@@ -2,6 +2,7 @@
 mod launch;
 pub(in crate::runtime) use launch::LaunchJob;
 mod machine;
+pub(super) mod project_read;
 mod records;
 
 use super::{
@@ -161,6 +162,8 @@ pub(super) struct Broker {
     prompt_slots: Arc<Semaphore>,
     prompt_io_slots: Arc<Semaphore>,
     prompt_stop: watch::Sender<bool>,
+    project_reads: Mutex<std::collections::HashMap<Uuid, Arc<project_read::Scope>>>,
+    project_read_slots: Arc<Semaphore>,
     search_path: OsString,
     #[cfg(test)]
     test_launch_path: Mutex<Option<OsString>>,
@@ -196,6 +199,8 @@ impl Broker {
             prompt_slots: Arc::new(Semaphore::new(PROMPT_CAPACITY as usize)),
             prompt_io_slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             prompt_stop: watch::channel(false).0,
+            project_reads: Mutex::default(),
+            project_read_slots: Arc::new(Semaphore::new(project_read::ACTIVE_READS)),
             search_path: std::env::var_os("PATH").unwrap_or_default(),
             #[cfg(test)]
             test_launch_path: Mutex::new(None),
@@ -225,6 +230,7 @@ impl Broker {
             .map_err(|_| super::Error::ShutdownIncomplete)?;
         self.prompt_slots.close();
         self.prompt_io_slots.close();
+        self.drain_project_reads().await?;
         self.records
             .lock()
             .map_err(|_| super::Error::Internal)?

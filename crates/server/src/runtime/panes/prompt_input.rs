@@ -138,31 +138,11 @@ impl State {
             return Err(Error::Unauthorized);
         }
         scope.check()?;
-        let location = scope.location;
-        let document = self.current()?;
-        let exists = document
-            .snapshot()
-            .workspaces
-            .iter()
-            .find(|workspace| workspace.id == location.workspace.as_uuid())
-            .and_then(|workspace| {
-                workspace
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.id == location.tab.as_uuid())
-            })
-            .is_some_and(|tab| {
-                tab.panes
-                    .iter()
-                    .any(|pane| pane.id == location.pane.as_uuid())
-            });
-        if !exists {
-            return Err(Error::NotFound);
+        let slot = self.operator_location_slot(scope.location)?;
+        if slot.prompt_session_changed {
+            return Err(Error::Conflict);
         }
-        self.slots
-            .get_mut(&location.pane.as_uuid())
-            .filter(|slot| slot.active_run(location.run.as_uuid()) && !slot.prompt_session_changed)
-            .ok_or(Error::Conflict)
+        Ok(slot)
     }
 
     pub(super) fn prompt_read(&mut self, job: Read) {

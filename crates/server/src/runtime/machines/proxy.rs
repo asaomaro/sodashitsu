@@ -117,6 +117,9 @@ impl Exchange {
     }
 }
 
+#[cfg(test)]
+type RetirementPause = (oneshot::Sender<()>, oneshot::Receiver<()>);
+
 pub(in crate::runtime) struct Relay {
     slots: Arc<Semaphore>,
     stop: watch::Sender<bool>,
@@ -125,6 +128,8 @@ pub(in crate::runtime) struct Relay {
     clients: Arc<Clients>,
     store: Arc<Store>,
     manager: manager::Handle,
+    #[cfg(test)]
+    retirement_pause: std::sync::Mutex<Option<RetirementPause>>,
 }
 impl Relay {
     pub fn new(clients: Arc<Clients>, store: Arc<Store>, manager: manager::Handle) -> Arc<Self> {
@@ -136,8 +141,21 @@ impl Relay {
             clients,
             store,
             manager,
+            #[cfg(test)]
+            retirement_pause: std::sync::Mutex::new(None),
         })
     }
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_retirement(
+        &self,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, observed) = oneshot::channel();
+        let (release, resumed) = oneshot::channel();
+        let mut next = self.retirement_pause.lock().unwrap();
+        assert!(next.replace((entered, resumed)).is_none());
+        (observed, release)
+    }
+
     pub(in crate::runtime) fn check(&self, scope: &Scope, caller: &CallerGrant) -> Result<()> {
         scope.check(caller)?;
         self.check_service()
@@ -171,7 +189,7 @@ impl Relay {
         caller: CallerGrant,
         request: Request<Body>,
     ) -> Result<oneshot::Receiver<Outcome>> {
-        self.enqueue(scope, caller, request, Exchange::Http)
+        self.enqueue(scope, caller, request, Exchange::Http, None)
     }
     fn enqueue(
         self: &Arc<Self>,
@@ -179,6 +197,7 @@ impl Relay {
         caller: CallerGrant,
         request: Request<Body>,
         exchange: Exchange,
+        settlement_slot: Option<Arc<OwnedSemaphorePermit>>,
     ) -> Result<oneshot::Receiver<Outcome>> {
         if *self.stop.borrow() {
             return Err(Error::Closed);
@@ -201,6 +220,7 @@ impl Relay {
         let deadline = Instant::now() + DEADLINE;
         let (reply, observer) = oneshot::channel();
         tokio::spawn(async move {
+            let _settlement_slot = settlement_slot;
             let settled = forward(
                 &job.owner, scope, caller, request, exchange, deadline, reply,
             )
@@ -326,6 +346,14 @@ async fn forward(
         }
     });
     let _ = reply.send(result);
+    #[cfg(test)]
+    {
+        let pause = owner.retirement_pause.lock().unwrap().take();
+        if let Some((entered, resumed)) = pause {
+            let _ = entered.send(());
+            let _ = resumed.await;
+        }
+    }
     if retired.await {
         true
     } else {
