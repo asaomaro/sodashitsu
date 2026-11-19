@@ -5,6 +5,17 @@ use serde::Serialize;
 use std::sync::Arc;
 use uuid::Uuid;
 
+const MAX_LABEL_BYTES: usize = 256;
+
+pub(super) fn display_label(label: &str) -> String {
+    if label.len() <= MAX_LABEL_BYTES {
+        label.to_owned()
+    } else {
+        let end = label.floor_char_boundary(MAX_LABEL_BYTES - '…'.len_utf8());
+        format!("{}…", &label[..end])
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub(in crate::runtime) struct QuestionOrigin {
     pub workspace_id: Uuid,

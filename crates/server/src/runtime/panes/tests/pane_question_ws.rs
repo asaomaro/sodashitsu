@@ -251,3 +251,77 @@ async fn websocket_close_releases_question_registration_before_flushing() {
         f.finish().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_question_list_fits_the_websocket_with_long_origin_labels() {
+    let f = AgentHttpFixture::new().await;
+    let mut panes = vec![f.pane];
+    for _ in 1..8 {
+        let created = f
+            .client
+            .post(format!("{}/api/v1/workspaces", f.server.url()))
+            .header("cookie", &f.cookie)
+            .json(&json!({"cwd": f.root, "shell":"/bin/cat"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let created: Value = created.json().await.unwrap();
+        panes.push(created["pane_id"].as_str().unwrap().parse().unwrap());
+    }
+
+    let source = f.server.shared.panes.source();
+    let expected = source.current().unwrap();
+    let mut snapshot = expected.snapshot().clone();
+    let label = format!(
+        "{}日{}",
+        "\u{1}".repeat(252),
+        "\u{1}".repeat(16 * 1024 - 255)
+    );
+    for workspace in &mut snapshot.workspaces {
+        workspace.label = label.clone();
+        for tab in &mut workspace.tabs {
+            tab.label = label.clone();
+            for pane in &mut tab.panes {
+                pane.label = Some(label.clone());
+            }
+        }
+    }
+    source
+        .publish_fixture(
+            &expected,
+            std::sync::Arc::new(sodashitsu_domain::SessionDocument::new(snapshot).unwrap()),
+            &f.server.shared.clients,
+        )
+        .unwrap();
+
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    assert_eq!(
+        screen.call("question_subscribe", None).await["result"]["questions"],
+        json!([])
+    );
+    let mut callers = Vec::new();
+    for pane in &panes {
+        callers.push(ask(&f, *pane, &open_line(), true).await);
+        screen.changed().await;
+    }
+    let reply = screen.call("question_list", None).await;
+    assert!(reply.to_string().len() < 64 * 1024);
+    let rows = reply["result"]["questions"].as_array().unwrap();
+    assert_eq!(rows.len(), panes.len());
+    for row in rows {
+        let origin = &row["origin"];
+        assert!(
+            panes
+                .iter()
+                .any(|pane| origin["pane_id"] == pane.to_string())
+        );
+        for field in ["workspace_label", "tab_label", "pane_label"] {
+            let shown = origin[field].as_str().unwrap();
+            assert_eq!(shown, format!("{}…", "\u{1}".repeat(252)));
+        }
+    }
+    drop(callers);
+    screen.close().await;
+    f.finish().await;
+}

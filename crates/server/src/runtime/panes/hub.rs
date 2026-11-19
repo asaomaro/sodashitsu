@@ -730,7 +730,7 @@ impl State {
         &mut self,
         request: pane_invocation::Request,
     ) -> std::result::Result<super::QuestionAuthor, Failure> {
-        use super::{QuestionAuthor, QuestionOrigin};
+        use super::{QuestionAuthor, QuestionOrigin, question::display_label};
         if !matches!(request.operation, pane_invocation::Operation::Ask) {
             return Err(Failure::InvalidRequest);
         }
@@ -756,9 +756,9 @@ impl State {
                             tab_id: tab.id,
                             pane_id: pane.id,
                             run_id: target.run_id,
-                            workspace_label: workspace.label.clone(),
-                            tab_label: tab.label.clone(),
-                            pane_label: pane.label.clone(),
+                            workspace_label: display_label(&workspace.label),
+                            tab_label: display_label(&tab.label),
+                            pane_label: pane.label.as_deref().map(display_label),
                         })
                 })
             })

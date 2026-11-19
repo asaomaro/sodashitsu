@@ -12,7 +12,7 @@
 
 ## インターフェース
 
-- 現在の通常WebSocketで `question_subscribe`, `question_list`, `question_read`, `question_respond`, `question_unsubscribe` を使う。IDは現在の完全UUID。受信DTOは必須欄、最大8件の一覧、完全な発信元、フォームの型と上限を検証する。
+- 現在の通常WebSocketで `question_subscribe`, `question_list`, `question_read`, `question_respond`, `question_unsubscribe` を使う。IDは現在の完全UUID。受信DTOは必須欄、最大8件の一覧、完全な発信元、フォームの型と上限を検証する。発信元の表示名は最大256 UTF-8バイトに短縮し、IDはそのまま返す。最大8件の一覧でもWSの上限を越えない。
 - 本文は16KiB、回答はUTF-8のJSONで8KiBとする。回答は質問IDの自由入力、単一の選択肢値、複数の選択肢値とする。任意で未入力の欄は省略する。画面で検証したあともサーバーが最終判断する。
 - 登録はローカルの端末画面の接続で一度行う。利用可能になると保留件数を示し、登録と変更通知で一覧を取り直す。通知をまとめて扱い、取得中に届いた更新は一度取り直す。画面ごとの現在の接続と選択に本文を結び付ける。
 
