@@ -11,6 +11,7 @@ use tokio::{
     task::{JoinHandle, JoinSet},
     time::Instant,
 };
+mod project_read;
 mod question;
 
 const CONNECTIONS: usize = 16;
@@ -151,6 +152,11 @@ async fn connection(
         Some(request) if matches!(request.operation, Operation::Ask) => {
             let authenticated = Authenticated { request, deadline };
             question::serve(shared, reader, outbound, authenticated, initial).await;
+            return;
+        }
+        Some(request) if matches!(request.operation, Operation::ProjectRead) => {
+            let authenticated = Authenticated { request, deadline };
+            project_read::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         request => request,

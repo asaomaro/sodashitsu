@@ -1,6 +1,6 @@
 use super::{
-    Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, OwnedSemaphorePermit, Relay,
-    Request, Scope, StatusCode, header,
+    Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, Instant, OwnedSemaphorePermit,
+    ProjectReadLease, Relay, Request, Scope, StatusCode, header,
 };
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_tasks::machine_operator::{self as wire, Reply};
@@ -31,6 +31,7 @@ impl Relay {
         caller: &CallerGrant,
         request: wire::project_read::Request,
         slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
     ) -> std::result::Result<wire::project_read::Reply, OperatorFailure> {
         let Reply::ProjectRead(reply) = self
             .exchange_operator(
@@ -38,7 +39,10 @@ impl Relay {
                 caller,
                 &wire::Request::ProjectRead(request),
                 None,
-                Some(slot),
+                Some(ProjectReadLease {
+                    _slot: slot,
+                    deadline,
+                }),
             )
             .await?
         else {
@@ -53,7 +57,7 @@ impl Relay {
         caller: &CallerGrant,
         request: &wire::Request,
         connection: Option<&ConnectionGrant>,
-        settlement_slot: Option<Arc<OwnedSemaphorePermit>>,
+        project_read_lease: Option<ProjectReadLease>,
     ) -> std::result::Result<Reply, OperatorFailure> {
         use OperatorFailure::{Before, Refused, Unconfirmed};
 
@@ -69,7 +73,7 @@ impl Relay {
                 | wire::Request::FinishPrompt { .. },
                 None,
             ) => {}
-            (wire::Request::ProjectRead(_), None) if settlement_slot.is_some() => {}
+            (wire::Request::ProjectRead(_), None) if project_read_lease.is_some() => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
                 if grant.is_normal_for(&self.clients) =>
             {
@@ -120,7 +124,7 @@ impl Relay {
                 caller.clone(),
                 http,
                 exchange.clone(),
-                settlement_slot,
+                project_read_lease,
             )
             .map_err(Before)?;
         let reply = match observer.await {

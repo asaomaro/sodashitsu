@@ -6,6 +6,8 @@ use crate::{
 use serde_json::{Value, json as value};
 use uuid::Uuid;
 
+pub mod project_read;
+
 pub const SOCKET_ENV: &str = "SODA_PANE_SOCKET";
 pub const PANE_ENV: &str = "SODA_PANE_ID";
 pub const RUN_ENV: &str = "SODA_PANE_RUN_ID";
@@ -83,6 +85,7 @@ pub enum Operation {
     Status,
     AgentReport(Event),
     Ask,
+    ProjectRead,
 }
 
 impl Request {
@@ -100,6 +103,7 @@ impl Request {
         let operation = match fields.get("operation")?.as_str()? {
             "status" if fields.len() == 5 => Operation::Status,
             "ask" if fields.len() == 5 => Operation::Ask,
+            "operator_project_read" if fields.len() == 5 => Operation::ProjectRead,
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
@@ -117,6 +121,7 @@ impl Request {
             Operation::Status => "status",
             Operation::AgentReport(_) => "agent_report",
             Operation::Ask => "ask",
+            Operation::ProjectRead => "operator_project_read",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),

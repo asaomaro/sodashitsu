@@ -53,6 +53,11 @@ pub(in crate::runtime) struct Reply {
 
 type Outcome = std::result::Result<Reply, Failure>;
 
+struct ProjectReadLease {
+    _slot: Arc<OwnedSemaphorePermit>,
+    deadline: Instant,
+}
+
 #[derive(Clone)]
 enum Exchange {
     Http,
@@ -197,7 +202,7 @@ impl Relay {
         caller: CallerGrant,
         request: Request<Body>,
         exchange: Exchange,
-        settlement_slot: Option<Arc<OwnedSemaphorePermit>>,
+        project_read_lease: Option<ProjectReadLease>,
     ) -> Result<oneshot::Receiver<Outcome>> {
         if *self.stop.borrow() {
             return Err(Error::Closed);
@@ -218,9 +223,12 @@ impl Relay {
             return Err(Error::Closed);
         }
         let deadline = Instant::now() + DEADLINE;
+        let deadline = project_read_lease
+            .as_ref()
+            .map_or(deadline, |lease| lease.deadline.min(deadline));
         let (reply, observer) = oneshot::channel();
         tokio::spawn(async move {
-            let _settlement_slot = settlement_slot;
+            let _project_read_lease = project_read_lease;
             let settled = forward(
                 &job.owner, scope, caller, request, exchange, deadline, reply,
             )

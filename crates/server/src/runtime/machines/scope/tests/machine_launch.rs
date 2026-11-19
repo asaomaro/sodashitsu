@@ -273,6 +273,33 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         a.server.shared.auth.session_last_seen_for_test(&a.secret()),
         last_seen
     );
+    {
+        use sodashitsu_protocol::pane_invocation::{Failure, Reply, project_read};
+        let valid = prompt_reporter(&a, target.pane_id, target.run_id).await;
+        let normal = prompt_reporter(&a, a.pane, a.run).await;
+        assert_eq!(
+            normal.project_request(None).await.0,
+            Reply::Rejected(Failure::StalePane)
+        );
+        let request = project_read::encode_request("notes.md").unwrap();
+        let (ack, body) = valid.project_request(Some(&request)).await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            project_read::parse_reply("notes.md", &body).as_deref(),
+            Some("the B project")
+        );
+        let (ack, body) = valid.project_request(Some(b"{}\n")).await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            Reply::parse(&body),
+            Some(Reply::Rejected(Failure::InvalidRequest))
+        );
+        let mut duplicate = request.clone();
+        duplicate.extend_from_slice(&request);
+        let (ack, body) = valid.project_request(Some(&duplicate)).await;
+        assert_eq!(ack, Reply::Running(target));
+        assert!(body.is_empty());
+    }
     link.stop();
     assert!(owner.wait().await.complete);
     assert!(broker.read_operator_project(target, path()).await.is_err());
@@ -890,6 +917,35 @@ struct PromptReporter {
 }
 
 impl PromptReporter {
+    async fn project_request(
+        &self,
+        body: Option<&[u8]>,
+    ) -> (sodashitsu_protocol::pane_invocation::Reply, Vec<u8>) {
+        use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        let mut request = Request::status(self.target, Capability::new(*self.capability.bytes()));
+        request.operation = Operation::ProjectRead;
+        tokio::time::timeout(WAIT, async {
+            let socket = tokio::net::UnixStream::connect_addr(&self.socket)
+                .await
+                .unwrap();
+            let (read, mut write) = socket.into_split();
+            let mut reader = BufReader::new(read);
+            write.write_all(&request.encode()).await.unwrap();
+            let mut line = Vec::new();
+            reader.read_until(b'\n', &mut line).await.unwrap();
+            let ack = Reply::parse(&line).unwrap();
+            if let Some(body) = body {
+                write.write_all(body).await.unwrap();
+            }
+            let mut result = Vec::new();
+            reader.read_to_end(&mut result).await.unwrap();
+            (ack, result)
+        })
+        .await
+        .unwrap()
+    }
+
     async fn send(&self, event: sodashitsu_protocol::agent_report::Event) {
         use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
         let capability = Capability::new(*self.capability.bytes());

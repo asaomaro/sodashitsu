@@ -24,7 +24,6 @@ use std::{
 pub(super) const ACTIVE_READS: usize = 2;
 const MAX_REGISTRATIONS: usize = 32;
 const REGISTER_TIME: Duration = Duration::from_secs(10 * 60);
-const READ_TIME: Duration = Duration::from_secs(8);
 
 pub(super) struct Registration {
     pub relay: Arc<Relay>,
@@ -77,8 +76,9 @@ impl Access {
         &self,
         broker: &Broker,
         path: read::Path,
+        deadline: tokio::time::Instant,
     ) -> Result<read::Reply> {
-        let deadline = (Instant::now() + READ_TIME).min(self.scope.expires);
+        let deadline = deadline.min(self.scope.expires.into());
         let read = async {
             self.validate(broker).await?;
             let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
@@ -103,6 +103,7 @@ impl Access {
                     &registration.caller,
                     request,
                     Arc::clone(&self.slot),
+                    deadline,
                 )
                 .await
                 .map_err(|error| match error {
@@ -114,7 +115,7 @@ impl Access {
         };
         tokio::select! { biased;
             _ = self.ended() => Err(Error::Closed),
-            response = tokio::time::timeout_at(deadline.into(), read) => {
+            response = tokio::time::timeout_at(deadline, read) => {
                 response.map_err(|_| Error::Unavailable)?
             }
         }
@@ -179,7 +180,9 @@ impl Broker {
         pane: PaneTarget,
         path: read::Path,
     ) -> Result<read::Reply> {
-        self.project_access(pane)?.read(self, path).await
+        let deadline = tokio::time::Instant::now()
+            + sodashitsu_protocol::pane_invocation::project_read::EXCHANGE_TIMEOUT;
+        self.project_access(pane)?.read(self, path, deadline).await
     }
 
     pub(super) async fn drain_project_reads(&self) -> Result<()> {

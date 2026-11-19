@@ -51,3 +51,32 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 790 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## Aの対象実行と枠の回収
+
+Aの対象9件は成功した。Bで本文取得後に呼出元を取り消した場合と、Aの応答送信後でRelayのチャネル回収を止めた場合を別々に観測した。Relayの通信タスクが枠を保持しない時は、Bの処理中にも本来は拒否する3件目を受け付けた。
+
+```text
+running 1 test
+
+thread 'runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty' (1892676) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:186:5:
+assertion failed: matches!(broker.project_access(target), Err(Error::Busy))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'tokio-rt-worker' (1892683) panicked at crates/server/src/runtime/tasks/tests.rs:26:59:
+called `Result::unwrap()` on an `Err` value: Disconnected
+test runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 790 filtered out; finished in 0.22s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## 実行内ソケットとCLI
+
+最終の接続先本文コーデック2件、B側本文経路3件、AとBの起動・現行runの対象9件が成功した。実ソケットで現行の担当から本文を受け、通常pane、形式不正な本文、二件目の要求を拒否した。最大本文はローカルのJSON往復でも確認。受付時刻から8秒の期限をAのソケット・RelayとCLIで適用する。

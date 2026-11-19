@@ -779,7 +779,9 @@ impl State {
             Err(error) => return Reply::Rejected(error),
         };
         match request.operation {
-            pane_invocation::Operation::Status => Reply::Running(request.target),
+            pane_invocation::Operation::Status | pane_invocation::Operation::ProjectRead => {
+                Reply::Running(request.target)
+            }
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
                 let replaces_session = changes_parent
