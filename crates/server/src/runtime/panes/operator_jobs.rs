@@ -2,7 +2,7 @@
 //! project checks and PTY startup run under the separate launch owner.
 use super::super::Hub;
 use super::*;
-use crate::runtime::operator_requests::LaunchJob;
+use crate::runtime::operator_requests::OperatorLaunch;
 use sodashitsu_domain::{Edit, EditError, EditOutcome};
 use sodashitsu_persist::TargetEffect;
 use sodashitsu_tasks::{
@@ -16,13 +16,17 @@ type LaunchResult<T> = std::result::Result<T, Activation>;
 
 pub(in crate::runtime::panes) enum OperatorJob {
     Reserve(
-        Arc<LaunchJob>,
+        Arc<OperatorLaunch>,
         PublicationRouting,
         oneshot::Sender<LaunchResult<Reservation>>,
     ),
-    Commit(Arc<LaunchJob>, Location, oneshot::Sender<LaunchResult<()>>),
+    Commit(
+        Arc<OperatorLaunch>,
+        Location,
+        oneshot::Sender<LaunchResult<()>>,
+    ),
     Install(
-        Arc<LaunchJob>,
+        Arc<OperatorLaunch>,
         Location,
         Arc<Mutex<Option<Started>>>,
         oneshot::Sender<bool>,
@@ -106,7 +110,7 @@ impl Hub {
         self.send.max_capacity() - self.send.capacity()
     }
 
-    pub(in crate::runtime) fn launch_operator_job(&self, job: Arc<LaunchJob>) {
+    pub(in crate::runtime) fn launch_operator_job(&self, job: Arc<OperatorLaunch>) {
         let send = self.send.clone();
         let clients = self.clients.clone();
         let publications = self.operator_publications.clone();
@@ -131,7 +135,7 @@ async fn execute(
     send: &mpsc::Sender<Job>,
     clients: &Clients,
     publications: &Arc<Mutex<usize>>,
-    job: &Arc<LaunchJob>,
+    job: &Arc<OperatorLaunch>,
     #[cfg(test)] mut pause: Option<ActivationPause>,
 ) -> LaunchResult<Activation> {
     let initial = job.prepare(None).await.map_err(failed)?;
@@ -222,7 +226,7 @@ impl Slot {
             .is_some_and(|job| job.active())
     }
 
-    fn reserved_for(&self, job: &Arc<LaunchJob>) -> bool {
+    fn reserved_for(&self, job: &Arc<OperatorLaunch>) -> bool {
         self.handle.is_none()
             && self
                 .operator_hold
@@ -240,7 +244,7 @@ impl PublicationRouting {
     fn enqueue(
         send: &mpsc::Sender<Job>,
         publications: &Arc<Mutex<usize>>,
-        job: Arc<LaunchJob>,
+        job: Arc<OperatorLaunch>,
         reply: oneshot::Sender<LaunchResult<Reservation>>,
     ) -> LaunchResult<()> {
         let mut active = publications
@@ -329,7 +333,7 @@ impl State {
 
     async fn reserve_operator_pane(
         &mut self,
-        job: &Arc<LaunchJob>,
+        job: &Arc<OperatorLaunch>,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> LaunchResult<Reservation> {
         job.check().map_err(failed)?;
@@ -338,32 +342,47 @@ impl State {
             .path()
             .to_str()
             .ok_or(failed(LaunchFailure::ProjectChanged))?;
-        let change = expected
-            .plan(
-                Edit::AddTab {
-                    workspace_id: job.workspace(),
-                    cwd: cwd.into(),
-                    shell: "/bin/sh".into(),
-                },
-                now().map_err(preparation_error)?,
+        let (document, pane, workspace_id, tab_id) = if let Some(workspace_id) = job.workspace() {
+            let change = expected
+                .plan(
+                    Edit::AddTab {
+                        workspace_id,
+                        cwd: cwd.into(),
+                        shell: "/bin/sh".into(),
+                    },
+                    now().map_err(preparation_error)?,
+                )
+                .map_err(|error| {
+                    failed(match error {
+                        EditError::Limit => LaunchFailure::Capacity,
+                        EditError::NotFound | EditError::Conflict => LaunchFailure::ProjectChanged,
+                        _ => LaunchFailure::Internal,
+                    })
+                })?;
+            let EditOutcome::Tab { tab_id, pane_id } = change.outcome else {
+                return Err(failed(LaunchFailure::Internal));
+            };
+            let pane = change
+                .added
+                .into_iter()
+                .next()
+                .filter(|pane| pane.id == pane_id)
+                .ok_or(failed(LaunchFailure::Internal))?;
+            (change.document, pane, workspace_id, tab_id)
+        } else {
+            if self.pane_count().map_err(preparation_error)? >= sodashitsu_domain::MAX_PANES {
+                return Err(failed(LaunchFailure::Capacity));
+            }
+            self.plan_workspace(
+                &expected,
+                cwd.into(),
+                "/bin/sh".into(),
+                Some("接続先の作業"),
             )
-            .map_err(|error| {
-                failed(match error {
-                    EditError::Limit => LaunchFailure::Capacity,
-                    EditError::NotFound | EditError::Conflict => LaunchFailure::ProjectChanged,
-                    _ => LaunchFailure::Internal,
-                })
-            })?;
-        super::super::preflight(&change.document).map_err(|_| failed(LaunchFailure::Capacity))?;
-        let EditOutcome::Tab { tab_id, pane_id } = change.outcome else {
-            return Err(failed(LaunchFailure::Internal));
+            .map_err(preparation_error)?
         };
-        let pane = change
-            .added
-            .into_iter()
-            .next()
-            .filter(|pane| pane.id == pane_id)
-            .ok_or(failed(LaunchFailure::Internal))?;
+        super::super::preflight(&document).map_err(|_| failed(LaunchFailure::Capacity))?;
+        let pane_id = pane.id;
         let run = self.prepare_run().map_err(preparation_error)?;
         let spec = self
             .interactive_spawn(&pane, &run)
@@ -371,7 +390,7 @@ impl State {
         let wire_id =
             |id: Uuid| Id::parse(&id.to_string()).map_err(|_| failed(LaunchFailure::Internal));
         let location = Location {
-            workspace: wire_id(job.workspace())?,
+            workspace: wire_id(workspace_id)?,
             tab: wire_id(tab_id)?,
             pane: wire_id(pane_id)?,
             run: wire_id(run.id)?,
@@ -381,8 +400,7 @@ impl State {
         let source = self.source.clone();
         let files = self.files.clone();
         let clients = self.clients.clone();
-        let publish =
-            Self::publish_domain(&source, &files, &clients, expected, change.document, true);
+        let publish = Self::publish_domain(&source, &files, &clients, expected, document, true);
         tokio::pin!(publish);
         let saved = loop {
             tokio::select! {
@@ -435,7 +453,7 @@ impl State {
 
     fn operator_pane(
         &mut self,
-        job: &Arc<LaunchJob>,
+        job: &Arc<OperatorLaunch>,
         location: Location,
     ) -> LaunchResult<&mut Slot> {
         if self.clients.status() != Status::Running {
@@ -449,7 +467,7 @@ impl State {
 
     fn install_operator_pane(
         &mut self,
-        job: &Arc<LaunchJob>,
+        job: &Arc<OperatorLaunch>,
         location: Location,
         handoff: &Mutex<Option<Started>>,
     ) -> bool {

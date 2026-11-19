@@ -12,7 +12,7 @@
   AC: AC2, AC3
   点検: 所有、名前とFD、最大のUTF-8、固定したCLI、通常復元。
   検証: 置換、過大、同名ディレクトリ、実行体不在、指示をargvのデータにすること。
-- [ ] T3: Aの通常承認をBの引受、現在性の確認、Hubと実PTYへつなぐ。
+- [x] T3: Aの通常承認をBの引受、現在性の確認、Hubと実PTYへつなぐ。
   対象: runtime/machines、runtime/operator_requests、runtime/panes、HTTPの操作。
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4

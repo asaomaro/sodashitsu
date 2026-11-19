@@ -1,4 +1,16 @@
-use crate::runtime::storage::StateFiles;
+use super::{Broker, Failure, OperatorLaunch, launch::prepare_io};
+use crate::runtime::{
+    Error,
+    caller::CallerGrant,
+    lifecycle::ConnectionGrant,
+    machines::{
+        Handle,
+        proxy::{OperatorFailure, Relay},
+        scope::Pin,
+    },
+    storage::StateFiles,
+};
+use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_persist::{
     Kind,
     file::{Identity, ParentDir},
@@ -6,12 +18,21 @@ use sodashitsu_persist::{
 };
 use sodashitsu_protocol::agent_report::Engine;
 use sodashitsu_tasks::{
-    Cancellation, Id, InitialLaunch, machine_operator::Instruction, operator::LaunchFailure,
+    Cancellation, Id, InitialLaunch,
+    machine_launch::{Admission, Owner, Receipt, Request, Target, Ticket},
+    machine_operator::{self as wire, Instruction},
+    operator::{Activation, LaunchFailure},
 };
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
+use tokio::sync::OwnedSemaphorePermit;
 
 type Result<T> = std::result::Result<T, LaunchFailure>;
 
@@ -104,6 +125,332 @@ fn directory_failure(error: sodashitsu_persist::Error) -> LaunchFailure {
     match error.kind {
         Kind::Cancelled | Kind::TimedOut | Kind::InvalidTimeout => LaunchFailure::Cancelled,
         _ => LaunchFailure::ProjectChanged,
+    }
+}
+
+struct Pending {
+    broker: Arc<Broker>,
+    files: Arc<StateFiles>,
+    relay: Arc<Relay>,
+    scope: Pin,
+    caller: CallerGrant,
+    connection: ConnectionGrant,
+    target: Target,
+    ticket: Ticket,
+    deadline: Instant,
+    slot: Arc<OwnedSemaphorePermit>,
+    finished: AtomicBool,
+}
+
+pub(in crate::runtime) struct Job {
+    pending: Pending,
+    work: Arc<WorkingDirectory>,
+    engine: Engine,
+    remote_check: wire::Request,
+    instruction: Mutex<Option<Instruction>>,
+}
+
+impl Broker {
+    pub(in crate::runtime) fn machine_launch(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        screen: Id,
+        request: Request,
+        machines: &Handle,
+        files: &Arc<StateFiles>,
+    ) -> super::Result<Receipt> {
+        self.check(&caller, super::deadline())?;
+        let connection = caller
+            .connection(screen.as_uuid())
+            .map_err(authority_failure)?;
+        if !connection.is_normal_for(&self.clients) {
+            return Err(Failure::Unauthorized);
+        }
+        let owner = Owner::new(caller.owner(), screen);
+        let (operation_id, target) = match request {
+            Request::Launch {
+                operation_id,
+                target,
+            } => (operation_id, target),
+            Request::Status { operation_id } => {
+                let mut ledger = self.machine_ledger.lock().map_err(|_| Failure::Internal)?;
+                caller
+                    .check_connection(&connection)
+                    .map_err(authority_failure)?;
+                return ledger
+                    .status(self.clock.monotonic_ms(), owner, operation_id)
+                    .ok_or(Failure::NotFound);
+            }
+        };
+        let scope = machines
+            .pin_current(
+                &caller,
+                target.scope_id.as_uuid(),
+                target.connection_id.as_uuid(),
+            )
+            .map_err(authority_failure)?;
+        if !scope
+            .capabilities()
+            .iter()
+            .any(|value| value == OPERATOR_REQUESTS_CAPABILITY)
+        {
+            return Err(Failure::Changed);
+        }
+        let peer = Id::parse(&scope.peer().to_string()).map_err(|_| Failure::Internal)?;
+        let (receipt, ticket, slot, deadline) = {
+            let mut ledger = self.machine_ledger.lock().map_err(|_| Failure::Internal)?;
+            caller
+                .check_connection(&connection)
+                .map_err(authority_failure)?;
+            machines
+                .relay
+                .check(&scope, &caller)
+                .map_err(authority_failure)?;
+            let now = self.clock.monotonic_ms();
+            let (receipt, ticket) = match ledger
+                .begin(now, owner, peer, operation_id, target)
+                .map_err(|error| match error {
+                    sodashitsu_tasks::Error::Changed => Failure::Changed,
+                    sodashitsu_tasks::Error::Busy => Failure::Busy,
+                    _ => Failure::Internal,
+                })? {
+                Admission::Known(receipt) => return Ok(receipt),
+                Admission::Accepted(receipt, ticket) => (receipt, ticket),
+            };
+            let Ok(slot) = self.launch_slots.clone().try_acquire_owned() else {
+                return ledger
+                    .complete(now, &ticket, Activation::Failed(LaunchFailure::Capacity))
+                    .map_err(|_| Failure::Internal);
+            };
+            let deadline = Instant::now() + Duration::from_millis(ticket.deadline_ms() - now);
+            (receipt, ticket, slot, deadline)
+        };
+        let job = Pending {
+            broker: self.clone(),
+            files: files.clone(),
+            relay: machines.relay.clone(),
+            scope,
+            caller,
+            connection,
+            target,
+            ticket,
+            deadline,
+            slot: Arc::new(slot),
+            finished: AtomicBool::new(false),
+        };
+        tokio::spawn(job.run(peer));
+        Ok(receipt)
+    }
+}
+
+impl Pending {
+    fn check(&self) -> Result<()> {
+        if self.finished.load(Ordering::Acquire) || Instant::now() >= self.deadline {
+            return Err(LaunchFailure::Cancelled);
+        }
+        self.caller
+            .check_connection(&self.connection)
+            .map_err(remote_failure)?;
+        self.relay
+            .check(&self.scope, &self.caller)
+            .map_err(remote_failure)
+    }
+
+    async fn exchange(
+        &self,
+        request: &wire::Request,
+    ) -> std::result::Result<wire::Reply, OperatorFailure> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(OperatorFailure::Before(Error::Closed));
+        }
+        tokio::time::timeout(
+            remaining,
+            self.relay
+                .operator(&self.scope, &self.caller, request, Some(&self.connection)),
+        )
+        .await
+        .unwrap_or(Err(OperatorFailure::Unconfirmed))
+    }
+
+    async fn claim(
+        &self,
+        peer: Id,
+    ) -> std::result::Result<(Arc<WorkingDirectory>, Engine, Instruction, wire::Claim), Activation>
+    {
+        self.check().map_err(Activation::Failed)?;
+        let workspace_id = self.target.workspace_id;
+        let claim = wire::Request::Claim {
+            workspace_id,
+            request_id: self.target.request_id,
+        };
+        let wire::Reply::Claimed {
+            request,
+            instruction,
+            claim,
+        } = self.exchange(&claim).await.map_err(|error| match error {
+            OperatorFailure::Unconfirmed => Activation::Unknown,
+            OperatorFailure::Before(reason) | OperatorFailure::Refused(reason) => {
+                Activation::Failed(remote_failure(reason))
+            }
+        })?
+        else {
+            return Err(Activation::Unknown);
+        };
+        self.broker
+            .machine_ledger
+            .lock()
+            .map_err(|_| Activation::Unknown)?
+            .starting(&self.ticket)
+            .map_err(|_| Activation::Unknown)?;
+        self.check().map_err(Activation::Failed)?;
+        let files = self.files.clone();
+        let work = self
+            .prepare_io(move |context, _| {
+                WorkingDirectory::prepare(&files, context, peer, workspace_id)
+            })
+            .await
+            .map_err(Activation::Failed)?;
+        Ok((Arc::new(work), request.origin.kind(), instruction, claim))
+    }
+
+    async fn run(self, peer: Id) {
+        match self.claim(peer).await {
+            Ok((work, engine, instruction, claim)) => {
+                let panes = self.broker.panes.clone();
+                let remote_check = wire::Request::Check {
+                    workspace_id: self.target.workspace_id,
+                    request_id: self.target.request_id,
+                    claim,
+                };
+                panes.launch_operator_job(Arc::new(OperatorLaunch::Machine(Job {
+                    pending: self,
+                    work,
+                    engine,
+                    remote_check,
+                    instruction: Mutex::new(Some(instruction)),
+                })));
+            }
+            Err(activation) => self.finish(activation),
+        }
+    }
+
+    async fn prepare_io<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Context, &Cancellation) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let result = prepare_io(
+            &self.broker,
+            self.deadline,
+            &self.connection,
+            self.slot.clone(),
+            work,
+        )
+        .await?;
+        self.check()?;
+        result
+    }
+
+    fn finish(&self, activation: Activation) {
+        if self.finished.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let settled = self.broker.machine_ledger.lock().is_ok_and(|mut ledger| {
+            ledger
+                .complete(self.broker.clock.monotonic_ms(), &self.ticket, activation)
+                .is_ok()
+        });
+        if !settled {
+            self.broker.clients.fault();
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.finish(Activation::Unknown);
+    }
+}
+
+impl Job {
+    pub(super) fn path(&self) -> &Path {
+        self.work.path()
+    }
+
+    pub(super) fn deadline(&self) -> Instant {
+        self.pending.deadline
+    }
+
+    pub(super) fn check(&self) -> Result<()> {
+        self.pending.check()
+    }
+
+    pub(super) fn active(&self) -> bool {
+        !self.pending.finished.load(Ordering::Acquire)
+    }
+
+    pub(super) fn finish(&self, activation: Activation) {
+        self.pending.finish(activation);
+    }
+
+    pub(super) async fn prepare(&self, existing: Option<InitialLaunch>) -> Result<InitialLaunch> {
+        self.check()?;
+        let work = self.work.clone();
+        let files = self.pending.files.clone();
+        let search = self.pending.broker.launch_path();
+        if let Some(initial) = existing {
+            let initial = self
+                .pending
+                .prepare_io(move |context, cancel| {
+                    work.check(&files, context)?;
+                    initial
+                        .revalidate(&search, cancel)
+                        .map_err(super::launch::preparation_failure)?;
+                    Ok(initial)
+                })
+                .await?;
+            match self.pending.exchange(&self.remote_check).await {
+                Ok(wire::Reply::Current { .. }) => self.check()?,
+                Err(OperatorFailure::Before(error) | OperatorFailure::Refused(error)) => {
+                    return Err(remote_failure(error));
+                }
+                _ => return Err(LaunchFailure::Cancelled),
+            }
+            return Ok(initial);
+        }
+        let instruction = self
+            .instruction
+            .lock()
+            .map_err(|_| LaunchFailure::Internal)?
+            .take()
+            .ok_or(LaunchFailure::Internal)?;
+        let engine = self.engine;
+        self.pending
+            .prepare_io(move |context, cancel| {
+                work.check(&files, context)?;
+                work.launch(engine, &instruction, &search, cancel)
+            })
+            .await
+    }
+}
+
+fn authority_failure(error: Error) -> Failure {
+    match error {
+        Error::Unauthorized => Failure::Unauthorized,
+        Error::NotFound => Failure::NotFound,
+        Error::Conflict | Error::Closed | Error::Unsupported => Failure::Changed,
+        Error::Busy => Failure::Busy,
+        Error::Unavailable => Failure::Unavailable,
+        _ => Failure::Internal,
+    }
+}
+
+fn remote_failure(error: Error) -> LaunchFailure {
+    match error {
+        Error::Unauthorized | Error::Closed | Error::Unavailable => LaunchFailure::Cancelled,
+        Error::NotFound | Error::Conflict | Error::Unsupported => LaunchFailure::ProjectChanged,
+        Error::Busy | Error::ResourceLimit => LaunchFailure::Capacity,
+        _ => LaunchFailure::Internal,
     }
 }
 

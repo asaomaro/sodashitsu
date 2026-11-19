@@ -11,6 +11,8 @@ use sodashitsu_work_inspection::{self as core, limits};
 #[cfg(target_os = "linux")]
 mod extension_operator;
 #[cfg(target_os = "linux")]
+mod machine_launch;
+#[cfg(target_os = "linux")]
 mod machine_operator;
 #[cfg(target_os = "linux")]
 mod memory;
@@ -47,6 +49,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             machine_operator::PATH,
             post(machine_operator::list).layer(DefaultBodyLimit::max(machine_operator::BODY_BYTES)),
+        )
+        .route(
+            machine_launch::PATH,
+            post(machine_launch::execute).layer(DefaultBodyLimit::max(machine_launch::BODY_BYTES)),
         );
     router
 }
@@ -54,7 +60,12 @@ fn known(path: &str) -> bool {
     #[cfg(target_os = "linux")]
     if matches!(
         path,
-        BINDING | memory::PATH | operator::PATH | extension_operator::PATH | machine_operator::PATH
+        BINDING
+            | memory::PATH
+            | operator::PATH
+            | extension_operator::PATH
+            | machine_operator::PATH
+            | machine_launch::PATH
     ) {
         return true;
     }
@@ -75,7 +86,12 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     #[cfg(target_os = "linux")]
     if matches!(
         request.uri().path(),
-        BINDING | memory::PATH | operator::PATH | extension_operator::PATH | machine_operator::PATH
+        BINDING
+            | memory::PATH
+            | operator::PATH
+            | extension_operator::PATH
+            | machine_operator::PATH
+            | machine_launch::PATH
     ) && shared.actor.is_some()
     {
         return Some(error(Failure::NotFound));
@@ -142,6 +158,10 @@ pub(super) fn body_limit(request: &Request) -> Option<usize> {
     #[cfg(target_os = "linux")]
     if request.uri().path() == machine_operator::PATH {
         return Some(machine_operator::BODY_BYTES);
+    }
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == machine_launch::PATH {
+        return Some(machine_launch::BODY_BYTES);
     }
     known(request.uri().path()).then_some(limits::SMALL_BYTES)
 }

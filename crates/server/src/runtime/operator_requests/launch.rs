@@ -39,7 +39,8 @@ impl Broker {
         let connection = caller.connection(connection).map_err(runtime_failure)?;
         let (summary, job) = self.begin_launch(caller, connection, request, claim, deadline)?;
         if let Some(job) = job {
-            self.panes.launch_operator_job(Arc::new(job));
+            self.panes
+                .launch_operator_job(Arc::new(OperatorLaunch::Local(job)));
         }
         Ok(Reply::Single(summary))
     }
@@ -155,16 +156,7 @@ impl LaunchJob {
         &self,
         existing: Option<InitialLaunch>,
     ) -> Preparation<InitialLaunch> {
-        let path = self.broker.search_path.clone();
-        #[cfg(test)]
-        let path = self
-            .broker
-            .test_launch_path
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or(path);
-        self.prepare_path(existing, path).await
+        self.prepare_path(existing, self.broker.launch_path()).await
     }
 
     async fn prepare_path(
@@ -173,51 +165,17 @@ impl LaunchJob {
         search: OsString,
     ) -> Preparation<InitialLaunch> {
         self.check()?;
-        let mut shutdown = self.broker.clients.subscribe();
-        let mut disconnected = Some(
-            self.connection
-                .cancellation()
-                .map_err(|_| LaunchFailure::Cancelled)?,
-        );
-        if *shutdown.borrow() != Status::Running {
-            return Err(LaunchFailure::Cancelled);
-        }
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
-        let cancel = Cancellation::new(remaining).map_err(|_| LaunchFailure::Cancelled)?;
-        let signal = cancel.clone();
         let origin = self.origin.clone();
-        let slot = self.slot.clone();
-        let operation = self
-            .broker
-            .launch_pool
-            .start(remaining, move |context| {
-                let _slot = slot;
-                Ok(prepare_project(
-                    context, &origin, &search, &cancel, existing,
-                ))
-            })
-            .map_err(|error| match error.kind {
-                Kind::PoolFull => LaunchFailure::Capacity,
-                Kind::Cancelled | Kind::TimedOut | Kind::InvalidTimeout => LaunchFailure::Cancelled,
-                _ => LaunchFailure::Internal,
-            })?;
-        let control = operation.cancellation();
-        let wait = operation.wait();
-        tokio::pin!(wait);
-        let output = tokio::select! { biased;
-            _ = shutdown.changed() => { signal.cancel(); control.cancel(); wait.await },
-            _ = disconnected_screen(&mut disconnected) => { signal.cancel(); control.cancel(); wait.await },
-            output = &mut wait => output,
-        };
-        control.settled().await;
-        match output {
-            Outcome::Finished(Ok(result)) => {
-                self.check()?;
-                result
-            }
-            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(LaunchFailure::Cancelled),
-            _ => Err(LaunchFailure::Internal),
-        }
+        let result = prepare_io(
+            &self.broker,
+            self.deadline,
+            &self.connection,
+            self.slot.clone(),
+            move |context, cancel| prepare_project(context, &origin, &search, cancel, existing),
+        )
+        .await?;
+        self.check()?;
+        result
     }
 
     pub(in crate::runtime) fn finish(&self, result: Activation) {
@@ -246,6 +204,66 @@ impl LaunchJob {
 impl Drop for LaunchJob {
     fn drop(&mut self) {
         self.finish(Activation::Unknown);
+    }
+}
+
+impl Broker {
+    pub(super) fn launch_path(&self) -> OsString {
+        let path = self.search_path.clone();
+        #[cfg(test)]
+        let path = self
+            .test_launch_path
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or(path);
+        path
+    }
+}
+
+pub(super) async fn prepare_io<T: Send + 'static>(
+    broker: &Broker,
+    deadline: Instant,
+    connection: &ConnectionGrant,
+    slot: Arc<OwnedSemaphorePermit>,
+    work: impl FnOnce(&Context, &Cancellation) -> Preparation<T> + Send + 'static,
+) -> Preparation<Preparation<T>> {
+    let mut shutdown = broker.clients.subscribe();
+    let mut disconnected = Some(
+        connection
+            .cancellation()
+            .map_err(|_| LaunchFailure::Cancelled)?,
+    );
+    if *shutdown.borrow() != Status::Running {
+        return Err(LaunchFailure::Cancelled);
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let cancel = Cancellation::new(remaining).map_err(|_| LaunchFailure::Cancelled)?;
+    let signal = cancel.clone();
+    let operation = broker
+        .launch_pool
+        .start(remaining, move |context| {
+            let _slot = slot;
+            Ok(work(context, &cancel))
+        })
+        .map_err(|error| match error.kind {
+            Kind::PoolFull => LaunchFailure::Capacity,
+            Kind::Cancelled | Kind::TimedOut | Kind::InvalidTimeout => LaunchFailure::Cancelled,
+            _ => LaunchFailure::Internal,
+        })?;
+    let control = operation.cancellation();
+    let wait = operation.wait();
+    tokio::pin!(wait);
+    let output = tokio::select! { biased;
+        _ = shutdown.changed() => { signal.cancel(); control.cancel(); wait.await },
+        _ = disconnected_screen(&mut disconnected) => { signal.cancel(); control.cancel(); wait.await },
+        output = &mut wait => output,
+    };
+    control.settled().await;
+    match output {
+        Outcome::Finished(Ok(result)) => Ok(result),
+        Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(LaunchFailure::Cancelled),
+        _ => Err(LaunchFailure::Internal),
     }
 }
 

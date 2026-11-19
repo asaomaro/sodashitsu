@@ -1,10 +1,6 @@
 //! Operator launch requests owned by this runtime's current authenticated actors.
 mod launch;
 pub(in crate::runtime) use launch::LaunchJob;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "遠隔起動のジョブを次のタスクで接続する")
-)]
 mod machine;
 mod records;
 
@@ -35,6 +31,79 @@ use std::{
 };
 use tokio::sync::{Semaphore, watch};
 use uuid::Uuid;
+
+pub(in crate::runtime) enum OperatorLaunch {
+    Local(LaunchJob),
+    Machine(machine::Job),
+}
+
+impl OperatorLaunch {
+    pub(in crate::runtime) fn workspace(&self) -> Option<Uuid> {
+        match self {
+            Self::Local(job) => Some(job.workspace()),
+            Self::Machine(_) => None,
+        }
+    }
+
+    pub(in crate::runtime) fn path(&self) -> &std::path::Path {
+        match self {
+            Self::Local(job) => job.path(),
+            Self::Machine(job) => job.path(),
+        }
+    }
+
+    pub(in crate::runtime) fn deadline(&self) -> Instant {
+        match self {
+            Self::Local(job) => job.deadline(),
+            Self::Machine(job) => job.deadline(),
+        }
+    }
+
+    pub(in crate::runtime) fn check(
+        &self,
+    ) -> std::result::Result<(), sodashitsu_tasks::operator::LaunchFailure> {
+        match self {
+            Self::Local(job) => job.check(),
+            Self::Machine(job) => job.check(),
+        }
+    }
+
+    pub(in crate::runtime) fn commit(
+        &self,
+    ) -> std::result::Result<(), sodashitsu_tasks::operator::LaunchFailure> {
+        match self {
+            Self::Local(job) => job.commit(),
+            Self::Machine(job) => job.check(),
+        }
+    }
+
+    pub(in crate::runtime) fn active(&self) -> bool {
+        match self {
+            Self::Local(job) => job.active(),
+            Self::Machine(job) => job.active(),
+        }
+    }
+
+    pub(in crate::runtime) async fn prepare(
+        &self,
+        existing: Option<sodashitsu_tasks::InitialLaunch>,
+    ) -> std::result::Result<
+        sodashitsu_tasks::InitialLaunch,
+        sodashitsu_tasks::operator::LaunchFailure,
+    > {
+        match self {
+            Self::Local(job) => job.prepare(existing).await,
+            Self::Machine(job) => job.prepare(existing).await,
+        }
+    }
+
+    pub(in crate::runtime) fn finish(&self, result: sodashitsu_tasks::operator::Activation) {
+        match self {
+            Self::Local(job) => job.finish(result),
+            Self::Machine(job) => job.finish(result),
+        }
+    }
+}
 
 const CAPACITY: u32 = 2;
 const TIME: Duration = Duration::from_secs(4);
@@ -83,6 +152,7 @@ pub(super) struct Broker {
     clients: Arc<Clients>,
     clock: Arc<dyn Clock>,
     records: Mutex<Records>,
+    machine_ledger: Mutex<sodashitsu_tasks::machine_launch::Ledger>,
     slots: Arc<Semaphore>,
     pool: OperationPool,
     launch_slots: Arc<Semaphore>,
@@ -114,6 +184,7 @@ impl Broker {
             clients,
             clock,
             records: Mutex::default(),
+            machine_ledger: Mutex::default(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             pool: OperationPool::new(),
             launch_slots: Arc::new(Semaphore::new(CAPACITY as usize)),

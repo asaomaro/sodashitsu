@@ -117,7 +117,7 @@ impl Relay {
             manager,
         })
     }
-    fn check(&self, scope: &Scope, caller: &CallerGrant) -> Result<()> {
+    pub(in crate::runtime) fn check(&self, scope: &Scope, caller: &CallerGrant) -> Result<()> {
         scope.check(caller)?;
         self.store.check_known()?;
         self.manager.check_running()?;

@@ -63,7 +63,7 @@ pub(super) async fn execute(
     )
 }
 
-fn failure(error: broker::Failure) -> Failure {
+pub(super) fn failure(error: broker::Failure) -> Failure {
     match error {
         broker::Failure::Invalid => Failure::Invalid,
         broker::Failure::Unauthorized => Failure::Unauthorized,

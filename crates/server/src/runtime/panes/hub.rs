@@ -42,7 +42,7 @@ struct PaneRun {
 struct Slot {
     stop_pending: bool,
     #[cfg(target_os = "linux")]
-    operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::LaunchJob>>,
+    operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::OperatorLaunch>>,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
@@ -418,6 +418,31 @@ impl State {
         )
         .await
     }
+    fn plan_workspace(
+        &self,
+        expected: &SessionDocument,
+        cwd: String,
+        shell: String,
+        label: Option<&str>,
+    ) -> Result<(SessionDocument, Pane, Uuid, Uuid)> {
+        let mut workspace = Workspace::single(cwd, shell).map_err(|_| Error::Internal)?;
+        if let Some(label) = label {
+            workspace.label = label.into();
+        }
+        let pane = workspace.tabs[0].panes[0].clone();
+        let tab_id = workspace.tabs[0].id;
+        let workspace_id = workspace.id;
+        let mut candidate = expected.snapshot().clone();
+        candidate.saved_ms = now()?;
+        candidate.focus = Some(Focus {
+            workspace_id,
+            tab_id,
+            pane_id: pane.id,
+        });
+        candidate.workspaces.push(workspace);
+        let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
+        Ok((candidate, pane, workspace_id, tab_id))
+    }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => self.edit(edit).await,
@@ -444,19 +469,8 @@ impl State {
                     return Err(Error::Busy);
                 }
                 let expected = self.current()?;
-                let workspace = Workspace::single(cwd, shell).map_err(|_| Error::Internal)?;
-                let pane = workspace.tabs[0].panes[0].clone();
-                let tab_id = workspace.tabs[0].id;
-                let workspace_id = workspace.id;
-                let mut candidate = expected.snapshot().clone();
-                candidate.saved_ms = now()?;
-                candidate.focus = Some(Focus {
-                    workspace_id,
-                    tab_id,
-                    pane_id: pane.id,
-                });
-                candidate.workspaces.push(workspace);
-                let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
+                let (candidate, pane, workspace_id, tab_id) =
+                    self.plan_workspace(&expected, cwd, shell, None)?;
                 let run = self.prepare_run()?;
                 let mut handle = self.launch(&pane, &run).await?;
                 let publication = match self.publish(expected, candidate).await {

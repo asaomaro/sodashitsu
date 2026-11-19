@@ -1,0 +1,309 @@
+use super::*;
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+use sodashitsu_tasks::{Id, extension_operator::State, machine_launch::PATH};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::atomic::Ordering};
+
+const WAIT: Duration = Duration::from_secs(5);
+const ENGINE: &str = r#"#!/usr/bin/python3
+import json, os, sys
+with open('launches', 'a') as record:
+    record.write(json.dumps({'cwd': os.getcwd(), 'argv': sys.argv[1:],
+                             'terminal': os.isatty(0) and os.isatty(1),
+                             'pane': os.environ['SODA_PANE_ID'],
+                             'run': os.environ['SODA_PANE_RUN_ID']}) + '\n')
+os.execv('/bin/cat', ['/bin/cat'])
+"#;
+
+fn install_engine(a: &AgentHttpFixture) {
+    let dir = a.root.join("bin");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("codex");
+    fs::write(&path, ENGINE).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    a.server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(dir.into_os_string());
+}
+
+async fn post(a: &AgentHttpFixture, screen: Uuid, body: &Value, expected: StatusCode) -> Value {
+    let response = a
+        .client
+        .post(format!("{}{PATH}", a.server.url()))
+        .header("cookie", &a.cookie)
+        .header("soda-connection-id", screen.to_string())
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let reply = response.json::<Value>().await.unwrap();
+    assert_eq!(status, expected, "{reply}");
+    reply
+}
+
+fn launch(pin: &Pin, workspace: Uuid, request: &Value) -> Value {
+    json!({"action":"launch", "operation_id":id(), "scope_id":pin.id(),
+           "connection_id":pin.connection(), "workspace_id":workspace, "request_id":request})
+}
+
+fn status(launch: &Value) -> Value {
+    json!({"action":"status", "operation_id":launch["operation_id"]})
+}
+
+async fn outcome(a: &AgentHttpFixture, screen: Uuid, operation: &Value) -> Value {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let state = post(a, screen, &status(operation), StatusCode::OK).await;
+            if state["state"] != "accepted" && state["state"] != "starting" {
+                return state;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+async fn recorded(marker: &Path) -> Value {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(text) = fs::read_to_string(marker) {
+                if let Some(line) = text.lines().next() {
+                    if let Ok(record) = serde_json::from_str(line) {
+                        return record;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn launch_machine_request_once_in_a_private_local_pty() {
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (mut other_socket, other_grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let services = a.server.shared.machines.get().unwrap();
+    let pin = services
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let request_id = &requests[0]["request_id"];
+    let operation = launch(&pin, b.workspace, request_id);
+    let mut forged = operation.clone();
+    forged["program"] = json!("/bin/sh");
+    post(&a, grant.id(), &forged, StatusCode::BAD_REQUEST).await;
+    let receipt = post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    assert_eq!(
+        receipt,
+        json!({"operation_id":operation["operation_id"], "request_id":request_id,
+                              "state":"accepted"})
+    );
+    post(
+        &a,
+        other_grant.id(),
+        &status(&operation),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    post(
+        &a,
+        grant.id(),
+        &launch(&pin, b.workspace, request_id),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    let receipt = outcome(&a, grant.id(), &operation).await;
+    assert_eq!(receipt["state"], "launched", "{receipt}");
+    assert_eq!(
+        post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await,
+        receipt
+    );
+    let cwd = a
+        .config
+        .state_dir
+        .join("machine-work")
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string());
+    let marker = cwd.join("launches");
+    let engine = recorded(&marker).await;
+    assert_eq!(engine["cwd"], cwd.to_str().unwrap());
+    assert_eq!(
+        fs::metadata(&cwd).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(engine["terminal"], true);
+    assert_eq!(engine["pane"], receipt["location"]["pane_id"]);
+    assert_eq!(engine["run"], receipt["location"]["run_id"]);
+    let args = engine["argv"].as_array().unwrap();
+    assert_eq!(args.len(), 1);
+    assert!(
+        args[0]
+            .as_str()
+            .unwrap()
+            .ends_with("original operator instruction")
+    );
+    let saved = fs::read_to_string(a.config.state_dir.join("session.json")).unwrap();
+    assert!(!saved.contains("original operator instruction"));
+    assert!(!saved.contains(request_id.as_str().unwrap()));
+    assert!(saved.contains(cwd.to_str().unwrap()));
+    let rejected = launch(&pin, b.workspace, &json!(id()));
+    post(&a, grant.id(), &rejected, StatusCode::ACCEPTED).await;
+    let refused = outcome(&a, grant.id(), &rejected).await;
+    assert_eq!(refused["state"], "failed");
+    assert_eq!(refused["failure"], "project_changed");
+    assert_eq!(fs::read_to_string(marker).unwrap().lines().count(), 1);
+    other_socket.close(None).await.unwrap();
+    socket.close(None).await.unwrap();
+    tokio::time::timeout(WAIT, async {
+        while grant.check().is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    post(
+        &a,
+        grant.id(),
+        &status(&operation),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    link.stop();
+    assert!(owner.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_records_unknown_after_b_commits_and_does_not_replay() {
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let services = a.server.shared.machines.get().unwrap();
+    let pin = services
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let request_id = &requests[0]["request_id"];
+    let lost = launch(&pin, b.workspace, request_id);
+    let (attempts, committed, resume) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_machine_claim_response(Id::parse(request_id.as_str().unwrap()).unwrap());
+    post(&a, grant.id(), &lost, StatusCode::ACCEPTED).await;
+    assert_eq!(
+        tokio::time::timeout(WAIT, committed)
+            .await
+            .unwrap()
+            .unwrap(),
+        (State::Claimed, false)
+    );
+    link.stop();
+    let unknown = outcome(&a, grant.id(), &lost).await;
+    assert_eq!(unknown["state"], "unknown");
+    assert!(unknown.get("location").is_none());
+    assert!(!a.config.state_dir.join("machine-work").exists());
+    let _ = resume.send(());
+    assert!(owner.wait().await.complete);
+    test_client::detached(&b.server, pin.realm()).await;
+    let (next, mut next_owner) = attach(&b).await;
+    services
+        .scopes
+        .resume(pin.id(), next.clone())
+        .await
+        .unwrap();
+    let current = services.scopes.pin(&caller, pin.id()).unwrap();
+    post(
+        &a,
+        grant.id(),
+        &launch(&current, b.workspace, request_id),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    assert_eq!(
+        post(&a, grant.id(), &status(&lost), StatusCode::OK).await,
+        unknown
+    );
+    assert_eq!(attempts.load(Ordering::Acquire), 1);
+    next.stop();
+    assert!(next_owner.wait().await.complete);
+    socket.close(None).await.unwrap();
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_checks_b_again_after_local_workspace_publication() {
+    use crate::runtime::storage::OperatorRoutingPoint;
+
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let services = a.server.shared.machines.get().unwrap();
+    let pin = services
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let operation = launch(&pin, b.workspace, &requests[0]["request_id"]);
+    let (saved, continue_launch) = a
+        .server
+        .shared
+        .files
+        .pause_operator_routing(OperatorRoutingPoint::BeforeRelease);
+    post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    tokio::time::timeout(WAIT, saved).await.unwrap().unwrap();
+    assert_eq!(
+        post(&a, grant.id(), &status(&operation), StatusCode::OK).await["state"],
+        "starting"
+    );
+    let project = b.root.join("project");
+    fs::rename(&project, b.root.join("previous-project")).unwrap();
+    fs::create_dir(project).unwrap();
+    continue_launch.send(()).unwrap();
+    let result = outcome(&a, grant.id(), &operation).await;
+    assert_eq!(result["state"], "failed");
+    assert_eq!(result["failure"], "project_changed");
+    assert!(
+        !a.config
+            .state_dir
+            .join("machine-work")
+            .join(pin.peer().to_string())
+            .join(b.workspace.to_string())
+            .join("launches")
+            .exists()
+    );
+    post(
+        &a,
+        grant.id(),
+        &launch(&pin, b.workspace, &requests[0]["request_id"]),
+        StatusCode::CONFLICT,
+    )
+    .await;
+    link.stop();
+    assert!(owner.wait().await.complete);
+    socket.close(None).await.unwrap();
+    a.finish().await;
+    b.finish().await;
+}
