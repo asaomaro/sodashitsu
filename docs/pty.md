@@ -17,6 +17,10 @@ IO・signal・timeを有効にしたTokio runtime内で`Pty::spawn(SpawnSpec, Li
 
 `try_write(&[u8])`の成功はqueue受理で、配送保証ではありません。空inputはopenならno-op、停止後はClosed。TooLarge/Full/Closedを返した操作はqueue/counterを増やしません。callerはFullなら後で再試行し、未送信分を無制限に溜めない責務を持ちます。
 
+内部処理は `try_write_tracked(bytes, deadline)` で同じ入力キューを使い、`PendingInput::wait` でカーネルが受け取った量を確認できます。`Written(n)` は全バイト、`Partial(n)` は途中まで、`Unwritten` は一度も書かなかったことを示します。結果の通知を受け取れなかった場合は `Unknown` です。書込み結果はアプリが入力を読んだことやエージェントが指示を処理したことを表しません。
+
+期限には単調時刻を指定します。writerは期限を観測するとその入力を破棄し、書込み済みのバイト数を報告します。待ち行列で順番を待つ間は、通知が指定時刻より後になる場合があります。受取側が結果を待つのをやめても、自動的な再送は発生しません。
+
 ## 上限と逆圧
 
 既定はchunk8192bytes、input/output各32件、TERM猶予200ms、shutdown deadline3秒です。chunk1..65536、各queue1..64、grace<=2秒、shutdown100ms..5秒かつgrace<shutdownを検証します。inputはqueue＋writer中1件、outputはqueue＋reader中1件を含め、各方向のpayload上限は`(chunks + 1) * chunk_bytes`です。Vec/driver/channelの管理領域やcallerが取り出して保持するbufferはこのpayloadとは別で、RSS上限の保証ではありません。

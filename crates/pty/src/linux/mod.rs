@@ -383,6 +383,126 @@ mod tests {
         assert!(report.io_drained && report.leader_reaped);
     }
     #[tokio::test]
+    async fn tracked_real_input_reports_all_bytes_and_discards_expired_bytes() {
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec![
+            "-c".into(),
+            "import os,tty;tty.setraw(0);os.write(1,b'RDY');x=b''\nwhile len(x)<4:x+=os.read(0,4-len(x))\nos.write(1,x)".into(),
+        ];
+        let mut pty = Pty::spawn(spec, limits()).unwrap();
+        let mut observer = pty.exit_observer();
+        let mut readiness = Vec::new();
+        while readiness.len() < 3 {
+            readiness.extend(
+                timeout(Duration::from_secs(3), pty.read())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(readiness, b"RDY");
+
+        let expired = pty.try_write_tracked(b"expired", Instant::now()).unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(2), expired.wait())
+                .await
+                .unwrap(),
+            InputWrite::Unwritten
+        );
+        assert_eq!(pty.pending_write_bytes(), 0);
+        let empty = pty.try_write_tracked(b"", Instant::now()).unwrap();
+        assert_eq!(empty.wait().await, InputWrite::Written(0));
+        let written = pty
+            .try_write_tracked(b"\xff\0AB", Instant::now() + Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(4), written.wait())
+                .await
+                .unwrap(),
+            InputWrite::Written(4)
+        );
+        assert_eq!(
+            timeout(Duration::from_secs(4), drain(&mut pty))
+                .await
+                .unwrap(),
+            b"\xff\0AB"
+        );
+        assert_eq!(observer.wait().await.unwrap().code, Some(0));
+        assert!(matches!(
+            pty.try_write_tracked(b"closed", Instant::now()),
+            Err(InputError::Closed)
+        ));
+    }
+
+    #[tokio::test]
+    async fn tracked_real_input_keeps_partial_progress_and_expires_the_next_packet() {
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec![
+            "-c".into(),
+            "import os,time,tty;tty.setraw(0);os.write(1,b'RDY');time.sleep(10)".into(),
+        ];
+        let mut pty = Pty::spawn(
+            spec,
+            Limits {
+                chunk_bytes: 64 * 1024,
+                input_chunks: 2,
+                ..limits()
+            },
+        )
+        .unwrap();
+        let mut observer = pty.exit_observer();
+        let mut readiness = Vec::new();
+        while readiness.len() < 3 {
+            readiness.extend(
+                timeout(Duration::from_secs(3), pty.read())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(readiness, b"RDY");
+        let now = Instant::now();
+        let input = vec![b'a'; 64 * 1024];
+        let first = pty
+            .try_write_tracked(&input, now + Duration::from_secs(1))
+            .unwrap();
+        let second = pty
+            .try_write_tracked(b"too late", now + Duration::from_millis(100))
+            .unwrap();
+        assert!(matches!(
+            pty.try_write_tracked(b"full", now + Duration::from_secs(1)),
+            Err(InputError::Full)
+        ));
+        let first = timeout(Duration::from_secs(3), first.wait()).await.unwrap();
+        assert!(
+            matches!(first, InputWrite::Partial(count) if count > 0 && count < input.len()),
+            "{first:?}"
+        );
+        assert_eq!(
+            timeout(Duration::from_secs(2), second.wait())
+                .await
+                .unwrap(),
+            InputWrite::Unwritten
+        );
+        assert_eq!(pty.pending_write_bytes(), 0);
+        assert_eq!(pty.pending_write_chunks(), 0);
+        pty.stop();
+        let report = timeout(Duration::from_secs(3), observer.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(report.leader_reaped && !report.timed_out);
+    }
+
+    #[tokio::test]
     async fn input_admission_and_cancel_reconcile_pending_counts() {
         let _serial = SERIAL.lock().await;
         let mut pty = Pty::spawn(
