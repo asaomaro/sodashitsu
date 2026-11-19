@@ -5,6 +5,7 @@ mod file;
 mod io;
 mod kind;
 pub mod limits;
+pub mod machine_operator;
 pub mod operator;
 mod status;
 mod values;

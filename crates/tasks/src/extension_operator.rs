@@ -222,12 +222,7 @@ impl Summary {
             ],
         )?;
         let extension = codec::text(&value["extension"])?;
-        if extension.is_empty()
-            || extension.len() > EXTENSION_BYTES
-            || extension.chars().any(char::is_control)
-        {
-            return Err(Error::Invalid);
-        }
+        check_extension(extension)?;
         Ok(Self {
             request_id: codec::id(&value["request_id"])?,
             workspace_id: codec::id(&value["workspace_id"])?,
@@ -243,9 +238,24 @@ impl Summary {
             state: State::parse(&value["state"], &value["failure"])?,
         })
     }
+
+    pub(crate) fn checked_value(&self) -> Result<Value> {
+        check_extension(&self.extension)?;
+        Ok(self.to_value())
+    }
 }
 
-pub fn page(requests: &[Summary], more: bool) -> Result<Value> {
+fn check_extension(extension: &str) -> Result<()> {
+    if extension.is_empty()
+        || extension.len() > EXTENSION_BYTES
+        || extension.chars().any(char::is_control)
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+pub(crate) fn page_cursor(requests: &[Summary], more: bool) -> Result<Option<Id>> {
     if requests.len() > PAGE_SIZE
         || (more && requests.len() != PAGE_SIZE)
         || requests.windows(2).any(|pair| {
@@ -254,7 +264,11 @@ pub fn page(requests: &[Summary], more: bool) -> Result<Value> {
     {
         return Err(Error::Invalid);
     }
-    let next = requests.last().filter(|_| more).map(|row| row.request_id);
+    Ok(requests.last().filter(|_| more).map(|row| row.request_id))
+}
+
+pub fn page(requests: &[Summary], more: bool) -> Result<Value> {
+    let next = page_cursor(requests, more)?;
     let page = json!({"requests": requests.iter().map(Summary::to_value).collect::<Vec<_>>(),
         "next_after_request_id": next});
     codec::bounded_keys(

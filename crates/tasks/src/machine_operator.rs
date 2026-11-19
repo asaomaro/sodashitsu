@@ -1,0 +1,359 @@
+//! Bounded private bridge values. The live machine and operator authenticate at the transport.
+use crate::{
+    Error, Id, Result, codec,
+    extension_operator::{HTTP_REPLY_BYTES, State, Summary, page_cursor},
+    limits,
+};
+use serde_json::{Value, json};
+use sodashitsu_protocol::{
+    json::{self as wire, Limits},
+    pane_invocation::{CAPABILITY_BYTES, Capability},
+};
+use std::fmt;
+
+pub const PATH: &str = "/api/v1/internal/work/extension-operator-requests";
+pub const REQUEST_BYTES: usize = 4 * 1024;
+pub const LIST_REPLY_BYTES: usize = HTTP_REPLY_BYTES;
+pub const CLAIM_REPLY_BYTES: usize = 416 * 1024;
+pub const CHECK_REPLY_BYTES: usize = REQUEST_BYTES;
+pub const INSTRUCTION_BYTES: usize = limits::FILE_BYTES;
+
+pub struct Claim(Capability);
+
+impl Claim {
+    pub fn new(bytes: [u8; CAPABILITY_BYTES]) -> Result<Self> {
+        if bytes == [0; CAPABILITY_BYTES] {
+            return Err(Error::Invalid);
+        }
+        Ok(Self(Capability::new(bytes)))
+    }
+
+    pub fn bytes(&self) -> &[u8; CAPABILITY_BYTES] {
+        self.0.bytes()
+    }
+
+    fn parse(value: &Value) -> Result<Self> {
+        let capability = Capability::parse(codec::text(value)?).ok_or(Error::Invalid)?;
+        Self::new(*capability.bytes())
+    }
+}
+
+impl fmt::Debug for Claim {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        output.write_str("Claim([redacted])")
+    }
+}
+
+pub struct Instruction(Box<str>);
+
+impl Instruction {
+    pub fn new(text: Box<str>) -> Result<Self> {
+        if text.len() > INSTRUCTION_BYTES {
+            return Err(Error::Limit);
+        }
+        if text.trim().is_empty() || text.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        Ok(Self(text))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Instruction {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        output.write_str("Instruction([redacted])")
+    }
+}
+
+#[derive(Debug)]
+pub enum Request {
+    List {
+        workspace_id: Id,
+        after_request_id: Option<Id>,
+    },
+    Claim {
+        workspace_id: Id,
+        request_id: Id,
+    },
+    Check {
+        workspace_id: Id,
+        request_id: Id,
+        claim: Claim,
+    },
+}
+
+impl Request {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let value = parse(bytes, REQUEST_BYTES)?;
+        let workspace_id = codec::id(&value["workspace_id"])?;
+        match codec::text(&value["action"])? {
+            "list" => {
+                let after = value.get("after_request_id");
+                let fields: &[&str] = if after.is_some() {
+                    &["action", "workspace_id", "after_request_id"]
+                } else {
+                    &["action", "workspace_id"]
+                };
+                codec::bounded_keys(&value, fields, REQUEST_BYTES)?;
+                Ok(Self::List {
+                    workspace_id,
+                    after_request_id: after.map(codec::id).transpose()?,
+                })
+            }
+            "claim" => {
+                codec::bounded_keys(
+                    &value,
+                    &["action", "workspace_id", "request_id"],
+                    REQUEST_BYTES,
+                )?;
+                Ok(Self::Claim {
+                    workspace_id,
+                    request_id: codec::id(&value["request_id"])?,
+                })
+            }
+            "check" => {
+                codec::bounded_keys(
+                    &value,
+                    &["action", "workspace_id", "request_id", "claim"],
+                    REQUEST_BYTES,
+                )?;
+                Ok(Self::Check {
+                    workspace_id,
+                    request_id: codec::id(&value["request_id"])?,
+                    claim: Claim::parse(&value["claim"])?,
+                })
+            }
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    pub fn encode(&self) -> Result<String> {
+        let value = match self {
+            Self::List {
+                workspace_id,
+                after_request_id,
+            } => {
+                let mut value = json!({"action":"list", "workspace_id":workspace_id});
+                if let Some(after) = after_request_id {
+                    value["after_request_id"] = json!(after);
+                }
+                value
+            }
+            Self::Claim {
+                workspace_id,
+                request_id,
+            } => {
+                json!({"action":"claim", "workspace_id":workspace_id, "request_id":request_id})
+            }
+            Self::Check {
+                workspace_id,
+                request_id,
+                claim,
+            } => json!({
+                "action":"check", "workspace_id":workspace_id, "request_id":request_id,
+                "claim":claim.0.encode()
+            }),
+        };
+        encode(&value, REQUEST_BYTES)
+    }
+
+    pub fn max_reply_bytes(&self) -> usize {
+        match self {
+            Self::List { .. } => LIST_REPLY_BYTES,
+            Self::Claim { .. } => CLAIM_REPLY_BYTES,
+            Self::Check { .. } => CHECK_REPLY_BYTES,
+        }
+    }
+
+    pub fn parse_reply(&self, bytes: &[u8]) -> Result<Reply> {
+        let max_bytes = self.max_reply_bytes();
+        let mut value = parse(bytes, max_bytes)?;
+        let result = match codec::text(&value["action"])? {
+            "list" => {
+                codec::bounded_keys(
+                    &value,
+                    &[
+                        "action",
+                        "workspace_id",
+                        "requests",
+                        "next_after_request_id",
+                    ],
+                    max_bytes,
+                )?;
+                let rows = value["requests"].as_array_mut().ok_or(Error::Invalid)?;
+                if rows.len() > crate::extension_operator::PAGE_SIZE {
+                    return Err(Error::Limit);
+                }
+                let requests = std::mem::take(rows)
+                    .into_iter()
+                    .map(Summary::from_value)
+                    .collect::<Result<Vec<_>>>()?;
+                Reply::Listed {
+                    workspace_id: codec::id(&value["workspace_id"])?,
+                    requests,
+                    next_after_request_id: codec::optional_id(&value["next_after_request_id"])?,
+                }
+            }
+            "claim" => {
+                codec::bounded_keys(
+                    &value,
+                    &["action", "request", "instruction", "claim"],
+                    max_bytes,
+                )?;
+                let Value::String(text) = value["instruction"].take() else {
+                    return Err(Error::Invalid);
+                };
+                Reply::Claimed {
+                    request: Summary::from_value(value["request"].take())?,
+                    instruction: Instruction::new(text.into_boxed_str())?,
+                    claim: Claim::parse(&value["claim"])?,
+                }
+            }
+            "check" => {
+                codec::bounded_keys(&value, &["action", "workspace_id", "request_id"], max_bytes)?;
+                Reply::Current {
+                    workspace_id: codec::id(&value["workspace_id"])?,
+                    request_id: codec::id(&value["request_id"])?,
+                }
+            }
+            _ => return Err(Error::Invalid),
+        };
+        result.check(self)?;
+        Ok(result)
+    }
+}
+
+#[derive(Debug)]
+pub enum Reply {
+    Listed {
+        workspace_id: Id,
+        requests: Vec<Summary>,
+        next_after_request_id: Option<Id>,
+    },
+    Claimed {
+        request: Summary,
+        instruction: Instruction,
+        claim: Claim,
+    },
+    Current {
+        workspace_id: Id,
+        request_id: Id,
+    },
+}
+
+impl Reply {
+    pub fn encode_for(&self, request: &Request) -> Result<String> {
+        self.check(request)?;
+        let value = match self {
+            Self::Listed {
+                workspace_id,
+                requests,
+                next_after_request_id,
+            } => {
+                let rows = requests
+                    .iter()
+                    .map(Summary::checked_value)
+                    .collect::<Result<Vec<_>>>()?;
+                json!({
+                    "action":"list", "workspace_id":workspace_id, "requests":rows,
+                    "next_after_request_id":next_after_request_id
+                })
+            }
+            Self::Claimed {
+                request,
+                instruction,
+                claim,
+            } => json!({
+                "action":"claim", "request":request.checked_value()?,
+                "instruction":instruction.as_str(), "claim":claim.0.encode()
+            }),
+            Self::Current {
+                workspace_id,
+                request_id,
+            } => {
+                json!({"action":"check", "workspace_id":workspace_id, "request_id":request_id})
+            }
+        };
+        encode(&value, request.max_reply_bytes())
+    }
+
+    fn check(&self, request: &Request) -> Result<()> {
+        match (self, request) {
+            (
+                Self::Listed {
+                    workspace_id,
+                    requests,
+                    next_after_request_id,
+                },
+                Request::List {
+                    workspace_id: expected,
+                    after_request_id,
+                },
+            ) if workspace_id == expected => {
+                let next = page_cursor(requests, next_after_request_id.is_some())?;
+                if next != *next_after_request_id
+                    || requests.iter().any(|summary| {
+                        summary.workspace_id != *expected
+                            || !matches!(summary.state, State::Pending | State::Rejected)
+                            || after_request_id.is_some_and(|after| summary.request_id <= after)
+                    })
+                {
+                    return Err(Error::Invalid);
+                }
+                Ok(())
+            }
+            (
+                Self::Claimed {
+                    request: summary, ..
+                },
+                Request::Claim {
+                    workspace_id,
+                    request_id,
+                },
+            ) if summary.workspace_id == *workspace_id
+                && summary.request_id == *request_id
+                && summary.state == State::Pending =>
+            {
+                Ok(())
+            }
+            (
+                Self::Current {
+                    workspace_id,
+                    request_id,
+                },
+                Request::Check {
+                    workspace_id: expected,
+                    request_id: id,
+                    ..
+                },
+            ) if workspace_id == expected && request_id == id => Ok(()),
+            _ => Err(Error::Invalid),
+        }
+    }
+}
+
+fn budget(bytes: usize) -> Limits {
+    Limits {
+        input_bytes: bytes,
+        output_bytes: bytes,
+        max_depth: limits::REQUEST_DEPTH,
+        max_nodes: limits::REQUEST_NODES,
+    }
+}
+
+fn parse(bytes: &[u8], maximum: usize) -> Result<Value> {
+    wire::parse(bytes, budget(maximum)).map_err(|error| match error {
+        wire::Error::InvalidJson | wire::Error::DuplicateKey => Error::Invalid,
+        _ => Error::Limit,
+    })
+}
+
+fn encode(value: &Value, maximum: usize) -> Result<String> {
+    wire::encode(value, budget(maximum)).map_err(|_| Error::Limit)
+}
+
+#[cfg(test)]
+mod tests;
