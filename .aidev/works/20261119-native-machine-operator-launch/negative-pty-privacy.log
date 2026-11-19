@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 47.28s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::machines::scope::tests::machine_launch::machine_launch_refuses_lost_privacy_at_the_last_pty_boundary ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::machine_launch_refuses_lost_privacy_at_the_last_pty_boundary stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::machine_launch_refuses_lost_privacy_at_the_last_pty_boundary' (182241) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:426:9:
+assertion `left == right` failed: working directory or ancestor became public: {"location":{"pane_id":"33965b0e-5c7c-4537-9295-63022170b097","run_id":"6342b8d1-bab8-4186-a7c5-947ab06fdaf9","tab_id":"f33891a3-63e6-4ffd-aea9-cf70c84b0705","workspace_id":"2d483cc6-4b60-48d9-81cc-75ffd62977f4"},"operation_id":"1cbaa568-35d6-4ec1-aea6-f025ff3df2da","request_id":"f4208dcc-9ca6-4655-b853-30a0e58769d3","state":"launched"}
+  left: String("launched")
+ right: "failed"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::machine_launch_refuses_lost_privacy_at_the_last_pty_boundary
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 761 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -34,12 +34,14 @@ AssertionError: promise rejected "Error: machine_unavailable { …(2) }" instead
 
 修正から機能識別子を受理する差分だけを取り除いたソースは、負対照時の `machine-model.ts` とSHA-256 `44ba8c1b46b9fe5654f8e5169c9514fd49f8d62e1eb1645b1d6ba761fe10d20b` が一致する。修正後はVueの対象28件、型検査、配布アセットのビルドが通過した。
 
+独立レビュー後に、Aが起動を確定し実PTYへ入る直前で止めて、作業ディレクトリを0755にするとCLIを起動できた。生の出力を記録した。修正後の同じ実A/Bソケット試験では葉と上位ディレクトリの両方で `failed / project_changed` となり、実行マーカーもなかった。A/Bの対象5件が通過した。[負対照の全出力](negative-pty-privacy.log)
+
 ## 受け入れ基準ごとの判定
 
 - AC1 pass — 現行ログインと通常のWebSocketでのみ操作を受理し、選択した物理接続、応答の欄、同じ操作IDの再取得、別画面の拒否を確認した。
 - AC2 pass — 両SDKの依頼から保持済みの64 KiBの本文をAの固定CLIへ単一引数として渡した。実PTYのrunと応答が一致し、保存文書は指示を含まなかった。
 - AC3 pass — B引受確定後に応答を失うケースでAの状態は `unknown`、Bの実受信は1回だった。Bプロジェクトを差し替えた場合と初回承認のA画面を切断した場合は、確定前に起動を止めた。
-- AC4 — Linuxの隔離配布用で実OpenSSHとRust/NodeのSDK、実PTY、停止、通常シェルの復元が通過した。Vue修正後の隔離したブラウザー検証を継続する。
+- AC4 pass — Linuxの隔離配布用で実OpenSSHとRust/NodeのSDK、実PTY、停止、通常シェルの復元が通過した。Vue修正後は、実ChromiumでSSH先を開き、利用者の入力が遠隔ペインに届き、既存の画面切替と再接続が機能することを確認した。
 
 ## 起動確認
 
@@ -51,6 +53,18 @@ $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machi
 smoke: pass (exit 0)
 ```
 
+Vueに機能識別子を追加した製品 `be008af` を、同じ専用worktreeでビルドし、Vue137件とChromium5件が通過した。既存のOpenSSHのブラウザー試験は、配布アセットと実サーバーが配信するデータの一致も確認した。外部worktreeに追跡差分がなく、恒久設定51件を元のバイト列へ戻した。[全出力](external-machine-web.log) [検証情報](external-machine-web.json)
+
+```text
+smoke: 20261119-native-machine-operator-launch
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-web
+smoke: pass (exit 0)
+```
+
 ## 静的検査
 
 変更したRustファイルの整形と `git diff --check` は通過した。Clippyのserver限定実行は完了し、起動ジョブのenumのサイズ差と既存コードの警告が残った。警告をすべてエラーにすると、未変更の `crates/protocol/src/pane_invocation.rs:55` の `chunks_exact_to_as_chunks` で止まる。
+
+## この工程の検証範囲
+
+SSHの2台は隔離した同一Linux利用者のプロセス。Aの固定CLIの代わりに検証用プログラムを起動し、指示、PTY、runと停止を外側から観測した。Aから承認するVueの操作画面と接続先への作業ツールは後続の工程で扱う。

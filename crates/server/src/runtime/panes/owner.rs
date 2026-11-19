@@ -357,13 +357,18 @@ fn spawn_inner(
         }
     }
     #[cfg(target_os = "linux")]
-    let pty = if let Some((path, device, inode)) = initial
+    let pty = if let Some((path, device, inode, private_root)) = initial
         .as_ref()
         .and_then(|initial| initial.guarded_project())
     {
         use sodashitsu_pty::{ProjectDirectoryGuard, StartError};
-        let project =
+        let mut project =
             ProjectDirectoryGuard::new(path, device, inode).map_err(|_| Error::Conflict)?;
+        if let Some(root) = private_root {
+            project = project
+                .require_private_root(root)
+                .map_err(|_| Error::Conflict)?;
+        }
         Pty::spawn_project(spec, Limits::default(), project).map_err(|error| match error {
             StartError::DirectoryChanged => Error::Conflict,
             _ => Error::SpawnFailed,

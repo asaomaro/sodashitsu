@@ -392,3 +392,47 @@ async fn machine_launch_cancels_if_the_approving_screen_closes_before_commit() {
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_refuses_lost_privacy_at_the_last_pty_boundary() {
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let services = a.server.shared.machines.get().unwrap();
+    let pin = services
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let machine_root = a.config.state_dir.join("machine-work");
+    let cwd = machine_root
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string());
+    for (row, changed) in requests.iter().zip([&cwd, &machine_root]) {
+        let operation = launch(&pin, b.workspace, &row["request_id"]);
+        let (before_spawn, proceed) = a.server.shared.panes.pause_next_operator_activation(false);
+        post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+        tokio::time::timeout(WAIT, before_spawn)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::set_permissions(changed, fs::Permissions::from_mode(0o755)).unwrap();
+        proceed.send(()).unwrap();
+        let result = outcome(&a, grant.id(), &operation).await;
+        fs::set_permissions(changed, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            result["state"], "failed",
+            "working directory or ancestor became public: {result}"
+        );
+        assert_eq!(result["failure"], "project_changed");
+        assert!(!cwd.join("launches").exists());
+    }
+    link.stop();
+    assert!(owner.wait().await.complete);
+    socket.close(None).await.unwrap();
+    a.finish().await;
+    b.finish().await;
+}

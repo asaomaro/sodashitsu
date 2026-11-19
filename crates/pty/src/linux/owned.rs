@@ -200,6 +200,12 @@ pub struct ProjectDirectoryGuard {
     name: CString,
     device: u64,
     inode: u64,
+    private: Option<PrivateDirectories>,
+}
+
+struct PrivateDirectories {
+    names: Box<[CString]>,
+    uid: u32,
 }
 
 impl ProjectDirectoryGuard {
@@ -213,7 +219,32 @@ impl ProjectDirectoryGuard {
             name,
             device,
             inode,
+            private: None,
         })
+    }
+
+    /// Keep every directory from the state root through the child cwd private.
+    /// Convert all paths before fork and bound the work done in the child.
+    pub fn require_private_root(mut self, root: &Path) -> Result<Self, StartError> {
+        const MAX_DIRECTORIES: usize = 8;
+        let name = Path::new(std::ffi::OsStr::from_bytes(self.name.as_bytes()));
+        if !root.is_absolute() || !name.starts_with(root) {
+            return Err(StartError::InvalidSpec);
+        }
+        let mut names = Vec::new();
+        for path in name.ancestors().take(MAX_DIRECTORIES) {
+            names.push(
+                CString::new(path.as_os_str().as_bytes()).map_err(|_| StartError::InvalidSpec)?,
+            );
+            if path == root {
+                self.private = Some(PrivateDirectories {
+                    names: names.into_boxed_slice(),
+                    uid: process::geteuid().as_raw(),
+                });
+                return Ok(self);
+            }
+        }
+        Err(StartError::InvalidSpec)
     }
 
     fn matches(&self) -> bool {
@@ -222,6 +253,15 @@ impl ProjectDirectoryGuard {
             |stat: rustix::fs::Stat| stat.st_dev == self.device && stat.st_ino == self.inode;
         rustix::fs::stat(self.name.as_c_str()).is_ok_and(matches)
             && rustix::fs::stat(c".").is_ok_and(matches)
+            && self.private.as_ref().is_none_or(|private| {
+                private.names.iter().all(|name| {
+                    rustix::fs::lstat(name.as_c_str()).is_ok_and(|stat| {
+                        rustix::fs::FileType::from_raw_mode(stat.st_mode).is_dir()
+                            && stat.st_uid == private.uid
+                            && stat.st_mode & 0o077 == 0
+                    })
+                })
+            })
     }
 }
 
@@ -267,7 +307,7 @@ pub(super) fn spawn_guarded(
         (None, None)
     };
     // SAFETY: after fork this closure only invokes async-signal-safe signal setup,
-    // setsid, ioctl, stat, write and errno conversion. Actions, mask and C strings are
+    // setsid, ioctl, stat, lstat, write and errno conversion. Actions, mask and C strings are
     // prepared in the parent; there are no locks, formatting or allocations.
     unsafe {
         command.pre_exec(move || {

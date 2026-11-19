@@ -40,6 +40,7 @@ type Result<T> = std::result::Result<T, LaunchFailure>;
 pub(super) struct WorkingDirectory {
     peer: Id,
     workspace: Id,
+    state_dir: PathBuf,
     path: PathBuf,
     identity: Identity,
 }
@@ -87,6 +88,7 @@ impl WorkingDirectory {
         Ok(Self {
             peer,
             workspace,
+            state_dir: files.directory().to_owned(),
             path: owned.path().to_owned(),
             identity: owned.identity(),
         })
@@ -117,7 +119,9 @@ impl WorkingDirectory {
         if !initial.matches_directory(self.identity.device, self.identity.inode) {
             return Err(LaunchFailure::ProjectChanged);
         }
-        Ok(initial)
+        initial
+            .require_private_root(&self.state_dir)
+            .map_err(super::launch::preparation_failure)
     }
 }
 
@@ -399,7 +403,14 @@ impl Job {
         let files = self.pending.files.clone();
         let search = self.pending.broker.launch_path();
         if let Some(initial) = existing {
-            let initial = self
+            match self.pending.exchange(&self.remote_check).await {
+                Ok(wire::Reply::Current { .. }) => self.check()?,
+                Err(OperatorFailure::Before(error) | OperatorFailure::Refused(error)) => {
+                    return Err(remote_failure(error));
+                }
+                _ => return Err(LaunchFailure::Cancelled),
+            }
+            return self
                 .pending
                 .prepare_io(move |context, cancel| {
                     work.check(&files, context)?;
@@ -408,15 +419,7 @@ impl Job {
                         .map_err(super::launch::preparation_failure)?;
                     Ok(initial)
                 })
-                .await?;
-            match self.pending.exchange(&self.remote_check).await {
-                Ok(wire::Reply::Current { .. }) => self.check()?,
-                Err(OperatorFailure::Before(error) | OperatorFailure::Refused(error)) => {
-                    return Err(remote_failure(error));
-                }
-                _ => return Err(LaunchFailure::Cancelled),
-            }
-            return Ok(initial);
+                .await;
         }
         let instruction = self
             .instruction

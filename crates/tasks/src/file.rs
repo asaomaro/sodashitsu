@@ -144,6 +144,7 @@ mod linux {
         args: Vec<OsString>,
         directory: Directory,
         verify_directory_on_spawn: bool,
+        private_root: Option<PathBuf>,
     }
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Phase {
@@ -232,6 +233,7 @@ mod linux {
                 args: self.args,
                 directory: self.directory,
                 verify_directory_on_spawn: false,
+                private_root: None,
             }
         }
     }
@@ -271,6 +273,7 @@ mod linux {
                 args: Vec::new(),
                 directory: Directory::open(root, cancel)?,
                 verify_directory_on_spawn: true,
+                private_root: None,
             })
         }
 
@@ -292,11 +295,23 @@ mod linux {
             Ok(())
         }
 
-        pub fn guarded_project(&self) -> Option<(&Path, u64, u64)> {
+        pub fn require_private_root(mut self, root: &Path) -> Result<Self> {
+            if !self.verify_directory_on_spawn
+                || !root.is_absolute()
+                || !self.directory.logical.starts_with(root)
+            {
+                return Err(Error::Invalid);
+            }
+            self.private_root = Some(root.to_owned());
+            Ok(self)
+        }
+
+        pub fn guarded_project(&self) -> Option<(&Path, u64, u64, Option<&Path>)> {
             self.verify_directory_on_spawn.then_some((
                 self.directory.logical.as_path(),
                 self.directory.identity.0,
                 self.directory.identity.1,
+                self.private_root.as_deref(),
             ))
         }
 
