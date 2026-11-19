@@ -9,7 +9,7 @@ use sodashitsu_tasks::extension_operator::{
     CANCEL_METHOD, Create, Failure, REQUEST_METHOD, RequestRef, STATUS_METHOD, State, Summary,
 };
 #[cfg(target_os = "linux")]
-use sodashitsu_tasks::extension_operator::{PAGE_SIZE, page};
+use sodashitsu_tasks::extension_operator::{PAGE_SIZE, PROMPT_METHOD, PROMPT_STATUS_METHOD, page};
 use sodashitsu_tasks::machine_operator::Instruction as Snapshot;
 use sodashitsu_workspace_files::{self as workspace, FilePath, ProjectInstance};
 use std::{
@@ -24,6 +24,8 @@ use tokio::sync::{Semaphore, oneshot};
 
 #[cfg(target_os = "linux")]
 mod machine;
+#[cfg(target_os = "linux")]
+mod prompt;
 
 const TTL_MS: u64 = 10 * 60 * 1000;
 const IO_TIME: Duration = Duration::from_millis(limits::IO_TIMEOUT_MS);
@@ -53,6 +55,10 @@ impl ProjectIo {
 }
 
 pub(super) fn handles(method: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if matches!(method, PROMPT_METHOD | PROMPT_STATUS_METHOD) {
+        return true;
+    }
     matches!(method, REQUEST_METHOD | STATUS_METHOD | CANCEL_METHOD)
 }
 
@@ -66,6 +72,8 @@ pub(super) struct Record {
     claimed: Option<machine::Accepted>,
     #[cfg(target_os = "linux")]
     activation: Option<sodashitsu_tasks::operator::Activation>,
+    #[cfg(target_os = "linux")]
+    prompt: Option<prompt::Queued>,
 }
 
 #[derive(Clone)]
@@ -133,6 +141,7 @@ impl Record {
         {
             self.claimed = None;
             self.activation = None;
+            self.prompt = None;
         }
         self.project = None;
         self.prepared.take()
@@ -143,6 +152,10 @@ impl Record {
 impl Record {
     pub(super) fn body_for_test(&self) -> Option<&str> {
         self.prepared.as_ref().map(Snapshot::as_str)
+    }
+
+    pub(super) fn prompt_for_test(&self) -> Option<String> {
+        self.prompt.as_ref().map(|queued| queued.body().to_owned())
     }
 
     pub(super) fn set_id_for_test(&mut self, id: Id) {
@@ -184,7 +197,7 @@ impl Job {
         let input = self.input.clone();
         let mut result = Some(
             broker
-                .operator_io(move |ctx| read_instruction(ctx, &root, &input))
+                .operator_io(move |ctx| read_instruction(ctx, &root, input.task_file(), None))
                 .await,
         );
         broker.with_target(&self.target, |records| {
@@ -273,6 +286,14 @@ impl Broker {
         (observed, release)
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    fn pause_operator_observation(&self) {
+        let pause = self.operator_observed_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.wait();
+        }
+    }
+
     fn fail_operator_preparation(&self, id: Id, failure: Failure) {
         if let Ok(mut records) = self.records.lock() {
             if let Some(record) = records.operators.get_mut(&id)
@@ -294,6 +315,12 @@ impl Broker {
             return Err(business(Error::Unsupported));
         }
         let params = request.params().cloned().unwrap_or(Value::Null);
+        #[cfg(target_os = "linux")]
+        if matches!(request.method(), PROMPT_METHOD | PROMPT_STATUS_METHOD) {
+            return self
+                .handle_operator_prompt(context, request.method(), params)
+                .await;
+        }
         let result = match request.method() {
             REQUEST_METHOD => {
                 let input =
@@ -390,6 +417,8 @@ impl Broker {
                         claimed: None,
                         #[cfg(target_os = "linux")]
                         activation: None,
+                        #[cfg(target_os = "linux")]
+                        prompt: None,
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {
@@ -668,25 +697,28 @@ impl Broker {
                 current_project(context, &root)
             };
             #[cfg(all(test, target_os = "linux"))]
-            {
-                let pause = broker.operator_observed_pause.lock().unwrap().take();
-                if let Some(pause) = pause {
-                    pause.wait();
-                }
-            }
-            let observed = match observation {
-                Ok(project) => Some(project),
-                Err(Failure::InvalidFile | Failure::Changed) => None,
-                Err(failure @ (Failure::Timeout | Failure::Unavailable)) => return Err(failure),
-            };
+            broker.pause_operator_observation();
             // The blocking worker owns this observation even when a waiter
             // times out, goes away, or cannot revalidate its Source snapshot.
-            Ok(broker
-                .retire_observed_projects(&candidates, observed.as_ref())
-                .map(|()| observed))
+            broker.resolve_operator_project(&candidates, observation)
         })
         .await
         .map_err(|_| Error::Unavailable)?
+    }
+
+    fn resolve_operator_project(
+        &self,
+        candidates: &[ProjectCheck],
+        observation: std::result::Result<ProjectInstance, Failure>,
+    ) -> std::result::Result<Result<Option<ProjectInstance>>, Failure> {
+        let observed = match observation {
+            Ok(project) => Some(project),
+            Err(Failure::InvalidFile | Failure::Changed) => None,
+            Err(failure @ (Failure::Timeout | Failure::Unavailable)) => return Err(failure),
+        };
+        Ok(self
+            .retire_observed_projects(candidates, observed.as_ref())
+            .map(|()| observed))
     }
 
     fn retire_observed_projects(
@@ -812,10 +844,14 @@ impl Broker {
 fn read_instruction(
     context: &Context,
     root: &Path,
-    input: &Create,
+    relative: &sodashitsu_tasks::RelativePath,
+    expected: Option<&ProjectInstance>,
 ) -> std::result::Result<Instruction, Failure> {
-    let path = FilePath::parse(input.task_file().as_str()).map_err(file_failure)?;
+    let path = FilePath::parse(relative.as_str()).map_err(file_failure)?;
     let project = workspace::project_instance(context, root).map_err(file_failure)?;
+    if expected.is_some_and(|expected| &project != expected) {
+        return Err(Failure::Changed);
+    }
     let spec = workspace::project(context, root).map_err(file_failure)?;
     if spec.identity() != project.stat {
         return Err(Failure::Changed);

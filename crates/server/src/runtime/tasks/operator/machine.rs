@@ -43,10 +43,19 @@ impl Record {
         {
             if self.activation.is_some() {
                 self.claimed = None;
+                self.prompt = None;
             } else {
                 self.invalidate_project();
             }
         }
+    }
+
+    pub(super) fn has_current_launch(&self) -> bool {
+        matches!(self.activation, Some(Activation::Launched(_)))
+            && self
+                .claimed
+                .as_ref()
+                .is_some_and(|claim| claim.actor.current())
     }
 
     fn check_claim(&self, actor: &Actor, verifier: Option<&[u8; 32]>) -> Result<()> {

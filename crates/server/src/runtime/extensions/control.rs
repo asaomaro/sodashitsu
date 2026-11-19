@@ -98,6 +98,8 @@ impl Ports for ScreenPorts {
                     sodashitsu_tasks::extension_operator::REQUEST_METHOD,
                     sodashitsu_tasks::extension_operator::STATUS_METHOD,
                     sodashitsu_tasks::extension_operator::CANCEL_METHOD,
+                    sodashitsu_tasks::extension_operator::PROMPT_METHOD,
+                    sodashitsu_tasks::extension_operator::PROMPT_STATUS_METHOD,
                 ]
                 .into_iter()
                 .map(str::to_owned),

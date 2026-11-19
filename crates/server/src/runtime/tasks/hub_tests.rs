@@ -1348,6 +1348,8 @@ async fn feature_admission_uses_actual_authority_not_copied_allow_and_closes_wit
                 "task.cancel",
                 "task.kinds",
                 "task.operator_cancel",
+                "task.operator_prompt",
+                "task.operator_prompt_status",
                 "task.operator_request",
                 "task.operator_status",
                 "task.prepare",
@@ -1360,5 +1362,347 @@ async fn feature_admission_uses_actual_authority_not_copied_allow_and_closes_wit
         assert_eq!(advertised, expected);
         assert!(!without_provider.iter().any(|m| m.starts_with("task.")));
         assert!(!after_shutdown.iter().any(|m| m.starts_with("task.")));
+    }
+}
+
+async fn prompt_call(
+    fixture: &Fixture,
+    method: &str,
+    params: Value,
+) -> std::result::Result<Value, BusinessError> {
+    let request = sodashitsu_extension_host::request::parse_request(
+        &json!({"id":1,"method":method,"params":params}).to_string(),
+    )
+    .unwrap();
+    fixture
+        .broker
+        .handle(&fixture.context, &request)
+        .await
+        .map(|reply| reply.expect("prompt request handled"))
+}
+
+async fn finish_prompt_fixture(
+    fixture: &Fixture,
+    actor: &Actor,
+    pending: &extension_operator::Summary,
+    result: sodashitsu_tasks::operator::Activation,
+) {
+    let machine_operator::Reply::Claimed { claim, .. } = fixture
+        .broker
+        .machine_operator(
+            actor,
+            &machine_operator::Request::Claim {
+                workspace_id: pending.workspace_id,
+                request_id: pending.request_id,
+            },
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("expected a current operator claim")
+    };
+    fixture
+        .broker
+        .machine_operator(
+            actor,
+            &machine_operator::Request::Finish {
+                workspace_id: pending.workspace_id,
+                request_id: pending.request_id,
+                claim,
+                result,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+fn prompt_launch_fixture() -> sodashitsu_tasks::operator::Activation {
+    use sodashitsu_tasks::operator::{Activation, Location};
+    let id = || Id::parse(&sodashitsu_domain::new_id().unwrap().to_string()).unwrap();
+    Activation::Launched(Location {
+        workspace: id(),
+        tab: id(),
+        pane: id(),
+        run: id(),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_confines_content_to_a_live_launch_and_immutable_receipt() {
+    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD};
+    use std::os::unix::fs::symlink;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let root = f.path.join("project");
+    let prompt = |file| {
+        json!({
+            "pane_id": pending.origin.target().pane_id(),
+            "instance_id": pending.origin.target().instance_id(),
+            "request_id": pending.request_id, "task_file":file,
+        })
+    };
+    fs::write(root.join("more.md"), "original instructions").unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, prompt("more.md"))
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    finish_prompt_fixture(&f, &actor, &pending, prompt_launch_fixture()).await;
+
+    let source = f.hub.source();
+    let current = source.current().unwrap();
+    let other = current
+        .plan_app(
+            AppEdit::Create {
+                workspace_id: pending.workspace_id.as_uuid(),
+                extension_key: f.context.app_declarations().key().into(),
+            },
+            2,
+        )
+        .unwrap();
+    let sodashitsu_domain::PaneContent::App { binding } = &other.added[0].content else {
+        panic!("expected another app instance")
+    };
+    let mut other_app = prompt("more.md");
+    other_app["pane_id"] = json!(other.added[0].id);
+    other_app["instance_id"] = json!(binding.id);
+    source
+        .publish_fixture(&current, Arc::new(other.document), &f.clients)
+        .unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, other_app)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+
+    fs::write(root.join("empty.md"), b"").unwrap();
+    fs::write(root.join("bad.md"), [0xff]).unwrap();
+    fs::write(root.join("large.md"), vec![b'x'; 64 * 1024 + 1]).unwrap();
+    fs::write(f.path.join("outside.md"), "outside project").unwrap();
+    symlink(f.path.join("outside.md"), root.join("outside.md")).unwrap();
+    for (file, reason) in [
+        ("empty.md", "task_file_invalid"),
+        ("bad.md", "task_file_invalid"),
+        ("large.md", "task_file_invalid"),
+        ("outside.md", "task_unavailable"),
+    ] {
+        assert_eq!(
+            prompt_call(&f, PROMPT_METHOD, prompt(file))
+                .await
+                .unwrap_err()
+                .code,
+            reason,
+            "{file}"
+        );
+    }
+    let receipt = prompt_call(&f, PROMPT_METHOD, prompt("more.md"))
+        .await
+        .unwrap();
+    let query = json!({
+        "pane_id": pending.origin.target().pane_id(),
+        "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "instruction_id": receipt["instruction_id"],
+    });
+    assert_eq!(
+        receipt,
+        json!({"request_id":pending.request_id,
+        "instruction_id":receipt["instruction_id"], "task_file":"more.md", "state":"queued"})
+    );
+    fs::remove_file(root.join("more.md")).unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, prompt("more.md"))
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, query.clone())
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .prompt_for_test()
+            .as_deref(),
+        Some("original instructions")
+    );
+    fs::write(root.join("next.md"), "other instructions").unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, prompt("next.md"))
+            .await
+            .unwrap_err()
+            .code,
+        "task_conflict"
+    );
+    link.close_peer();
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, query)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    assert!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .prompt_for_test()
+            .is_none()
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_serializes_overlapping_submissions_and_retires_a_changed_project() {
+    use extension_operator::PROMPT_METHOD;
+    for (second_file, replace_project) in [("one.md", false), ("two.md", false), ("one.md", true)] {
+        let f = Fixture::new().await;
+        let pending = f.operator_request().await;
+        let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+        let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+        finish_prompt_fixture(&f, &actor, &pending, prompt_launch_fixture()).await;
+        let project = f.path.join("project");
+        fs::write(project.join("one.md"), "first version").unwrap();
+        fs::write(project.join("two.md"), "second file").unwrap();
+        let params = |file| {
+            json!({
+                "pane_id": pending.origin.target().pane_id(),
+                "instance_id": pending.origin.target().instance_id(),
+                "request_id": pending.request_id, "task_file":file,
+            })
+        };
+        let (entered, release) = f.broker.pause_next_operator_observation();
+        let first = prompt_call(&f, PROMPT_METHOD, params("one.md"));
+        let compete = async {
+            tokio::time::timeout(Duration::from_secs(4), entered)
+                .await
+                .unwrap()
+                .unwrap();
+            let second = if replace_project {
+                fs::rename(&project, f.path.join("former-project")).unwrap();
+                fs::create_dir(&project).unwrap();
+                None
+            } else {
+                fs::write(project.join("one.md"), "edited after first read").unwrap();
+                Some(
+                    prompt_call(&f, PROMPT_METHOD, params(second_file))
+                        .await
+                        .unwrap(),
+                )
+            };
+            release.send(()).unwrap();
+            second
+        };
+        let (first, second) = tokio::join!(first, compete);
+        let retained =
+            || f.broker.records.lock().unwrap().operators[&pending.request_id].prompt_for_test();
+        match (second, second_file) {
+            (None, _) => {
+                assert_eq!(first.unwrap_err().code, "task_not_found");
+                assert_eq!(retained(), None);
+                fs::rename(&project, f.path.join("replacement-project")).unwrap();
+                fs::rename(f.path.join("former-project"), &project).unwrap();
+                assert_eq!(
+                    prompt_call(&f, PROMPT_METHOD, params("one.md"))
+                        .await
+                        .unwrap_err()
+                        .code,
+                    "task_not_found"
+                );
+            }
+            (Some(second), "one.md") => {
+                assert_eq!(first.unwrap(), second);
+                assert_eq!(retained().as_deref(), Some("edited after first read"));
+            }
+            (Some(_), _) => {
+                assert_eq!(first.unwrap_err().code, "task_conflict");
+                assert_eq!(retained().as_deref(), Some("second file"));
+            }
+        }
+        f.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_rejects_claims_without_success_and_reclaims_expired_content() {
+    use extension_operator::PROMPT_METHOD;
+    use sodashitsu_tasks::operator::{Activation, LaunchFailure};
+
+    for outcome in [
+        Activation::Failed(LaunchFailure::EngineUnavailable),
+        Activation::Unknown,
+        prompt_launch_fixture(),
+    ] {
+        let f = Fixture::new().await;
+        let pending = f.operator_request().await;
+        let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+        let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+        let machine_operator::Reply::Claimed { claim, .. } = f
+            .broker
+            .machine_operator(
+                &actor,
+                &machine_operator::Request::Claim {
+                    workspace_id: pending.workspace_id,
+                    request_id: pending.request_id,
+                },
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("expected current claim")
+        };
+        let params = json!({
+            "pane_id": pending.origin.target().pane_id(),
+            "instance_id": pending.origin.target().instance_id(),
+            "request_id": pending.request_id, "task_file":"task.md",
+        });
+        assert_eq!(
+            prompt_call(&f, PROMPT_METHOD, params.clone())
+                .await
+                .unwrap_err()
+                .code,
+            "task_not_found"
+        );
+        f.broker
+            .machine_operator(
+                &actor,
+                &machine_operator::Request::Finish {
+                    workspace_id: pending.workspace_id,
+                    request_id: pending.request_id,
+                    claim,
+                    result: outcome,
+                },
+            )
+            .await
+            .unwrap();
+        if matches!(outcome, Activation::Launched(_)) {
+            prompt_call(&f, PROMPT_METHOD, params.clone())
+                .await
+                .unwrap();
+            f.clock.0.store(600_000, Ordering::Release);
+            f.broker.sweep().unwrap();
+            assert!(
+                !f.broker
+                    .records
+                    .lock()
+                    .unwrap()
+                    .operators
+                    .contains_key(&pending.request_id)
+            );
+        }
+        assert_eq!(
+            prompt_call(&f, PROMPT_METHOD, params)
+                .await
+                .unwrap_err()
+                .code,
+            "task_not_found"
+        );
+        f.close().await;
     }
 }
