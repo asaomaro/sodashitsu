@@ -281,3 +281,48 @@ async fn actual_http_rejects_disconnected_screen_and_does_not_persist_the_ledger
     assert!(restarted.shutdown().await.unwrap().complete);
     fs::remove_dir_all(f.root).unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_http_claim_cancels_its_worker_when_the_associated_websocket_disconnects() {
+    let f = AgentHttpFixture::new().await;
+    assign_project(&f);
+    let (mut ws, connection) = socket(&f, &f.cookie).await;
+    let pending = result(post(&f, Some(&f.cookie), None), &create(&f), StatusCode::OK).await;
+    let request = json!({"action":"claim","request_id":pending["request"]["request_id"]});
+    let broker = &f.server.shared.operator_requests;
+    let gate = broker.gate_project();
+    let claimed = tokio::spawn(
+        post(&f, Some(&f.cookie), Some(&connection))
+            .json(&request)
+            .send(),
+    );
+    let quick = Duration::from_secs(2);
+    tokio::time::timeout(quick, gate.entered.notified())
+        .await
+        .unwrap();
+    ws.close(None).await.unwrap();
+    drop(ws);
+    let response = tokio::time::timeout(quick, claimed)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    tokio::time::timeout(quick, gate.exited.notified())
+        .await
+        .unwrap();
+    tokio::time::timeout(quick, broker.wait_for_project_capacity())
+        .await
+        .unwrap();
+
+    let (mut another, connection) = socket(&f, &f.cookie).await;
+    let next = result(
+        post(&f, Some(&f.cookie), Some(&connection)),
+        &request,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(next["request"]["state"], "claimed");
+    another.close(None).await.unwrap();
+    f.finish().await;
+}

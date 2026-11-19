@@ -1,0 +1,16 @@
+{
+  "product_before_mutation": "62df0e1e0076e85d4ad1ea818bc8998d53314f8f",
+  "trials": [
+    {
+      "control": "foreign-finisher",
+      "exit": 101,
+      "log_sha256": "072a4110175977423c49a9365004ea79dcbfc85fc9c4f2cd268f4c48e75cc811"
+    },
+    {
+      "control": "double-claim",
+      "exit": 101,
+      "log_sha256": "d25a8e1259abbcd9c8731eda59c9d639920c924ae1d3045f6dafcdcb169894e2"
+    }
+  ],
+  "restored_clean": true
+}

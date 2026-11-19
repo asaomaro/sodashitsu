@@ -33,3 +33,26 @@ CHECK: ok
 FINDINGS: 0
 
 配布用起動入口、実PTYと別Cookieの二つのWebSocket、通常のPJ設定と停止、ローカルの依頼と実ブリッジの拒否、利用手順を確認した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+作成元の設定・物理PJ・runを、通常ログインと実WSの引受、結果報告の一回性、返す情報と上限、停止と実起動まで横断して確認した。
+
+## 最終独立レビュー R1
+
+REVIEW: changes
+FINDINGS: 3
+
+- [should] 引受に使った実WebSocketの切断が進行中の物理照合を中断しない。 — 根拠: `runtime/operator_requests.rs` [conv:-]
+- [should] 実台帳の101件目、引受済み期限、I/O枠と処理中の取消の観測がない。 — 根拠: `runtime/operator_requests/tests.rs` [conv:-]
+- [should] 安定したファイルハンドルを提供するファイルシステムの条件と、非対応の場合の応答が利用手順に無い。 — 根拠: `docs/operator-requests.md` [conv:-]
+
+### T5 R1
+
+CHECK: ok
+FINDINGS: 0
+
+同じ実WebSocketに対応するwatchを物理照合に結び付け、2枠の回収と同一台帳の100件・引受期限、Linuxのファイルシステム前提を点検した。

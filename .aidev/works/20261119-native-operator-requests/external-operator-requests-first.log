@@ -1,0 +1,42 @@
+smoke: 20261119-native-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --operator-requests
+
+running 20 tests
+....................
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 693 tests
+....................................................................................... 87/693
+....................................................................................... 174/693
+....................................................................................... 261/693
+....................................................................................... 348/693
+....................................................................................... 435/693
+....................................................................................... 522/693
+....................................................................................... 609/693
+....................................................................................
+test result: ok. 693 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 130.46s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+native operator requests smoke passed: actual PTY, two native WebSockets, one claim, one finish, reject, volatile ledger
+current-thread-runtime ... FAILED
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_bridge.py", line 112, in <module>
+    print('current-thread-runtime ... FAILED',flush=True);raise AssertionError('current-thread-runtime')
+                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: current-thread-runtime
+smoke: fail (exit 1)

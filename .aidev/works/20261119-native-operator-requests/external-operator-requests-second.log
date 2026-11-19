@@ -1,0 +1,25 @@
+smoke: 20261119-native-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --operator-requests
+
+running 20 tests
+.... 4/20
+io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter --- FAILED
+...............
+failures:
+
+---- io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter stdout ----
+
+thread 'io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter' (2300246) panicked at crates/tasks/src/io/tests.rs:159:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter
+
+test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
+smoke: fail (exit 101)

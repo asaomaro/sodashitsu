@@ -223,16 +223,26 @@ impl ConnectionGrant {
         self.check()
     }
     pub fn check(&self) -> Result<()> {
+        self.with_entry(|_| ())
+    }
+    #[cfg(target_os = "linux")]
+    pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
+        self.with_entry(|entry| entry.cancelled.subscribe())
+    }
+    fn with_entry<T>(&self, read: impl FnOnce(&Entry) -> T) -> Result<T> {
         let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
-        if state.status != Status::Running
-            || !state.clients.get(&self.id).is_some_and(|entry| {
-                entry.verifier == verifier(&self.secret) && !*entry.cancelled.borrow()
-            })
-            || !self.auth.verify_session(Some(&self.secret))
-        {
+        let entry = state
+            .clients
+            .get(&self.id)
+            .filter(|entry| entry.verifier == verifier(&self.secret) && !*entry.cancelled.borrow());
+        if state.status != Status::Running {
             return Err(Error::Unauthorized);
         }
-        Ok(())
+        let entry = entry.ok_or(Error::Unauthorized)?;
+        if !self.auth.verify_session(Some(&self.secret)) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(read(entry))
     }
 }
 impl ClientLease {

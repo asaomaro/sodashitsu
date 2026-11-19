@@ -25,7 +25,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use uuid::Uuid;
 
 const CAPACITY: u32 = 2;
@@ -77,6 +77,8 @@ pub(super) struct Broker {
     records: Mutex<Records>,
     slots: Arc<Semaphore>,
     pool: OperationPool,
+    #[cfg(test)]
+    test_project: Mutex<Option<Arc<ProjectGate>>>,
 }
 
 impl Broker {
@@ -96,6 +98,8 @@ impl Broker {
             records: Mutex::default(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             pool: OperationPool::new(),
+            #[cfg(test)]
+            test_project: Mutex::new(None),
         }
     }
 
@@ -199,7 +203,7 @@ impl Broker {
             return Err(Failure::Changed);
         }
         let path = PathBuf::from(binding.project());
-        let instance = self.project(path.clone(), deadline).await?;
+        let instance = self.project(path.clone(), None, deadline).await?;
         let id = sodashitsu_domain::new_id().map_err(|_| Failure::Internal)?;
         let id = Id::parse(&id.to_string()).map_err(|_| Failure::Internal)?;
         self.source
@@ -259,7 +263,9 @@ impl Broker {
                 origin.current(document)
             })
             .map_err(runtime_failure)??;
-        let project = self.project(origin.path.clone(), deadline).await?;
+        let project = self
+            .project(origin.path.clone(), Some(connection), deadline)
+            .await?;
         if project != origin.project {
             return Err(Failure::Changed);
         }
@@ -280,11 +286,20 @@ impl Broker {
             .map_err(runtime_failure)?
     }
 
-    async fn project(&self, path: PathBuf, deadline: Instant) -> Result<ProjectInstance> {
+    async fn project(
+        &self,
+        path: PathBuf,
+        connection: Option<&ConnectionGrant>,
+        deadline: Instant,
+    ) -> Result<ProjectInstance> {
         let mut shutdown = self.clients.subscribe();
         if *shutdown.borrow() != Status::Running {
             return Err(Failure::Cancelled);
         }
+        let mut disconnected = connection
+            .map(ConnectionGrant::cancellation)
+            .transpose()
+            .map_err(runtime_failure)?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(Failure::Cancelled);
@@ -294,10 +309,19 @@ impl Broker {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Failure::Busy)?;
+        #[cfg(test)]
+        let gate = self.test_project.lock().unwrap().take();
         let op = self
             .pool
             .start(remaining, move |context| {
                 let _permit = permit;
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    gate.entered.notify_one();
+                    let interrupted = context.wait(Duration::from_secs(30));
+                    gate.exited.notify_one();
+                    interrupted?;
+                }
                 Ok(project::project_instance(context, &path))
             })
             .map_err(|error| match error.kind {
@@ -308,7 +332,14 @@ impl Broker {
         let wait = op.wait();
         tokio::pin!(wait);
         let output = tokio::select! { biased;
-            _ = shutdown.changed() => { cancellation.cancel(); wait.await }
+            _ = shutdown.changed() => {
+                cancellation.cancel();
+                return Err(Failure::Cancelled);
+            }
+            _ = disconnected_screen(&mut disconnected) => {
+                cancellation.cancel();
+                return Err(Failure::Unauthorized);
+            }
             output = &mut wait => output,
         };
         match output {
@@ -318,6 +349,34 @@ impl Broker {
             Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Cancelled),
             _ => Err(Failure::Internal),
         }
+    }
+}
+
+async fn disconnected_screen(connection: &mut Option<watch::Receiver<bool>>) {
+    if let Some(connection) = connection {
+        let _ = connection.wait_for(|cancelled| *cancelled).await;
+    } else {
+        std::future::pending().await
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct ProjectGate {
+    pub(super) entered: tokio::sync::Notify,
+    pub(super) exited: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl Broker {
+    pub(super) fn gate_project(&self) -> Arc<ProjectGate> {
+        let gate = Arc::new(ProjectGate::default());
+        *self.test_project.lock().unwrap() = Some(gate.clone());
+        gate
+    }
+
+    pub(super) async fn wait_for_project_capacity(&self) {
+        let _all = self.slots.acquire_many(CAPACITY).await.unwrap();
     }
 }
 

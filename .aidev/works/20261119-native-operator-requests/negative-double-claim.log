@@ -1,0 +1,23 @@
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.01s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::http::work::operator::tests::actual_http_two_websockets_claim_once_and_only_the_winner_can_finish ... FAILED
+
+failures:
+
+---- runtime::http::work::operator::tests::actual_http_two_websockets_claim_once_and_only_the_winner_can_finish stdout ----
+
+thread 'runtime::http::work::operator::tests::actual_http_two_websockets_claim_once_and_only_the_winner_can_finish' (2239439) panicked at crates/server/src/runtime/http/work/operator/tests.rs:147:21:
+expected one claim, observed (200, 200)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::work::operator::tests::actual_http_two_websockets_claim_once_and_only_the_winner_can_finish
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 692 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

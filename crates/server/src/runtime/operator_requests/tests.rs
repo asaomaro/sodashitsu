@@ -278,3 +278,134 @@ async fn current_runtime_and_physical_origin_are_checked_at_every_change() {
     another.finish().await;
     f.finish().await;
 }
+
+#[tokio::test]
+async fn actual_ledger_bounds_records_and_does_not_reclaim_a_valid_request_for_overflow() {
+    use std::collections::HashSet;
+
+    let (f, broker, _, _) = setup().await;
+    let shared = &f.server.shared;
+    let connection = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let mut ids = HashSet::new();
+    for _ in 0..sodashitsu_tasks::operator::MAX_REQUESTS {
+        let pending = single(submit(&broker, &f, Request::Create(input(&f))).await);
+        assert!(ids.insert(pending.request));
+        let rejected = broker
+            .handle(
+                caller(&f),
+                Some(connection.id()),
+                Request::Reject {
+                    request: pending.request,
+                },
+                deadline(),
+            )
+            .await;
+        assert_eq!(single(rejected).state, State::Rejected);
+    }
+    assert_failure(
+        submit(&broker, &f, Request::Create(input(&f))).await,
+        Failure::Busy,
+    );
+    let listed = submit(
+        &broker,
+        &f,
+        Request::List {
+            workspace: id(f.workspace),
+        },
+    )
+    .await;
+    assert!(matches!(listed, Ok(Reply::Listed(rows)) if
+        rows.len() == ids.len() && rows.iter().all(|value| ids.contains(&value.request))));
+    drop(connection);
+    broker.drain().await.unwrap();
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn actual_claim_cannot_report_a_result_at_its_deadline() {
+    let (f, broker, clock, _) = setup().await;
+    let shared = &f.server.shared;
+    let connection = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let request = single(submit(&broker, &f, Request::Create(input(&f))).await).request;
+    let result = broker
+        .handle(
+            caller(&f),
+            Some(connection.id()),
+            Request::Claim { request },
+            deadline(),
+        )
+        .await;
+    let Ok(Reply::Claimed { claim, .. }) = result else {
+        panic!("the fixture must first claim the request");
+    };
+    clock.0.store(10 * 60 * 1000, Ordering::Release);
+    let expired = broker
+        .handle(
+            caller(&f),
+            Some(connection.id()),
+            Request::Finish {
+                request,
+                claim,
+                result: Finish::Launched,
+            },
+            deadline(),
+        )
+        .await;
+    assert_failure(expired, Failure::Changed);
+    let listed = submit(
+        &broker,
+        &f,
+        Request::List {
+            workspace: id(f.workspace),
+        },
+    )
+    .await;
+    assert!(matches!(listed, Ok(Reply::Listed(rows)) if rows.is_empty()));
+    drop(connection);
+    broker.drain().await.unwrap();
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_project_checks_admit_two_workers_and_shutdown_waits_for_cancellation() {
+    let (f, broker, _, _) = setup().await;
+    let broker = Arc::new(broker);
+    let spawn = |broker: Arc<Broker>, create, caller| {
+        tokio::spawn(async move {
+            broker
+                .handle(caller, None, Request::Create(create), deadline())
+                .await
+        })
+    };
+    let limit = Duration::from_secs(2);
+    let gate_first = broker.gate_project();
+    let first = spawn(broker.clone(), input(&f), caller(&f));
+    tokio::time::timeout(limit, gate_first.entered.notified())
+        .await
+        .unwrap();
+    let gate_second = broker.gate_project();
+    let second = spawn(broker.clone(), input(&f), caller(&f));
+    tokio::time::timeout(limit, gate_second.entered.notified())
+        .await
+        .unwrap();
+    assert_failure(
+        submit(&broker, &f, Request::Create(input(&f))).await,
+        Failure::Busy,
+    );
+
+    f.server.shared.clients.stop();
+    for (gate, request) in [(gate_first, first), (gate_second, second)] {
+        assert_failure(
+            tokio::time::timeout(limit, request).await.unwrap().unwrap(),
+            Failure::Cancelled,
+        );
+        tokio::time::timeout(limit, gate.exited.notified())
+            .await
+            .unwrap();
+    }
+    tokio::time::timeout(limit, broker.drain())
+        .await
+        .unwrap()
+        .unwrap();
+    f.finish().await;
+}
