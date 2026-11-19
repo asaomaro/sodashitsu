@@ -1,0 +1,39 @@
+
+Running 1 test using 1 worker
+
+(node:402660) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-operator-web.spec.ts:55:1 › Chromium approves an SDK request on this PC once and opens the reported local pane
+  1) tests/machine-operator-web.spec.ts:55:1 › Chromium approves an SDK request on this PC once and opens the reported local pane
+
+    Error: expect(locator).toBeEnabled() failed
+
+    Locator:  getByRole('dialog', { name: /担当依頼/ }).locator('[data-operator-request="71000000-7000-4000-8000-000000000101"]').getByRole('button', { name: 'このPCで起動' })
+    Expected: enabled
+    Received: disabled
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeEnabled" getByRole('dialog', { name: /担当依頼/ }).locator('[data-operator-request="71000000-7000-4000-8000-000000000101"]').getByRole('button', { name: 'このPCで起動' }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: /担当依頼/ }).locator('[data-operator-request="71000000-7000-4000-8000-000000000101"]').getByRole('button', { name: 'このPCで起動' })
+        20 × locator resolved to <button disabled type="button" data-v-bb4a9ec2="">このPCで起動</button>
+           - unexpected value "disabled"
+
+
+      42 |     await panel.getByRole('button', { name: '一覧を更新' }).click();
+      43 |     const next = row(100).getByRole('button', { name: 'このPCで起動' });
+    > 44 |     await expect(next).toBeEnabled();
+         |                        ^
+      45 |     await next.click();
+      46 |     await expect(row(100).getByRole('status')).toHaveText(/指定のCLIを起動できません/);
+      47 |     await expect(row(0).getByRole('status')).toHaveText(/起動結果を確認できませんでした/);
+        at exerciseReceiptCapacity (/workspaces/sodashiitsu-rust/web/tests/machine-operator-web.spec.ts:44:24)
+        at /workspaces/sodashiitsu-rust/web/tests/machine-operator-web.spec.ts:137:5
+
+    Error Context: test-results/machine-operator-web-Chrom-33fd8-ens-the-reported-local-pane/error-context.md
+
+
+  1 failed
+    tests/machine-operator-web.spec.ts:55:1 › Chromium approves an SDK request on this PC once and opens the reported local pane

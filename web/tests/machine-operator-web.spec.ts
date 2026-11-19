@@ -1,4 +1,4 @@
-import { expect, test, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,6 +8,48 @@ import { OPERATOR_LAUNCH, OPERATOR_LIST, type OperatorLocation } from '../src/ma
 
 interface Ready {
   url: string; token: string; machine: string; workspace: string; request: string; marker: string; root: string;
+}
+
+async function exerciseReceiptCapacity(page: Page, panel: Locator, workspace: string): Promise<void> {
+  const id = (index: number) => `71000000-7000-4000-8000-${String(index + 1).padStart(12, '0')}`;
+  let replacement = false;
+  const list = (route: Route) => {
+    const rows = replacement ? [0, 100] : Array.from({ length: 100 }, (_, index) => index);
+    const after = route.request().postDataJSON().after_request_id as string | undefined;
+    const upcoming = rows.filter(index => !after || id(index) > after);
+    const requests = upcoming.slice(0, 4).map(index => ({ request_id: id(index), workspace_id: workspace,
+      pane_id: id(1000), instance_id: id(1001), kind: 'codex', task_file: `task-${index}.md`,
+      extension: 'history fixture', state: 'pending', failure: null }));
+    return route.fulfill({ json: { requests, next_after_request_id: upcoming.length > 4 ? requests[3].request_id : null } });
+  };
+  const launch = (route: Route) => {
+    const { operation_id, request_id } = route.request().postDataJSON();
+    const state = request_id === id(0) ? { state: 'unknown' } : { state: 'failed', failure: 'engine_unavailable' };
+    return route.fulfill({ status: 202, json: { operation_id, request_id, ...state } });
+  };
+  const row = (index: number) => panel.locator(`[data-operator-request="${id(index)}"]`);
+  await page.route(`**${OPERATOR_LIST}`, list);
+  await page.route(`**${OPERATOR_LAUNCH}`, launch);
+  try {
+    await panel.getByRole('button', { name: '一覧を更新' }).click();
+    for (let index = 0; index < 100; index++) {
+      if (index > 0 && index % 4 === 0) await panel.getByRole('button', { name: '続きの依頼' }).click();
+      await row(index).getByRole('button', { name: 'このPCで起動' }).click();
+      await expect(row(index).getByRole('status')).toHaveText(index === 0
+        ? /起動結果を確認できませんでした/ : /指定のCLIを起動できません/);
+    }
+    replacement = true;
+    await panel.getByRole('button', { name: '一覧を更新' }).click();
+    const next = row(100).getByRole('button', { name: 'このPCで起動' });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(row(100).getByRole('status')).toHaveText(/指定のCLIを起動できません/);
+    await expect(row(0).getByRole('status')).toHaveText(/起動結果を確認できませんでした/);
+    await expect(row(0).getByRole('button', { name: 'このPCで起動' })).toHaveCount(0);
+  } finally {
+    await page.unroute(`**${OPERATOR_LIST}`, list);
+    await page.unroute(`**${OPERATOR_LAUNCH}`, launch);
+  }
 }
 
 test('Chromium approves an SDK request on this PC once and opens the reported local pane', async ({ page }) => {
@@ -92,6 +134,7 @@ test('Chromium approves an SDK request on this PC once and opens the reported lo
     await expect(rows).toHaveCount(4);
     await panel.getByRole('button', { name: '続きの依頼' }).click();
     await expect(rows).toHaveCount(5);
+    await exerciseReceiptCapacity(page, panel, ready.workspace);
 
     await rootSocket!.close({ code: 1013, reason: 'isolated lost A screen' });
     await expect(panel).toBeHidden();

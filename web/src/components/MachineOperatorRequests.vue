@@ -19,6 +19,7 @@ const MAX_ROWS = 100;
 const MAX_STARTS = 2;
 const READ_INTERVAL = 500;
 const OBSERVE_MS = 35_000;
+const HOLD_RESULT_MS = 10 * 60_000;
 const dialog = ref<HTMLDialogElement>();
 const heading = ref<HTMLElement>();
 const entries = shallowRef<readonly OperatorRequest[]>([]);
@@ -28,20 +29,26 @@ const loaded = ref(false);
 const listError = ref('');
 const lifetime = new AbortController();
 
-interface ResultRow {
-  readonly request: OperatorRequest;
+interface ResultDisplay {
   readonly message: string;
-  readonly waiting: boolean;
+  readonly state: 'waiting' | 'settled' | 'unknown';
   readonly retry?: boolean;
   readonly location?: OperatorLocation;
 }
+interface ResultRow extends ResultDisplay {
+  readonly request: OperatorRequest;
+  readonly expires: number | null;
+}
 const results = shallowRef(new Map<UUID, ResultRow>());
+let resultExpiry: ReturnType<typeof setTimeout> | undefined;
 const rows = computed(() => {
   const listed = new Map(entries.value.map(request => [request.request_id, request]));
   for (const [id, result] of results.value) if (!listed.has(id)) listed.set(id, result.request);
   return [...listed.values()];
 });
-const starting = computed(() => [...results.value.values()].filter(result => result.waiting).length);
+const starting = computed(() => [...results.value.values()].filter(result => result.state === 'waiting').length);
+const replaceable = computed(() => [...results.value.values()].find(result => result.state === 'settled')?.request.request_id);
+const hasRoom = computed(() => results.value.size < MAX_ROWS || replaceable.value !== undefined);
 const failureMessages: Record<OperatorFailure, string> = {
   engine_unavailable: 'このPCで指定のCLIを起動できません。', project_changed: '依頼の作業先を確認できません。',
   cancelled: '起動の確認が途中で終了しました。', save_failed: 'ペインを保存できませんでした。',
@@ -99,21 +106,40 @@ async function list(more = false): Promise<void> {
   }
 }
 
-function save(request: OperatorRequest, message: string, waiting = false, location?: OperatorLocation, retry = false): void {
+function save(request: OperatorRequest, display: ResultDisplay): void {
   if (!current()) return;
   const next = new Map(results.value);
-  next.set(request.request_id, { request, message, waiting, location, retry });
+  const expires = display.state === 'waiting' ? null : performance.now() + HOLD_RESULT_MS;
+  next.set(request.request_id, { ...display, request, expires });
   results.value = next;
 }
+
+function removeResults(ids: Set<UUID>): void {
+  if (ids.size === 0) return;
+  // Remove the cached pending rows too. An evicted receipt never reactivates an old row.
+  entries.value = entries.value.filter(row => !ids.has(row.request_id));
+  results.value = new Map([...results.value].filter(([id]) => !ids.has(id)));
+}
+
+watch(results, () => {
+  clearTimeout(resultExpiry);
+  const expiries = [...results.value.values()].flatMap(result => result.expires === null ? [] : [result.expires]);
+  if (!expiries.length || !current()) return;
+  resultExpiry = setTimeout(() => {
+    const now = performance.now();
+    removeResults(new Set([...results.value].filter(([, row]) => row.expires !== null && row.expires <= now)
+      .map(([id]) => id)));
+  }, Math.max(1, Math.ceil(Math.min(...expiries) - performance.now())));
+});
 
 function apply(request: OperatorRequest, receipt: OperatorReceipt): boolean {
   switch (receipt.state) {
     case 'accepted': case 'starting':
-      save(request, receipt.state === 'accepted' ? '受付済み' : '起動準備中', true);
+      save(request, { state: 'waiting', message: receipt.state === 'accepted' ? '受付済み' : '起動準備中' });
       return false;
-    case 'launched': save(request, 'このPCで起動しました。', false, receipt.location); return true;
-    case 'failed': save(request, failureMessages[receipt.failure]); return true;
-    case 'unknown': save(request, unknown); return true;
+    case 'launched': save(request, { state: 'settled', message: 'このPCで起動しました。', location: receipt.location }); return true;
+    case 'failed': save(request, { state: 'settled', message: failureMessages[receipt.failure] }); return true;
+    case 'unknown': save(request, { state: 'unknown', message: unknown }); return true;
   }
 }
 
@@ -129,14 +155,14 @@ async function observe(row: OperatorRequest, reference: OperatorReference, deadl
       if (error instanceof OperationError && ['unauthorized', 'forbidden', 'stale_connection'].includes(error.code)) break;
     }
   }
-  save(row, unknown);
+  save(row, { state: 'unknown', message: unknown });
 }
 
 function canLaunch(row: OperatorRequest): boolean {
   const previous = results.value.get(row.request_id);
   return props.open && !loading.value && !listError.value && row.state === 'pending' && entries.value.includes(row) &&
     (!previous || previous.retry === true) && starting.value < MAX_STARTS &&
-    (previous !== undefined || results.value.size < MAX_ROWS);
+    (previous !== undefined || hasRoom.value);
 }
 
 function openLocation(id: UUID): void {
@@ -146,9 +172,14 @@ function openLocation(id: UUID): void {
 
 async function launch(row: OperatorRequest): Promise<void> {
   if (!current() || !canLaunch(row)) return;
+  if (!results.value.has(row.request_id) && results.value.size >= MAX_ROWS) {
+    const oldest = replaceable.value;
+    if (oldest === undefined) return;
+    removeResults(new Set([oldest]));
+  }
   const reference = { operation_id: crypto.randomUUID(), request_id: row.request_id };
   const deadline = performance.now() + OBSERVE_MS;
-  save(row, '送信中', true);
+  save(row, { state: 'waiting', message: '送信中' });
   try {
     const receipt = await request(cancelled => props.client.launchMachineOperator(props.generation,
       props.selection, reference, cancelled));
@@ -157,10 +188,10 @@ async function launch(row: OperatorRequest): Promise<void> {
     if (!current()) return;
     if (!(error instanceof OperationError) || error.code !== 'outcome_unknown') {
       const busy = error instanceof OperationError && error.code === 'work_busy';
-      save(row, busy ? '処理が混み合っています。' : '依頼を受け付けられませんでした。', false, undefined, busy);
+      save(row, { state: 'settled', message: busy ? '処理が混み合っています。' : '依頼を受け付けられませんでした。', retry: busy });
       return;
     }
-    save(row, '操作IDで受付結果を確認中', true);
+    save(row, { state: 'waiting', message: '操作IDで受付結果を確認中' });
   }
   await observe(row, reference, deadline);
 }
@@ -174,7 +205,7 @@ watch(() => props.open, async visible => {
   if (!loaded.value) void list();
 }, { immediate: true });
 
-onBeforeUnmount(() => { lifetime.abort(); dialog.value?.close(); });
+onBeforeUnmount(() => { lifetime.abort(); clearTimeout(resultExpiry); dialog.value?.close(); });
 </script>
 
 <template>
@@ -186,6 +217,7 @@ onBeforeUnmount(() => { lifetime.abort(); dialog.value?.close(); });
     <p v-if="loading" role="status">一覧を取得中…</p>
     <p v-else-if="listError" role="alert">{{ listError }}</p>
     <p v-else-if="loaded && !rows.length" role="status">このワークスペースに依頼はありません。</p>
+    <p v-if="!hasRoom" role="status">確認中の結果が上限に達しました。このPCのペインを確認してください。</p>
     <ul v-if="rows.length" class="operator-list">
       <li v-for="row in rows" :key="row.request_id" :data-operator-request="row.request_id">
         <div class="operator-request-detail">

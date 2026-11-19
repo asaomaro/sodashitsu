@@ -1,0 +1,84 @@
+smoke: 20261119-native-machine-operator-web
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-operator-web
+Downloading the pnpm 12.10.1 binary for linux-x64...
+$ vitest run
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/protocol.test.ts (40 tests) 60ms
+ ✓ tests/pane-questions.test.ts (7 tests) 97ms
+ ✓ tests/apps.test.ts (9 tests) 119ms
+ ✓ tests/app-views.test.ts (5 tests) 113ms
+ ✓ tests/registrations.test.ts (7 tests) 43ms
+ ✓ tests/agent-observation.test.ts (12 tests) 84ms
+ ✓ tests/machine.test.ts (10 tests) 129ms
+ ✓ tests/display-frame-protocol.test.ts (19 tests) 188ms
+ ✓ tests/terminal.test.ts (7 tests) 166ms
+ ✓ tests/extensions.test.ts (9 tests) 135ms
+ ✓ tests/work-inspection.test.ts (11 tests) 256ms
+ ✓ tests/files.test.ts (9 tests) 455ms
+   ✓ current file values and wire contract (9)
+     ✓ bounds decoded UTF8 bytes and preserves BOM CRLF empty text and control text without normalization 413ms
+ ✓ tests/file-client.test.ts (12 tests) 37ms
+ ✓ tests/app-client.test.ts (8 tests) 121ms
+ ✓ tests/agent-transport.test.ts (16 tests) 116ms
+ ✓ tests/displays.test.ts (49 tests) 34ms
+ ✓ tests/display-client.test.ts (16 tests) 53ms
+ ✓ tests/app-operations.test.ts (14 tests) 114ms
+ ✓ tests/work-transport.test.ts (20 tests) 154ms
+ ✓ tests/machine-scope.test.ts (8 tests) 262ms
+ ✓ tests/workspace.test.ts (2 tests) 12ms
+ ✓ tests/file-operations.test.ts (22 tests) 108ms
+ ✓ tests/resize.test.ts (5 tests) 14ms
+ ✓ tests/display-focus.test.ts (3 tests) 10ms
+ ✓ tests/question-screen.test.ts (5 tests) 11ms
+ ✓ tests/machine-operations.test.ts (6 tests) 34ms
+ ✓ tests/display-operations.test.ts (13 tests) 46ms
+ ✓ tests/display-transport.test.ts (24 tests) 183ms
+ ✓ tests/keyboard.test.ts (7 tests) 7ms
+ ✓ tests/agent-client.test.ts (37 tests) 62ms
+ ✓ tests/machine-leave.test.ts (4 tests) 8ms
+ ✓ tests/machine-operator.test.ts (4 tests) 217ms
+ ✓ tests/work-client.test.ts (23 tests) 529ms
+ ✓ tests/client.test.ts (76 tests) 639ms
+ ✓ tests/display-script.test.ts (6 tests) 1735ms
+ ✓ tests/display-static.test.ts (7 tests) 2827ms
+   ✓ static DOM producer (7)
+     ✓ bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse 533ms
+
+ Test Files  36 passed (36)
+      Tests  532 passed (532)
+   Start at  17:27:24
+   Duration  3.76s (transform 49%, tests 36%, import 13%, worker 1%)
+
+  Transform  transforming modules took 12.53s · 49% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 105 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   26.53 kB │ gzip:   6.00 kB
+dist/assets/app.js   763.36 kB │ gzip: 215.29 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 949ms
+
+Running 2 tests using 1 worker
+
+(node:334369) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/machine-operator-web.spec.ts:13:1 › Chromium approves an SDK request on this PC once and opens the reported local pane
+[2/2] tests/machine-workspace.spec.ts:30:1 › the served Vue workspace sends terminal input through the selected machine scope
+  2 passed (58.5s)
+smoke: pass (exit 0)
