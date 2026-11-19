@@ -37,15 +37,19 @@ pub enum Transition {
     Claim,
     Reject,
     Finish(Finish),
+    Launch,
+    Complete(Activation),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Pending,
     Claimed,
+    Starting,
     Launched,
     Failed,
     Rejected,
+    Unknown,
 }
 
 impl State {
@@ -55,6 +59,8 @@ impl State {
             (Self::Pending, Transition::Reject) => Some(Self::Rejected),
             (Self::Claimed, Transition::Finish(Finish::Launched)) => Some(Self::Launched),
             (Self::Claimed, Transition::Finish(Finish::Failed)) => Some(Self::Failed),
+            (Self::Claimed, Transition::Launch) => Some(Self::Starting),
+            (Self::Starting, Transition::Complete(result)) => Some(result.state()),
             _ => None,
         }
     }
@@ -63,9 +69,61 @@ impl State {
         match self {
             Self::Pending => "pending",
             Self::Claimed => "claimed",
+            Self::Starting => "starting",
             Self::Launched => "launched",
             Self::Failed => "failed",
             Self::Rejected => "rejected",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Location {
+    pub workspace: Id,
+    pub tab: Id,
+    pub pane: Id,
+    pub run: Id,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchFailure {
+    EngineUnavailable,
+    ProjectChanged,
+    Cancelled,
+    SaveFailed,
+    SpawnFailed,
+    Capacity,
+    Internal,
+}
+
+impl LaunchFailure {
+    fn name(self) -> &'static str {
+        match self {
+            Self::EngineUnavailable => "engine_unavailable",
+            Self::ProjectChanged => "project_changed",
+            Self::Cancelled => "cancelled",
+            Self::SaveFailed => "save_failed",
+            Self::SpawnFailed => "spawn_failed",
+            Self::Capacity => "capacity",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activation {
+    Launched(Location),
+    Failed(LaunchFailure),
+    Unknown,
+}
+
+impl Activation {
+    fn state(self) -> State {
+        match self {
+            Self::Launched(_) => State::Launched,
+            Self::Failed(_) => State::Failed,
+            Self::Unknown => State::Unknown,
         }
     }
 }
@@ -110,6 +168,10 @@ pub enum Request {
         request: Id,
         claim: Claim,
         result: Finish,
+    },
+    Launch {
+        request: Id,
+        claim: Claim,
     },
 }
 
@@ -173,6 +235,13 @@ impl Request {
                     result,
                 })
             }
+            "launch" => {
+                codec::keys(&body, &["action", "request_id", "claim"])?;
+                Ok(Self::Launch {
+                    request: codec::id(&body["request_id"])?,
+                    claim: Claim::parse(codec::text(&body["claim"])?)?,
+                })
+            }
             _ => Err(Error::Invalid),
         }
     }
@@ -184,15 +253,40 @@ pub struct Summary {
     pub target: Target,
     pub engine: Engine,
     pub state: State,
+    pub activation: Option<Activation>,
 }
 
 impl Summary {
-    fn wire(self) -> Value {
-        json!({
+    fn wire(self) -> Result<Value> {
+        if self
+            .activation
+            .is_some_and(|result| result.state() != self.state)
+            || self.state == State::Unknown && self.activation.is_none()
+        {
+            return Err(Error::Invalid);
+        }
+        let mut reply = json!({
             "request_id":self.request, "workspace_id":self.target.workspace,
             "pane_id":self.target.pane, "run_id":self.target.run,
             "kind":self.engine.as_str(), "state":self.state.name()
-        })
+        });
+        match self.activation {
+            Some(Activation::Launched(location)) => {
+                if location.workspace != self.target.workspace
+                    || location.pane == self.target.pane
+                    || location.run == self.target.run
+                {
+                    return Err(Error::Invalid);
+                }
+                reply["location"] = json!({
+                    "workspace_id":location.workspace, "tab_id":location.tab,
+                    "pane_id":location.pane, "run_id":location.run,
+                });
+            }
+            Some(Activation::Failed(failure)) => reply["failure"] = json!(failure.name()),
+            Some(Activation::Unknown) | None => {}
+        }
+        Ok(reply)
     }
 }
 
@@ -205,19 +299,22 @@ pub enum Reply {
 impl Reply {
     pub fn encode(self) -> Result<String> {
         let value = match self {
-            Self::Single(summary) => json!({"version":1,"request":summary.wire()}),
+            Self::Single(summary) => json!({"version":1,"request":summary.wire()?}),
             Self::Listed(values) => {
                 if values.len() > MAX_REQUESTS {
                     return Err(Error::Limit);
                 }
-                let requests = values.into_iter().map(Summary::wire).collect::<Vec<_>>();
+                let requests = values
+                    .into_iter()
+                    .map(Summary::wire)
+                    .collect::<Result<Vec<_>>>()?;
                 json!({"version":1,"requests":requests})
             }
             Self::Claimed { summary, claim } => {
                 if summary.state != State::Claimed {
                     return Err(Error::Invalid);
                 }
-                json!({"version":1,"request":summary.wire(),"claim":claim.0.encode()})
+                json!({"version":1,"request":summary.wire()?,"claim":claim.0.encode()})
             }
         };
         wire::encode(
@@ -225,8 +322,8 @@ impl Reply {
             Limits {
                 input_bytes: REPLY_BYTES,
                 output_bytes: REPLY_BYTES,
-                max_depth: 4,
-                max_nodes: 7 * MAX_REQUESTS + 8,
+                max_depth: 5,
+                max_nodes: 12 * MAX_REQUESTS + 8,
             },
         )
         .map_err(|_| Error::Limit)
@@ -273,6 +370,8 @@ mod tests {
                 ..
             }
         ));
+        let launch = json!({"action":"launch","request_id":UUID,"claim":"af".repeat(32)});
+        assert!(matches!(parse(launch).unwrap(), Request::Launch { .. }));
 
         let mut extra = creation.clone();
         extra["project_dir"] = json!("/elsewhere");
@@ -287,6 +386,9 @@ mod tests {
             json!({"action":"finish","request_id":UUID,"claim":"AF".repeat(32),"result":"launched"}),
             json!({"action":"finish","request_id":UUID,"claim":"af".repeat(32),"result":"pending"}),
             json!({"action":"finish","request_id":UUID,"result":"launched"}),
+            json!({"action":"launch","request_id":UUID}),
+            json!({"action":"launch","request_id":UUID,"claim":"af".repeat(32),"program":"/bin/sh"}),
+            json!({"action":"launch","request_id":UUID,"claim":"af".repeat(32),"cwd":"/tmp"}),
         ] {
             assert!(parse(invalid).is_err());
         }
@@ -318,10 +420,29 @@ mod tests {
             State::Claimed.transition(Transition::Finish(Finish::Failed)),
             Some(State::Failed)
         );
-        for state in [State::Launched, State::Failed, State::Rejected] {
+        assert_eq!(
+            State::Claimed.transition(Transition::Launch),
+            Some(State::Starting)
+        );
+        assert_eq!(State::Starting.transition(Transition::Launch), None);
+        assert_eq!(
+            State::Starting.transition(Transition::Finish(Finish::Launched)),
+            None
+        );
+        assert_eq!(
+            State::Starting.transition(Transition::Complete(Activation::Unknown)),
+            Some(State::Unknown)
+        );
+        for state in [
+            State::Launched,
+            State::Failed,
+            State::Rejected,
+            State::Unknown,
+        ] {
             assert_eq!(state.transition(Transition::Claim), None);
             assert_eq!(state.transition(Transition::Reject), None);
             assert_eq!(state.transition(Transition::Finish(Finish::Failed)), None);
+            assert_eq!(state.transition(Transition::Launch), None);
         }
     }
 
@@ -337,6 +458,7 @@ mod tests {
             },
             engine: Engine::Codex,
             state: State::Claimed,
+            activation: None,
         };
         let secret = "56".repeat(32);
         let claim = Claim::new([0x56; 32]);
@@ -372,5 +494,53 @@ mod tests {
             .encode()
             .is_err()
         );
+    }
+
+    #[test]
+    fn actual_start_results_use_only_current_location_or_fixed_failure() {
+        let origin = Id::parse(UUID).unwrap();
+        let new_id =
+            |suffix| Id::parse(&format!("0452ef55-ed70-4f22-9fd7-0c2b457f8f{suffix:02x}")).unwrap();
+        let mut summary = Summary {
+            request: origin,
+            target: Target {
+                workspace: origin,
+                pane: origin,
+                run: origin,
+            },
+            engine: Engine::Claude,
+            state: State::Launched,
+            activation: Some(Activation::Launched(Location {
+                workspace: origin,
+                tab: new_id(1),
+                pane: new_id(2),
+                run: new_id(3),
+            })),
+        };
+        let shown: Value = serde_json::from_str(&Reply::Single(summary).encode().unwrap()).unwrap();
+        assert_eq!(
+            shown["request"]["location"]["pane_id"],
+            new_id(2).to_string()
+        );
+        assert_eq!(
+            shown["request"]["location"]["run_id"],
+            new_id(3).to_string()
+        );
+        assert!(shown.get("claim").is_none());
+        assert!(
+            Reply::Listed(vec![summary; MAX_REQUESTS])
+                .encode()
+                .unwrap()
+                .len()
+                < REPLY_BYTES
+        );
+        summary.state = State::Starting;
+        assert!(Reply::Single(summary).encode().is_err());
+        summary.state = State::Failed;
+        summary.activation = Some(Activation::Failed(LaunchFailure::SpawnFailed));
+        let failed: Value =
+            serde_json::from_str(&Reply::Single(summary).encode().unwrap()).unwrap();
+        assert_eq!(failed["request"]["failure"], "spawn_failed");
+        assert!(failed["request"].get("location").is_none());
     }
 }

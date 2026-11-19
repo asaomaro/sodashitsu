@@ -179,5 +179,6 @@ fn summary(id: Id, input: Create) -> Summary {
         target: input.target,
         engine: input.engine,
         state: State::Pending,
+        activation: None,
     }
 }

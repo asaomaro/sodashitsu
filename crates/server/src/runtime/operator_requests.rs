@@ -128,6 +128,7 @@ impl Broker {
         match request {
             Request::Create(input) => self.create(caller, input, deadline).await,
             Request::List { workspace } => self.list(&caller, workspace, deadline),
+            Request::Launch { .. } => Err(Failure::Invalid),
             change => {
                 let connection = caller
                     .connection(connection.ok_or(Failure::Unauthorized)?)

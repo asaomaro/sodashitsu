@@ -258,3 +258,49 @@ fn snapshot_project_identity_is_bound_to_the_pinned_cwd_even_with_root_aba() {
     }
     assert!(matches!(result, Err(Error::Changed)));
 }
+
+#[test]
+fn interactive_launch_uses_the_fixed_engine_without_a_task_file_or_arguments() {
+    use sodashitsu_protocol::agent_report::Engine;
+
+    let f = Fixture::new();
+    fs::remove_file(f.0.join("task.md")).unwrap();
+    let cancel = cancel();
+    let launch = InitialLaunch::interactive(&f.0, Engine::Claude, &f.path(), &cancel).unwrap();
+    assert_eq!(
+        launch.program(),
+        f.0.join("bin/claude").canonicalize().unwrap()
+    );
+    assert!(launch.args().is_empty());
+    let root = fs::metadata(&f.0).unwrap();
+    assert!(launch.matches_directory(root.dev(), root.ino()));
+    assert!(!launch.matches_directory(root.dev(), root.ino().wrapping_add(1)));
+    launch.revalidate(&f.path(), &cancel).unwrap();
+    assert!(matches!(
+        InitialLaunch::interactive(&f.0, Engine::Codex, OsStr::new("bin:."), &cancel),
+        Err(Error::Unavailable)
+    ));
+    fs::remove_file(f.0.join("bin/claude")).unwrap();
+    assert_eq!(launch.revalidate(&f.path(), &cancel), Err(Error::Changed));
+}
+
+#[test]
+fn interactive_launch_does_not_follow_a_later_project_replacement() {
+    use sodashitsu_protocol::agent_report::Engine;
+
+    let f = Fixture::new();
+    let neighbor = Fixture::new();
+    let launch = InitialLaunch::interactive(&f.0, Engine::Codex, &f.path(), &cancel()).unwrap();
+    let expected = fs::metadata(&f.0).unwrap();
+    let retired = f.0.with_extension("retired");
+    fs::rename(&f.0, &retired).unwrap();
+    symlink(&neighbor.0, &f.0).unwrap();
+    assert_eq!(launch.revalidate(&f.path(), &cancel()), Err(Error::Changed));
+    let physical = fs::metadata(launch.cwd()).unwrap();
+    fs::remove_file(&f.0).unwrap();
+    fs::rename(retired, &f.0).unwrap();
+    assert_eq!(
+        (physical.dev(), physical.ino()),
+        (expected.dev(), expected.ino())
+    );
+}

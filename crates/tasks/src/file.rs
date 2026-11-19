@@ -138,6 +138,7 @@ mod linux {
     /// Retain this value inside the actual spawn closure until Command::spawn returns.
     /// Borrowed cwd alone does not keep its descriptor alive. This is not authorization.
     pub struct InitialLaunch {
+        kind: Kind,
         program: PathBuf,
         args: Vec<OsString>,
         directory: Directory,
@@ -224,6 +225,7 @@ mod linux {
         }
         pub fn into_launch(self) -> InitialLaunch {
             InitialLaunch {
+                kind: self.kind,
                 program: self.program,
                 args: self.args,
                 directory: self.directory,
@@ -231,6 +233,39 @@ mod linux {
         }
     }
     impl InitialLaunch {
+        pub fn interactive(
+            root: &Path,
+            engine: sodashitsu_protocol::agent_report::Engine,
+            search_path: &OsStr,
+            cancel: &Cancellation,
+        ) -> Result<Self> {
+            use sodashitsu_protocol::agent_report::Engine;
+
+            let kind = match engine {
+                Engine::Claude => Kind::Claude,
+                Engine::Codex => Kind::Codex,
+            };
+            let program = resolve(&paths(search_path)?, kind, cancel)?.ok_or(Error::Unavailable)?;
+            Ok(Self {
+                kind,
+                program,
+                args: Vec::new(),
+                directory: Directory::open(root, cancel)?,
+            })
+        }
+
+        pub fn revalidate(&self, search_path: &OsStr, cancel: &Cancellation) -> Result<()> {
+            self.directory.check(cancel)?;
+            if resolve(&paths(search_path)?, self.kind, cancel)?.as_ref() != Some(&self.program) {
+                return Err(Error::Changed);
+            }
+            Ok(())
+        }
+
+        pub fn matches_directory(&self, device: u64, inode: u64) -> bool {
+            self.directory.identity == (device, inode)
+        }
+
         pub fn program(&self) -> &Path {
             &self.program
         }
