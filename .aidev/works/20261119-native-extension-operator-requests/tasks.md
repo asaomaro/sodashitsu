@@ -6,7 +6,7 @@
   AC: AC1, AC3, AC4
   点検: 厳密入力、kindと相対名、状態とfailure、ページと上限。
   検証: 未知欄・不正資格文字列・未知kind・過大・応答相関・秘密の出力を確かめる。
-- [ ] T2: 受付と保持した指示ファイルを既存のタスク所有者へ接続する。
+- [x] T2: 受付と保持した指示ファイルを既存のタスク所有者へ接続する。
   対象: `crates/server/src/runtime/tasks/{mod,targets,prepare,operator}.rs` と関係する拡張Control、実行世代の試験。
   依存: T1
   AC: AC1, AC2, AC4, AC5

@@ -35,7 +35,7 @@ impl Drop for Guard {
     }
 }
 impl Owner {
-    pub fn start(broker: &Arc<Broker>, receive: mpsc::Receiver<prepare::Job>) -> Self {
+    pub fn start(broker: &Arc<Broker>, receive: mpsc::Receiver<prepare::QueueJob>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let wake = Arc::new(Notify::new());
         let join = tokio::spawn(run(
@@ -87,7 +87,7 @@ impl Drop for Owner {
 }
 async fn run(
     weak: Weak<Broker>,
-    mut receive: mpsc::Receiver<prepare::Job>,
+    mut receive: mpsc::Receiver<prepare::QueueJob>,
     mut documents: watch::Receiver<Arc<sodashitsu_domain::SessionDocument>>,
     mut status: watch::Receiver<Status>,
     stop: Arc<AtomicBool>,
@@ -104,7 +104,7 @@ async fn run(
             broker
                 .records
                 .lock()
-                .map(|records| !records.values.is_empty())
+                .map(|records| !records.values.is_empty() || !records.operators.is_empty())
                 .unwrap_or(true)
         });
         let stopping = stop.load(Ordering::Acquire) || *status.borrow() != Status::Running;

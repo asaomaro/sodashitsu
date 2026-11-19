@@ -69,5 +69,23 @@ impl Record {
 #[derive(Default)]
 pub(super) struct Records {
     pub values: BTreeMap<Uuid, Record>,
+    pub operators: BTreeMap<Id, operator::Record>,
     pub closed: bool,
+}
+
+impl Records {
+    pub(super) fn can_retain(&self, run: &str) -> bool {
+        self.values.len() + self.operators.len() < limits::RECORDS
+            && self
+                .values
+                .values()
+                .filter(|r| r.target.run() == run)
+                .count()
+                + self
+                    .operators
+                    .values()
+                    .filter(|r| r.target.run() == run)
+                    .count()
+                < limits::RECORDS_PER_RUN
+    }
 }

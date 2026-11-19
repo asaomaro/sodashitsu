@@ -95,6 +95,9 @@ impl Ports for ScreenPorts {
                     "task.start",
                     "task.status",
                     "task.cancel",
+                    sodashitsu_tasks::extension_operator::REQUEST_METHOD,
+                    sodashitsu_tasks::extension_operator::STATUS_METHOD,
+                    sodashitsu_tasks::extension_operator::CANCEL_METHOD,
                 ]
                 .into_iter()
                 .map(str::to_owned),

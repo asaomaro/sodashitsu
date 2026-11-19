@@ -1,4 +1,5 @@
 //! Actual-run task preparation. A task ID alone never authorizes a process.
+mod operator;
 mod owner;
 mod prepare;
 mod records;
@@ -40,7 +41,7 @@ pub(super) struct Broker {
     io: Arc<IoOwner>,
     search_path: OsString,
     agent_env: BTreeMap<OsString, OsString>,
-    send: mpsc::Sender<prepare::Job>,
+    send: mpsc::Sender<prepare::QueueJob>,
     owner: OnceLock<owner::Owner>,
     files: Arc<StateFiles>,
     hub: OnceLock<super::panes::TaskHandle>,
@@ -148,6 +149,9 @@ impl Broker {
         context: &RunContext,
         request: &sodashitsu_extension_host::request::Request,
     ) -> std::result::Result<Option<Value>, BusinessError> {
+        if operator::handles(request.method()) {
+            return self.handle_operator(context, request).await.map(Some);
+        }
         if !matches!(
             request.method(),
             "task.kinds" | "task.prepare" | "task.status" | "task.cancel" | "task.start"
@@ -212,6 +216,8 @@ impl Broker {
         status
     }
     pub fn stopped(&self, context: &RunContext) {
+        let stopped = context.authority.run_id().as_str();
+        self.retire_operators(Some(stopped));
         let retired = (|| -> Result<Vec<Prepared>> {
             let mut records = self.records.lock().map_err(|_| Error::Internal)?;
             Ok(records
@@ -227,22 +233,25 @@ impl Broker {
         }
     }
     fn cancel_all(&self) -> Result<()> {
-        let retired = {
+        let (retired, operators) = {
             let mut records = self.records.lock().map_err(|_| Error::Internal)?;
             records.closed = true;
-            records
+            let retired = records
                 .values
                 .values_mut()
                 .filter_map(|r| {
                     let retired = r.cancel(ErrorCode::TaskCancelled);
                     retired.or_else(|| r.prepared.take())
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (retired, std::mem::take(&mut records.operators))
         };
         drop(retired);
+        drop(operators);
         Ok(())
     }
     fn sweep(&self) -> Result<()> {
+        self.sweep_operators()?;
         let retired = {
             let mut records = self.records.lock().map_err(|_| Error::Internal)?;
             let mut retired = Vec::new();

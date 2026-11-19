@@ -1,4 +1,16 @@
 use super::*;
+pub(super) enum QueueJob {
+    Local(Job),
+    Operator(operator::Job),
+}
+impl QueueJob {
+    pub(super) async fn run(self, broker: Arc<Broker>) {
+        match self {
+            Self::Local(job) => job.run(broker).await,
+            Self::Operator(job) => job.run(broker).await,
+        }
+    }
+}
 pub(super) struct Job {
     pub id: Uuid,
     target: targets::Target,
@@ -114,14 +126,7 @@ impl Broker {
                     });
                 }
             }
-            if records.values.len() >= limits::RECORDS
-                || records
-                    .values
-                    .values()
-                    .filter(|r| r.target.run() == target.run())
-                    .count()
-                    >= limits::RECORDS_PER_RUN
-            {
+            if !records.can_retain(target.run()) {
                 return Err(Error::Busy);
             }
             if records.values.contains_key(&id) {
@@ -151,12 +156,12 @@ impl Broker {
             let status = record.status()?;
             let (done, receive) = oneshot::channel();
             records.values.insert(id, record);
-            permit.send(Job {
+            permit.send(QueueJob::Local(Job {
                 id,
                 target: target.clone(),
                 input,
                 done,
-            });
+            }));
             Ok(Reservation {
                 status,
                 receive: Some(receive),

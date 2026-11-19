@@ -769,6 +769,196 @@ async fn current_task_method_codec_and_guarded_kind_presence_use_real_context() 
     f.close().await;
 }
 
+async fn operator_call(
+    f: &Fixture,
+    context: usize,
+    method: &str,
+    params: Value,
+) -> std::result::Result<sodashitsu_tasks::extension_operator::Summary, BusinessError> {
+    let request = sodashitsu_extension_host::request::parse_request(
+        &json!({"id":1,"method":method,"params":params}).to_string(),
+    )
+    .unwrap();
+    let response = f
+        .broker
+        .handle(&f.contexts[context], &request)
+        .await?
+        .unwrap();
+    Ok(sodashitsu_tasks::extension_operator::Summary::from_value(response).unwrap())
+}
+
+fn operator_input(f: &Fixture, path: &str) -> Value {
+    json!({"pane_id": f.pane, "instance_id": f.instance, "task_file": path, "kind": "codex"})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_holds_the_first_file_and_needs_no_local_engine() {
+    use sodashitsu_tasks::extension_operator::{
+        CANCEL_METHOD, REQUEST_METHOD, STATUS_METHOD, State,
+    };
+
+    let f = Fixture::new().await;
+    fs::remove_file(f.path.join("bin/codex")).unwrap();
+    let input = operator_input(&f, "task.md");
+    let pending = operator_call(&f, 0, REQUEST_METHOD, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(pending.state, State::Pending);
+    assert_eq!(pending.extension, "fixture0");
+    assert_eq!(pending.workspace_id.as_uuid(), f.workspace);
+    let reference = json!({"request_id":pending.request_id});
+    assert_eq!(
+        operator_call(&f, 1, STATUS_METHOD, reference.clone())
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    assert_eq!(
+        operator_call(&f, 2, REQUEST_METHOD, input.clone())
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    assert_eq!(
+        operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "other.md"))
+            .await
+            .unwrap_err()
+            .code,
+        "task_conflict"
+    );
+    fs::write(f.path.join("project/task.md"), "edited after acceptance").unwrap();
+    let duplicate = operator_call(&f, 0, REQUEST_METHOD, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(duplicate, pending);
+    {
+        let records = f.broker.records.lock().unwrap();
+        assert!(records.values.is_empty());
+        assert_eq!(records.operators.len(), 1);
+        assert_eq!(
+            records.operators[&pending.request_id].body_for_test(),
+            Some("private fixture checked instruction")
+        );
+    }
+    assert_eq!(
+        operator_call(&f, 0, CANCEL_METHOD, reference.clone())
+            .await
+            .unwrap()
+            .state,
+        State::Cancelled
+    );
+    assert_eq!(
+        operator_call(&f, 0, REQUEST_METHOD, input)
+            .await
+            .unwrap()
+            .state,
+        State::Cancelled
+    );
+    assert!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .body_for_test()
+            .is_none()
+    );
+    f.broker.stopped(&f.contexts[0]);
+    assert_eq!(
+        operator_call(&f, 0, STATUS_METHOD, reference)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_invalidates_the_physical_project_without_reading_new_instructions() {
+    use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
+
+    let f = Fixture::new().await;
+    let input = operator_input(&f, "task.md");
+    let pending = operator_call(&f, 0, REQUEST_METHOD, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(pending.state, State::Pending);
+    let project = f.path.join("project");
+    fs::rename(&project, f.path.join("previous-project")).unwrap();
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("task.md"), "replacement project").unwrap();
+    let current = operator_call(
+        &f,
+        0,
+        STATUS_METHOD,
+        json!({"request_id":pending.request_id}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(current.request_id, pending.request_id);
+    assert_eq!(current.state, State::Failed(Failure::Changed));
+    assert!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .body_for_test()
+            .is_none()
+    );
+    assert_eq!(
+        operator_call(&f, 0, REQUEST_METHOD, input).await.unwrap(),
+        current
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_records_share_the_existing_per_generation_limit_and_expire() {
+    use sodashitsu_tasks::extension_operator::{
+        CANCEL_METHOD, REQUEST_METHOD, STATUS_METHOD, State,
+    };
+
+    let f = Fixture::new().await;
+    let mut last = None;
+    for index in 0..limits::RECORDS_PER_RUN {
+        let name = format!("request-{index}.md");
+        fs::write(f.path.join("project").join(&name), "one request").unwrap();
+        let pending = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, &name))
+            .await
+            .unwrap();
+        let reference = json!({"request_id":pending.request_id});
+        assert_eq!(
+            operator_call(&f, 0, CANCEL_METHOD, reference.clone())
+                .await
+                .unwrap()
+                .state,
+            State::Cancelled
+        );
+        last = Some(reference);
+    }
+    assert_eq!(
+        f.broker
+            .prepare(&f.contexts[0], f.input())
+            .await
+            .unwrap_err(),
+        Error::Busy
+    );
+    f.clock.0.store(600_001, Ordering::Release);
+    f.broker.sweep().unwrap();
+    assert_eq!(
+        operator_call(&f, 0, STATUS_METHOD, last.unwrap())
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    assert_eq!(
+        f.broker
+            .prepare(&f.contexts[0], f.input())
+            .await
+            .unwrap()
+            .state(),
+        TaskState::Ready
+    );
+    f.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn invalid_executable_search_budget_is_unavailable_without_file_or_record() {
     let f = Fixture::new().await;
