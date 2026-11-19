@@ -281,7 +281,7 @@ fn prepare_project(
     Ok(launch)
 }
 
-fn preparation_failure(error: sodashitsu_tasks::Error) -> LaunchFailure {
+pub(super) fn preparation_failure(error: sodashitsu_tasks::Error) -> LaunchFailure {
     use sodashitsu_tasks::Error;
     match error {
         Error::Unavailable => LaunchFailure::EngineUnavailable,

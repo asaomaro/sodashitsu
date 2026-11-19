@@ -1,6 +1,11 @@
 //! Operator launch requests owned by this runtime's current authenticated actors.
 mod launch;
 pub(in crate::runtime) use launch::LaunchJob;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "遠隔起動のジョブを次のタスクで接続する")
+)]
+mod machine;
 mod records;
 
 use super::{

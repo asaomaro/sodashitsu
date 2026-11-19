@@ -45,6 +45,46 @@ impl Drop for Fixture {
 fn cancel() -> Cancellation {
     Cancellation::new(Duration::from_secs(5)).unwrap()
 }
+
+#[test]
+fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory() {
+    use crate::machine_operator::Instruction;
+    use sodashitsu_protocol::agent_report::Engine;
+
+    let fixture = Fixture::new();
+    let snapshot = format!(
+        "{}$(inert) 日本語",
+        "x".repeat(limits::FILE_BYTES - "$(inert) 日本語".len())
+    );
+    let instruction = Instruction::new(snapshot.clone().into_boxed_str()).unwrap();
+    for engine in [Engine::Claude, Engine::Codex] {
+        let initial = InitialLaunch::machine_instruction(
+            &fixture.0,
+            engine,
+            &instruction,
+            &fixture.path(),
+            &cancel(),
+        )
+        .unwrap();
+        assert_eq!(initial.program().file_name().unwrap(), engine.as_str());
+        assert_eq!(initial.args().len(), 1);
+        assert!(initial.args()[0].to_str().unwrap().ends_with(&snapshot));
+        let directory = fs::metadata(&fixture.0).unwrap();
+        assert!(initial.matches_directory(directory.dev(), directory.ino()));
+        initial.verify_before_spawn().unwrap();
+    }
+    fs::remove_file(fixture.0.join("bin/codex")).unwrap();
+    assert!(matches!(
+        InitialLaunch::machine_instruction(
+            &fixture.0,
+            Engine::Codex,
+            &instruction,
+            &fixture.path(),
+            &cancel()
+        ),
+        Err(Error::Unavailable)
+    ));
+}
 #[test]
 fn captures_checked_utf8_once_and_does_not_reread_mutable_task_path() {
     let f = Fixture::new();

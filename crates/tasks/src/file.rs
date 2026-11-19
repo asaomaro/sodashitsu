@@ -236,6 +236,22 @@ mod linux {
         }
     }
     impl InitialLaunch {
+        pub fn machine_instruction(
+            root: &Path,
+            engine: sodashitsu_protocol::agent_report::Engine,
+            instruction: &crate::machine_operator::Instruction,
+            search_path: &OsStr,
+            cancel: &Cancellation,
+        ) -> Result<Self> {
+            const PREFIX: &str = "You are on the operator machine. The work project is on the connected machine. Follow this checked initial instruction.\n\n";
+            debug_assert!(PREFIX.len() <= limits::PROMPT_PREFIX_BYTES);
+            let mut launch = Self::interactive(root, engine, search_path, cancel)?;
+            let mut prompt = OsString::from(PREFIX);
+            prompt.push(instruction.as_str());
+            launch.args.push(prompt);
+            Ok(launch)
+        }
+
         pub fn interactive(
             root: &Path,
             engine: sodashitsu_protocol::agent_report::Engine,
