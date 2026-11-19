@@ -861,12 +861,7 @@ impl State {
         &self,
         request: pane_invocation::Request,
     ) -> std::result::Result<super::ProjectInvocation, Failure> {
-        if !matches!(
-            request.operation,
-            pane_invocation::Operation::ProjectRead
-                | pane_invocation::Operation::ProjectList
-                | pane_invocation::Operation::ProjectSearch
-        ) {
+        if !request.operation.is_project_file() {
             return Err(Failure::InvalidRequest);
         }
         let target = request.target;

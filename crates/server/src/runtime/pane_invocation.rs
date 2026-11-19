@@ -154,12 +154,7 @@ async fn connection(
             question::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
-        Some(request)
-            if matches!(
-                request.operation,
-                Operation::ProjectRead | Operation::ProjectList | Operation::ProjectSearch
-            ) =>
-        {
+        Some(request) if request.operation.is_project_file() => {
             let authenticated = Authenticated { request, deadline };
             project_read::serve(shared, reader, outbound, authenticated, initial).await;
             return;

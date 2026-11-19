@@ -1573,9 +1573,99 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
     assert_eq!(*saved.state(), State::Saved);
     assert_eq!(*saved.effect(), Effect::Replaced);
     assert_eq!(saved.version().as_ref(), Some(&Version::of(b"after")));
-    assert_eq!(fs::read(file).unwrap(), b"after");
-    assert_eq!(fs::read(a_file).unwrap(), b"local A");
+    assert_eq!(fs::read(&file).unwrap(), b"after");
     drop(access);
+
+    use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply};
+    let normal = prompt_reporter(&a, a.pane, a.run).await;
+    for operation in [
+        Operation::ProjectEditRead,
+        Operation::ProjectEditSave,
+        Operation::ProjectEditStatus,
+    ] {
+        assert_eq!(
+            normal.project_exchange(operation, None).await.0,
+            Reply::Rejected(Failure::StalePane)
+        );
+    }
+    let reporter = prompt_reporter(&a, target.pane_id, target.run_id).await;
+    let full = "\x1b".repeat(sodashitsu_workspace_files::limits::TEXT_BYTES);
+    fs::write(&file, full.as_bytes()).unwrap();
+    let request = read.encode().unwrap();
+    let (ack, body) = reporter
+        .project_exchange(Operation::ProjectEditRead, Some(&request))
+        .await;
+    assert_eq!(ack, Reply::Running(target));
+    let Some(pane_edit::Reply::Read {
+        path,
+        document_id: Some(document_id),
+        version,
+        text,
+    }) = pane_edit::Reply::parse_for(&read, &body)
+    else {
+        panic!("A's authenticated pane must receive B's full editable text");
+    };
+    assert_eq!(text.as_str(), full);
+    let (ack, invalid) = reporter
+        .project_exchange(Operation::ProjectEditSave, Some(b"{}\n"))
+        .await;
+    assert_eq!(ack, Reply::Running(target));
+    assert_eq!(
+        Reply::parse(&invalid),
+        Some(Reply::Rejected(Failure::InvalidRequest))
+    );
+    let save = pane_edit::Request::Save {
+        path: path.clone(),
+        document_id,
+        version,
+        text: Text::parse("").unwrap(),
+    };
+    let (ack, body) = reporter
+        .project_exchange(Operation::ProjectEditSave, Some(&save.encode().unwrap()))
+        .await;
+    assert_eq!(ack, Reply::Running(target));
+    assert!(
+        matches!(pane_edit::Reply::parse_for(&save, &body), Some(pane_edit::Reply::Status(receipt)) if *receipt.state() == State::Queued)
+    );
+    let status = pane_edit::Request::Status { path, document_id };
+    let request = status.encode().unwrap();
+    let final_version = tokio::time::timeout(WAIT, async {
+        loop {
+            let (ack, body) = reporter
+                .project_exchange(Operation::ProjectEditStatus, Some(&request))
+                .await;
+            assert_eq!(ack, Reply::Running(target));
+            let Some(pane_edit::Reply::Status(receipt)) =
+                pane_edit::Reply::parse_for(&status, &body)
+            else {
+                panic!("expected the edit's receipt");
+            };
+            if receipt.state().terminal() {
+                assert_eq!(*receipt.state(), State::Saved);
+                break receipt.version().clone();
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(final_version, Some(Version::of(b"")));
+    assert!(fs::read(file).unwrap().is_empty());
+    assert_eq!(fs::read(a_file).unwrap(), b"local A");
+    a.server
+        .shared
+        .panes
+        .call(
+            a.secret(),
+            crate::runtime::panes::Operation::Stop(target.pane_id, target.run_id, grant),
+        )
+        .await
+        .unwrap();
+    let (ack, body) = reporter
+        .project_exchange(Operation::ProjectEditStatus, None)
+        .await;
+    assert_eq!(ack, Reply::Rejected(Failure::StalePane));
+    assert!(body.is_empty());
     socket.close(None).await.unwrap();
     link.stop();
     assert!(owner.wait().await.complete);

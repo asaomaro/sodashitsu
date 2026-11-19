@@ -1,8 +1,9 @@
 use super::*;
+use crate::runtime::machines::proxy::OperatorFailure;
 use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
-use sodashitsu_tasks::machine_operator::{self as wire, project_list, project_read};
-use sodashitsu_workspace_files::{pane_listing, pane_search};
+use sodashitsu_tasks::machine_operator::{self as wire, project_edit, project_list, project_read};
+use sodashitsu_workspace_files::{pane_edit, pane_listing, pane_search};
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
@@ -17,6 +18,9 @@ pub(super) async fn serve(
         Operation::ProjectRead => FileOperation::Read,
         Operation::ProjectList => FileOperation::List,
         Operation::ProjectSearch => FileOperation::Search,
+        Operation::ProjectEditRead => FileOperation::Edit(pane_edit::Kind::Read),
+        Operation::ProjectEditSave => FileOperation::Edit(pane_edit::Kind::Save),
+        Operation::ProjectEditStatus => FileOperation::Edit(pane_edit::Kind::Status),
         _ => return,
     };
     let deadline = authenticated.deadline;
@@ -61,49 +65,48 @@ pub(super) async fn serve(
         Err(_) => return,
     };
     let payload_deadline = (Instant::now() + DEADLINE).min(exchange_deadline);
-    let result = async {
+    let receive = async {
         let line = tokio::time::timeout_at(
             payload_deadline,
-            read_line(&mut reader, local::REQUEST_LINE_BYTES),
+            read_line(&mut reader, operation.request_line_bytes()),
         )
         .await
         .map_err(|_| Failure::InvalidRequest)?
         .map_err(|_| Failure::InvalidRequest)?;
-        let selected = operation
+        operation
             .parse_request(&line)
-            .ok_or(Failure::InvalidRequest)?;
-        tokio::select! { biased;
-            // A vanishing peer or any additional request cancels the read.
-            _ = reader.read_u8() => return Ok(None),
-            reply = access.read(&shared.operator_requests, selected, exchange_deadline) => {
-                let bytes = match reply.map_err(failure)? {
-                    wire::Reply::ProjectRead(reply) => local::encode_reply(reply.query().path.as_str(), reply.text()),
-                    wire::Reply::ProjectList(reply) => pane_listing::encode_reply(reply.listing()),
-                    wire::Reply::ProjectSearch(reply) => pane_search::encode_reply(&reply.query().filter, reply.results()),
-                    _ => None,
-                }.ok_or(Failure::Unavailable)?;
-                access.validate(&shared.operator_requests).await.map_err(failure)?;
-                Ok(Some(bytes))
+            .ok_or(Failure::InvalidRequest)
+    };
+    let incoming = tokio::select! { biased;
+        _ = shutdown.wait_for(|status| *status != Status::Running) => return,
+        _ = access.ended() => Err(Failure::StalePane),
+        request = receive => request,
+    };
+    let reply = match incoming {
+        Err(reason) => Err(reason),
+        Ok(input) => {
+            let saving = matches!(&input, FileQuery::Edit(pane_edit::Request::Save { .. }));
+            let exchange = execute(&shared, &access, input, exchange_deadline, saving);
+            tokio::select! { biased;
+                _ = shutdown.wait_for(|status| *status != Status::Running) => return,
+                // The save relay observes whether DATA started when the run ends.
+                _ = access.ended(), if !saving => Err(Failure::StalePane),
+                _ = reader.read_u8() => return,
+                result = tokio::time::timeout_at(exchange_deadline, exchange) => {
+                    result.unwrap_or_else(|_| Err(unconfirmed(saving, Failure::Unavailable)))
+                },
             }
         }
     };
-    let reply = tokio::select! { biased;
-        _ = shutdown.wait_for(|status| *status != Status::Running) => return,
-        _ = access.ended() => Err(Failure::StalePane),
-        result = tokio::time::timeout_at(exchange_deadline, result) => {
-            result.unwrap_or(Err(Failure::Unavailable))
-        },
-    };
     let send = async {
         match reply {
-            Ok(Some(bytes)) => {
+            Ok(bytes) => {
                 tokio::select! { biased;
                     _ = access.ended() => {}
                     _ = reader.read_u8() => {}
                     _ = send_body(&outbound, &access, &bytes, exchange_deadline) => {}
                 }
             }
-            Ok(None) => {}
             Err(reason) => {
                 let _ = outbound.write_all(&Reply::Rejected(reason).encode()).await;
             }
@@ -119,11 +122,24 @@ enum FileOperation {
     Read,
     List,
     Search,
+    Edit(pane_edit::Kind),
+}
+
+enum FileQuery {
+    Observe(FileRequest),
+    Edit(pane_edit::Request),
 }
 
 impl FileOperation {
-    fn parse_request(&self, line: &[u8]) -> Option<FileRequest> {
+    fn request_line_bytes(&self) -> usize {
         match self {
+            Self::Edit(kind) => kind.request_line_bytes(),
+            _ => local::REQUEST_LINE_BYTES,
+        }
+    }
+
+    fn parse_request(&self, line: &[u8]) -> Option<FileQuery> {
+        let observing = match self {
             Self::Read => {
                 let path = local::parse_request(line)?;
                 project_read::Path::parse(&path).ok().map(FileRequest::Read)
@@ -135,7 +151,78 @@ impl FileOperation {
                     .ok()
                     .map(FileRequest::List)
             }
+            Self::Edit(kind) => return pane_edit::Request::parse(*kind, line).map(FileQuery::Edit),
+        };
+        observing.map(FileQuery::Observe)
+    }
+}
+
+async fn execute(
+    shared: &Shared,
+    access: &Access,
+    input: FileQuery,
+    deadline: Instant,
+    saving: bool,
+) -> std::result::Result<Vec<u8>, Failure> {
+    let broker = &shared.operator_requests;
+    let bytes = match input {
+        FileQuery::Observe(input) => match access
+            .read(broker, input, deadline)
+            .await
+            .map_err(failure)?
+        {
+            wire::Reply::ProjectRead(reply) => {
+                local::encode_reply(reply.query().path.as_str(), reply.text())
+            }
+            wire::Reply::ProjectList(reply) => pane_listing::encode_reply(reply.listing()),
+            wire::Reply::ProjectSearch(reply) => {
+                pane_search::encode_reply(&reply.query().filter, reply.results())
+            }
+            _ => None,
+        },
+        FileQuery::Edit(request) => {
+            let reply =
+                access
+                    .edit(broker, &request, deadline)
+                    .await
+                    .map_err(|error| match error {
+                        OperatorFailure::Before(error) => failure(error),
+                        OperatorFailure::Refused(Error::NotFound) => Failure::NotFound,
+                        OperatorFailure::Refused(Error::Conflict) => Failure::Conflict,
+                        OperatorFailure::Refused(error) => failure(error),
+                        OperatorFailure::Unconfirmed => unconfirmed(saving, Failure::Unavailable),
+                    })?;
+            let reply = match reply {
+                project_edit::Reply::Read {
+                    path,
+                    document_id,
+                    version,
+                    text,
+                    ..
+                } => pane_edit::Reply::Read {
+                    path,
+                    document_id,
+                    version,
+                    text,
+                },
+                project_edit::Reply::Status { status, .. } => pane_edit::Reply::Status(status),
+            };
+            reply.encode_for(&request)
         }
+    }
+    .ok_or_else(|| unconfirmed(saving, Failure::Unavailable))?;
+    access
+        .validate(broker)
+        .await
+        .map_err(|error| unconfirmed(saving, failure(error)))?;
+    Ok(bytes)
+}
+
+fn unconfirmed(saving: bool, fallback: Failure) -> Failure {
+    if saving {
+        Failure::OutcomeUnknown
+    } else {
+        fallback
     }
 }
 
