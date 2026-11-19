@@ -109,3 +109,23 @@ test('operator methods check capabilities and correlate the same application and
   await peer.session.close();
  }
 });
+
+test('operator status accepts correlated activation outcomes and rejects private fields', opts, async () => {
+ const peer = await host(operatorMethods);
+ try {
+  for (const state of [{state:'launched', failure:null}, {state:'unknown', failure:null},
+   {state:'failed', failure:'engine_unavailable'}]) {
+   const pending = taskOperatorStatus(peer.session, {request_id:id});
+   peer.reply(await peer.next(), {...operatorResult(), ...state});
+   assert.deepEqual(await pending, {...operatorResult(), ...state});
+  }
+  for (const patch of [{state:'unknown', failure:'internal'}, {state:'launched', claim:'private'},
+   {state:'launched', location:{pane_id:other}}, {state:'failed', failure:'arbitrary failure'}]) {
+   const pending = observed(taskOperatorStatus(peer.session, {request_id:id}));
+   peer.reply(await peer.next(), {...operatorResult(), ...patch});
+   assert.equal((await pending).error?.kind, 'Protocol');
+  }
+ } finally {
+  await peer.session.close();
+ }
+});

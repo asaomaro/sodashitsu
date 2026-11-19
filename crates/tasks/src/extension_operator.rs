@@ -154,6 +154,9 @@ pub enum State {
     Preparing,
     Pending,
     Claimed,
+    Launched,
+    LaunchFailed(crate::operator::LaunchFailure),
+    Unknown,
     Failed(Failure),
     Cancelled,
     Rejected,
@@ -168,6 +171,9 @@ impl State {
             Self::Preparing => ("preparing", None),
             Self::Pending => ("pending", None),
             Self::Claimed => ("claimed", None),
+            Self::Launched => ("launched", None),
+            Self::LaunchFailed(reason) => ("failed", Some(reason.name())),
+            Self::Unknown => ("unknown", None),
             Self::Failed(failure) => ("failed", Some(failure.as_str())),
             Self::Cancelled => ("cancelled", None),
             Self::Rejected => ("rejected", None),
@@ -176,7 +182,9 @@ impl State {
     fn parse(state: &Value, failure: &Value) -> Result<Self> {
         let state = codec::text(state)?;
         if state == "failed" {
-            return Ok(Self::Failed(Failure::parse(failure)?));
+            return Failure::parse(failure).map(Self::Failed).or_else(|_| {
+                crate::operator::LaunchFailure::parse(failure).map(Self::LaunchFailed)
+            });
         }
         if !failure.is_null() {
             return Err(Error::Invalid);
@@ -185,6 +193,8 @@ impl State {
             "preparing" => Ok(Self::Preparing),
             "pending" => Ok(Self::Pending),
             "claimed" => Ok(Self::Claimed),
+            "launched" => Ok(Self::Launched),
+            "unknown" => Ok(Self::Unknown),
             "cancelled" => Ok(Self::Cancelled),
             "rejected" => Ok(Self::Rejected),
             _ => Err(Error::Invalid),

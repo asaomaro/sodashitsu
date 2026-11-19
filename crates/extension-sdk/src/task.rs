@@ -8,6 +8,7 @@ pub use sodashitsu_tasks::extension_operator::{
     Create as OperatorRequest, Failure as OperatorFailure, RequestRef as OperatorRequestRef,
     State as OperatorState, Summary as OperatorSummary,
 };
+pub use sodashitsu_tasks::operator::LaunchFailure as OperatorLaunchFailure;
 pub use sodashitsu_tasks::{
     ErrorCode, Id, Kind, Kinds, Prepare, RelativePath, SaveEffect, State, Status, Target, TaskRef,
 };

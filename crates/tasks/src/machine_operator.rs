@@ -3,6 +3,7 @@ use crate::{
     Error, Id, Result, codec,
     extension_operator::{HTTP_REPLY_BYTES, State, Summary, page_cursor},
     limits,
+    operator::Activation,
 };
 use serde_json::{Value, json};
 use sodashitsu_protocol::{
@@ -83,6 +84,12 @@ pub enum Request {
         request_id: Id,
         claim: Claim,
     },
+    Finish {
+        workspace_id: Id,
+        request_id: Id,
+        claim: Claim,
+        result: Activation,
+    },
 }
 
 impl Request {
@@ -126,6 +133,19 @@ impl Request {
                     claim: Claim::parse(&value["claim"])?,
                 })
             }
+            "finish" => {
+                codec::bounded_keys(
+                    &value,
+                    &["action", "workspace_id", "request_id", "claim", "result"],
+                    REQUEST_BYTES,
+                )?;
+                Ok(Self::Finish {
+                    workspace_id,
+                    request_id: codec::id(&value["request_id"])?,
+                    claim: Claim::parse(&value["claim"])?,
+                    result: Activation::parse(&value["result"])?,
+                })
+            }
             _ => Err(Error::Invalid),
         }
     }
@@ -156,6 +176,15 @@ impl Request {
                 "action":"check", "workspace_id":workspace_id, "request_id":request_id,
                 "claim":claim.0.encode()
             }),
+            Self::Finish {
+                workspace_id,
+                request_id,
+                claim,
+                result,
+            } => json!({
+                "action":"finish", "workspace_id":workspace_id, "request_id":request_id,
+                "claim":claim.0.encode(), "result":result.wire()
+            }),
         };
         encode(&value, REQUEST_BYTES)
     }
@@ -164,7 +193,7 @@ impl Request {
         match self {
             Self::List { .. } => LIST_REPLY_BYTES,
             Self::Claim { .. } => CLAIM_REPLY_BYTES,
-            Self::Check { .. } => CHECK_REPLY_BYTES,
+            Self::Check { .. } | Self::Finish { .. } => CHECK_REPLY_BYTES,
         }
     }
 
@@ -219,6 +248,13 @@ impl Request {
                     request_id: codec::id(&value["request_id"])?,
                 }
             }
+            "finish" => {
+                codec::bounded_keys(&value, &["action", "workspace_id", "request_id"], max_bytes)?;
+                Reply::Finished {
+                    workspace_id: codec::id(&value["workspace_id"])?,
+                    request_id: codec::id(&value["request_id"])?,
+                }
+            }
             _ => return Err(Error::Invalid),
         };
         result.check(self)?;
@@ -239,6 +275,10 @@ pub enum Reply {
         claim: Claim,
     },
     Current {
+        workspace_id: Id,
+        request_id: Id,
+    },
+    Finished {
         workspace_id: Id,
         request_id: Id,
     },
@@ -276,6 +316,10 @@ impl Reply {
             } => {
                 json!({"action":"check", "workspace_id":workspace_id, "request_id":request_id})
             }
+            Self::Finished {
+                workspace_id,
+                request_id,
+            } => json!({"action":"finish", "workspace_id":workspace_id, "request_id":request_id}),
         };
         encode(&value, request.max_reply_bytes())
     }
@@ -325,6 +369,17 @@ impl Reply {
                     request_id,
                 },
                 Request::Check {
+                    workspace_id: expected,
+                    request_id: id,
+                    ..
+                },
+            )
+            | (
+                Self::Finished {
+                    workspace_id,
+                    request_id,
+                },
+                Request::Finish {
                     workspace_id: expected,
                     request_id: id,
                     ..

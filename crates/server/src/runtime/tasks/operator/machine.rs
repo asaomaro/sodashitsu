@@ -118,6 +118,7 @@ impl Broker {
                 self.transfer_operator(actor, *workspace_id, *request_id, Some(verifier(claim)))
                     .await
             }
+            Request::Finish { .. } => Err(Error::Unavailable),
         }
     }
 

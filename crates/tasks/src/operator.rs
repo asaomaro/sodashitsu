@@ -93,6 +93,16 @@ impl Location {
             "pane_id": self.pane, "run_id": self.run,
         })
     }
+
+    fn parse(value: &Value) -> Result<Self> {
+        codec::keys(value, &["workspace_id", "tab_id", "pane_id", "run_id"])?;
+        Ok(Self {
+            workspace: codec::id(&value["workspace_id"])?,
+            tab: codec::id(&value["tab_id"])?,
+            pane: codec::id(&value["pane_id"])?,
+            run: codec::id(&value["run_id"])?,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +128,22 @@ impl LaunchFailure {
             Self::Internal => "internal",
         }
     }
+
+    pub(crate) fn parse(value: &Value) -> Result<Self> {
+        let name = codec::text(value)?;
+        [
+            Self::EngineUnavailable,
+            Self::ProjectChanged,
+            Self::Cancelled,
+            Self::SaveFailed,
+            Self::SpawnFailed,
+            Self::Capacity,
+            Self::Internal,
+        ]
+        .into_iter()
+        .find(|reason| reason.name() == name)
+        .ok_or(Error::Invalid)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +151,34 @@ pub enum Activation {
     Launched(Location),
     Failed(LaunchFailure),
     Unknown,
+}
+
+impl Activation {
+    pub(crate) fn wire(self) -> Value {
+        match self {
+            Self::Launched(location) => json!({"state":"launched", "location":location.wire()}),
+            Self::Failed(reason) => json!({"state":"failed", "failure":reason.name()}),
+            Self::Unknown => json!({"state":"unknown"}),
+        }
+    }
+
+    pub(crate) fn parse(value: &Value) -> Result<Self> {
+        match codec::text(&value["state"])? {
+            "launched" => {
+                codec::keys(value, &["state", "location"])?;
+                Ok(Self::Launched(Location::parse(&value["location"])?))
+            }
+            "failed" => {
+                codec::keys(value, &["state", "failure"])?;
+                Ok(Self::Failed(LaunchFailure::parse(&value["failure"])?))
+            }
+            "unknown" => {
+                codec::keys(value, &["state"])?;
+                Ok(Self::Unknown)
+            }
+            _ => Err(Error::Invalid),
+        }
+    }
 }
 
 impl Activation {

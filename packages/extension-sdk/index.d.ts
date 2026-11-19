@@ -82,11 +82,12 @@ export type TaskOperatorSummary = TaskOperatorRequest & TaskOperatorRef & {
  readonly workspace_id: string;
  readonly extension: string;
 } & ({
- readonly state: 'preparing' | 'pending' | 'claimed' | 'cancelled' | 'rejected';
+ readonly state: 'preparing' | 'pending' | 'claimed' | 'launched' | 'unknown' | 'cancelled' | 'rejected';
  readonly failure: null;
 } | {
  readonly state: 'failed';
- readonly failure: 'target_changed' | 'invalid_file' | 'timeout' | 'unavailable';
+ readonly failure: 'target_changed' | 'invalid_file' | 'timeout' | 'unavailable'
+  | 'engine_unavailable' | 'project_changed' | 'cancelled' | 'save_failed' | 'spawn_failed' | 'capacity' | 'internal';
 });
 export function taskOperatorRequest(session:Session,params:TaskOperatorRequest,options?:CallOptions):Promise<TaskOperatorSummary>;
 export function taskOperatorStatus(session:Session,params:TaskOperatorRef,options?:CallOptions):Promise<TaskOperatorSummary>;

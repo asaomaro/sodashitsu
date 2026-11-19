@@ -109,6 +109,82 @@ fn malformed_requests_cannot_change_the_action_or_target() {
 }
 
 #[test]
+fn activation_result_requires_the_exact_outcome_and_acknowledges_only_this_request() {
+    use crate::operator::{LaunchFailure, Location};
+
+    for result in [
+        Activation::Launched(Location {
+            workspace: id(5),
+            tab: id(6),
+            pane: id(7),
+            run: id(8),
+        }),
+        Activation::Failed(LaunchFailure::EngineUnavailable),
+        Activation::Unknown,
+    ] {
+        let request = Request::Finish {
+            workspace_id: id(1),
+            request_id: id(2),
+            claim: Claim::new([0x12; 32]).unwrap(),
+            result,
+        };
+        let encoded = request.encode().unwrap();
+        assert!(matches!(Request::parse(encoded.as_bytes()).unwrap(),
+            Request::Finish { result: actual, .. } if actual == result));
+        assert!(!format!("{request:?}").contains(&"12".repeat(32)));
+        let ack = Reply::Finished {
+            workspace_id: id(1),
+            request_id: id(2),
+        }
+        .encode_for(&request)
+        .unwrap();
+        assert!(matches!(
+            request.parse_reply(ack.as_bytes()).unwrap(),
+            Reply::Finished { .. }
+        ));
+        assert!(!ack.contains("claim") && !ack.contains("location"));
+        let wrong = json!({"action":"finish", "workspace_id":id(1), "request_id":id(3)});
+        assert!(request.parse_reply(wrong.to_string().as_bytes()).is_err());
+        let check = json!({"action":"check", "workspace_id":id(1), "request_id":id(2)});
+        assert!(request.parse_reply(check.to_string().as_bytes()).is_err());
+    }
+    for result in [
+        json!({"state":"launched"}),
+        json!({"state":"pending"}),
+        json!({"state":"failed", "failure":"free text"}),
+        json!({"state":"unknown", "location":null}),
+        json!({"state":"failed", "failure":"capacity", "claim":"spoofed"}),
+    ] {
+        let request = json!({"action":"finish", "workspace_id":id(1), "request_id":id(2),
+                             "claim":"12".repeat(32), "result":result});
+        assert!(Request::parse(request.to_string().as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn terminal_activation_states_are_not_available_from_the_public_page() {
+    let request = Request::List {
+        workspace_id: id(1),
+        after_request_id: None,
+    };
+    for state in [
+        State::Launched,
+        State::Unknown,
+        State::LaunchFailed(crate::operator::LaunchFailure::Capacity),
+    ] {
+        let mut row = summary(2);
+        row.state = state;
+        assert_eq!(Summary::from_value(row.to_value()).unwrap(), row);
+        let reply = Reply::Listed {
+            workspace_id: id(1),
+            requests: vec![row],
+            next_after_request_id: None,
+        };
+        assert!(reply.encode_for(&request).is_err());
+    }
+}
+
+#[test]
 fn list_is_public_bounded_sorted_and_correlated_even_when_empty() {
     let list = Request::List {
         workspace_id: id(1),
