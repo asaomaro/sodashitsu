@@ -16,7 +16,7 @@ mod linux {
     use super::*;
     use crate::{
         Error, Kind, Stage, TargetEffect,
-        file::{self, Identity},
+        file::{self, BoundedFile, Identity, ReadPolicy},
     };
     use nix::{
         fcntl::{AtFlags, OFlag},
@@ -25,6 +25,7 @@ mod linux {
     };
     use std::{fs::File, io::Write, path::PathBuf};
     const DATA: &str = "data";
+    const STAGING_PREFIX: &str = ".soda-tmp-";
     pub(crate) fn os(error: nix::errno::Errno, stage: Stage) -> Error {
         file::io(error.into(), stage)
     }
@@ -63,7 +64,7 @@ mod linux {
         fn create(context: &'op Context, parent: &'op ParentDir<'op>) -> Result<Self> {
             file::check_context(parent.context, context)?;
             parent.verify_current(context)?;
-            let name = random_name(".soda-tmp-")?;
+            let name = random_name(STAGING_PREFIX)?;
             context.ensure_live()?;
             mkdirat(&parent.file, &name, Mode::S_IRWXU).map_err(|e| os(e, Stage::Prepare))?;
             // If opening/stat of a just-created directory fails, ownership cannot
@@ -166,6 +167,76 @@ mod linux {
             self.cleaned = true;
             Ok(())
         }
+    }
+
+    /// Reclaim an unfinished write in an exclusively owned, private namespace.
+    /// Only the generated directory and its exact private `data` file are eligible.
+    pub fn reclaim_staging(
+        context: &Context,
+        parent: &ParentDir<'_>,
+        name: &Path,
+        data_limit: usize,
+    ) -> Result<()> {
+        file::check_context(parent.context, context)?;
+        file::basename(name)?;
+        let Some(nonce) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(STAGING_PREFIX))
+        else {
+            return Ok(());
+        };
+        if nonce.len() != 32
+            || !nonce
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Ok(());
+        }
+        let uid = file::current_uid()?;
+        let outer = parent.metadata(context)?;
+        if outer.uid != uid || outer.mode & 0o077 != 0 {
+            return Err(Error::new(Kind::Permissions, Stage::Cleanup));
+        }
+        let Ok(directory) = ParentDir::open_child(context, parent, name) else {
+            return context.ensure_live();
+        };
+        let pinned = directory.metadata(context)?;
+        if pinned.uid != uid
+            || pinned.mode & 0o077 != 0
+            || pinned.identity.device != outer.identity.device
+        {
+            return Ok(());
+        }
+        let Ok(entries) = directory.entry_names(context, 2) else {
+            return context.ensure_live();
+        };
+        let data = Path::new(DATA);
+        match entries.as_slice() {
+            [] => {}
+            [only] if only == data.as_os_str() => {
+                let policy = ReadPolicy {
+                    max_bytes: data_limit,
+                    expected_uid: Some(uid),
+                    forbidden_mode: 0o077,
+                };
+                let Ok(opened) = BoundedFile::open_at(context, &directory, data, policy) else {
+                    return context.ensure_live();
+                };
+                let metadata = opened.metadata();
+                if metadata.links != 1 || metadata.mode & 0o7000 != 0 {
+                    return Ok(());
+                }
+                directory.remove_private_file(context, data, metadata)?;
+            }
+            _ => return Ok(()),
+        }
+        directory.verify_current(context)?;
+        if identity_at(&parent.file, name)? != pinned.identity {
+            return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup));
+        }
+        context.ensure_live()?;
+        unlinkat(&parent.file, name, UnlinkatFlags::RemoveDir)
+            .map_err(|error| os(error, Stage::Cleanup))
     }
     impl Drop for Temporary<'_> {
         fn drop(&mut self) {
@@ -412,7 +483,7 @@ mod linux {
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::PreparedWrite;
+pub use linux::{PreparedWrite, reclaim_staging};
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{identity_at, os, random_name};
 #[cfg(not(target_os = "linux"))]

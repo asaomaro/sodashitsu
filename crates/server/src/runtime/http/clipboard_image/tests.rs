@@ -3,7 +3,7 @@ use crate::runtime::http::AgentHttpFixture;
 use futures_util::StreamExt;
 use std::{
     fs::{self, FileTimes},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{DirBuilderExt, PermissionsExt, symlink},
     time::SystemTime,
 };
 use tokio::{
@@ -318,6 +318,16 @@ async fn clipboard_images_ignore_foreign_entries_and_reclaim_expired_generated_i
     symlink(&outside, &alias).unwrap();
     let foreign = directory.join("unrelated");
     fs::write(&foreign, b"keep").unwrap();
+    let prepared = directory.join(".soda-tmp-00000000000000000000000000000001");
+    fs::DirBuilder::new().mode(0o700).create(&prepared).unwrap();
+    fs::write(prepared.join("data"), PNG).unwrap();
+    fs::set_permissions(prepared.join("data"), fs::Permissions::from_mode(0o600)).unwrap();
+    let mixed = directory.join(".soda-tmp-00000000000000000000000000000002");
+    fs::DirBuilder::new().mode(0o700).create(&mixed).unwrap();
+    fs::write(mixed.join("extra"), b"keep nearby").unwrap();
+    symlink(&outside, mixed.join("data")).unwrap();
+    let alias_stage = directory.join(".soda-tmp-00000000000000000000000000000003");
+    symlink(&mixed, &alias_stage).unwrap();
     fs::File::open(&file)
         .unwrap()
         .set_times(
@@ -338,8 +348,60 @@ async fn clipboard_images_ignore_foreign_entries_and_reclaim_expired_generated_i
             .is_symlink()
     );
     assert_eq!(fs::read(&foreign).unwrap(), b"keep");
+    assert!(
+        !prepared.exists(),
+        "abandoned atomic staging must be reclaimed"
+    );
+    assert_eq!(fs::read(mixed.join("extra")).unwrap(), b"keep nearby");
+    assert!(
+        fs::symlink_metadata(mixed.join("data"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::symlink_metadata(&alias_stage)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
     assert!(restarted.shutdown().await.unwrap().complete);
     fs::remove_dir_all(f.root).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clipboard_images_refuse_publication_if_the_held_lease_is_replaced() {
+    let f = AgentHttpFixture::new().await;
+    let (mut screen, connection) = open(&f).await;
+    let (entered, release) = f
+        .server
+        .shared
+        .clipboard_images
+        .pause_next_commit_for_test();
+    let upload = send(&f, &connection)
+        .header("soda-run-id", f.run.to_string())
+        .header("content-type", "image/png")
+        .body(PNG)
+        .send();
+    let pending = tokio::spawn(upload);
+    tokio::time::timeout(WAIT, entered).await.unwrap().unwrap();
+    let lock = f.config.state_dir.join("server.lock");
+    let held = f.config.state_dir.join("old-lock");
+    fs::rename(&lock, &held).unwrap();
+    fs::write(&lock, b"replacement lease").unwrap();
+    fs::set_permissions(&lock, fs::Permissions::from_mode(0o600)).unwrap();
+    release.send(()).unwrap();
+    let response = pending.await.unwrap().unwrap();
+    let entries = fs::read_dir(f.config.state_dir.join("clipboard-images"))
+        .unwrap()
+        .count();
+    let replacement = fs::read(&lock).unwrap();
+    fs::rename(held, lock).unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(entries, 0);
+    assert_eq!(replacement, b"replacement lease");
+    screen.close(None).await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

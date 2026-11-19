@@ -2,7 +2,7 @@ use super::{Failure, Target};
 use crate::runtime::storage::StateFiles;
 use sodashitsu_persist::{
     Error, Kind, Result, Stage,
-    atomic::{CommitMode, PreparedWrite},
+    atomic::{CommitMode, PreparedWrite, reclaim_staging},
     file::{BoundedFile, Metadata, ParentDir, ReadPolicy, current_uid},
     operation::Context,
 };
@@ -23,6 +23,7 @@ pub(super) fn write(
     target: &Target,
     format: Format,
     bytes: &[u8],
+    #[cfg(test)] gate: Option<super::CommitGate>,
 ) -> Result<String> {
     target.check().map_err(target_error)?;
     let root = files
@@ -37,12 +38,17 @@ pub(super) fn write(
     let path = name
         .in_directory(parent.path())
         .map_err(|_| error(Kind::InvalidPath, Stage::Prepare))?;
-    prune(context, &parent, Some(bytes.len() as u64), now()?)?;
+    prune(context, files, &parent, Some(bytes.len() as u64), now()?)?;
     let basename = name.to_string();
     let prepared = PreparedWrite::prepare(context, &parent, Path::new(&basename), bytes)?;
     prepared.commit_with_check(context, None, CommitMode::CreateOnly, || {
+        #[cfg(test)]
+        if let Some(gate) = gate {
+            let _ = gate.entered.send(());
+            let _ = gate.release.recv();
+        }
         target.check().map_err(target_error)?;
-        root.verify_current(context)
+        check_lease(context, files)
     })?;
     Ok(path)
 }
@@ -52,10 +58,17 @@ pub(super) fn startup(context: &Context, files: &StateFiles) -> Result<()> {
         .checked_parent(context)
         .map_err(|_| error(Kind::ParentChanged, Stage::Open))?;
     match ParentDir::open_child(context, &root, Path::new(DIRECTORY)) {
-        Ok(parent) => prune(context, &parent, None, now()?),
+        Ok(parent) => prune(context, files, &parent, None, now()?),
         Err(error) if error.kind == Kind::Io(std::io::ErrorKind::NotFound) => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+fn check_lease(context: &Context, files: &StateFiles) -> Result<()> {
+    files
+        .checked_parent(context)
+        .map_err(|_| error(Kind::ParentChanged, Stage::Commit))?
+        .verify_current(context)
 }
 
 fn error(kind: Kind, stage: Stage) -> Error {
@@ -78,6 +91,7 @@ fn now() -> Result<i64> {
 
 fn prune(
     context: &Context,
+    files: &StateFiles,
     parent: &ParentDir<'_>,
     incoming: Option<u64>,
     timestamp: i64,
@@ -92,13 +106,20 @@ fn prune(
     };
     let mut entries = Vec::new();
     for basename in parent.entry_names(context, DIRECTORY_ENTRIES)? {
+        let name = PathBuf::from(&basename);
         if !basename
             .to_str()
             .is_some_and(|name| ImageName::parse(name).is_some())
         {
+            if basename
+                .to_str()
+                .is_some_and(|name| name.starts_with(".soda-tmp-"))
+            {
+                check_lease(context, files)?;
+                reclaim_staging(context, parent, &name, MAX_IMAGE_BYTES)?;
+            }
             continue;
         }
-        let name = PathBuf::from(basename);
         // A same-UID entry outside the type and ownership we write belongs to
         // its creator. Only our private, regular files enter retention.
         if let Ok(file) = BoundedFile::open_at(context, parent, &name, policy) {
@@ -109,6 +130,7 @@ fn prune(
         }
     }
     for (name, metadata) in removals(&mut entries, incoming, timestamp) {
+        check_lease(context, files)?;
         parent.remove_private_file(context, name, *metadata)?;
     }
     Ok(())
@@ -134,4 +156,47 @@ fn removals(
         count -= 1;
     }
     &entries[..remove]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sodashitsu_persist::file::{FileType, Identity};
+    fn stored(id: usize, size: u64) -> (PathBuf, Metadata) {
+        (
+            PathBuf::from(id.to_string()),
+            Metadata {
+                identity: Identity {
+                    device: 1,
+                    inode: id as u64,
+                },
+                file_type: FileType::Regular,
+                uid: 1,
+                mode: 0o600,
+                len: size,
+                links: 1,
+                mtime: (id as i64, 0),
+                ctime: (id as i64, 0),
+            },
+        )
+    }
+    #[test]
+    fn clipboard_image_retention_reserves_room_for_one_more_file_and_its_bytes() {
+        let mut count = (0..MAX_STORED)
+            .rev()
+            .map(|index| stored(index, 1))
+            .collect::<Vec<_>>();
+        let first = removals(&mut count, Some(1), 100);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].0, Path::new("0"));
+        let file_bytes = MAX_IMAGE_BYTES as u64;
+        let capacity = (MAX_STORED_BYTES / file_bytes) as usize;
+        let mut bytes = (0..capacity)
+            .rev()
+            .map(|index| stored(index, file_bytes))
+            .collect::<Vec<_>>();
+        let first = removals(&mut bytes, Some(1), 100);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].0, Path::new("0"));
+    }
 }

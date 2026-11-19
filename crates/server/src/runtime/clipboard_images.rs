@@ -74,6 +74,13 @@ pub(super) struct Broker {
     panes: Arc<Hub>,
     serial: Arc<Semaphore>,
     pool: OperationPool,
+    #[cfg(test)]
+    commit_gate: std::sync::Mutex<Option<CommitGate>>,
+}
+#[cfg(test)]
+struct CommitGate {
+    entered: tokio::sync::oneshot::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 impl Broker {
     pub(super) fn new(files: Arc<StateFiles>, panes: Arc<Hub>) -> Arc<Self> {
@@ -82,12 +89,33 @@ impl Broker {
             panes,
             serial: Arc::new(Semaphore::new(1)),
             pool: OperationPool::new(),
+            #[cfg(test)]
+            commit_gate: std::sync::Mutex::new(None),
         })
     }
 
     #[cfg(test)]
     pub(in crate::runtime) fn available_for_test(&self) -> bool {
         self.serial.available_permits() == 1
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_commit_for_test(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        assert!(
+            self.commit_gate
+                .lock()
+                .unwrap()
+                .replace(CommitGate { entered, release })
+                .is_none()
+        );
+        (observed, resume)
     }
 
     pub(super) async fn prune_on_start(&self) {
@@ -166,11 +194,21 @@ impl Broker {
         let Upload { target, permit } = upload;
         let files = self.files.clone();
         let worker_target = target.clone();
+        #[cfg(test)]
+        let gate = self.commit_gate.lock().unwrap().take();
         let operation = self
             .pool
             .start(SAVE_TIME, move |context| {
                 let _permit = permit;
-                storage::write(context, &files, &worker_target, format, &bytes)
+                storage::write(
+                    context,
+                    &files,
+                    &worker_target,
+                    format,
+                    &bytes,
+                    #[cfg(test)]
+                    gate,
+                )
             })
             .map_err(|error| {
                 if error.kind == Kind::PoolFull {
