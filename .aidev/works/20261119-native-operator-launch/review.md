@@ -2,6 +2,8 @@
 
 requirements、design、architecture、tasksをそれぞれ独立点検し、指摘は0件だった。現在の起動依頼の資格と実行結果の区別、保存と子の所有、上位計画への接続を確認した。
 
+## タスク点検ログ
+
 ### T1 R1
 
 CHECK: ok
