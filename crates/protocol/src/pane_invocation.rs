@@ -87,6 +87,7 @@ pub enum Operation {
     Ask,
     ProjectRead,
     ProjectList,
+    ProjectSearch,
 }
 
 impl Request {
@@ -106,6 +107,7 @@ impl Request {
             "ask" if fields.len() == 5 => Operation::Ask,
             "operator_project_read" if fields.len() == 5 => Operation::ProjectRead,
             "operator_project_list" if fields.len() == 5 => Operation::ProjectList,
+            "operator_project_search" if fields.len() == 5 => Operation::ProjectSearch,
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
@@ -125,6 +127,7 @@ impl Request {
             Operation::Ask => "ask",
             Operation::ProjectRead => "operator_project_read",
             Operation::ProjectList => "operator_project_list",
+            Operation::ProjectSearch => "operator_project_search",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),

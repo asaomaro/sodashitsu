@@ -326,7 +326,9 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
     );
     {
         use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, project_read};
-        use sodashitsu_workspace_files::pane_listing;
+        use sodashitsu_workspace_files::{
+            SearchMode, operator_search::Filter, pane_listing, pane_search,
+        };
         let valid = prompt_reporter(&a, target.pane_id, target.run_id).await;
         let normal = prompt_reporter(&a, a.pane, a.run).await;
         assert_eq!(
@@ -367,6 +369,23 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             .collect::<Vec<_>>();
         assert!(names.contains(&"notes.md"));
         assert!(!names.contains(&"launches"));
+        let filter = Filter::new("", "B project", SearchMode::Text, true).unwrap();
+        let search = pane_search::encode_request(&filter).unwrap();
+        assert_eq!(
+            normal
+                .project_exchange(Operation::ProjectSearch, None)
+                .await
+                .0,
+            Reply::Rejected(Failure::StalePane)
+        );
+        let (ack, bytes) = valid
+            .project_exchange(Operation::ProjectSearch, Some(&search))
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        let search = pane_search::parse_reply(&filter, &bytes).unwrap();
+        assert_eq!(search.matches().len(), 1);
+        assert_eq!(search.matches()[0].path().as_str(), "notes.md");
+        assert_eq!(*search.matches()[0].line(), Some(1));
         let mut duplicate = request.clone();
         duplicate.extend_from_slice(&request);
         let (ack, body) = valid.project_request(Some(&duplicate)).await;

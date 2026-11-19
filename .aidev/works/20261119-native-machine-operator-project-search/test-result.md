@@ -48,3 +48,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 54 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
 ```
+
+## 操作元の実行とCLI
+
+サーバとCLIのコンパイル、専用ソケットのコーデック、ローカル実PTYからの接続先検索が通過した。通常paneでは専用検索を拒否した。

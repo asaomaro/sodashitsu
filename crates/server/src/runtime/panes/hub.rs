@@ -802,9 +802,9 @@ impl State {
         };
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(request.target),
-            pane_invocation::Operation::ProjectRead | pane_invocation::Operation::ProjectList => {
-                Reply::Rejected(Failure::InvalidRequest)
-            }
+            pane_invocation::Operation::ProjectRead
+            | pane_invocation::Operation::ProjectList
+            | pane_invocation::Operation::ProjectSearch => Reply::Rejected(Failure::InvalidRequest),
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
                 let replaces_session = changes_parent
@@ -858,7 +858,9 @@ impl State {
     ) -> std::result::Result<super::ProjectInvocation, Failure> {
         if !matches!(
             request.operation,
-            pane_invocation::Operation::ProjectRead | pane_invocation::Operation::ProjectList
+            pane_invocation::Operation::ProjectRead
+                | pane_invocation::Operation::ProjectList
+                | pane_invocation::Operation::ProjectSearch
         ) {
             return Err(Failure::InvalidRequest);
         }

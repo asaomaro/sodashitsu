@@ -1,16 +1,22 @@
 use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
-use sodashitsu_workspace_files::{RelativePath, pane_listing};
+use sodashitsu_workspace_files::{
+    RelativePath, SearchMode, operator_search::Filter, pane_listing, pane_search,
+};
 use std::ffi::OsString;
 
 enum Query<'a> {
     Read(&'a str),
     List(RelativePath),
+    Search(Filter),
 }
 
 impl<'a> Query<'a> {
     fn parse(args: &'a [OsString]) -> Result<Self, Failure> {
         match args {
+            [file, search, rest @ ..] if file == "file" && search == "search" => {
+                Self::search(rest).map(Self::Search)
+            }
             [file, read, option, path]
                 if file == "file" && read == "read" && option == "--path" =>
             {
@@ -34,15 +40,58 @@ impl<'a> Query<'a> {
                 Ok(Self::List(path))
             }
             _ => Err(Failure::input(
-                "expected sodactl work file read --path PATH or sodactl work file list [--path PATH]",
+                "expected sodactl work file read, list, or search",
             )),
         }
+    }
+
+    fn search(mut args: &[OsString]) -> Result<Filter, Failure> {
+        let mut path = None;
+        let mut query = None;
+        let mut mode = None;
+        let mut case_sensitive = false;
+        while let Some((option, rest)) = args.split_first() {
+            args = rest;
+            if option == "--case-sensitive" {
+                if case_sensitive {
+                    return Err(Failure::input("duplicate search option"));
+                }
+                case_sensitive = true;
+                continue;
+            }
+            let slot = match option.to_str() {
+                Some("--path") => &mut path,
+                Some("--query") => &mut query,
+                Some("--mode") => &mut mode,
+                _ => return Err(Failure::input("unknown search option")),
+            };
+            let (value, rest) = args
+                .split_first()
+                .ok_or_else(|| Failure::input("missing search option value"))?;
+            let value = value
+                .to_str()
+                .ok_or_else(|| Failure::input("search options must be UTF-8"))?;
+            if slot.replace(value).is_some() {
+                return Err(Failure::input("duplicate search option"));
+            }
+            args = rest;
+        }
+        let mode = match mode.unwrap_or("text") {
+            "name" => SearchMode::Name,
+            "text" => SearchMode::Text,
+            _ => return Err(Failure::input("search mode must be name or text")),
+        };
+        let query = query.ok_or_else(|| Failure::input("search requires --query QUERY"))?;
+        Filter::new(path.unwrap_or(""), query, mode, case_sensitive).ok_or_else(|| {
+            Failure::input("search requires a bounded relative path and nonempty query")
+        })
     }
 
     fn encode(&self) -> Option<Vec<u8>> {
         match self {
             Self::Read(path) => project_read::encode_request(path),
             Self::List(path) => pane_listing::encode_request(path),
+            Self::Search(filter) => pane_search::encode_request(filter),
         }
     }
 
@@ -50,6 +99,14 @@ impl<'a> Query<'a> {
         match self {
             Self::Read(_) => Operation::ProjectRead,
             Self::List(_) => Operation::ProjectList,
+            Self::Search(_) => Operation::ProjectSearch,
+        }
+    }
+
+    fn reply_bytes(&self) -> usize {
+        match self {
+            Self::Search(_) => pane_search::REPLY_LINE_BYTES,
+            _ => project_read::REPLY_LINE_BYTES,
         }
     }
 
@@ -60,6 +117,9 @@ impl<'a> Query<'a> {
                 Some(serde_json::json!({"path":path,"text":text}))
             }
             Self::List(path) => serde_json::to_value(pane_listing::parse_reply(path, line)?).ok(),
+            Self::Search(filter) => {
+                serde_json::to_value(pane_search::parse_reply(filter, line)?).ok()
+            }
         }
     }
 }
@@ -139,7 +199,7 @@ mod linux {
                     .map_err(|_| unavailable("project file request could not be sent"))?;
                 line.clear();
                 reader
-                    .take(project_read::REPLY_LINE_BYTES as u64 + 1)
+                    .take(query.reply_bytes() as u64 + 1)
                     .read_to_end(&mut line)
                     .await
                     .map_err(|_| unavailable("project file reply could not be read"))?;

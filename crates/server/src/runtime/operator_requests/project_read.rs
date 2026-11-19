@@ -13,9 +13,12 @@ use crate::runtime::{
 use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
-    machine_operator::{self as wire, project_list as list, project_read as read},
+    machine_operator::{
+        self as wire, project_list as list, project_read as read, project_search as search,
+    },
     operator::Location,
 };
+use sodashitsu_workspace_files::operator_search::Filter;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -78,6 +81,7 @@ impl Scope {
 pub(in crate::runtime) enum FileRequest {
     Read(read::Path),
     List(list::Path),
+    Search(Filter),
 }
 
 impl FileRequest {
@@ -94,6 +98,16 @@ impl FileRequest {
                     run_id,
                     read_id,
                     path,
+                },
+                claim,
+            }),
+            Self::Search(filter) => wire::Request::ProjectSearch(search::Request {
+                query: search::Query {
+                    workspace_id,
+                    request_id,
+                    run_id,
+                    read_id,
+                    filter,
                 },
                 claim,
             }),

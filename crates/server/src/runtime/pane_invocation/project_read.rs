@@ -2,7 +2,7 @@ use super::*;
 use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
 use sodashitsu_tasks::machine_operator::{self as wire, project_list, project_read};
-use sodashitsu_workspace_files::pane_listing;
+use sodashitsu_workspace_files::{pane_listing, pane_search};
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
@@ -16,6 +16,7 @@ pub(super) async fn serve(
     let operation = match authenticated.request.operation {
         Operation::ProjectRead => FileOperation::Read,
         Operation::ProjectList => FileOperation::List,
+        Operation::ProjectSearch => FileOperation::Search,
         _ => return,
     };
     let deadline = authenticated.deadline;
@@ -78,6 +79,7 @@ pub(super) async fn serve(
                 let bytes = match reply.map_err(failure)? {
                     wire::Reply::ProjectRead(reply) => local::encode_reply(reply.query().path.as_str(), reply.text()),
                     wire::Reply::ProjectList(reply) => pane_listing::encode_reply(reply.listing()),
+                    wire::Reply::ProjectSearch(reply) => pane_search::encode_reply(&reply.query().filter, reply.results()),
                     _ => None,
                 }.ok_or(Failure::Unavailable)?;
                 access.validate(&shared.operator_requests).await.map_err(failure)?;
@@ -116,6 +118,7 @@ pub(super) async fn serve(
 enum FileOperation {
     Read,
     List,
+    Search,
 }
 
 impl FileOperation {
@@ -125,6 +128,7 @@ impl FileOperation {
                 let path = local::parse_request(line)?;
                 project_read::Path::parse(&path).ok().map(FileRequest::Read)
             }
+            Self::Search => pane_search::parse_request(line).map(FileRequest::Search),
             Self::List => {
                 let path = pane_listing::parse_request(line)?;
                 project_list::Path::parse(path.as_str())

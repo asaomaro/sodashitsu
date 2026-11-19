@@ -157,7 +157,7 @@ async fn connection(
         Some(request)
             if matches!(
                 request.operation,
-                Operation::ProjectRead | Operation::ProjectList
+                Operation::ProjectRead | Operation::ProjectList | Operation::ProjectSearch
             ) =>
         {
             let authenticated = Authenticated { request, deadline };
