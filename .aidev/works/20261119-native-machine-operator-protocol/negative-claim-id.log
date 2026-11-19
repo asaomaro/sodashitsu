@@ -1,0 +1,20 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --quiet -p sodashitsu-tasks claim_transfers_the_exact_utf8_bytes_and_debug_is_redacted
+
+running 1 test
+machine_operator::tests::claim_transfers_the_exact_utf8_bytes_and_debug_is_redacted --- FAILED
+
+failures:
+
+---- machine_operator::tests::claim_transfers_the_exact_utf8_bytes_and_debug_is_redacted stdout ----
+
+thread 'machine_operator::tests::claim_transfers_the_exact_utf8_bytes_and_debug_is_redacted' (3888425) panicked at crates/tasks/src/machine_operator/tests.rs:204:9:
+assertion failed: matches!(reply.encode_for(&wrong), Err(Error::Invalid))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    machine_operator::tests::claim_transfers_the_exact_utf8_bytes_and_debug_is_redacted
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`

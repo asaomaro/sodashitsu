@@ -90,14 +90,26 @@ impl Fixture {
         )
         .await
         .unwrap();
-        assert!(
-            matches!(io::read(&mut a, &mut ad).await.unwrap().unwrap().control().unwrap(), Control::Hello { server_instance_id, .. } if server_instance_id == self.instance)
-        );
+        let Control::Hello {
+            server_instance_id,
+            capabilities,
+            ..
+        } = io::read(&mut a, &mut ad)
+            .await
+            .unwrap()
+            .unwrap()
+            .control()
+            .unwrap()
+        else {
+            panic!("expected the bridge Hello");
+        };
+        assert_eq!(server_instance_id, self.instance);
         let (handle, owner, events) = mux::start(Box::new(a), nonce, ad, ae).unwrap();
         Connection {
             handle,
             owner,
             events,
+            capabilities,
         }
     }
 }
@@ -253,6 +265,7 @@ async fn verified_bridge_session_cannot_submit_local_git_queries() {
 }
 
 struct Connection {
+    capabilities: Vec<String>,
     handle: mux::Handle,
     owner: mux::Owner,
     events: tokio::sync::mpsc::Receiver<mux::Incoming>,
@@ -637,6 +650,9 @@ async fn summary_is_metadata_only_and_changes_only_on_actual_source_publication(
 async fn typed_operator_request_open_is_unsupported_until_its_handler_is_enabled() {
     let f = Fixture::new().await;
     let mut connection = f.connection().await;
+    assert!(!connection.capabilities.iter().any(|capability| {
+        capability == sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY
+    }));
     let realm = connection.realm(Role::TerminalClient).await;
     assert!(matches!(
         connection
@@ -644,8 +660,13 @@ async fn typed_operator_request_open_is_unsupported_until_its_handler_is_enabled
             .await,
         Err(ErrorCode::Unsupported)
     ));
-    let ordinary = connection.open(realm.realm_id, ChannelKind::Http).await;
-    drop(ordinary);
+    let ordinary = connection
+        .http(
+            realm.realm_id,
+            "GET /api/v1/state HTTP/1.1\r\nHost: machine.invalid\r\n\r\n",
+        )
+        .await;
+    assert!(ordinary.starts_with(b"HTTP/1.1 200"));
     connection.finish().await;
     f.finish().await;
 }
