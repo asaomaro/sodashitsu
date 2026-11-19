@@ -21,17 +21,24 @@ pub(in crate::runtime) struct Fixture {
 }
 impl Fixture {
     pub(in crate::runtime) async fn new() -> Self {
+        Self::with_project(false).await
+    }
+
+    pub(in crate::runtime) async fn with_project(project: bool) -> Self {
         let root = std::env::temp_dir().join(format!("soda-agent-http-{}", new_id().unwrap()));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let state = root.join("state");
         fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
         let program = root.join("claude");
         fs::copy("/bin/cat", &program).unwrap();
-        let w = Workspace::single(
+        let mut w = Workspace::single(
             root.to_str().unwrap().into(),
             program.to_str().unwrap().into(),
         )
         .unwrap();
+        if project {
+            w.project_dir = Some(root.to_str().unwrap().into());
+        }
         let workspace = w.id;
         let pane = w.tabs[0].panes[0].id;
         let mut snapshot = Snapshot::empty(0);

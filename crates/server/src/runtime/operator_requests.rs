@@ -1,5 +1,6 @@
 //! Operator launch requests owned by this runtime's current authenticated actors.
 mod launch;
+pub(in crate::runtime) use launch::LaunchJob;
 mod records;
 
 use super::{
@@ -83,10 +84,17 @@ pub(super) struct Broker {
     launch_pool: OperationPool,
     search_path: OsString,
     #[cfg(test)]
+    test_launch_path: Mutex<Option<OsString>>,
+    #[cfg(test)]
     test_project: Mutex<Option<Arc<ProjectGate>>>,
 }
 
 impl Broker {
+    #[cfg(test)]
+    pub(in crate::runtime) fn set_launch_path_for_test(&self, path: OsString) {
+        *self.test_launch_path.lock().unwrap() = Some(path);
+    }
+
     pub(super) fn new(
         panes: Arc<Hub>,
         files: Arc<files::Broker>,
@@ -106,6 +114,8 @@ impl Broker {
             launch_slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             launch_pool: OperationPool::new(),
             search_path: std::env::var_os("PATH").unwrap_or_default(),
+            #[cfg(test)]
+            test_launch_path: Mutex::new(None),
             #[cfg(test)]
             test_project: Mutex::new(None),
         }

@@ -111,6 +111,7 @@ async fn claimed_launch_is_owned_once_and_only_the_winner_may_retry() {
         run: random_id(),
     };
     job.finish(Activation::Launched(location));
+    drop(job);
     let (settled, duplicate) = begin(&broker, &f, &actor, request, claim).unwrap();
     assert!(duplicate.is_none());
     assert_eq!(settled.activation, Some(Activation::Launched(location)));
@@ -146,6 +147,7 @@ async fn claimed_launch_rechecks_physical_project_and_current_operation_before_c
     drop(actor);
     assert_eq!(job.commit(), Err(LaunchFailure::Cancelled));
     job.finish(Activation::Failed(LaunchFailure::Cancelled));
+    drop(job);
 
     let result = broker
         .handle(
@@ -175,7 +177,7 @@ async fn lost_launch_owner_is_visible_as_unknown_without_a_second_execution() {
         .unwrap()
         .1
         .unwrap();
-    assert_eq!(job.id(), request);
+    assert_eq!(job.id, request);
     assert!(job.deadline() > Instant::now());
     let report = broker
         .handle(

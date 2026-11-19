@@ -15,3 +15,17 @@ CHECK: ok
 FINDINGS: 0
 
 引受と実接続の一致、枠の取得と回収、物理プロジェクトの照合、期限と終了、単一の結果の所有を確認した。
+
+### T3 R1
+
+CHECK: findings
+FINDINGS: 1
+
+- [should] 通常ペインと同じ `TERM=xterm-256color` を渡す。 — 根拠: `panes/operator_jobs.rs` と `panes/hub.rs` [conv:-]
+
+### T3 R2
+
+CHECK: ok
+FINDINGS: 0
+
+通常起動と依頼からの起動が同じPTY用の環境を使用すること、実PTYの確認で `TERM` も記録することを確認した。

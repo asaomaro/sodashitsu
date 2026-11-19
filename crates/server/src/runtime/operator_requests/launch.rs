@@ -6,7 +6,10 @@ use sodashitsu_tasks::{
     Cancellation, InitialLaunch,
     operator::{Activation, LaunchFailure, Summary},
 };
-use std::ffi::{OsStr, OsString};
+use std::{
+    ffi::{OsStr, OsString},
+    sync::atomic::{AtomicBool, Ordering},
+};
 use tokio::sync::OwnedSemaphorePermit;
 
 const LAUNCH_TIME: Duration = Duration::from_secs(5);
@@ -18,13 +21,29 @@ pub(in crate::runtime) struct LaunchJob {
     caller: CallerGrant,
     connection: ConnectionGrant,
     deadline: Instant,
-    finished: bool,
+    finished: AtomicBool,
     slot: Arc<OwnedSemaphorePermit>,
 }
 
 type Preparation<T> = std::result::Result<T, LaunchFailure>;
 
 impl Broker {
+    pub(in crate::runtime) fn submit_launch(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        connection: Uuid,
+        request: Id,
+        claim: Claim,
+        deadline: Instant,
+    ) -> Result<Reply> {
+        let connection = caller.connection(connection).map_err(runtime_failure)?;
+        let (summary, job) = self.begin_launch(caller, connection, request, claim, deadline)?;
+        if let Some(job) = job {
+            self.panes.launch_operator_job(Arc::new(job));
+        }
+        Ok(Reply::Single(summary))
+    }
+
     pub(super) fn begin_launch(
         self: &Arc<Self>,
         caller: CallerGrant,
@@ -87,7 +106,7 @@ impl Broker {
                     caller,
                     connection,
                     deadline: Instant::now() + LAUNCH_TIME,
-                    finished: false,
+                    finished: AtomicBool::new(false),
                     slot: Arc::new(slot),
                 }),
             )),
@@ -96,10 +115,6 @@ impl Broker {
 }
 
 impl LaunchJob {
-    pub(in crate::runtime) fn id(&self) -> Id {
-        self.id
-    }
-
     pub(in crate::runtime) fn workspace(&self) -> Uuid {
         self.origin.input.target.workspace.as_uuid()
     }
@@ -140,8 +155,16 @@ impl LaunchJob {
         &self,
         existing: Option<InitialLaunch>,
     ) -> Preparation<InitialLaunch> {
-        self.prepare_path(existing, self.broker.search_path.clone())
-            .await
+        let path = self.broker.search_path.clone();
+        #[cfg(test)]
+        let path = self
+            .broker
+            .test_launch_path
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or(path);
+        self.prepare_path(existing, path).await
     }
 
     async fn prepare_path(
@@ -197,9 +220,14 @@ impl LaunchJob {
         }
     }
 
-    pub(in crate::runtime) fn finish(mut self, result: Activation) {
-        self.settle(result);
-        self.finished = true;
+    pub(in crate::runtime) fn finish(&self, result: Activation) {
+        if !self.finished.swap(true, Ordering::AcqRel) {
+            self.settle(result);
+        }
+    }
+
+    pub(in crate::runtime) fn active(&self) -> bool {
+        !self.finished.load(Ordering::Acquire)
     }
 
     fn settle(&self, result: Activation) {
@@ -217,9 +245,7 @@ impl LaunchJob {
 
 impl Drop for LaunchJob {
     fn drop(&mut self) {
-        if !self.finished {
-            self.settle(Activation::Unknown);
-        }
+        self.finish(Activation::Unknown);
     }
 }
 

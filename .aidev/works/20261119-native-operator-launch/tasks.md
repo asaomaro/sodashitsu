@@ -12,7 +12,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 引受の所有・失効、設定と物理PJ、2枠、権限の再確認、起動結果と再試行。
   検証: 競合、同じ画面と別画面、期限・切断・停止、結果の再取得、2枠と回収。
-- [ ] T3: Hubで新しいペインを保存・予約し、実際のRust PTYへ取り付ける。
+- [x] T3: Hubで新しいペインを保存・予約し、実際のRust PTYへ取り付ける。
   対象: `crates/server/src/runtime/{panes,panes/hub,panes/owner,panes/operator_jobs,http/work/operator}.rs` と実HTTP・PTY試験。
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4, AC5

@@ -93,6 +93,8 @@ enum Job {
     ),
     Authenticated(AuthenticatedJob),
     ExtensionTask(crate::runtime::tasks::TaskJob),
+    #[cfg(target_os = "linux")]
+    Operator(hub::operator_jobs::OperatorJob),
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
@@ -181,6 +183,8 @@ pub(super) struct Hub {
     report_reads: Arc<tokio::sync::Semaphore>,
     #[cfg(all(test, target_os = "linux"))]
     invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(all(test, target_os = "linux"))]
+    operator_pause: std::sync::Mutex<Option<hub::operator_jobs::ActivationPause>>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
 }
 fn valid_path(value: &str) -> bool {
@@ -266,6 +270,8 @@ impl Hub {
             report_reads: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups,
+            #[cfg(all(test, target_os = "linux"))]
+            operator_pause: std::sync::Mutex::new(None),
             join: Mutex::new(Some(tokio::spawn(future))),
         })
     }

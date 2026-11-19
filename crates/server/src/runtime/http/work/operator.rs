@@ -40,11 +40,22 @@ pub(super) async fn execute(
                     Some(Id::parse(text).map_err(|_| Failure::Invalid)?.as_uuid())
                 }
             };
-            let reply = shared
-                .operator_requests
-                .handle(caller, connection, request, deadline)
-                .await
-                .map_err(failure)?;
+            let reply = match request {
+                Request::Launch { request, claim } => shared.operator_requests.submit_launch(
+                    caller,
+                    connection.ok_or(Failure::Unauthorized)?,
+                    request,
+                    claim,
+                    deadline,
+                ),
+                request => {
+                    shared
+                        .operator_requests
+                        .handle(caller, connection, request, deadline)
+                        .await
+                }
+            }
+            .map_err(failure)?;
             let body = reply.encode().map_err(|_| Failure::Internal)?;
             Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
         }

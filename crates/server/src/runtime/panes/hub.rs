@@ -41,6 +41,8 @@ struct PaneRun {
 
 struct Slot {
     stop_pending: bool,
+    #[cfg(target_os = "linux")]
+    operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::LaunchJob>>,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
@@ -59,6 +61,8 @@ impl Slot {
     fn new(pane: Pane) -> Self {
         Self {
             stop_pending: false,
+            #[cfg(target_os = "linux")]
+            operator_hold: None,
             pane,
             run_id: None,
             render_sequence: 0,
@@ -191,6 +195,8 @@ pub(super) struct State {
     #[cfg(all(test, target_os = "linux"))]
     pub(super) invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
     spawns: Arc<Semaphore>,
+    #[cfg(target_os = "linux")]
+    operator_spawns: Arc<Semaphore>,
     render_budget: RenderBudget,
     guard: Guard,
 }
@@ -246,6 +252,8 @@ impl State {
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups: Arc::default(),
             spawns: Arc::new(Semaphore::new(2)),
+            #[cfg(target_os = "linux")]
+            operator_spawns: Arc::new(Semaphore::new(2)),
             render_budget: RenderBudget::default(),
             guard: Guard {
                 clients,
@@ -362,20 +370,23 @@ impl State {
             .map(|t| t.panes.len())
             .sum())
     }
-    async fn launch(&self, pane: &Pane, run: &PaneRun) -> Result<Handle> {
+    fn interactive_spawn(&self, pane: &Pane, run: &PaneRun) -> Result<SpawnSpec> {
         let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
+        Ok(SpawnSpec {
+            program: shell.into(),
+            args: vec![],
+            cwd: cwd.into(),
+            env: self.run_environment(
+                std::env::vars_os().chain([("TERM".into(), "xterm-256color".into())]),
+                pane.id,
+                run,
+            ),
+            geometry: Geometry::default(),
+        })
+    }
+    async fn launch(&self, pane: &Pane, run: &PaneRun) -> Result<Handle> {
         owner::start(
-            SpawnSpec {
-                program: shell.into(),
-                args: vec![],
-                cwd: cwd.into(),
-                env: self.run_environment(
-                    std::env::vars_os().chain([("TERM".into(), "xterm-256color".into())]),
-                    pane.id,
-                    run,
-                ),
-                geometry: Geometry::default(),
-            },
+            self.interactive_spawn(pane, run)?,
             self.files.clone(),
             self.spawns.clone(),
             self.render_budget.clone(),
@@ -523,6 +534,10 @@ impl State {
             Operation::Start(id) => {
                 {
                     let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                    #[cfg(target_os = "linux")]
+                    if slot.operator_pending() {
+                        return Err(Error::Busy);
+                    }
                     slot.refresh().await?;
                     if slot.handle.is_some() {
                         return Err(Error::Conflict);
@@ -633,6 +648,8 @@ impl State {
             }
             Job::Authenticated(job) => self.authenticated_job(job).await,
             Job::ExtensionTask(job) => self.extension_task(job).await,
+            #[cfg(target_os = "linux")]
+            Job::Operator(job) => self.operator_job(job).await,
             Job::Agent(job) => self.agent_job(job).await,
             #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
@@ -859,6 +876,10 @@ pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> R
 #[cfg(all(test, target_os = "linux"))]
 #[path = "app_tests.rs"]
 mod app_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "operator_jobs.rs"]
+pub(super) mod operator_jobs;
 
 #[path = "task_jobs.rs"]
 mod task_jobs;
