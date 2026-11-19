@@ -12,7 +12,7 @@
   AC: AC1, AC2, AC4, AC5
   点検: 共有容量、生成世代、物理PJ、安定ファイル、失効と所有権。
   検証: 非実行の準備、同一性、別owner、アプリ移動、PJ差し替え、取消、期限、停止。
-- [ ] T3: 通常ログインで依頼の閲覧と拒否を行う。
+- [x] T3: 通常ログインで依頼の閲覧と拒否を行う。
   対象: `crates/server/src/runtime/http/work` の専用経路と `tasks/operator` の照合、実HTTP/WS試験。
   依存: T2
   AC: AC2, AC3, AC4, AC5

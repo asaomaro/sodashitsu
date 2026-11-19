@@ -253,6 +253,9 @@ impl Host {
     pub fn artifacts(&self) -> Option<Arc<crate::runtime::artifacts::Broker>> {
         self.artifacts.clone()
     }
+    pub(super) fn tasks(&self) -> Option<&Arc<crate::runtime::tasks::Broker>> {
+        self.tasks.as_ref()
+    }
     pub fn displays(&self) -> Arc<Broker> {
         self.displays.clone()
     }
