@@ -106,6 +106,7 @@ impl OperatorLaunch {
 }
 
 const CAPACITY: u32 = 2;
+const PROMPT_CAPACITY: u32 = 32;
 const TIME: Duration = Duration::from_secs(4);
 
 pub(super) fn deadline() -> Instant {
@@ -157,6 +158,9 @@ pub(super) struct Broker {
     pool: OperationPool,
     launch_slots: Arc<Semaphore>,
     launch_pool: OperationPool,
+    prompt_slots: Arc<Semaphore>,
+    prompt_io_slots: Arc<Semaphore>,
+    prompt_stop: watch::Sender<bool>,
     search_path: OsString,
     #[cfg(test)]
     test_launch_path: Mutex<Option<OsString>>,
@@ -189,6 +193,9 @@ impl Broker {
             pool: OperationPool::new(),
             launch_slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             launch_pool: OperationPool::new(),
+            prompt_slots: Arc::new(Semaphore::new(PROMPT_CAPACITY as usize)),
+            prompt_io_slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            prompt_stop: watch::channel(false).0,
             search_path: std::env::var_os("PATH").unwrap_or_default(),
             #[cfg(test)]
             test_launch_path: Mutex::new(None),
@@ -198,6 +205,7 @@ impl Broker {
     }
 
     pub(super) async fn drain(&self) -> super::Result<()> {
+        self.prompt_stop.send_replace(true);
         let _all = self
             .slots
             .acquire_many(CAPACITY)
@@ -210,6 +218,13 @@ impl Broker {
             .await
             .map_err(|_| super::Error::ShutdownIncomplete)?;
         self.launch_slots.close();
+        let _prompts = self
+            .prompt_slots
+            .acquire_many(PROMPT_CAPACITY)
+            .await
+            .map_err(|_| super::Error::ShutdownIncomplete)?;
+        self.prompt_slots.close();
+        self.prompt_io_slots.close();
         self.records
             .lock()
             .map_err(|_| super::Error::Internal)?

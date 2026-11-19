@@ -570,13 +570,9 @@ async fn machine_launch_reports_a_committed_result_after_the_approving_screen_cl
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
     use crate::runtime::panes::{Operation as PaneOperation, PromptScope};
-    use sodashitsu_protocol::{
-        agent_report::{Engine, Event, InputActivity, SessionId, Source},
-        pane_invocation::{self, Capability, Operation, Reply, Request, Target},
-    };
+    use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};
     use sodashitsu_pty::InputWrite;
     use sodashitsu_tasks::operator::Location;
-    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
 
     let a = AgentHttpFixture::new().await;
     let b = AgentHttpFixture::with_project().await;
@@ -595,55 +591,7 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .unwrap();
     let panes = &a.server.shared.panes;
     let secret = a.secret();
-    let info = panes
-        .call(secret.clone(), PaneOperation::Status(a.pane))
-        .await
-        .unwrap();
-    let pid = info["pid"].as_u64().unwrap();
-    let env = tokio::time::timeout(WAIT, async {
-        loop {
-            let raw = fs::read(format!("/proc/{pid}/environ")).unwrap();
-            if raw
-                .split(|byte| *byte == 0)
-                .any(|entry| entry.starts_with(b"SODA_PANE_CAPABILITY="))
-            {
-                return raw;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-    let environment = |name| {
-        let prefix = format!("{name}=");
-        env.split(|byte| *byte == 0)
-            .find_map(|entry| entry.strip_prefix(prefix.as_bytes()))
-            .and_then(|value| std::str::from_utf8(value).ok())
-            .unwrap()
-    };
-    let socket = SocketAddr::from_abstract_name(environment(pane_invocation::SOCKET_ENV))
-        .unwrap()
-        .into();
-    let target = Target {
-        pane_id: a.pane,
-        run_id: a.run,
-    };
-    let capability = || Capability::parse(environment(pane_invocation::CAPABILITY_ENV)).unwrap();
-    let send = |event| {
-        let mut request = Request::status(target, capability());
-        request.operation = Operation::AgentReport(event);
-        let socket = &socket;
-        async move {
-            let mut stream = tokio::net::UnixStream::connect_addr(socket).await.unwrap();
-            stream.write_all(&request.encode()).await.unwrap();
-            let mut response = Vec::new();
-            tokio::time::timeout(WAIT, stream.take(2048).read_to_end(&mut response))
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(Reply::parse(&response), Some(Reply::ReportAccepted(target)));
-        }
-    };
+    let reporters = prompt_reporter(&a, a.pane, a.run).await;
     let ident = |value: Uuid| Id::parse(&value.to_string()).unwrap();
     let document = panes.current().unwrap();
     let workspace = document
@@ -678,13 +626,14 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
             .session
             .is_none()
     );
-    send(Event::Start {
-        engine: Engine::Claude,
-        session: session(),
-        source: Source::Startup,
-    })
-    .await;
-    send(ready()).await;
+    reporters
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session(),
+            source: Source::Startup,
+        })
+        .await;
+    reporters.send(ready()).await;
     let first = panes.prompt_agent(scope.clone()).await.unwrap();
     assert!(first.run.is_current());
     let old = first.waiting.unwrap();
@@ -697,12 +646,18 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .unwrap();
     assert!(matches!(
         panes
-            .submit_prompt(scope.clone(), session(), old, b"do not type\r".to_vec())
+            .submit_prompt(
+                scope.clone(),
+                session(),
+                old,
+                b"do not type\r".to_vec(),
+                std::future::ready(Ok(()))
+            )
             .await,
         Err(Error::Conflict)
     ));
 
-    send(ready()).await;
+    reporters.send(ready()).await;
     let now = panes
         .prompt_agent(scope.clone())
         .await
@@ -711,7 +666,13 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .unwrap();
     let fixed = b"one tracked instruction\r";
     let pending = panes
-        .submit_prompt(scope.clone(), session(), now, fixed.to_vec())
+        .submit_prompt(
+            scope.clone(),
+            session(),
+            now,
+            fixed.to_vec(),
+            std::future::ready(Ok(())),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -720,33 +681,360 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
     );
     assert!(matches!(
         panes
-            .submit_prompt(scope.clone(), session(), now, fixed.to_vec())
+            .submit_prompt(
+                scope.clone(),
+                session(),
+                now,
+                fixed.to_vec(),
+                std::future::ready(Ok(()))
+            )
             .await,
         Err(Error::Conflict)
     ));
 
-    send(ready()).await;
-    let old = panes
+    reporters.send(ready()).await;
+    let current = panes
         .prompt_agent(scope.clone())
         .await
         .unwrap()
         .waiting
         .unwrap();
-    send(Event::Start {
-        engine: Engine::Claude,
-        session: SessionId::parse("other-thread").unwrap(),
-        source: Source::Resume,
-    })
-    .await;
-    assert!(matches!(
-        panes
-            .submit_prompt(scope.clone(), session(), old, fixed.to_vec())
-            .await,
-        Err(Error::Conflict)
-    ));
+    let (checking, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel::<()>();
+    let in_flight = {
+        let panes = panes.clone();
+        let scope = scope.clone();
+        let session = session();
+        tokio::spawn(async move {
+            panes
+                .submit_prompt(scope, session, current, fixed.to_vec(), async move {
+                    let _ = checking.send(());
+                    let _ = resume.await;
+                    Ok(())
+                })
+                .await
+        })
+    };
+    tokio::time::timeout(WAIT, observed).await.unwrap().unwrap();
+    // Manual input must complete even while the verification is pending.
+    panes
+        .call(
+            secret.clone(),
+            PaneOperation::Input(a.pane, a.run, grant.clone(), b"manual again\n".to_vec()),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(in_flight.await.unwrap(), Err(Error::Conflict)));
+    assert!(release.send(()).is_err());
+
+    reporters.send(ready()).await;
+    let current = panes
+        .prompt_agent(scope.clone())
+        .await
+        .unwrap()
+        .waiting
+        .unwrap();
+    let (checking, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel();
+    let in_flight = {
+        let panes = panes.clone();
+        let scope = scope.clone();
+        let session = session();
+        tokio::spawn(async move {
+            panes
+                .submit_prompt(scope, session, current, fixed.to_vec(), async move {
+                    let _ = checking.send(());
+                    resume.await.unwrap();
+                    Ok(())
+                })
+                .await
+        })
+    };
+    tokio::time::timeout(WAIT, observed).await.unwrap().unwrap();
+    reporters
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: SessionId::parse("other-thread").unwrap(),
+            source: Source::Resume,
+        })
+        .await;
+    release.send(()).unwrap();
+    assert!(matches!(in_flight.await.unwrap(), Err(Error::Conflict)));
     link.stop();
     assert!(peer.wait().await.complete);
     assert!(panes.prompt_agent(scope).await.is_err());
+    a.finish().await;
+    b.finish().await;
+}
+
+struct PromptReporter {
+    socket: tokio::net::unix::SocketAddr,
+    target: sodashitsu_protocol::pane_invocation::Target,
+    capability: sodashitsu_protocol::pane_invocation::Capability,
+}
+
+impl PromptReporter {
+    async fn send(&self, event: sodashitsu_protocol::agent_report::Event) {
+        use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+        let capability = Capability::new(*self.capability.bytes());
+        let mut request = Request::status(self.target, capability);
+        request.operation = Operation::AgentReport(event);
+        let mut stream = tokio::net::UnixStream::connect_addr(&self.socket)
+            .await
+            .unwrap();
+        stream.write_all(&request.encode()).await.unwrap();
+        let mut response = Vec::new();
+        tokio::time::timeout(WAIT, stream.take(2048).read_to_end(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            Reply::parse(&response),
+            Some(Reply::ReportAccepted(self.target))
+        );
+    }
+}
+
+async fn prompt_reporter(fixture: &AgentHttpFixture, pane: Uuid, run: Uuid) -> PromptReporter {
+    use crate::runtime::panes::Operation as PaneOperation;
+    use sodashitsu_protocol::pane_invocation::{self, Capability, Target};
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
+    let info = fixture
+        .server
+        .shared
+        .panes
+        .call(fixture.secret(), PaneOperation::Status(pane))
+        .await
+        .unwrap();
+    let pid = info["pid"].as_u64().unwrap();
+    let env = tokio::time::timeout(WAIT, async {
+        loop {
+            let raw = fs::read(format!("/proc/{pid}/environ")).unwrap();
+            if raw
+                .split(|byte| *byte == 0)
+                .any(|entry| entry.starts_with(b"SODA_PANE_CAPABILITY="))
+            {
+                return raw;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let environment = |name| {
+        let prefix = format!("{name}=");
+        env.split(|byte| *byte == 0)
+            .find_map(|entry| entry.strip_prefix(prefix.as_bytes()))
+            .and_then(|value| std::str::from_utf8(value).ok())
+            .unwrap()
+    };
+    PromptReporter {
+        socket: SocketAddr::from_abstract_name(environment(pane_invocation::SOCKET_ENV))
+            .unwrap()
+            .into(),
+        target: Target {
+            pane_id: pane,
+            run_id: run,
+        },
+        capability: Capability::parse(environment(pane_invocation::CAPABILITY_ENV)).unwrap(),
+    }
+}
+
+async fn prompt_fixture_call(fixture: &AgentHttpFixture, method: &str, params: Value) -> Value {
+    let request = fixture.root.join("prompt.new");
+    let response = fixture.root.join("prompt-response.json");
+    fs::write(
+        &request,
+        json!({"method":method, "params":params}).to_string(),
+    )
+    .unwrap();
+    fs::rename(request, fixture.root.join("prompt.request")).unwrap();
+    let value = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(value) = fs::read(&response) {
+                break serde_json::from_slice(&value).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    fs::remove_file(response).unwrap();
+    value
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_machine_launch_delivers_a_followup_only_when_the_current_agent_is_waiting() {
+    use crate::runtime::panes::Operation as PaneOperation;
+    use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};
+
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_prompt_requests().await;
+    let bin = a.root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let engine = bin.join("claude");
+    fs::write(
+        &engine,
+        r#"#!/usr/bin/python3
+import os, tty
+tty.setraw(0)
+open('input-ready', 'wb').close()
+with open('followup-input', 'ab', buffering=0) as received:
+    while True:
+        data = os.read(0, 4096)
+        if not data:
+            break
+        received.write(data)
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(engine, fs::Permissions::from_mode(0o700)).unwrap();
+    a.server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    let caller = caller(&a);
+    let (_screen, grant) = screen(&a, &caller).await;
+    let (link, mut peer) = attach(&b).await;
+    let pin = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let request = &requests[0];
+    let operation = launch(&pin, b.workspace, &request["request_id"]);
+    post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    let receipt = outcome(&a, grant.id(), &operation).await;
+    assert_eq!(receipt["state"], "launched", "{receipt}");
+    let pane = Uuid::parse_str(receipt["location"]["pane_id"].as_str().unwrap()).unwrap();
+    let run = Uuid::parse_str(receipt["location"]["run_id"].as_str().unwrap()).unwrap();
+    let cwd = a
+        .config
+        .state_dir
+        .join("machine-work")
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string());
+    let input = cwd.join("followup-input");
+    tokio::time::timeout(WAIT, async {
+        while !cwd.join("input-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let reporters = prompt_reporter(&a, pane, run).await;
+    let session = || SessionId::parse("live-operator-fixture").unwrap();
+    reporters
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session(),
+            source: Source::Startup,
+        })
+        .await;
+
+    let mut target = json!({
+        "pane_id":request["pane_id"], "instance_id":request["instance_id"], "request_id":request["request_id"],
+    });
+    let started = tokio::time::timeout(WAIT, async {
+        loop {
+            let value = prompt_fixture_call(
+                &b,
+                "task.operator_status",
+                json!({
+                    "request_id":target["request_id"],
+                }),
+            )
+            .await;
+            assert!(value.get("error").is_none(), "{value}");
+            if value["state"] == "launched" {
+                break value;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(started["state"], "launched");
+    let body = "fixture private body\n";
+    fs::write(b.root.join("project").join("followup.md"), body).unwrap();
+    let mut create = target.clone();
+    create["task_file"] = json!("followup.md");
+    let queued = prompt_fixture_call(&b, "task.operator_prompt", create).await;
+    assert_eq!(queued["state"], "queued", "{queued}");
+    assert!(fs::read(&input).unwrap_or_default().is_empty());
+    let last_seen = a
+        .server
+        .shared
+        .auth
+        .session_last_seen_for_test(&a.secret())
+        .unwrap();
+    let instruction = queued["instruction_id"].as_str().unwrap();
+    target["instruction_id"] = json!(instruction);
+    reporters
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session: session(),
+            state: InputActivity::Waiting,
+        })
+        .await;
+    let sent = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let value =
+                prompt_fixture_call(&b, "task.operator_prompt_status", target.clone()).await;
+            if value["state"] == "sent" {
+                break value;
+            }
+            assert!(
+                value["state"] == "queued" || value["state"] == "delivering",
+                "{value}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(sent["instruction_id"], instruction);
+    assert_eq!(
+        a.server.shared.auth.session_last_seen_for_test(&a.secret()),
+        Some(last_seen)
+    );
+
+    let path = cwd.join(".soda-prompts").join(format!("{instruction}.md"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), body);
+    let bytes =
+        format!("Read .soda-prompts/{instruction}.md and carry out the additional instruction.\r");
+    tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(value) = fs::read(&input)
+                && value.len() >= bytes.len()
+            {
+                assert_eq!(value, bytes.as_bytes());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    a.server
+        .shared
+        .panes
+        .call(a.secret(), PaneOperation::Stop(pane, run, grant))
+        .await
+        .unwrap();
+    tokio::time::timeout(WAIT, async {
+        while path.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(fs::read(input).unwrap(), bytes.as_bytes());
+    link.stop();
+    assert!(peer.wait().await.complete);
     a.finish().await;
     b.finish().await;
 }

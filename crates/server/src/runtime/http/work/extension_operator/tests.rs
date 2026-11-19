@@ -84,7 +84,7 @@ async fn run_extension_transport(producer: Producer) {
         Producer::Python => {
             let script = f.root.join("operator-fixture.py");
             fs::write(&script, include_str!("../extension_operator_fixture.py")).unwrap();
-            json!({"kind":"native","program":"/usr/bin/python3","args":[script]})
+            json!({"kind":"native","program":"/usr/bin/python3","args":[script,"codex"]})
         }
         Producer::RustSdk(program) => json!({"kind":"native","program":program,"args":arguments}),
         Producer::NodeSdk(node) => {

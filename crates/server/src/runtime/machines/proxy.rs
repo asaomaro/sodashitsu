@@ -60,6 +60,7 @@ enum Exchange {
         limit: usize,
         mutates: bool,
         connection: Option<ConnectionGrant>,
+        use_held_login: bool,
     },
 }
 
@@ -80,6 +81,26 @@ impl Exchange {
             caller.check_connection(connection)?;
         }
         Ok(())
+    }
+
+    fn uses_held_login(&self) -> bool {
+        matches!(
+            self,
+            Self::Operator {
+                use_held_login: true,
+                ..
+            }
+        )
+    }
+
+    fn authorize(&self, owner: &Relay, scope: &Scope, caller: &CallerGrant) -> Result<()> {
+        if self.uses_held_login() {
+            scope.check_held(caller)?;
+        } else {
+            scope.check(caller)?;
+        }
+        owner.check_service()?;
+        self.check(caller)
     }
 
     async fn screen_closed(&self) {
@@ -119,6 +140,9 @@ impl Relay {
     }
     pub(in crate::runtime) fn check(&self, scope: &Scope, caller: &CallerGrant) -> Result<()> {
         scope.check(caller)?;
+        self.check_service()
+    }
+    fn check_service(&self) -> Result<()> {
         self.store.check_known()?;
         self.manager.check_running()?;
         if *self.stop.borrow() {
@@ -159,8 +183,7 @@ impl Relay {
         if *self.stop.borrow() {
             return Err(Error::Closed);
         }
-        self.check(&scope, &caller)?;
-        exchange.check(&caller)?;
+        exchange.authorize(self, &scope, &caller)?;
         let permit = self
             .slots
             .clone()
@@ -207,7 +230,12 @@ impl Drop for Job {
     }
 }
 
-async fn cancelled(owner: &Relay, scope: &Scope, caller: &CallerGrant) -> Error {
+async fn cancelled(
+    owner: &Relay,
+    scope: &Scope,
+    caller: &CallerGrant,
+    exchange: &Exchange,
+) -> Error {
     let mut stop = owner.stop.subscribe();
     let mut phase = scope.changed();
     let mut revocations = owner.clients.revocations();
@@ -216,7 +244,7 @@ async fn cancelled(owner: &Relay, scope: &Scope, caller: &CallerGrant) -> Error 
         if *stop.borrow() {
             return Error::Closed;
         }
-        if let Err(error) = owner.check(scope, caller) {
+        if let Err(error) = exchange.authorize(owner, scope, caller) {
             return error;
         }
         tokio::select! {
@@ -237,10 +265,7 @@ async fn forward(
     deadline: Instant,
     reply: oneshot::Sender<Outcome>,
 ) -> bool {
-    if let Err(error) = owner
-        .check(&scope, &caller)
-        .and_then(|()| exchange.check(&caller))
-    {
+    if let Err(error) = exchange.authorize(owner, &scope, &caller) {
         let _ = reply.send(Err(Failure::Before(error)));
         return true;
     }
@@ -250,7 +275,11 @@ async fn forward(
     }
     // Open is already bounded and owned by the link. Await its typed result so
     // this job retains the channel if the HTTP caller disappears mid-open.
-    let started = scope.begin_channel(&caller, exchange.kind()).await;
+    let started = if exchange.uses_held_login() {
+        scope.begin_held_operator_channel(&caller).await
+    } else {
+        scope.begin_channel(&caller, exchange.kind()).await
+    };
     let stream = match started {
         Ok(stream) => stream,
         Err(error) => {
@@ -265,15 +294,13 @@ async fn forward(
         let caller = caller.clone();
         let exchange = exchange.clone();
         Arc::new(move || {
-            Instant::now() < deadline
-                && owner.check(&scope, &caller).is_ok()
-                && exchange.check(&caller).is_ok()
+            Instant::now() < deadline && exchange.authorize(&owner, &scope, &caller).is_ok()
         })
     };
     let mut transport = Boundary { stream, fence };
     let result = match transport.stream.install_send_fence(&transport.fence) {
         Ok(()) => tokio::select! { biased;
-            error = cancelled(owner, &scope, &caller) => Err(error),
+            error = cancelled(owner, &scope, &caller, &exchange) => Err(error),
             _ = exchange.screen_closed() => Err(Error::Unauthorized),
             _ = tokio::time::sleep_until(deadline) => Err(Error::Unavailable),
             result = request_once(&mut transport, request, &exchange) => result,
@@ -281,8 +308,7 @@ async fn forward(
         Err(error) => Err(error),
     };
     let result = result.and_then(|known| {
-        owner.check(&scope, &caller)?;
-        exchange.check(&caller)?;
+        exchange.authorize(owner, &scope, &caller)?;
         Ok(known)
     });
     if result.is_err() {

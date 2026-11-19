@@ -28,3 +28,53 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 - T3で実PTY、ローカルソケットと実ブリッジのPinを使った対象試験が通過した。同じ通常権限から、現行の待機を一度消費して固定の入力を全バイト書けた。通常入力後の古い待機、消費済みの世代、会話の更新、物理接続の停止を拒否した。
+
+- T4の対象9件が通過した。実PTYへの一度の入力、Bへの結果返却、ファイルの回収、背景通信で通常ログインの最終利用時刻が変わらないことを確認した。
+
+照合中の会話更新を無視する変更を入れると同じ回帰試験が失敗した。
+
+```text
+running 1 test
+test runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation' (1426417) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:762:5:
+assertion failed: matches!(in_flight.await.unwrap(), Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 784 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+背景通信で最終利用時刻を更新する変更を入れると同じ回帰試験が失敗した。
+
+```text
+running 1 test
+test runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_a_followup_only_when_the_current_agent_is_waiting ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_a_followup_only_when_the_current_agent_is_waiting stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_a_followup_only_when_the_current_agent_is_waiting' (1426436) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:1000:5:
+assertion `left == right` failed
+  left: Some(1795090397874)
+ right: Some(1795090394876)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_a_followup_only_when_the_current_agent_is_waiting
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 784 filtered out; finished in 3.12s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

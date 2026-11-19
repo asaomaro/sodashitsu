@@ -34,14 +34,25 @@ enum Control {
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
     #[cfg(target_os = "linux")]
-    PromptInput(
-        Arc<super::PromptScope>,
-        Vec<u8>,
-        Instant,
-        oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
-    ),
+    PromptInput(PromptInput),
     Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
 }
+#[cfg(target_os = "linux")]
+pub(super) struct PromptInput {
+    pub scope: Arc<super::PromptScope>,
+    pub current: Arc<std::sync::atomic::AtomicBool>,
+    pub bytes: Vec<u8>,
+    pub deadline: Instant,
+    pub verify: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>,
+    pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
+}
+#[cfg(target_os = "linux")]
+impl PromptInput {
+    fn reply_with(self, result: Result<sodashitsu_pty::PendingInput>) {
+        let _ = self.reply.send(result);
+    }
+}
+
 pub(super) struct Handle {
     activity: Arc<observation::Activity>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
@@ -162,17 +173,17 @@ impl Handle {
         receive.await.map_err(|_| Error::Closed)?
     }
     #[cfg(target_os = "linux")]
-    pub(super) async fn input_tracked(
-        &self,
-        scope: Arc<super::PromptScope>,
-        bytes: Vec<u8>,
-        deadline: Instant,
-    ) -> Result<sodashitsu_pty::PendingInput> {
-        let (send, receive) = oneshot::channel();
-        self.send
-            .try_send(Control::PromptInput(scope, bytes, deadline, send))
-            .map_err(control_error)?;
-        receive.await.map_err(|_| Error::OutcomeUnknown)?
+    pub(super) fn input_tracked(&self, input: PromptInput) {
+        if let Err(error) = self.send.try_send(Control::PromptInput(input)) {
+            let reason = match &error {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            };
+            let Control::PromptInput(input) = error.into_inner() else {
+                unreachable!("queued tracked input")
+            };
+            input.reply_with(Err(reason));
+        }
     }
     pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<()> {
         let (send, receive) = oneshot::channel();
@@ -452,6 +463,81 @@ fn geometry_context(geometry: Geometry) -> Result<QueryContext> {
         ..QueryContext::default()
     })
 }
+#[derive(Default)]
+struct PromptVerification {
+    #[cfg(target_os = "linux")]
+    pending: Option<PromptInput>,
+}
+
+impl PromptVerification {
+    #[cfg(target_os = "linux")]
+    fn start(&mut self, input: PromptInput) {
+        if input.reply.is_closed() || Instant::now() >= input.deadline {
+            input.reply_with(Err(Error::Conflict));
+        } else if self.pending.is_some() {
+            input.reply_with(Err(Error::Busy));
+        } else {
+            self.pending = Some(input);
+        }
+    }
+
+    async fn completed(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if let Some(input) = self.pending.as_mut() {
+            return tokio::time::timeout_at(input.deadline.into(), &mut input.verify)
+                .await
+                .map_err(|_| Error::Conflict)?;
+        }
+        std::future::pending().await
+    }
+
+    fn reject(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(input) = self.pending.take() {
+            input.reply_with(Err(Error::Conflict));
+        }
+    }
+
+    fn finish(
+        &mut self,
+        proof: Result<()>,
+        pty: &Pty,
+        terminal_responses_empty: bool,
+        stop: &watch::Receiver<bool>,
+    ) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let input = self.pending.take().expect("completed prompt verification");
+            let result = proof.and_then(|()| {
+                if input.reply.is_closed()
+                    || *stop.borrow()
+                    || Instant::now() >= input.deadline
+                    || !input.current.load(std::sync::atomic::Ordering::Acquire)
+                {
+                    return Err(Error::Conflict);
+                }
+                if input.bytes.is_empty() || input.bytes.len() > 8192 {
+                    return Err(Error::InvalidInput);
+                }
+                if !terminal_responses_empty || pty.pending_write_chunks() != 0 {
+                    return Err(Error::Busy);
+                }
+                input.scope.check()?;
+                pty.try_write_tracked(&input.bytes, input.deadline)
+                    .map_err(input_error)
+            });
+            let accepted = result.is_ok();
+            input.reply_with(result);
+            accepted
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (proof, pty, terminal_responses_empty, stop);
+            false
+        }
+    }
+}
+
 async fn run(
     mut pty: Pty,
     mut terminal: LiveSession,
@@ -464,6 +550,9 @@ async fn run(
     let mut observation = observation::Observation::new(pty.observation_probe(), activity);
     let mut publisher = Publisher::new(budget);
     let mut pending = VecDeque::<String>::new();
+    // A proof in flight belongs only to this pane. Poll it alongside manual
+    // input and terminal output, with no wait in the shared Pane Hub.
+    let mut prompt = PromptVerification::default();
     let mut pending_bytes = 0usize;
     let mut pending_since = None;
     let mut closing = false;
@@ -574,6 +663,13 @@ async fn run(
             .unwrap_or(now + Duration::from_secs(300))
         };
         tokio::select! {
+            proof = prompt.completed(), if !closing => {
+                if prompt.finish(proof, &pty, pending.is_empty(), &stop) && !observation.changed() {
+                    closing = true;
+                    pty.stop();
+                    controls.close();
+                }
+            },
             read=observation.completed()=>{observation.finish(read,&stop,closing);if closing {pty.stop();}},
             _=publisher.unobserved()=>{publisher.reap();},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;pty.stop();controls.close();}},
@@ -601,28 +697,19 @@ async fn run(
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
                             pty.try_write(&bytes).map(|_|bytes.len()).map_err(input_error)
-                        };if result.is_ok() && !observation.changed(){closing=true;pty.stop();controls.close();}let _=reply.send(result);
-                    },
-                    #[cfg(target_os = "linux")]
-                    Some(Control::PromptInput(scope, bytes, deadline, reply)) => {
-                        let result = if reply.is_closed() || Instant::now() >= deadline {
-                            Err(Error::Conflict)
-                        } else if bytes.is_empty() || bytes.len() > 8192 {
-                            Err(Error::InvalidInput)
-                        } else if !pending.is_empty() || pty.pending_write_chunks() != 0 {
-                            Err(Error::Busy)
-                        } else {
-                            scope.check().and_then(|()| {
-                                pty.try_write_tracked(&bytes, deadline).map_err(input_error)
-                            })
                         };
-                        if result.is_ok() && !observation.changed() {
-                            closing = true;
-                            pty.stop();
-                            controls.close();
+                        if result.is_ok() {
+                            prompt.reject();
+                            if !observation.changed() {
+                                closing = true;
+                                pty.stop();
+                                controls.close();
+                            }
                         }
                         let _ = reply.send(result);
                     },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::PromptInput(input)) => prompt.start(input),
                     Some(Control::Resize(grant,geometry,reply))=>{
                         let prepared=if grant.check().is_err(){Err(Error::Unauthorized)}else if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
                             .and_then(|_|terminal.validate_resize(geometry.cols as usize,geometry.rows as usize).map_err(|_|Error::InvalidInput))
@@ -641,6 +728,7 @@ async fn run(
             },
         }
     }
+    prompt.reject();
     controls.close();
     while let Some(control) = controls.recv().await {
         match control {
@@ -659,9 +747,7 @@ async fn run(
                 let _ = reply.send(Err(Error::Conflict));
             }
             #[cfg(target_os = "linux")]
-            Control::PromptInput(_, _, _, reply) => {
-                let _ = reply.send(Err(Error::Conflict));
-            }
+            Control::PromptInput(input) => input.reply_with(Err(Error::Conflict)),
             Control::Resize(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }

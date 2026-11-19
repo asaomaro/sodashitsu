@@ -34,10 +34,7 @@ use std::{
 };
 use tokio::sync::OwnedSemaphorePermit;
 
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "the follow-up owner is wired in T4")
-)]
+mod followup;
 mod prompt_file;
 
 type Result<T> = std::result::Result<T, LaunchFailure>;
@@ -144,6 +141,11 @@ fn directory_failure(error: sodashitsu_persist::Error) -> LaunchFailure {
         Kind::Cancelled | Kind::TimedOut | Kind::InvalidTimeout => LaunchFailure::Cancelled,
         _ => LaunchFailure::ProjectChanged,
     }
+}
+
+struct PromptSetup {
+    engine: Engine,
+    work: Arc<WorkingDirectory>,
 }
 
 struct Pending {
@@ -353,7 +355,7 @@ impl Pending {
                     instruction: Mutex::new(Some(instruction)),
                 })));
             }
-            Err(activation) => self.finish(activation),
+            Err(activation) => self.finish(activation, None),
         }
     }
 
@@ -373,7 +375,7 @@ impl Pending {
         result
     }
 
-    fn finish(&self, activation: Activation) {
+    fn finish(&self, activation: Activation, setup: Option<PromptSetup>) {
         if self.finished.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -386,10 +388,10 @@ impl Pending {
             self.broker.clients.fault();
             return;
         }
-        self.report_result(activation);
+        self.report_result(activation, setup);
     }
 
-    fn report_result(&self, result: Activation) {
+    fn report_result(&self, result: Activation, setup: Option<PromptSetup>) {
         // After commitment the screen can close. The same authenticated
         // operator session and the original physical pin still govern the report.
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
@@ -402,6 +404,24 @@ impl Pending {
             .and_then(|mut claim| claim.take())
         else {
             return;
+        };
+        let followup = match (result, setup) {
+            (Activation::Launched(location), Some(setup)) if setup.engine == Engine::Claude => {
+                wire::Claim::new(*claim.bytes())
+                    .ok()
+                    .map(|claim| followup::Registration {
+                        broker: self.broker.clone(),
+                        files: self.files.clone(),
+                        relay: self.relay.clone(),
+                        caller: self.caller.clone(),
+                        pin: self.scope.clone(),
+                        target: self.target,
+                        claim,
+                        location,
+                        setup,
+                    })
+            }
+            _ => None,
         };
         let request = wire::Request::Finish {
             workspace_id: self.target.workspace_id,
@@ -420,13 +440,16 @@ impl Pending {
             // The relay owns the bounded exchange until settlement. No response
             // can revoke or change the A receipt, and no failure is replayed.
             let _ = relay.operator(&scope, &caller, &request, None).await;
+            if let Some(followup) = followup {
+                followup.start();
+            }
         });
     }
 }
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        self.finish(Activation::Unknown);
+        self.finish(Activation::Unknown, None);
     }
 }
 
@@ -448,7 +471,13 @@ impl Job {
     }
 
     pub(super) fn finish(&self, activation: Activation) {
-        self.pending.finish(activation);
+        self.pending.finish(
+            activation,
+            Some(PromptSetup {
+                engine: self.engine,
+                work: self.work.clone(),
+            }),
+        );
     }
 
     pub(super) async fn prepare(&self, existing: Option<InitialLaunch>) -> Result<InitialLaunch> {

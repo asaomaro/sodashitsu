@@ -227,6 +227,15 @@ impl Pin {
         self.check(caller)?;
         self.link.open(self.realm, kind).await
     }
+    pub async fn begin_held_operator_channel(
+        &self,
+        caller: &CallerGrant,
+    ) -> Result<super::super::bridge::stream::MuxStream> {
+        self.check_held(caller)?;
+        self.link
+            .open(self.realm, ChannelKind::OperatorRequests)
+            .await
+    }
     #[cfg(test)]
     pub async fn open(
         &self,

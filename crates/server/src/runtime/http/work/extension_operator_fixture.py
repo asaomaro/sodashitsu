@@ -1,10 +1,12 @@
 """A live extension for the local operator request HTTP test."""
 import json
+import select
 import sys
 from pathlib import Path
 
 
 root = Path(__file__).parent
+engine = sys.argv[1]
 number = 0
 
 
@@ -40,7 +42,7 @@ try:
             request = call("task.operator_request", {
                 "pane_id": pane["id"],
                 "instance_id": pane["content"]["binding"]["id"],
-                "kind": "codex",
+                "kind": engine,
                 "task_file": "task.md",
             })
             requests.append(request)
@@ -50,5 +52,24 @@ except (AssertionError, EOFError, KeyError, RuntimeError) as error:
     # Never print the initial transport, permission data or the instruction.
     (root / "fixture-failed").write_text(type(error).__name__)
 
-for line in sys.stdin:
-    pass
+if engine == "claude":
+    command = root / "prompt.request"
+    response = root / "prompt-response.json"
+    while True:
+        if select.select([sys.stdin], [], [], .025)[0] and not sys.stdin.readline():
+            break
+        try:
+            request = json.loads(command.read_text())
+        except FileNotFoundError:
+            continue
+        command.unlink()
+        try:
+            result = call(request["method"], request["params"])
+        except RuntimeError as error:
+            result = {"error": str(error)}
+        output = response.with_suffix(".new")
+        output.write_text(json.dumps(result))
+        output.replace(response)
+else:
+    for line in sys.stdin:
+        pass

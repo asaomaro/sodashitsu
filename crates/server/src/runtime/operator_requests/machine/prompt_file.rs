@@ -15,6 +15,7 @@ use std::{
 
 const DIRECTORY: &str = ".soda-prompts";
 const IO_TIME: Duration = Duration::from_secs(2);
+const RETAIN_TIME: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone)]
 struct PromptEntry {
@@ -27,6 +28,7 @@ pub(super) struct PromptFile {
     files: Arc<StateFiles>,
     work: Arc<WorkingDirectory>,
     entry: Option<PromptEntry>,
+    expires: Instant,
 }
 
 impl PromptFile {
@@ -51,12 +53,17 @@ impl PromptFile {
                 files,
                 work,
                 entry: Some(entry),
+                expires: Instant::now() + RETAIN_TIME,
             };
             published.await;
             Ok(file)
         })
         .await
         .map_err(|_| LaunchFailure::Internal)?
+    }
+
+    pub(super) fn expires(&self) -> Instant {
+        self.expires
     }
 
     pub(super) fn input(&self) -> Vec<u8> {
@@ -69,6 +76,20 @@ impl PromptFile {
             .expect("live prompt file")
             .check(&self.files, &self.work)
             .await
+    }
+
+    pub(super) fn verification(
+        &self,
+    ) -> impl Future<Output = crate::runtime::Result<()>> + Send + use<> {
+        let entry = self.entry.as_ref().expect("live prompt file").clone();
+        let files = self.files.clone();
+        let work = self.work.clone();
+        async move {
+            entry
+                .check(&files, &work)
+                .await
+                .map_err(|_| crate::runtime::Error::Conflict)
+        }
     }
 
     pub(super) async fn cleanup(mut self) -> Result<()> {

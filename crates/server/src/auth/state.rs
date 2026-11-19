@@ -228,6 +228,12 @@ impl AuthService {
         memo.last_seen = memo.last_seen.max(now);
         true
     }
+    #[cfg(all(test, feature = "runtime"))]
+    pub(crate) fn session_last_seen_for_test(&self, secret: &Secret) -> Option<u64> {
+        let state = self.0.shared.state.lock().ok()?;
+        state.memo.get(&verifier(secret)).map(|memo| memo.last_seen)
+    }
+
     /// Cleanup observation only: no grant, session touch, or live-secret tracking.
     #[cfg(feature = "runtime")]
     pub(crate) fn session_owner_current(&self, owner: &Verifier) -> bool {

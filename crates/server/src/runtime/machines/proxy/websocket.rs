@@ -90,7 +90,7 @@ async fn websocket(
     let mut boundary = Boundary { stream, fence };
     let result = match boundary.stream.install_send_fence(&boundary.fence) {
         Ok(()) => tokio::select! { biased;
-            error = cancelled(owner, &scope, &caller) => Err(error),
+            error = cancelled(owner, &scope, &caller, &Exchange::Http) => Err(error),
             result = exchange(&mut boundary, socket, deadline, &upgraded) => result,
         },
         Err(error) => Err(error),

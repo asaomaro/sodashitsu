@@ -42,7 +42,25 @@ impl Relay {
             }
             _ => return Err(Before(Error::Unauthorized)),
         }
-        self.check(scope, caller).map_err(Before)?;
+        let mutates = matches!(
+            request,
+            wire::Request::Claim { .. }
+                | wire::Request::Finish { .. }
+                | wire::Request::TakePrompt { .. }
+                | wire::Request::FinishPrompt { .. }
+        );
+        let exchange = Exchange::Operator {
+            limit: request.max_reply_bytes(),
+            mutates,
+            connection: connection.cloned(),
+            use_held_login: matches!(
+                request,
+                wire::Request::TakePrompt { .. }
+                    | wire::Request::CheckPrompt { .. }
+                    | wire::Request::FinishPrompt { .. }
+            ),
+        };
+        exchange.authorize(self, scope, caller).map_err(Before)?;
         if !scope
             .capabilities()
             .iter()
@@ -60,18 +78,6 @@ impl Relay {
             .header(header::CONNECTION, "close")
             .body(Body::from(body))
             .map_err(|_| Before(Error::Internal))?;
-        let mutates = matches!(
-            request,
-            wire::Request::Claim { .. }
-                | wire::Request::Finish { .. }
-                | wire::Request::TakePrompt { .. }
-                | wire::Request::FinishPrompt { .. }
-        );
-        let exchange = Exchange::Operator {
-            limit: request.max_reply_bytes(),
-            mutates,
-            connection: connection.cloned(),
-        };
         let observer = self
             .enqueue(scope.clone(), caller.clone(), http, exchange.clone())
             .map_err(Before)?;
@@ -92,8 +98,8 @@ impl Relay {
             StatusCode::SERVICE_UNAVAILABLE if !mutates => return Err(Refused(Error::Unavailable)),
             _ => return Err(Unconfirmed),
         };
-        self.check(scope, caller)
-            .and_then(|()| exchange.check(caller))
+        exchange
+            .authorize(self, scope, caller)
             .map_err(|_| Unconfirmed)?;
         Ok(data)
     }

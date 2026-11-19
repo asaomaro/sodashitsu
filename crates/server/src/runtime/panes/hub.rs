@@ -53,6 +53,8 @@ struct Slot {
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
     report_generation: Option<Arc<()>>,
+    #[cfg(target_os = "linux")]
+    active_prompt: Option<std::sync::Weak<std::sync::atomic::AtomicBool>>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
@@ -73,6 +75,8 @@ impl Slot {
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
             report_generation: None,
+            #[cfg(target_os = "linux")]
+            active_prompt: None,
             terminal: None,
             exit: None,
             error: None,
@@ -97,7 +101,19 @@ impl Slot {
     }
 
     #[cfg(target_os = "linux")]
+    fn revoke_prompt(&mut self) {
+        if let Some(pending) = self
+            .active_prompt
+            .take()
+            .and_then(|pending| pending.upgrade())
+        {
+            pending.store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn clear_report(&mut self) {
+        self.revoke_prompt();
         self.report_generation.take();
         self.report = agent_report::Reports::default();
     }
@@ -658,7 +674,10 @@ impl State {
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
                 let accepted = handle.input(grant, bytes).await?;
                 #[cfg(target_os = "linux")]
-                slot.report.clear_input_waiting();
+                {
+                    slot.revoke_prompt();
+                    slot.report.clear_input_waiting();
+                }
                 Ok(json!({"accepted_bytes":accepted}))
             }
             Operation::Resize(id, run, grant, geometry) => {
@@ -727,7 +746,7 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::PromptRead(job) => self.prompt_read(job),
             #[cfg(target_os = "linux")]
-            Job::PromptWrite(job) => self.prompt_write(job).await,
+            Job::PromptWrite(job) => self.prompt_write(job),
             #[cfg(target_os = "linux")]
             Job::CurrentInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
@@ -757,10 +776,20 @@ impl State {
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(request.target),
             pane_invocation::Operation::AgentReport(event) => {
-                if slot.report_generation.is_some() && slot.report.changes_parent(&event) {
+                let changes_parent = slot.report.changes_parent(&event);
+                if changes_parent {
                     slot.report_generation.take();
                 }
+                let revokes_prompt = changes_parent
+                    || matches!(
+                        event,
+                        agent_report::Event::Start { .. }
+                            | agent_report::Event::InputActivity { .. }
+                    );
                 if slot.report.apply(event) {
+                    if revokes_prompt {
+                        slot.revoke_prompt();
+                    }
                     Reply::ReportAccepted(request.target)
                 } else {
                     Reply::Rejected(Failure::StalePane)

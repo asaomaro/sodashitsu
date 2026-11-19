@@ -1,5 +1,5 @@
 //! A-local authority and admission for one current agent prompt.
-use super::{Job, Result, Slot, State};
+use super::{Handle, Job, Result, Slot, State, owner::PromptInput};
 use crate::runtime::{
     Error,
     caller::CallerGrant,
@@ -11,7 +11,8 @@ use sodashitsu_protocol::agent_report::{Engine, SessionId, State as Report, Wait
 use sodashitsu_pty::PendingInput;
 use sodashitsu_tasks::operator::Location;
 use std::{
-    sync::Arc,
+    future::Future,
+    sync::{Arc, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 use tokio::{sync::oneshot, time::timeout_at};
@@ -70,6 +71,7 @@ pub(in crate::runtime::panes) struct Write {
     session: SessionId,
     generation: WaitingGeneration,
     bytes: Vec<u8>,
+    verify: std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>,
     deadline: Instant,
     reply: oneshot::Sender<Result<PendingInput>>,
 }
@@ -100,6 +102,7 @@ impl Hub {
         session: SessionId,
         generation: WaitingGeneration,
         bytes: Vec<u8>,
+        verify: impl Future<Output = Result<()>> + Send + 'static,
     ) -> Result<PendingInput> {
         let deadline = Instant::now() + WRITE_TIME;
         let (reply, receive) = oneshot::channel();
@@ -109,6 +112,7 @@ impl Hub {
                 session,
                 generation,
                 bytes,
+                verify: Box::pin(verify),
                 deadline,
                 reply,
             }))
@@ -175,15 +179,26 @@ impl State {
         let _ = job.reply.send(result);
     }
 
-    pub(super) async fn prompt_write(&mut self, mut job: Write) {
+    pub(super) fn prompt_write(&mut self, job: Write) {
         if job.reply.is_closed() || Instant::now() >= job.deadline {
             return;
         }
-        let result = self.prompt_write_current(&mut job).await;
-        let _ = job.reply.send(result);
+        match self.prompt_admission(&job) {
+            Ok((handle, deadline, current)) => handle.input_tracked(PromptInput {
+                scope: job.scope,
+                current,
+                bytes: job.bytes,
+                verify: job.verify,
+                deadline,
+                reply: job.reply,
+            }),
+            Err(error) => {
+                let _ = job.reply.send(Err(error));
+            }
+        }
     }
 
-    async fn prompt_write_current(&mut self, job: &mut Write) -> Result<PendingInput> {
+    fn prompt_admission(&mut self, job: &Write) -> Result<(&Handle, Instant, Arc<AtomicBool>)> {
         let slot = self.prompt_slot(&job.scope)?;
         if !matches!(slot.report.parent(), Report::Reported { engine, session, .. }
             if *engine == job.scope.engine && session == &job.session)
@@ -196,14 +211,11 @@ impl State {
         if generation != job.generation || job.reply.is_closed() {
             return Err(Error::Conflict);
         }
-        let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+        slot.revoke_prompt();
+        let current = Arc::new(AtomicBool::new(true));
+        slot.active_prompt = Some(Arc::downgrade(&current));
         slot.report.clear_input_waiting();
-        handle
-            .input_tracked(
-                job.scope.clone(),
-                std::mem::take(&mut job.bytes),
-                job.deadline.min(expires),
-            )
-            .await
+        let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+        Ok((handle, job.deadline.min(expires), current))
     }
 }

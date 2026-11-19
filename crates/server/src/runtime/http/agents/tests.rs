@@ -21,20 +21,30 @@ pub(in crate::runtime) struct Fixture {
 }
 impl Fixture {
     pub(in crate::runtime) async fn new() -> Self {
-        Self::build(None, 0).await
+        Self::build(None, None).await
     }
 
     pub(in crate::runtime) async fn with_project() -> Self {
-        Self::build(Some(""), 0).await
+        Self::build(Some(""), None).await
     }
 
     pub(in crate::runtime) async fn with_nested_project() -> Self {
-        Self::build(Some("project"), 0).await
+        Self::build(Some("project"), None).await
     }
 
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn with_operator_requests() -> (Self, Vec<serde_json::Value>) {
-        let fixture = Self::build(Some("project"), 2).await;
+        Self::operator_requests("codex").await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn with_prompt_requests() -> (Self, Vec<serde_json::Value>) {
+        Self::operator_requests("claude").await
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn operator_requests(engine: &str) -> (Self, Vec<serde_json::Value>) {
+        let fixture = Self::build(Some("project"), Some(engine)).await;
         let ready = fixture.root.join("requests.json");
         let requests = tokio::time::timeout(Duration::from_secs(6), async {
             loop {
@@ -52,7 +62,7 @@ impl Fixture {
         (fixture, requests)
     }
 
-    async fn build(project: Option<&str>, operator_requests: usize) -> Self {
+    async fn build(project: Option<&str>, operator_engine: Option<&str>) -> Self {
         let root = std::env::temp_dir().join(format!("soda-agent-http-{}", new_id().unwrap()));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let state = root.join("state");
@@ -72,7 +82,7 @@ impl Fixture {
         snapshot.workspaces.push(w);
         let file = state.join("session.json");
         let mut document = SessionDocument::new(snapshot).unwrap();
-        if operator_requests != 0 {
+        if let Some(engine) = operator_engine {
             let script = root.join("operator-fixture.py");
             fs::write(
                 &script,
@@ -87,11 +97,11 @@ impl Fixture {
             let registration = state.join("extensions.json");
             fs::write(&registration, json!({"schema_version":1,"extensions":[{
                 "id":"fixture", "allow":["agent-start"],
-                "execution":{"kind":"native","program":"/usr/bin/python3","args":[script]},
+                "execution":{"kind":"native","program":"/usr/bin/python3","args":[script,engine]},
                 "main_view":{"title":"Operator fixture","display":"main","requires_project":true},
             }]}).to_string()).unwrap();
             fs::set_permissions(&registration, fs::Permissions::from_mode(0o600)).unwrap();
-            for _ in 0..operator_requests {
+            for _ in 0..2 {
                 document = document
                     .plan_app(
                         AppEdit::Create {
