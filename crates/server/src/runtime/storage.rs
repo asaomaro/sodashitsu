@@ -170,6 +170,14 @@ pub(super) struct StateFiles {
     domain_publish_pause: Arc<std::sync::Mutex<Option<PublishPause>>>,
     #[cfg(test)]
     recovery_read_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(test)]
+    operator_routing_pauses: Arc<std::sync::Mutex<[Option<PublishPause>; 2]>>,
+}
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(super) enum OperatorRoutingPoint {
+    BeforeRelease,
+    BeforeDrain,
 }
 #[cfg(test)]
 type PublishPause = (
@@ -221,6 +229,32 @@ impl StateFiles {
         );
         (published, resume)
     }
+    #[cfg(test)]
+    pub(super) fn pause_operator_routing(
+        &self,
+        point: OperatorRoutingPoint,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        assert!(
+            self.operator_routing_pauses.lock().unwrap()[point as usize]
+                .replace((entered, release))
+                .is_none()
+        );
+        (observed, resume)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn operator_routing_gate(&self, point: OperatorRoutingPoint) {
+        let gate = self.operator_routing_pauses.lock().unwrap()[point as usize].take();
+        if let Some((entered, release)) = gate {
+            let _ = entered.send(());
+            let _ = release.await;
+        }
+    }
     pub(super) fn in_flight(&self) -> usize {
         self.pool.in_flight()
             + (2 - self.domain_monitors.available_permits())
@@ -257,6 +291,8 @@ impl StateFiles {
             domain_publish_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             recovery_read_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
+            operator_routing_pauses: Arc::new(std::sync::Mutex::new([None, None])),
         });
         let document = files
             .work(false, |ctx, files| {

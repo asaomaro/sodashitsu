@@ -605,3 +605,91 @@ async fn terminal_operation_admitted_behind_pending_operator_save_does_not_wait_
     close(&f, ws, &id).await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_input_admitted_before_operator_save_ends_precedes_new_stop() {
+    use crate::runtime::storage::OperatorRoutingPoint::{BeforeDrain, BeforeRelease};
+
+    let f = AgentHttpFixture::with_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let (mut viewer, viewer_id) = socket(&f, &f.cookie).await;
+    let other = edit(
+        &f,
+        &json!({"op":"add_tab","workspace_id":f.workspace,"cwd":f.root,"shell":"/bin/cat"}),
+    )
+    .await;
+    let other_pane = other["pane_id"].clone();
+    let status: Value = pane(&f, &other_pane, "status").await.json().await.unwrap();
+    let other_run = status["run_id"].clone();
+    let launch = accept(&f, &id).await;
+    let hub = &f.server.shared.panes;
+    let files = &f.server.shared.files;
+    let (before_release, release) = files.pause_operator_routing(BeforeRelease);
+    let (before_drain, drain) = files.pause_operator_routing(BeforeDrain);
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    tokio::time::timeout(WAIT, before_release)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hub.operator_queue_for_test(), (1, 0));
+
+    let request = json!({
+        "id":1, "method":"pane_input", "params":{
+            "pane_id":other_pane,"run_id":other_run,"data_base64":"bGl2ZQo"
+        },
+    });
+    let older = tokio::spawn(async move {
+        let received = call_socket(&mut viewer, request).await;
+        (viewer, received)
+    });
+    tokio::time::timeout(WAIT, async {
+        while hub.operator_queue_for_test() != (1, 1) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("older input must enter the live terminal queue");
+    release.send(()).unwrap();
+    tokio::time::timeout(WAIT, before_drain)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hub.operator_queue_for_test(), (0, 1));
+    assert_eq!(hub.main_queue_len_for_test(), 0);
+
+    let stop = f
+        .client
+        .post(format!(
+            "{}/api/v1/panes/{}/stop",
+            f.server.url(),
+            other_pane.as_str().unwrap()
+        ))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &viewer_id)
+        .header("soda-run-id", other_run.as_str().unwrap());
+    let newer = tokio::spawn(stop.send());
+    tokio::time::timeout(WAIT, async {
+        while hub.main_queue_len_for_test() != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("newer stop must enter the shared queue");
+    drain.send(()).unwrap();
+
+    let (viewer, received) = older.await.unwrap();
+    assert_eq!(
+        received["result"]["accepted_bytes"], 5,
+        "the newer stop overtook the already admitted input: {received}"
+    );
+    let stopped = newer.await.unwrap().unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let stopped: Value = stopped.json().await.unwrap();
+    assert_eq!(stopped["stopped"], true);
+    assert_eq!(stopped["exit"]["leader_reaped"], true);
+    assert_eq!(settled(&f, &launch).await["state"], "launched");
+    close(&f, viewer, &viewer_id).await;
+    close(&f, ws, &id).await;
+    f.finish().await;
+}

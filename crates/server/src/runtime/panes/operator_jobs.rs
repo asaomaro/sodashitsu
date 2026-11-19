@@ -101,6 +101,11 @@ impl Hub {
         )
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn main_queue_len_for_test(&self) -> usize {
+        self.send.max_capacity() - self.send.capacity()
+    }
+
     pub(in crate::runtime) fn launch_operator_job(&self, job: Arc<LaunchJob>) {
         let send = self.send.clone();
         let clients = self.clients.clone();
@@ -285,7 +290,19 @@ impl State {
         match job {
             OperatorJob::Reserve(job, mut routing, reply) => {
                 let result = self.reserve_operator_pane(&job, live).await;
+                #[cfg(test)]
+                self.files
+                    .operator_routing_gate(
+                        crate::runtime::storage::OperatorRoutingPoint::BeforeRelease,
+                    )
+                    .await;
                 let admitted = routing.release(Some(live));
+                #[cfg(test)]
+                self.files
+                    .operator_routing_gate(
+                        crate::runtime::storage::OperatorRoutingPoint::BeforeDrain,
+                    )
+                    .await;
                 drop(job);
                 let _ = reply.send(result);
                 for _ in 0..admitted {
