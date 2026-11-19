@@ -82,7 +82,7 @@ export type TaskOperatorSummary = TaskOperatorRequest & TaskOperatorRef & {
  readonly workspace_id: string;
  readonly extension: string;
 } & ({
- readonly state: 'preparing' | 'pending' | 'cancelled' | 'rejected';
+ readonly state: 'preparing' | 'pending' | 'claimed' | 'cancelled' | 'rejected';
  readonly failure: null;
 } | {
  readonly state: 'failed';

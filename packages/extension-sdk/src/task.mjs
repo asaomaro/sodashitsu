@@ -70,7 +70,7 @@ export async function taskStatus(session,params,options){return known(session,'t
 export async function taskCancel(session,params,options){return known(session,'task.cancel',params,options);}
 
 const operatorFields = ['pane_id', 'instance_id', 'kind', 'task_file'];
-const operatorStates = ['preparing', 'pending', 'cancelled', 'rejected'];
+const operatorStates = ['preparing', 'pending', 'claimed', 'cancelled', 'rejected'];
 const operatorFailures = ['target_changed', 'invalid_file', 'timeout', 'unavailable'];
 
 function operatorTarget(value) {

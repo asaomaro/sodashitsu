@@ -8,7 +8,7 @@ use sodashitsu_machines::{ResumeToken, control::Role};
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -26,15 +26,37 @@ const GRACE: Duration = Duration::from_secs(60);
 #[derive(Clone)]
 pub(in crate::runtime) struct Actor(Arc<ActorInner>);
 struct ActorInner {
+    peer: VerifiedUnixPeer,
     secret: Secret,
     role: Role,
     closed: watch::Sender<bool>,
     auth: AuthService,
     sealed: Arc<AtomicBool>,
 }
+pub(in crate::runtime) struct WeakActor(Weak<ActorInner>);
+
+impl WeakActor {
+    pub(in crate::runtime) fn current(&self) -> bool {
+        self.0.upgrade().is_some_and(|actor| Actor(actor).current())
+    }
+
+    pub(in crate::runtime) fn belongs_to(&self, actor: &Actor) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|current| Arc::ptr_eq(&current, &actor.0))
+    }
+}
+
 impl Actor {
-    fn new(auth: AuthService, secret: Secret, role: Role, sealed: Arc<AtomicBool>) -> Self {
+    fn new(
+        peer: &VerifiedUnixPeer,
+        auth: AuthService,
+        secret: Secret,
+        role: Role,
+        sealed: Arc<AtomicBool>,
+    ) -> Self {
         Self(Arc::new(ActorInner {
+            peer: peer.clone(),
             auth,
             secret,
             role,
@@ -43,7 +65,8 @@ impl Actor {
         }))
     }
     pub(in crate::runtime) fn current(&self) -> bool {
-        !self.0.sealed.load(Ordering::Acquire)
+        self.0.peer.current()
+            && !self.0.sealed.load(Ordering::Acquire)
             && !*self.0.closed.borrow()
             && self.0.auth.verify_session(Some(&self.0.secret))
     }
@@ -52,6 +75,33 @@ impl Actor {
     }
     pub(in crate::runtime) fn role(&self) -> Role {
         self.0.role
+    }
+    pub(in crate::runtime) fn downgrade(&self) -> WeakActor {
+        WeakActor(Arc::downgrade(&self.0))
+    }
+    #[cfg(test)]
+    pub(in crate::runtime) fn authenticated_fixture(
+        auth: &AuthService,
+        proof: &VerifiedUnixPeer,
+        role: Role,
+    ) -> Self {
+        let instance = proof.instance_id();
+        auth.bind_bridge_runtime(instance).unwrap();
+        let secret = auth
+            .issue_bridge(
+                proof,
+                instance,
+                new_id().unwrap(),
+                wall_ms().unwrap() + 60_000,
+            )
+            .unwrap();
+        Self::new(
+            proof,
+            auth.clone(),
+            secret,
+            role,
+            Arc::new(AtomicBool::new(false)),
+        )
     }
     pub(super) fn cancelled(&self) -> watch::Receiver<bool> {
         self.0.closed.subscribe()
@@ -213,6 +263,7 @@ impl Realms {
             .issue_bridge(peer, self.0.instance, realm_id, expires)
             .map_err(|_| Error::Unauthorized)?;
         let actor = Actor::new(
+            peer,
             self.0.shared.auth.clone(),
             secret.clone(),
             role,
@@ -276,6 +327,7 @@ impl Realms {
         }
         entry.actor.close();
         entry.actor = Actor::new(
+            peer,
             self.0.shared.auth.clone(),
             entry.secret.clone(),
             entry.role,

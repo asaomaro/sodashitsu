@@ -1,5 +1,6 @@
 //! Private real Hub/Controller fixtures. SDK/browser transport is covered later.
 use super::*;
+use crate::runtime::bridge::{peer::fixture::PeerFixture, realm::Actor};
 use crate::{
     auth::{AuthService, Command, Reply, Secret},
     runtime::{
@@ -14,6 +15,8 @@ use sodashitsu_extension_host::controller::{
     ports::{Features, HandlerFuture, Ports},
     runtime::Clock,
 };
+use sodashitsu_machines::control::Role;
+use sodashitsu_tasks::{extension_operator, machine_operator};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -67,6 +70,32 @@ struct Fixture {
     apps: Arc<crate::runtime::apps::Broker>,
 }
 impl Fixture {
+    async fn extension_request(&self, method: &str, params: Value) -> extension_operator::Summary {
+        let request = sodashitsu_extension_host::request::parse_request(
+            &json!({"id":1,"method":method,"params":params}).to_string(),
+        )
+        .unwrap();
+        let result = self
+            .broker
+            .handle_operator(&self.context, &request)
+            .await
+            .unwrap();
+        extension_operator::Summary::from_value(result).unwrap()
+    }
+
+    async fn operator_request(&self) -> extension_operator::Summary {
+        self.extension_request(
+            extension_operator::REQUEST_METHOD,
+            json!({
+                "pane_id": self.input.target().pane_id(),
+                "instance_id": self.input.target().instance_id(),
+                "task_file": "task.md",
+                "kind": "codex"
+            }),
+        )
+        .await
+    }
+
     async fn new() -> Self {
         Self::configured(None, true, true).await
     }
@@ -774,6 +803,226 @@ async fn project_directory_replacement_during_save_prevents_agent_activation() {
     assert!(status.pane_id().is_some());
     assert!(status.run_id().is_none());
     assert_eq!(count, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner() {
+    use extension_operator::State;
+    use machine_operator::{Claim, Reply, Request};
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    assert_eq!(pending.state, State::Pending);
+    let instance = sodashitsu_domain::new_id().unwrap();
+    let link = PeerFixture::new(instance).await;
+    let second = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let other = Actor::authenticated_fixture(&f.auth, &second.proof, Role::TerminalClient);
+    let summary = Actor::authenticated_fixture(&f.auth, &link.proof, Role::Summary);
+    let workspace_id = pending.workspace_id;
+    let request_id = pending.request_id;
+    let list = Request::List {
+        workspace_id,
+        after_request_id: None,
+    };
+    let request = Request::Claim {
+        workspace_id,
+        request_id,
+    };
+    assert!(matches!(
+        f.broker.machine_operator(&summary, &list).await,
+        Err(Error::Unauthorized)
+    ));
+    assert!(
+        matches!(f.broker.machine_operator(&actor, &list).await, Ok(Reply::Listed { requests, .. }) if requests == [pending.clone()])
+    );
+    fs::write(f.path.join("project/task.md"), "new text after prepare").unwrap();
+    let (first, second_claim) = tokio::join!(
+        f.broker.machine_operator(&actor, &request),
+        f.broker.machine_operator(&other, &request),
+    );
+    let (first, winner, loser, rejected) = if first.is_ok() {
+        (first, &actor, &other, second_claim)
+    } else {
+        (second_claim, &other, &actor, first)
+    };
+    assert!(matches!(rejected, Err(Error::Conflict)));
+    let Reply::Claimed {
+        request: approved,
+        instruction,
+        claim,
+    } = first.unwrap()
+    else {
+        panic!("successful owner must receive the prepared request");
+    };
+    assert_eq!(approved, pending);
+    assert_eq!(instruction.as_str(), "literal ' $(touch NEVER) 日本語");
+    assert!(matches!(
+        f.broker.machine_operator(winner, &request).await,
+        Err(Error::Conflict)
+    ));
+    let mut wrong = *claim.bytes();
+    wrong[0] ^= 1;
+    let wrong = Request::Check {
+        workspace_id,
+        request_id,
+        claim: Claim::new(wrong).unwrap(),
+    };
+    let check = Request::Check {
+        workspace_id,
+        request_id,
+        claim,
+    };
+    assert!(matches!(
+        f.broker.machine_operator(winner, &wrong).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        f.broker.machine_operator(loser, &check).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        f.broker.machine_operator(winner, &check).await,
+        Ok(Reply::Current { .. })
+    ));
+    assert!(
+        matches!(f.broker.machine_operator(winner, &list).await, Ok(Reply::Listed { requests, .. }) if requests.is_empty())
+    );
+    let status = f
+        .extension_request(
+            extension_operator::CANCEL_METHOD,
+            json!({"request_id": request_id}),
+        )
+        .await;
+    assert_eq!(status.state, State::Claimed);
+    assert!(
+        f.broker.records.lock().unwrap().operators[&request_id]
+            .body_for_test()
+            .is_none()
+    );
+    if std::ptr::eq(winner, &actor) {
+        link.close_peer();
+    } else {
+        second.close_peer();
+    }
+    assert!(matches!(
+        f.broker.machine_operator(winner, &check).await,
+        Err(Error::Unauthorized)
+    ));
+    let status = f
+        .extension_request(
+            extension_operator::STATUS_METHOD,
+            json!({"request_id": request_id}),
+        )
+        .await;
+    assert_eq!(
+        status.state,
+        State::Failed(extension_operator::Failure::Changed)
+    );
+    assert!(matches!(
+        f.broker.machine_operator(loser, &request).await,
+        Err(Error::Conflict)
+    ));
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_operator_check_retires_a_changed_project_and_expired_requests() {
+    use extension_operator::State;
+    use machine_operator::{Reply, Request};
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let workspace_id = pending.workspace_id;
+    let request_id = pending.request_id;
+    let request = Request::Claim {
+        workspace_id,
+        request_id,
+    };
+    let wrong = Request::Claim {
+        workspace_id: request_id,
+        request_id,
+    };
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &wrong).await,
+        Err(Error::NotFound)
+    ));
+    let Reply::Claimed { claim, .. } = f.broker.machine_operator(&actor, &request).await.unwrap()
+    else {
+        panic!("expected claim");
+    };
+    let check = Request::Check {
+        workspace_id,
+        request_id,
+        claim,
+    };
+    fs::rename(f.path.join("project"), f.path.join("previous")).unwrap();
+    fs::create_dir(f.path.join("project")).unwrap();
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &check).await,
+        Err(Error::Conflict)
+    ));
+    let status = f
+        .extension_request(
+            extension_operator::STATUS_METHOD,
+            json!({"request_id": request_id}),
+        )
+        .await;
+    assert_eq!(
+        status.state,
+        State::Failed(extension_operator::Failure::Changed)
+    );
+    f.clock.0.store(600_000, Ordering::Release);
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &request).await,
+        Err(Error::NotFound)
+    ));
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_operator_does_not_consume_the_request_when_the_link_closes_during_project_io() {
+    use extension_operator::State;
+    use machine_operator::{Reply, Request};
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let next = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let next_actor = Actor::authenticated_fixture(&f.auth, &next.proof, Role::TerminalClient);
+    let request = Request::Claim {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+    };
+
+    let (entered, observed) = oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_observed_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+        entered,
+        release: resume,
+    });
+    let revoke = async {
+        observed.await.unwrap();
+        link.close_peer();
+        release.send(()).unwrap();
+    };
+    let (first, ()) = tokio::join!(f.broker.machine_operator(&actor, &request), revoke);
+    assert!(matches!(first, Err(Error::Unauthorized)));
+    let current = f
+        .extension_request(
+            extension_operator::STATUS_METHOD,
+            json!({"request_id": pending.request_id}),
+        )
+        .await;
+    assert_eq!(current.state, State::Pending);
+    assert!(matches!(
+        f.broker.machine_operator(&next_actor, &request).await,
+        Ok(Reply::Claimed { .. })
+    ));
+    f.close().await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_run_permission_revocation_during_save_blocks_old_activation() {

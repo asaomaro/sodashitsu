@@ -17,8 +17,8 @@ pub(super) struct GuardPause {
     pub release: std::sync::mpsc::Receiver<()>,
 }
 pub(super) struct OperatorPause {
-    entered: oneshot::Sender<()>,
-    release: std::sync::mpsc::Receiver<()>,
+    pub(super) entered: oneshot::Sender<()>,
+    pub(super) release: std::sync::mpsc::Receiver<()>,
 }
 impl OperatorPause {
     pub(super) fn wait(self) {

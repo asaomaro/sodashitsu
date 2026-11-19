@@ -16,10 +16,23 @@ pub(crate) struct PeerFixture {
     clients: Arc<Clients>,
     _server: UnixStream,
     _client: UnixStream,
-    _listener: UnixListener,
-    _published: Published,
+    listener: UnixListener,
+    published: Published,
     root: PathBuf,
 }
+pub(crate) struct PeerConnection {
+    pub(crate) proof: VerifiedUnixPeer,
+    lifetime: Lifetime,
+    _server: UnixStream,
+    _client: UnixStream,
+}
+
+impl PeerConnection {
+    pub(crate) fn close_peer(&self) {
+        self.lifetime.close();
+    }
+}
+
 impl PeerFixture {
     pub(crate) async fn new(instance: Uuid) -> Self {
         let mut bytes = [0; 16];
@@ -46,13 +59,28 @@ impl PeerFixture {
             clients,
             _server: server,
             _client: client,
-            _listener: listener,
-            _published: published,
+            listener,
+            published,
             root,
         }
     }
     pub(crate) fn sink(&self) -> Arc<dyn RevocationSink> {
         self.clients.clone()
+    }
+    pub(crate) async fn another_peer(&self) -> PeerConnection {
+        let located = Located::read(self.root.clone()).await.unwrap();
+        let (accepted, connected) = tokio::join!(self.listener.accept(), located.connect());
+        let (server, _) = accepted.unwrap();
+        let client = connected.unwrap();
+        let checked = self.published.current_root().await.unwrap();
+        let instance = self.proof.instance_id();
+        let (proof, lifetime) = authenticate(&server, &checked, instance, instance).unwrap();
+        PeerConnection {
+            proof,
+            lifetime,
+            _server: server,
+            _client: client,
+        }
     }
     pub(crate) fn close_peer(&self) {
         self.lifetime.close();

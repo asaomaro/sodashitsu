@@ -647,6 +647,32 @@ async fn summary_is_metadata_only_and_changes_only_on_actual_source_publication(
 }
 
 #[tokio::test]
+async fn operator_actor_is_revoked_before_detach_and_never_transferred_by_resume() {
+    let f = Fixture::new().await;
+    let first = f.peer().await;
+    let next = f.peer().await;
+    let old_link = id();
+    let new_link = id();
+    let realm = f
+        .realms
+        .open(&first.proof, old_link, Role::TerminalClient)
+        .unwrap();
+    let old = f.realms.actor(old_link, realm.realm_id).unwrap();
+    let old_grant = old.downgrade();
+    assert!(old.current() && old_grant.current() && old_grant.belongs_to(&old));
+    first.lifetime.close();
+    assert!(!old.current() && !old_grant.current());
+    f.realms.detach(old_link);
+    f.realms
+        .resume(&next.proof, new_link, realm.realm_id, &realm.token)
+        .unwrap();
+    let current = f.realms.actor(new_link, realm.realm_id).unwrap();
+    assert!(current.current() && !old_grant.belongs_to(&current) && !old_grant.current());
+    f.realms.close(new_link, realm.realm_id).unwrap();
+    f.finish().await;
+}
+
+#[tokio::test]
 async fn typed_operator_request_open_is_unsupported_until_its_handler_is_enabled() {
     let f = Fixture::new().await;
     let mut connection = f.connection().await;

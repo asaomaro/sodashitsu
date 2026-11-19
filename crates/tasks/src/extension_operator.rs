@@ -153,6 +153,7 @@ impl Failure {
 pub enum State {
     Preparing,
     Pending,
+    Claimed,
     Failed(Failure),
     Cancelled,
     Rejected,
@@ -166,6 +167,7 @@ impl State {
         match self {
             Self::Preparing => ("preparing", None),
             Self::Pending => ("pending", None),
+            Self::Claimed => ("claimed", None),
             Self::Failed(failure) => ("failed", Some(failure.as_str())),
             Self::Cancelled => ("cancelled", None),
             Self::Rejected => ("rejected", None),
@@ -182,6 +184,7 @@ impl State {
         match state {
             "preparing" => Ok(Self::Preparing),
             "pending" => Ok(Self::Pending),
+            "claimed" => Ok(Self::Claimed),
             "cancelled" => Ok(Self::Cancelled),
             "rejected" => Ok(Self::Rejected),
             _ => Err(Error::Invalid),
@@ -380,6 +383,7 @@ mod tests {
         for state in [
             State::Preparing,
             State::Pending,
+            State::Claimed,
             State::Rejected,
             State::Cancelled,
             State::Failed(Failure::Changed),

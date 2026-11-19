@@ -10,6 +10,7 @@ use tokio::net::UnixStream;
 use uuid::Uuid;
 /// Provenance comes from a real accepted Unix socket plus checked root/Attach.
 /// No Deserialize, wire constructor, or client-controlled uid/pid.
+#[derive(Clone)]
 pub(crate) struct VerifiedUnixPeer {
     uid: u32,
     instance: Uuid,

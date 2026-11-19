@@ -10,6 +10,7 @@ use sodashitsu_tasks::extension_operator::{
 };
 #[cfg(target_os = "linux")]
 use sodashitsu_tasks::extension_operator::{PAGE_SIZE, page};
+use sodashitsu_tasks::machine_operator::Instruction as Snapshot;
 use sodashitsu_workspace_files::{self as workspace, FilePath, ProjectInstance};
 use std::{
     path::{Path, PathBuf},
@@ -20,6 +21,9 @@ use std::{
     time::Duration,
 };
 use tokio::sync::{Semaphore, oneshot};
+
+#[cfg(target_os = "linux")]
+mod machine;
 
 const TTL_MS: u64 = 10 * 60 * 1000;
 const IO_TIME: Duration = Duration::from_millis(limits::IO_TIMEOUT_MS);
@@ -57,7 +61,9 @@ pub(super) struct Record {
     summary: Summary,
     expires: u64,
     project: Option<ProjectInstance>,
-    prepared: Option<Box<str>>,
+    prepared: Option<Snapshot>,
+    #[cfg(target_os = "linux")]
+    claimed: Option<machine::Accepted>,
 }
 
 #[derive(Clone)]
@@ -75,7 +81,7 @@ impl ProjectCheck {
 
 struct Instruction {
     project: ProjectInstance,
-    body: Box<str>,
+    body: Snapshot,
 }
 
 enum Admission {
@@ -84,9 +90,13 @@ enum Admission {
 }
 
 impl Record {
-    fn invalidate_project(&mut self) -> Option<Box<str>> {
-        if self.summary.state == State::Pending {
+    fn invalidate_project(&mut self) -> Option<Snapshot> {
+        if matches!(self.summary.state, State::Pending | State::Claimed) {
             self.summary.state = State::Failed(Failure::Changed);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.claimed = None;
         }
         self.project = None;
         self.prepared.take()
@@ -96,7 +106,7 @@ impl Record {
 #[cfg(all(test, target_os = "linux"))]
 impl Record {
     pub(super) fn body_for_test(&self) -> Option<&str> {
-        self.prepared.as_deref()
+        self.prepared.as_ref().map(Snapshot::as_str)
     }
 
     pub(super) fn set_id_for_test(&mut self, id: Id) {
@@ -273,6 +283,8 @@ impl Broker {
                         expires: now.checked_add(TTL_MS).ok_or(Error::Internal)?,
                         project: None,
                         prepared: None,
+                        #[cfg(target_os = "linux")]
+                        claimed: None,
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {
@@ -322,14 +334,16 @@ impl Broker {
             if !record.target.same(&target) || record.expires <= self.now() {
                 return Err(Error::NotFound);
             }
+            #[cfg(target_os = "linux")]
+            record.retire_actor();
             let retired = if cancel && record.summary.state.is_open() {
                 record.summary.state = State::Cancelled;
                 record.prepared.take()
             } else {
                 None
             };
-            let project = if record.summary.state == State::Pending {
-                if record.prepared.as_ref().is_none_or(|body| body.is_empty()) {
+            let project = if matches!(record.summary.state, State::Pending | State::Claimed) {
+                if record.summary.state == State::Pending && record.prepared.is_none() {
                     return Err(Error::Internal);
                 }
                 Some(record.project.clone().ok_or(Error::Internal)?)
@@ -350,10 +364,12 @@ impl Broker {
         };
         self.operator_project(root, vec![check]).await?;
         self.with_target(&target, |records| {
-            let record = records.operators.get(&id).ok_or(Error::NotFound)?;
+            let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
             if !record.target.same(&target) || record.expires <= self.now() {
                 return Err(Error::NotFound);
             }
+            #[cfg(target_os = "linux")]
+            record.retire_actor();
             Ok(record.summary.clone())
         })
     }
@@ -365,7 +381,20 @@ impl Broker {
         workspace_id: Id,
         after: Option<Id>,
     ) -> Result<Value> {
-        self.check_operator_caller(caller)?;
+        let (rows, more) = self
+            .operator_rows(workspace_id, after, || self.check_operator_caller(caller))
+            .await?;
+        page(&rows, more).map_err(|_| Error::Internal)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn operator_rows(
+        self: &Arc<Self>,
+        workspace_id: Id,
+        after: Option<Id>,
+        authorize: impl Fn() -> Result<()>,
+    ) -> Result<(Vec<Summary>, bool)> {
+        authorize()?;
         let (document, revision) = self.source.current_with_revision()?;
         let root = document
             .snapshot()
@@ -414,7 +443,7 @@ impl Broker {
         let mut more = false;
         for candidate in candidates {
             let summary = self.with_target(&candidate.target, |records| {
-                self.check_operator_caller(caller)?;
+                authorize()?;
                 let record = records
                     .operators
                     .get(&candidate.id)
@@ -437,12 +466,12 @@ impl Broker {
                 Err(error) => return Err(error),
             }
         }
-        self.check_operator_caller(caller)?;
+        authorize()?;
         self.source.with_version(&document, revision, || ())?;
         if project.is_none() {
             return Err(Error::Conflict);
         }
-        page(&rows, more).map_err(|_| Error::Internal)
+        Ok((rows, more))
     }
 
     #[cfg(target_os = "linux")]
@@ -562,7 +591,10 @@ impl Broker {
                 .filter_map(|candidate| {
                     let record = records.operators.get_mut(&candidate.id)?;
                     if candidate.matches(record)
-                        && matches!(record.summary.state, State::Pending | State::Rejected)
+                        && matches!(
+                            record.summary.state,
+                            State::Pending | State::Claimed | State::Rejected
+                        )
                     {
                         record.invalidate_project()
                     } else {
@@ -635,7 +667,15 @@ impl Broker {
             .map(|(id, record)| (*id, record.target.clone()))
             .collect::<Vec<_>>();
         for (id, target) in candidates {
-            match self.with_target(&target, |_| Ok(())) {
+            match self.with_target(&target, |records| {
+                #[cfg(target_os = "linux")]
+                if let Some(record) = records.operators.get_mut(&id) {
+                    record.retire_actor();
+                }
+                #[cfg(not(target_os = "linux"))]
+                let _ = records;
+                Ok(())
+            }) {
                 Ok(()) | Err(Error::Busy) => {}
                 Err(Error::Internal) => return Err(Error::Internal),
                 Err(_) => {
@@ -666,16 +706,11 @@ fn read_instruction(
     }
     let read =
         workspace::read_bounded(context, &spec, &path, limits::FILE_BYTES).map_err(file_failure)?;
-    if read.text.as_str().trim().is_empty() {
-        return Err(Failure::InvalidFile);
-    }
+    let body = Snapshot::new(Box::from(read.text.as_str())).map_err(|_| Failure::InvalidFile)?;
     if workspace::project_instance(context, root).map_err(file_failure)? != project {
         return Err(Failure::Changed);
     }
-    Ok(Instruction {
-        project,
-        body: Box::from(read.text.as_str()),
-    })
+    Ok(Instruction { project, body })
 }
 
 fn current_project(

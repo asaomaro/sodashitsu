@@ -91,8 +91,9 @@ test('operator methods check capabilities and correlate the same application and
    const wire = await peer.next();
    assert.equal(wire.method, method);
    assert.deepEqual(wire.params, {request_id:id});
-   peer.reply(wire, {...operatorResult(), state:'cancelled'});
-   assert.equal((await pending).state, 'cancelled');
+   const state = method === 'task.operator_status' ? 'claimed' : 'cancelled';
+   peer.reply(wire, {...operatorResult(), state});
+   assert.equal((await pending).state, state);
   }
   const mismatched = observed(taskOperatorRequest(peer.session, prepare()));
   peer.reply(await peer.next(), {...operatorResult(), instance_id:id});

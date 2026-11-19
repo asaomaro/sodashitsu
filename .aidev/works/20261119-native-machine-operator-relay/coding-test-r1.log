@@ -1,0 +1,21 @@
+$ CARGO_INCREMENTAL=0 /home/asaomaro/.cargo/bin/cargo test --offline --quiet -p sodashitsu-server --lib operator_ -- --test-threads=4
+
+running 39 tests
+ii...................... 24/39
+runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner --- FAILED
+..............
+failures:
+
+---- runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner stdout ----
+
+thread 'runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner' (3952541) panicked at crates/server/src/runtime/bridge/peer/fixture.rs:36:75:
+called `Result::unwrap()` on an `Err` value: Bind
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner
+
+test result: FAILED. 36 passed; 1 failed; 2 ignored; 0 measured; 712 filtered out; finished in 11.74s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
