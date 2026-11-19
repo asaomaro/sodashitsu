@@ -77,6 +77,15 @@ pub struct ScopedReadTicket {
     pub(crate) file: ReadTicket,
     pub(crate) instance: ProjectInstance,
 }
+impl ScopedReadTicket {
+    pub fn version(&self) -> &Version {
+        self.file.version()
+    }
+
+    pub fn writable(&self) -> bool {
+        self.file.writable()
+    }
+}
 impl fmt::Debug for ScopedReadTicket {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ScopedReadTicket([redacted])")

@@ -75,3 +75,34 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 57 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
 ```
+
+## T3 現行の依頼に結び付く保存と結果
+
+接続先作業先の9件と通常ファイルサービスの40件が通過した。別Actor・run・引受・位置を拒否し、保存枠不足では票が未消費のままだった。受け付けた本文は一度だけ書き換え、同じ本文の再送は確定した状態を返し、異なる内容は競合を返した。物理PJの差し替えは元と置換先への書き込みを拒否した。最終コミット直前に認証を失効させると元の本文とファイル状態を保ち、枠と一時ファイルを回収した。最終の権限照合を外した負対照では書き換えが起きて失敗した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.52s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/693ceeb5c4ef5d85/out/sodashitsu_server-693ceeb5c4ef5d85)
+
+running 1 test
+test runtime::tasks::hub_tests::operator_edit::operator_project_edit_reauthorizes_before_replacement_and_releases_the_writer ... FAILED
+
+failures:
+
+---- runtime::tasks::hub_tests::operator_edit::operator_project_edit_reauthorizes_before_replacement_and_releases_the_writer stdout ----
+
+thread 'runtime::tasks::hub_tests::operator_edit::operator_project_edit_reauthorizes_before_replacement_and_releases_the_writer' (4080871) panicked at crates/server/src/runtime/tasks/hub_tests/operator_edit.rs:334:5:
+assertion `left == right` failed
+  left: [110, 101, 119]
+ right: [111, 114, 105, 103, 105, 110, 97, 108]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::hub_tests::operator_edit::operator_project_edit_reauthorizes_before_replacement_and_releases_the_writer
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 799 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

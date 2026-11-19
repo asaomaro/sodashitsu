@@ -24,6 +24,41 @@ fn code(error: Failure) -> core::ErrorCode {
         Failure::Internal => C::FileInternal,
     }
 }
+
+pub(in crate::runtime) fn settled_write_status(
+    id: Id,
+    path: core::FilePath,
+    result: Result<core::Version>,
+    settlement: Settlement,
+) -> Result<WriteStatus> {
+    let effect = match settlement.effect {
+        TargetEffect::None => core::Effect::None,
+        TargetEffect::Replaced => core::Effect::Replaced,
+        TargetEffect::Unknown => core::Effect::Unknown,
+    };
+    let cleanup = settlement.cleanup_incomplete;
+    let (state, error, version) = match result {
+        Ok(version) if effect == core::Effect::Replaced && !cleanup => {
+            (core::State::Saved, None, Some(version))
+        }
+        Err(error) if effect != core::Effect::Unknown && error != Failure::Internal => {
+            let error = code(error);
+            let state = if error == core::ErrorCode::FileCancelled && effect == core::Effect::None {
+                core::State::Cancelled
+            } else {
+                core::State::Failed
+            };
+            (state, Some(error), None)
+        }
+        _ => (
+            core::State::Unknown,
+            Some(core::ErrorCode::FileResultUnknown),
+            None,
+        ),
+    };
+    WriteStatus::new(id, path, state, effect, cleanup, error, version).map_err(core_error)
+}
+
 impl Broker {
     /// Existing receipts never initiate a second write, even with different text.
     pub fn save(
@@ -183,36 +218,12 @@ impl Broker {
         if doc.state.terminal() {
             return Ok(());
         }
-        doc.effect = match settlement.effect {
-            TargetEffect::None => core::Effect::None,
-            TargetEffect::Replaced => core::Effect::Replaced,
-            TargetEffect::Unknown => core::Effect::Unknown,
-        };
-        doc.cleanup = settlement.cleanup_incomplete;
-        match result {
-            Ok(version) if doc.effect == core::Effect::Replaced && !doc.cleanup => {
-                doc.state = core::State::Saved;
-                doc.version = Some(version);
-                doc.error = None;
-            }
-            Err(error) if doc.effect != core::Effect::Unknown && error != Failure::Internal => {
-                let error = code(error);
-                doc.state = if error == core::ErrorCode::FileCancelled
-                    && doc.effect == core::Effect::None
-                {
-                    core::State::Cancelled
-                } else {
-                    core::State::Failed
-                };
-                doc.error = Some(error);
-                doc.version = None;
-            }
-            _ => {
-                doc.state = core::State::Unknown;
-                doc.error = Some(core::ErrorCode::FileResultUnknown);
-                doc.version = None;
-            }
-        }
+        let status = settled_write_status(id, doc.ticket.path().clone(), result, settlement)?;
+        doc.state = *status.state();
+        doc.effect = *status.effect();
+        doc.cleanup = *status.cleanup_incomplete();
+        doc.error = *status.error();
+        doc.version = status.version().clone();
         Ok(())
     }
     pub(super) fn reject_job(&self, job: &Job, failure: Failure) -> Result<()> {

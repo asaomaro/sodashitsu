@@ -1,4 +1,7 @@
-use super::{Actor, Broker, Error, PathBuf, ProjectCheck, Reply, Result, authorize, verifier};
+use super::{
+    Actor, Broker, Error, PathBuf, ProjectCheck, Record, Records, Reply, Result, authorize,
+    verifier,
+};
 use sodashitsu_persist::operation::Context;
 use sodashitsu_tasks::{
     Id,
@@ -15,16 +18,38 @@ use std::{
 
 const SCAN_FINAL_RESERVE: Duration = Duration::from_millis(250);
 
-struct ProjectAccess {
-    check: ProjectCheck,
+#[derive(Clone)]
+pub(super) struct ProjectAccess {
+    pub(super) check: ProjectCheck,
     actor: Actor,
     run: Id,
     proof: [u8; 32],
-    deadline: Instant,
+    pub(super) deadline: Instant,
+}
+
+impl ProjectAccess {
+    pub(super) fn current_record<'a>(
+        &self,
+        broker: &Broker,
+        records: &'a mut Records,
+    ) -> Result<&'a mut Record> {
+        authorize(&self.actor)?;
+        let record = records
+            .operators
+            .get_mut(&self.check.id)
+            .ok_or(Error::NotFound)?;
+        if !self.check.matches(record) || record.expires <= broker.now() {
+            return Err(Error::NotFound);
+        }
+        record.retire_actor();
+        record.check_claim(&self.actor, &self.proof)?;
+        record.check_launched_run(self.run)?;
+        Ok(record)
+    }
 }
 
 impl Broker {
-    fn project_file_access(
+    pub(super) fn project_file_access(
         &self,
         actor: &Actor,
         workspace: Id,
@@ -136,19 +161,22 @@ impl Broker {
         access: ProjectAccess,
         observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
     ) -> Result<T> {
-        let ProjectAccess {
-            check,
-            actor,
-            run,
-            proof,
-            deadline,
-        } = access;
-        let root = PathBuf::from(&check.target.binding.project);
+        self.observe_and_publish_operator_file(access, observe, |_, _, _, result| Ok(result))
+            .await
+    }
+
+    pub(super) async fn observe_and_publish_operator_file<T: Send + 'static, R: Send + 'static>(
+        self: &Arc<Self>,
+        access: ProjectAccess,
+        observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
+        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, T) -> Result<R> + Send + 'static,
+    ) -> Result<R> {
+        let root = PathBuf::from(&access.check.target.binding.project);
         let broker = self.clone();
-        let reading = check.clone();
+        let reading = access.check.clone();
         let result = self
             .operator_io_for(
-                deadline.saturating_duration_since(Instant::now()),
+                access.deadline.saturating_duration_since(Instant::now()),
                 move |context| {
                     let read = observe(context, &root, &reading.project);
                     #[cfg(test)]
@@ -165,24 +193,26 @@ impl Broker {
             )
             .await
             .map_err(|_| Error::Unavailable)??;
+        self.in_project_file_access(access, move |broker, check, records| {
+            publish(broker, check, records, result)
+        })
+        .await
+    }
+
+    pub(super) async fn in_project_file_access<T: Send + 'static>(
+        self: &Arc<Self>,
+        access: ProjectAccess,
+        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let deadline = access.deadline;
         let reply = self
             .in_current_operator_project(
-                check,
+                access.check.clone(),
                 Error::Conflict,
                 deadline.saturating_duration_since(Instant::now()),
-                move |broker, check, records| {
-                    authorize(&actor)?;
-                    let record = records
-                        .operators
-                        .get_mut(&check.id)
-                        .ok_or(Error::NotFound)?;
-                    if !check.matches(record) || record.expires <= broker.now() {
-                        return Err(Error::NotFound);
-                    }
-                    record.retire_actor();
-                    record.check_claim(&actor, &proof)?;
-                    record.check_launched_run(run)?;
-                    Ok(result)
+                move |broker, _, records| {
+                    access.current_record(broker, records)?;
+                    publish(broker, &access, records)
                 },
             )
             .await?;

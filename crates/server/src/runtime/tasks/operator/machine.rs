@@ -9,6 +9,7 @@ use sodashitsu_tasks::{
 };
 use subtle::ConstantTimeEq;
 
+pub(super) mod project_edit;
 mod project_read;
 
 pub(super) struct Accepted {
@@ -67,6 +68,7 @@ impl Record {
             if self.activation.is_some() {
                 self.claimed = None;
                 self.prompts.retire_on_disconnect();
+                self.edits.clear();
             } else {
                 self.invalidate_project();
             }

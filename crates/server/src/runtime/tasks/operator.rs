@@ -87,6 +87,8 @@ pub(super) struct Record {
     activation: Option<sodashitsu_tasks::operator::Activation>,
     #[cfg(target_os = "linux")]
     prompts: prompt::PromptHistory,
+    #[cfg(target_os = "linux")]
+    edits: std::collections::VecDeque<machine::project_edit::Document>,
 }
 
 #[derive(Clone)]
@@ -171,6 +173,7 @@ impl Record {
             self.claimed = None;
             self.activation = None;
             self.prompts = prompt::PromptHistory::default();
+            self.edits.clear();
         }
         self.project = None;
         self.prepared.take()
@@ -464,6 +467,8 @@ impl Broker {
                         activation: None,
                         #[cfg(target_os = "linux")]
                         prompts: prompt::PromptHistory::default(),
+                        #[cfg(target_os = "linux")]
+                        edits: Default::default(),
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {
