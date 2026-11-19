@@ -74,7 +74,7 @@ import {taskOperatorPrompt, taskOperatorPromptStatus, type TaskOperatorPromptRec
 async function typedOperatorPrompt(session: Session) {
  const app = {pane_id:'pane', instance_id:'instance', request_id:'request'};
  const receipt:TaskOperatorPromptReceipt = await taskOperatorPrompt(session, {...app, task_file:'more.md'});
- const state:'queued' = receipt.state;
+ const state:'queued'|'delivering' = receipt.state;
  await taskOperatorPromptStatus(session, {...app, instruction_id:receipt.instruction_id});
  // @ts-expect-error The lookup needs the original application target as well as the receipt IDs.
  await taskOperatorPromptStatus(session, {instruction_id:receipt.instruction_id, request_id:app.request_id});

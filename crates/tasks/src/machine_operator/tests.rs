@@ -361,3 +361,69 @@ fn check_reply_addresses_only_the_expected_record_and_never_echoes_the_claim() {
         Err(Error::Invalid)
     ));
 }
+
+#[test]
+fn take_prompt_correlates_the_run_and_bounds_an_escaped_snapshot() {
+    let request = Request::TakePrompt {
+        workspace_id: id(1),
+        request_id: id(2),
+        run_id: id(3),
+        claim: Claim::new([0x45; 32]).unwrap(),
+    };
+    let wire = request.encode().unwrap();
+    assert!(
+        matches!(Request::parse(wire.as_bytes()).unwrap(), Request::TakePrompt {
+        workspace_id, request_id, run_id, ..
+    } if workspace_id == id(1) && request_id == id(2) && run_id == id(3))
+    );
+    assert!(!format!("{request:?}").contains(&"45".repeat(32)));
+
+    let text = format!(
+        "private text{}",
+        "\u{1}".repeat(INSTRUCTION_BYTES - "private text".len())
+    );
+    let reply = |delivery| Reply::Prompt {
+        workspace_id: id(1),
+        request_id: id(2),
+        run_id: id(3),
+        delivery,
+    };
+    let loaded = reply(Some(PromptDelivery {
+        instruction_id: id(9),
+        instruction: Instruction::new(text.clone().into_boxed_str()).unwrap(),
+    }));
+    assert!(!format!("{loaded:?}").contains("private text"));
+    let encoded = loaded.encode_for(&request).unwrap();
+    assert!(encoded.len() < CLAIM_REPLY_BYTES && encoded.len() > INSTRUCTION_BYTES * 5);
+    assert!(matches!(request.parse_reply(encoded.as_bytes()).unwrap(),
+        Reply::Prompt { delivery: Some(PromptDelivery { instruction_id, instruction }), .. }
+        if instruction_id == id(9) && instruction.as_str() == text));
+
+    let empty = reply(None).encode_for(&request).unwrap();
+    assert!(matches!(
+        request.parse_reply(empty.as_bytes()).unwrap(),
+        Reply::Prompt { delivery: None, .. }
+    ));
+    let valid: Value = serde_json::from_str(&empty).unwrap();
+    for (field, value) in [
+        ("workspace_id", json!(id(4))),
+        ("request_id", json!(id(4))),
+        ("run_id", json!(id(4))),
+        ("claim", json!("unexpected")),
+        (
+            "instruction",
+            json!({"instruction_id":id(9),"text":"x".repeat(INSTRUCTION_BYTES + 1)}),
+        ),
+        (
+            "instruction",
+            json!({"instruction_id":id(9),"text":"valid","path":"private"}),
+        ),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[field] = value;
+        assert!(request.parse_reply(invalid.to_string().as_bytes()).is_err());
+    }
+    let mut missing = valid;
+    missing.as_object_mut().unwrap().remove("instruction");
+    assert!(request.parse_reply(missing.to_string().as_bytes()).is_err());
+}

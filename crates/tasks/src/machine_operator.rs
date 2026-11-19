@@ -70,6 +70,29 @@ impl fmt::Debug for Instruction {
 }
 
 #[derive(Debug)]
+pub struct PromptDelivery {
+    pub instruction_id: Id,
+    pub instruction: Instruction,
+}
+
+impl PromptDelivery {
+    fn parse(mut value: Value) -> Result<Option<Self>> {
+        if value.is_null() {
+            return Ok(None);
+        }
+        codec::bounded_keys(&value, &["instruction_id", "text"], CLAIM_REPLY_BYTES)?;
+        let instruction_id = codec::id(&value["instruction_id"])?;
+        let Value::String(text) = value["text"].take() else {
+            return Err(Error::Invalid);
+        };
+        Ok(Some(Self {
+            instruction_id,
+            instruction: Instruction::new(text.into_boxed_str())?,
+        }))
+    }
+}
+
+#[derive(Debug)]
 pub enum Request {
     List {
         workspace_id: Id,
@@ -89,6 +112,12 @@ pub enum Request {
         request_id: Id,
         claim: Claim,
         result: Activation,
+    },
+    TakePrompt {
+        workspace_id: Id,
+        request_id: Id,
+        run_id: Id,
+        claim: Claim,
     },
 }
 
@@ -146,6 +175,19 @@ impl Request {
                     result: Activation::parse(&value["result"])?,
                 })
             }
+            "take_prompt" => {
+                codec::bounded_keys(
+                    &value,
+                    &["action", "workspace_id", "request_id", "run_id", "claim"],
+                    REQUEST_BYTES,
+                )?;
+                Ok(Self::TakePrompt {
+                    workspace_id,
+                    request_id: codec::id(&value["request_id"])?,
+                    run_id: codec::id(&value["run_id"])?,
+                    claim: Claim::parse(&value["claim"])?,
+                })
+            }
             _ => Err(Error::Invalid),
         }
     }
@@ -185,6 +227,15 @@ impl Request {
                 "action":"finish", "workspace_id":workspace_id, "request_id":request_id,
                 "claim":claim.0.encode(), "result":result.wire()
             }),
+            Self::TakePrompt {
+                workspace_id,
+                request_id,
+                run_id,
+                claim,
+            } => json!({
+                "action":"take_prompt", "workspace_id":workspace_id, "request_id":request_id,
+                "run_id":run_id, "claim":claim.0.encode()
+            }),
         };
         encode(&value, REQUEST_BYTES)
     }
@@ -192,7 +243,7 @@ impl Request {
     pub fn max_reply_bytes(&self) -> usize {
         match self {
             Self::List { .. } => LIST_REPLY_BYTES,
-            Self::Claim { .. } => CLAIM_REPLY_BYTES,
+            Self::Claim { .. } | Self::TakePrompt { .. } => CLAIM_REPLY_BYTES,
             Self::Check { .. } | Self::Finish { .. } => CHECK_REPLY_BYTES,
         }
     }
@@ -255,6 +306,25 @@ impl Request {
                     request_id: codec::id(&value["request_id"])?,
                 }
             }
+            "take_prompt" => {
+                codec::bounded_keys(
+                    &value,
+                    &[
+                        "action",
+                        "workspace_id",
+                        "request_id",
+                        "run_id",
+                        "instruction",
+                    ],
+                    max_bytes,
+                )?;
+                Reply::Prompt {
+                    workspace_id: codec::id(&value["workspace_id"])?,
+                    request_id: codec::id(&value["request_id"])?,
+                    run_id: codec::id(&value["run_id"])?,
+                    delivery: PromptDelivery::parse(value["instruction"].take())?,
+                }
+            }
             _ => return Err(Error::Invalid),
         };
         result.check(self)?;
@@ -281,6 +351,12 @@ pub enum Reply {
     Finished {
         workspace_id: Id,
         request_id: Id,
+    },
+    Prompt {
+        workspace_id: Id,
+        request_id: Id,
+        run_id: Id,
+        delivery: Option<PromptDelivery>,
     },
 }
 
@@ -320,6 +396,17 @@ impl Reply {
                 workspace_id,
                 request_id,
             } => json!({"action":"finish", "workspace_id":workspace_id, "request_id":request_id}),
+            Self::Prompt {
+                workspace_id,
+                request_id,
+                run_id,
+                delivery,
+            } => json!({
+                "action":"take_prompt", "workspace_id":workspace_id, "request_id":request_id, "run_id":run_id,
+                "instruction":delivery.as_ref().map(|item| json!({
+                    "instruction_id":item.instruction_id, "text":item.instruction.as_str(),
+                })),
+            }),
         };
         encode(&value, request.max_reply_bytes())
     }
@@ -385,6 +472,20 @@ impl Reply {
                     ..
                 },
             ) if workspace_id == expected && request_id == id => Ok(()),
+            (
+                Self::Prompt {
+                    workspace_id,
+                    request_id,
+                    run_id,
+                    ..
+                },
+                Request::TakePrompt {
+                    workspace_id: expected,
+                    request_id: id,
+                    run_id: run,
+                    ..
+                },
+            ) if workspace_id == expected && request_id == id && run_id == run => Ok(()),
             _ => Err(Error::Invalid),
         }
     }

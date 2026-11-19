@@ -209,6 +209,7 @@ impl Broker {
                 }
                 replied
             }
+            Request::TakePrompt { .. } => Err(Error::Unsupported),
         }
     }
 

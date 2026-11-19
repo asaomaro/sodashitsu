@@ -6,7 +6,7 @@ use serde_json::Value;
 use sodashitsu_extension_host::controller::ports::BusinessError;
 use sodashitsu_tasks::{
     RelativePath, Target,
-    extension_operator::{PROMPT_METHOD, Prompt, PromptReceipt, PromptRef},
+    extension_operator::{PROMPT_METHOD, Prompt, PromptReceipt, PromptRef, PromptState},
 };
 use std::sync::Arc;
 
@@ -159,6 +159,7 @@ impl Broker {
                 request_id,
                 task_file,
                 instruction_id,
+                state: PromptState::Queued,
             };
             record.prompt = Some(Queued {
                 receipt: receipt.clone(),

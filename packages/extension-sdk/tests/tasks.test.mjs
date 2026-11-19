@@ -150,6 +150,9 @@ test('additional instruction helpers preserve app target and correlate the recei
    assert.deepEqual(result, receipt);
    assert(Object.isFrozen(result));
   }
+  const delivering = taskOperatorPromptStatus(peer.session, reference);
+  peer.reply(await peer.next(), {...receipt, state:'delivering'});
+  assert.equal((await delivering).state, 'delivering');
   for (const patch of [{instruction_id:id}, {state:'sent'}, {body:'private'}]) {
    const pending = observed(taskOperatorPromptStatus(peer.session, reference));
    peer.reply(await peer.next(), {...receipt, ...patch});
@@ -158,7 +161,7 @@ test('additional instruction helpers preserve app target and correlate the recei
   for (const patch of [{task_file:'../private'}, {task_file:'break\n.md'}, {claim:'private'}]) {
    await assert.rejects(taskOperatorPrompt(peer.session, {...params, ...patch}), {kind:'InvalidInput'});
   }
-  assert.equal(peer.all.length, 5);
+  assert.equal(peer.all.length, 6);
  } finally {
   await peer.session.close();
  }

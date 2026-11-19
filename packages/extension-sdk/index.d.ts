@@ -97,7 +97,7 @@ export interface TaskOperatorPromptRef extends TaskTarget, TaskOperatorRef { rea
 export interface TaskOperatorPromptReceipt extends TaskOperatorRef {
  readonly instruction_id:string;
  readonly task_file:string;
- readonly state:'queued';
+ readonly state:'queued'|'delivering';
 }
 export function taskOperatorPrompt(session:Session,params:TaskOperatorPrompt,options?:CallOptions):Promise<TaskOperatorPromptReceipt>;
 export function taskOperatorPromptStatus(session:Session,params:TaskOperatorPromptRef,options?:CallOptions):Promise<TaskOperatorPromptReceipt>;

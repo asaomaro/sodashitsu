@@ -107,6 +107,13 @@ pub struct PromptReceipt {
     pub request_id: Id,
     pub instruction_id: Id,
     pub task_file: RelativePath,
+    pub state: PromptState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptState {
+    Queued,
+    Delivering,
 }
 
 impl PromptReceipt {
@@ -115,13 +122,16 @@ impl PromptReceipt {
             &value,
             &["request_id", "instruction_id", "task_file", "state"],
         )?;
-        if value["state"] != "queued" {
-            return Err(Error::Invalid);
-        }
+        let state = match codec::text(&value["state"])? {
+            "queued" => PromptState::Queued,
+            "delivering" => PromptState::Delivering,
+            _ => return Err(Error::Invalid),
+        };
         Ok(Self {
             request_id: codec::id(&value["request_id"])?,
             instruction_id: codec::id(&value["instruction_id"])?,
             task_file: checked_path(&value["task_file"])?,
+            state,
         })
     }
 
@@ -130,7 +140,10 @@ impl PromptReceipt {
             "request_id": self.request_id,
             "instruction_id": self.instruction_id,
             "task_file": self.task_file,
-            "state": "queued"
+            "state": match self.state {
+                PromptState::Queued => "queued",
+                PromptState::Delivering => "delivering",
+            }
         })
     }
 }
@@ -182,6 +195,14 @@ mod tests {
                 .unwrap()
                 .to_value(),
             receipt
+        );
+        let mut delivering = receipt.clone();
+        delivering["state"] = json!("delivering");
+        assert_eq!(
+            PromptReceipt::from_value(delivering.clone())
+                .unwrap()
+                .to_value(),
+            delivering
         );
         let mut invalid = receipt.clone();
         invalid["state"] = json!("sent");
