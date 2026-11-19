@@ -97,3 +97,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
 ```
+
+修正コミット `4c36bc5` の配布用ビルドでRust 110件、Node.js SDK 14件、実プロセス結合4種が通過した。取り消しと回収を含む既存の経路、実PTYからの一覧8件と本文4件、同時枠の拒否、サブディレクトリで認識した元ルートの失効を確認した。 [最終ログ](external-machine-operator-project-list-r2.log) [証跡](external-machine-operator-project-list-r2.json)
+
+```text
+smoke: pass (exit 0)
+```
