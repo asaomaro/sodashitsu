@@ -27,3 +27,13 @@ smoke: pass (exit 0)
 ## 未検証の範囲
 
 実際の引受の所有と状態変更、A/B認証からの呼出、実OpenSSHでの専用チャネル、Aの担当と画面の接続は後続で検証する。この工程の実ブリッジは既存経路の維持と専用Openの拒否を確認した。有効になる利用者向け入口は増えておらず、配布検証は登録済みの `--machine-core` を拡張した。
+
+## 最終レビュー後の再確認
+
+製品コミット a05c5df の隔離配布用で、Rust54件とコーデック実行6件が再び通過した。実際のHelloを読み、能力名 `operator-requests-v1` がなく、同じ物理リンクで専用Openの拒否後に通常の `GET /api/v1/state` へ200が返ることを確認した。設計に36バイトの外側ヘッダー、Openペイロード4 KiB、Dataペイロード16 KiB、複数フレームのUTF-8と本文のバイト数の扱いを記録した。タスクcrate全体の開発用45件も通過した。[配布用の全出力](external-machine-operator-protocol.log) [検証情報](external-machine-operator-protocol.json)
+
+```text
+smoke: 20261119-native-machine-operator-protocol
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-core
+smoke: pass (exit 0)
+```
