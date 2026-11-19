@@ -12,7 +12,7 @@
   AC: AC1, AC2, AC3
   点検: 接続と選択世代、更新の取り込み、responseと再送の境界、撤回。
   検証: 順序を制御した接続・通知・応答、競合、切断復帰、未登録やマシン切替。
-- [ ] T3: Vueの質問一覧とnative dialogを端末画面に接続する。
+- [x] T3: Vueの質問一覧とnative dialogを端末画面に接続する。
   対象: `web/src/components/{PaneQuestions,WorkspaceSession}.vue` と画面試験。
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4
