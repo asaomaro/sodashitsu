@@ -125,7 +125,7 @@ fn child_directories<'op>(
     Ok(parents)
 }
 
-fn read_root_error(error: Error) -> Error {
+fn scoped_root_error(error: Error) -> Error {
     match error {
         Error::Changed | Error::NotFound | Error::Invalid | Error::Unsupported | Error::Io => {
             Error::Stale
@@ -174,7 +174,7 @@ pub fn read_scoped_bounded(
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
-    let pinned = open_project(context, root).map_err(read_root_error)?;
+    let pinned = open_project(context, root).map_err(scoped_root_error)?;
     read_from_scoped_root(context, root, expected, pinned, path, max_bytes)
 }
 
@@ -186,6 +186,21 @@ fn read_from_scoped_root<'op>(
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
+    with_scoped_root(context, pinned, expected, |context, pinned| {
+        let project = ProjectSpec {
+            root: root.to_owned(),
+            identity: pinned.identity(),
+        };
+        read_inner(context, &project, Some(pinned), path, max_bytes)
+    })
+}
+
+fn with_scoped_root<T>(
+    context: &Context,
+    pinned: ParentDir<'_>,
+    expected: &ProjectInstance,
+    access: impl for<'op> FnOnce(&'op Context, ParentDir<'op>) -> Result<T>,
+) -> Result<T> {
     let invalidated = AtomicBool::new(false);
     let pinned = pinned.observe_invalidation(&invalidated);
     let result = (|| {
@@ -194,11 +209,7 @@ fn read_from_scoped_root<'op>(
         {
             return Err(Error::Stale);
         }
-        let project = ProjectSpec {
-            root: root.to_owned(),
-            identity: pinned.identity(),
-        };
-        read_inner(context, &project, Some(pinned), path, max_bytes)
+        access(context, pinned)
     })();
     if invalidated.load(Ordering::Relaxed) {
         Err(Error::Stale)
@@ -272,15 +283,53 @@ pub fn list(
 ) -> Result<ListReply> {
     list_with_clock(context, project, path, cutoff, Instant::now)
 }
+/// List from the same descriptor that was checked against a recorded project.
+pub fn list_scoped(
+    context: &Context,
+    root: &Path,
+    expected: &ProjectInstance,
+    path: &RelativePath,
+    cutoff: Instant,
+) -> Result<ListReply> {
+    let pinned = open_project(context, root).map_err(scoped_root_error)?;
+    list_from_scoped_root(context, pinned, expected, path, cutoff, Instant::now)
+}
+
+fn list_from_scoped_root(
+    context: &Context,
+    pinned: ParentDir<'_>,
+    expected: &ProjectInstance,
+    path: &RelativePath,
+    cutoff: Instant,
+    now: impl FnMut() -> Instant,
+) -> Result<ListReply> {
+    with_scoped_root(context, pinned, expected, |context, pinned| {
+        let parts: Vec<_> = path.components().collect();
+        let parents = child_directories(context, pinned, &parts)?;
+        verify(context, &parents)?;
+        list_open_directories(context, &parents, path, cutoff, now)
+    })
+}
+
 fn list_with_clock(
     context: &Context,
     project: &ProjectSpec,
     path: &RelativePath,
     cutoff: Instant,
-    mut now: impl FnMut() -> Instant,
+    now: impl FnMut() -> Instant,
 ) -> Result<ListReply> {
     let parts: Vec<_> = path.components().collect();
     let parents = parents(context, project, &parts)?;
+    list_open_directories(context, &parents, path, cutoff, now)
+}
+
+fn list_open_directories(
+    context: &Context,
+    parents: &[ParentDir<'_>],
+    path: &RelativePath,
+    cutoff: Instant,
+    mut now: impl FnMut() -> Instant,
+) -> Result<ListReply> {
     let parent = parents.last().expect("root");
     let names = parent
         .names(
@@ -326,7 +375,7 @@ fn list_with_clock(
     let old = entries.len();
     entries.dedup_by(|a, b| a.name() == b.name());
     skipped += (old - entries.len()) as u32;
-    verify(context, &parents)?;
+    verify(context, parents)?;
     ListReply::new(path.clone(), entries, limited, skipped)
 }
 #[cfg(all(test, target_os = "linux"))]

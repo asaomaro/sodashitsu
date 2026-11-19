@@ -464,3 +464,96 @@ async fn lower_directory_checks_keep_root_invalidation_without_marking_a_missing
     .0
     .unwrap();
 }
+
+#[tokio::test]
+async fn scoped_list_uses_the_existing_order_and_entry_rules_for_the_expected_root() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let previous = temp.0.join("previous");
+    fs::create_dir_all(root.join("docs/folder")).unwrap();
+    fs::write(root.join("docs/日本語"), b"fixture").unwrap();
+    symlink("日本語", root.join("docs/link")).unwrap();
+
+    run(move |ctx| {
+        let expected = project_instance(ctx, &root)?;
+        let spec = project(ctx, &root)?;
+        let directory = RelativePath::parse("docs")?;
+        let result = list_scoped(ctx, &root, &expected, &directory, cutoff())?;
+        assert_eq!(
+            result.encode()?,
+            list(ctx, &spec, &directory, cutoff())?.encode()?
+        );
+        assert_eq!(result.entries().len(), 2);
+        assert_eq!(result.entries()[0].kind(), &EntryKind::Directory);
+        assert_eq!(result.entries()[1].name().as_str(), "日本語");
+        assert_eq!(*result.skipped(), 1);
+        assert_eq!(
+            list_scoped(
+                ctx,
+                &root,
+                &expected,
+                &RelativePath::parse("missing")?,
+                cutoff()
+            )
+            .unwrap_err(),
+            Error::NotFound
+        );
+        fs::rename(&root, &previous).unwrap();
+        fs::create_dir_all(root.join("docs/folder")).unwrap();
+        assert_eq!(
+            list_scoped(ctx, &root, &expected, &directory, cutoff()).unwrap_err(),
+            Error::Stale
+        );
+        Ok(())
+    })
+    .await
+    .0
+    .unwrap();
+}
+
+#[tokio::test]
+async fn scoped_list_rejects_a_root_replacement_observed_during_enumeration() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let previous = temp.0.join("previous");
+    let replacement = temp.0.join("replacement");
+    fs::create_dir(&root).unwrap();
+    for name in ["a", "b"] {
+        fs::write(root.join(name), b"fixture").unwrap();
+    }
+
+    run(move |ctx| {
+        let expected = project_instance(ctx, &root)?;
+        let pinned = open_project(ctx, &root)?;
+        let now = Instant::now();
+        let mut entries = 0;
+        let result = list_from_scoped_root(
+            ctx,
+            pinned,
+            &expected,
+            &RelativePath::parse("")?,
+            cutoff(),
+            || {
+                entries += 1;
+                match entries {
+                    1 => {
+                        fs::rename(&root, &previous).unwrap();
+                        fs::create_dir(&root).unwrap();
+                    }
+                    2 => {
+                        fs::rename(&root, &replacement).unwrap();
+                        fs::rename(&previous, &root).unwrap();
+                    }
+                    _ => unreachable!("two fixture names"),
+                }
+                now
+            },
+        );
+        assert_eq!(entries, 2);
+        assert_eq!(result.unwrap_err(), Error::Stale);
+        Ok(())
+    })
+    .await
+    .0
+    .unwrap();
+}
