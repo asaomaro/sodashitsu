@@ -465,6 +465,7 @@ class Trace:
         self.summary_channels = set()
         self.summary_channel_ids = set()
         self.summary_channel_ends = 0
+        self.operator_channels_opened = 0
     def add(self, direction, data):
         buffer = self.buffers[direction]
         buffer.extend(data)
@@ -510,6 +511,8 @@ class Trace:
                     self.summary_realms.remove(realm)
             elif direction == 'a' and kind == 9:
                 request = json.loads(payload)
+                if request['kind'] == 'operator-requests':
+                    self.operator_channels_opened += 1
                 if request['realm_id'] in self.summary_realms:
                     self.summary_channels.add(channel)
                     self.summary_channel_ids.add(channel)

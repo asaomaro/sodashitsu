@@ -1,5 +1,6 @@
 """Verify the isolated A/OpenSSH/B route with both live extension SDKs."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
@@ -9,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import uuid
 
 from native_bridge_fixture import Bridge
@@ -136,9 +138,10 @@ with open('engine-starts', 'a') as marker:
 os.execv('/bin/cat', ['/bin/cat'])
 ''')
     engine.chmod(0o700)
+    return engine
 
 
-def launch_rows(url, cookie, selection, rows, marker, instruction, state):
+def launch_rows(url, cookie, selection, rows, missing, marker, instruction, state, engine, trace):
     expected = hashlib.sha256(instruction.encode()).hexdigest()
     screen = WebSocket(url, cookie.split('=', 1)[1])
     other = WebSocket(url, cookie.split('=', 1)[1])
@@ -163,13 +166,26 @@ def launch_rows(url, cookie, selection, rows, marker, instruction, state):
     try:
         for row in rows:
             payload = dict(selection, action='launch', request_id=row['request_id'], operation_id=str(uuid.uuid4()))
-            status = {'action': 'status', 'operation_id': payload['operation_id']}
             post(dict(payload, connection_id=str(uuid.uuid4())), 409)
-            assert post(payload, 202)['state'] == 'accepted'
+            opened = trace.operator_channels_opened
+            barrier = Barrier(2)
+            approvals = [payload, dict(payload, operation_id=str(uuid.uuid4()))]
+
+            def approve(candidate):
+                barrier.wait(timeout=5)
+                code, _, result = ssh.http(url, 'POST', LAUNCH, candidate, cookie, headers)
+                return code, result, candidate
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                results = sorted(workers.map(approve, approvals), key=lambda item: item[0])
+            assert [entry[0] for entry in results] == [202, 409], results
+            _, accepted, payload = results[0]
+            assert accepted['state'] == 'accepted'
+            status = {'action': 'status', 'operation_id': payload['operation_id']}
             post(status, 404, {'Soda-Connection-Id': other.connection})
-            post(dict(payload, operation_id=str(uuid.uuid4())), 409)
             ssh.until(lambda: launched(post(status, 200)))
             receipt = post(status, 200)
+            assert trace.operator_channels_opened == opened + 2, 'one B Claim and one B Check'
             assert set(receipt) == {'state', 'request_id', 'operation_id', 'location'}
             assert post(payload, 202) == receipt
             location = receipt['location']
@@ -189,6 +205,26 @@ def launch_rows(url, cookie, selection, rows, marker, instruction, state):
         saved = (state / 'session.json').read_text()
         assert all(row['request_id'] not in saved for row in rows)
         assert '最初の指示' not in saved and str(marker.parent) in saved
+        engine.unlink()
+        unavailable = dict(selection, action='launch', request_id=missing['request_id'],
+                           operation_id=str(uuid.uuid4()))
+        query = {'action': 'status', 'operation_id': unavailable['operation_id']}
+        opened = trace.operator_channels_opened
+        post(unavailable, 202)
+        failure = {}
+
+        def failed():
+            failure.update(post(query, 200))
+            assert failure['state'] not in ('launched', 'unknown'), failure
+            return failure['state'] == 'failed'
+
+        ssh.until(failed)
+        assert failure == {'operation_id': query['operation_id'], 'request_id': missing['request_id'],
+                           'state': 'failed', 'failure': 'engine_unavailable'}
+        assert post(unavailable, 202) == failure
+        post(dict(unavailable, operation_id=str(uuid.uuid4())), 409)
+        assert trace.operator_channels_opened == opened + 1, 'one B Claim and no B Check'
+        assert (state / 'session.json').read_text() == saved and len(starts()) == len(rows)
         screen.close()
         ssh.until(lambda: ssh.http(url, 'POST', LAUNCH, status, cookie, headers)[0] == 401)
         return locations, status
@@ -218,7 +254,7 @@ def check_restored(url, cookie, locations, status, marker):
         screen.close()
 
 
-def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root):
+def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root, engine):
     boot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
     owner, stranger, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     selection = {'scope_id': scope, 'connection_id': connection, 'workspace_id': workspace}
@@ -244,9 +280,11 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
 
     (project / 'task.md').write_text('edited after both extensions prepared', encoding='utf-8')
     candidates = [group[0] for group in receipt_groups]
+    missing = receipt_groups[0][1]
     marker = astate / 'machine-work' / peer.instance / workspace / 'engine-starts'
-    locations, last_status = launch_rows(aurl, owner, selection, candidates, marker, instruction, astate)
-    rows = [row for row in rows if row not in candidates]
+    locations, last_status = launch_rows(aurl, owner, selection, candidates, missing, marker,
+                                         instruction, astate, engine, peer.traces[0])
+    rows = [row for row in rows if row not in candidates and row != missing]
     request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
     with raw_link(peer, env, root) as first_link:
         realm = first_link.realm()
@@ -304,14 +342,15 @@ def main():
             peer = ssh.Peer(root, bstate, instance)
             try:
                 aenv = ssh.ssh_environment(root, env, peer)
-                install_engine(root)
+                aenv['PATH'] = str(root / 'bin')
+                engine = install_engine(root)
                 astate = root / 'A'
                 ssh.catalog(astate, bstate)
                 with ssh.server(astate, aenv, root) as (a, aurl, atoken):
                     ssh.until(lambda: peer.traces and peer.traces[0].roundtrip or peer.errors, 22)
                     assert not peer.errors
                     restored = check_operator(aurl, atoken, astate, peer, workspace, (rust_rows, node_rows),
-                                              project, instruction, env, root)
+                                              project, instruction, env, root, engine)
                     ssh.stop_a(a, connected=True)
                 with ssh.server(astate, aenv, root) as (a, aurl, token):
                     assert token is None
@@ -329,6 +368,7 @@ def main():
                       'pages': [4, 1], 'prepared_instruction_bytes': len(instruction.encode()),
                       'ssh_links': 5, 'verified_actor_resume_refusal': True,
                       'operator_pty_launches': 2, 'restored_shells': 2,
+                      'overlapping_approvals': 2, 'known_engine_unavailable': True,
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 
