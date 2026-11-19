@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use tokio::{
-    sync::Notify,
+    sync::{Notify, OwnedSemaphorePermit},
     task::{JoinHandle, JoinSet},
 };
 pub(super) struct Owner {
@@ -120,6 +120,7 @@ async fn run(
     let mut jobs = JoinSet::new();
     let mut active = std::collections::BTreeMap::<uuid::Uuid, Active>::new();
     let mut pending = std::collections::VecDeque::<Job>::new();
+    let mut writer: Option<OwnedSemaphorePermit> = None;
     let mut failure = None;
     loop {
         let stopping = stop.load(Ordering::Acquire)
@@ -178,18 +179,30 @@ async fn run(
         if stopping && jobs.is_empty() && guard.pool.in_flight() == 0 {
             break;
         }
+        if !pending.iter().any(|job| job.write_id().is_some()) {
+            writer.take();
+        }
         while !stopping
             && jobs.len() < limits::IO_ACTIVE
             && guard.pool.in_flight() < limits::IO_ACTIVE
         {
             let write_active = active.values().any(|a| a.write);
-            let Some(index) = pending
-                .iter()
-                .position(|j| j.write_id().is_none() || !write_active)
-            else {
+            let Some(index) = pending.iter().position(|job| {
+                if job.write_id().is_none() {
+                    return true;
+                }
+                if write_active {
+                    return false;
+                }
+                if writer.is_none() {
+                    writer = guard.files.workspace_write.clone().try_acquire_owned().ok();
+                }
+                writer.is_some()
+            }) else {
                 break;
             };
             let mut job = pending.remove(index).ok_or(Failure::Internal)?;
+            let write_permit = job.write_id().and_then(|_| writer.take());
             drop(job.queue.take());
             let Some(broker) = weak.upgrade() else {
                 continue;
@@ -222,6 +235,7 @@ async fn run(
             #[cfg(all(test, target_os = "linux"))]
             let gate = broker.gate.lock().unwrap().take();
             let operation = guard.pool.start(remaining, move |context| {
+                let _write_permit = write_permit;
                 let _namespace_lease = lease;
                 #[cfg(all(test, target_os = "linux"))]
                 if let Some(gate) = gate {
@@ -291,6 +305,12 @@ async fn run(
         // No idle polling; retry only for the actual worker resource Drop gap.
         let resource_drop = guard.pool.in_flight() > jobs.len();
         let deadline = pending.iter().map(|j| j.deadline).min();
+        let wait_for_writer = !stopping
+            && writer.is_none()
+            && jobs.len() < limits::IO_ACTIVE
+            && guard.pool.in_flight() < limits::IO_ACTIVE
+            && !active.values().any(|a| a.write)
+            && pending.iter().any(|job| job.write_id().is_some());
         tokio::select! {biased;
             _=status.changed(),if !stopping=>{},
             _=wake.notified(),if !stopping=>{},
@@ -310,6 +330,9 @@ async fn run(
             },
             done=jobs.join_next(),if !jobs.is_empty()=>{
                 match done {Some(Ok(id))=>{active.remove(&id);},Some(Err(_))=>{guard.clients.fault();failure=Some(Failure::Internal);},None=>{}}
+            },
+            permit=async {guard.files.workspace_write.clone().acquire_owned().await},if wait_for_writer=>{
+                writer = Some(permit.map_err(|_| Failure::Internal)?);
             },
             job=receive.recv(),if !stopping=>{
                 if let Some(job)=job {pending.push_back(job);} else {stop.store(true,Ordering::Release);}

@@ -154,6 +154,7 @@ struct DomainOwner {
 pub(super) struct StateFiles {
     lease: Arc<ServerLease>,
     pub pool: OperationPool,
+    pub(super) workspace_write: Arc<tokio::sync::Semaphore>,
     writer: Arc<tokio::sync::Mutex<()>>,
     domain_monitors: Arc<tokio::sync::Semaphore>,
     namespace_checks: Arc<tokio::sync::Semaphore>,
@@ -275,6 +276,7 @@ impl StateFiles {
         let files = Arc::new(Self {
             lease,
             pool,
+            workspace_write: Arc::new(tokio::sync::Semaphore::new(1)),
             writer: Arc::new(tokio::sync::Mutex::new(())),
             domain_monitors: Arc::new(tokio::sync::Semaphore::new(2)),
             namespace_checks: Arc::new(tokio::sync::Semaphore::new(8)),

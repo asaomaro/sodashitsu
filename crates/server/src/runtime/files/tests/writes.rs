@@ -37,6 +37,38 @@ impl Fixture {
         .unwrap()
     }
 }
+
+#[tokio::test]
+async fn shared_workspace_write_slot_preserves_queued_writes_and_allows_reads() {
+    let f = Fixture::new().await;
+    let id = f.document().await;
+    let writer = f.files.workspace_write.clone().try_acquire_owned().unwrap();
+    assert_eq!(*f.save(id, "new contents").state(), State::Queued);
+    let scope = f.scope().await;
+    let brought = f
+        .broker
+        .read(f.caller(), Fixture::read_request(*scope.scope_id()))
+        .await
+        .unwrap();
+    assert_eq!(brought.text().as_str(), "first\n日本語\n");
+    assert_eq!(*f.receipt(id).state(), State::Queued);
+    assert_eq!(
+        fs::read_to_string(f.project.join("a.txt")).unwrap(),
+        "first\n日本語\n"
+    );
+    drop(writer);
+
+    let saved = f.terminal(id).await;
+    assert_eq!(*saved.state(), State::Saved);
+    assert_eq!(*saved.effect(), Effect::Replaced);
+    assert_eq!(
+        fs::read_to_string(f.project.join("a.txt")).unwrap(),
+        "new contents"
+    );
+    assert_eq!(f.files.workspace_write.available_permits(), 1);
+    f.finish().await;
+}
+
 #[tokio::test]
 async fn one_read_ticket_saves_real_bytes_mode_and_known_status_without_replay() {
     use std::os::unix::fs::PermissionsExt;
