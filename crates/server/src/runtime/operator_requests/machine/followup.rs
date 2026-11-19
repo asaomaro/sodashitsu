@@ -109,7 +109,6 @@ impl Followup {
         let mut tick = time::interval(POLL_TIME);
         tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
         let mut phase = self.pin.changed();
-        let mut session = None;
         while self.current() && !stopping(stop) {
             tokio::select! { biased;
                 _ = stop.changed() => return,
@@ -132,10 +131,6 @@ impl Followup {
             let Some(reported) = agent.session else {
                 continue;
             };
-            let expected = session.get_or_insert(reported.clone());
-            if *expected != reported {
-                return;
-            }
             let Some(generation) = agent.waiting else {
                 continue;
             };

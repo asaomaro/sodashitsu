@@ -153,7 +153,7 @@ impl State {
         }
         self.slots
             .get_mut(&location.pane.as_uuid())
-            .filter(|slot| slot.active_run(location.run.as_uuid()))
+            .filter(|slot| slot.active_run(location.run.as_uuid()) && !slot.prompt_session_changed)
             .ok_or(Error::Conflict)
     }
 

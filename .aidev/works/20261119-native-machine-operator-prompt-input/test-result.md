@@ -84,3 +84,30 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```json
 {"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs", "actual_additional_input": [{"sdk": "rust", "notice_bytes": 101, "snapshot_bytes": 65536}, {"sdk": "node", "notice_bytes": 101, "snapshot_bytes": 65536}], "duplicate_input_denied": true, "staged_file_removed_after_stop": true}
 ```
+
+- 全体点検修正後の対象9件が通過した。現在のrunと最初の会話の一致をHubで記録し、ポーリング間にA→B→Aと会話を切り替えても元の実行として追加入力を許可しない。変更を記録する代入だけを無効化すると試験に失敗した。
+
+```text
+Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 41.30s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation' (1458753) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:773:5:
+assertion failed: matches!(panes.prompt_agent(scope.clone()).await, Err(Error::Conflict))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 784 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

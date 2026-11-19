@@ -760,6 +760,20 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .await;
     release.send(()).unwrap();
     assert!(matches!(in_flight.await.unwrap(), Err(Error::Conflict)));
+    // Both changes can happen between polls. Returning to the original
+    // session must not make this run's follow-up eligible again.
+    reporters
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session(),
+            source: Source::Resume,
+        })
+        .await;
+    reporters.send(ready()).await;
+    assert!(matches!(
+        panes.prompt_agent(scope.clone()).await,
+        Err(Error::Conflict)
+    ));
     link.stop();
     assert!(peer.wait().await.complete);
     assert!(panes.prompt_agent(scope).await.is_err());

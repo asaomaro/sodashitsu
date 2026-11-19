@@ -54,6 +54,8 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report_generation: Option<Arc<()>>,
     #[cfg(target_os = "linux")]
+    prompt_session_changed: bool,
+    #[cfg(target_os = "linux")]
     active_prompt: Option<std::sync::Weak<std::sync::atomic::AtomicBool>>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
@@ -75,6 +77,8 @@ impl Slot {
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
             report_generation: None,
+            #[cfg(target_os = "linux")]
+            prompt_session_changed: false,
             #[cfg(target_os = "linux")]
             active_prompt: None,
             terminal: None,
@@ -115,6 +119,7 @@ impl Slot {
     fn clear_report(&mut self) {
         self.revoke_prompt();
         self.report_generation.take();
+        self.prompt_session_changed = false;
         self.report = agent_report::Reports::default();
     }
 
@@ -777,6 +782,8 @@ impl State {
             pane_invocation::Operation::Status => Reply::Running(request.target),
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
+                let replaces_session = changes_parent
+                    && !matches!(slot.report.parent(), agent_report::State::Unreported);
                 if changes_parent {
                     slot.report_generation.take();
                 }
@@ -787,6 +794,7 @@ impl State {
                             | agent_report::Event::InputActivity { .. }
                     );
                 if slot.report.apply(event) {
+                    slot.prompt_session_changed |= replaces_session;
                     if revokes_prompt {
                         slot.revoke_prompt();
                     }
