@@ -81,6 +81,7 @@ case "${1:-}" in
     pnpm --dir web test
     pnpm --dir web build
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json pane_question
+    "$soda_cargo" test --release --locked --quiet -p sodactl pane_question
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib pane_question -- --test-threads=4
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \

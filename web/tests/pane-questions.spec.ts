@@ -190,6 +190,36 @@ test('actual CLI receives edited text, a dragged and keyboard-adjusted order, an
   expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(1);
 });
 
+test('actual CLI and Chromium handle a full Unicode edit through the production WebSocket', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const initial = '🗾'.repeat(10_000);
+  const changed = '📃'.repeat(10_000);
+  const run = await launch(page, soda, '長い文面', 20_000, false, [
+    { id: 'edit', type: 'edit', label: '長い原稿', required: true, text: initial },
+    { id: 'context', type: 'text', label: '補足', required: true },
+  ]);
+  const dialog = questionDialog(page);
+  const edit = dialog.getByRole('textbox', { name: '長い原稿' });
+  await expect(edit).toHaveValue(initial);
+  await edit.fill(changed + '。');
+  await dialog.getByRole('textbox', { name: '補足' }).fill('補足する');
+  const submit = dialog.getByRole('button', { name: '回答を送る' });
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('入力の長さ');
+  expect(await run.result()).toBeNull();
+  await edit.fill(changed);
+  await submit.click();
+  await expect.poll(run.result).toEqual({
+    status: 'answered', edited: ['edit'], answers: { edit: changed, context: '補足する' },
+  });
+  await expect(dialog).not.toBeVisible();
+  await expect(input(page)).toBeFocused();
+  expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(1);
+});
+
 test('another browser can resolve a question, then reconnect restores one pending form without replay', async ({ page, context, soda }) => {
   const wire = frames(page);
   let route: WebSocketRoute | null = null;
