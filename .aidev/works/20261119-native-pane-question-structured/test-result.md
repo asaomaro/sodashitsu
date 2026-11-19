@@ -43,3 +43,11 @@ smoke: pass (exit 0)
 ## 独立最終レビュー後の修正
 
 実Chromiumで行数1と2の編集欄がともに68pxになることを修正前のアセットで再現した。行数を反映する高さと画面からのフォント継承を編集欄に指定した。設定の異なる2つの欄の高さ、既定の等幅フォントと解除時の計算済みフォント、変更しない欄を編集IDへ入れない実sodactlの結果を、更新後の実ブラウザーで確認した。負対照の記録は行末空白のみを取り除いた。[実出力](negative-edit-style.log)
+
+表示修正後の製品 7b1f967 を隔離し、同じ配布用条件でRust24件・Vue527件・Chromium7件、合計558件が通過した。恒久のsmoke設定49件を復元し、追跡差分なし。実Chromiumの高さとフォントを、現在の配布用アセットで確認した。記録のログは行末空白だけを除き、元のSHA-256も保存した。[再検証の実出力](external-pane-question-structured.log) [検証情報](external-pane-question-structured.json)
+
+```text
+smoke: 20261119-native-pane-question-structured
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --pane-questions-web
+smoke: pass (exit 0)
+```

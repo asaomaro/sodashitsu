@@ -42,3 +42,10 @@ CHECK: findings
 FINDINGS: 1
 
 - [should] 編集欄の既定min-heightと既定フォントのため、rows 1・2・3の実測値が同じで、mono falseも等幅のままになる。現在の配布用アセットと実Chromeで再現した。根拠 web/src/components/PaneQuestions.vue:333 [conv:-]
+
+## R2 — 独立最終レビュー
+
+CHECK: ok
+FINDINGS: 0
+
+製品7b1f967の編集欄の表示と実測、IME、並べ替え後のフォーカス、行別選択、通常WebSocketとCLIによる回答の再照合、負対照、隔離した配布用558件を確認した。

@@ -140,3 +140,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **Linuxの操作元から、引き受けた依頼で実PTYを起動する経路を受け入れた。** 実WebSocketで引き受けた同じ通常接続から、設定プロジェクトのClaude CodeまたはCodexを新しいタブで一度だけ起動する。配布用 `060b3ea` でRust809件と実起動1件、独立最終R3は指摘0件。T7の残りは拡張の依頼元、SSH中継と画面、`task.prompt`、専用デスクトップへの接続。 [検証記録](../20261119-native-operator-launch/test-result.md)
 
 **ローカルVue端末のクリップボード画像を受け入れた。** LinuxでPNG・JPEG・GIF・WebPを保存し、現在の実PTYへパスを渡せる。元run・フォーカスの消失では保留を破棄し、非公開領域に保存、期限切れと異常終了時の準備を回収する。配布用 `67b345b` のRust12件・Vue525件・Chromium10件、最終独立R3は指摘0件。SSH先の画像、任意ファイル、端末内画像表示、スタンドアロンTUIの画像はT9・T13で続ける。 [検証記録](../20261119-native-terminal-clipboard-image/test-result.md)
+
+**ローカルVueの複合質問を受け入れた。** 実ペインのsodactlで文面編集、並べ替え、表の行別選択を要求できる。実Chromiumと実CLIでIME、編集ID、キーボード・ドラッグ、フォーカス、10,000 Unicodeコードポイントの回答を確認した。隔離配布用7b1f967の558件と最終独立R2が通過。SSH先、画像・音・コード・成果物、条件分岐とTUIは後続。 [検証記録](../20261119-native-pane-question-structured/test-result.md)

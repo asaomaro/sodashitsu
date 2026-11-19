@@ -83,3 +83,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **Linuxの操作元で、引き受けた依頼から実PTYを起動できる。** 同じ通常ログインと実WebSocketで引き受けた人が明示操作すると、設定したプロジェクトでClaude CodeまたはCodexを新しいタブに一度だけ起動する。配布用 `060b3ea` でRust809件と実起動1件、独立最終R3の指摘0件。拡張からの依頼、SSH中継・画面・追加指示の結線はT7で続ける。 [利用手順](../operator-requests.md) [検証記録](../../.aidev/works/20261119-native-operator-launch/test-result.md)
 
 **LinuxのVue端末で画像を貼れる。** 現行runにだけ、PNG・JPEG・GIF・WebPを16 MiBまで保存してパスを貼る。通常ペーストのテキスト優先、Ctrl+V、IME、切替時の保留の破棄を実PTYで確認した。配布用 `67b345b` の547件と独立最終R3が通った。SSH先・任意ファイル・端末内画像・TUI向けは上位計画に残る。 [利用手順](../web.md#クリップボードの画像) [検証記録](../../.aidev/works/20261119-native-terminal-clipboard-image/test-result.md)
+
+**Linuxのペイン内質問で文面の編集、優先順の並べ替え、表の行別選択ができる。** 実sodactlから通常WSを通し、VueでIME・キーボード・ドラッグを操作できる。初期文面から変わった欄のIDを回答と一緒に返す。配布用7b1f967のRust24件、Vue527件、Chromium7件、独立最終R2の指摘0件。SSH先、メディア、条件分岐、独立したTUIは後続。 [利用手順](../pane-questions.md) [検証記録](../../.aidev/works/20261119-native-pane-question-structured/test-result.md)
