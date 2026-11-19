@@ -557,3 +557,53 @@ async fn scoped_list_rejects_a_root_replacement_observed_during_enumeration() {
     .0
     .unwrap();
 }
+
+#[tokio::test]
+async fn scoped_subdirectory_list_rejects_a_root_swap_observed_in_the_child() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let previous = temp.0.join("previous");
+    let replacement = temp.0.join("replacement");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    for name in ["a", "b"] {
+        fs::write(root.join("docs").join(name), b"fixture").unwrap();
+    }
+
+    run(move |ctx| {
+        let expected = project_instance(ctx, &root)?;
+        let pinned = open_project(ctx, &root)?;
+        let now = Instant::now();
+        let mut entries = 0;
+        let result = list_from_scoped_root(
+            ctx,
+            pinned,
+            &expected,
+            &RelativePath::parse("docs")?,
+            cutoff(),
+            || {
+                entries += 1;
+                match entries {
+                    1 => {
+                        fs::rename(&root, &previous).unwrap();
+                        fs::create_dir_all(root.join("docs")).unwrap();
+                    }
+                    2 => {
+                        fs::rename(&root, &replacement).unwrap();
+                        fs::rename(&previous, &root).unwrap();
+                    }
+                    _ => unreachable!("two fixture names"),
+                }
+                now
+            },
+        );
+        if previous.exists() {
+            fs::rename(&root, &replacement).unwrap();
+            fs::rename(&previous, &root).unwrap();
+        }
+        assert_eq!(result.unwrap_err(), Error::Stale);
+        Ok(())
+    })
+    .await
+    .0
+    .unwrap();
+}

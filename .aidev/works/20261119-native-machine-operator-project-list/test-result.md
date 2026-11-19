@@ -58,3 +58,42 @@ AとBの実PTY・専用ソケットの対象試験1件、ローカルNDJSONの�
 ```json
 {"actual_open_ssh_project_read": true, "sdk_runs": ["rust", "node", "rust", "node"], "utf8_bytes": 65536, "directory_listings": 8, "read_and_list_share_capacity": true, "stopped_pane_denied": true, "closed_app_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
 ```
+
+## 配布用ビルドの受け入れ
+
+切り離したコミット `8ee96a5` と専用HOMEでRust 109件、Node.js SDK 14件、実プロセス結合4種が通過した。接続先Bで稼働する二種類の拡張から、操作元Aで合計4つの担当を起動した。操作元にも同名のサブディレクトリと異なるファイルを置き、ルートと子の一覧各4件、本文読み取り4件で接続先の結果を確認した。処理枠は読み取りと一覧を合わせて2件。既存の起動承認と追加指示、OpenSSHの中継も通過した。 [生ログ](external-machine-operator-project-list-r1.log) [証跡](external-machine-operator-project-list-r1.json)
+
+- AC1 現在の担当から同梱CLIを実行し、環境・別run・通常ペイン・停止を拒否した。
+- AC2 Bの元Actor、run、引受、固定した物理PJを照合した。取得中にPJが置き換わると結果を捨て、元に戻しても前の資格を返さない。
+- AC3 ルートと子、シンボリックリンクと越境の拒否、通常一覧と同じ順序、最大のエスケープ済み一覧と出力の形を確認した。
+- AC4 既存と同じ実行内の資格、専用チャネル、共通の期限と枠を確認した。受付を二件保持すると三件目を拒否した。
+- AC5 実A/B・実PTY・OpenSSHで8件の一覧を取得し、Aの結果の混入、停止と回線・アプリ・PJの失効を検証した。
+
+```text
+smoke: pass (exit 0)
+```
+
+## 子で観測した元ルートの差し替え
+
+サブディレクトリの項目を検査する直前にルートを置換した。子自身の位置不一致を認識して一覧全体を捨て、同じ時点でルートも再確認した。30件のファイル操作が成功した。修正前コミットに回帰試験だけ加えると、ルートを戻した後に古い部分一覧を返して失敗した。
+
+```text
+running 1 test
+
+thread 'tokio-rt-worker' (2329117) panicked at crates/workspace-files/src/fs/tests.rs:603:27:
+called `Result::unwrap_err()` on an `Ok` value: ListReply { path: RelativePath { bytes: 4 }, entries: [Entry { name: Name { bytes: 1 }, kind: File }], limited: false, skipped: 1 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'fs::tests::scoped_subdirectory_list_rejects_a_root_swap_observed_in_the_child' (2329115) panicked at crates/workspace-files/src/fs/tests.rs:608:6:
+called `Result::unwrap()` on an `Err` value: Internal
+test fs::tests::scoped_subdirectory_list_rejects_a_root_swap_observed_in_the_child ... FAILED
+
+failures:
+
+failures:
+    fs::tests::scoped_subdirectory_list_rejects_a_root_swap_observed_in_the_child
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
+```

@@ -305,9 +305,22 @@ fn list_from_scoped_root(
 ) -> Result<ListReply> {
     with_scoped_root(context, pinned, expected, |context, pinned| {
         let parts: Vec<_> = path.components().collect();
-        let parents = child_directories(context, pinned, &parts)?;
+        let invalidated = AtomicBool::new(false);
+        let mut parents = child_directories(context, pinned, &parts)?;
+        if !parts.is_empty() {
+            // An entry can disappear without invalidating the directory.
+            // Remember a failure of the directory's own name checks separately.
+            let listed = parents.pop().expect("child directory");
+            parents.push(listed.observe_invalidation(&invalidated));
+        }
         verify(context, &parents)?;
-        list_open_directories(context, &parents, path, cutoff, now)
+        let outcome =
+            list_open_directories(context, &parents, path, cutoff, now, Some(&invalidated));
+        if invalidated.load(Ordering::Relaxed) {
+            verify(context, &parents)?;
+            return Err(Error::Changed);
+        }
+        outcome
     })
 }
 
@@ -320,7 +333,7 @@ fn list_with_clock(
 ) -> Result<ListReply> {
     let parts: Vec<_> = path.components().collect();
     let parents = parents(context, project, &parts)?;
-    list_open_directories(context, &parents, path, cutoff, now)
+    list_open_directories(context, &parents, path, cutoff, now, None)
 }
 
 fn list_open_directories(
@@ -329,6 +342,7 @@ fn list_open_directories(
     path: &RelativePath,
     cutoff: Instant,
     mut now: impl FnMut() -> Instant,
+    observed_child: Option<&AtomicBool>,
 ) -> Result<ListReply> {
     let parent = parents.last().expect("root");
     let names = parent
@@ -364,6 +378,9 @@ fn list_open_directories(
                 return Err(persistence(e));
             }
             _ => {
+                if observed_child.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                    return Err(Error::Changed);
+                }
                 skipped += 1;
                 continue;
             }
