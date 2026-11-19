@@ -1,0 +1,70 @@
+{
+  "product_head": "0f8bb8b941838fc19ad06dff4e8417251503f14b",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "restored_smoke_entries": 52,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 189,
+  "rust_groups": [
+    30,
+    5,
+    9,
+    9,
+    0,
+    9,
+    3,
+    44,
+    12,
+    26,
+    16,
+    2,
+    0,
+    2,
+    4,
+    7,
+    11
+  ],
+  "rust_ignored": 0,
+  "node": 14,
+  "operator": [
+    {
+      "scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs",
+      "pages": [
+        4,
+        2
+      ],
+      "prepared_instruction_bytes": 65536,
+      "ssh_links": 5,
+      "verified_actor_resume_refusal": true,
+      "operator_pty_launches": 2,
+      "restored_shells": 2,
+      "overlapping_approvals": 2,
+      "known_engine_unavailable": true,
+      "sdk_activation_results": [
+        "rust:launched",
+        "node:launched",
+        "rust:engine_unavailable",
+        "node:engine_unavailable"
+      ],
+      "foreign_extensions_denied": 2,
+      "finish_denied": [
+        "different_actor",
+        "duplicate",
+        "resumed_realm"
+      ],
+      "queued_instructions": [
+        "rust",
+        "node"
+      ],
+      "additional_pty_input_bytes": 0,
+      "public_http_has_no_private_data": true,
+      "project_replacement_invalidates": true
+    }
+  ],
+  "existing_bridge": [],
+  "existing_ssh": [],
+  "log_sha256": "eacffba525c9245dfa98799c996aae13b98210005cdf0630e0ac39f3b85b7025"
+}
