@@ -1,0 +1,44 @@
+{
+  "product_head": "3f68544a519fa23a9d0d8ec27703120c2b9a2795",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "f3bf7b5cf86cb84dd225a5e814b080296a4d3f4eff092fcc5403b673bf391dd3",
+  "restored_smoke_entries": 51,
+  "exit": 4,
+  "external_tracked_clean": true,
+  "rust": 140,
+  "rust_groups": [
+    32,
+    6,
+    0,
+    40,
+    12,
+    0,
+    45,
+    5
+  ],
+  "rust_ignored": 2,
+  "node": 0,
+  "operator": [
+    {
+      "scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs",
+      "pages": [
+        4,
+        1
+      ],
+      "prepared_instruction_bytes": 65536,
+      "ssh_links": 5,
+      "verified_actor_resume_refusal": true,
+      "operator_pty_launches": 2,
+      "restored_shells": 2,
+      "overlapping_approvals": 2,
+      "known_engine_unavailable": true,
+      "public_http_has_no_private_data": true,
+      "project_replacement_invalidates": true
+    }
+  ],
+  "existing_bridge": [],
+  "existing_ssh": [],
+  "log_sha256": "424fbfc83ee0c0909ea33c70ae89fea505287d85d07bc9db1b115658e1977f26"
+}

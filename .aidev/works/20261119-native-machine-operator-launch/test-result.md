@@ -36,12 +36,24 @@ AssertionError: promise rejected "Error: machine_unavailable { …(2) }" instead
 
 独立レビュー後に、Aが起動を確定し実PTYへ入る直前で止めて、作業ディレクトリを0755にするとCLIを起動できた。生の出力を記録した。修正後の同じ実A/Bソケット試験では葉と上位ディレクトリの両方で `failed / project_changed` となり、実行マーカーもなかった。A/Bの対象5件が通過した。[負対照の全出力](negative-pty-privacy.log)
 
+再検証の1回目は担当起動の配布試験が通り、その後の既存SSHフィクスチャがホスト鍵拒否の箇所でリセットを観測して終了した。隔離ビルドの製品と試験のソースを保ったまま同じ検証を再試行し、最後まで通過した。[全出力](external-machine-operator-r3.log) [検証情報](external-machine-operator-r3.json)
+
+```text
+Socket exception: Connection reset by peer (104)
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_ssh.py", line 768, in <module>
+    assert not peer.errors and peer.executions == accepted_links and len(peer.processes) == accepted_links
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1)
+```
+
 ## 受け入れ基準ごとの判定
 
 - AC1 pass — 現行ログインと通常のWebSocketでのみ操作を受理し、選択した物理接続、応答の欄、同じ操作IDの再取得、別画面の拒否を確認した。
-- AC2 pass — 両SDKの依頼から保持済みの64 KiBの本文をAの固定CLIへ単一引数として渡した。実PTYのrunと応答が一致し、保存文書は指示を含まなかった。
+- AC2 pass — 両SDKの依頼から保持済みの64 KiBの本文をAの固定CLIへ単一引数として渡した。実PTYのrunと応答が一致し、保存文書は指示を含まなかった。子がCLIを実行する直前の権限変更も拒否した。
 - AC3 pass — B引受確定後に応答を失うケースでAの状態は `unknown`、Bの実受信は1回だった。Bプロジェクトを差し替えた場合と初回承認のA画面を切断した場合は、確定前に起動を止めた。
-- AC4 pass — Linuxの隔離配布用で実OpenSSHとRust/NodeのSDK、実PTY、停止、通常シェルの復元が通過した。Vue修正後は、実ChromiumでSSH先を開き、利用者の入力が遠隔ペインに届き、既存の画面切替と再接続が機能することを確認した。
+- AC4 pass — Linuxの隔離配布用で実OpenSSHとRust/NodeのSDK、実PTY、停止、通常シェルの復元が通過した。同時の2回の承認は、各依頼につき1回のB引受、1回の照合、Aの1回の起動になった。CLIがなければ既知の失敗を返し、ペインの構成と実行回数は変わらなかった。Vue修正後は、実ChromiumでSSH先を開き、入力が遠隔ペインに届き、既存の画面切替と再接続が機能することを確認した。
 
 ## 起動確認
 
@@ -61,9 +73,17 @@ $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machi
 smoke: pass (exit 0)
 ```
 
+最後の製品 `3f68544` は、同じ隔離worktreeで変更に関係するRust 140件と実起動2本が通過した。PTYと起動準備の単体、既存のローカル操作を含むサーバー試験、5件のA/BのHTTP試験を検証し直した。実起動は拡張の担当起動と既存のOpenSSHの2本。機能識別子とアセットは `be008af` 以降同じため、Vueは上の検証結果を使う。恒久smoke51件は同じバイト列に復元した。[再検証の全出力](external-machine-operator-r4.log) [再検証の検証情報](external-machine-operator-r4.json)
+
+```text
+smoke: 20261119-native-machine-operator-launch
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && sh /tmp/soda-native-machine-operator-r3-release.sh
+smoke: pass (exit 0)
+```
+
 ## 静的検査
 
-変更したRustファイルの整形と `git diff --check` は通過した。Clippyのserver限定実行は完了し、起動ジョブのenumのサイズ差と既存コードの警告が残った。警告をすべてエラーにすると、未変更の `crates/protocol/src/pane_invocation.rs:55` の `chunks_exact_to_as_chunks` で止まる。
+変更したRustファイルの整形と、製品差分の `git diff --check` は通過した。Clippyのserver限定実行は完了し、起動ジョブのenumのサイズ差と既存コードの警告が残った。警告をすべてエラーにすると、未変更の `crates/protocol/src/pane_invocation.rs:55` の `chunks_exact_to_as_chunks` で止まる。
 
 ## この工程の検証範囲
 

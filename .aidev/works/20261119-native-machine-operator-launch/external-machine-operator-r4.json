@@ -1,0 +1,70 @@
+{
+  "product_head": "3f68544a519fa23a9d0d8ec27703120c2b9a2795",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "f3bf7b5cf86cb84dd225a5e814b080296a4d3f4eff092fcc5403b673bf391dd3",
+  "restored_smoke_entries": 51,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 140,
+  "rust_groups": [
+    32,
+    6,
+    0,
+    40,
+    12,
+    0,
+    45,
+    5
+  ],
+  "rust_ignored": 2,
+  "node": 0,
+  "operator": [
+    {
+      "scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs",
+      "pages": [
+        4,
+        1
+      ],
+      "prepared_instruction_bytes": 65536,
+      "ssh_links": 5,
+      "verified_actor_resume_refusal": true,
+      "operator_pty_launches": 2,
+      "restored_shells": 2,
+      "overlapping_approvals": 2,
+      "known_engine_unavailable": true,
+      "public_http_has_no_private_data": true,
+      "project_replacement_invalidates": true
+    }
+  ],
+  "existing_bridge": [],
+  "existing_ssh": [
+    {
+      "scope": "actual A/system OpenSSH/native stdio bridge/actual B; Linux, kernel peer, scoped HTTP and WS",
+      "a_server_processes": 3,
+      "b_server_processes": 1,
+      "native_bridge_processes": 2,
+      "authenticated_links": 2,
+      "actual_cli_management_and_scoped_reads": false,
+      "hostkey_rejection_cases": 1,
+      "actual_hello_and_ping_pong": true,
+      "a_stop_joins_ssh_children": true,
+      "native_restart_preserves_profile_ids": true,
+      "b_pty_run_preserved": true,
+      "private_home_config_keys_known_hosts": true,
+      "actual_management_scope_open": true,
+      "actual_scoped_http": true,
+      "actual_stale_http_connection_rejected": true,
+      "same_uuid_isolated": true,
+      "actual_scoped_ws": true,
+      "actual_unpinned_and_mismatched_ws_rejected": true,
+      "actual_large_native_ws_state": true,
+      "logout_other_owner_preserved": true,
+      "foreign_b_realm_input_denied": true,
+      "actual_summary_demand_and_changes": true,
+      "actual_second_uid_process_tested": false
+    }
+  ],
+  "log_sha256": "43a8981b9ccba00012e546f9f6656745226ae1a4508c58638f5e1baea54ddf7e"
+}
