@@ -223,6 +223,10 @@ impl Draft {
             .then(|| self.0.trigger.next(now, false))
             .flatten()
     }
+
+    pub(super) fn disable(&mut self) {
+        self.0.enabled = false;
+    }
 }
 
 impl<'de> Deserialize<'de> for Draft {

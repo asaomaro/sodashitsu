@@ -1,11 +1,16 @@
 //! Schedule definitions and UTC time for native Sodashitsu.
 mod definition;
+mod state;
 pub use definition::{Action, Draft, Id, MAX_DRAFT_BYTES, Trigger, UtcMillis};
+pub use state::{Completion, Document, Job, ResultKind, Run, RunState, StartMode, Started};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid,
     Limit,
+    NotFound,
+    Conflict,
+    Busy,
 }
 
 impl std::fmt::Display for Error {
@@ -13,6 +18,9 @@ impl std::fmt::Display for Error {
         f.write_str(match self {
             Self::Invalid => "invalid schedule data",
             Self::Limit => "schedule limit exceeded",
+            Self::NotFound => "schedule or run not found",
+            Self::Conflict => "schedule state changed",
+            Self::Busy => "schedule is running or capacity exhausted",
         })
     }
 }
