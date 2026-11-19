@@ -1,0 +1,50 @@
+smoke: 20261119-native-machine-operator-result
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-tasks machine_operator && cargo test --release --locked --quiet -p sodashitsu-server --lib machine_operator_ -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-extension-sdk --test tasks && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE"
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 761 filtered out; finished in 2.02s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 758 filtered out; finished in 4.68s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+✔ task helpers use exact five current methods and immutable results (14.998972ms)
+✔ prepare uses a bounded snapshot while caller changes its input (2.157369ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (6.121787ms)
+✔ prepare rejects mismatched selected kind and task file replies (2.145427ms)
+✔ known ID helpers reject a valid status belonging to another task (2.515655ms)
+✔ status boundary enforces current nullability states cancel and save effects (6.37475ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.566495ms)
+✔ unadvertised task method is rejected before transport (1.087246ms)
+✔ accepted escaped path fits the larger status envelope (7.177723ms)
+✔ sent timeout and abort remain unknown without automatic start replay (184.58371ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.80013ms)
+✔ operator methods check capabilities and correlate the same application and request (3.502016ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (3.111389ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 303.146865
+{"scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs", "pages": [4, 2], "prepared_instruction_bytes": 65536, "ssh_links": 5, "verified_actor_resume_refusal": true, "operator_pty_launches": 2, "restored_shells": 2, "overlapping_approvals": 2, "known_engine_unavailable": true, "sdk_activation_results": ["rust:launched", "node:launched", "rust:engine_unavailable", "node:engine_unavailable"], "foreign_extensions_denied": 2, "finish_denied": ["different_actor", "duplicate", "resumed_realm"], "public_http_has_no_private_data": true, "project_replacement_invalidates": true}
+smoke: pass (exit 0)

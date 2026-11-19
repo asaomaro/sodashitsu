@@ -95,3 +95,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **別マシンBの拡張起動依頼を、操作元Aの現在の接続で受け渡せる。** Aの認証済み一覧と内部の引受・照合、Bの一件の引受と64 KiBの当初の本文、物理接続・作業先・期限を確認した。通常SSH経路の二重Closeも修正した。配布用 `3b6ea6a` のRust851件・Node12件・実起動3本、`288e700` の引受応答喪失を含む再検証2件、最終独立R2の指摘0件。Aの公開承認と実担当起動、Bの作業ツール、追加指示と画面は後続。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-relay/test-result.md)
 
 **別マシンの担当起動を実PTYとVueで受け入れた。** Linuxの実OpenSSHとRust・Node拡張で、操作元の明示承認、当初の指示、実PTYの一回起動、CLI不在、通常シェルとしての復元を確認した。Vueで現在の依頼一覧と承認、結果照会、操作元のペインを開ける。`df3f4f8` の隔離配布用でVue532件・Chromium2件、両工程の独立最終再レビューは指摘0件。Bの拡張への結果通知、追加指示とBの作業用ツールを進める。 [起動の検証](../../.aidev/works/20261119-native-machine-operator-launch/test-result.md) [Vueの検証](../../.aidev/works/20261119-native-machine-operator-web/test-result.md)
+
+**操作元の担当起動結果を、接続先のRust・Node拡張から照会できる。** 実OpenSSHで成功とCLI不在を両SDKに返し、接続先で一回受理する。配布用 `0f40a44` はRust871件・Node SDK13件・実プロセス3件。切断後の内部起動先保持を直した `a51ae67` は対象Rust29件・Node SDK13件・実OpenSSH1件を確認し、独立再レビューの残指摘0件。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-result/test-result.md)

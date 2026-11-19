@@ -62,3 +62,11 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 764 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## R2の配布用再検証
+
+製品 `a51ae6720871d506364a1363f4a3e4ae118a508a` の隔離配布用で、専用通信8件、Bの領域4件、Aの起動7件、Rust SDK10件（Rust計29件）、Node SDK13件、実OpenSSHシナリオ1件が成功した。設定52入口をバイト単位で復元し、外部worktreeの追跡対象に変更はなかった。
+
+両SDKでそれぞれ起動成功と `engine_unavailable` を取得した。相手の拡張から取得した成功済みの実UUIDを指定し、双方で `task_not_found` を確認した。同じ実OpenSSHの専用経路で別Actorの `Finish` が404、元Actorの一回目は200、二回目は409、同じrealmを再開した別の物理接続は404であった。
+
+[再検証ログ](external-machine-operator-r2.log)と[集計・環境](external-machine-operator-r2.json)を保存した。R1の通常SSHと通常ブリッジはR1の隔離配布試験ですでに確認しており、R2は変更に関係する対象を再実行した。
