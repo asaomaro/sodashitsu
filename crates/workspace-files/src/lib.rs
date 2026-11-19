@@ -11,7 +11,7 @@ mod ticket;
 mod values;
 pub use fs::{
     ReadData, list, list_scoped, open_project, pinned_project_instance, project, project_instance,
-    read, read_bounded, read_scoped_bounded, save, search,
+    read, read_bounded, read_scoped_bounded, save, search, search_scoped,
 };
 pub use replies::{Entry, EntryKind, ListReply, Match, ReadReply, ScopeReply, SearchReply};
 pub use requests::{

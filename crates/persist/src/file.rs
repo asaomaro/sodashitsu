@@ -551,6 +551,27 @@ impl<'op> ParentDir<'op> {
         check_context(self.context, context)?;
         descriptor_metadata(&self.file)
     }
+    /// Duplicate the pinned descriptor within the same operation and preserve name observations.
+    pub fn duplicate(&self, context: &Context) -> Result<Self> {
+        check_context(self.context, context)?;
+        context.ensure_live()?;
+        let file = self
+            .file
+            .try_clone()
+            .map_err(|error| io(error, Stage::Open))?;
+        context.ensure_live()?;
+        Ok(Self {
+            file,
+            context: self.context,
+            logical: self.logical.clone(),
+            canonical: self.canonical.clone(),
+            identity: self.identity,
+            policy: self.policy,
+            exact: self.exact,
+            invalidation: self.invalidation,
+        })
+    }
+
     /// Keep observations of this pinned name even if it is restored before the caller returns.
     pub fn observe_invalidation<'a>(self, flag: &'a AtomicBool) -> ParentDir<'a>
     where

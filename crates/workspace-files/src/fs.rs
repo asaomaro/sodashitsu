@@ -11,7 +11,7 @@ use std::{
 };
 mod search;
 mod write;
-pub use search::search;
+pub use search::{search, search_scoped};
 pub use write::save;
 
 pub(super) fn persistence(error: sodashitsu_persist::Error) -> Error {
@@ -106,7 +106,7 @@ pub(super) fn parents<'op>(
     if root.identity() != project.identity || managed_root(root.path()) {
         return Err(Error::Changed);
     }
-    let parents = child_directories(context, root, components)?;
+    let parents = child_directories(context, root, components, None)?;
     verify(context, &parents)?;
     Ok(parents)
 }
@@ -115,11 +115,16 @@ fn child_directories<'op>(
     context: &'op Context,
     root: ParentDir<'op>,
     components: &[&str],
+    observe_child: Option<&'op AtomicBool>,
 ) -> Result<Vec<ParentDir<'op>>> {
     let mut parents = vec![root];
     for name in components {
         let next = ParentDir::open_child(context, parents.last().expect("root"), Path::new(name))
             .map_err(persistence)?;
+        let next = match observe_child {
+            Some(flag) => next.observe_invalidation(flag),
+            None => next,
+        };
         parents.push(next);
     }
     Ok(parents)
@@ -163,7 +168,7 @@ pub fn read_bounded(
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
-    read_inner(context, project, None, path, max_bytes)
+    read_inner(context, project, None, None, path, max_bytes)
 }
 
 /// Read from a uniquely identified project and distinguish a stale root from a changed file.
@@ -191,7 +196,7 @@ fn read_from_scoped_root<'op>(
             root: root.to_owned(),
             identity: pinned.identity(),
         };
-        read_inner(context, &project, Some(pinned), path, max_bytes)
+        read_inner(context, &project, Some(pinned), None, path, max_bytes)
     })
 }
 
@@ -222,6 +227,7 @@ fn read_inner<'op>(
     context: &'op Context,
     project: &ProjectSpec,
     pinned: Option<ParentDir<'op>>,
+    observe_child: Option<&'op AtomicBool>,
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
@@ -231,7 +237,7 @@ fn read_inner<'op>(
     let mut parts: Vec<_> = path.as_str().split('/').collect();
     let name = parts.pop().ok_or(Error::Invalid)?;
     let parents = if let Some(root) = pinned {
-        let parents = child_directories(context, root, &parts)?;
+        let parents = child_directories(context, root, &parts, observe_child)?;
         verify(context, &parents)?;
         parents
     } else {
@@ -306,13 +312,7 @@ fn list_from_scoped_root(
     with_scoped_root(context, pinned, expected, |context, pinned| {
         let parts: Vec<_> = path.components().collect();
         let invalidated = AtomicBool::new(false);
-        let mut parents = child_directories(context, pinned, &parts)?;
-        if !parts.is_empty() {
-            // An entry can disappear without invalidating the directory.
-            // Remember a failure of the directory's own name checks separately.
-            let listed = parents.pop().expect("child directory");
-            parents.push(listed.observe_invalidation(&invalidated));
-        }
+        let parents = child_directories(context, pinned, &parts, Some(&invalidated))?;
         verify(context, &parents)?;
         let outcome =
             list_open_directories(context, &parents, path, cutoff, now, Some(&invalidated));

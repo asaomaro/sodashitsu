@@ -8,30 +8,88 @@ pub fn search(
     case_sensitive: bool,
     cutoff: Instant,
 ) -> Result<SearchReply> {
-    let mut search = Search {
+    search_project(
         context,
         project,
-        needle: if case_sensitive {
-            query.as_str().to_owned()
-        } else {
-            query.as_str().to_lowercase()
-        },
+        None,
+        path,
+        query,
         mode,
         case_sensitive,
         cutoff,
-        visited: 0,
-        skipped: 0,
-        limited: false,
-        matches: Vec::new(),
-    };
-    search.walk(path, 0)?;
-    let parents = parents(context, project, &[])?;
+    )
+}
+
+/// Search from the same bound root across all directory and file visits.
+pub fn search_scoped(
+    context: &Context,
+    root: &Path,
+    expected: &ProjectInstance,
+    path: &RelativePath,
+    query: &Query,
+    mode: SearchMode,
+    case_sensitive: bool,
+    cutoff: Instant,
+) -> Result<SearchReply> {
+    let pinned = open_project(context, root).map_err(scoped_root_error)?;
+    with_scoped_root(context, pinned, expected, |context, pinned| {
+        let project = ProjectSpec {
+            root: root.to_owned(),
+            identity: pinned.identity(),
+        };
+        let invalidated = AtomicBool::new(false);
+        let scoped = Scoped {
+            root: &pinned,
+            invalidated: &invalidated,
+        };
+        search_project(
+            context,
+            &project,
+            Some(scoped),
+            path,
+            query,
+            mode,
+            case_sensitive,
+            cutoff,
+        )
+    })
+}
+
+struct Scoped<'a> {
+    root: &'a ParentDir<'a>,
+    invalidated: &'a AtomicBool,
+}
+
+fn search_project<'a>(
+    context: &'a Context,
+    project: &'a ProjectSpec,
+    scoped: Option<Scoped<'a>>,
+    path: &RelativePath,
+    query: &Query,
+    mode: SearchMode,
+    case_sensitive: bool,
+    cutoff: Instant,
+) -> Result<SearchReply> {
+    let mut search = Search::new(
+        context,
+        project,
+        scoped,
+        query,
+        mode,
+        case_sensitive,
+        cutoff,
+    );
+    let walked = search.walk(path, 0);
+    search.check_directories()?;
+    walked?;
+    let parents = search.directories(&[])?;
     verify(context, &parents)?;
     SearchReply::new(search.matches, search.limited, search.skipped)
 }
 struct Search<'a> {
     context: &'a Context,
     project: &'a ProjectSpec,
+    scoped: Option<Scoped<'a>>,
     needle: String,
     mode: SearchMode,
     case_sensitive: bool,
@@ -41,9 +99,83 @@ struct Search<'a> {
     limited: bool,
     matches: Vec<Match>,
 }
-impl Search<'_> {
+impl<'a> Search<'a> {
+    fn new(
+        context: &'a Context,
+        project: &'a ProjectSpec,
+        scoped: Option<Scoped<'a>>,
+        query: &Query,
+        mode: SearchMode,
+        case_sensitive: bool,
+        cutoff: Instant,
+    ) -> Self {
+        Self {
+            context,
+            project,
+            scoped,
+            needle: if case_sensitive {
+                query.as_str().to_owned()
+            } else {
+                query.as_str().to_lowercase()
+            },
+            mode,
+            case_sensitive,
+            cutoff,
+            visited: 0,
+            skipped: 0,
+            limited: false,
+            matches: Vec::new(),
+        }
+    }
+
+    fn check_directories(&self) -> Result<()> {
+        if let Some(scoped) = &self.scoped
+            && scoped.invalidated.load(Ordering::Relaxed)
+        {
+            scoped
+                .root
+                .verify_current(self.context)
+                .map_err(persistence)?;
+            return Err(Error::Changed);
+        }
+        Ok(())
+    }
+
+    fn directories(&self, parts: &[&str]) -> Result<Vec<ParentDir<'a>>> {
+        match &self.scoped {
+            Some(scoped) => {
+                let root = scoped.root.duplicate(self.context).map_err(persistence)?;
+                let directories =
+                    child_directories(self.context, root, parts, Some(scoped.invalidated))?;
+                verify(self.context, &directories)?;
+                Ok(directories)
+            }
+            None => parents(self.context, self.project, parts),
+        }
+    }
+
+    fn read_text(&self, file: &FilePath) -> Result<Text> {
+        let result = match &self.scoped {
+            Some(scoped) => {
+                let root = scoped.root.duplicate(self.context).map_err(persistence)?;
+                read_inner(
+                    self.context,
+                    self.project,
+                    Some(root),
+                    Some(scoped.invalidated),
+                    file,
+                    limits::TEXT_BYTES,
+                )
+            }
+            None => read(self.context, self.project, file),
+        };
+        self.check_directories()?;
+        result.map(|data| data.text)
+    }
+
     fn done(&mut self) -> Result<bool> {
         self.context.ensure_live().map_err(persistence)?;
+        self.check_directories()?;
         if self.visited >= limits::VISITS
             || self.matches.len() >= limits::SEARCH_MATCHES
             || Instant::now() >= self.cutoff
@@ -69,7 +201,7 @@ impl Search<'_> {
         // only bounded names; they do not retain a quadratic number of fds.
         let names = {
             let parts: Vec<_> = path.components().collect();
-            let parents = parents(self.context, self.project, &parts)?;
+            let parents = self.directories(&parts)?;
             let names = parents
                 .last()
                 .expect("root")
@@ -112,7 +244,7 @@ impl Search<'_> {
             };
             let metadata = {
                 let parts: Vec<_> = path.components().collect();
-                let parents = parents(self.context, self.project, &parts)?;
+                let parents = self.directories(&parts)?;
                 let result = parents
                     .last()
                     .expect("root")
@@ -120,6 +252,7 @@ impl Search<'_> {
                 verify(self.context, &parents)?;
                 result
             };
+            self.check_directories()?;
             let metadata = match metadata {
                 Ok(m) => m,
                 Err(e)
@@ -156,8 +289,8 @@ impl Search<'_> {
                         self.matches.push(Match::new(file, None, None)?);
                     }
                 } else {
-                    let text = match read(self.context, self.project, &file) {
-                        Ok(value) => value.text,
+                    let text = match self.read_text(&file) {
+                        Ok(text) => text,
                         Err(e)
                             if matches!(
                                 e,
@@ -194,5 +327,104 @@ impl Search<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::super::tests::{Temp, run};
+    use super::*;
+    use std::{fs, time::Duration};
+
+    #[tokio::test]
+    async fn scoped_search_keeps_name_and_content_rules_and_refuses_a_replaced_root() {
+        let temp = Temp::new();
+        let root = temp.0.join("original");
+        fs::create_dir_all(root.join("docs/folder")).unwrap();
+        fs::write(
+            root.join("docs/folder/NOTE.md"),
+            "first line\nneedle as content",
+        )
+        .unwrap();
+        fs::write(root.join("outside"), "needle outside scope").unwrap();
+        run(move |context| {
+            let project = project(context, &root)?;
+            let expected = project_instance(context, &root)?;
+            let path = RelativePath::parse("docs")?;
+            let cutoff = Instant::now() + Duration::from_secs(1);
+            for (mode, query) in [(SearchMode::Name, "note"), (SearchMode::Text, "NEEDLE")] {
+                let query = Query::parse(query)?;
+                let bound = search_scoped(
+                    context, &root, &expected, &path, &query, mode, false, cutoff,
+                )?;
+                let current = search(context, &project, &path, &query, mode, false, cutoff)?;
+                assert_eq!(bound.encode()?, current.encode()?);
+                assert_eq!(bound.matches().len(), 1);
+                assert_eq!(bound.matches()[0].path().as_str(), "docs/folder/NOTE.md");
+            }
+            let previous = root.with_extension("previous");
+            fs::rename(&root, previous).unwrap();
+            fs::create_dir_all(root.join("docs")).unwrap();
+            fs::write(root.join("docs/NOTE.md"), "replacement").unwrap();
+            assert_eq!(
+                search_scoped(
+                    context,
+                    &root,
+                    &expected,
+                    &path,
+                    &Query::parse("note")?,
+                    SearchMode::Name,
+                    false,
+                    cutoff
+                )
+                .unwrap_err(),
+                Error::Stale
+            );
+            Ok(())
+        })
+        .await
+        .0
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn scoped_search_remembers_a_child_name_mismatch_after_the_root_returns() {
+        let temp = Temp::new();
+        let root = temp.0.join("project");
+        let previous = temp.0.join("previous");
+        let replacement = temp.0.join("replacement");
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/note"), "fixture").unwrap();
+
+        run(move |context| {
+            let original = project(context, &root)?;
+            let pinned = open_project(context, &root)?;
+            let observed = AtomicBool::new(false);
+            let scope = Scoped {
+                root: &pinned,
+                invalidated: &observed,
+            };
+            let search = Search::new(
+                context,
+                &original,
+                Some(scope),
+                &Query::parse("fixture")?,
+                SearchMode::Text,
+                true,
+                Instant::now() + Duration::from_secs(1),
+            );
+            let directories = search.directories(&["docs"])?;
+            let child = directories.last().expect("docs");
+            fs::rename(&root, &previous).unwrap();
+            fs::create_dir_all(root.join("docs")).unwrap();
+            assert!(child.entry_metadata(context, Path::new("note")).is_err());
+            fs::rename(&root, &replacement).unwrap();
+            fs::rename(&previous, &root).unwrap();
+            assert_eq!(search.check_directories(), Err(Error::Changed));
+            Ok(())
+        })
+        .await
+        .0
+        .unwrap();
     }
 }
