@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
-import { imageFromPaste, readClipboardImage, type ClipboardImageInput } from '../clipboard-image';
+import { beginClipboardKey, clipboardKeyPress, imageFromPaste, readClipboardImage, type ClipboardImageInput } from '../clipboard-image';
 import type { Snapshot } from '../protocol';
 const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean}>();
 const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
@@ -12,7 +12,6 @@ let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefi
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
 let clipboardScope=new AbortController();
-let clipboardKeyRelease:(() => boolean)|null=null;
 let markReady!:()=>void;const mountedReady=new Promise<void>(resolve=>{markReady=resolve;});
 const handlers:(()=>void)[]=[];
 const allowed=()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
@@ -20,7 +19,7 @@ function send(value:string){if(allowed())emit('input',new TextEncoder().encode(v
 function clipboardImage(read:ClipboardImageInput['read'],fallback?:string,onFallback?:()=>void){
   emit('clipboardImage',{read,fallback,onFallback,scope:clipboardScope.signal,modes:()=>allowed()?snapshot?.header.input??null:null});
 }
-function resetClipboard(){clipboardScope.abort();clipboardScope=new AbortController();clipboardKeyRelease=null;}
+function resetClipboard(){clipboardScope.abort();clipboardScope=new AbortController();}
 function listen<K extends keyof HTMLElementEventMap>(element:HTMLElement,name:K,handler:(event:HTMLElementEventMap[K])=>void,capture=false){element.addEventListener(name,handler,capture);handlers.push(()=>element.removeEventListener(name,handler,capture));}
 function fit(){
   if(!term||!host.value||!snapshot||!props.resizable||props.blocked)return;
@@ -64,23 +63,19 @@ onMounted(async()=>{
     if(!allowed())return false;
     if(!snapshot)return false;
     const encoded=kittyKey(event,snapshot.header.input,layout);
-    if(props.clipboardImages&&event.code==='KeyV'){
-      if(event.type==='keyup'&&clipboardKeyRelease){
-        const guard=clipboardKeyRelease;
-        clipboardKeyRelease=null;
-        event.preventDefault();event.stopPropagation();
-        if(encoded)emit('input',new TextEncoder().encode(encoded),guard);
-        return false;
-      }
-      if(event.type==='keydown'&&event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.metaKey&&
-         event.key.toLowerCase()==='v'&&typeof navigator.clipboard?.read==='function'){
-        event.preventDefault();event.stopPropagation();
-        if(event.repeat&&clipboardKeyRelease)return false;
-        let fallback=false;
-        clipboardKeyRelease=()=>fallback;
-        clipboardImage(readClipboardImage,encoded??'\x16',()=>{fallback=true;});
-        return false;
-      }
+    const press=clipboardKeyPress(document,event);
+    if(press){
+      const bytes=encoded??(event.type==='keydown'?'\x16':'');
+      event.preventDefault();event.stopPropagation();
+      if(bytes&&press.scope===clipboardScope.signal)emit('input',new TextEncoder().encode(bytes),press.acceptsFallback);
+      return false;
+    }
+    if(props.clipboardImages&&event.code==='KeyV'&&event.type==='keydown'&&event.ctrlKey&&
+       !event.shiftKey&&!event.altKey&&!event.metaKey&&event.key.toLowerCase()==='v'&&typeof navigator.clipboard?.read==='function'){
+      event.preventDefault();event.stopPropagation();
+      const pressed=beginClipboardKey(document,clipboardScope.signal);
+      clipboardImage(readClipboardImage,encoded??'\x16',()=>{pressed.fallback=true;});
+      return false;
     }
     if(encoded===null)return true;
     event.preventDefault();event.stopPropagation();if(encoded)send(encoded);return false;

@@ -1,4 +1,4 @@
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Response } from '@playwright/test';
 import { activePane, create, frames, input, login, output, status, test } from './harness';
@@ -120,8 +120,46 @@ test('Ctrl+V reads a permitted image and falls back to the usual key when the cl
   await expect.poll(sent).toMatch(/\/clipboard-images\/soda-image-[0-9a-f-]+\.png$/);
   const path = sent();
   await page.evaluate(() => navigator.clipboard.writeText('plaintext'));
-  await terminal.press('Control+v');
-  await expect.poll(sent).toBe(path + '\x16');
+  await page.keyboard.down('Control');
+  try {
+    await page.keyboard.down('v');
+    await expect.poll(sent).toBe(path + '\x16');
+    await page.keyboard.down('v');
+    await page.keyboard.down('v');
+    await expect.poll(sent).toBe(path + '\x16\x16\x16');
+  } finally {
+    await page.keyboard.up('v');
+    await page.keyboard.up('Control');
+  }
+});
+
+test('a held Ctrl+V does not release a Kitty event into a newly focused terminal', async ({ page, context, soda }) => {
+  const wire = frames(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const program = join(soda.directory, 'kitty-terminal');
+  await writeFile(program, "#!/bin/sh\nprintf '\\033[>3uKITTY_READY\\n'\nexec /bin/cat\n", { mode: 0o700 });
+  await login(page, soda);
+  await create(page, soda, program);
+  const terminal = input(page);
+  await expect(output(page)).toContainText('KITTY_READY');
+  await page.evaluate(() => navigator.clipboard.writeText('plaintext'));
+  const offset = wire.bytes().length;
+  const sent = () => wire.bytes().subarray(offset).toString();
+  const pressed = '\x1b[118;5:1u';
+  await page.keyboard.down('Control');
+  try {
+    await page.keyboard.down('v');
+    await expect.poll(sent).toBe(pressed);
+    await page.getByRole('button', { name: 'ペイン名を変更', exact: true }).focus();
+    await expect(terminal).not.toBeFocused();
+    await terminal.focus();
+    await expect(terminal).toBeFocused();
+    await page.keyboard.up('v');
+  } finally {
+    await page.keyboard.up('Control');
+  }
+  await terminal.pressSequentially('CURRENT');
+  await expect.poll(sent).toBe(pressed + 'CURRENT');
 });
 
 test('a response received after focus leaves and returns cannot paste a late path', async ({ page, soda }) => {

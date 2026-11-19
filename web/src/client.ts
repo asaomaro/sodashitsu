@@ -589,7 +589,7 @@ export class Client {
     if (pane !== this.active || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
-    const space = tail && !guard && !tail.guard && !tail.image && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const space = tail && tail.guard === guard && !tail.image && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
     const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
     const joined = Math.min(space, bytes.length);

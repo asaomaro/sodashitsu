@@ -13,6 +13,45 @@ export interface ClipboardImageInput {
   modes: () => InputModes | null;
 }
 
+interface ClipboardKeyPress {
+  scope: AbortSignal;
+  fallback: boolean;
+  listening: AbortController;
+  acceptsFallback: () => boolean;
+}
+
+const pressedKeys = new WeakMap<Document, ClipboardKeyPress>();
+const releasedKeys = new WeakMap<KeyboardEvent, ClipboardKeyPress>();
+
+export function beginClipboardKey(doc: Document, scope: AbortSignal): ClipboardKeyPress {
+  pressedKeys.get(doc)?.listening.abort();
+  const press: ClipboardKeyPress = {
+    scope, fallback: false, listening: new AbortController(),
+    acceptsFallback: () => press.fallback && !scope.aborted,
+  };
+  pressedKeys.set(doc, press);
+  // Observe the physical release even if focus moved to a different terminal
+  // or if the original terminal was unmounted while the key was held.
+  doc.addEventListener('keyup', event => {
+    if (event.code !== 'KeyV') return;
+    pressedKeys.delete(doc);
+    releasedKeys.set(event, press);
+    press.listening.abort();
+  }, { capture: true, signal: press.listening.signal });
+  doc.addEventListener('keydown', event => {
+    if (event.code !== 'KeyV' || event.repeat) return;
+    pressedKeys.delete(doc);
+    press.listening.abort();
+  }, { capture: true, signal: press.listening.signal });
+  return press;
+}
+
+export function clipboardKeyPress(doc: Document, event: KeyboardEvent): ClipboardKeyPress | undefined {
+  if (event.code !== 'KeyV') return;
+  if (event.type === 'keyup') return releasedKeys.get(event);
+  if (event.type === 'keydown' && event.repeat) return pressedKeys.get(doc);
+}
+
 export function imageFromPaste(data: DataTransfer): File | undefined {
   const files = Array.from(data.files);
   if (!files.length) {
