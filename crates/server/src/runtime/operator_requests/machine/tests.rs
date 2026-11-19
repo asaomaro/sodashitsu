@@ -246,3 +246,90 @@ async fn followup_file_cleanup_outlives_a_waiter_dropped_after_publication() {
     drop(files);
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn followup_file_deadline_releases_waiter_while_the_private_file_stays_owned() {
+    use prompt_file::PromptFile;
+    let fixture = AgentHttpFixture::new().await;
+    let files = fixture.server.shared.files.clone();
+    let work = prompt_work(&files).await;
+    let id = id();
+    let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
+    let (published, notice) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel();
+    let waiter = tokio::spawn(PromptFile::stage_observed(
+        files.clone(),
+        work,
+        prompt_delivery(id, "must outlive the timed-out waiter".into()),
+        async move {
+            let _ = published.send(());
+            let _ = resume.await;
+        },
+    ));
+    tokio::time::timeout(Duration::from_secs(3), notice)
+        .await
+        .unwrap()
+        .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(3), waiter)
+        .await
+        .expect("the caller must return even when publication has not settled")
+        .unwrap();
+    assert!(matches!(result, Err(LaunchFailure::Cancelled)));
+    assert!(path.exists());
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while path.exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(files);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn followup_file_cleanup_waits_for_transient_storage_capacity() {
+    use prompt_file::PromptFile;
+    use sodashitsu_persist::operation::Outcome;
+
+    let fixture = AgentHttpFixture::new().await;
+    let files = fixture.server.shared.files.clone();
+    let work = prompt_work(&files).await;
+    let id = id();
+    let file = PromptFile::stage(&files, &work, prompt_delivery(id, "temporary".into()))
+        .await
+        .unwrap();
+    let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
+    let mut holders = Vec::new();
+    for _ in 0..2 {
+        let (held, occupied) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let operation = files
+            .pool
+            .start(Duration::from_secs(3), move |_| {
+                held.send(()).unwrap();
+                let _ = resume.recv_timeout(Duration::from_secs(2));
+                Ok(())
+            })
+            .unwrap();
+        occupied.await.unwrap();
+        holders.push((operation, release));
+    }
+    let mut cleanup = std::pin::pin!(file.cleanup());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), cleanup.as_mut())
+            .await
+            .is_err(),
+        "cleanup must remain owned while the storage pool is temporarily full"
+    );
+    assert!(path.exists());
+    for (operation, release) in holders {
+        release.send(()).unwrap();
+        assert!(matches!(operation.wait().await, Outcome::Finished(Ok(()))));
+    }
+    cleanup.await.unwrap();
+    assert!(!path.exists());
+    drop(files);
+    fixture.finish().await;
+}

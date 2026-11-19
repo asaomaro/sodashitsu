@@ -15,6 +15,7 @@ use std::{
 
 const DIRECTORY: &str = ".soda-prompts";
 const IO_TIME: Duration = Duration::from_secs(2);
+const CLEANUP_RETRY: Duration = Duration::from_millis(25);
 const RETAIN_TIME: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone)]
@@ -47,7 +48,7 @@ impl PromptFile {
         published: impl Future<Output = ()> + Send + 'static,
     ) -> Result<Self> {
         // Publication outlives a waiter that stops before the IO settles.
-        tokio::spawn(async move {
+        let owner = tokio::spawn(async move {
             let entry = PromptEntry::stage(&files, &work, delivery).await?;
             let file = Self {
                 files,
@@ -57,9 +58,8 @@ impl PromptFile {
             };
             published.await;
             Ok(file)
-        })
-        .await
-        .map_err(|_| LaunchFailure::Internal)?
+        });
+        wait_for_owner(owner).await
     }
 
     pub(super) fn expires(&self) -> Instant {
@@ -71,11 +71,10 @@ impl PromptFile {
     }
 
     pub(super) async fn check(&self) -> Result<()> {
-        self.entry
-            .as_ref()
-            .expect("live prompt file")
-            .check(&self.files, &self.work)
+        let entry = self.entry.as_ref().expect("live prompt file");
+        tokio::time::timeout(IO_TIME, entry.check(&self.files, &self.work))
             .await
+            .map_err(|_| LaunchFailure::Cancelled)?
     }
 
     pub(super) fn verification(
@@ -93,10 +92,7 @@ impl PromptFile {
     }
 
     pub(super) async fn cleanup(mut self) -> Result<()> {
-        self.start_cleanup()
-            .ok_or(LaunchFailure::Internal)?
-            .await
-            .map_err(|_| LaunchFailure::Internal)?
+        wait_for_owner(self.start_cleanup().ok_or(LaunchFailure::Internal)?).await
     }
 
     fn start_cleanup(&mut self) -> Option<tokio::task::JoinHandle<Result<()>>> {
@@ -106,6 +102,13 @@ impl PromptFile {
         let work = self.work.clone();
         Some(runtime.spawn(async move { entry.cleanup(&files, &work).await }))
     }
+}
+
+async fn wait_for_owner<T>(owner: tokio::task::JoinHandle<Result<T>>) -> Result<T> {
+    tokio::time::timeout(IO_TIME, owner)
+        .await
+        .map_err(|_| LaunchFailure::Cancelled)?
+        .map_err(|_| LaunchFailure::Internal)?
 }
 
 impl Drop for PromptFile {
@@ -191,17 +194,25 @@ impl PromptEntry {
     }
 
     async fn cleanup(&self, files: &Arc<StateFiles>, work: &Arc<WorkingDirectory>) -> Result<()> {
-        let owned = files.clone();
-        let work = work.clone();
-        let file = self.clone();
-        file_io(files, move |context| {
-            let parent = prompt_directory(&owned, &work, context, false)?;
-            file.check_entry(context, &parent)?;
-            parent
-                .cleanup_private_file(context, &file.basename, file.identity)
-                .map_err(directory_failure)
-        })
-        .await
+        let deadline = tokio::time::Instant::now() + IO_TIME;
+        loop {
+            let owned = files.clone();
+            let work = work.clone();
+            let file = self.clone();
+            let result = file_io(files, move |context| {
+                let parent = prompt_directory(&owned, &work, context, false)?;
+                file.check_entry(context, &parent)?;
+                parent
+                    .cleanup_private_file(context, &file.basename, file.identity)
+                    .map_err(directory_failure)
+            })
+            .await;
+            let next = tokio::time::Instant::now() + CLEANUP_RETRY;
+            if result != Err(LaunchFailure::Capacity) || next >= deadline {
+                return result;
+            }
+            tokio::time::sleep_until(next).await;
+        }
     }
 
     fn check_entry(&self, context: &Context, parent: &ParentDir<'_>) -> Result<()> {

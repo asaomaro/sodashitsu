@@ -111,3 +111,65 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 784 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## 検証R1の差し戻し
+
+ファイル公開の所有者が遅れた場合、呼び出し元も2秒を超えて待ち続け、AC4の時間上限を満たさなかった。実ファイルを公開した後、所有者の完了だけを止めて再現した。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib followup_file_deadline_releases_waiter_while_the_private_file_stays_owned
+Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 49.56s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::operator_requests::machine::tests::followup_file_deadline_releases_waiter_while_the_private_file_stays_owned ... FAILED
+
+failures:
+
+---- runtime::operator_requests::machine::tests::followup_file_deadline_releases_waiter_while_the_private_file_stays_owned stdout ----
+
+thread 'runtime::operator_requests::machine::tests::followup_file_deadline_releases_waiter_while_the_private_file_stays_owned' (1467496) panicked at crates/server/src/runtime/operator_requests/machine/tests.rs:275:10:
+the caller must return even when publication has not settled: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::operator_requests::machine::tests::followup_file_deadline_releases_waiter_while_the_private_file_stays_owned
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 785 filtered out; finished in 3.17s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+- 当初の隔離配布用コミット `d1609a4` ではRust 52件、Node.js 14件、実A/Bの追加指示・既存の起動依頼・標準入出力ブリッジが通過した。上の保存完了遅延は追加した再現試験で検出したため、時間上限を修正して同じ配布用検証をやり直す。 [生ログ](external-machine-operator-input-r1.log) [証跡](external-machine-operator-input-r1.json)
+
+- 同じ修正中に、共有ストレージI/Oの2枠を保持すると回収が直ちに諦められ、作業ファイルが残ることも再現した。回収の所有を継続し、枠が空けば同じ帰属の実ファイルを回収する。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib followup_file_cleanup_waits_for_transient_storage_capacity
+Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 38.41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::operator_requests::machine::tests::followup_file_cleanup_waits_for_transient_storage_capacity ... FAILED
+
+failures:
+
+---- runtime::operator_requests::machine::tests::followup_file_cleanup_waits_for_transient_storage_capacity stdout ----
+
+thread 'runtime::operator_requests::machine::tests::followup_file_cleanup_waits_for_transient_storage_capacity' (1483881) panicked at crates/server/src/runtime/operator_requests/machine/tests.rs:320:5:
+cleanup must remain owned while the storage pool is temporarily full
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::operator_requests::machine::tests::followup_file_cleanup_waits_for_transient_storage_capacity
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 786 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+- 修正後は対象7件が通過した。公開後の完了を遅らせても呼び出し側は2秒で戻り、終了した所有者が同じ本文を消した。共有I/Oが一時的に満杯でも枠の解放後に元の本文を回収した。
