@@ -10,6 +10,8 @@ use sodashitsu_work_inspection::{self as core, limits};
 
 #[cfg(target_os = "linux")]
 mod memory;
+#[cfg(target_os = "linux")]
+mod operator;
 
 #[cfg(target_os = "linux")]
 const BINDING: &str = "/api/v1/work/binding";
@@ -28,12 +30,16 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             memory::PATH,
             post(memory::execute).layer(DefaultBodyLimit::max(memory::BODY_BYTES)),
+        )
+        .route(
+            operator::PATH,
+            post(operator::execute).layer(DefaultBodyLimit::max(operator::MAX_BODY_BYTES)),
         );
     router
 }
 fn known(path: &str) -> bool {
     #[cfg(target_os = "linux")]
-    if matches!(path, BINDING | memory::PATH) {
+    if matches!(path, BINDING | memory::PATH | operator::PATH) {
         return true;
     }
     matches!(path, "/api/v1/work/inspect" | "/api/v1/work/read")
@@ -51,7 +57,11 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
         return None;
     }
     #[cfg(target_os = "linux")]
-    if matches!(request.uri().path(), BINDING | memory::PATH) && shared.actor.is_some() {
+    if matches!(
+        request.uri().path(),
+        BINDING | memory::PATH | operator::PATH
+    ) && shared.actor.is_some()
+    {
         return Some(error(Failure::NotFound));
     }
     if let Err(failure) = caller(request.headers(), shared) {
@@ -104,6 +114,10 @@ pub(super) fn body_limit(request: &Request) -> Option<usize> {
     #[cfg(target_os = "linux")]
     if request.uri().path() == memory::PATH {
         return Some(memory::BODY_BYTES);
+    }
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == operator::PATH {
+        return Some(operator::MAX_BODY_BYTES);
     }
     known(request.uri().path()).then_some(limits::SMALL_BYTES)
 }

@@ -12,7 +12,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 発行元、元の資格とrun、物理PJとSourceの世代、WebSocket接続とclaim、期限と直列採用、I/Oの取り消し。
   検証: 複数の標準接続、同じ要求、競合、期限と件数、取り消し、設定・物理PJ切替、台帳の状態。
-- [ ] T3: HTTPと通常停止を接続し、実ペインと複数の接続で検証する。
+- [x] T3: HTTPと通常停止を接続し、実ペインと複数の接続で検証する。
   対象: `runtime/{mod,transport,http/work,http/work/operator,http/work/operator/tests}.rs`。
   依存: T1、T2
   AC: AC1, AC2, AC3, AC4

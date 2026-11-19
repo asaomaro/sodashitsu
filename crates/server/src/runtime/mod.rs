@@ -126,6 +126,8 @@ struct Shared {
     work_binding: Arc<work_binding::Broker>,
     #[cfg(target_os = "linux")]
     work_memory_body: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    operator_requests: Arc<operator_requests::Broker>,
     agents: Arc<agents::Context>,
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
@@ -304,7 +306,7 @@ impl Server {
             clients.clone(),
             files.clone(),
             workspace_files.clone(),
-            clock,
+            clock.clone(),
             sources,
         )
         .map_err(|_| Error::Internal)?;
@@ -314,6 +316,13 @@ impl Server {
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
         let work_binding = work_binding::Broker::new(panes.clone(), files.clone(), clients.clone());
+        #[cfg(target_os = "linux")]
+        let operator_requests = Arc::new(operator_requests::Broker::new(
+            panes.clone(),
+            workspace_files.clone(),
+            clients.clone(),
+            clock,
+        ));
         let shared = Arc::new(Shared {
             agents,
             #[cfg(target_os = "linux")]
@@ -334,6 +343,8 @@ impl Server {
             work_binding,
             #[cfg(target_os = "linux")]
             work_memory_body: Arc::new(tokio::sync::Semaphore::new(4)),
+            #[cfg(target_os = "linux")]
+            operator_requests,
             access,
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
             #[cfg(target_os = "linux")]

@@ -233,6 +233,8 @@ pub(super) async fn finish_services(
     let agent_usage = shared.agent_usage.drain().await;
     #[cfg(target_os = "linux")]
     let work_bindings = shared.work_binding.drain().await;
+    #[cfg(target_os = "linux")]
+    let operator_requests = shared.operator_requests.drain().await;
     let work = shared
         .work
         .shutdown()
@@ -272,6 +274,8 @@ pub(super) async fn finish_services(
     agent_usage?;
     #[cfg(target_os = "linux")]
     work_bindings?;
+    #[cfg(target_os = "linux")]
+    operator_requests?;
     workspace_files?;
     panes?;
     agents?;
