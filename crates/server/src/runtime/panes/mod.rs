@@ -102,6 +102,12 @@ enum Job {
         oneshot::Sender<(sodashitsu_protocol::agent_report::State, Option<usize>)>,
     ),
     #[cfg(all(test, target_os = "linux"))]
+    InputWaitingForTest(
+        Uuid,
+        std::time::Instant,
+        oneshot::Sender<Option<sodashitsu_protocol::agent_report::WaitingGeneration>>,
+    ),
+    #[cfg(all(test, target_os = "linux"))]
     InternalStop(uuid::Uuid, oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
     AbortOwner(uuid::Uuid, oneshot::Sender<()>),

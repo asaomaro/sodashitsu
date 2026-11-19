@@ -1,9 +1,9 @@
 use super::*;
-use crate::runtime::{agents, http::AgentHttpFixture};
+use crate::runtime::{agents, http::AgentHttpFixture, panes::Job};
 use reqwest::StatusCode;
 use serde_json::Value;
 use sodashitsu_protocol::{
-    agent_report::{Engine, Event, SessionId, Source},
+    agent_report::{Engine, Event, InputActivity, SessionId, Source},
     pane_invocation::Operation as Invocation,
 };
 
@@ -199,6 +199,159 @@ async fn actual_pane_reports_are_current_and_local_only() {
     assert_eq!(logout.status(), StatusCode::OK);
     let revoked = f.post("reported").json(&fresh_target).send().await.unwrap();
     assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_pane_input_waiting_follows_the_current_session_and_arrival_order() {
+    use std::time::Instant;
+    let f = AgentHttpFixture::new().await;
+    let target = f.target();
+    let shared = &f.server.shared;
+    let secret = f.secret();
+    let (address, mut a) = child_scope(&f.server, &secret, f.pane).await;
+    let a_scope = a.target;
+    let value_at = |now| async move {
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        shared
+            .panes
+            .send
+            .try_send(Job::InputWaitingForTest(f.pane, now, reply))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), receive)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let current = || value_at(Instant::now());
+    let activity = |engine, id, state| {
+        Invocation::AgentReport(Event::InputActivity {
+            engine,
+            session: SessionId::parse(id).unwrap(),
+            state,
+        })
+    };
+    let waiting = || activity(Engine::Claude, A_SESSION, InputActivity::Waiting);
+    assert!(current().await.is_none());
+    a.operation = waiting();
+    assert_eq!(
+        invoke(&address, &a).await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    a.operation = start(Engine::Claude, A_SESSION);
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    a.operation = waiting();
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    let first = current().await.unwrap();
+    assert!(
+        value_at(Instant::now() + Duration::from_secs(15))
+            .await
+            .is_none()
+    );
+    for operation in [
+        activity(Engine::Codex, A_SESSION, InputActivity::Resumed),
+        activity(Engine::Claude, B_SESSION, InputActivity::Resumed),
+        activity(Engine::Claude, B_SESSION, InputActivity::Waiting),
+    ] {
+        a.operation = operation;
+        assert_eq!(
+            invoke(&address, &a).await,
+            Reply::Rejected(Failure::StalePane)
+        );
+        assert_eq!(current().await, Some(first));
+    }
+
+    let mut fake = Request::status(
+        a.target,
+        Capability::new([0x11; sodashitsu_protocol::pane_invocation::CAPABILITY_BYTES]),
+    );
+    fake.operation = activity(Engine::Claude, A_SESSION, InputActivity::Resumed);
+    assert_eq!(
+        invoke(&address, &fake).await,
+        Reply::Rejected(Failure::Unauthorized)
+    );
+    assert_eq!(current().await, Some(first));
+    let received_http = f.post("reported").json(&json!({
+        "workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run,
+        "event":{"engine":"claude","session_id":A_SESSION,"type":"input_activity","state":"resumed"},
+    })).send().await.unwrap();
+    assert_eq!(received_http.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(current().await, Some(first));
+    let view = inspect(&f, target).await;
+    assert_eq!(view["status"], "reported");
+    assert!(!view.to_string().contains("waiting"));
+
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let input = |bytes| {
+        shared.panes.call(
+            secret.clone(),
+            Operation::Input(f.pane, f.run, lease.grant(&shared.auth).unwrap(), bytes),
+        )
+    };
+    assert!(input(Vec::new()).await.is_err());
+    assert!(input(vec![b'x'; 128 * 1024]).await.is_err());
+    assert_eq!(current().await, Some(first));
+    assert_eq!(
+        input(b"manual input\n".to_vec()).await.unwrap()["accepted_bytes"],
+        13
+    );
+    assert!(current().await.is_none());
+
+    a.operation = waiting();
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    assert_ne!(current().await, Some(first));
+    a.operation = activity(Engine::Claude, A_SESSION, InputActivity::Resumed);
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    assert!(current().await.is_none());
+
+    a.operation = waiting();
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    a.operation = Invocation::AgentReport(Event::Start {
+        engine: Engine::Claude,
+        session: SessionId::parse(A_SESSION).unwrap(),
+        source: Source::Resume,
+    });
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    assert!(current().await.is_none());
+
+    a.operation = waiting();
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    a.operation = start(Engine::Claude, B_SESSION);
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    assert!(current().await.is_none());
+    a.operation = waiting();
+    assert_eq!(
+        invoke(&address, &a).await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    a.operation = activity(Engine::Claude, B_SESSION, InputActivity::Waiting);
+    assert_eq!(invoke(&address, &a).await, Reply::ReportAccepted(a_scope));
+    assert!(current().await.is_some());
+    shared
+        .panes
+        .call(
+            secret.clone(),
+            Operation::Stop(f.pane, f.run, lease.grant(&shared.auth).unwrap()),
+        )
+        .await
+        .unwrap();
+    assert!(current().await.is_none());
+    shared
+        .panes
+        .call(secret.clone(), Operation::Start(f.pane))
+        .await
+        .unwrap();
+    let (_, fresh) = child_scope(&f.server, &secret, f.pane).await;
+    assert_ne!(fresh.target.run_id, a_scope.run_id);
+    assert_eq!(
+        invoke(&address, &a).await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    assert!(current().await.is_none());
+    drop(lease);
     f.finish().await;
 }
 
