@@ -1,0 +1,62 @@
+smoke: 20261119-native-machine-operator-prompt-completion
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-tasks machine_operator && cargo test --release --locked --quiet -p sodashitsu-persist --features io --lib final_directory_open_observes_symlink_retarget_before_open && cargo test --release --locked --quiet -p sodashitsu-server --lib operator_prompt -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib actual_operator_relay -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-extension-sdk --test tasks && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && python3 scripts/smoke_machine_bridge.py "$CARGO_TARGET_DIR/release/soda"
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+
+running 13 tests
+.............
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 766 filtered out; finished in 14.11s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 772 filtered out; finished in 4.64s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 777 filtered out; finished in 2.27s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+✔ task helpers use exact five current methods and immutable results (18.118323ms)
+✔ prepare uses a bounded snapshot while caller changes its input (1.843477ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (4.708076ms)
+✔ prepare rejects mismatched selected kind and task file replies (2.063197ms)
+✔ known ID helpers reject a valid status belonging to another task (2.638823ms)
+✔ status boundary enforces current nullability states cancel and save effects (5.965008ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.48983ms)
+✔ unadvertised task method is rejected before transport (1.81295ms)
+✔ accepted escaped path fits the larger status envelope (6.296328ms)
+✔ sent timeout and abort remain unknown without automatic start replay (186.61524ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.594593ms)
+✔ operator methods check capabilities and correlate the same application and request (3.367833ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (2.56323ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (3.313771ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 314.886611
+{"scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs", "pages": [4, 4], "prepared_instruction_bytes": 65536, "ssh_links": 6, "verified_actor_resume_refusal": true, "operator_pty_launches": 2, "restored_shells": 2, "overlapping_approvals": 2, "known_engine_unavailable": true, "sdk_activation_results": ["rust:launched", "node:launched", "rust:engine_unavailable", "node:engine_unavailable"], "foreign_extensions_denied": 2, "finish_denied": ["different_actor", "duplicate", "resumed_realm"], "queued_instructions": ["rust", "node"], "additional_pty_input_bytes": 0, "prompt_handoffs": 3, "prompt_repeated_reply_has_no_body": true, "prompt_reply_lost_before_read": true, "prompt_wrong_actor_run_or_channel_denied": true, "prompt_completions": ["rust:sent", "node:failed", "disconnected:unknown"], "prompt_completion_reply_lost_before_read": true, "public_http_has_no_private_data": true, "project_replacement_invalidates": true}
+{"scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY", "server_processes": 2, "positive_bridge_processes": 3, "rejection_processes": 7, "binary_stdout_only": true, "private_home_cwd_path": true, "long_unicode_inert_state_path": true, "remote_eof_with_stdin_open": true, "bridge_at_most_two_threads": true, "bridge_disconnect_preserves_pty_run": true, "restart_preserves_entity_uuids": true, "new_boot_rejects_old_realm": true, "terminal_client_pane_invocation_denied": true, "terminal_client_agent_report_routes_denied": true, "terminal_client_subagent_reports_denied": true, "terminal_client_work_binding_denied": true, "terminal_client_work_memory_denied": true, "terminal_client_git_history_denied": true, "terminal_client_git_commit_diff_denied": true, "terminal_client_git_status_denied": true, "terminal_client_git_worktree_diff_denied": true, "terminal_client_agent_usage_denied": true, "terminal_client_operator_requests_denied": true}
+smoke: pass (exit 0)

@@ -160,3 +160,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、別マシンの担当への追加指示を接続先Bで受け付ける。** 現行の元アプリ・拡張実行・Actor・物理PJと起動成功を照合し、64 KiBの本文を一件保持する。同名の明示再要求と照会は同じ受付を返す。隔離配布用 `0f8bb8b` のRust189件、Node SDK14件、実OpenSSH1件、独立再レビューの指摘0件。BからAへの引き渡し、Aの実入力と状態、Bの作業ツール、デスクトップ連携を続ける。 [検証記録](../20261119-native-machine-operator-prompt-queue/test-result.md)
 
 **T7で、接続先Bから操作元Aへ追加指示を一度渡す専用経路を受け入れた。** 元のActor・引受・run・物理PJを照合し、受付時の64 KiBを一件引き渡す。重複は空、応答を読む前に切断して同じrealmを再開した接続は拒否。配布用 `9c642f7` のRust138件、Node SDK14件、実OpenSSHと通常ブリッジ各1件。修正 `79c8507` は対象Rust32件、Node SDK14件と実プロセス2件、独立再レビューの残指摘0件。現在のAの担当を確認した後の端末入力と結果、Bの作業ツール、デスクトップ連携を続ける。 [検証記録](../20261119-native-machine-operator-prompt-transfer/test-result.md)
+
+**T7で、接続先Bが追加指示の結果を一度受け付け、元のRust・Node拡張へ返す経路を受け入れた。** 実OpenSSHで `sent`・`failed`・未確定切断の `unknown`、応答喪失後の照会と再送拒否を確認。配布用 `40f75cc` のRust44件・Node SDK14件・実接続2件、独立最終R4指摘0件。元PJを差し替えると履歴が失効し、物理照合の遅延で他の操作を長時間止めない。操作元Aで現行の担当へ実際に入力し、その結果をこの経路へ送る実装は後続。 [検証](../20261119-native-machine-operator-prompt-completion/test-result.md)

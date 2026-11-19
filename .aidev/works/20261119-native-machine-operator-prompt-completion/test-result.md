@@ -110,3 +110,9 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 旧方式で共有ロックを取得したまま物理確認を停止すると、別の操作から台帳を取得できず、照会も時間内に返らなかった。旧方式で論理名を正規化した直後にシンボリックリンクを付け替えると、既に開く予定だった旧パスを読み、置換を拒否しなかった。期待した失敗を [共有ロックのログ](negative-shared-guard.log) と [論理名のログ](negative-logical-project-name.log) に保存した。
 
 修正後のサーバー13件と永続化68件が通過した。50msの照合待機を超えると共有ロックを手放し、別の照会で未確定を確認できる。元の照合が確定していない場合だけ、現在の対象で改めて確定できる。差し替えを確認した遅い照会では、元の名に戻しても古い履歴を返さなかった。通常のシンボリックリンクを使った元の履歴照会も成功した。
+
+## R4の配布用再検証
+
+製品 `40f75cc5826624ac12d916174c171e664a2f78f6` の対象Rust44件、Node SDK14件、実OpenSSHと通常ブリッジ各1件が成功した。共有ロックの期限切れと論理名の置換を追試し、隔離worktreeの追跡対象とsmoke設定52入口の復元を確認した。
+
+[再検証ログ](external-machine-operator-completion-r4.log)と[集計](external-machine-operator-completion-r4.json)を保存した。
