@@ -501,3 +501,65 @@ async fn actual_operator_save_faults_if_the_unmodified_storage_no_longer_matches
     let _ = tokio::time::timeout(WAIT, f.server.wait()).await.unwrap();
     fs::remove_dir_all(f.root).unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_operation_admitted_behind_pending_operator_save_does_not_wait_for_disk() {
+    let f = AgentHttpFixture::with_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let (mut viewer, viewer_id) = socket(&f, &f.cookie).await;
+    let launch = accept(&f, &id).await;
+    let tab = tabs(&f).tabs[0].id;
+
+    let (editing, finish_edit) = f.server.shared.files.pause_next_domain_publication();
+    let rename = tokio::spawn(
+        f.client
+            .post(format!("{}/api/v1/workspace-operations", f.server.url()))
+            .header("cookie", &f.cookie)
+            .json(&json!({"op":"rename_tab","tab_id":tab,"label":"before"}))
+            .send(),
+    );
+    tokio::time::timeout(WAIT, editing).await.unwrap().unwrap();
+    let (saving, finish_save) = f.server.shared.files.pause_next_domain_save();
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    let hub = &f.server.shared.panes;
+    tokio::time::timeout(WAIT, async {
+        while hub.operator_queue_for_test().0 != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let (pane, run) = (f.pane, f.run);
+    let pending = tokio::spawn(async move {
+        let result = call_socket(
+            &mut viewer,
+            json!({
+                "id":1, "method":"pane_subscribe", "params":{"pane_id":pane,"run_id":run},
+            }),
+        )
+        .await;
+        (viewer, result)
+    });
+    tokio::time::timeout(WAIT, async {
+        while hub.operator_queue_for_test() != (1, 1) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    finish_edit.send(()).unwrap();
+    assert_eq!(rename.await.unwrap().unwrap().status(), StatusCode::OK);
+    tokio::time::timeout(WAIT, saving).await.unwrap().unwrap();
+    let (viewer, received) = tokio::time::timeout(WAIT, pending).await.unwrap().unwrap();
+    assert_eq!(received["result"], json!({"subscribed":true}));
+    assert_eq!(hub.operator_queue_for_test(), (1, 0));
+    finish_save.send(()).unwrap();
+    assert_eq!(settled(&f, &launch).await["state"], "launched");
+    assert_eq!(hub.operator_queue_for_test(), (0, 0));
+    close(&f, viewer, &viewer_id).await;
+    close(&f, ws, &id).await;
+    f.finish().await;
+}

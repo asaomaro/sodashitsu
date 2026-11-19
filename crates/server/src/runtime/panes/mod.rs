@@ -50,6 +50,7 @@ pub(super) enum Operation {
         oneshot::Sender<Result<render::Receiver>>,
     ),
 }
+#[cfg(target_os = "linux")]
 impl Operation {
     fn touches_only_live_pane(&self) -> bool {
         matches!(
@@ -186,7 +187,10 @@ pub(in crate::runtime) struct AppReport {
 }
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
+    #[cfg(target_os = "linux")]
     live: mpsc::Sender<AuthenticatedJob>,
+    #[cfg(target_os = "linux")]
+    operator_publications: Arc<std::sync::Mutex<usize>>,
     source: Source,
     auth: AuthService,
     clients: Arc<Clients>,
@@ -278,10 +282,15 @@ impl Hub {
         #[cfg(all(test, target_os = "linux"))]
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
+        #[cfg(not(target_os = "linux"))]
+        drop(live);
         let future = hub::run(state, receive, live_jobs);
         Ok(Self {
             send,
+            #[cfg(target_os = "linux")]
             live,
+            #[cfg(target_os = "linux")]
+            operator_publications: Arc::default(),
             source,
             auth,
             clients,
@@ -456,13 +465,24 @@ impl Hub {
             operation,
             reply,
         };
-        if job.operation.touches_only_live_pane() {
-            self.live.try_send(job).map_err(queue_error)?;
-        } else {
-            self.send
-                .try_send(Job::Authenticated(job))
-                .map_err(queue_error)?;
+        #[cfg(target_os = "linux")]
+        {
+            let publishing = self
+                .operator_publications
+                .lock()
+                .map_err(|_| Error::Internal)?;
+            if *publishing != 0 && job.operation.touches_only_live_pane() {
+                self.live.try_send(job).map_err(queue_error)?;
+            } else {
+                self.send
+                    .try_send(Job::Authenticated(job))
+                    .map_err(queue_error)?;
+            }
         }
+        #[cfg(not(target_os = "linux"))]
+        self.send
+            .try_send(Job::Authenticated(job))
+            .map_err(queue_error)?;
         receive.await.map_err(|_| Error::Internal)?
     }
     pub async fn observe(

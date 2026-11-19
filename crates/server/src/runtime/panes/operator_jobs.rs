@@ -15,7 +15,11 @@ use tokio::sync::oneshot;
 type LaunchResult<T> = std::result::Result<T, Activation>;
 
 pub(in crate::runtime::panes) enum OperatorJob {
-    Reserve(Arc<LaunchJob>, oneshot::Sender<LaunchResult<Reservation>>),
+    Reserve(
+        Arc<LaunchJob>,
+        PublicationRouting,
+        oneshot::Sender<LaunchResult<Reservation>>,
+    ),
     Commit(Arc<LaunchJob>, Location, oneshot::Sender<LaunchResult<()>>),
     Install(
         Arc<LaunchJob>,
@@ -89,15 +93,25 @@ impl Hub {
         (observed, resume)
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn operator_queue_for_test(&self) -> (usize, usize) {
+        (
+            *self.operator_publications.lock().unwrap(),
+            self.live.max_capacity() - self.live.capacity(),
+        )
+    }
+
     pub(in crate::runtime) fn launch_operator_job(&self, job: Arc<LaunchJob>) {
         let send = self.send.clone();
         let clients = self.clients.clone();
+        let publications = self.operator_publications.clone();
         #[cfg(test)]
         let pause = self.operator_pause.lock().unwrap().take();
         tokio::spawn(async move {
             let result = execute(
                 &send,
                 &clients,
+                &publications,
                 &job,
                 #[cfg(test)]
                 pause,
@@ -111,13 +125,14 @@ impl Hub {
 async fn execute(
     send: &mpsc::Sender<Job>,
     clients: &Clients,
+    publications: &Arc<Mutex<usize>>,
     job: &Arc<LaunchJob>,
     #[cfg(test)] mut pause: Option<ActivationPause>,
 ) -> LaunchResult<Activation> {
     let initial = job.prepare(None).await.map_err(failed)?;
 
     let (reply, receive) = oneshot::channel();
-    enqueue(send, OperatorJob::Reserve(job.clone(), reply))?;
+    PublicationRouting::enqueue(send, publications, job.clone(), reply)?;
     // A save may already be in progress. Keep ownership until its result is known.
     let reservation = receive.await.map_err(|_| Activation::Unknown)??;
     let Reservation {
@@ -211,6 +226,56 @@ impl Slot {
     }
 }
 
+/// Route live operations admitted after the pending save into its separate
+/// queue. Queue entry and routing share a lock, so an input cannot enter the
+/// ordinary queue behind a reservation but before routing takes effect.
+pub(in crate::runtime::panes) struct PublicationRouting(Option<Arc<Mutex<usize>>>);
+
+impl PublicationRouting {
+    fn enqueue(
+        send: &mpsc::Sender<Job>,
+        publications: &Arc<Mutex<usize>>,
+        job: Arc<LaunchJob>,
+        reply: oneshot::Sender<LaunchResult<Reservation>>,
+    ) -> LaunchResult<()> {
+        let mut active = publications
+            .lock()
+            .map_err(|_| failed(LaunchFailure::Internal))?;
+        let permit = send
+            .try_reserve()
+            .map_err(|error| preparation_error(super::super::queue_error(error)))?;
+        *active += 1;
+        permit.send(Job::Operator(OperatorJob::Reserve(
+            job,
+            Self(Some(publications.clone())),
+            reply,
+        )));
+        Ok(())
+    }
+    fn release(&mut self, live: Option<&mpsc::Receiver<AuthenticatedJob>>) -> usize {
+        let Some(publications) = self.0.take() else {
+            return 0;
+        };
+        let mut active = publications
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *active -= 1;
+        // A newly admitted ordinary operation must wait behind work that was
+        // already admitted to the live lane before normal routing resumed.
+        if *active == 0 {
+            live.map_or(0, mpsc::Receiver::len)
+        } else {
+            0
+        }
+    }
+}
+
+impl Drop for PublicationRouting {
+    fn drop(&mut self) {
+        self.release(None);
+    }
+}
+
 impl State {
     pub(super) async fn operator_job(
         &mut self,
@@ -218,10 +283,17 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) {
         match job {
-            OperatorJob::Reserve(job, reply) => {
+            OperatorJob::Reserve(job, mut routing, reply) => {
                 let result = self.reserve_operator_pane(&job, live).await;
+                let admitted = routing.release(Some(live));
                 drop(job);
                 let _ = reply.send(result);
+                for _ in 0..admitted {
+                    let Ok(operation) = live.try_recv() else {
+                        break;
+                    };
+                    self.authenticated_job(operation).await;
+                }
             }
             OperatorJob::Commit(job, location, reply) => {
                 let result = self
@@ -378,5 +450,32 @@ impl State {
         slot.operator_hold.take();
         slot.install(started.run, started.handle);
         true
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn the_last_save_takes_only_the_previously_admitted_live_jobs_before_normal_routing() {
+        let active = Arc::new(Mutex::new(2));
+        let mut first = PublicationRouting(Some(active.clone()));
+        let mut last = PublicationRouting(Some(active.clone()));
+        let (send, receive) = mpsc::channel(32);
+        let job = || AuthenticatedJob {
+            secret: crate::auth::Secret::from_bytes([5; 32]),
+            operation: Operation::Status(Uuid::nil()),
+            reply: oneshot::channel().0,
+        };
+        assert!(send.try_send(job()).is_ok());
+        assert_eq!(first.release(Some(&receive)), 0);
+        assert_eq!(*active.lock().unwrap(), 1);
+        assert!(send.try_send(job()).is_ok());
+        assert_eq!(last.release(Some(&receive)), 2);
+        assert_eq!(receive.len(), 2);
+        assert_eq!(*active.lock().unwrap(), 0);
+        drop((first, last));
+        assert_eq!(*active.lock().unwrap(), 0);
     }
 }

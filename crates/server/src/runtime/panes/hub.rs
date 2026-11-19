@@ -873,6 +873,7 @@ pub(super) async fn run(
     let mut status = state.clients.subscribe();
     while state.clients.status() == Status::Running {
         tokio::select! {
+            biased;
             _ = status.changed() => {}
             result = state.stops.join_next(), if !state.stops.is_empty() => {
                 if matches!(result, Some(Err(_))) {
@@ -883,10 +884,7 @@ pub(super) async fn run(
                 let Some(job) = job else { break; };
                 state.job(job, &mut live).await;
             }
-            job = live.recv() => {
-                let Some(job) = job else { break; };
-                state.authenticated_job(job).await;
-            }
+            Some(job) = live.recv() => state.authenticated_job(job).await,
         }
     }
     receive.close();

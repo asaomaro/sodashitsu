@@ -41,3 +41,21 @@ Rust17件が通過。実HTTPで起動を引き受けて確定し、OS起動を�
 子の起動直前に保持FDのディレクトリ、設定パスの参照先、実cwdが一致することを確認する。PTYの準備後に差し替える実試験を含むPTY38件、サーバーの対象20件が成功した。差し替え検出は専用パイプの通知を使うため、通常のOS起動エラーをプロジェクトの変更と誤分類しない。
 
 正式配布用 `e9608fa` の初回再検証では、既存のプロセス観測試験が `/proc/PID/exe` の名前が変わった直後の一回の観測で `Limit` を返し、PTY単体31件成功・1件失敗で停止した。対象の試験で端末echoを無効にし、execした `cat` が実際のTTYから読んだマーカーを出力してからプロセスを観測するよう修正した。Linux実機の限定release試験が成功した。[失敗の実出力](external-operator-launch-r3.log) [検証情報](external-operator-launch-r3.json)
+
+```text
+linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin --- FAILED
+called `Result::unwrap()` on an `Err` value: Limit
+test result: FAILED. 31 passed; 1 failed
+```
+
+隔離した `3ed40e1` ではPTYの全件が通った。サーバー試験は既存の共有32枠の試験が、新しく独立した既存ペインの操作が平常時も通る違いを検出した。起動用の保存中だけ端末の別キューを使い、通常の受付は以前の共有キューへ戻す。
+
+```text
+runtime::tasks::hub_tests::shared_hub_queue_32_busy_keeps_prepared_task_ready_and_auth_path_intact --- FAILED
+assertion failed: authenticated_busy
+test result: FAILED. 719 passed; 1 failed
+```
+
+## T10 平常時の共有枠
+
+既存の共有32枠の試験と、起動用の保存を実際に待つときの別ペインの購読・入力・停止を両立した。先行する通常の保存と後続の起動用保存を別の実ゲートで止め、起動予約の先行を確認したうえで実WebSocketの購読を受付した。実保存が止まったまま、購読が応答した。最後の予約が戻るときに、先に受理済みの別キューの件数だけを処理してから共有キューを再開する試験も加えた。対象Rust22件と既存の共有枠1件が成功した。
