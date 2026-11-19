@@ -66,3 +66,17 @@ CHECK: ok
 FINDINGS: 0
 
 認証直後のペイン単位・全体の枠、定義の受信前から保持する所有と回収、WebSocketの二つの終了経路で登録を先に解く処理を確認した。
+
+### cross R2
+
+CHECK: ok
+FINDINGS: 0
+
+認証から定義の受信・回答・期限までの枠が同一ペインに対応し、登録と画面終了の境界が実WebSocket・CLIと一致することを確認した。
+
+### 独立最終 R2
+
+REVIEW: approve
+FINDINGS: 0
+
+受信開始時のペイン別の枠と二つのWebSocket終了経路を再確認した。外部のRust824件、実起動1本、追加の負対照3件とハッシュを照合した。負対照は意図した経路で失敗した。[conv:regression-negative-control]

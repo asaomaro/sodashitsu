@@ -1,0 +1,21 @@
+{
+  "product_head": "4cd7f89b66db564b44b3a8af0a18da27113bba7b",
+  "trials": [
+    {
+      "test": "incomplete_question_body_cannot_hold_multiple_slots_for_the_same_pane",
+      "exit": 101,
+      "log_sha256": "3971c5cffd2388c6c644d53603f4249539a4c7c447167e0fee3dd10f8a678b13"
+    },
+    {
+      "test": "websocket_close_releases_question_registration_before_flushing",
+      "exit": 101,
+      "log_sha256": "a45914c20061be5be7923cc0b9c56df69c9376ca675a42d0820682da1f2465b5"
+    },
+    {
+      "test": "websocket_close_releases_question_registration_before_flushing",
+      "exit": 101,
+      "log_sha256": "f500b1509b474f544c8c301ebda7cde7b886eb9d8a12d84c8673b2b52b6b9e80"
+    }
+  ],
+  "external_tracked_clean": true
+}

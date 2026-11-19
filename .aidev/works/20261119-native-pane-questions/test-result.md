@@ -33,3 +33,7 @@ T2だけの差分を分離したビルドで、実サーバーとPTYによる4�
 実Unixソケットで同じペインの定義を途中まで送ったまま、同じペインの2件目だけが即時busy、別ペインの実質問は回答できることを確認した。最初の接続を閉じた後は枠が戻り、同じペインでも再び受付できた。
 
 実WebSocketの受信したCloseと、方針によるサーバー側終了の両方を送信直前で待たせた。接続一覧にはまだ残っていても、唯一の画面から質問登録が先に外れ、新しいペイン内質問には即時 `unavailable/no_screen` を返した。関連11件が通過した。
+
+製品 `4cd7f89` を固定した外部worktreeで、Rust824件と実soda・実sodactl・通常WebSocketの起動検証1本が成功した。追跡差分はなく、恒久smoke設定45本を元のバイト列に復元した。[実出力](external-pane-questions-r2.log) [検証情報](external-pane-questions-r2.json)
+
+同じ製品からペイン別の受信枠、受信したCloseの先行登録解除、サーバー側終了の先行登録解除を個別に外した。対応する試験が失敗し、3回とも製品の差分を復元した。[受信枠](negative-same-pane-setup-quota.log) [受信Close](negative-peer-close-registration.log) [サーバー側終了](negative-policy-close-registration.log) [検証情報](negative-questions-r2.json)

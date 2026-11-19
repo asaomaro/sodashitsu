@@ -75,3 +75,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **Linux のペインの利用状況を受け入れた。** 現在のClaude Codeの親・サブエージェントの記録分と、Codexの累計・文脈の利用を通常ログインから参照できる。読み取りは要求時だけで、同時2件、4秒、記録4MiBまで。配布用 `38b6a58` のRust824件と実起動2本、負対照6件、最終独立再レビューの指摘0件を確認した。実アカウント、画面・CLI、会計とアカウントの枠、ほかのエージェントは後続。[利用手順](../agent-usage.md) [検証記録](../../.aidev/works/20261118-native-agent-usage/test-result.md)
 
 **Linux の操作元への起動依頼を受け入れた。** 現行のプロジェクトのペインからClaude CodeやCodexの依頼を出し、実WebSocketの操作元が一度だけ引き受け、拒否や結果を報告できる。進行中のPJ照合は画面が切断すると取り消す。配布用 `cbcceb4` のRust736件と実起動2本、負対照3件、最終独立再レビューの指摘0件を確認した。実プロセス起動、SSH中継、拡張への接続と画面は後続。[利用手順](../operator-requests.md) [検証記録](../../.aidev/works/20261119-native-operator-requests/test-result.md)
+
+**Linux のペイン内質問を受け入れた。** 実行中のペインから `sodactl ask` を呼び、登録した通常WebSocketがテキスト・単一選択・複数選択に回答する。配布用 `4cd7f89` のRust824件と実起動1本、負対照6件、独立最終再レビューの指摘0件を確認した。Vue描画、追加フォーム・メディア、SSH中継は後続。[検証記録](../../.aidev/works/20261119-native-pane-questions/test-result.md)

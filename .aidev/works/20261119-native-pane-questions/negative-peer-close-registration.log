@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 58s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::pane_question_ws::websocket_close_releases_question_registration_before_flushing ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::pane_question_ws::websocket_close_releases_question_registration_before_flushing stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::pane_question_ws::websocket_close_releases_question_registration_before_flushing' (2532980) panicked at crates/server/src/runtime/panes/tests/pane_question_socket.rs:47:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::pane_question_ws::websocket_close_releases_question_registration_before_flushing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 707 filtered out; finished in 2.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
