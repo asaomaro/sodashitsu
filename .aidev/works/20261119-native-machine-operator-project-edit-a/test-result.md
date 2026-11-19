@@ -47,3 +47,23 @@ assertion `left == right` failed: a pending SSH channel with no DATA must be a k
  right: Some(Rejected(Unavailable))
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 804 filtered out; finished in 10.08s
 ```
+
+### 配布用ビルド R2
+
+修正済みのコミット `8d93751` を別の作業ツリーと専用HOMEで検証した。Rust延べ240件、Node.js SDK 14件、実プロセス結合4種が通過した。恒久のスモーク設定52件を復元し、検証ツリーに追跡差分が残っていない。実OpenSSHの試験でBの元アプリ閉鎖後の編集用読み取りも拒否した。 [スモーク生ログ](external-machine-operator-project-edit-a-r2.log) [実行証跡](external-machine-operator-project-edit-a-r2.json)
+
+```text
+smoke: pass (exit 0)
+```
+
+## 最終独立レビュー R2 の修正
+
+実Muxで開設コマンドを確認した後、専用チャネルの受理応答を保留した。保存が先に期限切れになる場合と、リンク故障を先に起こす場合の両方で、RelayはDATA未送信を返した。テスト用I/Oの最終解放を止めると保存枠を取得できず、物理I/Oを回収してから枠を再取得できた。既存の実ペイン試験も同じ実行で通過した。
+
+期限切れを通知した後の開設失敗で、回線終結までの待機を外した負対照は次のとおり失敗した。変更は復元し、バイト単位で一致を確認した。
+
+```text
+thread 'runtime::machines::scope::tests::machine_launch::actual_operator_edit_relay_tracks_unsent_and_lost_save_replies' (288482) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:1866:9:
+an accepted OPEN still owns the save lease while the physical link is joining
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 804 filtered out; finished in 0.51s
+```

@@ -376,20 +376,22 @@ async fn forward(
         started = &mut opening => started,
         error = cannot_send, if project_save => {
             let _ = reply.send(Err(Failure::Before(error)));
-            if let Ok(stream) = opening.await {
-                let retired = stream.retired();
-                stream.abort_unsent();
-                drop(stream);
-                return retired.await || scope.physical_drained().await;
-            }
-            return true;
+            return match opening.await {
+                Err(error) => scope.failed_open_drained(error).await,
+                Ok(stream) => {
+                    let retired = stream.retired();
+                    stream.abort_unsent();
+                    drop(stream);
+                    retired.await || scope.physical_drained().await
+                }
+            };
         }
     };
     let stream = match started {
         Ok(stream) => stream,
         Err(error) => {
             let _ = reply.send(Err(Failure::Before(error)));
-            return true;
+            return !project_save || scope.failed_open_drained(error).await;
         }
     };
     let retired = stream.retired();

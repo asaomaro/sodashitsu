@@ -216,6 +216,11 @@ impl Pin {
     pub async fn physical_drained(&self) -> bool {
         self.link.drained().await
     }
+    pub async fn failed_open_drained(&self, error: Error) -> bool {
+        // An ambiguous OPEN failure means the link still owns its pending
+        // stream. The error can arrive before the physical Mux joins.
+        (error != Error::OutcomeUnknown && !self.link.is_closed()) || self.physical_drained().await
+    }
     pub async fn begin_channel(
         &self,
         caller: &CallerGrant,

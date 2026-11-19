@@ -695,20 +695,28 @@ fn raw_with(
     (Handle, link::WireOwner, Raw),
     crate::runtime::bridge::mux::Handle,
 ) {
+    raw_with_capabilities(
+        peer,
+        vec!["workspace-v1".into(), "terminal-v1".into()],
+        wrap,
+    )
+}
+
+fn raw_with_capabilities(
+    peer: Uuid,
+    capabilities: Vec<String>,
+    wrap: impl FnOnce(tokio::net::UnixStream) -> crate::runtime::bridge::io::BoxIo,
+) -> (
+    (Handle, link::WireOwner, Raw),
+    crate::runtime::bridge::mux::Handle,
+) {
     use sodashitsu_machines::wire::{Decoder, Encoder};
     let (a, b) = tokio::net::UnixStream::pair().unwrap();
     let nonce = id();
     let (mux, owner, incoming) =
         crate::runtime::bridge::mux::start(wrap(a), nonce, Decoder::new(), Encoder::new()).unwrap();
-    let (handle, owner) = link::start_wire(
-        peer,
-        vec!["workspace-v1".into(), "terminal-v1".into()],
-        nonce,
-        mux.clone(),
-        owner,
-        incoming,
-    )
-    .unwrap();
+    let (handle, owner) =
+        link::start_wire(peer, capabilities, nonce, mux.clone(), owner, incoming).unwrap();
     (
         (
             handle,
@@ -1462,6 +1470,16 @@ struct DataGate {
     socket: tokio::net::UnixStream,
     reached: Option<oneshot::Sender<()>>,
     partial: bool,
+    drop_pause: Option<(oneshot::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+}
+
+impl Drop for DataGate {
+    fn drop(&mut self) {
+        if let Some((entered, release)) = self.drop_pause.take() {
+            let _ = entered.send(());
+            let _ = release.recv_timeout(Duration::from_secs(5));
+        }
+    }
 }
 
 impl tokio::io::AsyncRead for DataGate {
@@ -1530,6 +1548,7 @@ async fn proxy_cancel_at_first_physical_write(partial: bool) {
             socket,
             reached: Some(reached),
             partial,
+            drop_pause: None,
         })
     });
     let service = local.server.shared.machines.get().unwrap();

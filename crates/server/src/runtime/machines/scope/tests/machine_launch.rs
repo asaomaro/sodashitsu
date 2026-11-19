@@ -1475,6 +1475,20 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
             .parse()
             .unwrap(),
     };
+    let location_id = |name: &str| Id::parse(launched["location"][name].as_str().unwrap()).unwrap();
+    let run = a
+        .server
+        .shared
+        .panes
+        .operator_binding_run(sodashitsu_tasks::operator::Location {
+            workspace: location_id("workspace_id"),
+            tab: location_id("tab_id"),
+            pane: location_id("pane_id"),
+            run: location_id("run_id"),
+        })
+        .await
+        .unwrap();
+    failed_edit_open_keeps_its_lease_until_physical_join(&a, &caller, Arc::new(run)).await;
     let a_file = a
         .config
         .state_dir
@@ -1752,4 +1766,119 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
     assert!(owner.wait().await.complete);
     a.finish().await;
     b.finish().await;
+}
+
+async fn failed_edit_open_keeps_its_lease_until_physical_join(
+    a: &AgentHttpFixture,
+    caller: &CallerGrant,
+    run: Arc<crate::runtime::panes::BindingRun>,
+) {
+    use crate::runtime::machines::proxy::OperatorFailure;
+    use sodashitsu_machines::control::{Control, OPERATOR_REQUESTS_CAPABILITY};
+    use sodashitsu_tasks::machine_operator::{Claim, project_edit};
+    use sodashitsu_workspace_files as files;
+
+    let service = a.server.shared.machines.get().unwrap();
+    for expires_first in [true, false] {
+        let (entered, joining) = oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let ((link, mut owner, mut remote), _) = raw_with_capabilities(
+            id(),
+            vec![
+                "workspace-v1".into(),
+                "terminal-v1".into(),
+                OPERATOR_REQUESTS_CAPABILITY.into(),
+            ],
+            |socket| {
+                Box::new(DataGate {
+                    socket,
+                    reached: None,
+                    partial: false,
+                    drop_pause: Some((entered, resume)),
+                })
+            },
+        );
+        let epoch = Epoch::new(id()).unwrap();
+        let (pin, realm) = tokio::join!(
+            service.scopes.open(caller, &epoch, link.clone()),
+            remote.ready(60000)
+        );
+        let pin = pin.unwrap();
+        let available = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = Arc::new(available.clone().try_acquire_owned().unwrap());
+        let relay = service.relay.clone();
+        let caller = caller.clone();
+        let run = run.clone();
+        let request_id = || Id::parse(&id().to_string()).unwrap();
+        let request = project_edit::Request {
+            scope: project_edit::Scope {
+                workspace_id: request_id(),
+                request_id: request_id(),
+                run_id: request_id(),
+            },
+            claim: Claim::new([88; 32]).unwrap(),
+            operation: project_edit::Operation::Save {
+                path: files::FilePath::parse("note").unwrap(),
+                document_id: files::Id::parse(&id().to_string()).unwrap(),
+                version: files::Version::of(b"before"),
+                text: files::Text::parse("draft").unwrap(),
+            },
+        };
+        let wait = if expires_first {
+            Duration::from_millis(350)
+        } else {
+            WAIT
+        };
+        let saving = tokio::spawn(async move {
+            relay
+                .operator_project_edit(
+                    &pin,
+                    &caller,
+                    request,
+                    permit,
+                    tokio::time::Instant::now() + wait,
+                    run,
+                )
+                .await
+        });
+        assert!(
+            matches!(remote.read().await.control(), Ok(Control::Open { realm_id, kind: ChannelKind::OperatorRequests, .. }) if realm_id == realm)
+        );
+        if !expires_first {
+            link.stop();
+        }
+        let result = tokio::time::timeout(WAIT, saving).await.unwrap().unwrap();
+        if expires_first {
+            assert!(matches!(
+                result,
+                Err(OperatorFailure::Before(Error::Unavailable))
+            ));
+            link.stop();
+        } else {
+            assert!(matches!(
+                result,
+                Err(OperatorFailure::Before(
+                    Error::Closed | Error::OutcomeUnknown
+                ))
+            ));
+        }
+        tokio::time::timeout(WAIT, joining).await.unwrap().unwrap();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(150),
+                available.clone().acquire_owned()
+            )
+            .await
+            .is_err(),
+            "an accepted OPEN still owns the save lease while the physical link is joining"
+        );
+        release.send(()).unwrap();
+        assert!(owner.wait().await.complete);
+        assert!(
+            tokio::time::timeout(WAIT, available.acquire_owned())
+                .await
+                .unwrap()
+                .is_ok()
+        );
+    }
 }
