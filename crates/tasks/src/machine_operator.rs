@@ -12,6 +12,7 @@ use sodashitsu_protocol::{
 };
 use std::fmt;
 
+pub mod project_list;
 pub mod project_read;
 
 pub const PATH: &str = "/api/v1/internal/work/extension-operator-requests";
@@ -147,6 +148,7 @@ pub enum Request {
         result: PromptOutcome,
     },
     ProjectRead(project_read::Request),
+    ProjectList(project_list::Request),
 }
 
 impl Request {
@@ -260,6 +262,9 @@ impl Request {
                     result: PromptOutcome::parse(codec::text(&value["result"])?)?,
                 })
             }
+            project_list::ACTION => Ok(Self::ProjectList(project_list::Request::from_value(
+                &value,
+            )?)),
             project_read::ACTION => Ok(Self::ProjectRead(project_read::Request::from_value(
                 &value,
             )?)),
@@ -333,6 +338,7 @@ impl Request {
                 "run_id":run_id.0, "instruction_id":instruction_id, "claim":claim.0.encode(), "result":result.name()
             }),
             Self::ProjectRead(request) => request.to_value(),
+            Self::ProjectList(request) => request.to_value(),
         };
         encode(&value, REQUEST_BYTES)
     }
@@ -346,10 +352,16 @@ impl Request {
             | Self::CheckPrompt { .. }
             | Self::FinishPrompt { .. } => CHECK_REPLY_BYTES,
             Self::ProjectRead(_) => project_read::REPLY_BYTES,
+            Self::ProjectList(_) => project_list::REPLY_BYTES,
         }
     }
 
     pub fn parse_reply(&self, bytes: &[u8]) -> Result<Reply> {
+        if let Self::ProjectList(request) = self {
+            return Ok(Reply::ProjectList(project_list::Reply::parse_for(
+                request, bytes,
+            )?));
+        }
         let max_bytes = self.max_reply_bytes();
         let mut value = parse(bytes, max_bytes)?;
         let result = match codec::text(&value["action"])? {
@@ -516,6 +528,7 @@ pub enum Reply {
         instruction_id: Id,
     },
     ProjectRead(project_read::Reply),
+    ProjectList(project_list::Reply),
 }
 
 impl Reply {
@@ -584,6 +597,7 @@ impl Reply {
                 "run_id":run_id.0, "instruction_id":instruction_id
             }),
             Self::ProjectRead(reply) => reply.to_value(),
+            Self::ProjectList(reply) => return reply.encode(),
         };
         encode(&value, request.max_reply_bytes())
     }
@@ -696,6 +710,11 @@ impl Reply {
                 && request_id == id
                 && run_id == run
                 && instruction_id == instruction =>
+            {
+                Ok(())
+            }
+            (Self::ProjectList(reply), Request::ProjectList(request))
+                if reply.query() == &request.query =>
             {
                 Ok(())
             }

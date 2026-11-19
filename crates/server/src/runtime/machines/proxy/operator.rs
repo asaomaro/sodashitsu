@@ -75,7 +75,8 @@ impl Relay {
                 | wire::Request::FinishPrompt { .. },
                 None,
             ) => {}
-            (wire::Request::ProjectRead(_), None) if project_read_lease.is_some() => {}
+            (wire::Request::ProjectRead(_) | wire::Request::ProjectList(_), None)
+                if project_read_lease.is_some() => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
                 if grant.is_normal_for(&self.clients) =>
             {
@@ -101,6 +102,7 @@ impl Relay {
                     | wire::Request::CheckPrompt { .. }
                     | wire::Request::FinishPrompt { .. }
                     | wire::Request::ProjectRead(_)
+                    | wire::Request::ProjectList(_)
             ),
         };
         exchange.authorize(self, scope, caller).map_err(Before)?;
@@ -137,7 +139,12 @@ impl Relay {
         };
         let data = match reply.status {
             StatusCode::OK => request.parse_reply(&reply.body).map_err(|_| Unconfirmed)?,
-            StatusCode::PAYLOAD_TOO_LARGE if matches!(request, wire::Request::ProjectRead(_)) => {
+            StatusCode::PAYLOAD_TOO_LARGE
+                if matches!(
+                    request,
+                    wire::Request::ProjectRead(_) | wire::Request::ProjectList(_)
+                ) =>
+            {
                 return Err(Refused(Error::ResourceLimit));
             }
             StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => {

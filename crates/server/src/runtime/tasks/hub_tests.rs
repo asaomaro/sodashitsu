@@ -2033,6 +2033,99 @@ async fn take_operator_prompt_never_returns_the_body_after_a_delayed_project_cha
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_list_requires_current_actor_run_and_original_root() {
+    use machine_operator::{Claim, Reply, Request, project_list as list};
+    use sodashitsu_tasks::operator::Activation;
+    use std::os::unix::fs::symlink;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let foreign = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let other = Actor::authenticated_fixture(&f.auth, &foreign.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let query = list::Query {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: location.run,
+        read_id: location.pane,
+        path: list::Path::parse("docs").unwrap(),
+    };
+    let request = |query, proof| {
+        Request::ProjectList(list::Request {
+            query,
+            claim: Claim::new(proof).unwrap(),
+        })
+    };
+    let selected = request(query.clone(), *claim.bytes());
+    let original = f.path.join("project");
+    fs::create_dir_all(original.join("docs/chapter")).unwrap();
+    fs::write(original.join("docs/原稿"), "fixture body").unwrap();
+    symlink("原稿", original.join("docs/link")).unwrap();
+    let value = f.broker.machine_operator(&actor, &selected).await.unwrap();
+    let reply = value.encode_for(&selected).unwrap();
+    let Reply::ProjectList(reply) = selected.parse_reply(reply.as_bytes()).unwrap() else {
+        panic!("expected the matching directory listing");
+    };
+    assert_eq!(reply.listing().path().as_str(), "docs");
+    assert_eq!(reply.listing().entries().len(), 2);
+    assert_eq!(reply.listing().entries()[0].name().as_str(), "chapter");
+    assert_eq!(reply.listing().entries()[1].name().as_str(), "原稿");
+    assert_eq!(*reply.listing().skipped(), 1);
+    assert_eq!(
+        f.broker
+            .machine_operator(&other, &selected)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    for wrong in [
+        request(
+            list::Query {
+                run_id: location.tab,
+                ..query.clone()
+            },
+            *claim.bytes(),
+        ),
+        request(query.clone(), [7; 32]),
+    ] {
+        assert_eq!(
+            f.broker.machine_operator(&actor, &wrong).await.unwrap_err(),
+            Error::NotFound
+        );
+    }
+
+    let (observed, release) = f.broker.pause_next_operator_observation();
+    let previous = f.path.join("hold-project");
+    let changed = async {
+        tokio::time::timeout(Duration::from_secs(4), observed)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&original, &previous).unwrap();
+        fs::create_dir_all(original.join("docs/different")).unwrap();
+        release.send(()).unwrap();
+    };
+    let (retired, ()) = tokio::join!(f.broker.machine_operator(&actor, &selected), changed);
+    assert_eq!(retired.unwrap_err(), Error::Conflict);
+    fs::rename(&original, f.path.join("other-project")).unwrap();
+    fs::rename(previous, &original).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &selected)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_project_read_uses_only_the_launched_run_actor_and_project() {
     use machine_operator::{Claim, Reply, Request, project_read as read};
     use sodashitsu_tasks::operator::Activation;

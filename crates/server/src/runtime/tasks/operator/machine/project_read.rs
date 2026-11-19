@@ -1,41 +1,124 @@
-use super::{Actor, Broker, Error, PathBuf, Reply, Result, authorize, verifier};
-use sodashitsu_tasks::machine_operator::project_read as wire;
-use sodashitsu_workspace_files::{self as workspace, FilePath};
-use std::{sync::Arc, time::Instant};
+use super::{Actor, Broker, Error, PathBuf, ProjectCheck, Reply, Result, authorize, verifier};
+use sodashitsu_persist::operation::Context;
+use sodashitsu_tasks::{
+    Id,
+    machine_operator::{Claim, project_list as list, project_read as read},
+};
+use sodashitsu_workspace_files::{self as workspace, FilePath, ProjectInstance};
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const LIST_FINAL_RESERVE: Duration = Duration::from_millis(250);
+
+struct ProjectAccess {
+    check: ProjectCheck,
+    actor: Actor,
+    run: Id,
+    proof: [u8; 32],
+    deadline: Instant,
+}
 
 impl Broker {
+    fn project_file_access(
+        &self,
+        actor: &Actor,
+        workspace: Id,
+        request: Id,
+        run: Id,
+        claim: &Claim,
+    ) -> Result<ProjectAccess> {
+        let deadline = Instant::now() + read::IO_TIMEOUT;
+        let proof = verifier(claim);
+        let check = self.operator_project_check(actor, workspace, request, |record| {
+            record.check_claim(actor, &proof)?;
+            record.check_launched_run(run)
+        })?;
+        Ok(ProjectAccess {
+            check,
+            actor: actor.clone(),
+            run,
+            proof,
+            deadline,
+        })
+    }
+
     pub(super) async fn read_operator_project_file(
         self: &Arc<Self>,
         actor: &Actor,
-        request: &wire::Request,
+        request: &read::Request,
     ) -> Result<Reply> {
-        let deadline = Instant::now() + wire::IO_TIMEOUT;
         let query = &request.query;
-        let claim = verifier(&request.claim);
-        let check =
-            self.operator_project_check(actor, query.workspace_id, query.request_id, |record| {
-                record.check_claim(actor, &claim)?;
-                record.check_launched_run(query.run_id)
-            })?;
+        let access = self.project_file_access(
+            actor,
+            query.workspace_id,
+            query.request_id,
+            query.run_id,
+            &request.claim,
+        )?;
         let path = FilePath::parse(query.path.as_str()).map_err(read_error)?;
+        let text = self
+            .observe_operator_file(access, move |context, root, project| {
+                workspace::read_scoped_bounded(context, root, project, &path, read::TEXT_BYTES)
+                    .map(|data| String::from(data.text).into_boxed_str())
+            })
+            .await?;
+        read::Reply::new(query.clone(), text)
+            .map(Reply::ProjectRead)
+            .map_err(|_| Error::Internal)
+    }
+
+    pub(super) async fn list_operator_project_directory(
+        self: &Arc<Self>,
+        actor: &Actor,
+        request: &list::Request,
+    ) -> Result<Reply> {
+        let query = &request.query;
+        let access = self.project_file_access(
+            actor,
+            query.workspace_id,
+            query.request_id,
+            query.run_id,
+            &request.claim,
+        )?;
+        let cutoff = access.deadline - LIST_FINAL_RESERVE;
+        let path = query.path.clone();
+        let listing = self
+            .observe_operator_file(access, move |context, root, project| {
+                workspace::list_scoped(context, root, project, path.relative(), cutoff)
+            })
+            .await?;
+        list::Reply::new(query.clone(), listing)
+            .map(Reply::ProjectList)
+            .map_err(|_| Error::Internal)
+    }
+
+    async fn observe_operator_file<T: Send + 'static>(
+        self: &Arc<Self>,
+        access: ProjectAccess,
+        observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let ProjectAccess {
+            check,
+            actor,
+            run,
+            proof,
+            deadline,
+        } = access;
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
         let reading = check.clone();
-        let text = self
+        let result = self
             .operator_io_for(
                 deadline.saturating_duration_since(Instant::now()),
                 move |context| {
-                    let read = workspace::read_scoped_bounded(
-                        context,
-                        &root,
-                        &reading.project,
-                        &path,
-                        wire::TEXT_BYTES,
-                    );
+                    let read = observe(context, &root, &reading.project);
                     #[cfg(test)]
                     broker.pause_operator_observation();
                     let outcome = match read {
-                        Ok(data) => Ok(data.text),
+                        Ok(data) => Ok(data),
                         Err(workspace::Error::Stale) => broker
                             .retire_observed_projects(&[reading], None)
                             .and(Err(Error::Conflict)),
@@ -46,10 +129,6 @@ impl Broker {
             )
             .await
             .map_err(|_| Error::Unavailable)??;
-        let actor = actor.clone();
-        let run = query.run_id;
-        let reply = wire::Reply::new(query.clone(), String::from(text).into_boxed_str())
-            .map_err(|_| Error::Internal)?;
         let reply = self
             .in_current_operator_project(
                 check,
@@ -65,9 +144,9 @@ impl Broker {
                         return Err(Error::NotFound);
                     }
                     record.retire_actor();
-                    record.check_claim(&actor, &claim)?;
+                    record.check_claim(&actor, &proof)?;
                     record.check_launched_run(run)?;
-                    Ok(Reply::ProjectRead(reply))
+                    Ok(result)
                 },
             )
             .await?;
@@ -93,7 +172,7 @@ mod tests {
             Err(Error::Unavailable)
         );
         assert_eq!(
-            publish_before(Instant::now() + wire::IO_TIMEOUT, "within limit"),
+            publish_before(Instant::now() + read::IO_TIMEOUT, "within limit"),
             Ok("within limit")
         );
     }

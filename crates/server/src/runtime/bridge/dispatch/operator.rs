@@ -48,8 +48,11 @@ async fn execute_request(
         .await
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
     let request = machine_operator::Request::parse(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let deadline = matches!(request, machine_operator::Request::ProjectRead(_))
-        .then(|| Instant::now() + machine_operator::project_read::IO_TIMEOUT);
+    let deadline = matches!(
+        request,
+        machine_operator::Request::ProjectRead(_) | machine_operator::Request::ProjectList(_)
+    )
+    .then(|| Instant::now() + machine_operator::project_read::IO_TIMEOUT);
     let reply = tasks
         .machine_operator(actor, &request)
         .await

@@ -24,3 +24,25 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
 ```
+
+## 接続先Bの専用経路
+
+通信の2件と、Bの本文読み取りを含む対象5件が通過した。2000件・合計128 KiBの引用符入りの名前を正規の一覧として送受信し、別Actor・run・引受を拒否した。一覧取得後の物理PJ差し替えでは結果を捨て、元のPJを戻しても古い資格を使えない。受け取った応答の識別子照合を外すと、別workspaceの応答を受け入れた。
+
+```text
+running 1 test
+
+thread 'machine_operator::project_list::tests::project_list_rejects_wrong_scope_position_and_non_listing_values' (2289582) panicked at crates/tasks/src/machine_operator/project_list.rs:262:13:
+workspace_id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test machine_operator::project_list::tests::project_list_rejects_wrong_scope_position_and_non_listing_values ... FAILED
+
+failures:
+
+failures:
+    machine_operator::project_list::tests::project_list_rejects_wrong_scope_position_and_non_listing_values
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 52 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
+```

@@ -2116,6 +2116,7 @@ dependencies = [
  "sha2",
  "sodashitsu-artifacts",
  "sodashitsu-protocol",
+ "sodashitsu-workspace-files",
  "tokio",
 ]
 

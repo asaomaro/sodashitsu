@@ -10,6 +10,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-artifacts.workspace = true
+sodashitsu-workspace-files.workspace = true
 tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time"] }
 sha2 = { version = "=0.11.1", default-features = false }
 
