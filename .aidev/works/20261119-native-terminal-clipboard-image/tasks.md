@@ -1,11 +1,11 @@
 # 作業計画 — 端末のクリップボード画像
 
-- [ ] T1: 画像種別・検証、保存名とパス、期限と容量の規則を定義する。
-  対象: `crates/server/src/runtime/clipboard_images/` の純粋な境界型、必要なサーバー登録。単体試験。
+- [x] T1: 画像種別・検証、保存名とパスの規則を定義する。
+  対象: `crates/protocol/src/clipboard_image.rs` の共通境界型。単体試験。
   依存: なし
   AC: AC1, AC3
   点検: MIMEとmagic、本文とID、正常・制御文字・上限。
-  検証: 対応4形式・不一致、空・切り詰め、パスや表示名の制限、回収の順と上限。
+  検証: 対応4形式・不一致、空・切り詰め、パスや表示名の制限。回収の順と上限はT2。
 - [ ] T2: 実runの資格と非公開の保存、終了を結線する。
   対象: `crates/server/src/runtime/{clipboard_images,http,panes,storage}` と必要なpersistenceの補完、実HTTP・PTY試験。
   依存: T1
