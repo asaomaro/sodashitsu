@@ -2057,6 +2057,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-schedules"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sodashitsu-protocol",
+ "uuid",
+]
+
+[[package]]
 name = "sodashitsu-server"
 version = "0.1.0"
 dependencies = [

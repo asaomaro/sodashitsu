@@ -1,0 +1,235 @@
+use super::{Error, Result, json_failure};
+use serde::{Deserialize, Deserializer, Serialize};
+use sodashitsu_protocol::{json, pane_invocation::parse_id};
+use std::{fmt, time::Duration};
+use uuid::Uuid;
+
+// The input may use six JSON bytes per escaped byte of an action.
+pub const MAX_DRAFT_BYTES: usize = 112 * 1024;
+const MAX_LABEL_CHARACTERS: usize = 100;
+const MAX_ACTION_BYTES: usize = 16 * 1024;
+const MAX_TIMEOUT_SECONDS: u32 = 86_400;
+const MAX_INTERVAL_MINUTES: u32 = 525_600;
+const MILLIS_PER_MINUTE: u64 = 60_000;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(try_from = "u64")]
+pub struct UtcMillis(u64);
+
+impl UtcMillis {
+    pub const MAX: u64 = 253_402_300_799_999;
+
+    pub fn new(value: u64) -> Result<Self> {
+        if value <= Self::MAX {
+            Ok(Self(value))
+        } else {
+            Err(Error::Invalid)
+        }
+    }
+
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
+
+impl TryFrom<u64> for UtcMillis {
+    type Error = Error;
+
+    fn try_from(value: u64) -> Result<Self> {
+        Self::new(value)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(try_from = "String")]
+pub struct Id(Uuid);
+
+impl Id {
+    pub fn new(id: Uuid) -> Result<Self> {
+        if id.is_nil() {
+            return Err(Error::Invalid);
+        }
+        Ok(Self(id))
+    }
+
+    pub fn parse(raw: &str) -> Result<Self> {
+        Self::new(parse_id(raw).ok_or(Error::Invalid)?)
+    }
+
+    pub fn uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+impl fmt::Display for Id {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl TryFrom<String> for Id {
+    type Error = Error;
+
+    fn try_from(raw: String) -> Result<Self> {
+        Self::parse(&raw)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Trigger {
+    Once {
+        at_ms: UtcMillis,
+    },
+    Interval {
+        start_ms: UtcMillis,
+        every_minutes: u32,
+    },
+}
+
+impl Trigger {
+    fn next(self, time: UtcMillis, inclusive: bool) -> Option<UtcMillis> {
+        match self {
+            Self::Once { at_ms } => inclusive.then_some(at_ms),
+            Self::Interval {
+                start_ms,
+                every_minutes,
+            } => {
+                if time < start_ms {
+                    return Some(start_ms);
+                }
+                let step = u64::from(every_minutes) * MILLIS_PER_MINUTE;
+                let elapsed = time.0 - start_ms.0;
+                let quotient = elapsed / step;
+                let offset = if inclusive && elapsed % step == 0 {
+                    quotient
+                } else {
+                    quotient + 1
+                };
+                UtcMillis::new(start_ms.0.checked_add(offset.checked_mul(step)?)?).ok()
+            }
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    Agent { pane_id: Id, text: String },
+    Command { workspace_id: Id, command: String },
+}
+
+impl Action {
+    pub fn input(&self) -> &str {
+        match self {
+            Self::Agent { text, .. } => text,
+            Self::Command { command, .. } => command,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct RawDraft {
+    label: String,
+    enabled: bool,
+    trigger: Trigger,
+    action: Action,
+    timeout_seconds: u32,
+}
+
+#[derive(Clone, Serialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct Draft(RawDraft);
+
+impl Draft {
+    pub fn new(
+        label: String,
+        enabled: bool,
+        trigger: Trigger,
+        action: Action,
+        timeout_seconds: u32,
+    ) -> Result<Self> {
+        Self::validate(RawDraft {
+            label,
+            enabled,
+            trigger,
+            action,
+            timeout_seconds,
+        })
+    }
+
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let limits = json::Limits {
+            input_bytes: MAX_DRAFT_BYTES,
+            output_bytes: MAX_DRAFT_BYTES,
+            max_depth: 8,
+            max_nodes: 32,
+        };
+        let value = json::parse(bytes, limits).map_err(json_failure)?;
+        let raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
+        Self::validate(raw)
+    }
+
+    fn validate(raw: RawDraft) -> Result<Self> {
+        if raw.label.chars().count() > MAX_LABEL_CHARACTERS
+            || raw.action.input().len() > MAX_ACTION_BYTES
+        {
+            return Err(Error::Limit);
+        }
+        if raw.label.trim().is_empty()
+            || raw.label.chars().any(char::is_control)
+            || raw.action.input().trim().is_empty()
+            || raw.action.input().contains('\0')
+            || !(1..=MAX_TIMEOUT_SECONDS).contains(&raw.timeout_seconds)
+            || matches!(raw.trigger, Trigger::Interval { every_minutes, .. }
+                if !(1..=MAX_INTERVAL_MINUTES).contains(&every_minutes))
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self(raw))
+    }
+
+    pub fn label(&self) -> &str {
+        &self.0.label
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.0.enabled
+    }
+
+    pub fn trigger(&self) -> Trigger {
+        self.0.trigger
+    }
+
+    pub fn action(&self) -> &Action {
+        &self.0.action
+    }
+
+    pub fn timeout(&self) -> Duration {
+        Duration::from_secs(u64::from(self.0.timeout_seconds))
+    }
+
+    pub fn initial_time(&self, now: UtcMillis) -> Option<UtcMillis> {
+        self.0
+            .enabled
+            .then(|| self.0.trigger.next(now, true))
+            .flatten()
+    }
+
+    pub fn following_time(&self, now: UtcMillis) -> Option<UtcMillis> {
+        self.0
+            .enabled
+            .then(|| self.0.trigger.next(now, false))
+            .flatten()
+    }
+}
+
+impl<'de> Deserialize<'de> for Draft {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> std::result::Result<Self, D::Error> {
+        Self::validate(RawDraft::deserialize(decoder)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests;
