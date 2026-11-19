@@ -53,6 +53,10 @@ onMounted(async()=>{
   });
   term.open(host.value);display=new NativeDisplay(term);markReady();term.textarea?.setAttribute('aria-label','端末への入力');if(term.textarea)term.textarea.tabIndex=-1;
   term.attachCustomKeyEventHandler(event=>{
+    const press=clipboardKeyPress(document,event);
+    if(press&&press.scope!==clipboardScope.signal){
+      event.preventDefault();event.stopPropagation();return false;
+    }
     if(props.blocked||disposed)return false;
     if(composition||event.isComposing)return false;
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyM') {if(event.type==='keydown'){event.preventDefault();emit('escapeUI');}return false;}
@@ -63,12 +67,11 @@ onMounted(async()=>{
     if(!allowed())return false;
     if(!snapshot)return false;
     const encoded=kittyKey(event,snapshot.header.input,layout);
-    const press=clipboardKeyPress(document,event);
     const imageChord=event.code==='KeyV'&&event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.metaKey&&event.key.toLowerCase()==='v';
-    if(press&&(press.scope!==clipboardScope.signal||event.type==='keyup'||imageChord)){
+    if(press&&(event.type==='keyup'||imageChord)){
       const bytes=encoded??(event.type==='keydown'?'\x16':'');
       event.preventDefault();event.stopPropagation();
-      if(bytes&&press.scope===clipboardScope.signal){
+      if(bytes){
         emit('input',new TextEncoder().encode(bytes),event.type==='keyup'?press.acceptsRelease:press.acceptsFallback);
       }
       return false;

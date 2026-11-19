@@ -195,6 +195,46 @@ test('after a Kitty image paste, an ordinary V repeat still gets its own key rel
   await expect.poll(sent).toContain('\x1b[118;1:2u\x1b[118;1:3u');
 });
 
+test('a stale held V cannot trigger the browser paste shortcut in another pane', async ({ page, context, soda }) => {
+  const wire = frames(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await login(page, soda);
+  await create(page, soda, '/bin/cat');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  await page.getByRole('button', { name: '右に分割', exact: true }).click();
+  const split = page.getByRole('dialog', { name: '右に端末を分割' });
+  await split.getByLabel('起動するプログラム').fill('/bin/cat');
+  await split.getByRole('button', { name: '作成して起動' }).click();
+  await expect(page.locator('.pane-surface')).toHaveCount(2);
+  const other = (await page.locator(`.pane-surface:not([data-pane-id="${first}"])`).getAttribute('data-pane-id'))!;
+  expect(other).not.toBe(first);
+  const select = (pane: string) => page.locator(`.pane-surface[data-pane-id="${pane}"] .pane-heading button`);
+  await select(first).click();
+  await expect(input(page)).toBeFocused();
+  const clip = 'STALE_REPEAT_CLIPBOARD';
+  await page.evaluate(text => navigator.clipboard.writeText(text), clip);
+  const offset = wire.bytes().length;
+  const sent = () => wire.bytes().subarray(offset).toString();
+  await page.keyboard.down('Control');
+  try {
+    await page.keyboard.down('v');
+    await expect.poll(sent).toBe('\x16');
+    await page.keyboard.down('Shift');
+    await select(other).click();
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', other);
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.down('v');
+  } finally {
+    await page.keyboard.up('v');
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Control');
+  }
+  await input(page).pressSequentially('CURRENT');
+  await expect.poll(sent).toBe('\x16CURRENT');
+  await input(page).press('Control+Shift+v');
+  await expect.poll(sent).toBe('\x16CURRENT' + clip);
+});
+
 test('a response received after focus leaves and returns cannot paste a late path', async ({ page, soda }) => {
   const wire = frames(page);
   await login(page, soda);

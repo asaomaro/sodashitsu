@@ -14,3 +14,11 @@
 ## 配布用の検証
 
 `060b3ea` を独立した作業ツリーと専用targetでビルドし、恒久入口 `--terminal-clipboard-image` を実行した。Rust 9件、Vue 525件、実Chromium 6件の計540件が成功した。配布用サーバーのJS/CSSが同じビルドの内容と一致し、終了後の追跡差分は空、恒久smoke設定48本はバイト一致で復元した。掲載用ログには行末の水平空白を除く編集だけを適用した。 [実行結果と照合値](external-terminal-clipboard-image-r2.json) [生出力](external-terminal-clipboard-image-r2.log)
+
+## 独立最終R1の再検証
+
+- 同じ通常WebSocketを保った実HTTPで、旧runの最初の本文を受けてから実PTYを停止した。残りの本文を送らず409を受け、旧runを再使用できず、新しいrunでは保存できた。Chromiumの停止・再起動では、保留中のパスとキーが旧・新runへ送られず、通常入力が新しい実PTYに届いた。
+- 準備済みの画像を公開する直前に `server.lock` を入れ替え、保存先を公開せず503を返すことを確認した。起動時は、異常終了で残り得る形式の準備物と期限切れ画像を回収し、他のファイルやsymlinkを維持した。件数と総バイト数の境界を個別に確認した。
+- 文書単位で物理キーの押下・解放を保持し、フォーカス変更後のキー解放を別の入力へ送らない。画像のない場合のCtrl+Vとリピート、Ctrlを離した後のV、画像を使った後に通常Vへ移った場合のKittyリピートと解放を実ブラウザーで確認した。
+- 修正を外した負対照はR2のRust3・Chromium2件と、R3のRust1・Chromium2件で再現した。検証では旧runの本文が停止後も残って読み取り応答を待つ、意図しない画像公開、回収失敗、リピートの欠落、別フォーカスへの解放、通常Vの代わりに制御文字が出る、Kittyの解放が消えることを観測した。 [R2の記録](negative-terminal-clipboard-r2.json) [R3の記録](negative-terminal-clipboard-r3.json)
+- `7cffdb8` の隔離配布用R3はRust12、Vue525、Chromium8件が成功した。追加修正後の `09ea1f2` でR4を実行し、Rust12、Vue525、Chromium9件（計546）が成功した。二つのビルドで配布用JS/CSSの照合が一致し、作業ツリーの追跡差分は空、恒久設定48本をバイト一致で復元した。 [R3の記録](external-terminal-clipboard-image-r3.json) [R4の記録](external-terminal-clipboard-image-r4.json)
