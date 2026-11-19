@@ -60,6 +60,16 @@ pub fn project_instance(context: &Context, root: &Path) -> Result<ProjectInstanc
     })
 }
 
+fn project_path_error(error: sodashitsu_persist::Error) -> Error {
+    use sodashitsu_persist::Kind;
+    match error.kind {
+        Kind::NotDirectory | Kind::Symlink | Kind::Io(std::io::ErrorKind::NotADirectory) => {
+            Error::Changed
+        }
+        _ => persistence(error),
+    }
+}
+
 /// Pin a checked project root for the lifetime of a single operation.
 pub fn open_project<'a>(context: &'a Context, root: &Path) -> Result<ParentDir<'a>> {
     ProjectDirectory::parse(root.to_str().ok_or(Error::Invalid)?)?;
@@ -67,11 +77,11 @@ pub fn open_project<'a>(context: &'a Context, root: &Path) -> Result<ParentDir<'
         return Err(Error::Invalid);
     }
     let parent = ParentDir::open_with_policy(context, root, DirectoryPolicy::project())
-        .map_err(persistence)?;
+        .map_err(project_path_error)?;
     if managed_root(parent.path()) {
         return Err(Error::Invalid);
     }
-    parent.verify_current(context).map_err(persistence)?;
+    parent.verify_current(context).map_err(project_path_error)?;
     Ok(parent)
 }
 pub(super) fn parents<'op>(

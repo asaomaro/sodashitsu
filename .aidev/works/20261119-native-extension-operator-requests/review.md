@@ -65,3 +65,18 @@ CHECK: ok
 FINDINGS: 0
 
 二枠の封鎖、通常認証の持続、切断した読取りの実workerを待つ終了処理を確認した。
+
+## R2 — 独立最終レビュー
+
+CHECK: findings
+FINDINGS: 2
+
+- [must] 設定したディレクトリを通常ファイルやループするリンクに置換したことが検出されても、物理失効に分類されない。復元後に古い依頼が再表示される。根拠 crates/server/src/runtime/tasks/operator.rs:448 と crates/workspace-files/src/fs.rs:13 [conv:-]
+- [should] 5秒の期限の後も読取りworkerを待つため、HTTPの結果を返せず準備の終端も遅れる。workerが枠とリースを保持しているので、呼出側の結果を先に確定する。根拠 crates/server/src/runtime/tasks/operator.rs:488 [conv:-]
+
+### T9
+
+CHECK: ok
+FINDINGS: 0
+
+通常ファイルやループするリンクを使った復元、読取り期限を迎えてもworkerの枠と状態リースを保持する処理を確認した。

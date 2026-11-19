@@ -1276,3 +1276,81 @@ async fn extension_operator_project_reads_do_not_exhaust_auth_storage() {
     assert!(waits_for_workers);
     assert!(auth_cleanup.is_ok());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_never_revives_after_a_non_directory_or_link_loop() {
+    use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
+
+    let f = Fixture::new().await;
+    let root = f.path.join("project");
+    let saved = f.path.join("saved-project");
+    fs::write(root.join("next.md"), "second instruction").unwrap();
+    for (name, loop_link) in [("task.md", false), ("next.md", true)] {
+        let pending = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, name))
+            .await
+            .unwrap();
+        assert_eq!(pending.state, State::Pending);
+        let query = json!({"request_id":pending.request_id});
+        fs::rename(&root, &saved).unwrap();
+        if loop_link {
+            std::os::unix::fs::symlink(&root, &root).unwrap();
+        } else {
+            fs::write(&root, "project is now a regular file").unwrap();
+        }
+        let during = operator_call(&f, 0, STATUS_METHOD, query.clone()).await;
+        fs::remove_file(&root).unwrap();
+        fs::rename(&saved, &root).unwrap();
+        let restored = operator_call(&f, 0, STATUS_METHOD, query).await.unwrap();
+        assert_eq!(restored.state, State::Failed(Failure::Changed), "{name}");
+        assert_eq!(during.unwrap().state, restored.state);
+        assert!(
+            f.broker.records.lock().unwrap().operators[&pending.request_id]
+                .body_for_test()
+                .is_none()
+        );
+    }
+    f.close().await;
+}
+
+#[tokio::test]
+async fn extension_operator_returns_timeout_with_the_worker_still_in_flight() {
+    use sodashitsu_tasks::extension_operator::Failure;
+
+    let f = Fixture::new().await;
+    let (entered, ready) = oneshot::channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    let broker = f.broker.clone();
+    let mut read = tokio::spawn(async move {
+        broker
+            .operator_io(move |_| {
+                entered.send(()).unwrap();
+                gate.recv_timeout(Duration::from_secs(10)).unwrap();
+                Ok(())
+            })
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_millis(limits::IO_TIMEOUT_MS + 1)).await;
+    tokio::time::resume();
+    let before_release = tokio::time::timeout(Duration::from_millis(100), &mut read).await;
+
+    let broker = f.broker.clone();
+    let shutdown = tokio::spawn(async move { broker.shutdown().await });
+    wait(|| f.broker.records.lock().unwrap().closed).await;
+    let waits_for_worker = !shutdown.is_finished();
+    release.send(()).unwrap();
+    if before_release.is_err() {
+        let _ = read.await;
+    }
+    assert!(shutdown.await.unwrap().is_ok());
+    f.close().await;
+    assert!(
+        matches!(before_release, Ok(Ok(Err(Failure::Timeout)))),
+        "deadline waited for worker: {before_release:?}"
+    );
+    assert!(waits_for_worker);
+}

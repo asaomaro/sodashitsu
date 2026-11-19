@@ -3,6 +3,7 @@ use super::{Broker, Error, Id, Result, RunContext, Status, business, limits, pre
 use crate::runtime::{caller::CallerGrant, lifecycle::ConnectionGrant};
 use serde_json::Value;
 use sodashitsu_extension_host::{controller::ports::BusinessError, request::Request};
+use sodashitsu_persist::Kind as PersistKind;
 use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_tasks::extension_operator::{
     CANCEL_METHOD, Create, Failure, REQUEST_METHOD, RequestRef, STATUS_METHOD, State, Summary,
@@ -287,11 +288,7 @@ impl Broker {
         };
         let root = PathBuf::from(&target.binding.project);
         let changed = match self
-            .operator_io(move |ctx| {
-                workspace::project_instance(ctx, &root)
-                    .map(|actual| actual != project)
-                    .map_err(file_failure)
-            })
+            .operator_io(move |ctx| current_project(ctx, &root).map(|actual| actual != project))
             .await
         {
             Ok(changed) => changed,
@@ -447,9 +444,7 @@ impl Broker {
     #[cfg(target_os = "linux")]
     async fn operator_project(&self, root: PathBuf) -> Result<Option<ProjectInstance>> {
         match self
-            .operator_io(move |context| {
-                workspace::project_instance(context, &root).map_err(file_failure)
-            })
+            .operator_io(move |context| current_project(context, &root))
             .await
         {
             Ok(project) => Ok(Some(project)),
@@ -481,14 +476,13 @@ impl Broker {
             })
             .map_err(|_| Failure::Unavailable)?;
         match operation.wait().await {
-            Outcome::Finished(value) => value.map_err(|_| Failure::Unavailable)?,
-            Outcome::CommitInProgress(pending) => {
-                pending.wait().await.map_err(|_| Failure::Unavailable)?
-            }
-            Outcome::Cancelled(monitor) | Outcome::TimedOut(monitor) => {
-                monitor.settled().await;
-                Err(Failure::Timeout)
-            }
+            Outcome::Finished(value) => value.map_err(|error| match error.kind {
+                PersistKind::Cancelled | PersistKind::TimedOut => Failure::Timeout,
+                _ => Failure::Unavailable,
+            })?,
+            Outcome::CommitInProgress(_) => Err(Failure::Unavailable),
+            // The worker owns the admission slot and state lease through actual I/O.
+            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Timeout),
         }
     }
 
@@ -559,6 +553,18 @@ fn read_instruction(
     Ok(Instruction {
         project,
         body: Box::from(read.text.as_str()),
+    })
+}
+
+fn current_project(
+    context: &Context,
+    root: &Path,
+) -> std::result::Result<ProjectInstance, Failure> {
+    workspace::project_instance(context, root).map_err(|error| match error {
+        // This path had a stable handle when admitted. A newly unsupported
+        // filesystem or access policy can no longer attest that project.
+        workspace::Error::Unsupported => Failure::Changed,
+        _ => file_failure(error),
     })
 }
 

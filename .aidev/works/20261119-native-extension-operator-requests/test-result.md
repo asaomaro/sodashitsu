@@ -57,3 +57,13 @@ Aでの引き受けと固定CLIの起動、SSHでの接続、VueとCLIの引き�
 T7では、Source公開中の受付を終端にする、UUIDの両順で同じ依頼を返す、通常HTTPが物理ディレクトリの変更を観測した後に元へ戻しても依頼を復活させない、の3件を追加した。既存試験と合わせて対象の6件が成功した。修正前の製品に試験だけを足すと意図した3件が失敗した。非Linux向けでは通常HTTPの専用関数を呼ぶ入口と同じ条件でビルド対象を絞った。[負対照の実出力](negative-extension-operator-review-r1.log) [検証情報](negative-extension-operator-review-r1.json)
 
 T8では別の2枠でプロジェクトを読む。実workerを2件保持し、最初の依頼元を切断した後も3件目を拒否する。通常ログインの状態保存は成功し、タスク終了が残ったworkerを待つ。対象7件が成功した。修正前は同じ条件で実ログインが Err(Persistence) になった。[負対照の実出力](negative-extension-operator-storage.log) [検証情報](negative-extension-operator-storage.json)
+
+T7・T8を含む製品 d6d8013 を隔離し、配布用と専用HOMEで再実行した。Rust797件とNode65件の合計862件、TypeScript型検査、実Rust・Node拡張の受け渡しが成功した。実SDK2件はRust797件に含む。恒久のsmoke設定49件をバイト列まで戻し、隔離worktreeに追跡差分がないことを確認した。[実出力](external-extension-operator-requests-r3.log) [検証情報](external-extension-operator-requests-r3.json)
+
+```text
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+smoke: pass (exit 0)
+```
+
+T9では、同じパスを通常ファイルやループするリンクに置き換え、元へ戻しても依頼を復活させないことを確認した。また実workerを止めたまま、読取りの期限を進めてTimeoutを受け、停止が引き続きworkerを待つことを確認した。プロジェクトファイルのRust42件と対象のサーバー9件が成功した。修正前には、通常ファイル置換のあとPendingが復活し、期限後の応答はworkerを待ち続けていた。[負対照の実出力](negative-extension-operator-review-r2.log) [検証情報](negative-extension-operator-review-r2.json)
