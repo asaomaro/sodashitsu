@@ -3,6 +3,7 @@ use crate::runtime::bridge::realm::{Actor, WeakActor};
 use sha2::{Digest, Sha256};
 use sodashitsu_machines::control::Role;
 use sodashitsu_tasks::{
+    extension_operator::PromptOutcome,
     machine_operator::{Claim, PromptRunId, Reply, Request},
     operator::Activation,
 };
@@ -24,6 +25,12 @@ enum Action {
         verifier: [u8; 32],
         run_id: PromptRunId,
     },
+    FinishPrompt {
+        verifier: [u8; 32],
+        run_id: PromptRunId,
+        instruction_id: Id,
+        result: PromptOutcome,
+    },
 }
 
 impl Action {
@@ -32,7 +39,8 @@ impl Action {
             Self::Claim => None,
             Self::Check(verifier)
             | Self::Finish { verifier, .. }
-            | Self::TakePrompt { verifier, .. } => Some(verifier),
+            | Self::TakePrompt { verifier, .. }
+            | Self::FinishPrompt { verifier, .. } => Some(verifier),
         }
     }
 }
@@ -49,7 +57,7 @@ impl Record {
         {
             if self.activation.is_some() {
                 self.claimed = None;
-                self.prompt = None;
+                self.prompt.take_if(|prompt| !prompt.retain_on_disconnect());
             } else {
                 self.invalidate_project();
             }
@@ -72,7 +80,8 @@ impl Record {
                     claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
                 })
                 .ok_or(Error::NotFound)?;
-            if let Action::TakePrompt { run_id, .. } = action {
+            if let Action::TakePrompt { run_id, .. } | Action::FinishPrompt { run_id, .. } = action
+            {
                 return if matches!(self.activation, Some(Activation::Launched(location)) if location.run == run_id.0)
                 {
                     Ok(())
@@ -240,7 +249,27 @@ impl Broker {
                 )
                 .await
             }
-            Request::FinishPrompt { .. } => Err(Error::Unsupported),
+            Request::FinishPrompt {
+                workspace_id,
+                request_id,
+                run_id,
+                instruction_id,
+                claim,
+                result,
+            } => {
+                self.transfer_operator(
+                    actor,
+                    *workspace_id,
+                    *request_id,
+                    Action::FinishPrompt {
+                        verifier: verifier(claim),
+                        run_id: *run_id,
+                        instruction_id: *instruction_id,
+                        result: *result,
+                    },
+                )
+                .await
+            }
         }
     }
 
@@ -275,9 +304,16 @@ impl Broker {
             })
         })?;
         let root = &target.binding.project;
-        let observed = self
+        let mut observed = self
             .operator_project(PathBuf::from(root), vec![check.clone()])
             .await?;
+        if matches!(action, Action::FinishPrompt { .. })
+            && observed.as_ref() == Some(&check.project)
+        {
+            observed = self
+                .operator_project(PathBuf::from(root), vec![check.clone()])
+                .await?;
+        }
         let new_claim = if matches!(action, Action::Claim) {
             let mut bytes = [0; 32];
             getrandom::fill(&mut bytes).map_err(|_| Error::Internal)?;
@@ -338,6 +374,24 @@ impl Broker {
                         .as_mut()
                         .and_then(super::prompt::PromptRecord::take_delivery),
                 }),
+                Action::FinishPrompt {
+                    run_id,
+                    instruction_id,
+                    result,
+                    ..
+                } => {
+                    record
+                        .prompt
+                        .as_mut()
+                        .ok_or(Error::NotFound)?
+                        .finish(instruction_id, result)?;
+                    Ok(Reply::PromptFinished {
+                        workspace_id,
+                        request_id: id,
+                        run_id,
+                        instruction_id,
+                    })
+                }
             }
         })?;
         // The exchange now owns the only copy. Confirm the project and the

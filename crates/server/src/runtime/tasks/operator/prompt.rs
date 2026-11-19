@@ -6,7 +6,9 @@ use serde_json::Value;
 use sodashitsu_extension_host::controller::ports::BusinessError;
 use sodashitsu_tasks::{
     RelativePath, Target,
-    extension_operator::{PROMPT_METHOD, Prompt, PromptReceipt, PromptRef, PromptState},
+    extension_operator::{
+        PROMPT_METHOD, Prompt, PromptOutcome, PromptReceipt, PromptRef, PromptState,
+    },
     machine_operator::PromptDelivery,
 };
 use std::sync::Arc;
@@ -26,6 +28,32 @@ impl PromptRecord {
         })
     }
 
+    pub(super) fn finish(&mut self, instruction_id: Id, result: PromptOutcome) -> Result<()> {
+        if self.receipt.instruction_id != instruction_id {
+            return Err(Error::NotFound);
+        }
+        if self.receipt.state != PromptState::Delivering {
+            return Err(Error::Conflict);
+        }
+        self.receipt.state = PromptState::Completed(result);
+        Ok(())
+    }
+
+    pub(super) fn retain_on_disconnect(&mut self) -> bool {
+        match self.receipt.state {
+            PromptState::Queued => false,
+            PromptState::Delivering => {
+                self.receipt.state = PromptState::Completed(PromptOutcome::Unknown);
+                true
+            }
+            PromptState::Completed(_) => true,
+        }
+    }
+
+    fn completed(&self) -> bool {
+        matches!(self.receipt.state, PromptState::Completed(_))
+    }
+
     #[cfg(test)]
     pub(in crate::runtime::tasks) fn body(&self) -> Option<&str> {
         self.body.as_ref().map(Snapshot::as_str)
@@ -38,6 +66,12 @@ enum Operation {
 }
 
 impl Operation {
+    fn allowed(&self, record: &Record) -> bool {
+        record.has_current_launch()
+            || matches!(self, Self::Status(_))
+                && record.prompt.as_ref().is_some_and(PromptRecord::completed)
+    }
+
     fn existing(&self, record: &Record) -> Result<Option<PromptReceipt>> {
         let receipt = record.prompt.as_ref().map(|queued| &queued.receipt);
         match (self, receipt) {
@@ -112,7 +146,7 @@ impl Broker {
                 return Err(Error::NotFound);
             }
             record.retire_actor();
-            if !record.has_current_launch() {
+            if !operation.allowed(record) {
                 return Err(Error::NotFound);
             }
             let check = ProjectCheck {
@@ -148,7 +182,7 @@ impl Broker {
                 return Err(Error::NotFound);
             }
             record.retire_actor();
-            if !record.has_current_launch() {
+            if !operation.allowed(record) {
                 return Err(Error::NotFound);
             }
             if let Some(receipt) = operation.existing(record)? {

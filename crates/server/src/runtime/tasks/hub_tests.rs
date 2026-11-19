@@ -1906,12 +1906,11 @@ async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
             .unwrap_err(),
         Error::NotFound
     );
+    let mut unknown = delivering;
+    unknown["state"] = json!("unknown");
     assert_eq!(
-        prompt_call(&f, PROMPT_STATUS_METHOD, status)
-            .await
-            .unwrap_err()
-            .code,
-        "task_not_found"
+        prompt_call(&f, PROMPT_STATUS_METHOD, status).await.unwrap(),
+        unknown
     );
     f.close().await;
 }
@@ -2031,4 +2030,155 @@ async fn take_operator_prompt_never_returns_the_body_after_a_delayed_project_cha
         Error::NotFound
     );
     f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect() {
+    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
+    use machine_operator::{Claim, PromptRunId, Reply, Request};
+    use sodashitsu_tasks::operator::Activation;
+
+    for (outcome, expected) in [
+        (PromptOutcome::Sent, "sent"),
+        (PromptOutcome::Failed, "failed"),
+        (PromptOutcome::Unknown, "unknown"),
+    ] {
+        let f = Fixture::new().await;
+        let pending = f.operator_request().await;
+        let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+        let next = link.another_peer().await;
+        let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+        let other = Actor::authenticated_fixture(&f.auth, &next.proof, Role::TerminalClient);
+        let activation = prompt_launch_fixture();
+        let Activation::Launched(location) = activation else {
+            unreachable!()
+        };
+        let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+        let proof = || Claim::new(*claim.bytes()).unwrap();
+        let mut scope = json!({
+            "pane_id": pending.origin.target().pane_id(),
+            "instance_id": pending.origin.target().instance_id(),
+            "request_id": pending.request_id,
+        });
+        let mut create = scope.clone();
+        create["task_file"] = json!("task.md");
+        let receipt = prompt_call(&f, PROMPT_METHOD, create.clone())
+            .await
+            .unwrap();
+        let instruction_id = Id::parse(receipt["instruction_id"].as_str().unwrap()).unwrap();
+        scope["instruction_id"] = json!(instruction_id);
+        let report = |run, instruction_id, result| Request::FinishPrompt {
+            workspace_id: pending.workspace_id,
+            request_id: pending.request_id,
+            run_id: PromptRunId(run),
+            instruction_id,
+            claim: proof(),
+            result,
+        };
+        let correct = report(location.run, instruction_id, outcome);
+        assert_eq!(
+            f.broker
+                .machine_operator(&actor, &correct)
+                .await
+                .unwrap_err(),
+            Error::Conflict
+        );
+        let take = Request::TakePrompt {
+            workspace_id: pending.workspace_id,
+            request_id: pending.request_id,
+            run_id: PromptRunId(location.run),
+            claim: proof(),
+        };
+        assert!(matches!(
+            f.broker.machine_operator(&actor, &take).await.unwrap(),
+            Reply::Prompt {
+                delivery: Some(_),
+                ..
+            }
+        ));
+        for (caller, request) in [
+            (&other, report(location.run, instruction_id, outcome)),
+            (&actor, report(pending.request_id, instruction_id, outcome)),
+            (&actor, report(location.run, pending.request_id, outcome)),
+        ] {
+            assert_eq!(
+                f.broker
+                    .machine_operator(caller, &request)
+                    .await
+                    .unwrap_err(),
+                Error::NotFound
+            );
+        }
+        let (observed, release) = f.broker.pause_next_operator_observation();
+        let blocked = report(location.run, instruction_id, PromptOutcome::Unknown);
+        let first = f.broker.machine_operator(&actor, &blocked);
+        let second = async {
+            tokio::time::timeout(Duration::from_secs(4), observed)
+                .await
+                .unwrap()
+                .unwrap();
+            let result = f.broker.machine_operator(&actor, &correct).await;
+            release.send(()).unwrap();
+            result
+        };
+        let (first, second) = tokio::join!(first, second);
+        assert_eq!(first.unwrap_err(), Error::Conflict);
+        assert!(
+            matches!(second.unwrap(), Reply::PromptFinished { instruction_id: actual, .. }
+            if actual == instruction_id)
+        );
+        let mut completed = receipt;
+        completed["state"] = json!(expected);
+        assert_eq!(
+            prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone())
+                .await
+                .unwrap(),
+            completed
+        );
+        assert!(matches!(
+            f.broker.machine_operator(&actor, &take).await.unwrap(),
+            Reply::Prompt { delivery: None, .. }
+        ));
+        link.close_peer();
+        assert_eq!(
+            prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone())
+                .await
+                .unwrap(),
+            completed
+        );
+        assert_eq!(
+            prompt_call(&f, PROMPT_METHOD, create)
+                .await
+                .unwrap_err()
+                .code,
+            "task_not_found"
+        );
+        assert_eq!(
+            f.broker
+                .machine_operator(&other, &correct)
+                .await
+                .unwrap_err(),
+            Error::NotFound
+        );
+        let root = f.path.join("project");
+        fs::rename(&root, f.path.join("retired")).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert_eq!(
+            prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone())
+                .await
+                .unwrap_err()
+                .code,
+            "task_not_found"
+        );
+        fs::rename(&root, f.path.join("replacement")).unwrap();
+        fs::rename(f.path.join("retired"), &root).unwrap();
+        assert_eq!(
+            prompt_call(&f, PROMPT_STATUS_METHOD, scope)
+                .await
+                .unwrap_err()
+                .code,
+            "task_not_found"
+        );
+        f.close().await;
+    }
 }
