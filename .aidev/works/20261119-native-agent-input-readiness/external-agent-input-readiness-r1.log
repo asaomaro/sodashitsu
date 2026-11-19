@@ -1,0 +1,41 @@
+smoke: 20261119-native-agent-input-readiness
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-protocol --features json --lib && cargo test --release --locked --quiet -p sodactl --bin sodactl agent_hook && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::panes::hub::topology::tests::reports:: -- --test-threads=4 && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl && python3 scripts/smoke_pane_invocation.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/sodactl" --agent-reports && python3 scripts/smoke_machine_bridge.py "$CARGO_TARGET_DIR/release/soda"
+
+running 43 tests
+...........................................
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+
+running 52 tests
+....................................................
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 727 filtered out; finished in 11.19s
+
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 677, in <module>
+    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory, verify_usage)
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 362, in run
+    activity_hook(ws, a, arun, dirs[0], a_scope, 'claude', {
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 232, in activity_hook
+    response = observed.result(timeout=5)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.12/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 206, in exchange
+    client, _ = listen.accept()
+                ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 295, in accept
+    fd, addr = self._accept()
+               ^^^^^^^^^^^^^^
+TimeoutError: timed out
+smoke: fail (exit 1)

@@ -196,7 +196,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
     def activity_hook(ws, pane, run_id, directory, scope, engine, event, state, *, stale_run=None):
         # Observe the actual CLI wire request and actual server reply at the socket.
         # The CLI still runs inside the owned PTY with its own capability.
-        proxy = 'sodashitsu-activity-' + str(uuid.uuid4())
+        proxy = 'sodashitsu-pane-' + str(uuid.uuid4())
         with socket.socket(socket.AF_UNIX) as listen, ThreadPoolExecutor(max_workers=1) as worker:
             listen.bind('\0' + proxy)
             listen.listen(1)
