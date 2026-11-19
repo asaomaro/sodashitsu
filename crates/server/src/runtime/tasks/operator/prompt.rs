@@ -1,6 +1,6 @@
 use super::{
-    Broker, Error, Failure, FilePath, Id, PathBuf, ProjectCheck, Record, Result, RunContext,
-    Snapshot, business, current_project, file_failure, limits, workspace,
+    Broker, Error, Failure, FilePath, Id, PathBuf, ProjectCheck, Record, Records, Result,
+    RunContext, Snapshot, business, current_project, file_failure, limits, workspace,
 };
 use serde_json::Value;
 use sodashitsu_extension_host::controller::ports::BusinessError;
@@ -162,61 +162,66 @@ impl Broker {
         })?;
         let Some(path) = read else {
             return self
-                .in_current_operator_project(check, Error::NotFound, move |broker, check| {
-                    broker.finalize_operator_prompt(check, operation, Ok(None))
-                })
+                .in_current_operator_project(
+                    check,
+                    Error::NotFound,
+                    move |broker, check, records| {
+                        broker.finalize_operator_prompt(check, records, operation, Ok(None))
+                    },
+                )
                 .await;
         };
         let body = self
             .operator_prompt_file(check.clone(), path)
             .await?
             .map(Some);
-        self.finalize_operator_prompt(&check, operation, body)
+        self.with_target(&check.target, |records| {
+            self.finalize_operator_prompt(&check, records, operation, body)
+        })
     }
 
     fn finalize_operator_prompt(
         &self,
         check: &ProjectCheck,
+        records: &mut Records,
         operation: Operation,
         body: Result<Option<Snapshot>>,
     ) -> Result<PromptReceipt> {
         let request_id = check.id;
-        self.with_target(&check.target, |records| {
-            let record = records
-                .operators
-                .get_mut(&request_id)
-                .ok_or(Error::NotFound)?;
-            if !check.matches(record) || record.expires <= self.now() {
-                return Err(Error::NotFound);
-            }
-            record.retire_actor();
-            if !operation.allowed(record) {
-                return Err(Error::NotFound);
-            }
-            if let Some(receipt) = operation.existing(record)? {
-                return Ok(receipt);
-            }
-            let (Operation::Queue(task_file), Some(body)) = (operation, body?) else {
-                return Err(Error::Internal);
-            };
-            let instruction_id = Id::parse(
-                &sodashitsu_domain::new_id()
-                    .map_err(|_| Error::Internal)?
-                    .to_string(),
-            )
-            .map_err(|_| Error::Internal)?;
-            let receipt = PromptReceipt {
-                request_id,
-                task_file,
-                instruction_id,
-                state: PromptState::Queued,
-            };
-            record.prompt = Some(PromptRecord {
-                receipt: receipt.clone(),
-                body: Some(body),
-            });
-            Ok(receipt)
-        })
+        let record = records
+            .operators
+            .get_mut(&request_id)
+            .ok_or(Error::NotFound)?;
+        if !check.matches(record) || record.expires <= self.now() {
+            return Err(Error::NotFound);
+        }
+        record.retire_actor();
+        if !operation.allowed(record) {
+            return Err(Error::NotFound);
+        }
+        if let Some(receipt) = operation.existing(record)? {
+            return Ok(receipt);
+        }
+        let (Operation::Queue(task_file), Some(body)) = (operation, body?) else {
+            return Err(Error::Internal);
+        };
+        let instruction_id = Id::parse(
+            &sodashitsu_domain::new_id()
+                .map_err(|_| Error::Internal)?
+                .to_string(),
+        )
+        .map_err(|_| Error::Internal)?;
+        let receipt = PromptReceipt {
+            request_id,
+            task_file,
+            instruction_id,
+            state: PromptState::Queued,
+        };
+        record.prompt = Some(PromptRecord {
+            receipt: receipt.clone(),
+            body: Some(body),
+        });
+        Ok(receipt)
     }
 
     async fn operator_prompt_file(

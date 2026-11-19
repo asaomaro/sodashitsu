@@ -1,3 +1,4 @@
+use super::Records;
 use super::{Broker, Error, Id, Result, RunContext, Status, business, limits, prepare, targets};
 #[cfg(target_os = "linux")]
 use crate::runtime::{caller::CallerGrant, lifecycle::ConnectionGrant};
@@ -130,6 +131,22 @@ fn activation_state(state: State) -> bool {
 enum Admission {
     Ready(Id, Option<oneshot::Receiver<()>>),
     Reattest(Id),
+}
+
+impl ProjectCheck {
+    fn invalidate(&self, records: &mut Records) -> Option<Snapshot> {
+        let record = records.operators.get_mut(&self.id)?;
+        if self.matches(record)
+            && (matches!(
+                record.summary.state,
+                State::Pending | State::Claimed | State::Rejected
+            ) || activation_state(record.summary.state))
+        {
+            record.invalidate_project()
+        } else {
+            None
+        }
+    }
 }
 
 impl Record {
@@ -292,6 +309,14 @@ impl Broker {
     #[cfg(all(test, target_os = "linux"))]
     fn pause_operator_observation(&self) {
         let pause = self.operator_observed_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.wait();
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    fn pause_operator_commit(&self) {
+        let pause = self.operator_commit_pause.lock().unwrap().take();
         if let Some(pause) = pause {
             pause.wait();
         }
@@ -714,25 +739,53 @@ impl Broker {
         self: &Arc<Self>,
         check: ProjectCheck,
         stale: Error,
-        apply: impl FnOnce(&Broker, &ProjectCheck) -> Result<T> + Send + 'static,
+        apply: impl FnOnce(&Broker, &ProjectCheck, &mut Records) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
         self.operator_io(move |context| {
             #[cfg(test)]
             broker.pause_operator_observation();
+            let invalidated = AtomicBool::new(false);
+            let pinned = workspace::open_project(context, &root)
+                .map(|directory| directory.observe_invalidation(&invalidated));
+            let observation = pinned
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|directory| workspace::pinned_project_instance(context, directory));
+            let candidates = std::slice::from_ref(&check);
             let observed = broker.resolve_operator_project(
-                std::slice::from_ref(&check),
-                current_project(context, &root),
+                candidates,
+                observation.map_err(|error| {
+                    if invalidated.load(Ordering::Relaxed) {
+                        Failure::Changed
+                    } else {
+                        current_project_failure(error)
+                    }
+                }),
             )?;
-            Ok(observed.and_then(|project| {
-                if project.as_ref() != Some(&check.project) {
+            let pinned = match (observed, pinned) {
+                (Ok(Some(instance)), Ok(pinned)) if instance == check.project => pinned,
+                (Err(error), _) => return Ok(Err(error)),
+                _ => return Ok(Err(stale)),
+            };
+            #[cfg(test)]
+            broker.pause_operator_commit();
+            let mut retired = None;
+            let result = broker.with_target(&check.target, |records| {
+                // The handle pins the proven inode. Compare its current name
+                // only after acquiring the app, Source, and record guards.
+                if pinned.verify_current(context).is_err() {
+                    if !invalidated.load(Ordering::Relaxed) {
+                        return Err(Error::Unavailable);
+                    }
+                    retired = check.invalidate(records);
                     return Err(stale);
                 }
-                // Revalidate the binding and apply in this worker, before
-                // handing the result to the asynchronous response path.
-                apply(&broker, &check)
-            }))
+                apply(&broker, &check, records)
+            });
+            drop(retired);
+            Ok(result)
         })
         .await
         .map_err(|_| Error::Unavailable)?
@@ -768,19 +821,7 @@ impl Broker {
         let retired = {
             let mut records = self.records.lock().map_err(|_| Error::Internal)?;
             changed
-                .filter_map(|candidate| {
-                    let record = records.operators.get_mut(&candidate.id)?;
-                    if candidate.matches(record)
-                        && (matches!(
-                            record.summary.state,
-                            State::Pending | State::Claimed | State::Rejected
-                        ) || activation_state(record.summary.state))
-                    {
-                        record.invalidate_project()
-                    } else {
-                        None
-                    }
-                })
+                .filter_map(|candidate| candidate.invalidate(&mut records))
                 .collect::<Vec<_>>()
         };
         drop(retired);
@@ -897,12 +938,16 @@ fn current_project(
     context: &Context,
     root: &Path,
 ) -> std::result::Result<ProjectInstance, Failure> {
-    workspace::project_instance(context, root).map_err(|error| match error {
+    workspace::project_instance(context, root).map_err(current_project_failure)
+}
+
+fn current_project_failure(error: workspace::Error) -> Failure {
+    match error {
         // A filesystem or access failure at a previously attested path
         // invalidates the retained project and its prepared instruction.
         workspace::Error::Io | workspace::Error::Unsupported => Failure::Changed,
         _ => file_failure(error),
-    })
+    }
 }
 
 fn file_failure(error: workspace::Error) -> Failure {

@@ -1,4 +1,4 @@
-use super::{Broker, Error, Id, PathBuf, ProjectCheck, Record, Result, State};
+use super::{Broker, Error, Id, PathBuf, ProjectCheck, Record, Records, Result, State};
 use crate::runtime::bridge::realm::{Actor, WeakActor};
 use sha2::{Digest, Sha256};
 use sodashitsu_machines::control::Role;
@@ -325,81 +325,79 @@ impl Broker {
         };
         let apply_after_observation = matches!(action, Action::FinishPrompt { .. });
         let actor_at_commit = actor.clone();
-        let apply = move |broker: &Broker, check: &ProjectCheck| {
-            broker.with_target(&check.target, |records| {
-                authorize(&actor_at_commit)?;
-                let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
-                if record.expires <= broker.now() || !record.target.same(&check.target) {
-                    return Err(Error::NotFound);
+        let apply = move |broker: &Broker, check: &ProjectCheck, records: &mut Records| {
+            authorize(&actor_at_commit)?;
+            let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
+            if record.expires <= broker.now() || !record.target.same(&check.target) {
+                return Err(Error::NotFound);
+            }
+            if !check.matches(record) {
+                return Err(Error::Conflict);
+            }
+            record.check_action(&actor_at_commit, &action)?;
+            match action {
+                Action::Claim => {
+                    let (claim, accepted) = new_claim.ok_or(Error::Internal)?;
+                    let request = record.summary.clone();
+                    let instruction = record.prepared.take().ok_or(Error::Internal)?;
+                    record.claimed = Some(accepted);
+                    record.summary.state = State::Claimed;
+                    Ok(Reply::Claimed {
+                        request,
+                        instruction,
+                        claim,
+                    })
                 }
-                if !check.matches(record) {
-                    return Err(Error::Conflict);
-                }
-                record.check_action(&actor_at_commit, &action)?;
-                match action {
-                    Action::Claim => {
-                        let (claim, accepted) = new_claim.ok_or(Error::Internal)?;
-                        let request = record.summary.clone();
-                        let instruction = record.prepared.take().ok_or(Error::Internal)?;
-                        record.claimed = Some(accepted);
-                        record.summary.state = State::Claimed;
-                        Ok(Reply::Claimed {
-                            request,
-                            instruction,
-                            claim,
-                        })
-                    }
-                    Action::Check(_) => Ok(Reply::Current {
+                Action::Check(_) => Ok(Reply::Current {
+                    workspace_id,
+                    request_id: id,
+                }),
+                Action::Finish { result, .. } => {
+                    record.activation = Some(result);
+                    record.summary.state = match result {
+                        Activation::Launched(_) => State::Launched,
+                        Activation::Failed(reason) => State::LaunchFailed(reason),
+                        Activation::Unknown => State::Unknown,
+                    };
+                    Ok(Reply::Finished {
                         workspace_id,
                         request_id: id,
-                    }),
-                    Action::Finish { result, .. } => {
-                        record.activation = Some(result);
-                        record.summary.state = match result {
-                            Activation::Launched(_) => State::Launched,
-                            Activation::Failed(reason) => State::LaunchFailed(reason),
-                            Activation::Unknown => State::Unknown,
-                        };
-                        Ok(Reply::Finished {
-                            workspace_id,
-                            request_id: id,
-                        })
-                    }
-                    Action::TakePrompt { run_id, .. } => Ok(Reply::Prompt {
+                    })
+                }
+                Action::TakePrompt { run_id, .. } => Ok(Reply::Prompt {
+                    workspace_id,
+                    request_id: id,
+                    run_id,
+                    delivery: record
+                        .prompt
+                        .as_mut()
+                        .and_then(super::prompt::PromptRecord::take_delivery),
+                }),
+                Action::FinishPrompt {
+                    run_id,
+                    instruction_id,
+                    result,
+                    ..
+                } => {
+                    record
+                        .prompt
+                        .as_mut()
+                        .ok_or(Error::NotFound)?
+                        .finish(instruction_id, result)?;
+                    Ok(Reply::PromptFinished {
                         workspace_id,
                         request_id: id,
-                        run_id,
-                        delivery: record
-                            .prompt
-                            .as_mut()
-                            .and_then(super::prompt::PromptRecord::take_delivery),
-                    }),
-                    Action::FinishPrompt {
                         run_id,
                         instruction_id,
-                        result,
-                        ..
-                    } => {
-                        record
-                            .prompt
-                            .as_mut()
-                            .ok_or(Error::NotFound)?
-                            .finish(instruction_id, result)?;
-                        Ok(Reply::PromptFinished {
-                            workspace_id,
-                            request_id: id,
-                            run_id,
-                            instruction_id,
-                        })
-                    }
+                    })
                 }
-            })
+            }
         };
         let reply = if apply_after_observation {
             self.in_current_operator_project(check.clone(), Error::Conflict, apply)
                 .await?
         } else {
-            apply(self, &check)?
+            self.with_target(&check.target, |records| apply(self, &check, records))?
         };
         // The exchange now owns the only copy. Confirm the project and the
         // current grant again before letting that exchange publish the body.

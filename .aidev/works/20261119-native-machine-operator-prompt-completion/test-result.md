@@ -58,3 +58,43 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後の対象サーバー9件では、待機後に同じworkerで物理PJを観測し、現行アプリとActorを確認した。置換後の確定と既存結果の公開を拒否し、元の名前へ戻した後も旧結果を返さなかった。
+
+## R2の配布用再検証
+
+製品 `70bc9a7b25232f5066f8f0604ebf13dd76592e65` の対象Rust39件、Node SDK14件、実OpenSSHと通常ブリッジ各1件が成功した。物理PJの観測途中で置換した場合の確定・照会の拒否、両SDKの確定済みと未確定切断、結果の専用応答を要求側が読まずに切断した後の確定保持を再検証した。設定52入口の復元と外部worktreeの追跡対象に変更がないことを確認した。
+
+[再検証ログ](external-machine-operator-completion-r2.log)と[集計](external-machine-operator-completion-r2.json)を保存した。
+
+## R2の指摘の負対照
+
+製品 `70bc9a7` に停止点と試験だけを加えた。物理PJを確認した後、現行アプリの権限取得に進む前にPJを置換した。旧コードは確定応答と旧履歴を返した。
+
+```text
+running 2 tests
+test runtime::tasks::hub_tests::operator_prompt_finish_rejects_project_replacement_after_initial_proof ... FAILED
+test runtime::tasks::hub_tests::operator_prompt_history_rejects_project_replacement_after_initial_proof ... FAILED
+
+failures:
+
+---- runtime::tasks::hub_tests::operator_prompt_finish_rejects_project_replacement_after_initial_proof stdout ----
+
+thread 'runtime::tasks::hub_tests::operator_prompt_finish_rejects_project_replacement_after_initial_proof' (1116859) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2265:27:
+called `Result::unwrap_err()` on an `Ok` value: PromptFinished { workspace_id: Id(a5e4dd92-2da0-445f-bc33-dc4cdecc93fc), request_id: Id(34bd4f7e-7d75-41f1-8047-bd602389424f), run_id: PromptRunId([redacted]), instruction_id: Id(04b7e9ff-3b74-4c35-ae93-fbc57c19974b) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::hub_tests::operator_prompt_history_rejects_project_replacement_after_initial_proof stdout ----
+
+thread 'runtime::tasks::hub_tests::operator_prompt_history_rejects_project_replacement_after_initial_proof' (1116861) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2262:27:
+called `Result::unwrap_err()` on an `Ok` value: Object {"instruction_id": String("4696c7d9-63a2-45e5-b3ce-7e2fb71b7507"), "request_id": String("54951ec5-e8c8-4b51-a660-f8149786caa8"), "state": String("sent"), "task_file": String("task.md")}
+
+
+failures:
+    runtime::tasks::hub_tests::operator_prompt_finish_rejects_project_replacement_after_initial_proof
+    runtime::tasks::hub_tests::operator_prompt_history_rejects_project_replacement_after_initial_proof
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 774 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+修正後、同じ停止点を含む対象サーバー11件が通過した。新しい2件で確定と履歴の両経路が置換を拒否し、元のディレクトリを同じ名前へ戻しても古い履歴を返さなかった。

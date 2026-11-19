@@ -58,6 +58,14 @@ pub fn project(context: &Context, root: &Path) -> Result<ProjectSpec> {
 /// Verify a project for a durable binding that must survive process restart.
 pub fn project_instance(context: &Context, root: &Path) -> Result<ProjectInstance> {
     let parent = open_project(context, root)?;
+    pinned_project_instance(context, &parent)
+}
+
+/// Attest an already-pinned project without releasing its descriptor.
+pub fn pinned_project_instance(
+    context: &Context,
+    parent: &ParentDir<'_>,
+) -> Result<ProjectInstance> {
     Ok(ProjectInstance {
         stat: parent.identity(),
         handle: parent.stable_handle(context).map_err(persistence)?,

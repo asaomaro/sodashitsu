@@ -2188,6 +2188,101 @@ async fn finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_finish_rejects_project_replacement_after_initial_proof() {
+    operator_prompt_rejects_project_replacement_after_initial_proof(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_history_rejects_project_replacement_after_initial_proof() {
+    operator_prompt_rejects_project_replacement_after_initial_proof(true).await;
+}
+
+async fn operator_prompt_rejects_project_replacement_after_initial_proof(history: bool) {
+    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
+    use machine_operator::{Claim, PromptRunId, Reply, Request};
+    use sodashitsu_tasks::operator::Activation;
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let receipt = prompt_call(&f, PROMPT_METHOD, json!({
+        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "task_file":"task.md",
+    })).await.unwrap();
+    let instruction = Id::parse(receipt["instruction_id"].as_str().unwrap()).unwrap();
+    let scope = json!({
+        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "instruction_id": instruction,
+    });
+    let take = Request::TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: PromptRunId(location.run),
+        claim: Claim::new(*claim.bytes()).unwrap(),
+    };
+    assert!(matches!(
+        f.broker.machine_operator(&actor, &take).await.unwrap(),
+        Reply::Prompt {
+            delivery: Some(_),
+            ..
+        }
+    ));
+    let report = Request::FinishPrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: PromptRunId(location.run),
+        instruction_id: instruction,
+        claim,
+        result: PromptOutcome::Sent,
+    };
+    if history {
+        f.broker.machine_operator(&actor, &report).await.unwrap();
+    }
+    let root = f.path.join("project");
+    let former = f.path.join("former-project");
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_commit_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+        entered,
+        release: resume,
+    });
+    let replace = async {
+        tokio::time::timeout(Duration::from_secs(4), observed)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&root, &former).unwrap();
+        fs::create_dir(&root).unwrap();
+        release.send(()).unwrap();
+    };
+    if history {
+        let (result, ()) = tokio::join!(
+            prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone()),
+            replace
+        );
+        assert_eq!(result.unwrap_err().code, "task_not_found");
+    } else {
+        let (result, ()) = tokio::join!(f.broker.machine_operator(&actor, &report), replace);
+        assert_eq!(result.unwrap_err(), Error::Conflict);
+    }
+    fs::rename(&root, f.path.join("replacement")).unwrap();
+    fs::rename(former, &root).unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, scope)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn finish_operator_prompt_rejects_a_project_replaced_at_the_final_check() {
     use extension_operator::{PROMPT_METHOD, PromptOutcome};
     use machine_operator::{Claim, PromptRunId, Reply, Request};
