@@ -1,0 +1,28 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.66s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/7d1fbfffcca9bad0/out/sodashitsu_persist-7d1fbfffcca9bad0)
+
+running 1 test
+test file::directory::tests::final_directory_open_observes_symlink_retarget_before_open ... FAILED
+
+failures:
+
+---- file::directory::tests::final_directory_open_observes_symlink_retarget_before_open stdout ----
+
+thread 'tokio-rt-worker' (1185603) panicked at crates/persist/src/file/directory/tests.rs:83:9:
+assertion `left == right` failed
+  left: None
+ right: Some(ParentChanged)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'file::directory::tests::final_directory_open_observes_symlink_retarget_before_open' (1185602) panicked at crates/persist/src/file/directory/tests.rs:26:5:
+assertion failed: matches!(OperationPool::new().start(Duration::from_secs(5),
+    work).unwrap().wait().await, Outcome::Finished(Ok(())))
+
+
+failures:
+    file::directory::tests::final_directory_open_observes_symlink_retarget_before_open
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

@@ -63,6 +63,33 @@ async fn exact_open_rejects_link_components_on_open_and_revalidation() {
 }
 
 #[tokio::test]
+async fn final_directory_open_observes_symlink_retarget_before_open() {
+    let f = Fixture::new();
+    let original = f.0.join("original");
+    let replacement = f.0.join("replacement");
+    let logical = f.0.join("logical");
+    fs::create_dir(&original).unwrap();
+    fs::create_dir(&replacement).unwrap();
+    symlink(&original, &logical).unwrap();
+    run(move |ctx| {
+        let pinned = ParentDir::open_with_policy(ctx, &logical, DirectoryPolicy::project())?;
+        let expected = pinned.stable_handle(ctx)?;
+        pinned.verify_logical_name(ctx, &expected)?;
+        let result = pinned.verify_logical_name_before_open(ctx, &expected, || {
+            // Leave the original canonical name and inode present.
+            fs::remove_file(&logical).unwrap();
+            symlink(&replacement, &logical).unwrap();
+        });
+        assert_eq!(
+            result.err().map(|error| error.kind),
+            Some(Kind::ParentChanged)
+        );
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn private_default_rejects_shared_parent_but_project_policy_keeps_its_mode() {
     let f = Fixture::new();
     fs::set_permissions(&f.0, fs::Permissions::from_mode(0o770)).unwrap();

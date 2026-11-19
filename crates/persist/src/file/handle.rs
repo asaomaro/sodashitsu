@@ -1,6 +1,8 @@
 //! Persistent comparison data for the actual pinned Linux directory.
 use super::{ParentDir, check_context};
 use crate::{Error, Kind, Result, Stage, operation::Context};
+#[cfg(target_os = "linux")]
+pub(super) use linux::identify;
 
 pub const DIRECTORY_HANDLE_BYTES: usize = 128;
 
@@ -33,7 +35,7 @@ impl ParentDir<'_> {
         check_context(self.context, context)?;
         self.verify_current(context)?;
         #[cfg(target_os = "linux")]
-        let handle = linux::identify(&self.file)?;
+        let handle = identify(&self.file)?;
         #[cfg(not(target_os = "linux"))]
         let handle = unsupported()?;
         self.verify_current(context)?;
@@ -61,7 +63,7 @@ mod linux {
     const _: () =
         assert!(std::mem::offset_of!(Buffer, bytes) == std::mem::size_of::<libc::file_handle>());
 
-    pub(super) fn identify(directory: &File) -> Result<DirectoryHandle> {
+    pub(crate) fn identify(directory: &File) -> Result<DirectoryHandle> {
         let mut buffer = Buffer {
             length: DIRECTORY_HANDLE_BYTES as libc::c_uint,
             kind: 0,

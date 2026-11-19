@@ -2197,20 +2197,20 @@ async fn operator_prompt_history_rejects_project_replacement_after_initial_proof
     operator_prompt_rejects_project_replacement_after_initial_proof(true).await;
 }
 
-async fn operator_prompt_rejects_project_replacement_after_initial_proof(history: bool) {
-    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
+async fn handed_off_operator_prompt(
+    f: &Fixture,
+    actor: &Actor,
+) -> (Value, machine_operator::Request) {
+    use extension_operator::{PROMPT_METHOD, PromptOutcome};
     use machine_operator::{Claim, PromptRunId, Reply, Request};
     use sodashitsu_tasks::operator::Activation;
-    let f = Fixture::new().await;
     let pending = f.operator_request().await;
-    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
-    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
     let activation = prompt_launch_fixture();
     let Activation::Launched(location) = activation else {
         unreachable!()
     };
-    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
-    let receipt = prompt_call(&f, PROMPT_METHOD, json!({
+    let claim = finish_prompt_fixture(f, actor, &pending, activation).await;
+    let receipt = prompt_call(f, PROMPT_METHOD, json!({
         "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
         "request_id": pending.request_id, "task_file":"task.md",
     })).await.unwrap();
@@ -2226,7 +2226,7 @@ async fn operator_prompt_rejects_project_replacement_after_initial_proof(history
         claim: Claim::new(*claim.bytes()).unwrap(),
     };
     assert!(matches!(
-        f.broker.machine_operator(&actor, &take).await.unwrap(),
+        f.broker.machine_operator(actor, &take).await.unwrap(),
         Reply::Prompt {
             delivery: Some(_),
             ..
@@ -2240,6 +2240,15 @@ async fn operator_prompt_rejects_project_replacement_after_initial_proof(history
         claim,
         result: PromptOutcome::Sent,
     };
+    (scope, report)
+}
+
+async fn operator_prompt_rejects_project_replacement_after_initial_proof(history: bool) {
+    use extension_operator::PROMPT_STATUS_METHOD;
+    let f = Fixture::new().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let (scope, report) = handed_off_operator_prompt(&f, &actor).await;
     if history {
         f.broker.machine_operator(&actor, &report).await.unwrap();
     }
@@ -2284,44 +2293,10 @@ async fn operator_prompt_rejects_project_replacement_after_initial_proof(history
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn finish_operator_prompt_rejects_a_project_replaced_at_the_final_check() {
-    use extension_operator::{PROMPT_METHOD, PromptOutcome};
-    use machine_operator::{Claim, PromptRunId, Reply, Request};
-    use sodashitsu_tasks::operator::Activation;
     let f = Fixture::new().await;
-    let pending = f.operator_request().await;
     let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
     let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
-    let activation = prompt_launch_fixture();
-    let Activation::Launched(location) = activation else {
-        unreachable!()
-    };
-    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
-    let receipt = prompt_call(&f, PROMPT_METHOD, json!({
-        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
-        "request_id": pending.request_id, "task_file":"task.md",
-    })).await.unwrap();
-    let instruction = Id::parse(receipt["instruction_id"].as_str().unwrap()).unwrap();
-    let take = Request::TakePrompt {
-        workspace_id: pending.workspace_id,
-        request_id: pending.request_id,
-        run_id: PromptRunId(location.run),
-        claim: Claim::new(*claim.bytes()).unwrap(),
-    };
-    assert!(matches!(
-        f.broker.machine_operator(&actor, &take).await.unwrap(),
-        Reply::Prompt {
-            delivery: Some(_),
-            ..
-        }
-    ));
-    let report = Request::FinishPrompt {
-        workspace_id: pending.workspace_id,
-        request_id: pending.request_id,
-        run_id: PromptRunId(location.run),
-        instruction_id: instruction,
-        claim,
-        result: PromptOutcome::Sent,
-    };
+    let (_, report) = handed_off_operator_prompt(&f, &actor).await;
     let root = f.path.join("project");
     let former = f.path.join("former-project");
     let (first, release) = f.broker.pause_next_operator_observation();
@@ -2350,6 +2325,123 @@ async fn finish_operator_prompt_rejects_a_project_replaced_at_the_final_check() 
             .await
             .unwrap_err(),
         Error::NotFound
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_final_operator_prompt_io_releases_scope_without_finishing() {
+    use extension_operator::PROMPT_STATUS_METHOD;
+    let f = Fixture::new().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let (scope, request) = handed_off_operator_prompt(&f, &actor).await;
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_final_io_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+        entered,
+        release: resume,
+    });
+    let result = {
+        let report = f.broker.machine_operator(&actor, &request);
+        tokio::pin!(report);
+        tokio::select! {
+            entered = tokio::time::timeout(Duration::from_secs(2), observed) => entered.unwrap().unwrap(),
+            result = &mut report => panic!("report finished before the pause: {result:?}"),
+        }
+        match tokio::time::timeout(Duration::from_millis(750), &mut report).await {
+            Ok(result) => result,
+            Err(_) => {
+                release.send(()).unwrap();
+                let _ = report.await;
+                panic!("the report waited for the stalled physical lookup");
+            }
+        }
+    };
+    assert_eq!(result.unwrap_err(), Error::Unavailable);
+    assert!(f.broker.records.try_lock().is_ok());
+    let history = prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone())
+        .await
+        .unwrap();
+    assert_eq!(history["state"], "delivering");
+    release.send(()).unwrap();
+    f.broker.machine_operator(&actor, &request).await.unwrap();
+    let history = prompt_call(&f, PROMPT_STATUS_METHOD, scope).await.unwrap();
+    assert_eq!(history["state"], "sent");
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_final_operator_prompt_io_retires_a_late_symlink_retarget() {
+    use extension_operator::PROMPT_STATUS_METHOD;
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new().await;
+    let logical = f.path.join("project");
+    let original = f.path.join("original");
+    let replacement = f.path.join("replacement");
+    fs::rename(&logical, &original).unwrap();
+    fs::create_dir(&replacement).unwrap();
+    symlink(&original, &logical).unwrap();
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let (scope, request) = handed_off_operator_prompt(&f, &actor).await;
+    f.broker.machine_operator(&actor, &request).await.unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone())
+            .await
+            .unwrap()["state"],
+        "sent"
+    );
+    let (entered, initial) = tokio::sync::oneshot::channel();
+    let (release_initial, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_commit_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+        entered,
+        release: resume,
+    });
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_final_io_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+        entered,
+        release: resume,
+    });
+    let result = {
+        let history = prompt_call(&f, PROMPT_STATUS_METHOD, scope.clone());
+        tokio::pin!(history);
+        tokio::select! {
+            entered = tokio::time::timeout(Duration::from_secs(2), initial) => entered.unwrap().unwrap(),
+            result = &mut history => panic!("history returned before initial proof paused: {result:?}"),
+        }
+        fs::remove_file(&logical).unwrap();
+        symlink(&replacement, &logical).unwrap();
+        release_initial.send(()).unwrap();
+        tokio::select! {
+            entered = tokio::time::timeout(Duration::from_secs(2), observed) => entered.unwrap().unwrap(),
+            result = &mut history => panic!("history returned before final proof paused: {result:?}"),
+        }
+        tokio::time::timeout(Duration::from_millis(750), &mut history).await
+    };
+    fs::remove_file(&logical).unwrap();
+    symlink(&original, &logical).unwrap();
+    release.send(()).unwrap();
+    assert_eq!(result.unwrap().unwrap_err().code, "task_unavailable");
+
+    let request_id = Id::parse(scope["request_id"].as_str().unwrap()).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while f.broker.records.lock().unwrap().operators[&request_id]
+            .activation_for_test()
+            .is_some()
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_STATUS_METHOD, scope)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
     );
     f.close().await;
 }

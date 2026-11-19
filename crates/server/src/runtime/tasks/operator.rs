@@ -21,6 +21,8 @@ use std::{
     },
     time::Duration,
 };
+#[cfg(target_os = "linux")]
+use std::{sync::mpsc, time::Instant};
 use tokio::sync::{Semaphore, oneshot};
 
 #[cfg(target_os = "linux")]
@@ -31,6 +33,16 @@ mod prompt;
 const TTL_MS: u64 = 10 * 60 * 1000;
 const IO_TIME: Duration = Duration::from_millis(limits::IO_TIMEOUT_MS);
 const PROJECT_IO_SLOTS: u32 = 2;
+#[cfg(target_os = "linux")]
+const FINAL_PROJECT_WAIT: Duration = Duration::from_millis(50);
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+enum ProjectName {
+    Current,
+    Changed,
+    Unavailable,
+}
 
 pub(super) struct ProjectIo {
     pool: OperationPool,
@@ -317,6 +329,14 @@ impl Broker {
     #[cfg(all(test, target_os = "linux"))]
     fn pause_operator_commit(&self) {
         let pause = self.operator_commit_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.wait();
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    fn pause_operator_final_io(&self) {
+        let pause = self.operator_final_io_pause.lock().unwrap().take();
         if let Some(pause) = pause {
             pause.wait();
         }
@@ -743,7 +763,8 @@ impl Broker {
     ) -> Result<T> {
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
-        self.operator_io(move |context| {
+        let (timed_out, mut timeout) = oneshot::channel();
+        let operation = self.operator_io(move |context| {
             #[cfg(test)]
             broker.pause_operator_observation();
             let invalidated = AtomicBool::new(false);
@@ -771,24 +792,91 @@ impl Broker {
             };
             #[cfg(test)]
             broker.pause_operator_commit();
-            let mut retired = None;
-            let result = broker.with_target(&check.target, |records| {
-                // The handle pins the proven inode. Compare its current name
-                // only after acquiring the app, Source, and record guards.
-                if pinned.verify_current(context).is_err() {
-                    if !invalidated.load(Ordering::Relaxed) {
-                        return Err(Error::Unavailable);
-                    }
-                    retired = check.invalidate(records);
-                    return Err(stale);
+
+            // The IO worker keeps the pin and admission slot until both
+            // threads finish. The guard can release shared state even when
+            // the physical lookup is still blocked in the kernel.
+            let deadline = context.deadline();
+            let (start, started) = mpsc::sync_channel(1);
+            let (send, name) = mpsc::sync_channel(1);
+            std::thread::scope(|scope| {
+                let broker = &*broker;
+                let check = &check;
+                let guard = std::thread::Builder::new()
+                    .spawn_scoped(scope, move || {
+                        let mut retired = None;
+                        let mut retired_change = false;
+                        let mut expired = false;
+                        let result = broker.with_target(&check.target, |records| {
+                            let cutoff = (Instant::now() + FINAL_PROJECT_WAIT).min(deadline);
+                            if Instant::now() >= cutoff || start.try_send(cutoff).is_err() {
+                                return Err(Error::Unavailable);
+                            }
+                            let name =
+                                name.recv_timeout(cutoff.saturating_duration_since(Instant::now()));
+                            match name {
+                                Ok(ProjectName::Changed) if Instant::now() < cutoff => {
+                                    retired = check.invalidate(records);
+                                    retired_change = true;
+                                    Err(stale)
+                                }
+                                Ok(ProjectName::Current) if Instant::now() < cutoff => {
+                                    apply(broker, check, records)
+                                }
+                                _ => {
+                                    expired = Instant::now() >= cutoff;
+                                    Err(Error::Unavailable)
+                                }
+                            }
+                        });
+                        drop(retired);
+                        if expired {
+                            let _ = timed_out.send(());
+                        }
+                        (result, retired_change)
+                    })
+                    .map_err(|_| Failure::Unavailable)?;
+
+                let mut changed = false;
+                if let Ok(cutoff) =
+                    started.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    && Instant::now() < cutoff
+                {
+                    let name = pinned.verify_logical_name(context, &check.project.handle);
+                    #[cfg(test)]
+                    broker.pause_operator_final_io();
+                    let proof = match name {
+                        Ok(()) if context.ensure_live().is_ok() => ProjectName::Current,
+                        Err(error)
+                            if matches!(
+                                error.kind,
+                                PersistKind::ParentChanged
+                                    | PersistKind::WrongOwner
+                                    | PersistKind::Permissions
+                            ) =>
+                        {
+                            changed = true;
+                            ProjectName::Changed
+                        }
+                        _ => ProjectName::Unavailable,
+                    };
+                    let _ = send.try_send(proof);
                 }
-                apply(&broker, &check, records)
-            });
-            drop(retired);
-            Ok(result)
-        })
-        .await
-        .map_err(|_| Error::Unavailable)?
+                drop(send);
+                let (result, retired_change) = guard.join().map_err(|_| Failure::Unavailable)?;
+                if changed && !retired_change {
+                    broker
+                        .retire_observed_projects(candidates, None)
+                        .map_err(|_| Failure::Unavailable)?;
+                }
+                Ok(result)
+            })
+        });
+        tokio::pin!(operation);
+        tokio::select! {
+            result = &mut operation => result.map_err(|_| Error::Unavailable)?,
+            Ok(()) = &mut timeout => Err(Error::Unavailable),
+        }
     }
 
     fn resolve_operator_project(

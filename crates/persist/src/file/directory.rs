@@ -71,6 +71,63 @@ impl<'op> ParentDir<'op> {
         Self::from_directory(context, path, canonical, file, policy, false)
     }
 
+    /// Open the configured name directly and verify the resulting descriptor.
+    /// The caller must already have attested the pinned directory's handle.
+    #[cfg(target_os = "linux")]
+    pub fn verify_logical_name(&self, context: &Context, expected: &DirectoryHandle) -> Result<()> {
+        self.verify_logical_name_before_open(context, expected, || {})
+    }
+
+    #[cfg(target_os = "linux")]
+    fn verify_logical_name_before_open(
+        &self,
+        context: &Context,
+        expected: &DirectoryHandle,
+        before_open: impl FnOnce(),
+    ) -> Result<()> {
+        use nix::{
+            errno::Errno,
+            fcntl::{OFlag, open},
+            sys::stat::Mode,
+        };
+        use std::os::fd::AsRawFd;
+
+        check_context(self.context, context)?;
+        if self.exact {
+            return Err(error(Kind::InvalidPath, Stage::Open));
+        }
+        let changed = || error(Kind::ParentChanged, Stage::Stat);
+        before_open();
+        let current = open(
+            &self.logical,
+            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )
+        .map(File::from)
+        .map_err(|error| match error {
+            Errno::ENOENT | Errno::ENOTDIR | Errno::ELOOP | Errno::EACCES | Errno::EPERM => {
+                changed()
+            }
+            _ => io(error.into(), Stage::Open),
+        })?;
+        let metadata = descriptor_metadata(&current)?;
+        if metadata.identity != self.identity {
+            return Err(changed());
+        }
+        self.policy.check(metadata)?;
+        if &handle::identify(&current)? != expected {
+            return Err(changed());
+        }
+        // The pinned canonical path has already passed the caller's path
+        // policy. Inspect the descriptor's path to preserve that policy.
+        let canonical = std::fs::read_link(format!("/proc/self/fd/{}", current.as_raw_fd()))
+            .map_err(|error| io(error, Stage::Stat))?;
+        if canonical != self.canonical {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
     /// Open a private absolute directory without following any symlink.
     pub fn open_exact(context: &'op Context, path: &Path) -> Result<Self> {
         let file = open_exact_directory(context, path)?;

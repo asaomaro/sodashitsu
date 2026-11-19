@@ -1,0 +1,41 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-agent-usage v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-usage)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 50.76s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 2 tests
+test runtime::tasks::hub_tests::slow_final_operator_prompt_io_releases_scope_without_finishing ... FAILED
+test runtime::tasks::hub_tests::slow_final_operator_prompt_io_retires_a_late_symlink_retarget ... FAILED
+
+failures:
+
+---- runtime::tasks::hub_tests::slow_final_operator_prompt_io_releases_scope_without_finishing stdout ----
+
+thread 'tokio-rt-worker' (1187886) panicked at crates/server/src/runtime/tasks/tests.rs:26:59:
+called `Result::unwrap()` on an `Err` value: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'runtime::tasks::hub_tests::slow_final_operator_prompt_io_releases_scope_without_finishing' (1187874) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2362:5:
+assertion failed: f.broker.records.try_lock().is_ok()
+
+---- runtime::tasks::hub_tests::slow_final_operator_prompt_io_retires_a_late_symlink_retarget stdout ----
+
+thread 'tokio-rt-worker' (1187881) panicked at crates/server/src/runtime/tasks/tests.rs:26:59:
+called `Result::unwrap()` on an `Err` value: Timeout
+
+thread 'runtime::tasks::hub_tests::slow_final_operator_prompt_io_retires_a_late_symlink_retarget' (1187875) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2425:22:
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+
+
+failures:
+    runtime::tasks::hub_tests::slow_final_operator_prompt_io_releases_scope_without_finishing
+    runtime::tasks::hub_tests::slow_final_operator_prompt_io_retires_a_late_symlink_retarget
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 777 filtered out; finished in 4.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
