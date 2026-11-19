@@ -1,0 +1,103 @@
+smoke: 20261119-native-pane-questions-web
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --pane-questions-web
+$ vitest run
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/protocol.test.ts (40 tests) 74ms
+ ✓ tests/apps.test.ts (9 tests) 56ms
+ ✓ tests/app-views.test.ts (5 tests) 49ms
+ ✓ tests/machine-operations.test.ts (6 tests) 38ms
+ ✓ tests/machine.test.ts (9 tests) 103ms
+ ✓ tests/display-frame-protocol.test.ts (19 tests) 96ms
+ ✓ tests/work-inspection.test.ts (11 tests) 188ms
+ ✓ tests/files.test.ts (9 tests) 266ms
+ ✓ tests/display-operations.test.ts (13 tests) 80ms
+ ✓ tests/file-client.test.ts (12 tests) 65ms
+ ✓ tests/app-operations.test.ts (14 tests) 102ms
+ ✓ tests/display-client.test.ts (16 tests) 108ms
+ ✓ tests/file-operations.test.ts (22 tests) 136ms
+ ✓ tests/app-client.test.ts (8 tests) 138ms
+ ✓ tests/agent-client.test.ts (37 tests) 109ms
+ ✓ tests/work-transport.test.ts (20 tests) 199ms
+ ✓ tests/agent-transport.test.ts (16 tests) 143ms
+ ✓ tests/display-transport.test.ts (24 tests) 205ms
+ ✓ tests/machine-scope.test.ts (8 tests) 259ms
+ ✓ tests/displays.test.ts (49 tests) 115ms
+ ✓ tests/machine-leave.test.ts (4 tests) 11ms
+ ✓ tests/extensions.test.ts (9 tests) 142ms
+ ✓ tests/registrations.test.ts (7 tests) 82ms
+ ✓ tests/resize.test.ts (5 tests) 10ms
+ ✓ tests/question-screen.test.ts (5 tests) 13ms
+ ✓ tests/agent-observation.test.ts (12 tests) 31ms
+ ✓ tests/pane-questions.test.ts (5 tests) 26ms
+ ✓ tests/workspace.test.ts (2 tests) 12ms
+ ✓ tests/display-focus.test.ts (3 tests) 7ms
+ ✓ tests/keyboard.test.ts (7 tests) 7ms
+ ✓ tests/terminal.test.ts (7 tests) 61ms
+ ✓ tests/work-client.test.ts (23 tests) 617ms
+ ✓ tests/client.test.ts (72 tests) 622ms
+ ✓ tests/display-script.test.ts (6 tests) 1379ms
+ ✓ tests/display-static.test.ts (7 tests) 2406ms
+   ✓ static DOM producer (7)
+     ✓ bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse 529ms
+
+ Test Files  35 passed (35)
+      Tests  521 passed (521)
+   Start at  12:02:55
+   Duration  3.55s (transform 56%, tests 30%, import 13%, worker 1%)
+
+  Transform  transforming modules took 15.04s · 56% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 100 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.63 kB │ gzip:   5.64 kB
+dist/assets/app.js   740.02 kB │ gzip: 208.33 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 928ms
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 708 filtered out; finished in 0.92s
+
+
+Running 5 tests using 1 worker
+
+(node:2919234) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/pane-questions.spec.ts:51:1 › actual CLI receives optional, multi and IME responses with terminal input isolated
+[2/5] tests/pane-questions.spec.ts:91:1 › an existing dialog stays, closing leaves the question pending, and explicit cancel reaches CLI
+[3/5] tests/pane-questions.spec.ts:119:1 › another browser can resolve a question, then reconnect restores one pending form without replay
+[4/5] tests/pane-questions.spec.ts:157:1 › actual time limit and caller withdrawal remove the form from the current browser
+[5/5] tests/pane-questions.spec.ts:177:1 › actual CLI returns no screen when the browser does not register
+  5 passed (21.7s)
+smoke: pass (exit 0)

@@ -134,3 +134,5 @@ Claude Code・Codexの会話報告を `20261118-native-agent-reports` の全6基
 **Linux の操作元への起動依頼を受け入れた。** 通常ログインで現行のペインとPJにClaude Code・Codexの依頼を作り、実WebSocketで一度だけ引受・拒否・結果を報告できる。引受画面の切断では進行中の物理照合を取り消し、再起動で台帳は空になる。配布用 `cbcceb4` のRust736件と実起動2本、負対照3件、最終独立再レビューの指摘0件。操作元でプロセスを起動する連携、SSH経由、拡張の `task.prompt` と画面はT7の続き。[利用手順](../../../docs/operator-requests.md) [検証記録](../20261119-native-operator-requests/test-result.md)
 
 Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で受け入れた。実行中のペインの資格で実sodactlから質問し、登録済みの通常WebSocketで表示と回答を扱う。テキスト・単一選択・複数選択、競合、期限、枠の回収を確認した。配布用 `4cd7f89` のRust824件と実起動1本、負対照6件、独立最終再レビューの残指摘0件。Vueの描画、追加フォームとメディア、SSH中継は後続。[検証記録](../20261119-native-pane-questions/test-result.md)
+
+このPCのVueの質問画面を `20261119-native-pane-questions-web` の全5基準で受け入れた。Linuxの実 `sodactl ask` と通常のWebSocket、テキスト・単一選択・複数選択、IME、他画面の競合、再接続、期限と撤回をブラウザーで照合した。配布用 `09f6129` のRust17件・Vue521件・Chromium5件、独立最終R2の残指摘0件。SSH先、追加フォーム・メディア、TUIの表示は後続。[検証記録](../20261119-native-pane-questions-web/test-result.md)

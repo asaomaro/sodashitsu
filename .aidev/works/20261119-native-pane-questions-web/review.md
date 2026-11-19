@@ -41,3 +41,17 @@ CHECK: ok
 FINDINGS: 0
 
 空欄に戻した任意テキストを省略し、文字のある回答は保持する。単体の修正前の失敗、修正後、既存試験と実CLI観測を確認した。
+
+### cross R2
+
+CHECK: ok
+FINDINGS: 0
+
+画面で消去した任意テキストが回答JSONから外れ、通過した実CLIの出力にも出ないことを確認した。
+
+### 独立最終 R2
+
+REVIEW: approve
+FINDINGS: 0
+
+修正を取り込んだ実sodaと実CLIでの任意テキスト、AC5件の被覆、隔離のRust17件・Vue521件・Chromium5件、アセットと負対照の記録を確認した。

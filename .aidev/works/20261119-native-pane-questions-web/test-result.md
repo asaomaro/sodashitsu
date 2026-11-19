@@ -23,3 +23,5 @@ Vueの型検査・アセット生成、および同じ生成物を埋め込ん�
 ## T5 任意テキストの消去
 
 修正前に空欄へ戻した場合の新しい単体試験が、`memo` キーを観測して失敗した。修正後の全Vue521件と、同じ生成物を埋め込んだ実soda・sodactlによるChromium5件が成功し、CLIの標準出力でも消去した欄が省略された。[修正前の出力](negative-cleared-optional-text.log)
+
+修正を含む製品 `09f6129` の隔離worktreeで、正式起動検証がRust17件、Vue521件、Chromium5件で通過した。実soda・sodactl、配信アセットの一致、設定47本の元のバイト列と追跡差分なしを確認した。[生出力](external-pane-questions-web-r2.log) [検証情報](external-pane-questions-web-r2.json)

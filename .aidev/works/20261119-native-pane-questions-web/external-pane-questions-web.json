@@ -1,0 +1,25 @@
+{
+  "product_head": "fc2fe2fd7442249dc9a46628e4fa706ff4a74cbc",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "814691fdf386a4efa4f11d970223d0ccd661efc7aaa9ae01c58a04d6cfbd085b",
+  "restored_smoke_entries": 47,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 17,
+  "rust_groups": [
+    5,
+    0,
+    0,
+    12
+  ],
+  "vue": 520,
+  "chromium": 5,
+  "asset_sha256": {
+    "web/dist/assets/app.js": "22e8b97700aecaa71ea6b934dca7df4d29c1f46f120b33dad1153790d58b49c5",
+    "web/dist/assets/app.css": "075ca0f8aa06490f3dbe88c364bbf7721f8c5f98b93f8422851503bd692d19be"
+  },
+  "log_sha256": "afb53f8b13a608b37e62e0e315b3e8a59854c6a30e704b62b19af046159cc628",
+  "original_log_sha256": "3be55d82c26b640d0fdff7a315ea55c8f34b819eadca9730ee63e84d5a7a6c1f"
+}
