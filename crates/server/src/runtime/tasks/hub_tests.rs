@@ -2033,6 +2033,149 @@ async fn take_operator_prompt_never_returns_the_body_after_a_delayed_project_cha
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_keeps_sequential_receipts_and_rejects_new_names_at_capacity() {
+    use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
+    use machine_operator::{Claim, PromptRunId, Reply, Request};
+    use sodashitsu_tasks::operator::Activation;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let proof = || Claim::new(*claim.bytes()).unwrap();
+    let run_id = PromptRunId(location.run);
+    let report = |instruction_id, result| Request::FinishPrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id,
+        instruction_id,
+        claim: proof(),
+        result,
+    };
+    let take = Request::TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id,
+        claim: proof(),
+    };
+    let target = json!({
+        "pane_id": pending.origin.target().pane_id(),
+        "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id,
+    });
+    let queue = |name: &str| {
+        let mut payload = target.clone();
+        payload["task_file"] = json!(name);
+        payload
+    };
+    let lookup = |id: Id| {
+        let mut payload = target.clone();
+        payload["instruction_id"] = json!(id);
+        payload
+    };
+    let project = f.path.join("project");
+    let mut finished: Vec<(Id, Value)> = Vec::new();
+    for n in 0..16 {
+        let name = format!("prompt-{n}.md");
+        let path = project.join(&name);
+        let contents = format!("private instruction {n}");
+        fs::write(&path, &contents).unwrap();
+        let mut receipt = prompt_call(&f, PROMPT_METHOD, queue(&name)).await.unwrap();
+        assert_eq!(receipt["state"], "queued");
+        let current = Id::parse(receipt["instruction_id"].as_str().unwrap()).unwrap();
+        fs::remove_file(&path).unwrap();
+        if let Some((old_id, old)) = finished.first() {
+            assert_eq!(
+                &prompt_call(&f, PROMPT_METHOD, queue("prompt-0.md"))
+                    .await
+                    .unwrap(),
+                old
+            );
+            assert_eq!(
+                f.broker
+                    .machine_operator(&actor, &report(*old_id, PromptOutcome::Unknown))
+                    .await
+                    .unwrap_err(),
+                Error::Conflict
+            );
+        }
+        assert_eq!(
+            prompt_call(&f, PROMPT_METHOD, queue("next-before-finish.md"))
+                .await
+                .unwrap_err()
+                .code,
+            "task_conflict"
+        );
+        let Reply::Prompt {
+            delivery: Some(delivery),
+            ..
+        } = f.broker.machine_operator(&actor, &take).await.unwrap()
+        else {
+            panic!("current prompt must supply one body");
+        };
+        assert_eq!(delivery.instruction_id, current);
+        assert_eq!(delivery.instruction.as_str(), contents);
+        assert!(matches!(
+            f.broker.machine_operator(&actor, &take).await.unwrap(),
+            Reply::Prompt { delivery: None, .. }
+        ));
+        let outcome = if n % 2 == 0 {
+            PromptOutcome::Sent
+        } else {
+            PromptOutcome::Failed
+        };
+        let finish = report(current, outcome);
+        let result = if n == 0 {
+            let (observed, release) = f.broker.pause_next_operator_observation();
+            let competing = prompt_call(&f, PROMPT_METHOD, queue("prompt-1.md"));
+            let complete_first = async {
+                tokio::time::timeout(Duration::from_secs(4), observed)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let result = f.broker.machine_operator(&actor, &finish).await;
+                release.send(()).unwrap();
+                result
+            };
+            let (competing, result) = tokio::join!(competing, complete_first);
+            assert_eq!(competing.unwrap_err().code, "task_conflict");
+            result
+        } else {
+            f.broker.machine_operator(&actor, &finish).await
+        };
+        assert!(matches!(
+            result.unwrap(),
+            Reply::PromptFinished { instruction_id, .. } if instruction_id == current
+        ));
+        receipt["state"] = json!(if n % 2 == 0 { "sent" } else { "failed" });
+        finished.push((current, receipt));
+    }
+    fs::write(project.join("seventeenth.md"), "too many").unwrap();
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, queue("seventeenth.md"))
+            .await
+            .unwrap_err()
+            .code,
+        "task_busy"
+    );
+    link.close_peer();
+    for (id, receipt) in finished {
+        assert_eq!(
+            prompt_call(&f, PROMPT_STATUS_METHOD, lookup(id))
+                .await
+                .unwrap(),
+            receipt
+        );
+    }
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn finish_operator_prompt_requires_the_handoff_and_keeps_the_result_after_disconnect() {
     use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
     use machine_operator::{Claim, PromptRunId, Reply, Request};

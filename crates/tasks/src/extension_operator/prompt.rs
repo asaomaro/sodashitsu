@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 pub const PROMPT_METHOD: &str = "task.operator_prompt";
 pub const PROMPT_STATUS_METHOD: &str = "task.operator_prompt_status";
+pub const MAX_PROMPT_RECEIPTS: usize = 16;
 
 fn checked_path(value: &Value) -> Result<RelativePath> {
     let path = codec::path(value)?;

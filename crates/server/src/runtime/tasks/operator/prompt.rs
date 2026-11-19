@@ -7,32 +7,41 @@ use sodashitsu_extension_host::controller::ports::BusinessError;
 use sodashitsu_tasks::{
     RelativePath, Target,
     extension_operator::{
-        PROMPT_METHOD, Prompt, PromptOutcome, PromptReceipt, PromptRef, PromptState,
+        MAX_PROMPT_RECEIPTS, PROMPT_METHOD, Prompt, PromptOutcome, PromptReceipt, PromptRef,
+        PromptState,
     },
     machine_operator::PromptDelivery,
 };
 use std::sync::Arc;
 
-pub(super) struct PromptRecord {
+struct PromptRecord {
     receipt: PromptReceipt,
     body: Option<Snapshot>,
 }
 
-impl PromptRecord {
+#[derive(Default)]
+pub(super) struct PromptHistory {
+    active: Option<PromptRecord>,
+    finished: Vec<PromptReceipt>,
+}
+
+impl PromptHistory {
     pub(super) fn take_delivery(&mut self) -> Option<PromptDelivery> {
-        let instruction = self.body.take()?;
-        self.receipt.state = PromptState::Delivering;
+        let active = self.active.as_mut()?;
+        let instruction = active.body.take()?;
+        active.receipt.state = PromptState::Delivering;
         Some(PromptDelivery {
-            instruction_id: self.receipt.instruction_id,
+            instruction_id: active.receipt.instruction_id,
             instruction,
         })
     }
 
     pub(super) fn check_delivery(&self, instruction_id: Id) -> Result<()> {
-        if self.receipt.instruction_id != instruction_id {
-            return Err(Error::NotFound);
-        }
-        if self.receipt.state != PromptState::Delivering {
+        let receipt = self
+            .receipts()
+            .find(|receipt| receipt.instruction_id == instruction_id)
+            .ok_or(Error::NotFound)?;
+        if receipt.state != PromptState::Delivering {
             return Err(Error::Conflict);
         }
         Ok(())
@@ -40,28 +49,31 @@ impl PromptRecord {
 
     pub(super) fn finish(&mut self, instruction_id: Id, result: PromptOutcome) -> Result<()> {
         self.check_delivery(instruction_id)?;
-        self.receipt.state = PromptState::Completed(result);
+        let mut active = self.active.take().ok_or(Error::Internal)?;
+        active.receipt.state = PromptState::Completed(result);
+        self.finished.push(active.receipt);
         Ok(())
     }
 
-    pub(super) fn retain_on_disconnect(&mut self) -> bool {
-        match self.receipt.state {
-            PromptState::Queued => false,
-            PromptState::Delivering => {
-                self.receipt.state = PromptState::Completed(PromptOutcome::Unknown);
-                true
-            }
-            PromptState::Completed(_) => true,
+    pub(super) fn retire_on_disconnect(&mut self) {
+        if let Some(mut active) = self.active.take()
+            && active.receipt.state == PromptState::Delivering
+        {
+            active.receipt.state = PromptState::Completed(PromptOutcome::Unknown);
+            self.finished.push(active.receipt);
         }
     }
 
-    fn completed(&self) -> bool {
-        matches!(self.receipt.state, PromptState::Completed(_))
+    fn receipts(&self) -> impl Iterator<Item = &PromptReceipt> {
+        self.active
+            .iter()
+            .map(|active| &active.receipt)
+            .chain(&self.finished)
     }
 
     #[cfg(test)]
     pub(in crate::runtime::tasks) fn body(&self) -> Option<&str> {
-        self.body.as_ref().map(Snapshot::as_str)
+        self.active.as_ref()?.body.as_ref().map(Snapshot::as_str)
     }
 }
 
@@ -73,22 +85,32 @@ enum Operation {
 impl Operation {
     fn allowed(&self, record: &Record) -> bool {
         record.has_current_launch()
-            || matches!(self, Self::Status(_))
-                && record.prompt.as_ref().is_some_and(PromptRecord::completed)
+            || matches!(self, Self::Status(_)) && !record.prompts.finished.is_empty()
     }
 
-    fn existing(&self, record: &Record) -> Result<Option<PromptReceipt>> {
-        let receipt = record.prompt.as_ref().map(|queued| &queued.receipt);
-        match (self, receipt) {
-            (Self::Queue(_), None) => Ok(None),
-            (Self::Queue(file), Some(receipt)) if *file == receipt.task_file => {
-                Ok(Some(receipt.clone()))
+    fn existing<'a>(&self, record: &'a Record) -> Result<Option<&'a PromptReceipt>> {
+        let history = &record.prompts;
+        match self {
+            Self::Queue(file) => {
+                if let Some(receipt) = history
+                    .receipts()
+                    .find(|receipt| *file == receipt.task_file)
+                {
+                    return Ok(Some(receipt));
+                }
+                if history.active.is_some() {
+                    return Err(Error::Conflict);
+                }
+                if history.finished.len() >= MAX_PROMPT_RECEIPTS {
+                    return Err(Error::ResourceLimit);
+                }
+                Ok(None)
             }
-            (Self::Queue(_), Some(_)) => Err(Error::Conflict),
-            (Self::Status(id), Some(receipt)) if *id == receipt.instruction_id => {
-                Ok(Some(receipt.clone()))
-            }
-            (Self::Status(_), _) => Err(Error::NotFound),
+            Self::Status(id) => history
+                .receipts()
+                .find(|receipt| *id == receipt.instruction_id)
+                .map(Some)
+                .ok_or(Error::NotFound),
         }
     }
 }
@@ -126,7 +148,13 @@ impl Broker {
                 Error::InvalidInput => {
                     BusinessError::new("task_file_invalid", "追加指示ファイルを読めません")
                 }
-                Error::Conflict => BusinessError::new("task_conflict", "別の追加指示が保留中です"),
+                Error::Conflict => BusinessError::new(
+                    "task_conflict",
+                    "ほかの追加指示を処理中か、受付状態が変わりました",
+                ),
+                Error::ResourceLimit => {
+                    BusinessError::new("task_busy", "この起動依頼の追加指示の上限に達しました")
+                }
                 Error::Unavailable => {
                     BusinessError::new("task_unavailable", "追加指示の作業先を確認できません")
                 }
@@ -160,7 +188,9 @@ impl Broker {
                 project: record.project.clone().ok_or(Error::NotFound)?,
             };
             let read = match &operation {
-                Operation::Queue(file) if record.prompt.is_none() => Some(file.clone()),
+                Operation::Queue(file) if matches!(operation.existing(record), Ok(None)) => {
+                    Some(file.clone())
+                }
                 _ => None,
             };
             Ok((check, read))
@@ -205,11 +235,14 @@ impl Broker {
             return Err(Error::NotFound);
         }
         if let Some(receipt) = operation.existing(record)? {
-            return Ok(receipt);
+            return Ok(receipt.clone());
         }
-        let (Operation::Queue(task_file), Some(body)) = (operation, body?) else {
+        let Operation::Queue(task_file) = operation else {
             return Err(Error::Internal);
         };
+        // A completed instruction may have freed the slot during the physical check.
+        // A new attempt must capture the file before that slot can be used.
+        let body = body?.ok_or(Error::Conflict)?;
         let instruction_id = Id::parse(
             &sodashitsu_domain::new_id()
                 .map_err(|_| Error::Internal)?
@@ -222,7 +255,7 @@ impl Broker {
             instruction_id,
             state: PromptState::Queued,
         };
-        record.prompt = Some(PromptRecord {
+        record.prompts.active = Some(PromptRecord {
             receipt: receipt.clone(),
             body: Some(body),
         });

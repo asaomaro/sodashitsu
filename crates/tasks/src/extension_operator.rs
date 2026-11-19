@@ -6,8 +6,8 @@ use sodashitsu_protocol::agent_report::Engine;
 
 mod prompt;
 pub use prompt::{
-    PROMPT_METHOD, PROMPT_STATUS_METHOD, Prompt, PromptOutcome, PromptReceipt, PromptRef,
-    PromptState,
+    MAX_PROMPT_RECEIPTS, PROMPT_METHOD, PROMPT_STATUS_METHOD, Prompt, PromptOutcome, PromptReceipt,
+    PromptRef, PromptState,
 };
 
 pub const REQUEST_METHOD: &str = "task.operator_request";

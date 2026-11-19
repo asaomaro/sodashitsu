@@ -64,7 +64,7 @@ impl Record {
         {
             if self.activation.is_some() {
                 self.claimed = None;
-                self.prompt.take_if(|prompt| !prompt.retain_on_disconnect());
+                self.prompts.retire_on_disconnect();
             } else {
                 self.invalidate_project();
             }
@@ -96,10 +96,7 @@ impl Record {
                     return Err(Error::NotFound);
                 }
                 if let Action::CheckPrompt { instruction_id, .. } = action {
-                    self.prompt
-                        .as_ref()
-                        .ok_or(Error::NotFound)?
-                        .check_delivery(*instruction_id)?;
+                    self.prompts.check_delivery(*instruction_id)?;
                 }
                 return Ok(());
             }
@@ -403,10 +400,7 @@ impl Broker {
                     workspace_id,
                     request_id: id,
                     run_id,
-                    delivery: record
-                        .prompt
-                        .as_mut()
-                        .and_then(super::prompt::PromptRecord::take_delivery),
+                    delivery: record.prompts.take_delivery(),
                 }),
                 Action::CheckPrompt {
                     run_id,
@@ -424,11 +418,7 @@ impl Broker {
                     result,
                     ..
                 } => {
-                    record
-                        .prompt
-                        .as_mut()
-                        .ok_or(Error::NotFound)?
-                        .finish(instruction_id, result)?;
+                    record.prompts.finish(instruction_id, result)?;
                     Ok(Reply::PromptFinished {
                         workspace_id,
                         request_id: id,

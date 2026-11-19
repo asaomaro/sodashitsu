@@ -86,7 +86,7 @@ pub(super) struct Record {
     #[cfg(target_os = "linux")]
     activation: Option<sodashitsu_tasks::operator::Activation>,
     #[cfg(target_os = "linux")]
-    prompt: Option<prompt::PromptRecord>,
+    prompts: prompt::PromptHistory,
 }
 
 #[derive(Clone)]
@@ -170,7 +170,7 @@ impl Record {
         {
             self.claimed = None;
             self.activation = None;
-            self.prompt = None;
+            self.prompts = prompt::PromptHistory::default();
         }
         self.project = None;
         self.prepared.take()
@@ -184,10 +184,7 @@ impl Record {
     }
 
     pub(super) fn prompt_for_test(&self) -> Option<String> {
-        self.prompt
-            .as_ref()
-            .and_then(prompt::PromptRecord::body)
-            .map(str::to_owned)
+        self.prompts.body().map(str::to_owned)
     }
 
     pub(super) fn set_id_for_test(&mut self, id: Id) {
@@ -466,7 +463,7 @@ impl Broker {
                         #[cfg(target_os = "linux")]
                         activation: None,
                         #[cfg(target_os = "linux")]
-                        prompt: None,
+                        prompts: prompt::PromptHistory::default(),
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {
