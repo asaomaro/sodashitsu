@@ -32,7 +32,8 @@ impl Relay {
                 | wire::Request::Finish { .. }
                 | wire::Request::TakePrompt { .. }
                 | wire::Request::CheckPrompt { .. }
-                | wire::Request::FinishPrompt { .. },
+                | wire::Request::FinishPrompt { .. }
+                | wire::Request::ProjectRead(_),
                 None,
             ) => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
@@ -58,6 +59,7 @@ impl Relay {
                 wire::Request::TakePrompt { .. }
                     | wire::Request::CheckPrompt { .. }
                     | wire::Request::FinishPrompt { .. }
+                    | wire::Request::ProjectRead(_)
             ),
         };
         exchange.authorize(self, scope, caller).map_err(Before)?;
@@ -88,6 +90,9 @@ impl Relay {
         };
         let data = match reply.status {
             StatusCode::OK => request.parse_reply(&reply.body).map_err(|_| Unconfirmed)?,
+            StatusCode::PAYLOAD_TOO_LARGE if matches!(request, wire::Request::ProjectRead(_)) => {
+                return Err(Refused(Error::ResourceLimit));
+            }
             StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => {
                 return Err(Refused(Error::InvalidInput));
             }

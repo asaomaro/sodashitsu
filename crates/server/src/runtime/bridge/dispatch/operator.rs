@@ -64,6 +64,7 @@ fn status(error: Error) -> StatusCode {
         Error::Conflict => StatusCode::CONFLICT,
         Error::Busy => StatusCode::TOO_MANY_REQUESTS,
         Error::InvalidInput => StatusCode::BAD_REQUEST,
+        Error::ResourceLimit => StatusCode::PAYLOAD_TOO_LARGE,
         Error::Closed | Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }

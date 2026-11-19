@@ -2033,6 +2033,167 @@ async fn take_operator_prompt_never_returns_the_body_after_a_delayed_project_cha
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_read_uses_only_the_launched_run_actor_and_project() {
+    use machine_operator::{Claim, Reply, Request, project_read as read};
+    use sodashitsu_tasks::operator::Activation;
+    use std::os::unix::fs::symlink;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let another = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let different_actor =
+        Actor::authenticated_fixture(&f.auth, &another.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let query = read::Query {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: location.run,
+        read_id: location.pane,
+        path: read::Path::parse("notes.md").unwrap(),
+    };
+    let request = |query| {
+        Request::ProjectRead(read::Request {
+            query,
+            claim: Claim::new(*claim.bytes()).unwrap(),
+        })
+    };
+    let project = f.path.join("project");
+    let original = "private テキスト\u{1b}\n";
+    fs::write(project.join("notes.md"), original).unwrap();
+    let encoded = request(query.clone()).encode().unwrap();
+    let selected = Request::parse(encoded.as_bytes()).unwrap();
+    let reply = f.broker.machine_operator(&actor, &selected).await.unwrap();
+    let encoded = reply.encode_for(&selected).unwrap();
+    let Reply::ProjectRead(decoded) = selected.parse_reply(encoded.as_bytes()).unwrap() else {
+        panic!("expected the matching project reply");
+    };
+    assert_eq!(decoded.query(), &query);
+    assert_eq!(decoded.text(), original);
+    assert_eq!(
+        f.broker
+            .machine_operator(&different_actor, &selected)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    let wrong_run = request(read::Query {
+        run_id: location.tab,
+        ..query.clone()
+    });
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &wrong_run)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    let wrong_claim = Request::ProjectRead(read::Request {
+        query: query.clone(),
+        claim: Claim::new([3; 32]).unwrap(),
+    });
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &wrong_claim)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    let lookup = |path| {
+        request(read::Query {
+            path: read::Path::parse(path).unwrap(),
+            ..query.clone()
+        })
+    };
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &lookup("missing.md"))
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    let outside = f.path.join("outside.md");
+    fs::write(&outside, b"unrelated").unwrap();
+    symlink(&outside, project.join("foreign.md")).unwrap();
+    for path in [".git/config", "foreign.md"] {
+        assert_eq!(
+            f.broker
+                .machine_operator(&actor, &lookup(path))
+                .await
+                .unwrap_err(),
+            Error::InvalidInput
+        );
+    }
+    fs::write(project.join("large.md"), vec![b'x'; read::TEXT_BYTES + 1]).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &lookup("large.md"))
+            .await
+            .unwrap_err(),
+        Error::ResourceLimit
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_read_discards_buffered_text_and_retires_a_replaced_project() {
+    use machine_operator::{Request, project_read as read};
+    use sodashitsu_tasks::operator::Activation;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let request = Request::ProjectRead(read::Request {
+        query: read::Query {
+            workspace_id: pending.workspace_id,
+            request_id: pending.request_id,
+            run_id: location.run,
+            read_id: location.pane,
+            path: read::Path::parse("notes.md").unwrap(),
+        },
+        claim,
+    });
+    let project = f.path.join("project");
+    let previous = f.path.join("previous");
+    fs::write(project.join("notes.md"), "old private text").unwrap();
+    let (observed, release) = f.broker.pause_next_operator_observation();
+    let read_file = f.broker.machine_operator(&actor, &request);
+    let replace_project = async {
+        tokio::time::timeout(Duration::from_secs(4), observed)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&project, &previous).unwrap();
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("notes.md"), "replacement").unwrap();
+        release.send(()).unwrap();
+    };
+    let (result, ()) = tokio::join!(read_file, replace_project);
+    assert_eq!(result.unwrap_err(), Error::Conflict);
+    fs::rename(&project, f.path.join("replacement")).unwrap();
+    fs::rename(previous, project).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &request)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_prompt_keeps_sequential_receipts_and_rejects_new_names_at_capacity() {
     use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD, PromptOutcome};
     use machine_operator::{Claim, PromptRunId, Reply, Request};

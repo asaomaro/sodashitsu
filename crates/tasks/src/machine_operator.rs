@@ -146,6 +146,7 @@ pub enum Request {
         claim: Claim,
         result: PromptOutcome,
     },
+    ProjectRead(project_read::Request),
 }
 
 impl Request {
@@ -259,6 +260,9 @@ impl Request {
                     result: PromptOutcome::parse(codec::text(&value["result"])?)?,
                 })
             }
+            project_read::ACTION => Ok(Self::ProjectRead(project_read::Request::from_value(
+                &value,
+            )?)),
             _ => Err(Error::Invalid),
         }
     }
@@ -328,6 +332,7 @@ impl Request {
                 "action":"finish_prompt", "workspace_id":workspace_id, "request_id":request_id,
                 "run_id":run_id.0, "instruction_id":instruction_id, "claim":claim.0.encode(), "result":result.name()
             }),
+            Self::ProjectRead(request) => request.to_value(),
         };
         encode(&value, REQUEST_BYTES)
     }
@@ -340,6 +345,7 @@ impl Request {
             | Self::Finish { .. }
             | Self::CheckPrompt { .. }
             | Self::FinishPrompt { .. } => CHECK_REPLY_BYTES,
+            Self::ProjectRead(_) => project_read::REPLY_BYTES,
         }
     }
 
@@ -458,6 +464,12 @@ impl Request {
                     instruction_id: codec::id(&value["instruction_id"])?,
                 }
             }
+            project_read::ACTION => {
+                let Self::ProjectRead(request) = self else {
+                    return Err(Error::Invalid);
+                };
+                Reply::ProjectRead(project_read::Reply::from_value_for(request, &value)?)
+            }
             _ => return Err(Error::Invalid),
         };
         result.check(self)?;
@@ -503,6 +515,7 @@ pub enum Reply {
         run_id: PromptRunId,
         instruction_id: Id,
     },
+    ProjectRead(project_read::Reply),
 }
 
 impl Reply {
@@ -570,6 +583,7 @@ impl Reply {
                 "action":"finish_prompt", "workspace_id":workspace_id, "request_id":request_id,
                 "run_id":run_id.0, "instruction_id":instruction_id
             }),
+            Self::ProjectRead(reply) => reply.to_value(),
         };
         encode(&value, request.max_reply_bytes())
     }
@@ -682,6 +696,11 @@ impl Reply {
                 && request_id == id
                 && run_id == run
                 && instruction_id == instruction =>
+            {
+                Ok(())
+            }
+            (Self::ProjectRead(reply), Request::ProjectRead(request))
+                if reply.query() == &request.query =>
             {
                 Ok(())
             }

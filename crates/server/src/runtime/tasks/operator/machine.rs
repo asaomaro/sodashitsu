@@ -9,6 +9,8 @@ use sodashitsu_tasks::{
 };
 use subtle::ConstantTimeEq;
 
+mod project_read;
+
 pub(super) struct Accepted {
     actor: WeakActor,
     verifier: [u8; 32],
@@ -79,22 +81,32 @@ impl Record {
                 .is_some_and(|claim| claim.actor.current())
     }
 
+    fn check_claim(&self, actor: &Actor, verifier: &[u8; 32]) -> Result<()> {
+        self.claimed
+            .as_ref()
+            .filter(|claim| {
+                claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
+            })
+            .map(|_| ())
+            .ok_or(Error::NotFound)
+    }
+
+    fn check_launched_run(&self, run: Id) -> Result<()> {
+        if matches!(self.activation, Some(Activation::Launched(location)) if location.run == run) {
+            Ok(())
+        } else {
+            Err(Error::NotFound)
+        }
+    }
+
     fn check_action(&self, actor: &Actor, action: &Action) -> Result<()> {
         if let Some(verifier) = action.proof() {
-            self.claimed
-                .as_ref()
-                .filter(|claim| {
-                    claim.actor.belongs_to(actor) && bool::from(claim.verifier.ct_eq(verifier))
-                })
-                .ok_or(Error::NotFound)?;
+            self.check_claim(actor, verifier)?;
             if let Action::TakePrompt { run_id, .. }
             | Action::CheckPrompt { run_id, .. }
             | Action::FinishPrompt { run_id, .. } = action
             {
-                if !matches!(self.activation, Some(Activation::Launched(location)) if location.run == run_id.0)
-                {
-                    return Err(Error::NotFound);
-                }
+                self.check_launched_run(run_id.0)?;
                 if let Action::CheckPrompt { instruction_id, .. } = action {
                     self.prompts.check_delivery(*instruction_id)?;
                 }
@@ -300,16 +312,17 @@ impl Broker {
                 )
                 .await
             }
+            Request::ProjectRead(request) => self.read_operator_project_file(actor, request).await,
         }
     }
 
-    async fn transfer_operator(
-        self: &std::sync::Arc<Self>,
+    fn operator_project_check(
+        &self,
         actor: &Actor,
         workspace_id: Id,
         id: Id,
-        action: Action,
-    ) -> Result<Reply> {
+        validate: impl FnOnce(&Record) -> Result<()>,
+    ) -> Result<ProjectCheck> {
         authorize(actor)?;
         let target = {
             let records = self.records.lock().map_err(|_| Error::Internal)?;
@@ -319,20 +332,33 @@ impl Broker {
             }
             record.target.clone()
         };
-        let check = self.with_target(&target, |records| {
+        self.with_target(&target, |records| {
             authorize(actor)?;
             let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
             if !record.target.same(&target) || record.expires <= self.now() {
                 return Err(Error::NotFound);
             }
             record.retire_actor();
-            record.check_action(actor, &action)?;
+            validate(record)?;
             Ok(ProjectCheck {
                 id,
                 target: target.clone(),
                 project: record.project.clone().ok_or(Error::Conflict)?,
             })
+        })
+    }
+
+    async fn transfer_operator(
+        self: &std::sync::Arc<Self>,
+        actor: &Actor,
+        workspace_id: Id,
+        id: Id,
+        action: Action,
+    ) -> Result<Reply> {
+        let check = self.operator_project_check(actor, workspace_id, id, |record| {
+            record.check_action(actor, &action)
         })?;
+        let target = check.target.clone();
         let root = &target.binding.project;
         let observed = self
             .operator_project(PathBuf::from(root), vec![check.clone()])
