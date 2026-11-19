@@ -182,3 +182,9 @@ smoke: pass (exit 0)
 test runtime::panes::owner::tests::natural_pane_eof_closes_the_send_gate_before_draining_controls ... FAILED
 natural EOF left the physical send gate open during drain
 ```
+
+隔離したコミット `b45cba1` の配布用ビルドでRust 105件、Node.js SDK 14件、実プロセス結合4種が通過した。自然終了と中断を含むPTY所有タスクの11件を追加し、起動直後の読み取り、元の接続先の失効、既存の追加指示とブリッジをもう一度確認した。 [生ログ](external-machine-operator-project-read-r5.log) [証跡](external-machine-operator-project-read-r5.json)
+
+```text
+smoke: pass (exit 0)
+```

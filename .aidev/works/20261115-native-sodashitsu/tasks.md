@@ -170,3 +170,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、接続先Bから操作元Aの現在のClaude Codeの担当に一件の追加指示を送る経路を受け入れた。** 実OpenSSHと実PTY、実sodactl、Rust・Node.js SDKで64KiBの本文を保持し、同じ待機の案内を各一度だけ入力し、Bへの結果と停止時回収を確認した。配布用 `fa82417` のRust 100件・Node.js SDK 14件・結合3種と、最終独立再レビュー指摘0件。実Claude Codeの通知発火、Codex、長時間・連続指示、B側ワークスペース操作の残りとデスクトップ連携は続ける。 [検証記録](../20261119-native-machine-operator-prompt-input/test-result.md)
 
 **T7で、同じ起動担当への連続追加指示を受け入れた。** Bは現行本文一件と確定を含む最大16受付を保持する。Aは前件の確定応答を確認し、次の待機で入力する。両SDKの実OpenSSHで二件ずつ受け付け、実PTYに順に一回ずつ入力し、二つのrunの並行停止で4ファイルを回収した。配布用 `4a54662` のRust 65件・Node.js SDK 14件・結合3種、最終独立再レビュー指摘0件。長時間待機、実Claudeの通知発火、Codex、B側の作業ツール、デスクトップ連携は続ける。 [検証記録](../20261119-native-machine-operator-sequential-prompts/test-result.md)
+
+**T7で、操作元Aの担当から接続先Bのファイルを読む経路を受け入れた。** 起動確定した同じペインのRust CLIが、元のログイン・物理回線・Bの元アプリと物理PJに結び付く。両SDKから起動した4つの実PTYで、Aに同名のファイルを置いた場合にも実OpenSSH経由でBの64 KiBだけを返した。run・アプリの終了、PJの差し替え、回線停止を拒否した。配布用コミット `b45cba1` でRust 105件・Node.js SDK 14件・実結合4種、最終独立再レビュー指摘0件。ディレクトリ一覧、検索、更新などの作業ツール、長時間待機、Codexの追加指示、デスクトップ連携を続ける。 [利用手順](../../../docs/operator-requests.md#接続先のプロジェクトのファイルを読む) [検証記録](../20261119-native-machine-operator-project-read/test-result.md)
