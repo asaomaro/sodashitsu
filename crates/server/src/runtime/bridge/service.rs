@@ -6,7 +6,7 @@ use super::{
     realm::Realms,
 };
 use sodashitsu_machines::{
-    control::{CAPABILITIES, Control},
+    control::{CAPABILITIES, Control, OPERATOR_REQUESTS_CAPABILITY},
     wire::{Decoder, Encoder},
 };
 use std::{sync::Arc, time::Duration};
@@ -129,7 +129,13 @@ async fn accepted(
         let nonce = frame.channel_id();
         let hello = Control::Hello {
             server_instance_id: instance,
-            capabilities: CAPABILITIES.iter().map(|v| (*v).to_owned()).collect(),
+            capabilities: CAPABILITIES
+                .into_iter()
+                .filter(|value| {
+                    *value != OPERATOR_REQUESTS_CAPABILITY || shared.extensions.tasks().is_some()
+                })
+                .map(str::to_owned)
+                .collect(),
         };
         io::write(
             &mut stream,

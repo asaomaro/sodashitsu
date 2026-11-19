@@ -27,7 +27,10 @@ pub(super) struct Peer {
 }
 impl Fixture {
     pub(super) async fn new() -> Self {
-        let f = AgentHttpFixture::new().await;
+        Self::from_http(AgentHttpFixture::new().await).await
+    }
+
+    async fn from_http(f: AgentHttpFixture) -> Self {
         let located = endpoint::Located::read(f.config.state_dir.clone())
             .await
             .unwrap();
@@ -344,7 +347,14 @@ impl Connection {
         }
     }
     async fn http(&mut self, realm: Uuid, request: &str) -> Vec<u8> {
-        let mut stream = self.open(realm, ChannelKind::Http).await;
+        self.channel_http(realm, ChannelKind::Http, request).await
+    }
+    async fn operator_http(&mut self, realm: Uuid, request: &str) -> Vec<u8> {
+        self.channel_http(realm, ChannelKind::OperatorRequests, request)
+            .await
+    }
+    async fn channel_http(&mut self, realm: Uuid, kind: ChannelKind, request: &str) -> Vec<u8> {
+        let mut stream = self.open(realm, kind).await;
         stream.write_all(request.as_bytes()).await.unwrap();
         stream.shutdown().await.unwrap();
         let mut bytes = Vec::new();
@@ -673,25 +683,85 @@ async fn operator_actor_is_revoked_before_detach_and_never_transferred_by_resume
 }
 
 #[tokio::test]
-async fn typed_operator_request_open_is_unsupported_until_its_handler_is_enabled() {
-    let f = Fixture::new().await;
+async fn operator_request_channels_are_separate_in_the_live_bridge() {
+    use sodashitsu_tasks::machine_operator::{PATH, REQUEST_BYTES, Reply, Request};
+
+    let f = Fixture::from_http(AgentHttpFixture::with_project().await).await;
     let mut connection = f.connection().await;
-    assert!(!connection.capabilities.iter().any(|capability| {
+    assert!(connection.capabilities.iter().any(|capability| {
         capability == sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY
     }));
     let realm = connection.realm(Role::TerminalClient).await;
+    let summary = connection.realm(Role::Summary).await;
     assert!(matches!(
         connection
-            .try_open(realm.realm_id, ChannelKind::OperatorRequests)
+            .try_open(summary.realm_id, ChannelKind::OperatorRequests)
             .await,
-        Err(ErrorCode::Unsupported)
+        Err(ErrorCode::Unauthorized)
     ));
-    let ordinary = connection
-        .http(
-            realm.realm_id,
-            "GET /api/v1/state HTTP/1.1\r\nHost: machine.invalid\r\n\r\n",
+    let quoted_post = |path: &str, body: &str| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: machine.invalid\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
         )
-        .await;
+    };
+    let request = Request::List {
+        workspace_id: sodashitsu_tasks::Id::parse(&f.f.workspace.to_string()).unwrap(),
+        after_request_id: None,
+    };
+    let body = request.encode().unwrap();
+    let post = quoted_post(PATH, &body);
+    let public =
+        f.f.client
+            .post(format!("{}{PATH}", f.f.server.url()))
+            .header("cookie", &f.f.cookie)
+            .header("content-type", "application/json")
+            .body(body.clone())
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(public.status(), 404);
+    let ordinary_private_path = connection.http(realm.realm_id, &post).await;
+    assert!(ordinary_private_path.starts_with(b"HTTP/1.1 404"));
+    let private_reply = connection.operator_http(realm.realm_id, &post).await;
+    let (headers, body) = private_reply.split_at(
+        private_reply
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap()
+            + 4,
+    );
+    assert!(headers.starts_with(b"HTTP/1.1 200"));
+    assert!(
+        std::str::from_utf8(headers)
+            .unwrap()
+            .contains("cache-control: no-store")
+    );
+    assert!(
+        matches!(request.parse_reply(body), Ok(Reply::Listed { requests, .. }) if requests.is_empty())
+    );
+    let overflow = quoted_post(PATH, &" ".repeat(REQUEST_BYTES + 1));
+    assert!(
+        connection
+            .operator_http(realm.realm_id, &overflow)
+            .await
+            .starts_with(b"HTTP/1.1 413")
+    );
+    let malformed = quoted_post(PATH, r#"{"action":"list","action":"claim"}"#);
+    assert!(
+        connection
+            .operator_http(realm.realm_id, &malformed)
+            .await
+            .starts_with(b"HTTP/1.1 400")
+    );
+    let public_path = "GET /api/v1/state HTTP/1.1\r\nHost: machine.invalid\r\n\r\n";
+    assert!(
+        connection
+            .operator_http(realm.realm_id, public_path)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    let ordinary = connection.http(realm.realm_id, public_path).await;
     assert!(ordinary.starts_with(b"HTTP/1.1 200"));
     connection.finish().await;
     f.finish().await;

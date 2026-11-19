@@ -51,10 +51,6 @@ fn verifier(claim: &Claim) -> [u8; 32] {
 }
 
 impl Broker {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "専用の受け口を次のタスクで接続する")
-    )]
     pub(in crate::runtime) async fn machine_operator(
         self: &std::sync::Arc<Self>,
         actor: &Actor,

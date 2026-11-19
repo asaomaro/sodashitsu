@@ -7,7 +7,7 @@ use sodashitsu_machines::{
 };
 
 #[test]
-fn dedicated_operator_request_channel_is_typed_without_advertising_its_future_handler() {
+fn dedicated_operator_request_channel_and_advertised_capability_are_typed() {
     let open = Control::Open {
         request_id: id(2),
         realm_id: id(3),
@@ -24,7 +24,7 @@ fn dedicated_operator_request_channel_is_typed_without_advertising_its_future_ha
             .unwrap()
             .contains("\"kind\":\"operator-requests\"")
     );
-    assert!(!CAPABILITIES.contains(&OPERATOR_REQUESTS_CAPABILITY));
+    assert!(CAPABILITIES.contains(&OPERATOR_REQUESTS_CAPABILITY));
     let hello = Control::Hello {
         server_instance_id: id(1),
         capabilities: vec![
@@ -33,7 +33,12 @@ fn dedicated_operator_request_channel_is_typed_without_advertising_its_future_ha
             OPERATOR_REQUESTS_CAPABILITY.into(),
         ],
     };
-    assert!(hello.encode().is_err());
+    let encoded = hello.encode().unwrap();
+    assert!(matches!(
+        Control::parse(Kind::Hello, &encoded).unwrap(),
+        Control::Hello { capabilities, .. }
+            if capabilities == ["workspace-v1", "terminal-v1", OPERATOR_REQUESTS_CAPABILITY]
+    ));
 }
 use uuid::Uuid;
 fn id(n: u128) -> Uuid {

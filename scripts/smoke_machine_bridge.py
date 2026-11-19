@@ -27,7 +27,7 @@ class Bridge:
         self.control(1,self.nonce,{'version':1,'state_dir':str(state)})
         kind,channel,payload=self.read();assert kind==3 and channel==self.nonce
         self.hello=json.loads(payload);assert self.hello['version']==1 and self.hello['api_version']==1
-        assert len(self.hello['capabilities'])==5
+        assert self.hello['capabilities']==['workspace-v1','terminal-v1','files-read-v1','work-read-v1','agent-observe-v1','operator-requests-v1']
     def send(self,kind,channel,payload):
         self.sent+=1;write(self.p.stdin,enc(kind,channel,self.sent,payload))
     def control(self,kind,channel,value):self.send(kind,channel,json.dumps(value,separators=(',',':'),ensure_ascii=False).encode())

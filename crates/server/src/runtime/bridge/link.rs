@@ -105,7 +105,7 @@ pub(super) async fn run(
                                 let admission = (|| {
                                     let actor = realms.actor(link, realm_id)?;
                                     if (kind == ChannelKind::Summary) != (actor.role() == Role::Summary) { return Err(Error::Unauthorized); }
-                                    if kind == ChannelKind::OperatorRequests { return Err(Error::Unsupported); }
+                                    if kind == ChannelKind::OperatorRequests && shared.extensions.tasks().is_none() { return Err(Error::Unsupported); }
                                     if kind == ChannelKind::Summary && summary_open { return Err(Error::Busy); }
                                     let permit = if kind == ChannelKind::Summary { None } else { Some(dispatch::reserve(&shared)?) };
                                     let resource = resources.clone().try_acquire_owned().map_err(|_| Error::Busy)?;

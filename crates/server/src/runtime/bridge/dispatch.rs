@@ -20,6 +20,8 @@ use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     sync::{OwnedSemaphorePermit, watch},
 };
+
+mod operator;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -33,6 +35,9 @@ fn canonical_id(text: &str) -> bool {
 pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: ChannelKind) -> bool {
     if kind == ChannelKind::Ws {
         return method == Method::GET && path == "/api/v1/ws";
+    }
+    if kind == ChannelKind::OperatorRequests {
+        return method == Method::POST && path == sodashitsu_tasks::machine_operator::PATH;
     }
     if kind != ChannelKind::Http {
         return false;
@@ -179,7 +184,12 @@ async fn admit(State(state): State<Admission>, mut request: Request, next: Next)
     next.run(request).await
 }
 fn router(shared: Arc<Shared>, kind: ChannelKind) -> Router {
-    http::router(shared.clone()).layer(middleware::from_fn_with_state(
+    let routes = if kind == ChannelKind::OperatorRequests {
+        operator::router(shared.clone())
+    } else {
+        http::router(shared.clone())
+    };
+    routes.layer(middleware::from_fn_with_state(
         Admission { shared, kind },
         admit,
     ))

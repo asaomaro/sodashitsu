@@ -76,7 +76,7 @@ Node例の execution は `{"kind":"javascript","script":"/absolute/path/task.mjs
 | `task.operator_status` | `request_id`。自分の現在の依頼の状態を取得 |
 | `task.operator_cancel` | `request_id`。準備中または保留中の依頼を取り消す |
 
-種類は `claude` または `codex` です。状態は `preparing`、`pending`、`failed`、`cancelled`、`rejected` です。受付時点のファイル内容を保持し、同じ名前を後から書き替えても古い依頼の内容は変わりません。新しい仕事には別のファイル名を使います。依頼は10分で失効します。拡張の実行終了や権限取消、対象の移動、物理PJの変更があれば使用できなくなります。
+種類は `claude` または `codex` です。状態は `preparing`、`pending`、`claimed`、`failed`、`cancelled`、`rejected` です。受付時点のファイル内容を保持し、同じ名前を後から書き替えても古い依頼の内容は変わりません。新しい仕事には別のファイル名を使います。依頼は10分で失効します。拡張の実行終了や権限取消、対象の移動、物理PJの変更があれば使用できなくなります。
 
 別のファイルで依頼したとき、同じ対象に有効な保留があれば `task_conflict` を返します。従来の物理PJが変わったことや開けなくなったことを確認すると、古い依頼を `failed`（`target_changed`）にして新しい依頼の受付条件を確認します。物理PJの照合枠が埋まっている場合や照合が時間切れになった場合は `task_unavailable` を返し、保留を維持します。
 
@@ -90,4 +90,4 @@ Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_o
 
 操作元と接続先の間では、専用チャネル `operator-requests` で一覧、引受、引受の照合を区別します。一覧は対象ワークスペースの公開項目を最大4件返します。引受は受理時の最大64 KiBの指示と引受値を返し、照合は対象のIDだけを返します。要求と応答の対象、JSONの項目とサイズを確認します。指示と引受値は診断に表示しません。
 
-現行サーバーは通常のHTTP中継を提供し、専用チャネルを開く要求は拒否します。実際の受け口を追加する工程で、物理接続と依頼の現在性を照合する認証をつなぎ、能力 `operator-requests-v1` を広告します。`./scripts/smoke --machine-core` は配布ビルドでこの通信契約と現在のブリッジの動作を確認します。
+接続先サーバーは `operator-requests-v1` を広告し、端末操作の権限を持つ物理接続から専用チャネルを受け付けます。通常HTTPと通常HTTP中継からは専用経路に到達できません。引受後は `claimed` を拡張に返し、取消の対象から外れます。引受に使った物理接続や作業先が失効した場合、古い引受値では照合できません。操作元の画面と担当の起動は後続の工程で接続します。`./scripts/smoke --machine-core` は配布ビルドでこの通信契約と実ブリッジの経路を確認します。

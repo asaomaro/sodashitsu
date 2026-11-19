@@ -135,7 +135,7 @@ case "${1:-}" in
   --machine-core)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-machines
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-tasks machine_operator
-    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib typed_operator_request_open_is_unsupported
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib operator_request_channels_are_separate_in_the_live_bridge
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-machines --example machine_core_smoke
     python3 scripts/smoke_machine_core.py "$soda_target/release/examples/machine_core_smoke"
     exit 0
