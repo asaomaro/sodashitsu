@@ -20,6 +20,8 @@ import {
   questionAccepted, questionChanged, questionList, questionRead, questionResponse,
   type PendingQuestion, type QuestionAnswers, type QuestionSummary,
 } from './pane-questions';
+import { clipboardImageBytes, clipboardImagePath, clipboardReplyBytes, type ClipboardImageInput } from './clipboard-image';
+import { pasteInput } from './keyboard';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
 export class OperationError extends Error {
@@ -64,7 +66,11 @@ interface Entry {
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
 }
-interface InputJob { bytes: Uint8Array; epoch: number; pane: UUID; run: UUID }
+interface InputJob { bytes: Uint8Array; epoch: number; pane: UUID; run: UUID; image?: ImageInput; guard?: () => boolean }
+interface ImageInput {
+  request: ClipboardImageInput; read: Promise<Blob | null>;
+  controller: AbortController; cancelled: Promise<void>;
+}
 const defaultEnvironment = (): Environment => ({
   fetch: (...args) => fetch(...args),
   socket: () => new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`, 'soda.v1'),
@@ -150,6 +156,9 @@ export class Client {
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
   private setStatus(pane: UUID, value: PaneStatus | null): void {
     if (value) this.statuses.set(pane, value); else this.statuses.delete(pane);
+    const lostImageRun = (job: InputJob | null) => job?.image && !job.image.controller.signal.aborted &&
+      job.epoch === this.epoch && job.pane === pane && (value?.status !== 'running' || value.run_id !== job.run);
+    if (lostImageRun(this.activeInput) || this.inputs.some(lostImageRun)) this.discardInput();
     this.hooks.status(pane, value);
   }
   private release(pane: UUID, entry: Entry): void {
@@ -158,7 +167,10 @@ export class Client {
     this.setStatus(pane, null);
   }
   private discardInput(): void {
-    if (this.inputs.length) this.hooks.notice('input_discarded');
+    const active = this.activeInput?.image;
+    if (this.inputs.length || active && !active.controller.signal.aborted) this.hooks.notice('input_discarded');
+    for (const job of this.inputs) job.image?.controller.abort();
+    active?.controller.abort();
     this.inputs = [];
     this.inputBytes = this.activeInput?.epoch === this.epoch ? this.activeInput.bytes.length : 0;
   }
@@ -174,8 +186,7 @@ export class Client {
     this.pending.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
-    if (this.inputs.length) this.hooks.notice('input_discarded');
-    this.inputs = []; this.inputBytes = 0;
+    this.discardInput();
     this.hooks.displayReset?.();
     const hadMachineSubscription = this.machineSubscribed || this.hooks.machineMonitor && this.machinePending;
     this.machineSubscribed = false;
@@ -199,8 +210,8 @@ export class Client {
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy } = {}): Promise<unknown> {
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy; timeout?:number } = {}): Promise<unknown> {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), observation.timeout ?? 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
     const uncertain = mutating ? 'outcome_unknown' : 'unavailable';
     const binding = this.env.binding?.(), epoch = this.epoch;
@@ -573,39 +584,140 @@ export class Client {
     if (this.visible.has(pane)) await this.view([...this.visible], this.active);
   }
   /** Copy caller bytes now. A rejection discards the whole unsent batch, never silently truncates a paste. */
-  input(pane: UUID, bytes: Uint8Array): void {
+  input(pane: UUID, bytes: Uint8Array, guard?: () => boolean): void {
     const entry = this.entries.get(pane), status = entry?.status;
     if (pane !== this.active || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
-    const space = tail && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const space = tail && !guard && !tail.guard && !tail.image && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
     const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
     const joined = Math.min(space, bytes.length);
     if (tail && joined) { const combined = new Uint8Array(tail.bytes.length + joined); combined.set(tail.bytes); combined.set(bytes.subarray(0, joined), tail.bytes.length); tail.bytes = combined; }
-    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id });
+    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard });
     this.inputBytes += bytes.length;
     if (!this.pumping) void this.pump();
   }
+
+  inputClipboardImage(pane: UUID, request: ClipboardImageInput): void {
+    const entry = this.entries.get(pane), status = entry?.status;
+    if (this.env.binding || !this.connection || pane !== this.active || this.phase !== 'ready' ||
+        entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id ||
+        request.scope?.aborted || !request.modes()) {
+      throw new OperationError('not_running');
+    }
+    const active = this.activeInput?.epoch === this.epoch ? this.activeInput : null;
+    if (active?.image || this.inputs.some(job => job.image)) throw new OperationError('clipboard_image_busy');
+    if (this.inputs.length + Number(active !== null) >= 32) throw new OperationError('input_limit');
+    const controller = new AbortController();
+    const cancelled = new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
+    // Initiate the read while handling the clipboard gesture, even when a key
+    // sent before it is still awaiting its acknowledgement.
+    const reading = new AbortController();
+    let finishRead!: () => void;
+    const cutoff = new Promise<null>(resolve => { finishRead = () => { reading.abort(); resolve(null); }; });
+    const timer = setTimeout(finishRead, 2000);
+    void cancelled.then(finishRead);
+    let clipboard: Promise<Blob | null>;
+    try { clipboard = request.read(reading.signal); }
+    catch { clipboard = Promise.resolve(null); }
+    const read = Promise.race([clipboard.catch(() => null), cutoff])
+      .finally(() => clearTimeout(timer));
+    const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: status.run_id,
+      image: { request, read, controller, cancelled } };
+    this.inputs.push(job);
+    const scopeLost = () => {
+      if (job.epoch === this.epoch && (this.activeInput === job || this.inputs.includes(job))) this.discardInput();
+      else controller.abort();
+    };
+    if (request.scope?.aborted) { scopeLost(); return; }
+    request.scope?.addEventListener('abort', scopeLost, { once: true, signal: controller.signal });
+    if (!this.pumping) void this.pump();
+  }
+
+  private inputEntry(job: InputJob): Entry | undefined {
+    const entry = this.entries.get(job.pane);
+    if (job.epoch !== this.epoch || job.pane !== this.active || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
+    return entry;
+  }
+
+  private async prepareImage(job: InputJob, image: ImageInput): Promise<Uint8Array> {
+    const check = () => {
+      const modes = image.request.modes();
+      if (image.controller.signal.aborted || this.inputEntry(job)?.status?.status !== 'running' || !modes) {
+        throw new OperationError('input_discarded');
+      }
+      return modes;
+    };
+    check();
+    const blob = await image.read;
+    check();
+    const encoder = new TextEncoder();
+    if (!blob) {
+      image.request.onFallback?.();
+      return encoder.encode(image.request.fallback ?? '');
+    }
+    if (blob.size > clipboardImageBytes) throw new OperationError('clipboard_image_limit');
+    if (!blob.size) throw new OperationError('clipboard_image_invalid');
+    let path;
+    try {
+      path = await Promise.race([
+        this.http(`/api/v1/panes/${job.pane}/clipboard-image`, {
+          method: 'POST', body: blob,
+          headers: { 'Content-Type': blob.type, 'Soda-Connection-Id': this.connection!, 'Soda-Run-Id': job.run },
+        }, image.cancelled, { expectedStatus: 201, maximum: clipboardReplyBytes, parse: clipboardImagePath, timeout: 30000 }),
+        image.cancelled.then(() => null),
+      ]);
+    } catch (error) {
+      check();
+      const code = error instanceof OperationError ? error.code : '';
+      throw new OperationError(({ observation_limit:'clipboard_image_limit', invalid_input:'clipboard_image_invalid',
+        busy:'clipboard_image_busy', conflict:'input_discarded', unauthorized:'input_discarded' } as Record<string,string>)[code] ?? 'clipboard_image_failed');
+    }
+    const modes = check();
+    if (typeof path !== 'string') throw new OperationError('clipboard_image_failed');
+    return encoder.encode(pasteInput(path, modes));
+  }
+
   private async pump(): Promise<void> {
     this.pumping = true;
     try {
       while (this.inputs.length) {
         const job = this.inputs.shift()!; this.activeInput = job;
         try {
-          if (job.epoch !== this.epoch || job.pane !== this.active || job.run !== this.entries.get(job.pane)?.status?.run_id || this.entries.get(job.pane)?.draining || !this.entries.get(job.pane)?.painted) throw new OperationError('input_discarded');
-          let binary = ''; for (const byte of job.bytes) binary += String.fromCharCode(byte);
+          if (job.guard && !job.guard()) continue;
+          if (!this.inputEntry(job)) throw new OperationError('input_discarded');
+          let bytes = job.bytes;
+          if (job.image) {
+            try { bytes = await this.prepareImage(job, job.image); }
+            catch (error) {
+              if (job.image.controller.signal.aborted || job.epoch !== this.epoch) continue;
+              if (error instanceof OperationError && error.code === 'input_discarded') throw error;
+              this.report(error);
+              continue;
+            }
+          }
+          if (!bytes.length) continue;
+          if (!this.inputEntry(job)) throw new OperationError('input_discarded');
+          let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
           const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
           const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }), ['accepted_bytes']);
-          if (integer(reply.accepted_bytes, 1, 8192) !== job.bytes.length) throw new ProtocolError();
+          if (integer(reply.accepted_bytes, 1, 8192) !== bytes.length) throw new ProtocolError();
           // 240/s native allowance; avoid consuming it with key repeat plus small IME chunks.
           await this.env.sleep(5);
         } catch (error) {
           if (job.epoch === this.epoch) this.report(error);
-          if (job.epoch === this.epoch) { this.inputs = []; this.inputBytes = job.bytes.length; }
+          if (job.epoch === this.epoch) {
+            for (const queued of this.inputs) queued.image?.controller.abort();
+            this.inputs = []; this.inputBytes = job.bytes.length;
+          }
           if (job.epoch === this.epoch && error instanceof ProtocolError) this.protocol(error);
           break;
-        } finally { if (job.epoch === this.epoch) this.inputBytes -= job.bytes.length; this.activeInput = null; }
+        } finally {
+          job.image?.controller.abort();
+          if (job.epoch === this.epoch) this.inputBytes -= job.bytes.length;
+          this.activeInput = null;
+        }
       }
     } finally { this.pumping = false; if (this.inputs.length) void this.pump(); }
   }

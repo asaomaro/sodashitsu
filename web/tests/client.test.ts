@@ -171,6 +171,91 @@ it('coalesces rapid unsent keystrokes behind a delayed reply without loss or rep
   const sent=socket.sent.filter(v=>v.method==='pane_input').map(v=>Buffer.from(String(v.params!.data_base64),'base64url'));
   expect(sent).toHaveLength(2);expect(Buffer.concat(sent)).toEqual(Buffer.concat([Buffer.from(first),Buffer.from(text)]));
 });
+
+const savedImage = '/private/soda state/clipboard-images/soda-image-44444444-4444-4444-8444-444444444444.png';
+const image = new Blob(['png bytes'], {type:'image/png'});
+const sentInput = (socket:FakeSocket) => socket.sent.filter(frame => frame.method === 'pane_input');
+const delivered = (socket:FakeSocket) => sentInput(socket).map(frame =>
+  Buffer.from(String(frame.params!.data_base64),'base64url').toString());
+
+it('reads with the gesture and orders the saved path between earlier and later keys', async () => {
+  const f=fixture();
+  await f.selected();
+  const socket=f.sockets[0]!;
+  f.setInputReply(false);
+  f.c.input(P,new TextEncoder().encode('earlier'));
+  const first=sentInput(socket)[0]!;
+  let finishUpload!:(response:Response)=>void;
+  f.setHttp(()=>new Promise(resolve=>{finishUpload=resolve;}));
+  const read=vi.fn(async()=>image);
+  let bracketed=false;
+  f.c.inputClipboardImage(P,{read,modes:()=>({...header().input,bracketed_paste:bracketed})});
+  f.c.input(P,new TextEncoder().encode('later'));
+  expect(read).toHaveBeenCalledOnce();
+  expect(f.fetches.some(request=>request.path.endsWith('/clipboard-image'))).toBe(false);
+  expect(delivered(socket)).toEqual(['earlier']);
+  f.setInputReply(true);
+  socket.reply(first.id,{accepted_bytes:7});
+  await tick();
+  const {path,init}=f.fetches.at(-1)!;
+  expect(path).toBe(`/api/v1/panes/${P}/clipboard-image`);
+  expect(init?.body).toBe(image);
+  expect(init?.headers).toEqual({'Content-Type':'image/png','Soda-Connection-Id':C,'Soda-Run-Id':R});
+  expect(delivered(socket)).toEqual(['earlier']);
+  bracketed=true;
+  finishUpload(Response.json({path:savedImage},{status:201}));
+  await tick();
+  expect(delivered(socket)).toEqual(['earlier',`\x1b[200~${savedImage}\x1b[201~`,'later']);
+});
+
+it('ignores late image replies after switching away and back, preserving the new input', async () => {
+  const f=fixture();
+  await f.selected();
+  let finishUpload!:(response:Response)=>void;
+  f.setHttp(path=>path.endsWith('/clipboard-image')?new Promise(resolve=>{finishUpload=resolve;})
+    :Response.json({pane_id:P,run_id:R,status:'running',pid:1,exit:null,terminal:null,error:null}));
+  f.c.inputClipboardImage(P,{read:async()=>image,modes:()=>header().input});
+  await tick();
+  const upload=f.fetches.at(-1)!.init;
+  f.c.input(P,new TextEncoder().encode('old'));
+  await f.c.view([],null);
+  await f.c.view([P],P);
+  f.c.input(P,new TextEncoder().encode('current'));
+  finishUpload(Response.json({path:savedImage},{status:201}));
+  await tick();
+  expect(upload?.signal?.aborted).toBe(true);
+  expect(delivered(f.sockets[0]!)).toEqual(['current']);
+  expect(f.fetches.filter(request=>request.path.endsWith('/clipboard-image'))).toHaveLength(1);
+});
+
+it('restores the terminal key and its event order when clipboard permission fails', async () => {
+  const f=fixture();
+  await f.selected();
+  let deny!:(reason:Error)=>void;
+  let fallback=false;
+  f.c.inputClipboardImage(P,{
+    read:()=>new Promise((_,reject)=>{deny=reject;}), fallback:'\x16',
+    onFallback:()=>{fallback=true;}, modes:()=>header().input,
+  });
+  f.c.input(P,new TextEncoder().encode('before release'));
+  f.c.input(P,new TextEncoder().encode('release'),()=>fallback);
+  f.c.input(P,new TextEncoder().encode('after release'));
+  expect(delivered(f.sockets[0]!)).toEqual([]);
+  deny(new Error('denied'));
+  await tick();
+  expect(delivered(f.sockets[0]!)).toEqual(['\x16','before release','release','after release']);
+  expect(f.fetches.some(request=>request.path.endsWith('/clipboard-image'))).toBe(false);
+});
+
+it('does not send a fallback key or an unsafe path after a transfer failure', async () => {
+  const f=fixture();
+  await f.selected();
+  f.setHttp(()=>Response.json({path:'/tmp/elsewhere.png'},{status:201}));
+  f.c.inputClipboardImage(P,{read:async()=>image,fallback:'\x16',modes:()=>header().input});
+  await tick();
+  expect(f.notices).toContain('clipboard_image_failed');
+  expect(delivered(f.sockets[0]!)).toEqual([]);
+});
 it('rejects malformed subscription acknowledgements',async()=>{
   const f=fixture();await f.ready();const s=f.sockets[0]!, original=s.handler;
   s.handler=value=>value.method==='pane_subscribe'?queueMicrotask(()=>s.reply(value.id,{subscribed:false})):original(value);

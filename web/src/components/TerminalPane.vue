@@ -3,17 +3,24 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
+import { imageFromPaste, readClipboardImage, type ClipboardImageInput } from '../clipboard-image';
 import type { Snapshot } from '../protocol';
-const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean}>();
-const emit=defineEmits<{input:[Uint8Array];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
+const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean}>();
+const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
+let clipboardScope=new AbortController();
+let clipboardKeyRelease:(() => boolean)|null=null;
 let markReady!:()=>void;const mountedReady=new Promise<void>(resolve=>{markReady=resolve;});
 const handlers:(()=>void)[]=[];
 const allowed=()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
 function send(value:string){if(allowed())emit('input',new TextEncoder().encode(value));}
+function clipboardImage(read:ClipboardImageInput['read'],fallback?:string,onFallback?:()=>void){
+  emit('clipboardImage',{read,fallback,onFallback,scope:clipboardScope.signal,modes:()=>allowed()?snapshot?.header.input??null:null});
+}
+function resetClipboard(){clipboardScope.abort();clipboardScope=new AbortController();clipboardKeyRelease=null;}
 function listen<K extends keyof HTMLElementEventMap>(element:HTMLElement,name:K,handler:(event:HTMLElementEventMap[K])=>void,capture=false){element.addEventListener(name,handler,capture);handlers.push(()=>element.removeEventListener(name,handler,capture));}
 function fit(){
   if(!term||!host.value||!snapshot||!props.resizable||props.blocked)return;
@@ -57,6 +64,24 @@ onMounted(async()=>{
     if(!allowed())return false;
     if(!snapshot)return false;
     const encoded=kittyKey(event,snapshot.header.input,layout);
+    if(props.clipboardImages&&event.code==='KeyV'){
+      if(event.type==='keyup'&&clipboardKeyRelease){
+        const guard=clipboardKeyRelease;
+        clipboardKeyRelease=null;
+        event.preventDefault();event.stopPropagation();
+        if(encoded)emit('input',new TextEncoder().encode(encoded),guard);
+        return false;
+      }
+      if(event.type==='keydown'&&event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.metaKey&&
+         event.key.toLowerCase()==='v'&&typeof navigator.clipboard?.read==='function'){
+        event.preventDefault();event.stopPropagation();
+        if(event.repeat&&clipboardKeyRelease)return false;
+        let fallback=false;
+        clipboardKeyRelease=()=>fallback;
+        clipboardImage(readClipboardImage,encoded??'\x16',()=>{fallback=true;});
+        return false;
+      }
+    }
     if(encoded===null)return true;
     event.preventDefault();event.stopPropagation();if(encoded)send(encoded);return false;
   });
@@ -74,8 +99,19 @@ onMounted(async()=>{
     keyTextSent=null;
   },true);
   listen(host.value,'compositionstart',()=>{composition=true;},true);listen(host.value,'compositionend',event=>{composition=false;compositionFinishing=event.data.length>0;},true);
+  listen(host.value,'focusout',resetClipboard);
   listen(host.value,'copy',event=>{if(!term?.hasSelection())return;event.clipboardData?.setData('text/plain',display?.selectionText()??'');event.preventDefault();event.stopPropagation();},true);
-  listen(host.value,'paste',event=>{if(!allowed()||!snapshot)return;const text=event.clipboardData?.getData('text/plain');if(text!==undefined){event.preventDefault();event.stopPropagation();send(pasteInput(text,snapshot.header.input));}},true);
+  listen(host.value,'paste',event=>{
+    const data=event.clipboardData;
+    if(!allowed()||!snapshot||!data)return;
+    if(composition||compositionFinishing){event.stopPropagation();return;}
+    event.preventDefault();event.stopPropagation();
+    const text=data.getData('text/plain');
+    if(text){send(pasteInput(text,snapshot.header.input));return;}
+    if(!props.clipboardImages)return;
+    const image=imageFromPaste(data);
+    if(image)clipboardImage(async()=>image);
+  },true);
   const mouse=(event:MouseEvent|WheelEvent)=>{
     const input=snapshot?.header.input;if(!input?.mouse_utf8||input.mouse_sgr||event.shiftKey||!props.enabled||props.blocked)return;
     const active=input.mouse_click||input.mouse_drag||input.mouse_motion;if(!active)return;
@@ -95,7 +131,7 @@ onMounted(async()=>{
 });
 watch(()=>props.enabled,enabled=>{if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
 watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
-watch(()=>props.blocked,blocked=>{if(!blocked)scheduleFit();});
-onBeforeUnmount(()=>{disposed=true;markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();display?.dispose();term?.dispose();term=null;});
+watch(()=>props.blocked,blocked=>{if(blocked)resetClipboard();else scheduleFit();});
+onBeforeUnmount(()=>{disposed=true;clipboardScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();display?.dispose();term?.dispose();term=null;});
 </script>
 <template><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></template>
