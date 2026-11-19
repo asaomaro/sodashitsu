@@ -1,0 +1,251 @@
+//! Find an authorized conversation's records below server-selected roots.
+mod claude;
+mod codex;
+
+use crate::READ_BYTES;
+use sodashitsu_persist::{
+    Error, Kind, Result,
+    file::{BoundedFile, FileType, Metadata, ParentDir, ReadPolicy, current_uid},
+    operation::Context,
+};
+use sodashitsu_protocol::{
+    agent_report::{Engine, SessionId},
+    agent_usage::{Reading, State},
+};
+use std::{
+    env,
+    ffi::OsString,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+const FILE_LIMIT: usize = 2 * 1024 * 1024 * 1024;
+const DIRECTORIES: usize = 512;
+const NAMES: usize = 5000;
+
+pub struct Sources {
+    claude: Vec<PathBuf>,
+    codex: Option<PathBuf>,
+}
+
+impl Sources {
+    pub fn from_environment() -> Self {
+        Self::new(
+            env::var_os("HOME").map(PathBuf::from),
+            env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
+            env::var_os("CODEX_HOME").map(PathBuf::from),
+        )
+    }
+
+    pub fn new(
+        home: Option<PathBuf>,
+        claude_config: Option<PathBuf>,
+        codex_home: Option<PathBuf>,
+    ) -> Self {
+        let home = home.filter(|path| path.is_absolute());
+        let mut claude = Vec::new();
+        if let Some(home) = &home {
+            claude.push(home.join(".claude/projects"));
+        }
+        if let Some(config) = claude_config.filter(|path| path.is_absolute()) {
+            let root = config.join("projects");
+            if !claude.contains(&root) {
+                claude.push(root);
+            }
+        }
+        let codex = codex_home
+            .filter(|path| path.is_absolute())
+            .or_else(|| home.map(|path| path.join(".codex")))
+            .map(|path| path.join("sessions"));
+        Self { claude, codex }
+    }
+
+    pub fn read(&self, context: &Context, engine: Engine, session: &SessionId) -> Result<Reading> {
+        context.ensure_live()?;
+        let mut search = Search::default();
+        let mut result = match engine {
+            Engine::Claude => claude::read(context, &mut search, &self.claude, session.as_str())?,
+            Engine::Codex => codex::read(
+                context,
+                &mut search,
+                self.codex.as_deref(),
+                session.as_str(),
+            )?,
+        };
+        context.ensure_live()?;
+        result.partial |= search.partial;
+        Ok(result)
+    }
+}
+
+fn unavailable() -> Reading {
+    Reading {
+        state: State::Unavailable,
+        partial: false,
+    }
+}
+
+#[derive(Default)]
+struct Search {
+    visited: usize,
+    names: usize,
+    bytes: usize,
+    partial: bool,
+}
+
+impl Search {
+    fn directory(&mut self) -> bool {
+        if self.visited < DIRECTORIES {
+            self.visited += 1;
+            true
+        } else {
+            self.partial = true;
+            false
+        }
+    }
+
+    fn available<T>(&mut self, result: Result<T>) -> Result<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind == Kind::Io(ErrorKind::NotFound) => Ok(None),
+            Err(error) if expected_io_error(error) => {
+                self.partial = true;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn root<'op>(&mut self, context: &'op Context, path: &Path) -> Result<Option<ParentDir<'op>>> {
+        if !self.directory() {
+            return Ok(None);
+        }
+        match self.available(ParentDir::open(context, path))? {
+            Some(root) if root.path() == path => Ok(Some(root)),
+            Some(_) => {
+                self.partial = true;
+                Ok(None)
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn child<'op>(
+        &mut self,
+        context: &'op Context,
+        parent: &ParentDir<'op>,
+        name: &Path,
+    ) -> Result<Option<ParentDir<'op>>> {
+        if !self.directory() {
+            return Ok(None);
+        }
+        self.available(ParentDir::open_child(context, parent, name))
+    }
+
+    fn names(&mut self, context: &Context, dir: &ParentDir<'_>) -> Result<Vec<OsString>> {
+        let limit = NAMES - self.names;
+        if limit == 0 {
+            self.partial = true;
+            return Ok(Vec::new());
+        }
+        let deadline: Instant = context.deadline();
+        let Some(mut entries) = self.available(dir.names(context, limit, 1024 * 1024, deadline))?
+        else {
+            return Ok(Vec::new());
+        };
+        self.names += entries.names.len();
+        self.partial |= entries.limited;
+        entries.names.sort_unstable();
+        Ok(entries.names)
+    }
+
+    fn window(
+        &mut self,
+        context: &Context,
+        file: &BoundedFile<'_>,
+        offset: u64,
+        size: usize,
+    ) -> Result<Option<Vec<u8>>> {
+        if size > READ_BYTES - self.bytes {
+            self.partial = true;
+            return Ok(None);
+        }
+        self.bytes += size;
+        self.available(file.read_window_stable(context, offset, size))
+    }
+}
+
+fn expected_io_error(error: Error) -> bool {
+    matches!(
+        error.kind,
+        Kind::Io(_)
+            | Kind::Permissions
+            | Kind::WrongOwner
+            | Kind::Unsupported
+            | Kind::Symlink
+            | Kind::NotRegular
+            | Kind::NotDirectory
+            | Kind::ParentChanged
+            | Kind::IdentityChanged
+            | Kind::TooLarge
+    )
+}
+
+fn record_metadata(
+    context: &Context,
+    search: &mut Search,
+    parent: &ParentDir<'_>,
+    name: &Path,
+) -> Result<Option<Metadata>> {
+    let Some(metadata) = search.available(parent.entry_metadata(context, name))? else {
+        return Ok(None);
+    };
+    if metadata.file_type != FileType::Regular
+        || metadata.links != 1
+        || metadata.len > FILE_LIMIT as u64
+        || metadata.uid != current_uid()?
+        || metadata.mode & 0o022 != 0
+    {
+        search.partial = true;
+        return Ok(None);
+    }
+    Ok(Some(metadata))
+}
+
+fn open_record<'op>(
+    context: &'op Context,
+    search: &mut Search,
+    parent: &ParentDir<'op>,
+    name: &Path,
+    expected: Metadata,
+) -> Result<Option<BoundedFile<'op>>> {
+    parent.verify_current(context)?;
+    let policy = ReadPolicy::private(FILE_LIMIT)?;
+    let Some(file) = search.available(BoundedFile::open_at(context, parent, name, policy))? else {
+        return Ok(None);
+    };
+    if file.metadata() != expected || file.metadata().links != 1 {
+        search.partial = true;
+        return Ok(None);
+    }
+    Ok(Some(file))
+}
+
+fn still_named(
+    context: &Context,
+    search: &mut Search,
+    parent: &ParentDir<'_>,
+    name: &Path,
+    expected: Metadata,
+) -> Result<bool> {
+    let current = search.available(parent.entry_metadata(context, name))?;
+    if current != Some(expected) {
+        search.partial = true;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests;

@@ -6,8 +6,8 @@
   AC: AC1, AC2, AC4
   点検: 完全な行と厳密JSON、応答IDと重複、各エンジンの数え方、partial、応答に残してよい値。
   検証: 実形状、多数の応答、主と子、欠損・無効・synthetic・重複、Codexの直近と累計、モデルの制限、JSON限界。
-- [ ] T2: 現行の親報告から実ファイルを有界に特定し、検証して読む。
-  対象: `crates/agent-usage/src/{lib,source}.rs` と `source/{claude,codex,tests}.rs`、`crates/agent-usage/Cargo.toml`、`Cargo.lock`、`crates/persist/src/file.rs`。
+- [x] T2: 現行の親報告から実ファイルを有界に特定し、検証して読む。
+  対象: `crates/agent-usage/src/{lib,source}.rs` と `source/{claude,codex,tests}.rs`、`crates/agent-usage/Cargo.toml`、`Cargo.lock`、`crates/persist/src/{file,operation}.rs`。
   依存: T1
   AC: AC1, AC2, AC3, AC4
   点検: 私用の根と親FD、単一リンクと同一FD、Codex先頭の同一ID、名前・訪問数・読取り量・範囲と安定性。

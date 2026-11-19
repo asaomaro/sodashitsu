@@ -184,6 +184,10 @@ impl fmt::Debug for Context {
     }
 }
 impl Context {
+    pub fn deadline(&self) -> Instant {
+        self.state.deadline
+    }
+
     pub fn ensure_live(&self) -> Result<()> {
         let status = self.state.status();
         if status & DONE != 0 {

@@ -298,6 +298,50 @@ impl<'op> BoundedFile<'op> {
     pub fn read_stable(self, context: &Context) -> Result<Vec<u8>> {
         self.read_stable_inner(context, || {})
     }
+    /// Read an exact window from this opened version. The caller may use a
+    /// smaller window than the file-size limit in its original policy.
+    #[cfg(target_os = "linux")]
+    pub fn read_window_stable(
+        &self,
+        context: &Context,
+        offset: u64,
+        size: usize,
+    ) -> Result<Vec<u8>> {
+        check_context(self.context, context)?;
+        let length = size as u64;
+        if offset
+            .checked_add(length)
+            .is_none_or(|end| end > self.meta.len)
+        {
+            return Err(error(Kind::InvalidLimit, Stage::Read));
+        }
+        if descriptor_metadata(&self.file)? != self.meta {
+            return Err(error(Kind::IdentityChanged, Stage::Read));
+        }
+        struct Window<'a> {
+            file: &'a File,
+            offset: u64,
+        }
+        impl Read for Window<'_> {
+            fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+                use std::os::unix::fs::FileExt;
+                let read = self.file.read_at(output, self.offset)?;
+                self.offset += read as u64;
+                Ok(read)
+            }
+        }
+        let mut window = Window {
+            file: &self.file,
+            offset,
+        }
+        .take(length);
+        let bytes = read_bounded(context, &mut window, size)?;
+        context.ensure_live()?;
+        if bytes.len() != size || descriptor_metadata(&self.file)? != self.meta {
+            return Err(error(Kind::IdentityChanged, Stage::Read));
+        }
+        Ok(bytes)
+    }
     fn read_stable_inner(
         mut self,
         context: &Context,

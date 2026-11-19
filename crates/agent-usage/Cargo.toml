@@ -8,3 +8,9 @@ publish.workspace = true
 [dependencies]
 serde_json.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+sodashitsu-persist = { workspace = true, features = ["io"] }
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = ["rt", "macros", "time"] }

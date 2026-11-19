@@ -1,8 +1,12 @@
 //! Bounded, read-only usage statistics from current agent records.
 mod claude;
 mod codex;
+#[cfg(target_os = "linux")]
+mod source;
 pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
+#[cfg(target_os = "linux")]
+pub use source::Sources;
 
 use serde_json::Value;
 use sodashitsu_protocol::{

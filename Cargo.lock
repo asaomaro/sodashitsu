@@ -1915,7 +1915,9 @@ name = "sodashitsu-agent-usage"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sodashitsu-persist",
  "sodashitsu-protocol",
+ "tokio",
 ]
 
 [[package]]
