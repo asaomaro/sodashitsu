@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the local status command in two actual owned terminal processes."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from native_ws import WebSocket
@@ -192,6 +193,50 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
                        {'hook': event, 'engine': engine, 'env': env or {}})
         assert result == {'code': 0, 'out': '', 'err': '', 'generic_auth_absent': True}
 
+    def activity_hook(ws, pane, run_id, directory, scope, engine, event, state, *, stale_run=None):
+        # Observe the actual CLI wire request and actual server reply at the socket.
+        # The CLI still runs inside the owned PTY with its own capability.
+        proxy = 'sodashitsu-activity-' + str(uuid.uuid4())
+        with socket.socket(socket.AF_UNIX) as listen, ThreadPoolExecutor(max_workers=1) as worker:
+            listen.bind('\0' + proxy)
+            listen.listen(1)
+            listen.settimeout(5)
+
+            def exchange():
+                client, _ = listen.accept()
+                with client, connect(scope[SOCKET]) as server:
+                    client.settimeout(2)
+                    with client.makefile('rb') as framed:
+                        request = framed.readline(1025)
+                    message = json.loads(request)
+                    assert message == {
+                        'version': 1, 'operation': 'agent_report',
+                        'pane_id': pane, 'run_id': stale_run or run_id,
+                        'capability': scope[CAPABILITY],
+                        'event': {
+                            'type': 'input_activity', 'engine': engine,
+                            'session_id': event['session_id'], 'state': state,
+                        },
+                    }, 'hook wire request carries unexpected fields'
+                    server.sendall(request)
+                    with server.makefile('rb') as framed:
+                        response = framed.readline(1025)
+                    client.sendall(response)
+                    return json.loads(response)
+
+            observed = worker.submit(exchange)
+            override = {SOCKET: proxy}
+            if stale_run:
+                override[RUN] = stale_run
+            send_hook(ws, pane, run_id, directory, engine, event, override)
+            response = observed.result(timeout=5)
+            if stale_run:
+                assert response == {'version': 1, 'error': {'code': 'stale_pane'}}
+            else:
+                assert response == {'version': 1, 'result': {
+                    'pane_id': pane, 'run_id': run_id, 'accepted': True,
+                }}
+
     def child_hook(ws, pane, run_id, directory, parent, child, *, kind=None, env=None):
         event = {'hook_event_name': 'SubagentStart' if kind else 'SubagentStop',
                  'session_id': parent, 'agent_id': child, 'agent_type': kind or 'Explore',
@@ -313,6 +358,28 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
                   'event': 'start'}, expected=400)
             http('/api/v1/agents/report', 'POST', {}, expected=404)
             reported(workspace_b, b, brun, 'ended')
+        if verify_activity:
+            activity_hook(ws, a, arun, dirs[0], a_scope, 'claude', {
+                'hook_event_name': 'Notification', 'notification_type': 'idle_prompt',
+                'session_id': 'a_legitimate', 'message': 'private notification',
+                'transcript_path': '/private-transcript',
+            }, 'waiting')
+            activity_hook(ws, a, arun, dirs[0], a_scope, 'claude', {
+                'hook_event_name': 'UserPromptSubmit', 'session_id': 'a_legitimate',
+                'prompt': 'private Claude prompt',
+            }, 'resumed')
+            hook(ws, b, brun, dirs[1], 'codex', 'b_activity', source='resume')
+            activity_hook(ws, b, brun, dirs[1], raw_scope(b_info), 'codex', {
+                'hook_event_name': 'UserPromptSubmit', 'session_id': 'b_activity',
+                'prompt': 'private Codex prompt',
+            }, 'resumed')
+            http('/api/v1/agents/reported', 'POST', {
+                'workspace_id': workspace_a, 'pane_id': a, 'run_id': arun,
+                'event': {'type': 'input_activity', 'state': 'waiting',
+                          'session_id': 'a_legitimate', 'engine': 'claude'},
+            }, expected=400)
+            reported(workspace_a, a, arun, 'reported',
+                     {'engine': 'claude', 'session_id': 'a_legitimate', 'source': 'startup'})
         if verify_usage:
             assert usage(workspace_a, a, arun)['status'] == 'unavailable'
             assert usage(workspace_b, b, brun)['status'] == 'unreported'
@@ -484,6 +551,11 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             hook(ws, a, fresh, dirs[0], 'claude', 'restart_fixture', source='fork')
             reported(workspace_a, a, fresh, 'reported',
                      {'engine': 'claude', 'session_id': 'restart_fixture', 'source': 'fork'})
+        if verify_activity:
+            activity_hook(ws, a, fresh, dirs[0], raw_scope(fresh_info), 'claude', {
+                'hook_event_name': 'Notification', 'notification_type': 'idle_prompt',
+                'session_id': 'restart_fixture', 'message': 'current notification',
+            }, 'waiting', stale_run=arun)
         if verify_usage:
             assert usage(workspace_a, a, arun, 409)['error']['code'] == 'agent_changed'
             assert usage(workspace_a, a, fresh)['status'] == 'unavailable'
@@ -596,6 +668,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
 
 
 verify_reports = len(sys.argv) == 4
+verify_activity = sys.argv[3:] == ['--agent-reports']
 verify_children = sys.argv[3:] == ['--subagent-reports']
 verify_memory = sys.argv[3:] == ['--work-memory']
 verify_usage = sys.argv[3:] == ['--agent-usage']
@@ -605,6 +678,8 @@ with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
 if verify_reports:
     print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
+if verify_activity:
+    print('native input activity smoke passed: real CLI in owned PTYs, Claude waiting and both resume events, private wire and stale run denial')
 if verify_children:
     print('native subagent report smoke passed: official child hook input in real PTYs, local counts and parent scope, cross-pane and stale-run denial, restart')
 if verify_binding:

@@ -20,7 +20,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 現行run、正しい認証、入力キューへの実受理を同じHubで扱うこと。
   検証: 現行・誤った認証・古いrun、会話の更新、期限、通常入力受付、拒否入力。
-- [ ] T4: 隔離の配布用サーバー、実PTY、実sodactlとブリッジで確認する。
+- [x] T4: 隔離の配布用サーバー、実PTY、実sodactlとブリッジで確認する。
   対象: `scripts/smoke_pane_invocation.py` と配布用の起動検証。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4
