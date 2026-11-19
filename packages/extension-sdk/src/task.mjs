@@ -133,7 +133,7 @@ function promptTarget(value, extra) {
 function promptReceipt(value) {
  const receipt = bounded(value, 32768);
  keys(receipt, ['request_id', 'instruction_id', 'task_file', 'state']);
- if (!uuid(receipt.request_id) || !uuid(receipt.instruction_id) || !['queued', 'delivering'].includes(receipt.state)) fail();
+ if (!uuid(receipt.request_id) || !uuid(receipt.instruction_id) || !['queued', 'delivering', 'sent', 'failed', 'unknown'].includes(receipt.state)) fail();
  operatorPath(receipt.task_file);
  return Object.freeze(receipt);
 }

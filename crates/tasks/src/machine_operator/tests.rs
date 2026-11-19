@@ -429,3 +429,54 @@ fn take_prompt_correlates_the_run_and_bounds_an_escaped_snapshot() {
     missing.as_object_mut().unwrap().remove("instruction");
     assert!(request.parse_reply(missing.to_string().as_bytes()).is_err());
 }
+
+#[test]
+fn finish_prompt_reports_fixed_outcomes_for_the_exact_handoff() {
+    for result in [
+        PromptOutcome::Sent,
+        PromptOutcome::Failed,
+        PromptOutcome::Unknown,
+    ] {
+        let request = Request::FinishPrompt {
+            workspace_id: id(1),
+            request_id: id(2),
+            run_id: PromptRunId(id(3)),
+            instruction_id: id(4),
+            claim: Claim::new([0x56; 32]).unwrap(),
+            result,
+        };
+        let encoded = request.encode().unwrap();
+        assert!(matches!(Request::parse(encoded.as_bytes()).unwrap(),
+            Request::FinishPrompt { run_id, instruction_id, result: parsed, .. }
+            if run_id.0 == id(3) && instruction_id == id(4) && parsed == result));
+        let debug = format!("{request:?}");
+        assert!(!debug.contains(&"56".repeat(32)) && !debug.contains(&id(3).to_string()));
+        let reply = Reply::PromptFinished {
+            workspace_id: id(1),
+            request_id: id(2),
+            run_id: PromptRunId(id(3)),
+            instruction_id: id(4),
+        };
+        assert!(!format!("{reply:?}").contains(&id(3).to_string()));
+        let ack = reply.encode_for(&request).unwrap();
+        assert!(matches!(request.parse_reply(ack.as_bytes()).unwrap(),
+            Reply::PromptFinished { instruction_id, .. } if instruction_id == id(4)));
+        let value: Value = serde_json::from_str(&ack).unwrap();
+        for key in [
+            "workspace_id",
+            "request_id",
+            "run_id",
+            "instruction_id",
+            "claim",
+            "result",
+            "body",
+        ] {
+            let mut wrong = value.clone();
+            wrong[key] = json!(id(9));
+            assert!(request.parse_reply(wrong.to_string().as_bytes()).is_err());
+        }
+        let mut wrong: Value = serde_json::from_str(&encoded).unwrap();
+        wrong["result"] = json!("input complete with arbitrary private note");
+        assert!(Request::parse(wrong.to_string().as_bytes()).is_err());
+    }
+}

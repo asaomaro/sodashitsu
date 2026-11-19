@@ -153,7 +153,12 @@ test('additional instruction helpers preserve app target and correlate the recei
   const delivering = taskOperatorPromptStatus(peer.session, reference);
   peer.reply(await peer.next(), {...receipt, state:'delivering'});
   assert.equal((await delivering).state, 'delivering');
-  for (const patch of [{instruction_id:id}, {state:'sent'}, {body:'private'}]) {
+  for (const state of ['sent', 'failed', 'unknown']) {
+   const completed = taskOperatorPromptStatus(peer.session, reference);
+   peer.reply(await peer.next(), {...receipt, state});
+   assert.equal((await completed).state, state);
+  }
+  for (const patch of [{instruction_id:id}, {state:'worked'}, {body:'private'}]) {
    const pending = observed(taskOperatorPromptStatus(peer.session, reference));
    peer.reply(await peer.next(), {...receipt, ...patch});
    assert.equal((await pending).error?.kind, 'Protocol');
@@ -161,7 +166,7 @@ test('additional instruction helpers preserve app target and correlate the recei
   for (const patch of [{task_file:'../private'}, {task_file:'break\n.md'}, {claim:'private'}]) {
    await assert.rejects(taskOperatorPrompt(peer.session, {...params, ...patch}), {kind:'InvalidInput'});
   }
-  assert.equal(peer.all.length, 6);
+  assert.equal(peer.all.length, 9);
  } finally {
   await peer.session.close();
  }

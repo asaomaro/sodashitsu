@@ -114,6 +114,33 @@ pub struct PromptReceipt {
 pub enum PromptState {
     Queued,
     Delivering,
+    Completed(PromptOutcome),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptOutcome {
+    Sent,
+    Failed,
+    Unknown,
+}
+
+impl PromptOutcome {
+    pub(crate) fn parse(name: &str) -> Result<Self> {
+        match name {
+            "sent" => Ok(Self::Sent),
+            "failed" => Ok(Self::Failed),
+            "unknown" => Ok(Self::Unknown),
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Sent => "sent",
+            Self::Failed => "failed",
+            Self::Unknown => "unknown",
+        }
+    }
 }
 
 impl PromptReceipt {
@@ -125,7 +152,7 @@ impl PromptReceipt {
         let state = match codec::text(&value["state"])? {
             "queued" => PromptState::Queued,
             "delivering" => PromptState::Delivering,
-            _ => return Err(Error::Invalid),
+            name => PromptState::Completed(PromptOutcome::parse(name)?),
         };
         Ok(Self {
             request_id: codec::id(&value["request_id"])?,
@@ -143,6 +170,7 @@ impl PromptReceipt {
             "state": match self.state {
                 PromptState::Queued => "queued",
                 PromptState::Delivering => "delivering",
+                PromptState::Completed(outcome) => outcome.name(),
             }
         })
     }
@@ -204,8 +232,18 @@ mod tests {
                 .to_value(),
             delivering
         );
+        for outcome in ["sent", "failed", "unknown"] {
+            let mut completed = receipt.clone();
+            completed["state"] = json!(outcome);
+            assert_eq!(
+                PromptReceipt::from_value(completed.clone())
+                    .unwrap()
+                    .to_value(),
+                completed
+            );
+        }
         let mut invalid = receipt.clone();
-        invalid["state"] = json!("sent");
+        invalid["state"] = json!("worked");
         assert!(PromptReceipt::from_value(invalid).is_err());
         for key in ["body", "claim", "location"] {
             let mut extra = receipt.clone();

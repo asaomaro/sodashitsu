@@ -8,9 +8,9 @@ use sodashitsu_tasks::extension_operator::{
 };
 pub use sodashitsu_tasks::extension_operator::{
     Create as OperatorRequest, Failure as OperatorFailure, Prompt as OperatorPrompt,
-    PromptReceipt as OperatorPromptReceipt, PromptRef as OperatorPromptRef,
-    PromptState as OperatorPromptState, RequestRef as OperatorRequestRef, State as OperatorState,
-    Summary as OperatorSummary,
+    PromptOutcome as OperatorPromptOutcome, PromptReceipt as OperatorPromptReceipt,
+    PromptRef as OperatorPromptRef, PromptState as OperatorPromptState,
+    RequestRef as OperatorRequestRef, State as OperatorState, Summary as OperatorSummary,
 };
 pub use sodashitsu_tasks::operator::LaunchFailure as OperatorLaunchFailure;
 pub use sodashitsu_tasks::{

@@ -240,6 +240,7 @@ impl Broker {
                 )
                 .await
             }
+            Request::FinishPrompt { .. } => Err(Error::Unsupported),
         }
     }
 
