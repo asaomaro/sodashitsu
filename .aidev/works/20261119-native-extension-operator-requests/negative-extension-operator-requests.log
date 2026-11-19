@@ -1,0 +1,49 @@
+    Blocking waiting for file lock on package cache
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+warning: unused variable: `project`
+   --> crates/server/src/runtime/tasks/operator.rs:220:18
+    |
+220 |         let Some(project) = project else {
+    |                  ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_project`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 54s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 3 tests
+test runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine ... FAILED
+test runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions ... FAILED
+test runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine' (3391514) panicked at crates/server/src/runtime/tasks/tests.rs:834:10:
+called `Result::unwrap()` on an `Err` value: BusinessError { code_bytes: 13, message_bytes: 45, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions' (3391515) panicked at crates/server/src/runtime/tasks/tests.rs:898:5:
+assertion `left == right` failed
+  left: Pending
+ right: Failed(Changed)
+
+---- runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire' (3391516) panicked at crates/server/src/runtime/tasks/tests.rs:939:14:
+called `Result::unwrap_err()` on an `Ok` value: Status { task_id: Id(e7ba664c-72fa-416d-b203-ac3d0b3c4672), kind: Codex, task_file: RelativePath { bytes: 7, .. }, state: Ready, pane_id: None, run_id: None, error: None, save_effect: None, cleanup_incomplete: false, cancel_allowed: true }
+
+
+failures:
+    runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine
+    runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions
+    runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 735 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

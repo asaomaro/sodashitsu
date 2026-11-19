@@ -1,0 +1,51 @@
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+
+running 27 tests
+...........................
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+running 738 tests
+....................................................................................... 87/738
+....................................................................................... 174/738
+....................................................................................... 261/738
+....................................................................................... 348/738
+...........................................ii.......................................... 435/738
+....................................................................................... 522/738
+....................................................................................... 609/738
+......................................................... 666/738
+runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider --- FAILED
+.......................................................................
+failures:
+
+---- runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider stdout ----
+
+thread 'runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider' (3413999) panicked at crates/server/src/runtime/tasks/hub_tests.rs:973:9:
+assertion `left == right` failed
+  left: 8
+ right: 5
+
+
+failures:
+    runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider
+
+test result: FAILED. 735 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 133.57s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)

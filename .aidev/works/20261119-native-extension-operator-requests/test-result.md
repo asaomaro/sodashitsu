@@ -1,0 +1,47 @@
+# 検証記録 — 拡張から操作元への起動依頼
+
+## 受け入れ基準
+
+- AC1 合格。拡張NDJSONの厳密な現在の型、2種のCLI、対象と相対パスを検査した。同じアプリとパスの繰り返しでは同じIDを返した。別パスで重複する依頼を拒否し、Bでエンジンを起動しなかった。
+- AC2 合格。現行アプリと実行世代、承認済みの起動権限、現在のワークスペースを確認した。指示ファイルを書き換えた後も受理時の本文を保持した。物理プロジェクトの差し替えと拡張の終了で失効し、別世代から参照できなかった。
+- AC3 合格。実サーバーと実拡張から5件を登録し、通常ログインのHTTPでID順に4件と1件を取得した。同じログインの現行WebSocketからのみ拒否でき、無資格と別Cookieを拒否した。本文・絶対パス・引受能力を一覧と照会から取得できず、保存済みセッションのバイト列に変更がなかった。
+- AC4 合格。既存タスクと準備枠、保有枠、実行世代の枠を共有する。取消、期限、物理プロジェクトの変更で受理した本文を回収する。記録は実行中のメモリに置き、拡張の実行世代とサーバーの終了処理で回収する。
+- AC5 合格。実RustとNodeの拡張プロセスで、同じ受付IDの照会と通常利用者からの拒否を確認した。両SDKの型、対象・IDの相関、未提供メソッドの処理を確かめた。TypeScript型検査が成功した。
+
+## 開発中の確認
+
+タスク契約のRust4件、受付・HTTPの4件、SDKのRust10件・Node65件と実SDKプロセス2件に成功した。TypeScriptの型検査も成功した。
+
+## 失敗の証跡
+
+隔離した配布用の初回で、公開する操作の件数を従来の5件に固定していた既存試験が失敗した。実行したコマンドは ./scripts/aidev smoke 20261119-native-extension-operator-requests。以下は失敗の出力。[初回の実出力](external-extension-operator-requests-r1.log) [検証情報](external-extension-operator-requests-r1.json)
+
+```text
+---- runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider stdout ----
+
+thread 'runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider' (3413999) panicked at crates/server/src/runtime/tasks/hub_tests.rs:973:9:
+assertion `left == right` failed
+  left: 8
+ right: 5
+
+
+failures:
+    runtime::tasks::hub_tests::feature_admission_uses_actual_authority_not_copied_allow_and_closes_with_provider
+
+test result: FAILED. 735 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 133.57s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)
+```
+
+開発中の初回Node検証はネイティブコーデックへの環境変数を設定していなかった。ビルドしたコーデックの絶対パスを渡し、再実行した全65件が成功した。
+
+負対照は製品 9ea70d2 の別worktreeで実行した。一致する依頼の再利用、物理PJの差し替え検出、共有する実行世代枠を外すと、それぞれ対応する試験が失敗した。再利用の試験では、書き換え後の同じファイルに対する2度目の要求が成功せず、tests.rs:834 の成功を期待する箇所で止まった。負対照の集計スクリプトは、エラーのコード名がDebug出力に現れると見込んで最初の集計に失敗した。実出力の試験名・行番号・エラーの発生と他の2件を確認し、worktreeを元の製品に戻したことを確かめた。[実出力](negative-extension-operator-requests.log) [検証情報](negative-extension-operator-requests.json)
+
+## 起動確認
+
+初回の隔離配布では上記の公開操作試験が失敗した。公開操作を集合で照合する修正後、対象の1件を個別実行し、合格を確認した。
+
+## 未検証の範囲
+
+Aでの引き受けと固定CLIの起動、SSHでの接続、VueとCLIの引き受け操作、追加指示は上位計画T7の後続に残る。今回はLinuxの実拡張とBの通常利用者APIを検証した。

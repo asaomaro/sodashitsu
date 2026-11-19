@@ -33,3 +33,10 @@ CHECK: ok
 FINDINGS: 0
 
 RustとNodeのSDKで型・実行世代の対象・結果ID・公開欄を相関し、未提供のメソッドと不正値を送らない。Rust10件、Node65件とTypeScript型検査、実Rust/Node拡張が同じサーバーと通常HTTP・WSを使う2件が成功した。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+NDJSONの現行資格、指示の一回読取り、共有枠と取消・期限、通常HTTPの物理PJと現在のアプリ、SDKの同じ受付IDが結び付くことを確認した。通常の一覧には指示本文や起動権限を出さない。

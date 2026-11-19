@@ -959,7 +959,12 @@ async fn feature_admission_uses_actual_authority_not_copied_allow_and_closes_wit
             vec![Allow::AgentStart]
         };
         let methods = f.ports.features(&context).unwrap().methods;
-        let advertised = methods.iter().filter(|m| m.starts_with("task.")).count();
+        let mut advertised: Vec<_> = methods
+            .iter()
+            .map(String::as_str)
+            .filter(|name| name.starts_with("task."))
+            .collect();
+        advertised.sort_unstable();
         let unavailable = crate::runtime::extensions::ScreenPorts::new(
             f.clients.clone(),
             f.displays.clone(),
@@ -970,7 +975,21 @@ async fn feature_admission_uses_actual_authority_not_copied_allow_and_closes_wit
         f.broker.shutdown().await.unwrap();
         let after_shutdown = f.ports.features(&context).unwrap().methods;
         f.close().await;
-        assert_eq!(advertised, if allow { 5 } else { 0 });
+        let expected: &[&str] = if allow {
+            &[
+                "task.cancel",
+                "task.kinds",
+                "task.operator_cancel",
+                "task.operator_request",
+                "task.operator_status",
+                "task.prepare",
+                "task.start",
+                "task.status",
+            ]
+        } else {
+            &[]
+        };
+        assert_eq!(advertised, expected);
         assert!(!without_provider.iter().any(|m| m.starts_with("task.")));
         assert!(!after_shutdown.iter().any(|m| m.starts_with("task.")));
     }
