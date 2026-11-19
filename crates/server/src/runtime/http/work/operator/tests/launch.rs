@@ -1,5 +1,7 @@
 use super::*;
+use futures_util::SinkExt;
 use std::{os::unix::fs::PermissionsExt, path::Path};
+use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
 const ENGINE: &str = "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$SODA_PANE_ID\" \"$SODA_PANE_RUN_ID\" \"$$\" \"$#\" \"${SODA_TOKEN-unset}\" \"${SODA_SESSION-unset}\" \"$TERM\" > operator-marker.new\nif test -t 0 && test -t 1; then printf 'tty\\n' >> operator-marker.new; fi\n/bin/mv operator-marker.new operator-marker\nexec /bin/cat\n";
@@ -339,6 +341,90 @@ async fn actual_operator_launch_rejects_project_replaced_before_os_spawn() {
     let status: Value = pane(&f, &pane_id, "status").await.json().await.unwrap();
     assert_eq!(status["status"], "not_running");
     assert!(status["run_id"].is_null());
+    close(&f, ws, &id).await;
+    f.finish().await;
+}
+
+async fn call_socket(ws: &mut Socket, request: Value) -> Value {
+    ws.send(Message::Text(request.to_string().into()))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let frame = ws.next().await.unwrap().unwrap();
+            if let Message::Text(data) = frame {
+                let payload: Value = serde_json::from_str(&data).unwrap();
+                if payload["id"] == request["id"] {
+                    return payload;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_save_wait_keeps_other_pane_subscription_input_and_stop_available() {
+    let f = AgentHttpFixture::with_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let (mut viewer, viewer_id) = socket(&f, &f.cookie).await;
+    let other = edit(
+        &f,
+        &json!({
+            "op":"add_tab", "workspace_id":f.workspace, "cwd":f.root, "shell":"/bin/cat",
+        }),
+    )
+    .await;
+    let other_pane = &other["pane_id"];
+    let status: Value = pane(&f, other_pane, "status").await.json().await.unwrap();
+    let other_run = &status["run_id"];
+    let launch = accept(&f, &id).await;
+    let before = fs::read(f.config.state_dir.join("session.json")).unwrap();
+    let (entered, release) = f.server.shared.files.pause_next_domain_save();
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    tokio::time::timeout(WAIT, entered).await.unwrap().unwrap();
+    let subscribed = call_socket(
+        &mut viewer,
+        json!({
+            "id":1, "method":"pane_subscribe", "params":{"pane_id":other_pane,"run_id":other_run},
+        }),
+    )
+    .await;
+    assert_eq!(subscribed["result"], json!({"subscribed":true}));
+    let input = call_socket(&mut viewer, json!({
+        "id":2, "method":"pane_input", "params":{"pane_id":other_pane,"run_id":other_run,"data_base64":"bGl2ZQo"},
+    })).await;
+    assert_eq!(input["result"]["accepted_bytes"], 5);
+    let stopped = tokio::time::timeout(
+        Duration::from_secs(2),
+        f.client
+            .post(format!(
+                "{}/api/v1/panes/{}/stop",
+                f.server.url(),
+                other_pane.as_str().unwrap()
+            ))
+            .header("cookie", &f.cookie)
+            .header("soda-connection-id", &viewer_id)
+            .header("soda-run-id", other_run.as_str().unwrap())
+            .send(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    let result: Value = stopped.json().await.unwrap();
+    assert_eq!(result["stopped"], true);
+    assert_eq!(result["exit"]["leader_reaped"], true);
+    assert_eq!(
+        fs::read(f.config.state_dir.join("session.json")).unwrap(),
+        before
+    );
+    assert!(!f.root.join("operator-marker").exists());
+    release.send(()).unwrap();
+    assert_eq!(settled(&f, &launch).await["state"], "launched");
+    close(&f, viewer, &viewer_id).await;
     close(&f, ws, &id).await;
     f.finish().await;
 }

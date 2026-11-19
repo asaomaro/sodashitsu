@@ -212,10 +212,14 @@ impl Slot {
 }
 
 impl State {
-    pub(super) async fn operator_job(&mut self, job: OperatorJob) {
+    pub(super) async fn operator_job(
+        &mut self,
+        job: OperatorJob,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) {
         match job {
             OperatorJob::Reserve(job, reply) => {
-                let result = self.reserve_operator_pane(&job).await;
+                let result = self.reserve_operator_pane(&job, live).await;
                 drop(job);
                 let _ = reply.send(result);
             }
@@ -234,7 +238,11 @@ impl State {
         }
     }
 
-    async fn reserve_operator_pane(&mut self, job: &Arc<LaunchJob>) -> LaunchResult<Reservation> {
+    async fn reserve_operator_pane(
+        &mut self,
+        job: &Arc<LaunchJob>,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> LaunchResult<Reservation> {
         job.check().map_err(failed)?;
         let expected = self.current().map_err(preparation_error)?;
         let cwd = job
@@ -279,7 +287,21 @@ impl State {
             pane: wire_id(pane_id)?,
             run: wire_id(run.id)?,
         };
-        let publication = match self.publish(expected, change.document).await {
+        // Keep topology serialized until the expected document has settled. Only
+        // operations on existing terminal owners may proceed in that interval.
+        let source = self.source.clone();
+        let files = self.files.clone();
+        let clients = self.clients.clone();
+        let publish = Self::publish_domain(&source, &files, &clients, expected, change.document);
+        tokio::pin!(publish);
+        let saved = loop {
+            tokio::select! {
+                biased;
+                saved = &mut publish => break saved,
+                Some(operation) = live.recv() => self.authenticated_job(operation).await,
+            }
+        };
+        let publication = match saved {
             Ok(publication) => publication,
             Err(
                 Error::Conflict

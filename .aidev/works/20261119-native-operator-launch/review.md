@@ -50,3 +50,26 @@ CHECK: ok
 FINDINGS: 0
 
 保持したディレクトリと現在のプロジェクトをOSの起動を行うブロックで照合する。起動確定後にパスを差し替えた試験で、以前と新しいプロジェクト双方の未起動を確認した。
+
+### cross R2
+
+CHECK: ok
+FINDINGS: 0
+
+台帳の物理照合から保持FD、Hubでの確定、実起動の最終照合、依頼の結果までを再確認した。差し替え後に新旧どちらからも起動しない実HTTP試験を照合した。
+
+### 独立最終 R1
+
+REVIEW: changes
+FINDINGS: 3
+
+- [must] 起動ペインの保存をHub全体で待つため、ほかのペインの入出力と停止が同じ保存の後まで待つ。 — 根拠: `panes/operator_jobs.rs` と `panes/hub.rs` [conv:-]
+- [must] 変更なしと確定した保存失敗でも全体が停止し、操作元は `save_failed` を通常APIで照会できない。現在の保存済み状態を独立に確認できる場合と、保存結果が不明な場合を区別する。 — 根拠: `storage.rs`、`panes/hub.rs`、`caller.rs` [conv:-]
+- [must] プロジェクトの最終照合とOS起動の間に、PTY準備がまだ存在する。子のexec準備に検査を置き、その間を再現する試験を追加する。 — 根拠: `panes/owner.rs` と `pty/src/linux/owned.rs` [conv:regression-negative-control]
+
+### T6
+
+CHECK: ok
+FINDINGS: 0
+
+保存を待つ間も既存ペインだけの有界な操作キューを処理する。トポロジーの保存と公開は同じHubの単一所有を維持する。

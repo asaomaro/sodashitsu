@@ -1,7 +1,7 @@
 #[path = "topology.rs"]
 mod topology;
 use super::{
-    Job, Operation, Source,
+    AuthenticatedJob, Job, Operation, Source,
     owner::{self, Handle},
     snapshot::{self, ExitInfo, PaneInfo, TextSnapshot},
     valid_path,
@@ -325,35 +325,43 @@ impl State {
         expected: Arc<SessionDocument>,
         document: SessionDocument,
     ) -> Result<Publication> {
+        Self::publish_domain(&self.source, &self.files, &self.clients, expected, document).await
+    }
+
+    async fn publish_domain(
+        source: &Source,
+        files: &StateFiles,
+        clients: &Clients,
+        expected: Arc<SessionDocument>,
+        document: SessionDocument,
+    ) -> Result<Publication> {
         let document = Arc::new(document);
-        self.source.prepare_publish(&expected)?;
-        let mut saved = self
-            .files
+        source.prepare_publish(&expected)?;
+        let mut saved = files
             .save_domain(expected.clone(), document.clone())
             .await?;
         #[cfg(test)]
-        self.files.before_domain_publish().await;
+        files.before_domain_publish().await;
         if saved.effect != sodashitsu_persist::TargetEffect::Replaced {
-            self.clients.fault();
+            clients.fault();
             saved.result = Err(saved.result.err().unwrap_or(Error::Persistence));
             return Ok(Publication {
                 saved,
                 published: false,
             });
         }
-        if let Err(error) = self.source.publish(&expected, document, &self.clients) {
-            // 保存後のscope公開失敗では、古い権限のまま動作を続けない。
-            self.clients.fault();
+        if let Err(error) = source.publish(&expected, document, clients) {
+            // Storage has changed, so the old authority can no longer serve requests.
+            clients.fault();
             saved.result = Err(error);
             return Ok(Publication {
                 saved,
                 published: false,
             });
         }
-        // Replacement is already public even if temporary cleanup failed.
-        // Never leave current authority/document at the old saved value.
+        // A completed replacement remains public even when temporary cleanup failed.
         if saved.result.is_err() {
-            self.clients.fault();
+            clients.fault();
         }
         Ok(Publication {
             saved,
@@ -618,7 +626,7 @@ impl State {
             }
         }
     }
-    async fn job(&mut self, job: Job) {
+    async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
             #[cfg(all(test, target_os = "linux"))]
             Job::InternalStop(pane, reply) => {
@@ -649,7 +657,7 @@ impl State {
             Job::Authenticated(job) => self.authenticated_job(job).await,
             Job::ExtensionTask(job) => self.extension_task(job).await,
             #[cfg(target_os = "linux")]
-            Job::Operator(job) => self.operator_job(job).await,
+            Job::Operator(job) => self.operator_job(job, _live).await,
             Job::Agent(job) => self.agent_job(job).await,
             #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
@@ -840,14 +848,37 @@ fn now() -> Result<u64> {
         .try_into()
         .map_err(|_| Error::Internal)
 }
-pub(super) async fn run(mut state: State, mut receive: mpsc::Receiver<Job>) -> Result<()> {
+pub(super) async fn run(
+    mut state: State,
+    mut receive: mpsc::Receiver<Job>,
+    mut live: mpsc::Receiver<AuthenticatedJob>,
+) -> Result<()> {
     let mut status = state.clients.subscribe();
     while state.clients.status() == Status::Running {
-        tokio::select! {biased;_ = status.changed()=>{},result = state.stops.join_next(),if !state.stops.is_empty()=>{if matches!(result,Some(Err(_))){state.clients.fault();}},job=receive.recv()=>{if let Some(job)=job {state.job(job).await;}else{break;}}}
+        tokio::select! {
+            _ = status.changed() => {}
+            result = state.stops.join_next(), if !state.stops.is_empty() => {
+                if matches!(result, Some(Err(_))) {
+                    state.clients.fault();
+                }
+            }
+            job = receive.recv() => {
+                let Some(job) = job else { break; };
+                state.job(job, &mut live).await;
+            }
+            job = live.recv() => {
+                let Some(job) = job else { break; };
+                state.authenticated_job(job).await;
+            }
+        }
     }
     receive.close();
+    live.close();
     while let Some(job) = receive.recv().await {
-        state.job(job).await;
+        state.job(job, &mut live).await;
+    }
+    while let Some(job) = live.recv().await {
+        state.authenticated_job(job).await;
     }
     for slot in state.slots.values() {
         if let Some(handle) = &slot.handle {

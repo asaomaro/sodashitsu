@@ -50,6 +50,19 @@ pub(super) enum Operation {
         oneshot::Sender<Result<render::Receiver>>,
     ),
 }
+impl Operation {
+    fn touches_only_live_pane(&self) -> bool {
+        matches!(
+            self,
+            Self::Info(_)
+                | Self::Status(_)
+                | Self::Stop(..)
+                | Self::Input(..)
+                | Self::Resize(..)
+                | Self::Observe(..)
+        )
+    }
+}
 struct AuthenticatedJob {
     secret: Secret,
     operation: Operation,
@@ -173,6 +186,7 @@ pub(in crate::runtime) struct AppReport {
 }
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
+    live: mpsc::Sender<AuthenticatedJob>,
     source: Source,
     auth: AuthService,
     clients: Arc<Clients>,
@@ -186,6 +200,12 @@ pub(super) struct Hub {
     #[cfg(all(test, target_os = "linux"))]
     operator_pause: std::sync::Mutex<Option<hub::operator_jobs::ActivationPause>>,
     join: Mutex<Option<JoinHandle<Result<()>>>>,
+}
+fn queue_error<T>(error: mpsc::error::TrySendError<T>) -> Error {
+    match error {
+        mpsc::error::TrySendError::Full(_) => Error::Busy,
+        mpsc::error::TrySendError::Closed(_) => Error::Closed,
+    }
 }
 fn valid_path(value: &str) -> bool {
     value.len() <= 4096 && !value.contains('\0') && Path::new(value).is_absolute()
@@ -251,15 +271,17 @@ impl Hub {
         preflight(&document)?;
         let source = Source::new(document);
         let (send, receive) = mpsc::channel(32);
+        let (live, live_jobs) = mpsc::channel(32);
         let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
         #[cfg(target_os = "linux")]
         let state = state.with_pane_socket(pane_socket);
         #[cfg(all(test, target_os = "linux"))]
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
-        let future = hub::run(state, receive);
+        let future = hub::run(state, receive, live_jobs);
         Ok(Self {
             send,
+            live,
             source,
             auth,
             clients,
@@ -429,16 +451,18 @@ impl Hub {
             return Err(Error::Unauthorized);
         }
         let (reply, receive) = oneshot::channel();
-        self.send
-            .try_send(Job::Authenticated(AuthenticatedJob {
-                secret,
-                operation,
-                reply,
-            }))
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })?;
+        let job = AuthenticatedJob {
+            secret,
+            operation,
+            reply,
+        };
+        if job.operation.touches_only_live_pane() {
+            self.live.try_send(job).map_err(queue_error)?;
+        } else {
+            self.send
+                .try_send(Job::Authenticated(job))
+                .map_err(queue_error)?;
+        }
         receive.await.map_err(|_| Error::Internal)?
     }
     pub async fn observe(
