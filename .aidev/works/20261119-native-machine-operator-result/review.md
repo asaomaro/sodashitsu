@@ -34,3 +34,10 @@ FINDINGS: 0
 
 - [should] Bが成功を受け付けた後に物理接続が失効すると、`retire_actor` が引受と共にAの実行先を破棄する。設計どおり実行先を同じPJの依頼台帳に保持する。根拠は `runtime/tasks/operator/machine.rs:36`、同 `:276`。 [conv:regression-negative-control]
 - [should] AC4は実OpenSSHでの別Actor、再接続、重複 `Finish` と、別の拡張による終端設定の照会拒否、Node SDKのCLI不在の結果を観測する。根拠は `scripts/smoke_machine_operator.py:270`、同 `:321`。 [conv:-]
+
+### T5の修正点検
+
+CHECK: ok
+FINDINGS: 0
+
+実行先の確定結果と物理Actorの引受値を別に保持する。切断後は引受値が失効し、元の物理PJからは起動先の内部記録が保持される。物理PJの失効で双方が消える。回帰試験を先に旧実装で実行し、切断後に起動先が消える失敗を確認した。

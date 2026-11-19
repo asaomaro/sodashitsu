@@ -84,7 +84,10 @@ def seed(state, env, root, project, rust, node, observe=False):
 
             change({'kind': 'set_project', 'workspace_id': workspace, 'project_dir': str(project)})
             ssh.until(lambda: len(app('catalog', {'workspace_id': workspace})['candidates']) == 2)
-            for kind in ['rust', 'node', 'rust', 'node', 'rust']:
+            kinds = ['rust', 'node', 'rust', 'node', 'rust']
+            if observe:
+                kinds.append('node')
+            for kind in kinds:
                 catalogue = app('catalog', {'workspace_id': workspace})
                 selection = next(entry['selection'] for entry in catalogue['candidates']
                                  if entry['selection']['extension_key'] == f'user:{kind}')
@@ -218,25 +221,26 @@ def launch_rows(url, cookie, selection, rows, missing, marker, instruction, stat
         assert all(row['request_id'] not in saved for row in rows)
         assert '最初の指示' not in saved and str(marker.parent) in saved
         engine.unlink()
-        unavailable = dict(selection, action='launch', request_id=missing['request_id'],
-                           operation_id=str(uuid.uuid4()))
-        query = {'action': 'status', 'operation_id': unavailable['operation_id']}
-        opened = trace.operator_channels_opened
-        post(unavailable, 202)
-        failure = {}
+        for row in missing:
+            unavailable = dict(selection, action='launch', request_id=row['request_id'],
+                               operation_id=str(uuid.uuid4()))
+            query = {'action': 'status', 'operation_id': unavailable['operation_id']}
+            opened = trace.operator_channels_opened
+            post(unavailable, 202)
+            failure = {}
 
-        def failed():
-            failure.update(post(query, 200))
-            assert failure['state'] not in ('launched', 'unknown'), failure
-            return failure['state'] == 'failed'
+            def failed():
+                failure.update(post(query, 200))
+                assert failure['state'] not in ('launched', 'unknown'), failure
+                return failure['state'] == 'failed'
 
-        ssh.until(failed)
-        assert failure == {'operation_id': query['operation_id'], 'request_id': missing['request_id'],
-                           'state': 'failed', 'failure': 'engine_unavailable'}
-        assert post(unavailable, 202) == failure
-        post(dict(unavailable, operation_id=str(uuid.uuid4())), 409)
-        ssh.until(lambda: trace.operator_channels_opened >= opened + 2)
-        assert trace.operator_channels_opened == opened + 2, 'one B Claim and one B Finish'
+            ssh.until(failed)
+            assert failure == {'operation_id': query['operation_id'], 'request_id': row['request_id'],
+                               'state': 'failed', 'failure': 'engine_unavailable'}
+            assert post(unavailable, 202) == failure
+            post(dict(unavailable, operation_id=str(uuid.uuid4())), 409)
+            ssh.until(lambda: trace.operator_channels_opened >= opened + 2)
+            assert trace.operator_channels_opened == opened + 2, 'one B Claim and one B Finish'
         assert (state / 'session.json').read_text() == saved and len(starts()) == len(rows)
         screen.close()
         ssh.until(lambda: ssh.http(url, 'POST', LAUNCH, status, cookie, headers)[0] == 401)
@@ -267,24 +271,32 @@ def check_restored(url, cookie, locations, status, marker):
         screen.close()
 
 
-def check_extension_results(root, rust_launched, node_launched, unavailable):
+def check_extension_results(root, candidates, missing):
     paths = status_paths(root)
 
-    def statuses(kind):
+    def statuses(kind, request_id=None):
         trigger, output = paths[kind]
         output.unlink(missing_ok=True)
-        trigger.touch(mode=0o600, exist_ok=False)
+        temporary = trigger.with_name(trigger.name + '.pending')
+        with temporary.open('x') as handle:
+            if request_id is not None:
+                handle.write(request_id)
+        temporary.replace(trigger)
         ssh.until(output.is_file)
         return {row['request_id']: row for row in json.loads(output.read_text())}
 
     def terminal():
-        rust = statuses('rust')
-        node = statuses('node')
-        return (rust[rust_launched['request_id']] == dict(rust_launched, state='launched')
-                and node[node_launched['request_id']] == dict(node_launched, state='launched')
-                and rust[unavailable['request_id']] == dict(unavailable, state='failed', failure='engine_unavailable'))
+        for kind, launched, unavailable in zip(('rust', 'node'), candidates, missing, strict=True):
+            rows = statuses(kind)
+            if (rows[launched['request_id']] != dict(launched, state='launched')
+                    or rows[unavailable['request_id']] != dict(unavailable, state='failed', failure='engine_unavailable')):
+                return False
+        return True
 
     ssh.until(terminal, 15)
+    for kind, foreign in zip(('rust', 'node'), reversed(candidates), strict=True):
+        request_id = foreign['request_id']
+        assert statuses(kind, request_id) == {request_id: {'request_id': request_id, 'error': 'task_not_found'}}
 
 
 def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root, engine):
@@ -295,7 +307,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
     assert status == 200 and len(first['requests']) == 4 and first['next_after_request_id']
     status, _, last = ssh.http(aurl, 'POST', PUBLIC,
                                dict(selection, after_request_id=first['next_after_request_id']), owner)
-    assert status == 200 and len(last['requests']) == 1 and last['next_after_request_id'] is None
+    assert status == 200 and len(last['requests']) == 2 and last['next_after_request_id'] is None
     rows = first['requests'] + last['requests']
     assert rows == sorted((row for group in receipt_groups for row in group), key=lambda row: row['request_id'])
     expected_fields = {'request_id', 'workspace_id', 'pane_id', 'instance_id', 'kind',
@@ -313,12 +325,12 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
 
     (project / 'task.md').write_text('edited after both extensions prepared', encoding='utf-8')
     candidates = [group[0] for group in receipt_groups]
-    missing = receipt_groups[0][1]
+    missing = [group[1] for group in receipt_groups]
     marker = astate / 'machine-work' / peer.instance / workspace / 'engine-starts'
     locations, last_status = launch_rows(aurl, owner, selection, candidates, missing, marker,
                                          instruction, astate, engine, peer.traces[0])
-    check_extension_results(root, *candidates, missing)
-    rows = [row for row in rows if row not in candidates and row != missing]
+    check_extension_results(root, candidates, missing)
+    rows = [row for row in rows if row not in candidates and row not in missing]
     request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
     with raw_link(peer, env, root) as first_link:
         realm = first_link.realm()
@@ -331,9 +343,15 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
         check = dict(request, action='check', claim=claimed['claim'])
         checked = private(first_link, owner_realm, check, 200)
         assert checked == {key: check[key] for key in ('action', 'workspace_id', 'request_id')}
+        finish = dict(check, action='finish', result={'state': 'unknown'})
         with raw_link(peer, env, root) as another:
             other_realm = another.realm()['realm_id']
             private(another, other_realm, check, 404)
+            private(another, other_realm, finish, 404)
+        assert private(first_link, owner_realm, finish, 200) == {
+            key: finish[key] for key in ('action', 'workspace_id', 'request_id')
+        }
+        private(first_link, owner_realm, finish, 409)
     ssh.until(lambda: peer.done >= 2 or peer.errors)
     assert not peer.errors
 
@@ -345,6 +363,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
         resumed = replacement.response(5, request_id)
         assert resumed['realm_id'] == owner_realm
         private(replacement, owner_realm, check, 404)
+        private(replacement, owner_realm, finish, 404)
         private(replacement, owner_realm, request, 409)
         ongoing = dict(request, request_id=rows[1]['request_id'])
         claimed = private(replacement, owner_realm, ongoing, 200)
@@ -371,7 +390,7 @@ def main():
             ssh.until(lambda: all(path.is_file() for path in paths.values()))
             rust_rows = json.loads(paths['rust'].read_text())
             node_rows = json.loads(paths['node'].read_text())
-            assert len(rust_rows) == 3 and len(node_rows) == 2
+            assert len(rust_rows) == 3 and len(node_rows) == 3
             instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
             peer = ssh.Peer(root, bstate, instance)
             try:
@@ -399,11 +418,14 @@ def main():
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     print(json.dumps({'scope': 'actual A/System OpenSSH/native B and live Rust/Node SDKs',
-                      'pages': [4, 1], 'prepared_instruction_bytes': len(instruction.encode()),
+                      'pages': [4, 2], 'prepared_instruction_bytes': len(instruction.encode()),
                       'ssh_links': 5, 'verified_actor_resume_refusal': True,
                       'operator_pty_launches': 2, 'restored_shells': 2,
                       'overlapping_approvals': 2, 'known_engine_unavailable': True,
-                      'sdk_activation_results': ['rust:launched', 'node:launched', 'rust:engine_unavailable'],
+                      'sdk_activation_results': ['rust:launched', 'node:launched',
+                                                 'rust:engine_unavailable', 'node:engine_unavailable'],
+                      'foreign_extensions_denied': 2,
+                      'finish_denied': ['different_actor', 'duplicate', 'resumed_realm'],
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 

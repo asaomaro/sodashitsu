@@ -6,7 +6,12 @@ use sodashitsu_extension_sdk::{
     CallOptions, Options, Session,
     task::{Id, OperatorEngine, OperatorRequest, OperatorRequestRef, RelativePath, Target},
 };
-use std::{env, fs, io::ErrorKind, path::Path, time::Duration};
+use std::{
+    env, fs,
+    io::{ErrorKind, Read},
+    path::Path,
+    time::Duration,
+};
 
 fn publish(path: &Path, rows: &[Value]) -> Result<(), Box<dyn std::error::Error>> {
     let temporary = path.with_extension("pending");
@@ -88,14 +93,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tokio::select! {
                 event = session.next_event() => if event?.is_none() { break; },
                 _ = tick.tick() => {
-                    match fs::remove_file(trigger) {
-                        Ok(()) => (),
+                    let file = match fs::File::open(trigger) {
+                        Ok(file) => file,
                         Err(error) if error.kind() == ErrorKind::NotFound => continue,
                         Err(error) => return Err(error.into()),
-                    }
+                    };
+                    let mut selected = String::new();
+                    file.take(37).read_to_string(&mut selected)?;
+                    fs::remove_file(trigger)?;
+                    let explicit = if selected.is_empty() {
+                        None
+                    } else {
+                        Some([OperatorRequestRef { request_id: Id::parse(&selected)? }])
+                    };
                     let mut results = Vec::new();
-                    for reference in &references {
-                        results.push(client.task_operator_status(reference, options.clone()).await?.to_value());
+                    let queries = explicit.as_ref().map_or(references.as_slice(), |one| &one[..]);
+                    for reference in queries {
+                        let result = match client.task_operator_status(reference, options.clone()).await {
+                            Ok(result) => result.to_value(),
+                            Err(error) if error.service().is_some_and(|service| service.code() == "task_not_found") => {
+                                serde_json::json!({"request_id": reference.request_id, "error": "task_not_found"})
+                            }
+                            Err(error) => return Err(error.into()),
+                        };
+                        results.push(result);
                     }
                     publish(status, &results)?;
                 }

@@ -35,3 +35,5 @@ events:
   - { ts: 2026-11-19T09:16:00Z, phase: test, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-19T09:16:00Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-19T09:16:01Z, phase: coding, event: start }
+  - { ts: 2026-11-19T09:18:59Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T5, mode: delegated } }
+  - { ts: 2026-11-19T09:19:35Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 0 } }

@@ -1,7 +1,7 @@
 // Run as an approved extension. Use a registered app key, a relative instruction
 // path under that app's project and a local receipt file. Optionally supply a
 // query trigger and a status file to read the same requests again on demand.
-import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stdio, taskOperatorRequest, taskOperatorStatus } from '@sodashitsu/extension-sdk';
@@ -30,10 +30,24 @@ async function reportStatus(requests) {
   while (!closing.signal.aborted) {
     try { await sleep(150, undefined, {signal: closing.signal}); }
     catch (error) { if (closing.signal.aborted) return; throw error; }
-    try { unlinkSync(trigger); }
+    let input;
+    try { input = openSync(trigger, 'r'); }
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    const bytes = Buffer.alloc(37);
+    let length;
+    try { length = readSync(input, bytes); }
+    finally { closeSync(input); }
+    unlinkSync(trigger);
+    const selected = bytes.toString('utf8', 0, length);
+    const queries = length === 0 ? requests : [{request_id: selected}];
     const rows = [];
-    for (const reference of requests) rows.push(await taskOperatorStatus(session, reference));
+    for (const reference of queries) {
+      try { rows.push(await taskOperatorStatus(session, reference)); }
+      catch (error) {
+        if (error.service?.code !== 'task_not_found') throw error;
+        rows.push({request_id: reference.request_id, error: 'task_not_found'});
+      }
+    }
     publish(status, rows);
   }
 }
