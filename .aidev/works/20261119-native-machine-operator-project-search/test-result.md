@@ -150,3 +150,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-persist --lib`
 ```
+
+配布用コミット `5e5dfaf` で、初回の名前照合を含むRust 149件、Node.js SDK 14件、実プロセス結合4種が通過した。最初から開けない子は失効にせず、開いた子FDの初回照合で名前を失った場合は失効とした。実OpenSSHから名前・本文8件、打ち切り4件、一覧8件と本文読み取りの回帰も通過した。 [最終ログ](external-machine-operator-project-search-r3.log) [証跡](external-machine-operator-project-search-r3.json)
+
+```text
+smoke: pass (exit 0)
+```
