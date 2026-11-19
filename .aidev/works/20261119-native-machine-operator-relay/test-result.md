@@ -54,3 +54,15 @@ smoke: pass (exit 0)
 ## 未検証の範囲
 
 Aの公開承認、Aの実担当起動、追加指示、作業ツール、画面とCLIは後続で検証する。実SSHのBは同じLinux利用者で隔離した子プロセス。他OSと別OSアカウントはこの工程では扱っていない。
+
+## 引受確定後の応答喪失の再検証
+
+最終レビューの指摘を受けて、Aの実WebSocketに結び付いた内部クライアントがBの現行拡張の依頼を引き受ける試験を追加した。一件目は確定時の指示と引受値をAで受け、Bに照合した。二件目はBの状態が `claimed` となり準備済み本文を保持していないことを確認し、返答前に回線を閉じた。Aは `Unconfirmed` を返した。同じrealmを新しい物理接続で開き直して一覧が取得できた時点でも、Bが実際に受信した二件目への引受は1回だった。
+
+試験追加コミット `288e700` の隔離配布用で、元のA/Bと追加した応答喪失の2件が通過した。本番動作を変更していないので、実OpenSSHと両SDKを含む全体の根拠は前節の配布ビルドを使う。設定51件は同一バイトで復元し、隔離worktreeに追跡差分なし。[再検証の実出力](external-machine-operator-r2.log) [検証情報](external-machine-operator-r2.json)
+
+```text
+smoke: 20261119-native-machine-operator-relay
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-server --lib actual_operator_relay
+smoke: pass (exit 0)
+```

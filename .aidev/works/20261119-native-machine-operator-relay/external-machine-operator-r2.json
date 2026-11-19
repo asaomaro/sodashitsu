@@ -1,0 +1,15 @@
+{
+  "product_head": "288e7009c343638cddd09774d00e51159ab6e13c",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "f3bf7b5cf86cb84dd225a5e814b080296a4d3f4eff092fcc5403b673bf391dd3",
+  "restored_smoke_entries": 51,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 2,
+  "rust_groups": [
+    2
+  ],
+  "log_sha256": "955ffa1579b9b13fbe08234c58d5cca1f413f51e1c37afcc911b8f9b5842f84e"
+}

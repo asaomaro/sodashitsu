@@ -91,3 +91,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **予約と実行履歴のRustコアを受け入れた。** 一度・間隔・手動、重複防止と4枠、時刻と履歴、8MiBの保存形式と復元時の中断を検証した。隔離配布用2c4986aの21件、最終独立R3の指摘0件。サーバーの永続化、実行、CLIと画面は後続。 [利用手順](../schedules.md) [検証記録](../../.aidev/works/20261119-native-schedule-core/test-result.md)
 
 **別マシンの拡張起動依頼の通信契約を受け入れた。** 専用Openを定義し、一覧、引受、照合の対象と最大サイズを検査する。配布用 `a05c5df` のRust54件、コーデック実行6件、最終独立R2の指摘0件。現行の実ブリッジは専用Openを拒否し、同じリンクの通常HTTPは200を返す。次工程で実際の接続・引受を有効にする。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-protocol/test-result.md)
+
+**別マシンBの拡張起動依頼を、操作元Aの現在の接続で受け渡せる。** Aの認証済み一覧と内部の引受・照合、Bの一件の引受と64 KiBの当初の本文、物理接続・作業先・期限を確認した。通常SSH経路の二重Closeも修正した。配布用 `3b6ea6a` のRust851件・Node12件・実起動3本、`288e700` の引受応答喪失を含む再検証2件、最終独立R2の指摘0件。Aの公開承認と実担当起動、Bの作業ツール、追加指示と画面は後続。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-machine-operator-relay/test-result.md)
