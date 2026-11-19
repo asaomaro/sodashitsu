@@ -18,7 +18,7 @@
   AC: AC2, AC3, AC4, AC5
   点検: 現在のログインと接続、物理PJ、ページと公開内容、拒否と並行。
   検証: 通常Cookie、実WSを持つ拒否、別接続、現在スコープ、ページ、拒否で起動しないこと。
-- [ ] T4: Rust・Node SDKと実拡張の例を接続する。
+- [x] T4: Rust・Node SDKと実拡張の例を接続する。
   対象: `crates/extension-sdk`、`packages/extension-sdk`、実プロセス fixture。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC5

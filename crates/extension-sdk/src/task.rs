@@ -2,6 +2,12 @@
 //! explicit status of the known ID, never an automatic start or prepare replay.
 use crate::{CallOptions, Client, Error, ErrorKind, Result};
 use serde_json::Value;
+pub use sodashitsu_protocol::agent_report::Engine as OperatorEngine;
+use sodashitsu_tasks::extension_operator::{CANCEL_METHOD, REQUEST_METHOD, STATUS_METHOD};
+pub use sodashitsu_tasks::extension_operator::{
+    Create as OperatorRequest, Failure as OperatorFailure, RequestRef as OperatorRequestRef,
+    State as OperatorState, Summary as OperatorSummary,
+};
 pub use sodashitsu_tasks::{
     ErrorCode, Id, Kind, Kinds, Prepare, RelativePath, SaveEffect, State, Status, Target, TaskRef,
 };
@@ -63,5 +69,55 @@ impl Client {
     /// Cancel intent before commit. This never removes or kills an existing pane.
     pub async fn task_cancel(&self, request: &TaskRef, options: CallOptions) -> Result<Status> {
         self.task_known("task.cancel", request, options).await
+    }
+
+    /// Ask the operator to review an application-owned instruction. No agent starts here.
+    pub async fn task_operator_request(
+        &self,
+        request: &OperatorRequest,
+        options: CallOptions,
+    ) -> Result<OperatorSummary> {
+        let reply = self
+            .task_call(REQUEST_METHOD, request.to_value(), options)
+            .await?;
+        let summary = OperatorSummary::from_value(reply).map_err(|_| protocol())?;
+        if &summary.origin != request {
+            return Err(protocol());
+        }
+        Ok(summary)
+    }
+
+    pub async fn task_operator_status(
+        &self,
+        request: &OperatorRequestRef,
+        options: CallOptions,
+    ) -> Result<OperatorSummary> {
+        self.task_operator_known(STATUS_METHOD, request, options)
+            .await
+    }
+
+    pub async fn task_operator_cancel(
+        &self,
+        request: &OperatorRequestRef,
+        options: CallOptions,
+    ) -> Result<OperatorSummary> {
+        self.task_operator_known(CANCEL_METHOD, request, options)
+            .await
+    }
+
+    async fn task_operator_known(
+        &self,
+        method: &str,
+        request: &OperatorRequestRef,
+        options: CallOptions,
+    ) -> Result<OperatorSummary> {
+        let params =
+            serde_json::to_value(request).map_err(|_| Error::new(ErrorKind::InvalidInput))?;
+        let reply = self.task_call(method, params, options).await?;
+        let summary = OperatorSummary::from_value(reply).map_err(|_| protocol())?;
+        if summary.request_id != request.request_id {
+            return Err(protocol());
+        }
+        Ok(summary)
     }
 }

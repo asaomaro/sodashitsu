@@ -5,7 +5,7 @@ use reqwest::StatusCode;
 use serde_json::Value;
 use sodashitsu_domain::{AppEdit, SessionDocument};
 use sodashitsu_tasks::extension_operator::HTTP_REPLY_BYTES;
-use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 const WAIT: Duration = Duration::from_secs(6);
@@ -52,16 +52,55 @@ async fn login(f: &reqwest::Client, url: &str, token: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn extension_operator_http_lists_rejects_and_paginates_a_live_extension() {
+    run_extension_transport(Producer::Python).await;
+}
+
+enum Producer {
+    Python,
+    RustSdk(PathBuf),
+    NodeSdk(PathBuf),
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires built SDK example configured with SODA_OPERATOR_RUST_EXAMPLE"]
+async fn extension_operator_rust_sdk_uses_live_transport() {
+    let rust = std::env::var_os("SODA_OPERATOR_RUST_EXAMPLE").expect("Rust example path");
+    run_extension_transport(Producer::RustSdk(PathBuf::from(rust))).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires an absolute Node binary in SODA_OPERATOR_NODE"]
+async fn extension_operator_node_sdk_uses_live_transport() {
+    let node = std::env::var_os("SODA_OPERATOR_NODE").expect("Node binary path");
+    run_extension_transport(Producer::NodeSdk(PathBuf::from(node))).await;
+}
+
+async fn run_extension_transport(producer: Producer) {
     let f = AgentHttpFixture::with_nested_project().await;
     assert!(f.server.shutdown().await.unwrap().complete);
-    let script = f.root.join("operator-fixture.py");
-    fs::write(&script, include_str!("../extension_operator_fixture.py")).unwrap();
+    let receipt = f.root.join("requests.json");
+    let arguments = json!(["user:fixture", "task.md", receipt]);
+    let execution = match producer {
+        Producer::Python => {
+            let script = f.root.join("operator-fixture.py");
+            fs::write(&script, include_str!("../extension_operator_fixture.py")).unwrap();
+            json!({"kind":"native","program":"/usr/bin/python3","args":[script]})
+        }
+        Producer::RustSdk(program) => json!({"kind":"native","program":program,"args":arguments}),
+        Producer::NodeSdk(node) => {
+            let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../packages/extension-sdk/examples/operator-request.mjs")
+                .canonicalize()
+                .unwrap();
+            json!({"kind":"javascript","script":script,"node":node,"args":arguments})
+        }
+    };
     let registration = f.config.state_dir.join("extensions.json");
     fs::write(
         &registration,
         json!({"schema_version":1, "extensions":[{
             "id":"fixture", "allow":["agent-start"],
-            "execution":{"kind":"native","program":"/usr/bin/python3","args":[script]},
+            "execution":execution,
             "main_view":{"title":"Fixed task","display":"main","requires_project":true}
         }]})
         .to_string(),

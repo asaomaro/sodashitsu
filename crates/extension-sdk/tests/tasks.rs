@@ -2,7 +2,10 @@
 use serde_json::{Value, json};
 use sodashitsu_extension_sdk::{
     CallOptions, Client, ErrorKind, Options, Session,
-    task::{Id, Kind, Kinds, Prepare, RelativePath, Status, Target, TaskRef},
+    task::{
+        Id, Kind, Kinds, OperatorEngine, OperatorRequest, OperatorRequestRef, OperatorState,
+        Prepare, RelativePath, Status, Target, TaskRef,
+    },
 };
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
@@ -84,6 +87,75 @@ async fn known(client: Client, method: &str) -> sodashitsu_extension_sdk::Result
             client
                 .task_status(&reference(), CallOptions::default())
                 .await
+        }
+    }
+}
+
+#[tokio::test]
+async fn operator_requests_send_one_exact_message_and_validate_current_correlation() {
+    let (session, mut reader, mut writer) = connected(&[
+        "task.operator_request",
+        "task.operator_status",
+        "task.operator_cancel",
+    ])
+    .await;
+    let client = session.client();
+    let author = client.clone();
+    let job = tokio::spawn(async move {
+        let task = OperatorRequest::new(
+            target(),
+            OperatorEngine::Codex,
+            RelativePath::parse("task.md").unwrap(),
+        )
+        .unwrap();
+        author
+            .task_operator_request(&task, CallOptions::default())
+            .await
+    });
+    let create = request(&mut reader).await;
+    assert_eq!(create["method"], "task.operator_request");
+    assert_eq!(
+        create["params"],
+        json!({"pane_id":ID,"instance_id":OTHER,"kind":"codex","task_file":"task.md"})
+    );
+    let summary = json!({
+        "request_id":ID,"workspace_id":OTHER,"pane_id":ID,"instance_id":OTHER,"kind":"codex",
+        "task_file":"task.md","extension":"task-sdk","state":"pending","failure":null
+    });
+    reply(&mut writer, &create, summary.clone()).await;
+    assert_eq!(job.await.unwrap().unwrap().state, OperatorState::Pending);
+    for (method, matches) in [
+        ("task.operator_status", true),
+        ("task.operator_cancel", false),
+    ] {
+        let client = client.clone();
+        let job = tokio::spawn(async move {
+            let request = OperatorRequestRef {
+                request_id: Id::parse(ID).unwrap(),
+            };
+            if matches {
+                client
+                    .task_operator_status(&request, CallOptions::default())
+                    .await
+            } else {
+                client
+                    .task_operator_cancel(&request, CallOptions::default())
+                    .await
+            }
+        });
+        let request = request(&mut reader).await;
+        assert_eq!(request["method"], method);
+        assert_eq!(request["params"], json!({"request_id":ID}));
+        let mut status = summary.clone();
+        if !matches {
+            status["request_id"] = json!(OTHER);
+        }
+        reply(&mut writer, &request, status).await;
+        let result = job.await.unwrap();
+        if matches {
+            assert_eq!(result.unwrap().state, OperatorState::Pending);
+        } else {
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::Protocol);
         }
     }
 }

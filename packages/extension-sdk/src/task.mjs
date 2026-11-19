@@ -13,7 +13,7 @@ function bounded(value,maximum){
  function visit(v,depth){if(++nodes>128||depth>4)fail();if(object(v)||Array.isArray(v))for(const child of Object.values(v))visit(child,depth+1);}
  visit(clone,1);return clone;
 }
-function input(value,validate){try{const v=bounded(value,16384);validate(v);return Object.freeze(v);}catch{fail('InvalidInput');}}
+function input(value,validate,maximum=16384){try{const v=bounded(value,maximum);validate(v);return Object.freeze(v);}catch{fail('InvalidInput');}}
 function path(v){
  if(typeof v!=='string'||!v.length||Buffer.byteLength(v)>4096||/[\0\\:]/.test(v))fail();
  const parts=v.split('/');if(parts.length>64||parts.some(p=>!p||p==='.'||p==='..'))fail();
@@ -68,3 +68,53 @@ export async function taskStart(session,params,options){return known(session,'ta
 export async function taskStatus(session,params,options){return known(session,'task.status',params,options);}
 /** Cancel intent before commit. Never deletes or kills a generated pane. */
 export async function taskCancel(session,params,options){return known(session,'task.cancel',params,options);}
+
+const operatorFields = ['pane_id', 'instance_id', 'kind', 'task_file'];
+const operatorStates = ['preparing', 'pending', 'cancelled', 'rejected'];
+const operatorFailures = ['target_changed', 'invalid_file', 'timeout', 'unavailable'];
+
+function operatorTarget(value) {
+ target(value);
+ if (!['claude', 'codex'].includes(value.kind)) fail();
+ path(value.task_file);
+ if (/\p{Cc}/u.test(value.task_file)) fail();
+}
+
+function operatorSummary(value) {
+ const summary = bounded(value, 32768);
+ keys(summary, [...operatorFields, 'request_id', 'workspace_id', 'extension', 'state', 'failure']);
+ operatorTarget(summary);
+ if (!uuid(summary.request_id) || !uuid(summary.workspace_id) ||
+     typeof summary.extension !== 'string' || !summary.extension || Buffer.byteLength(summary.extension) > 256 ||
+     /\p{Cc}/u.test(summary.extension)) fail();
+ if (summary.state === 'failed' ? !operatorFailures.includes(summary.failure)
+   : !operatorStates.includes(summary.state) || summary.failure !== null) fail();
+ bounded(Object.fromEntries(operatorFields.map(field => [field, summary[field]])), 5120);
+ return Object.freeze(summary);
+}
+
+/** Ask for operator approval of these instructions. The host starts no agent. */
+export async function taskOperatorRequest(session, params, options) {
+ const request = input(params, value => { keys(value, operatorFields); operatorTarget(value); }, 5120);
+ const summary = reply(await rpc(session, 'task.operator_request', request, options), operatorSummary);
+ if (operatorFields.some(field => summary[field] !== request[field])) fail('Protocol');
+ return summary;
+}
+
+async function operatorKnown(session, method, params, options) {
+ const request = input(params, value => {
+  keys(value, ['request_id']);
+  if (!uuid(value.request_id)) fail();
+ }, 5120);
+ const summary = reply(await rpc(session, method, request, options), operatorSummary);
+ if (summary.request_id !== request.request_id) fail('Protocol');
+ return summary;
+}
+
+export async function taskOperatorStatus(session, params, options) {
+ return operatorKnown(session, 'task.operator_status', params, options);
+}
+
+export async function taskOperatorCancel(session, params, options) {
+ return operatorKnown(session, 'task.operator_cancel', params, options);
+}

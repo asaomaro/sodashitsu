@@ -72,6 +72,25 @@ export interface TaskStatus {
 /** One call each. No automatic retry or polling; unknown outcomes require known-ID status. */
 export function taskKinds(session:Session,params:TaskTarget,options?:CallOptions):Promise<TaskKinds>;
 export function taskPrepare(session:Session,params:TaskPrepare,options?:CallOptions):Promise<TaskStatus>;
+export type TaskOperatorEngine = 'claude' | 'codex';
+export interface TaskOperatorRequest extends TaskTarget {
+ readonly kind: TaskOperatorEngine;
+ readonly task_file: string;
+}
+export interface TaskOperatorRef { readonly request_id: string }
+export type TaskOperatorSummary = TaskOperatorRequest & TaskOperatorRef & {
+ readonly workspace_id: string;
+ readonly extension: string;
+} & ({
+ readonly state: 'preparing' | 'pending' | 'cancelled' | 'rejected';
+ readonly failure: null;
+} | {
+ readonly state: 'failed';
+ readonly failure: 'target_changed' | 'invalid_file' | 'timeout' | 'unavailable';
+});
+export function taskOperatorRequest(session:Session,params:TaskOperatorRequest,options?:CallOptions):Promise<TaskOperatorSummary>;
+export function taskOperatorStatus(session:Session,params:TaskOperatorRef,options?:CallOptions):Promise<TaskOperatorSummary>;
+export function taskOperatorCancel(session:Session,params:TaskOperatorRef,options?:CallOptions):Promise<TaskOperatorSummary>;
 export function taskStart(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;
 export function taskStatus(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;
 export function taskCancel(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PassThrough,Writable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
-import {connect,SdkError,taskKinds,taskPrepare,taskStart,taskStatus,taskCancel} from '../src/index.mjs';
+import {connect,SdkError,taskKinds,taskPrepare,taskStart,taskStatus,taskCancel,taskOperatorRequest,taskOperatorStatus,taskOperatorCancel} from '../src/index.mjs';
 const id='9909396f-0463-4099-82af-95ac6815ec65',other='9909396f-0463-4099-82af-95ac6815ec66';
 const methods=['task.kinds','task.prepare','task.start','task.status','task.cancel'];
 const kinds=()=>({kinds:['claude','codex','muse','agy','copilot'].map(kind=>({kind,available:true}))});
@@ -72,4 +72,39 @@ test('sent timeout and abort remain unknown without automatic start replay',opts
 });
 test('host business error passes through with redacted diagnostics and no retry',opts,async()=>{
  const h=await host();try{const call=observed(taskStatus(h.session,ref())),r=await h.next();h.send({type:'ext.result',id:r.id,ok:false,error:{code:'task_not_found',message:'PRIVATE_TASK_DETAIL'}});const error=(await call).error;assert(error instanceof SdkError);assert.equal(error.kind,'Business');assert.equal(error.service.code,'task_not_found');assert(!`${error} ${JSON.stringify(error)}`.includes('PRIVATE_TASK_DETAIL'));assert.equal(h.all.length,1);}finally{await h.session.close();}
+});
+
+const operatorMethods = ['task.operator_request', 'task.operator_status', 'task.operator_cancel'];
+const operatorResult = () => ({...prepare(), request_id:id, workspace_id:other, extension:'task-sdk', state:'pending', failure:null});
+
+test('operator methods check capabilities and correlate the same application and request', opts, async () => {
+ const peer = await host(operatorMethods);
+ try {
+  const started = taskOperatorRequest(peer.session, prepare());
+  const request = await peer.next();
+  assert.equal(request.method, 'task.operator_request');
+  assert.deepEqual(request.params, prepare());
+  peer.reply(request, operatorResult());
+  assert.deepEqual(await started, operatorResult());
+  for (const [method, helper] of [['task.operator_status', taskOperatorStatus], ['task.operator_cancel', taskOperatorCancel]]) {
+   const pending = helper(peer.session, {request_id:id});
+   const wire = await peer.next();
+   assert.equal(wire.method, method);
+   assert.deepEqual(wire.params, {request_id:id});
+   peer.reply(wire, {...operatorResult(), state:'cancelled'});
+   assert.equal((await pending).state, 'cancelled');
+  }
+  const mismatched = observed(taskOperatorRequest(peer.session, prepare()));
+  peer.reply(await peer.next(), {...operatorResult(), instance_id:id});
+  assert.equal((await mismatched).error?.kind, 'Protocol');
+  const unrelated = observed(taskOperatorStatus(peer.session, {request_id:id}));
+  peer.reply(await peer.next(), {...operatorResult(), request_id:other});
+  assert.equal((await unrelated).error?.kind, 'Protocol');
+  for (const patch of [{kind:'agy'}, {task_file:'name\n.md'}, {task_file:'"'.repeat(3000)}, {operator:'elsewhere'}]) {
+   await assert.rejects(taskOperatorRequest(peer.session, {...prepare(), ...patch}), {kind:'InvalidInput'});
+  }
+  assert.equal(peer.all.length, 5);
+ } finally {
+  await peer.session.close();
+ }
 });

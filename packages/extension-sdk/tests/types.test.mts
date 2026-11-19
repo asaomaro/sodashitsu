@@ -53,3 +53,19 @@ async function typedTask(session:Session){
  await taskStart(session,'x');
 }
 void typedTask;
+
+import {taskOperatorRequest, taskOperatorStatus, taskOperatorCancel, type TaskOperatorSummary} from '@sodashitsu/extension-sdk';
+async function typedOperatorTask(session: Session) {
+ const request: TaskOperatorSummary = await taskOperatorRequest(session, {
+  pane_id:'pane', instance_id:'instance', kind:'codex', task_file:'.soda/app/task.md',
+ });
+ const id = {request_id:request.request_id};
+ await taskOperatorStatus(session, id);
+ await taskOperatorCancel(session, id);
+ if (request.state === 'failed') request.failure.toUpperCase();
+ // @ts-expect-error This operation only accepts the two operator-side engines.
+ await taskOperatorRequest(session, {pane_id:'pane', instance_id:'instance', kind:'agy', task_file:'task.md'});
+ // @ts-expect-error The receipt ID is not a task ID from the local start API.
+ await taskOperatorStatus(session, {task_id:'local'});
+}
+void typedOperatorTask;
