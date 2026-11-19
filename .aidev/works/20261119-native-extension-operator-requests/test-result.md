@@ -77,3 +77,25 @@ smoke: pass (exit 0)
 ```
 
 T10ではLinuxの非特権UIDで権限000のディレクトリ置換と復元、別の有効なPJへ差し替えた直後の新規登録、現行スコープでの競合、照合枠を埋めたときのtask_unavailableを確認した。修正前の作業ツリーに試験だけを追加すると復元、新規登録、照合枠の3件が意図した理由で失敗した。最終差分ではタスク関連49件と実拡張のHTTP試験1件が通過した。負対照の記録は行末の空白のみを取り除いた。[負対照の実出力](negative-extension-operator-review-r3.log)
+
+## T10の正式試験の初回
+
+製品d8f0cb3の配布用の初回は、従来のIO停止待ち試験が実workerへ入る前に停止を要求できる競合で失敗した。初回のコマンドは ./scripts/aidev smoke 20261119-native-extension-operator-requests。同じライブラリは直前の配布用試験で27件成功し、両コミット間にcrates/tasksの製品差分はない。実workerが試験のブロックに入った時点を観測してから停止するよう試験を直す。[初回ログ](external-extension-operator-requests-r5.log) [検証情報](external-extension-operator-requests-r5.json)
+
+```text
+---- io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter stdout ----
+
+thread 'io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter' (3698152) panicked at crates/tasks/src/io/tests.rs:158:25:
+called `Result::unwrap_err()` on an `Ok` value: Ok(())
+
+
+failures:
+    io::tests::cancelled_shutdown_waiter_keeps_join_for_next_waiter
+
+test result: FAILED. 26 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
+smoke: fail (exit 101)
+```
+
+T11の変更後は、2件の停止試験が実workerのブロック開始まで待つ。IOの全27件がローカルで通過した。製品の停止処理は従来の経路を使う。

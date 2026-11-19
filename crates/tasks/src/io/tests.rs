@@ -1,25 +1,39 @@
 use super::*;
 use std::{
-    sync::{Condvar, Mutex, atomic::AtomicBool},
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize},
+    },
     time::Instant,
 };
 #[derive(Clone)]
-struct Block(Arc<(Mutex<bool>, Condvar)>);
+struct Block(Arc<BlockState>);
+struct BlockState {
+    released: Mutex<bool>,
+    wake: Condvar,
+    entered: AtomicUsize,
+}
 impl Block {
     fn new() -> Self {
-        Self(Arc::new((Mutex::new(false), Condvar::new())))
+        Self(Arc::new(BlockState {
+            released: Mutex::new(false),
+            wake: Condvar::new(),
+            entered: AtomicUsize::new(0),
+        }))
     }
     fn wait(&self) {
-        let (lock, wake) = &*self.0;
-        let mut ready = lock.lock().unwrap();
+        let mut ready = self.0.released.lock().unwrap();
+        self.0.entered.fetch_add(1, Ordering::Release);
         while !*ready {
-            ready = wake.wait(ready).unwrap();
+            ready = self.0.wake.wait(ready).unwrap();
         }
     }
+    fn entered(&self) -> usize {
+        self.0.entered.load(Ordering::Acquire)
+    }
     fn release(&self) {
-        let (lock, wake) = &*self.0;
-        *lock.lock().unwrap() = true;
-        wake.notify_all();
+        *self.0.released.lock().unwrap() = true;
+        self.0.wake.notify_all();
     }
 }
 struct Release(Block);
@@ -124,7 +138,7 @@ async fn shutdown_rejects_queue_and_new_calls_but_joins_actual_blocking_jobs() {
     for _ in 0..2 {
         jobs.push(blocked(&owner, block.clone()));
     }
-    wait(|| owner.resources().active == 2).await;
+    wait(|| block.entered() == 2).await;
     let queued = blocked(&owner, block.clone());
     wait(|| owner.resources().pending == 3).await;
     let other = owner.clone();
@@ -150,7 +164,7 @@ async fn cancelled_shutdown_waiter_keeps_join_for_next_waiter() {
     let block = Block::new();
     let _release = Release(block.clone());
     let active = blocked(&owner, block.clone());
-    wait(|| owner.resources().active == 1).await;
+    wait(|| block.entered() == 1).await;
     let other = owner.clone();
     let first = tokio::spawn(async move { other.shutdown().await });
     wait(|| owner.resources().closed).await;
