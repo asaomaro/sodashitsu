@@ -95,18 +95,38 @@ class Bridge:
     def begin_http(self, realm, path, method='GET', body=None, *, kind='http'):
         channel, request = uuid.uuid4(), uuid.uuid4()
         self.control(9, channel, {'request_id': str(request), 'realm_id': realm, 'kind': kind})
-        assert self.response(10, request)['credit'] == 65536
+        credit = self.response(10, request)['credit']
+        assert credit == 65536
         headers = f'{method} {path} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\n'
         payload = json.dumps(body).encode() if body is not None else b''
         if body is not None:
             headers += f'Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n'
-        self.send(11, channel, (headers + '\r\n').encode() + payload)
+        self.send_http_data(channel, (headers + '\r\n').encode() + payload, credit)
         self.send(13, channel, b'')
         return channel
+
+    def send_http_data(self, channel, payload, credit):
+        sent = acknowledged = 0
+        while sent < len(payload):
+            end = min(sent + 16384, len(payload), credit + acknowledged)
+            if end > sent:
+                self.send(11, channel, payload[sent:end])
+                sent = end
+                continue
+            frame, target, data = self.read()
+            if frame == 12 and target == channel:
+                progress, = struct.unpack('>Q', data)
+                assert acknowledged <= progress <= sent
+                acknowledged = progress
+            else:
+                self.handle_control(frame, target, data)
 
     def http(self, realm, path, method='GET', body=None, *,
              kind='http', max_reply=4 * 1024 * 1024 + 8192):
         channel = self.begin_http(realm, path, method, body, kind=kind)
+        return self.finish_http(channel, max_reply=max_reply)
+
+    def finish_http(self, channel, *, max_reply):
         result = bytearray()
         for _ in range(1024):
             frame, target, data = self.read()

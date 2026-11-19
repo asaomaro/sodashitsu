@@ -135,3 +135,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 800 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T5 実OpenSSHで接続したBの編集
+
+システムOpenSSHからBの専用チャネルを開き、実RustとNode.jsの拡張が出した依頼を使った。512 KiBの本文を最大エスケープで読み取り、同じ大きさを保存した。Node.jsの依頼でもUTF-8とCRLFを保持した。受付応答を読む前に実ファイルの更新を観測し、同じ票の状態から保存結果を読み取った。別の端末Actor・runと元位置の不一致、通常のチャネル、上限超過、同じ内容で作り直したファイルを拒否した。再送は確定済みの状態を返し、実ファイルを上書きしなかった。
