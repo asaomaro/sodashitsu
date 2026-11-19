@@ -313,6 +313,9 @@ impl Broker {
                 .await
             }
             Request::ProjectRead(request) => self.read_operator_project_file(actor, request).await,
+            Request::ProjectSearch(request) => {
+                self.search_operator_project_files(actor, request).await
+            }
             Request::ProjectList(request) => {
                 self.list_operator_project_directory(actor, request).await
             }

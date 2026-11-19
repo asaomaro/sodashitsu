@@ -50,7 +50,9 @@ async fn execute_request(
     let request = machine_operator::Request::parse(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
     let deadline = matches!(
         request,
-        machine_operator::Request::ProjectRead(_) | machine_operator::Request::ProjectList(_)
+        machine_operator::Request::ProjectRead(_)
+            | machine_operator::Request::ProjectList(_)
+            | machine_operator::Request::ProjectSearch(_)
     )
     .then(|| Instant::now() + machine_operator::project_read::IO_TIMEOUT);
     let reply = tasks

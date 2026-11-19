@@ -14,6 +14,7 @@ use std::fmt;
 
 pub mod project_list;
 pub mod project_read;
+pub mod project_search;
 
 pub const PATH: &str = "/api/v1/internal/work/extension-operator-requests";
 pub const REQUEST_BYTES: usize = 4 * 1024;
@@ -149,6 +150,7 @@ pub enum Request {
     },
     ProjectRead(project_read::Request),
     ProjectList(project_list::Request),
+    ProjectSearch(project_search::Request),
 }
 
 impl Request {
@@ -262,6 +264,9 @@ impl Request {
                     result: PromptOutcome::parse(codec::text(&value["result"])?)?,
                 })
             }
+            project_search::ACTION => Ok(Self::ProjectSearch(project_search::Request::from_value(
+                &value,
+            )?)),
             project_list::ACTION => Ok(Self::ProjectList(project_list::Request::from_value(
                 &value,
             )?)),
@@ -339,6 +344,7 @@ impl Request {
             }),
             Self::ProjectRead(request) => request.to_value(),
             Self::ProjectList(request) => request.to_value(),
+            Self::ProjectSearch(request) => request.to_value(),
         };
         encode(&value, REQUEST_BYTES)
     }
@@ -353,12 +359,18 @@ impl Request {
             | Self::FinishPrompt { .. } => CHECK_REPLY_BYTES,
             Self::ProjectRead(_) => project_read::REPLY_BYTES,
             Self::ProjectList(_) => project_list::REPLY_BYTES,
+            Self::ProjectSearch(_) => project_search::REPLY_BYTES,
         }
     }
 
     pub fn parse_reply(&self, bytes: &[u8]) -> Result<Reply> {
         if let Self::ProjectList(request) = self {
             return Ok(Reply::ProjectList(project_list::Reply::parse_for(
+                request, bytes,
+            )?));
+        }
+        if let Self::ProjectSearch(request) = self {
+            return Ok(Reply::ProjectSearch(project_search::Reply::parse_for(
                 request, bytes,
             )?));
         }
@@ -529,6 +541,7 @@ pub enum Reply {
     },
     ProjectRead(project_read::Reply),
     ProjectList(project_list::Reply),
+    ProjectSearch(project_search::Reply),
 }
 
 impl Reply {
@@ -598,6 +611,7 @@ impl Reply {
             }),
             Self::ProjectRead(reply) => reply.to_value(),
             Self::ProjectList(reply) => return reply.encode(),
+            Self::ProjectSearch(reply) => return reply.encode(),
         };
         encode(&value, request.max_reply_bytes())
     }
@@ -710,6 +724,11 @@ impl Reply {
                 && request_id == id
                 && run_id == run
                 && instruction_id == instruction =>
+            {
+                Ok(())
+            }
+            (Self::ProjectSearch(reply), Request::ProjectSearch(request))
+                if reply.query() == &request.query =>
             {
                 Ok(())
             }

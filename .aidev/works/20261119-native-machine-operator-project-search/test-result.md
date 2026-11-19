@@ -26,3 +26,25 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
 ```
+
+## Bの現在の専用検索
+
+コーデック2件と既存の本文・一覧を含むBの6件が通過した。入力の引用符付き相対位置と256バイトの検索語、最大100件・4096バイトの位置と500バイトのスニペットを運んだ。正しい子と名前・内容のリテラル検索、別Actorとrunの拒否、取得後の失効を確認した。相関を外した負対照では大小文字の異なる結果を受け入れて失敗した。
+
+```text
+running 1 test
+
+thread 'machine_operator::project_search::tests::operator_project_search_rejects_a_foreign_filter_or_foreign_result_path' (2416878) panicked at crates/tasks/src/machine_operator/project_search.rs:267:13:
+case_sensitive
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test machine_operator::project_search::tests::operator_project_search_rejects_a_foreign_filter_or_foreign_result_path ... FAILED
+
+failures:
+
+failures:
+    machine_operator::project_search::tests::operator_project_search_rejects_a_foreign_filter_or_foreign_result_path
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 54 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
+```

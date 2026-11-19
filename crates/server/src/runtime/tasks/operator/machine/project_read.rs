@@ -2,7 +2,9 @@ use super::{Actor, Broker, Error, PathBuf, ProjectCheck, Reply, Result, authoriz
 use sodashitsu_persist::operation::Context;
 use sodashitsu_tasks::{
     Id,
-    machine_operator::{Claim, project_list as list, project_read as read},
+    machine_operator::{
+        Claim, project_list as list, project_read as read, project_search as search,
+    },
 };
 use sodashitsu_workspace_files::{self as workspace, FilePath, ProjectInstance};
 use std::{
@@ -11,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LIST_FINAL_RESERVE: Duration = Duration::from_millis(250);
+const SCAN_FINAL_RESERVE: Duration = Duration::from_millis(250);
 
 struct ProjectAccess {
     check: ProjectCheck,
@@ -83,7 +85,7 @@ impl Broker {
             query.run_id,
             &request.claim,
         )?;
-        let cutoff = access.deadline - LIST_FINAL_RESERVE;
+        let cutoff = access.deadline - SCAN_FINAL_RESERVE;
         let path = query.path.clone();
         let listing = self
             .observe_operator_file(access, move |context, root, project| {
@@ -92,6 +94,40 @@ impl Broker {
             .await?;
         list::Reply::new(query.clone(), listing)
             .map(Reply::ProjectList)
+            .map_err(|_| Error::Internal)
+    }
+
+    pub(super) async fn search_operator_project_files(
+        self: &Arc<Self>,
+        actor: &Actor,
+        request: &search::Request,
+    ) -> Result<Reply> {
+        let query = &request.query;
+        let access = self.project_file_access(
+            actor,
+            query.workspace_id,
+            query.request_id,
+            query.run_id,
+            &request.claim,
+        )?;
+        let cutoff = access.deadline - SCAN_FINAL_RESERVE;
+        let filter = query.filter.clone();
+        let results = self
+            .observe_operator_file(access, move |context, root, project| {
+                workspace::search_scoped(
+                    context,
+                    root,
+                    project,
+                    filter.path(),
+                    filter.query(),
+                    filter.mode(),
+                    filter.case_sensitive(),
+                    cutoff,
+                )
+            })
+            .await?;
+        search::Reply::new(query.clone(), results)
+            .map(Reply::ProjectSearch)
             .map_err(|_| Error::Internal)
     }
 

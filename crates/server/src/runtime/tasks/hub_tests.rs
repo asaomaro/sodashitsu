@@ -2033,6 +2033,96 @@ async fn take_operator_prompt_never_returns_the_body_after_a_delayed_project_cha
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_search_uses_the_current_actor_and_rejects_changed_project_results() {
+    use machine_operator::{Claim, Reply, Request, project_search as search};
+    use sodashitsu_tasks::operator::Activation;
+    use sodashitsu_workspace_files::{SearchMode, operator_search::Filter};
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let foreign = link.another_peer().await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let other = Actor::authenticated_fixture(&f.auth, &foreign.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let request = |filter, current_run| {
+        Request::ProjectSearch(search::Request {
+            query: search::Query {
+                workspace_id: pending.workspace_id,
+                request_id: pending.request_id,
+                run_id: current_run,
+                read_id: location.pane,
+                filter,
+            },
+            claim: Claim::new(*claim.bytes()).unwrap(),
+        })
+    };
+
+    let project = f.path.join("project");
+    fs::create_dir_all(project.join("docs")).unwrap();
+    fs::write(project.join("docs/CASE.md"), "one\nNeedle [literal]").unwrap();
+    fs::write(project.join("other.md"), "Needle [literal] outside").unwrap();
+    let name = Filter::new("docs", "case", SearchMode::Name, false).unwrap();
+    let text = Filter::new("docs", "needle [literal]", SearchMode::Text, false).unwrap();
+    for (filter, line) in [(name, None), (text.clone(), Some(2))] {
+        let selected = request(filter, location.run);
+        let reply = f.broker.machine_operator(&actor, &selected).await.unwrap();
+        let encoded = reply.encode_for(&selected).unwrap();
+        let Reply::ProjectSearch(reply) = selected.parse_reply(encoded.as_bytes()).unwrap() else {
+            panic!("expected the current search response")
+        };
+        let matches = reply.results().matches();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].path().as_str(), "docs/CASE.md");
+        assert_eq!(*matches[0].line(), line);
+    }
+
+    let selected = request(text.clone(), location.run);
+    let foreign_run = request(text, location.tab);
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &foreign_run)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        f.broker
+            .machine_operator(&other, &selected)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    let (observed, release) = f.broker.pause_next_operator_observation();
+    let previous = f.path.join("old-project");
+    let replace = async {
+        tokio::time::timeout(Duration::from_secs(4), observed)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&project, &previous).unwrap();
+        fs::create_dir(&project).unwrap();
+        release.send(()).unwrap();
+    };
+    let (stale, ()) = tokio::join!(f.broker.machine_operator(&actor, &selected), replace);
+    assert_eq!(stale.unwrap_err(), Error::Conflict);
+    fs::rename(&project, f.path.join("new-project")).unwrap();
+    fs::rename(previous, project).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &selected)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_project_list_requires_current_actor_run_and_original_root() {
     use machine_operator::{Claim, Reply, Request, project_list as list};
     use sodashitsu_tasks::operator::Activation;

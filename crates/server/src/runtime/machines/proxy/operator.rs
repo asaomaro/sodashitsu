@@ -36,7 +36,9 @@ impl Relay {
     ) -> std::result::Result<Reply, OperatorFailure> {
         if !matches!(
             request,
-            wire::Request::ProjectRead(_) | wire::Request::ProjectList(_)
+            wire::Request::ProjectRead(_)
+                | wire::Request::ProjectList(_)
+                | wire::Request::ProjectSearch(_)
         ) {
             return Err(OperatorFailure::Before(Error::Unauthorized));
         }
@@ -76,8 +78,12 @@ impl Relay {
                 | wire::Request::FinishPrompt { .. },
                 None,
             ) => {}
-            (wire::Request::ProjectRead(_) | wire::Request::ProjectList(_), None)
-                if project_read_lease.is_some() => {}
+            (
+                wire::Request::ProjectRead(_)
+                | wire::Request::ProjectList(_)
+                | wire::Request::ProjectSearch(_),
+                None,
+            ) if project_read_lease.is_some() => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
                 if grant.is_normal_for(&self.clients) =>
             {
@@ -104,6 +110,7 @@ impl Relay {
                     | wire::Request::FinishPrompt { .. }
                     | wire::Request::ProjectRead(_)
                     | wire::Request::ProjectList(_)
+                    | wire::Request::ProjectSearch(_)
             ),
         };
         exchange.authorize(self, scope, caller).map_err(Before)?;
@@ -143,7 +150,9 @@ impl Relay {
             StatusCode::PAYLOAD_TOO_LARGE
                 if matches!(
                     request,
-                    wire::Request::ProjectRead(_) | wire::Request::ProjectList(_)
+                    wire::Request::ProjectRead(_)
+                        | wire::Request::ProjectList(_)
+                        | wire::Request::ProjectSearch(_)
                 ) =>
             {
                 return Err(Refused(Error::ResourceLimit));
