@@ -1,6 +1,9 @@
 //! Bounded engine reports for one current pane run.
 use crate::subagent_report;
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+const INPUT_WAIT_TTL: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -77,6 +80,29 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputActivity {
+    Waiting,
+    Resumed,
+}
+
+impl InputActivity {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "waiting" => Some(Self::Waiting),
+            "resumed" => Some(Self::Resumed),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Resumed => "resumed",
+        }
+    }
+}
+
 pub enum Event {
     Start {
         engine: Engine,
@@ -86,6 +112,11 @@ pub enum Event {
     End {
         engine: Engine,
         session: SessionId,
+    },
+    InputActivity {
+        engine: Engine,
+        session: SessionId,
+        state: InputActivity,
     },
     Subagent {
         session: SessionId,
@@ -105,6 +136,11 @@ impl Event {
                 source: Source::parse(fields.get("source")?.as_str()?)?,
             }),
             "end" if fields.len() == 3 => Some(Self::End { engine, session }),
+            "input_activity" if fields.len() == 4 => Some(Self::InputActivity {
+                engine,
+                session,
+                state: InputActivity::parse(fields.get("state")?.as_str()?)?,
+            }),
             name @ ("subagent_start" | "subagent_stop") if engine == Engine::Claude => {
                 Some(Self::Subagent {
                     session,
@@ -127,6 +163,14 @@ impl Event {
             }),
             Self::End { engine, session } => json!({
                 "type":"end", "engine":engine.as_str(), "session_id":session.as_str(),
+            }),
+            Self::InputActivity {
+                engine,
+                session,
+                state,
+            } => json!({
+                "type":"input_activity", "engine":engine.as_str(),
+                "session_id":session.as_str(), "state":state.as_str(),
             }),
             Self::Subagent { session, event } => event.encode(session),
         }
@@ -172,15 +216,21 @@ impl State {
                     *self = Self::Ended;
                 }
             }
-            Event::Subagent { .. } => {}
+            Event::InputActivity { .. } | Event::Subagent { .. } => {}
         }
     }
 }
+
+/// An input-waiting observation belongs to the pane run that owns its reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WaitingGeneration(u64);
 
 #[derive(Default)]
 pub struct Reports {
     parent: State,
     children: subagent_report::Tracker,
+    waiting_since: Option<Instant>,
+    waiting_generation: u64,
 }
 
 impl Reports {
@@ -190,23 +240,61 @@ impl Reports {
                 engine, session, ..
             } => !self.parent.matches(*engine, session),
             Event::End { engine, session } => self.parent.matches(*engine, session),
-            Event::Subagent { .. } => false,
+            Event::InputActivity { .. } | Event::Subagent { .. } => false,
         }
     }
 
     pub fn apply(&mut self, event: Event) -> bool {
         if self.changes_parent(&event) {
             self.children = subagent_report::Tracker::default();
+            self.clear_input_waiting();
         }
-        if let Event::Subagent { session, event } = event {
-            if !self.parent.matches(Engine::Claude, &session) {
-                return false;
+        match event {
+            Event::Subagent { session, event } => {
+                if !self.parent.matches(Engine::Claude, &session) {
+                    return false;
+                }
+                self.children.apply(event);
             }
-            self.children.apply(event);
-        } else {
-            self.parent.apply(event);
+            Event::InputActivity {
+                engine,
+                session,
+                state,
+            } => {
+                if !self.parent.matches(engine, &session) {
+                    return false;
+                }
+                match state {
+                    InputActivity::Waiting if engine == Engine::Claude => {
+                        self.clear_input_waiting();
+                        let Some(next) = self.waiting_generation.checked_add(1) else {
+                            return false;
+                        };
+                        self.waiting_generation = next;
+                        self.waiting_since = Some(Instant::now());
+                    }
+                    InputActivity::Waiting => return false,
+                    InputActivity::Resumed => self.clear_input_waiting(),
+                }
+            }
+            event => {
+                if matches!(event, Event::Start { .. }) {
+                    self.clear_input_waiting();
+                }
+                self.parent.apply(event);
+            }
         }
         true
+    }
+
+    pub fn clear_input_waiting(&mut self) {
+        self.waiting_since = None;
+    }
+
+    /// Compare the generation only within the current pane and run.
+    pub fn input_waiting_at(&self, now: Instant) -> Option<WaitingGeneration> {
+        let elapsed = now.checked_duration_since(self.waiting_since?)?;
+        (elapsed < INPUT_WAIT_TTL).then_some(WaitingGeneration(self.waiting_generation))
     }
 
     pub fn parent(&self) -> &State {
@@ -221,6 +309,69 @@ impl Reports {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_waiting_is_current_fresh_and_revoked_separately_from_parent_changes() {
+        let mut reports = Reports::default();
+        let session = |id| SessionId::parse(id).unwrap();
+        let launch = |engine, id, source| Event::Start {
+            engine,
+            session: session(id),
+            source,
+        };
+        let activity = |engine, id, state| Event::InputActivity {
+            engine,
+            session: session(id),
+            state,
+        };
+        let waiting = || activity(Engine::Claude, "a", InputActivity::Waiting);
+        let before = Instant::now();
+        assert!(!reports.apply(waiting()));
+        assert!(reports.apply(launch(Engine::Claude, "a", Source::Startup)));
+        assert!(!reports.changes_parent(&waiting()));
+        assert!(reports.apply(waiting()));
+        let received = reports.waiting_since.unwrap();
+        let first = reports.input_waiting_at(received).unwrap();
+        assert!(received >= before);
+        assert_eq!(reports.input_waiting_at(received + INPUT_WAIT_TTL), None);
+        assert_eq!(
+            reports.input_waiting_at(received + INPUT_WAIT_TTL - Duration::from_nanos(1)),
+            Some(first)
+        );
+        for event in [
+            activity(Engine::Codex, "a", InputActivity::Resumed),
+            activity(Engine::Claude, "previous", InputActivity::Resumed),
+            Event::End {
+                engine: Engine::Claude,
+                session: session("previous"),
+            },
+        ] {
+            let _ = reports.apply(event);
+            assert_eq!(reports.input_waiting_at(received), Some(first));
+        }
+        assert!(reports.apply(activity(Engine::Claude, "a", InputActivity::Resumed)));
+        assert_eq!(reports.input_waiting_at(Instant::now()), None);
+        assert!(reports.apply(waiting()));
+        assert_ne!(reports.input_waiting_at(Instant::now()), Some(first));
+        reports.clear_input_waiting();
+        assert!(reports.input_waiting_at(Instant::now()).is_none());
+        assert!(reports.apply(waiting()));
+        let resume = launch(Engine::Claude, "a", Source::Resume);
+        assert!(!reports.changes_parent(&resume));
+        assert!(reports.apply(resume));
+        assert!(reports.input_waiting_at(Instant::now()).is_none());
+        assert!(reports.apply(waiting()));
+        assert!(reports.apply(Event::End {
+            engine: Engine::Claude,
+            session: session("a")
+        }));
+        assert!(reports.input_waiting_at(Instant::now()).is_none());
+        assert!(!reports.apply(waiting()));
+        assert!(reports.apply(launch(Engine::Codex, "a", Source::Startup)));
+        assert!(!reports.apply(activity(Engine::Codex, "a", InputActivity::Waiting)));
+        assert!(reports.apply(activity(Engine::Codex, "a", InputActivity::Resumed)));
+        assert!(reports.input_waiting_at(Instant::now()).is_none());
+    }
 
     #[test]
     fn children_belong_to_the_current_claude_parent_until_it_ends_or_changes() {

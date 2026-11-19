@@ -252,7 +252,7 @@ fn encode(message: Value) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_report::{Engine, SessionId, Source};
+    use crate::agent_report::{Engine, InputActivity, SessionId, Source};
     use crate::subagent_report as child;
 
     fn fixture() -> Request {
@@ -285,6 +285,32 @@ mod tests {
         ] {
             let reply = Reply::Rejected(failure);
             assert_eq!(Reply::parse(&reply.encode()), Some(reply));
+        }
+    }
+
+    #[test]
+    fn input_activity_is_a_closed_local_report_without_payload() {
+        for state in [InputActivity::Waiting, InputActivity::Resumed] {
+            let mut request = fixture();
+            request.operation = Operation::AgentReport(Event::InputActivity {
+                engine: Engine::Claude,
+                session: SessionId::parse("parent_a").unwrap(),
+                state,
+            });
+            let encoded = request.encode();
+            assert!(matches!(
+                Request::parse(&encoded).unwrap().operation,
+                Operation::AgentReport(Event::InputActivity { engine: Engine::Claude, session, state: decoded })
+                if decoded == state && session.as_str() == "parent_a"
+            ));
+            let mut value: Value = serde_json::from_slice(&encoded).unwrap();
+            value["event"]["prompt"] = serde_json::json!("must not be transported");
+            assert!(Request::parse(&encode(value.clone())).is_none());
+            value["event"].as_object_mut().unwrap().remove("prompt");
+            for invalid in [Value::Null, serde_json::json!("ready"), Value::Bool(true)] {
+                value["event"]["state"] = invalid;
+                assert!(Request::parse(&encode(value.clone())).is_none());
+            }
         }
     }
 
