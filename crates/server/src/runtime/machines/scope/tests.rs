@@ -73,6 +73,172 @@ async fn get(pin: &Pin, caller: &CallerGrant) -> Vec<u8> {
     .unwrap();
     bytes
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_relay_checks_selected_scope_screen_and_physical_send() {
+    use crate::runtime::machines::proxy::OperatorFailure;
+    use futures_util::StreamExt;
+    use serde_json::{Value, json};
+    use sodashitsu_tasks::{Id, machine_operator as wire};
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::with_project().await;
+    let grant = caller(&a);
+    let other = other(&a).await;
+    let (link, mut owner) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&grant, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let workspace_id = Id::parse(&b.workspace.to_string()).unwrap();
+    let list = wire::Request::List {
+        workspace_id,
+        after_request_id: None,
+    };
+    let claim = wire::Request::Claim {
+        workspace_id,
+        request_id: Id::parse(&id().to_string()).unwrap(),
+    };
+    assert!(matches!(
+        service.relay.operator(&pin, &grant, &claim, None).await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+    assert!(matches!(
+        service.relay.operator(&pin, &other, &list, None).await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+
+    let mut upgrade = format!("ws://{}/api/v1/ws", a.server.address())
+        .into_client_request()
+        .unwrap();
+    for (name, value) in [
+        ("cookie", a.cookie.as_str()),
+        ("origin", &a.server.url()),
+        ("sec-websocket-protocol", "soda.v1"),
+    ] {
+        upgrade.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(upgrade).await.unwrap();
+    let welcome = tokio::time::timeout(Duration::from_secs(3), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    assert_eq!(welcome["event"], "welcome");
+    let connection_id = Uuid::parse_str(welcome["connection_id"].as_str().unwrap()).unwrap();
+    let screen = grant.connection(connection_id).unwrap();
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &grant, &claim, Some(&screen))
+            .await,
+        Err(OperatorFailure::Refused(Error::NotFound))
+    ));
+    socket.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while screen.check().is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &grant, &claim, Some(&screen))
+            .await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+
+    let post = || {
+        a.client.post(format!(
+            "{}/api/v1/work/machine-extension-operator-requests",
+            a.server.url()
+        ))
+    };
+    let mut body =
+        json!({"scope_id":pin.id(), "connection_id":pin.connection(), "workspace_id":workspace_id});
+    assert_eq!(post().json(&body).send().await.unwrap().status(), 401);
+    let actual = post()
+        .header("cookie", &a.cookie)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(actual.status(), 200);
+    assert_eq!(actual.headers()["cache-control"], "no-store");
+    assert_eq!(
+        actual.json::<Value>().await.unwrap(),
+        json!({"requests":[],"next_after_request_id":null})
+    );
+    body["connection_id"] = json!(id());
+    assert_eq!(
+        post()
+            .header("cookie", &a.cookie)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        409
+    );
+    body["action"] = json!("claim");
+    assert_eq!(
+        post()
+            .header("cookie", &a.cookie)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    let generic = a
+        .client
+        .post(format!(
+            "{}/api/v1/machine-channels/{}{}",
+            a.server.url(),
+            pin.id(),
+            wire::PATH
+        ))
+        .header("cookie", &a.cookie)
+        .header("soda-machine-connection-id", pin.connection().to_string())
+        .header("content-type", "application/json")
+        .body(list.encode().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(generic.status(), 404);
+
+    let (observed, release) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_next_operator_observation();
+    let stop_after_body = async {
+        observed.await.unwrap();
+        link.stop();
+        release.send(()).unwrap();
+    };
+    let (lost, ()) = tokio::join!(
+        service.relay.operator(&pin, &grant, &list, None),
+        stop_after_body
+    );
+    assert!(matches!(lost, Err(OperatorFailure::Unconfirmed)));
+    assert!(matches!(
+        service.relay.operator(&pin, &grant, &list, None).await,
+        Err(OperatorFailure::Before(Error::Closed | Error::Conflict))
+    ));
+    assert!(owner.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}
 #[tokio::test]
 async fn actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access()
 {

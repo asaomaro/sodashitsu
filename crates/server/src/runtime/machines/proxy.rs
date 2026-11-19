@@ -4,13 +4,14 @@ use crate::runtime::{
     Error, Result,
     bridge::{mux::SendFence, stream::MuxStream},
     caller::CallerGrant,
-    lifecycle::Clients,
+    lifecycle::{Clients, ConnectionGrant},
 };
 use axum::{
     body::{Body, Bytes, to_bytes},
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use hyper_util::rt::TokioIo;
+use sodashitsu_machines::control::ChannelKind;
 use std::{
     io,
     pin::Pin,
@@ -27,7 +28,9 @@ use tokio::{
     time::Instant,
 };
 
+mod operator;
 mod websocket;
+pub(in crate::runtime) use operator::OperatorFailure;
 pub(in crate::runtime) use websocket::{INPUT_BYTES, PROTOCOL};
 
 pub(in crate::runtime) const BODY_LIMIT: usize = 4 * 1024 * 1024 + 8192;
@@ -49,6 +52,49 @@ pub(in crate::runtime) struct Reply {
 }
 
 type Outcome = std::result::Result<Reply, Failure>;
+
+#[derive(Clone)]
+enum Exchange {
+    Http,
+    Operator {
+        limit: usize,
+        mutates: bool,
+        connection: Option<ConnectionGrant>,
+    },
+}
+
+impl Exchange {
+    fn kind(&self) -> ChannelKind {
+        match self {
+            Self::Http => ChannelKind::Http,
+            Self::Operator { .. } => ChannelKind::OperatorRequests,
+        }
+    }
+
+    fn check(&self, caller: &CallerGrant) -> Result<()> {
+        if let Self::Operator {
+            connection: Some(connection),
+            ..
+        } = self
+        {
+            caller.check_connection(connection)?;
+        }
+        Ok(())
+    }
+
+    async fn screen_closed(&self) {
+        let Self::Operator {
+            connection: Some(connection),
+            ..
+        } = self
+        else {
+            return std::future::pending().await;
+        };
+        if let Ok(mut cancelled) = connection.cancellation() {
+            let _ = cancelled.wait_for(|value| *value).await;
+        }
+    }
+}
 
 pub(in crate::runtime) struct Relay {
     slots: Arc<Semaphore>,
@@ -101,10 +147,20 @@ impl Relay {
         caller: CallerGrant,
         request: Request<Body>,
     ) -> Result<oneshot::Receiver<Outcome>> {
+        self.enqueue(scope, caller, request, Exchange::Http)
+    }
+    fn enqueue(
+        self: &Arc<Self>,
+        scope: Scope,
+        caller: CallerGrant,
+        request: Request<Body>,
+        exchange: Exchange,
+    ) -> Result<oneshot::Receiver<Outcome>> {
         if *self.stop.borrow() {
             return Err(Error::Closed);
         }
         self.check(&scope, &caller)?;
+        exchange.check(&caller)?;
         let permit = self
             .slots
             .clone()
@@ -122,7 +178,10 @@ impl Relay {
         let deadline = Instant::now() + DEADLINE;
         let (reply, observer) = oneshot::channel();
         tokio::spawn(async move {
-            let settled = forward(&job.owner, scope, caller, request, deadline, reply).await;
+            let settled = forward(
+                &job.owner, scope, caller, request, exchange, deadline, reply,
+            )
+            .await;
             job.finish(settled);
         });
         Ok(observer)
@@ -174,10 +233,14 @@ async fn forward(
     scope: Scope,
     caller: CallerGrant,
     request: Request<Body>,
+    exchange: Exchange,
     deadline: Instant,
     reply: oneshot::Sender<Outcome>,
 ) -> bool {
-    if let Err(error) = owner.check(&scope, &caller) {
+    if let Err(error) = owner
+        .check(&scope, &caller)
+        .and_then(|()| exchange.check(&caller))
+    {
         let _ = reply.send(Err(Failure::Before(error)));
         return true;
     }
@@ -187,9 +250,7 @@ async fn forward(
     }
     // Open is already bounded and owned by the link. Await its typed result so
     // this job retains the channel if the HTTP caller disappears mid-open.
-    let started = scope
-        .begin_channel(&caller, sodashitsu_machines::control::ChannelKind::Http)
-        .await;
+    let started = scope.begin_channel(&caller, exchange.kind()).await;
     let stream = match started {
         Ok(stream) => stream,
         Err(error) => {
@@ -202,19 +263,26 @@ async fn forward(
         let owner = owner.clone();
         let scope = scope.clone();
         let caller = caller.clone();
-        Arc::new(move || Instant::now() < deadline && owner.check(&scope, &caller).is_ok())
+        let exchange = exchange.clone();
+        Arc::new(move || {
+            Instant::now() < deadline
+                && owner.check(&scope, &caller).is_ok()
+                && exchange.check(&caller).is_ok()
+        })
     };
     let mut transport = Boundary { stream, fence };
     let result = match transport.stream.install_send_fence(&transport.fence) {
         Ok(()) => tokio::select! { biased;
             error = cancelled(owner, &scope, &caller) => Err(error),
+            _ = exchange.screen_closed() => Err(Error::Unauthorized),
             _ = tokio::time::sleep_until(deadline) => Err(Error::Unavailable),
-            result = request_once(&mut transport, request) => result,
+            result = request_once(&mut transport, request, &exchange) => result,
         },
         Err(error) => Err(error),
     };
     let result = result.and_then(|known| {
         owner.check(&scope, &caller)?;
+        exchange.check(&caller)?;
         Ok(known)
     });
     if result.is_err() {
@@ -239,7 +307,11 @@ async fn forward(
     }
 }
 
-async fn request_once(io: &mut Boundary, request: Request<Body>) -> Result<Reply> {
+async fn request_once(
+    io: &mut Boundary,
+    request: Request<Body>,
+    exchange: &Exchange,
+) -> Result<Reply> {
     let mut config = hyper::client::conn::http1::Builder::new();
     config.max_headers(HEADER_COUNT).max_buf_size(HEADER_BYTES);
     let (mut sender, connection) = config
@@ -247,7 +319,7 @@ async fn request_once(io: &mut Boundary, request: Request<Body>) -> Result<Reply
         .await
         .map_err(|_| Error::Unavailable)?;
     let path = request.uri().path().to_owned();
-    let may_mutate = matches!(request.method(), &Method::POST | &Method::DELETE)
+    let http_mutation = matches!(request.method(), &Method::POST | &Method::DELETE)
         && !matches!(
             path.as_str(),
             "/api/v1/files/scope"
@@ -258,6 +330,10 @@ async fn request_once(io: &mut Boundary, request: Request<Body>) -> Result<Reply
                 | "/api/v1/work/read"
                 | "/api/v1/agents/observe"
         );
+    let (limit, may_mutate) = match exchange {
+        Exchange::Http => (BODY_LIMIT, http_mutation),
+        Exchange::Operator { limit, mutates, .. } => (*limit, *mutates),
+    };
     let exchange = async {
         let response = sender
             .send_request(request)
@@ -276,7 +352,7 @@ async fn request_once(io: &mut Boundary, request: Request<Body>) -> Result<Reply
             return Err(Error::InvalidInput);
         }
         let json = single_json(response.headers())?;
-        let bytes = to_bytes(Body::new(response.into_body()), BODY_LIMIT)
+        let bytes = to_bytes(Body::new(response.into_body()), limit)
             .await
             .map_err(|_| Error::ObservationLimit)?;
         response_body(&path, status, json, &bytes)?;

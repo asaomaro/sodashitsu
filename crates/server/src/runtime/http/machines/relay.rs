@@ -74,7 +74,7 @@ fn admit<'a>(
     let (id, upstream) = destination(original, method)?;
     let expected =
         canonical_uuid(single(headers, "soda-machine-connection-id").ok_or(Error::InvalidInput)?)?;
-    let scope = current_scope(service, &caller, id, expected)?;
+    let scope = service.pin_current(&caller, id, expected)?;
     Ok((service, caller, scope, upstream))
 }
 
@@ -88,23 +88,8 @@ fn admit_websocket<'a>(
         return Err(Error::InvalidInput);
     }
     let (id, connection) = websocket_target(original)?;
-    let scope = current_scope(service, &caller, id, connection)?;
+    let scope = service.pin_current(&caller, id, connection)?;
     Ok((service, caller, scope))
-}
-
-fn current_scope(
-    service: &machines::Handle,
-    caller: &CallerGrant,
-    id: Uuid,
-    connection: Uuid,
-) -> Result<Pin, Error> {
-    service.store.check_known()?;
-    service.manager.check_running()?;
-    let scope = service.scopes.pin(caller, id)?;
-    if scope.connection() != connection {
-        return Err(Error::Conflict);
-    }
-    Ok(scope)
 }
 
 fn websocket_target(original: &Uri) -> Result<(Uuid, Uuid), Error> {

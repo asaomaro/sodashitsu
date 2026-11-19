@@ -170,6 +170,19 @@ impl Job {
 }
 
 impl Broker {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_next_operator_observation(
+        &self,
+    ) -> (oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (entered, observed) = oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        *self.operator_observed_pause.lock().unwrap() = Some(super::tests::OperatorPause {
+            entered,
+            release: resume,
+        });
+        (observed, release)
+    }
+
     fn fail_operator_preparation(&self, id: Id, failure: Failure) {
         if let Ok(mut records) = self.records.lock() {
             if let Some(record) = records.operators.get_mut(&id)

@@ -7,7 +7,7 @@ mod operations;
 pub(super) mod proxy;
 pub(super) mod scope;
 mod ssh;
-use super::{Result, lifecycle::Clients, storage::StateFiles};
+use super::{Error, Result, caller::CallerGrant, lifecycle::Clients, storage::StateFiles};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -20,6 +20,22 @@ pub(super) struct Handle {
     pub operations: operations::Handle,
     pub relay: Arc<proxy::Relay>,
     pub metadata: Arc<metadata::Metadata>,
+}
+impl Handle {
+    pub fn pin_current(
+        &self,
+        caller: &CallerGrant,
+        scope_id: Uuid,
+        connection_id: Uuid,
+    ) -> Result<scope::Pin> {
+        self.store.check_known()?;
+        self.manager.check_running()?;
+        let scope = self.scopes.pin(caller, scope_id)?;
+        if scope.connection() != connection_id {
+            return Err(Error::Conflict);
+        }
+        Ok(scope)
+    }
 }
 pub(super) struct Owner {
     store: Arc<catalog::Store>,
