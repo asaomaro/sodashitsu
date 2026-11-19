@@ -15,6 +15,8 @@ mod binding_storage;
 mod memory_http;
 #[path = "pane_question_socket.rs"]
 mod pane_question_socket;
+#[path = "pane_question_ws.rs"]
+mod pane_question_ws;
 #[path = "pane_questions.rs"]
 mod pane_questions;
 #[path = "subagent_reports.rs"]

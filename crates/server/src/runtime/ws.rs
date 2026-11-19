@@ -20,6 +20,8 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
+#[cfg(target_os = "linux")]
+mod questions;
 
 pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
 pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
@@ -47,6 +49,16 @@ enum Method {
     DisplaySubscribe,
     DisplayFrame,
     DisplayAck,
+    #[cfg(target_os = "linux")]
+    QuestionSubscribe,
+    #[cfg(target_os = "linux")]
+    QuestionUnsubscribe,
+    #[cfg(target_os = "linux")]
+    QuestionList,
+    #[cfg(target_os = "linux")]
+    QuestionRead,
+    #[cfg(target_os = "linux")]
+    QuestionRespond,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -134,6 +146,18 @@ async fn next_machine(_subscription: &mut Option<MachineSubscription>) -> Option
     if let Some(subscription) = _subscription.as_mut() {
         return subscription.next().await;
     }
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type QuestionSubscription = questions::Subscription;
+#[cfg(not(target_os = "linux"))]
+type QuestionSubscription = ();
+
+async fn next_question(_subscription: &mut Option<QuestionSubscription>) -> bool {
+    #[cfg(target_os = "linux")]
+    return questions::changed(_subscription).await;
+    #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
 
@@ -417,6 +441,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut rate = Window::new();
     let mut input_rate = Window::new();
     let mut machines: Option<MachineSubscription> = None;
+    let mut questions: Option<QuestionSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut cursor = 0;
     let mut domain = shared.panes.changed();
@@ -436,6 +461,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Domain(bool),
         Display(bool),
         Machine(Option<MachinePacket>),
+        Questions(bool),
         Idle,
         AckTimeout,
     }
@@ -504,6 +530,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=domain.changed()=>Event::Domain(value.is_ok()),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=next_machine(&mut machines)=>Event::Machine(value),
+                value=next_question(&mut questions)=>Event::Questions(value),
             }}=>event,
         };
         match event {
@@ -515,6 +542,26 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             Event::Domain(false) | Event::Display(false) => break,
             Event::Display(true) => {
                 display_updates.borrow_and_update();
+            }
+            Event::Questions(_changed) =>
+            {
+                #[cfg(target_os = "linux")]
+                if _changed {
+                    if json_send(
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                        &json!({"event":"questions_changed"}),
+                        FRAME_BYTES,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                } else {
+                    questions = None;
+                }
             }
             Event::Machine(_packet) =>
             {
@@ -610,18 +657,21 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 let maximum = match request.method {
                     Method::PaneInput => 16 * 1024,
                     Method::DisplaySubscribe => 8192,
+                    #[cfg(target_os = "linux")]
+                    Method::QuestionRespond => questions::RESPOND_BYTES,
                     _ => 1024,
                 };
                 #[cfg(target_os = "linux")]
                 if shared.actor.is_some()
-                    && matches!(
-                        request.method,
-                        Method::DisplaySubscribe
-                            | Method::DisplayFrame
-                            | Method::DisplayAck
-                            | Method::MachinesSubscribe
-                            | Method::MachinesUnsubscribe
-                    )
+                    && (questions::handles(&request.method)
+                        || matches!(
+                            request.method,
+                            Method::DisplaySubscribe
+                                | Method::DisplayFrame
+                                | Method::DisplayAck
+                                | Method::MachinesSubscribe
+                                | Method::MachinesUnsubscribe
+                        ))
                 {
                     code = 1008;
                     break;
@@ -684,6 +734,16 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 } {
                     code = 1008;
                     break;
+                }
+                #[cfg(target_os = "linux")]
+                if questions::handles(&request.method) {
+                    if questions::handle(request, &mut questions, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
                 }
                 let is_display = matches!(
                     request.method,

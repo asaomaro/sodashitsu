@@ -18,8 +18,8 @@
   AC: AC1, AC3, AC4
   点検: 初期短い枠・質問専用枠、UIDと現行run、読取り・返信の境界、切断・停止、CLI入力と終了。
   検証: 実Unix peer、期限、偽のcapability、短い操作を同じ枠で待たせないことと終了後の回収。
-- [ ] T4: 通常WebSocketの画面登録・一覧・本文・回答を接続する。
-  対象: `crates/server/src/runtime/{ws,ws/questions}.rs` とそのテスト。
+- [x] T4: 通常WebSocketの画面登録・一覧・本文・回答を接続する。
+  対象: `crates/server/src/runtime/{ws,ws/questions}.rs`、ペインとブリッジの実WS試験。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 通常資格、本文レス通知、再接続、厳密JSON、枠と出力の所有。

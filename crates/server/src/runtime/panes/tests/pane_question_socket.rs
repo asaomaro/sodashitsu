@@ -12,12 +12,17 @@ use uuid::Uuid;
 
 const WAIT: Duration = Duration::from_secs(2);
 
-fn open_line() -> Vec<u8> {
+pub(super) fn open_line() -> Vec<u8> {
     let form = Form::parse(br#"{"title":"From PTY","questions":[{"id":"confirm","label":"Answer","type":"text","required":true}]}"#).unwrap();
     Open::new(30_000, form).unwrap().encode().unwrap()
 }
 
-async fn ask(f: &AgentHttpFixture, pane: Uuid, body: &[u8], correct_proof: bool) -> UnixStream {
+pub(super) async fn ask(
+    f: &AgentHttpFixture,
+    pane: Uuid,
+    body: &[u8],
+    correct_proof: bool,
+) -> UnixStream {
     let (address, mut request) = child_scope(&f.server, &f.secret(), pane).await;
     request.operation = Invocation::Ask;
     if !correct_proof {
@@ -30,7 +35,7 @@ async fn ask(f: &AgentHttpFixture, pane: Uuid, body: &[u8], correct_proof: bool)
     peer
 }
 
-async fn read(mut peer: UnixStream) -> Vec<u8> {
+pub(super) async fn read(mut peer: UnixStream) -> Vec<u8> {
     let mut reply = Vec::new();
     tokio::time::timeout(
         WAIT,
