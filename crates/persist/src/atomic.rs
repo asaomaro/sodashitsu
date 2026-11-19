@@ -256,6 +256,12 @@ mod linux {
         }
     }
     impl<'op> PreparedWrite<'op> {
+        /// Identity of the data that this write will rename into place.
+        pub fn staged_identity(&self) -> Result<Identity> {
+            self.temporary
+                .data_identity
+                .ok_or_else(|| Error::new(Kind::IdentityChanged, Stage::Stat))
+        }
         pub fn prepare(
             context: &'op Context,
             parent: &'op ParentDir<'op>,
@@ -491,6 +497,12 @@ mod unsupported {
     use super::*;
     pub struct PreparedWrite<'op>(std::marker::PhantomData<&'op Context>);
     impl<'op> PreparedWrite<'op> {
+        pub fn staged_identity(&self) -> Result<crate::file::Identity> {
+            Err(crate::Error::new(
+                crate::Kind::Unsupported,
+                crate::Stage::Stat,
+            ))
+        }
         pub fn prepare(
             _: &'op Context,
             _: &'op ParentDir<'op>,

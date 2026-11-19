@@ -34,6 +34,12 @@ use std::{
 };
 use tokio::sync::OwnedSemaphorePermit;
 
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "the follow-up owner is wired in T4")
+)]
+mod prompt_file;
+
 type Result<T> = std::result::Result<T, LaunchFailure>;
 
 /// A persistent A-local work directory scoped to one B boot and workspace.
@@ -99,11 +105,19 @@ impl WorkingDirectory {
     }
 
     pub(super) fn check(&self, files: &StateFiles, context: &Context) -> Result<()> {
+        self.current_directory(files, context).map(|_| ())
+    }
+
+    fn current_directory<'a>(
+        &self,
+        files: &StateFiles,
+        context: &'a Context,
+    ) -> Result<ParentDir<'a>> {
         let current = directory(files, context, self.peer, self.workspace, false)?;
         if current.path() != self.path || current.identity() != self.identity {
             return Err(LaunchFailure::ProjectChanged);
         }
-        Ok(())
+        Ok(current)
     }
 
     pub(super) fn launch(

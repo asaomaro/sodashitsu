@@ -109,3 +109,140 @@ async fn working_directory_rejects_links_and_never_launches_in_a_replacement() {
     drop(files);
     fixture.finish().await;
 }
+
+async fn prompt_work(files: &Arc<StateFiles>) -> Arc<WorkingDirectory> {
+    let owned = files.clone();
+    let result = files
+        .pool
+        .start(Duration::from_secs(5), move |context| {
+            Ok(WorkingDirectory::prepare(&owned, context, id(), id()))
+        })
+        .unwrap()
+        .wait()
+        .await;
+    let Outcome::Finished(Ok(Ok(work))) = result else {
+        panic!("fixture work directory preparation failed");
+    };
+    Arc::new(work)
+}
+
+fn prompt_delivery(instruction_id: Id, text: String) -> wire::PromptDelivery {
+    wire::PromptDelivery {
+        instruction_id,
+        instruction: Instruction::new(text.into_boxed_str()).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn followup_file_keeps_the_exact_snapshot_and_has_a_fixed_terminal_notice() {
+    use prompt_file::PromptFile;
+    let fixture = AgentHttpFixture::new().await;
+    let files = fixture.server.shared.files.clone();
+    let work = prompt_work(&files).await;
+    let id = id();
+    let text = format!("private\u{1b}[31m\n{}", "a".repeat(65_536 - 13));
+    assert_eq!(text.len(), 65_536);
+    let file = PromptFile::stage(&files, &work, prompt_delivery(id, text.clone()))
+        .await
+        .unwrap();
+    let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
+    assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+    assert_eq!(
+        fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        file.input(),
+        format!("Read .soda-prompts/{id}.md and carry out the additional instruction.\r")
+            .into_bytes()
+    );
+    file.check().await.unwrap();
+    assert!(matches!(
+        PromptFile::stage(&files, &work, prompt_delivery(id, "replacement".into())).await,
+        Err(LaunchFailure::SaveFailed)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+    file.cleanup().await.unwrap();
+    assert!(!path.exists());
+    drop(files);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn followup_file_rejects_a_replaced_entry_and_does_not_touch_the_new_work_directory() {
+    use prompt_file::PromptFile;
+    let fixture = AgentHttpFixture::new().await;
+    let files = fixture.server.shared.files.clone();
+    let work = prompt_work(&files).await;
+    let instruction = id();
+    let file = PromptFile::stage(
+        &files,
+        &work,
+        prompt_delivery(instruction, "original".into()),
+    )
+    .await
+    .unwrap();
+    let filename = format!("{instruction}.md");
+    let path = work.path().join(".soda-prompts").join(&filename);
+    let elsewhere = fixture.root.join("fixture-private-elsewhere");
+    fs::write(&elsewhere, b"leave alone").unwrap();
+    fs::rename(&path, path.with_extension("previous")).unwrap();
+    symlink(&elsewhere, &path).unwrap();
+    assert_eq!(file.check().await, Err(LaunchFailure::ProjectChanged));
+    assert_eq!(file.cleanup().await, Err(LaunchFailure::ProjectChanged));
+    assert_eq!(fs::read(&elsewhere).unwrap(), b"leave alone");
+    assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+
+    let file = PromptFile::stage(&files, &work, prompt_delivery(id(), "second".into()))
+        .await
+        .unwrap();
+    fs::rename(work.path(), work.path().with_extension("previous")).unwrap();
+    fs::create_dir(work.path()).unwrap();
+    fs::set_permissions(work.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(matches!(
+        PromptFile::stage(&files, &work, prompt_delivery(id(), "unavailable".into())).await,
+        Err(LaunchFailure::ProjectChanged)
+    ));
+    assert_eq!(file.cleanup().await, Err(LaunchFailure::ProjectChanged));
+    assert!(!work.path().join(".soda-prompts").exists());
+    drop(files);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn followup_file_cleanup_outlives_a_waiter_dropped_after_publication() {
+    use prompt_file::PromptFile;
+    let fixture = AgentHttpFixture::new().await;
+    let files = fixture.server.shared.files.clone();
+    let work = prompt_work(&files).await;
+    let id = id();
+    let path = work.path().join(".soda-prompts").join(format!("{id}.md"));
+    let (published, notice) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel();
+    let waiter = tokio::spawn(PromptFile::stage_observed(
+        files.clone(),
+        work,
+        prompt_delivery(id, "must be cleaned".into()),
+        async move {
+            published.send(()).unwrap();
+            resume.await.unwrap();
+        },
+    ));
+    tokio::time::timeout(Duration::from_secs(3), notice)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(path.exists());
+    waiter.abort();
+    assert!(matches!(waiter.await, Err(error) if error.is_cancelled()));
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while path.exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(files);
+    fixture.finish().await;
+}
