@@ -80,3 +80,11 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ## 実行内ソケットとCLI
 
 最終の接続先本文コーデック2件、B側本文経路3件、AとBの起動・現行runの対象9件が成功した。実ソケットで現行の担当から本文を受け、通常pane、形式不正な本文、二件目の要求を拒否した。最大本文はローカルのJSON往復でも確認。受付時刻から8秒の期限をAのソケット・RelayとCLIで適用する。
+
+## 隔離した実OpenSSHと同梱CLIの事前検証
+
+開発用の実A/B・実OpenSSH・実PTYとRust CLIで、RustとNode.jsの各拡張から二つずつ起動した。Aの作業ディレクトリにも同名の別内容を置き、4つのPTYでBの64KiBテキストだけを返した。run・capability違い、通常環境、相対パスと上限違反、追加行、停止、元拡張ペイン終了、物理PJ置換と復元、管理操作による回線停止を拒否した。
+
+```json
+{"actual_open_ssh_project_read": true, "sdk_runs": ["rust", "node", "rust", "node"], "utf8_bytes": 65536, "stopped_pane_denied": true, "closed_app_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+```

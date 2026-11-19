@@ -24,7 +24,7 @@ def main():
         project.mkdir(mode=0o700)
         (project / 'task.md').write_text('接続先からの最初の指示', encoding='utf-8')
         bstate = root / 'B'
-        workspace, paths = operator.seed(bstate, env, root, project, rust, node)
+        workspace, paths, _ = operator.seed(bstate, env, root, project, rust, node)
 
         with ssh.server(bstate, env, root) as (b, _, _):
             ssh.until(lambda: all(path.is_file() for path in paths.values()))

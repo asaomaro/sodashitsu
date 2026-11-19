@@ -172,7 +172,7 @@ def main():
         project.mkdir(mode=0o700)
         (project / "task.md").write_text("initial fixture request\n")
         bstate = root / "B"
-        workspace, paths = seed(bstate, env, root, project, rust, node, observe=True, claude=True)
+        workspace, paths, _ = seed(bstate, env, root, project, rust, node, observe=True, claude=True)
         with ssh.server(bstate, env, root) as (b, _, _):
             ssh.until(lambda: all(path.is_file() for path in paths.values()))
             rows = {kind: json.loads(path.read_text()) for kind, path in paths.items()}

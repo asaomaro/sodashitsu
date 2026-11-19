@@ -105,7 +105,7 @@ def seed(state, env, root, project, rust, node, observe=False, claude=False):
         for paths in status_paths(root).values():
             for path in paths:
                 path.unlink(missing_ok=True)
-    return workspace, receipts
+    return workspace, receipts, token
 
 
 @contextmanager
@@ -501,7 +501,7 @@ def main():
         instruction = '最初の指示\n' + '\x01' * (64 * 1024 - len('最初の指示\n'.encode()))
         (project / 'task.md').write_text(instruction, encoding='utf-8')
         bstate = root / 'B'
-        workspace, paths = seed(bstate, env, root, project, rust, node, observe=True)
+        workspace, paths, _ = seed(bstate, env, root, project, rust, node, observe=True)
         with ssh.server(bstate, env, root) as (b, _, _):
             ssh.until(lambda: all(path.is_file() for path in paths.values()))
             rust_rows = json.loads(paths['rust'].read_text())
