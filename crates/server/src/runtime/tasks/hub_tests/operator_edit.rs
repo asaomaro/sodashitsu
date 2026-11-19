@@ -297,7 +297,7 @@ async fn operator_project_edit_reauthorizes_before_replacement_and_releases_the_
     else {
         panic!("expected a writable document")
     };
-    let (reached, release) = f.broker.pause_next_edit_permission();
+    let (reached, release) = f.broker.pause_next_edit_permission(FileState::Writing);
     let save = request(Operation::Save {
         document_id: id,
         path: path.clone(),
@@ -347,5 +347,161 @@ async fn operator_project_edit_reauthorizes_before_replacement_and_releases_the_
         Some(Error::Unauthorized)
     );
     drop(other_writer);
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_edit_rechecks_the_managed_root_before_issuing_a_ticket() {
+    use std::os::unix::fs::symlink;
+
+    let f = Fixture::new().await;
+    let configured = f.path.join("project");
+    let outside = f.path.join("outside");
+    let managed = f.path.join(".soda");
+    let inside = managed.join("inside");
+    fs::rename(&configured, &outside).unwrap();
+    symlink(&outside, &configured).unwrap();
+    fs::create_dir(managed).unwrap();
+    fs::write(outside.join("note"), "original").unwrap();
+
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let request = Request {
+        scope: Scope {
+            workspace_id: pending.workspace_id,
+            request_id: pending.request_id,
+            run_id: location.run,
+        },
+        claim,
+        operation: read(&FilePath::parse("note").unwrap(), location.pane),
+    };
+
+    assert!(matches!(
+        f.broker.machine_operator_edit(&actor, &request).await,
+        Ok(Reply::Read {
+            document_id: Some(_),
+            ..
+        })
+    ));
+    let (observed, release) = f.broker.pause_next_operator_observation();
+    let broker = f.broker.clone();
+    let reading = tokio::spawn(async move { broker.machine_operator_edit(&actor, &request).await });
+    tokio::time::timeout(Duration::from_secs(2), observed)
+        .await
+        .unwrap()
+        .unwrap();
+    fs::rename(&outside, &inside).unwrap();
+    fs::remove_file(&configured).unwrap();
+    symlink(&inside, &configured).unwrap();
+    release.send(()).unwrap();
+
+    let reply = reading.await.unwrap().unwrap();
+    assert!(
+        matches!(reply, Reply::Read { document_id: None, text, .. } if text.as_str() == "original"),
+        "a file in the final managed root cannot receive a ticket"
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_edit_reports_an_unknown_effect_without_replaying() {
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    let scope = Scope {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: location.run,
+    };
+    let request = |operation| Request {
+        scope,
+        claim: Claim::new(*claim.bytes()).unwrap(),
+        operation,
+    };
+    let path = FilePath::parse("note").unwrap();
+    let project = f.path.join("project");
+    let target = project.join("note");
+    fs::write(&target, "original").unwrap();
+    let Reply::Read {
+        document_id: Some(document_id),
+        version,
+        ..
+    } = f
+        .broker
+        .machine_operator_edit(&actor, &request(read(&path, location.pane)))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a writable document")
+    };
+    let save = request(Operation::Save {
+        document_id,
+        path: path.clone(),
+        version,
+        text: Text::parse("draft").unwrap(),
+    });
+    let status = request(Operation::Status { document_id, path });
+    let (permitted, release) = f.broker.pause_next_edit_permission(FileState::Committed);
+    assert!(matches!(
+        f.broker.machine_operator_edit(&actor, &save).await,
+        Ok(Reply::Status { status, .. }) if *status.state() == FileState::Queued
+    ));
+    tokio::time::timeout(Duration::from_secs(2), permitted)
+        .await
+        .unwrap()
+        .unwrap();
+    fs::remove_file(&target).unwrap();
+    fs::create_dir(&target).unwrap();
+    release.send(()).unwrap();
+
+    let receipt = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let reply = f
+                .broker
+                .machine_operator_edit(&actor, &status)
+                .await
+                .unwrap();
+            let Reply::Status { status, .. } = reply else {
+                panic!("expected the original edit receipt")
+            };
+            if status.state().terminal() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(*receipt.state(), FileState::Unknown);
+    assert_eq!(*receipt.effect(), files::Effect::Unknown);
+    assert_eq!(*receipt.error(), Some(files::ErrorCode::FileResultUnknown));
+    assert!(receipt.version().is_none() && !receipt.cleanup_incomplete());
+    assert!(target.is_dir());
+    assert_eq!(fs::read_dir(&project).unwrap().count(), 2);
+    assert_eq!(f.broker.files.workspace_write.available_permits(), 1);
+
+    fs::remove_dir(&target).unwrap();
+    fs::write(&target, "original").unwrap();
+    let Reply::Status {
+        status: duplicated, ..
+    } = f.broker.machine_operator_edit(&actor, &save).await.unwrap()
+    else {
+        panic!("expected the same edit receipt")
+    };
+    assert_eq!(duplicated.encode().unwrap(), receipt.encode().unwrap());
+    assert_eq!(f.broker.files.workspace_write.available_permits(), 1);
+    assert_eq!(fs::read(target).unwrap(), b"original");
     f.close().await;
 }

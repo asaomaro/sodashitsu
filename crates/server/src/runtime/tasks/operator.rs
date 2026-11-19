@@ -762,7 +762,7 @@ impl Broker {
         check: ProjectCheck,
         stale: Error,
         time: Duration,
-        apply: impl FnOnce(&Broker, &ProjectCheck, &mut Records) -> Result<T> + Send + 'static,
+        apply: impl FnOnce(&Broker, &ProjectCheck, &mut Records, &Path) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
@@ -805,6 +805,7 @@ impl Broker {
             std::thread::scope(|scope| {
                 let broker = &*broker;
                 let check = &check;
+                let canonical_root = pinned.path();
                 let guard = std::thread::Builder::new()
                     .spawn_scoped(scope, move || {
                         let mut retired = None;
@@ -824,7 +825,7 @@ impl Broker {
                                     Err(stale)
                                 }
                                 Ok(ProjectName::Current) if Instant::now() < cutoff => {
-                                    apply(broker, check, records)
+                                    apply(broker, check, records, canonical_root)
                                 }
                                 _ => {
                                     expired = Instant::now() >= cutoff;

@@ -1228,7 +1228,7 @@ async fn operator_project_edit_finishes_after_the_accepted_channel_is_closed() {
         .extensions
         .tasks()
         .unwrap()
-        .pause_next_edit_permission();
+        .pause_next_edit_permission(files::State::Writing);
     let mut stream = connection.open(realm, ChannelKind::OperatorRequests).await;
     stream.write_all(send(&save).as_bytes()).await.unwrap();
     stream.shutdown().await.unwrap();

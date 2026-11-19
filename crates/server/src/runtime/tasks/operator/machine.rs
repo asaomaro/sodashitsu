@@ -463,8 +463,13 @@ impl Broker {
             }
         };
         let reply = if apply_after_observation {
-            self.in_current_operator_project(check.clone(), Error::Conflict, super::IO_TIME, apply)
-                .await?
+            self.in_current_operator_project(
+                check.clone(),
+                Error::Conflict,
+                super::IO_TIME,
+                move |broker, check, records, _| apply(broker, check, records),
+            )
+            .await?
         } else {
             self.with_target(&check.target, |records| apply(self, &check, records))?
         };

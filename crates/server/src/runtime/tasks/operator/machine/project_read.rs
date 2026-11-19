@@ -161,7 +161,7 @@ impl Broker {
         access: ProjectAccess,
         observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
     ) -> Result<T> {
-        self.observe_and_publish_operator_file(access, observe, |_, _, _, result| Ok(result))
+        self.observe_and_publish_operator_file(access, observe, |_, _, _, _, result| Ok(result))
             .await
     }
 
@@ -169,7 +169,9 @@ impl Broker {
         self: &Arc<Self>,
         access: ProjectAccess,
         observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
-        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, T) -> Result<R> + Send + 'static,
+        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, &Path, T) -> Result<R>
+        + Send
+        + 'static,
     ) -> Result<R> {
         let root = PathBuf::from(&access.check.target.binding.project);
         let broker = self.clone();
@@ -193,8 +195,8 @@ impl Broker {
             )
             .await
             .map_err(|_| Error::Unavailable)??;
-        self.in_project_file_access(access, move |broker, check, records| {
-            publish(broker, check, records, result)
+        self.in_project_file_access(access, move |broker, check, records, canonical_root| {
+            publish(broker, check, records, canonical_root, result)
         })
         .await
     }
@@ -202,7 +204,7 @@ impl Broker {
     pub(super) async fn in_project_file_access<T: Send + 'static>(
         self: &Arc<Self>,
         access: ProjectAccess,
-        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records) -> Result<T> + Send + 'static,
+        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, &Path) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let deadline = access.deadline;
         let reply = self
@@ -210,9 +212,9 @@ impl Broker {
                 access.check.clone(),
                 Error::Conflict,
                 deadline.saturating_duration_since(Instant::now()),
-                move |broker, _, records| {
+                move |broker, _, records, canonical_root| {
                     access.current_record(broker, records)?;
-                    publish(broker, &access, records)
+                    publish(broker, &access, records, canonical_root)
                 },
             )
             .await?;

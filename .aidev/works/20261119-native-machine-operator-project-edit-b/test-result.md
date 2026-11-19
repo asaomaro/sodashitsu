@@ -186,3 +186,23 @@ assertion `left == right` failed
  right: Err(Unsupported)
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
 ```
+
+### 配布用ビルド R2
+
+修正後の切り離したコミット `99c141a` を専用HOMEで検証した。Rust延べ150件、Node.js SDK 14件、実OpenSSHのB編集と既存読み取り・一覧・検索、通常ブリッジ、通常Webの実ファイル保存の4種が通過した。元のスモーク設定52件をバイト単位で復元し、外部の検証ツリーに追跡差分がないことを確認した。 [生ログ](external-machine-operator-project-edit-b-r2.log) [証跡](external-machine-operator-project-edit-b-r2.json)
+
+```text
+smoke: pass (exit 0)
+```
+
+## 最終独立レビュー R2 の修正
+
+Bの編集試験7件が通過した。読み取り直後に設定上の別名を付け直し、同じプロジェクトの実体を管理位置へ移しても、読み取り結果の公開時に編集票を発行しなかった。保存の最終許可直後に対象をディレクトリに差し替えると置換システムコールが失敗した。Bは元の票への状態照会で状態 `unknown`、効果 `unknown`、版なしと返した。元のファイルを戻して同じ本文を再送しても、同じ状態を返し、本文を保存し直さず、枠と一時ファイルを回収した。
+
+公開直前の管理位置チェックだけを外すと、編集票を返して以下で失敗した。変更は復元し、バイト単位で一致を確認した。
+
+```text
+thread 'runtime::tasks::hub_tests::operator_edit::operator_project_edit_rechecks_the_managed_root_before_issuing_a_ticket' (48454) panicked at crates/server/src/runtime/tasks/hub_tests/operator_edit.rs:405:5:
+a file in the final managed root cannot receive a ticket
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 803 filtered out; finished in 0.03s
+```

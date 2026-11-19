@@ -32,17 +32,22 @@ impl Broker {
     #[cfg(test)]
     pub(in crate::runtime) fn pause_next_edit_permission(
         &self,
+        stage: State,
     ) -> (
         tokio::sync::oneshot::Receiver<()>,
         std::sync::mpsc::Sender<()>,
     ) {
         let (entered, observed) = tokio::sync::oneshot::channel();
         let (resume, release) = std::sync::mpsc::channel();
+        assert!(matches!(stage, State::Writing | State::Committed));
         let previous = self
             .operator_edit_permission_pause
             .lock()
             .unwrap()
-            .replace(super::super::super::tests::OperatorPause { entered, release });
+            .replace((
+                stage,
+                super::super::super::tests::OperatorPause { entered, release },
+            ));
         assert!(previous.is_none());
         (observed, resume)
     }
@@ -77,9 +82,11 @@ impl Broker {
                             files::limits::TEXT_BYTES,
                         )
                     },
-                    move |broker, access, records, observation| {
+                    move |broker, access, records, canonical_root, observation| {
                         let version = observation.ticket.version().clone();
-                        let document_id = if observation.ticket.writable() {
+                        let document_id = if observation.ticket.writable()
+                            && !files::managed_edit_path(canonical_root)
+                        {
                             let id = new_document_id()?;
                             reserve_document(records, access)?;
                             access
@@ -111,7 +118,7 @@ impl Broker {
             Operation::Status { document_id, path } => {
                 let document_id = *document_id;
                 let path = path.clone();
-                self.in_project_file_access(access, move |broker, access, records| {
+                self.in_project_file_access(access, move |broker, access, records, _| {
                     let doc = document(broker, access, records, document_id, &path)?;
                     Ok(Reply::Status {
                         scope,
@@ -139,38 +146,44 @@ impl Broker {
                 access.deadline = requested_at + WRITE_TIMEOUT;
                 let owner = self.clone();
                 let runtime = Handle::current();
-                self.in_project_file_access(access, move |broker, access, records| {
-                    let doc = document(broker, access, records, document_id, &path)?;
-                    if doc.original != original {
-                        return Err(Error::Conflict);
-                    }
-                    if let Some(previous) = &doc.submitted {
-                        if previous != &submitted {
+                self.in_project_file_access(
+                    access,
+                    move |broker, access, records, canonical_root| {
+                        if files::managed_edit_path(canonical_root) {
+                            return Err(Error::InvalidInput);
+                        }
+                        let doc = document(broker, access, records, document_id, &path)?;
+                        if doc.original != original {
                             return Err(Error::Conflict);
                         }
-                        return Ok(Reply::Status {
-                            scope,
-                            status: doc.status.clone(),
+                        if let Some(previous) = &doc.submitted {
+                            if previous != &submitted {
+                                return Err(Error::Conflict);
+                            }
+                            return Ok(Reply::Status {
+                                scope,
+                                status: doc.status.clone(),
+                            });
+                        }
+                        let status = pending_status(document_id, &path, State::Queued)?;
+                        let ticket = doc.ticket.as_ref().ok_or(Error::Internal)?.clone();
+                        let _entered = runtime.enter();
+                        let worker = owner.start_operator_edit(
+                            access.clone(),
+                            document_id,
+                            path.clone(),
+                            ticket,
+                            text,
+                        )?;
+                        doc.ticket = None;
+                        doc.submitted = Some(submitted);
+                        doc.status = status.clone();
+                        runtime.spawn(async move {
+                            owner.settle_operator_edit(worker, document_id, &path).await;
                         });
-                    }
-                    let status = pending_status(document_id, &path, State::Queued)?;
-                    let ticket = doc.ticket.as_ref().ok_or(Error::Internal)?.clone();
-                    let _entered = runtime.enter();
-                    let worker = owner.start_operator_edit(
-                        access.clone(),
-                        document_id,
-                        path.clone(),
-                        ticket,
-                        text,
-                    )?;
-                    doc.ticket = None;
-                    doc.submitted = Some(submitted);
-                    doc.status = status.clone();
-                    runtime.spawn(async move {
-                        owner.settle_operator_edit(worker, document_id, &path).await;
-                    });
-                    Ok(Reply::Status { scope, status })
-                })
+                        Ok(Reply::Status { scope, status })
+                    },
+                )
                 .await
             }
         }
@@ -217,19 +230,28 @@ impl Broker {
                     owner.advance_edit(&worker_access, id, &path, State::Queued, State::Writing)?;
                     files::save_scoped(context, &ticket, &text, || {
                         #[cfg(test)]
-                        {
+                        let after_permission = {
                             let pause = owner.operator_edit_permission_pause.lock().unwrap().take();
-                            if let Some(pause) = pause {
-                                pause.wait();
+                            match pause {
+                                Some((State::Writing, pause)) => {
+                                    pause.wait();
+                                    None
+                                }
+                                other => other.map(|(_, pause)| pause),
                             }
-                        }
+                        };
                         owner.advance_edit(
                             &worker_access,
                             id,
                             &path,
                             State::Writing,
                             State::Committed,
-                        )
+                        )?;
+                        #[cfg(test)]
+                        if let Some(pause) = after_permission {
+                            pause.wait();
+                        }
+                        Ok(())
                     })
                 })();
                 if saved == Err(files::Error::Stale) {
