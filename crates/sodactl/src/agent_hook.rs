@@ -35,7 +35,7 @@ mod linux {
         unistd::read,
     };
     use sodashitsu_protocol::{
-        agent_report::{Event, SessionId, Source},
+        agent_report::{Event, InputActivity, SessionId, Source},
         json::{Limits, parse},
         pane_invocation::Operation,
         subagent_report::{Event as ChildEvent, Id, Kind},
@@ -127,6 +127,21 @@ mod linux {
                 source: Source::parse(object.get("source")?.as_str()?)?,
             }),
             "SessionEnd" => Some(Event::End { engine, session }),
+            "Notification"
+                if engine == Engine::Claude
+                    && object.get("notification_type")?.as_str()? == "idle_prompt" =>
+            {
+                Some(Event::InputActivity {
+                    engine,
+                    session,
+                    state: InputActivity::Waiting,
+                })
+            }
+            "UserPromptSubmit" => Some(Event::InputActivity {
+                engine,
+                session,
+                state: InputActivity::Resumed,
+            }),
             "SubagentStart" | "SubagentStop" if engine == Engine::Claude => {
                 let id = Id::parse(object.get("agent_id")?.as_str()?)?;
                 let event = if name == "SubagentStart" {
@@ -176,6 +191,74 @@ mod linux {
                 .find_map(|line| line.strip_prefix("flags:"))
                 .unwrap();
             u32::from_str_radix(flags.trim(), 8).unwrap() & nix::libc::O_NONBLOCK as u32 != 0
+        }
+
+        #[test]
+        fn official_input_activity_keeps_only_the_engine_and_session() {
+            use sodashitsu_protocol::pane_invocation::{Capability, Request, Target};
+            let notification = serde_json::json!({
+                "hook_event_name":"Notification", "session_id":"agent_session",
+                "notification_type":"idle_prompt", "message":"private message",
+                "cwd":"/tmp/private-project", "transcript_path":"/tmp/private-transcript",
+            });
+            let encode = |value: &serde_json::Value, engine| {
+                parse_hook(
+                    &serde_json::to_vec(value).unwrap(),
+                    engine,
+                    STOP_INPUT_BYTES,
+                )
+            };
+            let event = encode(&notification, Engine::Claude).unwrap();
+            assert!(
+                matches!(event, Event::InputActivity { engine: Engine::Claude, state: InputActivity::Waiting, ref session } if session.as_str() == "agent_session")
+            );
+            let mut request = Request::status(
+                Target {
+                    pane_id: uuid::Uuid::from_u128(1),
+                    run_id: uuid::Uuid::from_u128(2),
+                },
+                Capability::new([0x17; sodashitsu_protocol::pane_invocation::CAPABILITY_BYTES]),
+            );
+            request.operation = Operation::AgentReport(event);
+            let wire = String::from_utf8(request.encode()).unwrap();
+            for private in ["private message", "private-project", "private-transcript"] {
+                assert!(!wire.contains(private));
+            }
+            assert!(encode(&notification, Engine::Codex).is_none());
+            for invalid in [
+                serde_json::json!("permission_prompt"),
+                serde_json::json!("auth_success"),
+                serde_json::Value::Null,
+            ] {
+                let mut altered = notification.clone();
+                altered["notification_type"] = invalid;
+                assert!(encode(&altered, Engine::Claude).is_none());
+            }
+            let mut submission = serde_json::json!({
+                "hook_event_name":"UserPromptSubmit","session_id":"agent_session",
+                "prompt":"private prompt",
+            });
+            for engine in [Engine::Claude, Engine::Codex] {
+                let event = encode(&submission, engine).unwrap();
+                assert!(
+                    matches!(event, Event::InputActivity { engine: actual, state: InputActivity::Resumed, .. } if actual == engine)
+                );
+                request.operation = Operation::AgentReport(event);
+                assert!(
+                    !String::from_utf8(request.encode())
+                        .unwrap()
+                        .contains("private prompt")
+                );
+            }
+            submission["prompt"] = serde_json::Value::String("x".repeat(INPUT_BYTES));
+            assert!(encode(&submission, Engine::Claude).is_none());
+            assert!(
+                encode(
+                    &serde_json::json!({"hook_event_name":"Stop","session_id":"agent_session"}),
+                    Engine::Claude
+                )
+                .is_none()
+            );
         }
 
         #[test]

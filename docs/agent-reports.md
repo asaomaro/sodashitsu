@@ -28,6 +28,21 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
         ]
       }
     ],
+    "Notification": [
+      {
+        "matcher": "idle_prompt",
+        "hooks": [
+          {"type": "command", "command": "sodactl", "args": ["agent", "report-hook", "--engine", "claude"]}
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sodactl", "args": ["agent", "report-hook", "--engine", "claude"]}
+        ]
+      }
+    ],
     "SubagentStart": [
       {
         "hooks": [
@@ -61,6 +76,13 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sodactl agent report-hook --engine codex"}
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -71,6 +93,12 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
   }
 }
 ```
+
+## 追加入力の待機報告
+
+Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約60秒、キー入力やバックグラウンドの担当の稼働がない時に通知が届きます。操舵室は現在の会話の報告を最大15秒保持します。通常入力の受理、会話の開始・終了、`UserPromptSubmit`、ペイン停止で待機情報を取り消します。Codexのこのフック設定は `UserPromptSubmit` による撤回まで対応しています。通知本文やプロンプトは送信しません。 [Claude Codeの通知](https://code.claude.com/docs/en/hooks#notification) [Codexのフック](https://learn.chatgpt.com/docs/hooks#userpromptsubmit)
+
+待機報告は端末を所有するサーバー内の確認に使う情報です。公式形式からの変換とローカル認証を検証しています。この段階では待機報告に応じて端末へ指示を送る機能は未接続です。
 
 ## 報告を確認する
 
@@ -94,6 +122,6 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
 
 フックはLinuxの標準入力パイプと `/proc/self/fd` を使い、標準入力からソケットまで500msで処理を打ち切ります。入力は通常32KiBまで、Claude Codeの `SubagentStop` は128KiBまでです。正規のフックコマンドは処理結果にかかわらず無出力・終了0で、会話や画面へメッセージを書きません。フックへの一般ログイン情報は不要です。
 
-報告は現在のペインから届いた情報です。同じOSアカウントで認証材を読めるプログラムも同じrunの情報を送れるため、エンジンの身元、前面で動いているか、操作を受け付けられるかの判断には使いません。異なる会話の遅い終了は現在の報告を変えません。同じ会話IDを再利用した場合はサーバーで報告を確定した順になります。
+報告は現在のペインから届いた情報です。同じOSアカウントで認証材を読めるプログラムも同じrunの情報を送れるため、エンジンの身元や、前面で動いていて操作を受け付けられるかを独立に確かめる仕組みではありません。異なる会話の遅い終了は現在の報告を変えません。同じ会話IDを再利用した場合はサーバーで報告を確定した順になります。
 
 `./scripts/smoke --subagent-reports` は公式形式を実CLIへ入力し、親と子の報告、二つの実ペイン、実Rustサーバー、通常ログイン、実ブリッジ、再起動を検証します。Claude CodeとCodexの実アカウントを使ったフック発火や、画面上の表示は未検証です。
