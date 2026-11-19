@@ -40,3 +40,17 @@ CHECK: ok
 FINDINGS: 0
 
 相手のCloseにClosedを返し、ローカルの所有がまだ終わらない間は同じチャネルへ新しいCloseを発行しない。送信開始済みで交差したCloseは両側の応答を引き続き待つ。負対照と修正後のRust63件、既存の実OpenSSH経路のテストを確認した。
+
+## R1 — 独立最終レビュー
+
+CHECK: findings
+FINDINGS: 1
+
+- [should] AC4の切断試験は読み取りのListに対するもの。引受の確定後に応答を失うことと、実際に引受が再送されないことを観測し、検証記録の範囲を合わせる。根拠 crates/server/src/runtime/machines/scope/tests.rs:217 と test-result.md のAC4 [conv:-]
+
+### T6
+
+CHECK: ok
+FINDINGS: 0
+
+実Aの内部クライアントと実WebSocketで、一件目の確定時の指示と照合を実Bから受け取った。二件目ではBの記録がclaimedとなりBに本文が残らない時点で、返答を保留したまま旧物理接続を閉じた。Aは確認不能を返し、同じrealmを新しい回線で開き直して一覧を確認しても、Bが受けた引受は一件のままだった。試験用の観測と待機が本番に入らないことを独立点検した。対象Rust2件が通過した。

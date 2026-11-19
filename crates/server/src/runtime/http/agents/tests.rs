@@ -1,6 +1,6 @@
 use super::*;
 use crate::runtime::{Config, Server, ServerHandle};
-use sodashitsu_domain::{SessionDocument, Snapshot, Workspace, new_id};
+use sodashitsu_domain::{AppEdit, SessionDocument, Snapshot, Workspace, new_id};
 use std::{
     fs,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
@@ -21,18 +21,38 @@ pub(in crate::runtime) struct Fixture {
 }
 impl Fixture {
     pub(in crate::runtime) async fn new() -> Self {
-        Self::build(None).await
+        Self::build(None, 0).await
     }
 
     pub(in crate::runtime) async fn with_project() -> Self {
-        Self::build(Some("")).await
+        Self::build(Some(""), 0).await
     }
 
     pub(in crate::runtime) async fn with_nested_project() -> Self {
-        Self::build(Some("project")).await
+        Self::build(Some("project"), 0).await
     }
 
-    async fn build(project: Option<&str>) -> Self {
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn with_operator_requests() -> (Self, Vec<serde_json::Value>) {
+        let fixture = Self::build(Some("project"), 2).await;
+        let ready = fixture.root.join("requests.json");
+        let requests = tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                assert!(!fixture.root.join("fixture-failed").exists());
+                if let Ok(bytes) = fs::read(&ready) {
+                    break serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests.iter().all(|request| request["state"] == "pending"));
+        (fixture, requests)
+    }
+
+    async fn build(project: Option<&str>, operator_requests: usize) -> Self {
         let root = std::env::temp_dir().join(format!("soda-agent-http-{}", new_id().unwrap()));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let state = root.join("state");
@@ -51,11 +71,40 @@ impl Fixture {
         let mut snapshot = Snapshot::empty(0);
         snapshot.workspaces.push(w);
         let file = state.join("session.json");
-        fs::write(
-            &file,
-            SessionDocument::new(snapshot).unwrap().to_json().unwrap(),
-        )
-        .unwrap();
+        let mut document = SessionDocument::new(snapshot).unwrap();
+        if operator_requests != 0 {
+            let script = root.join("operator-fixture.py");
+            fs::write(
+                &script,
+                include_str!("../work/extension_operator_fixture.py"),
+            )
+            .unwrap();
+            fs::write(
+                std::path::Path::new(cwd).join("task.md"),
+                "original operator instruction",
+            )
+            .unwrap();
+            let registration = state.join("extensions.json");
+            fs::write(&registration, json!({"schema_version":1,"extensions":[{
+                "id":"fixture", "allow":["agent-start"],
+                "execution":{"kind":"native","program":"/usr/bin/python3","args":[script]},
+                "main_view":{"title":"Operator fixture","display":"main","requires_project":true},
+            }]}).to_string()).unwrap();
+            fs::set_permissions(&registration, fs::Permissions::from_mode(0o600)).unwrap();
+            for _ in 0..operator_requests {
+                document = document
+                    .plan_app(
+                        AppEdit::Create {
+                            workspace_id: workspace,
+                            extension_key: "user:fixture".into(),
+                        },
+                        document.snapshot().saved_ms + 1,
+                    )
+                    .unwrap()
+                    .document;
+            }
+        }
+        fs::write(&file, document.to_json().unwrap()).unwrap();
         fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
         let config = Config {
             state_dir: state,

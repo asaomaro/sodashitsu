@@ -32,3 +32,25 @@ B soda-probe: mux final reason=InvalidInput reader=Some(Ok(Err(InvalidInput))) w
 ## 終了競合の修正
 
 相手のCloseだけで終了が始まったチャネルは、Closedを一度返し、実際のストリーム所有が終わるまで待つ。修正を含まない同一テストは、通常の待機を選ぶassertionで失敗した。負対照のソースと、修正後から終了ガードの差分だけを外したソースのSHA-256が一致した。修正後はブリッジ63件、通常のSSH経路の大きい状態取得とワークスペースの作成、WebSocket、旧ハンドルの拒否と再起動が通過した。[負対照の実出力](negative-peer-close.log)
+
+## 受け入れ基準ごとの判定
+
+- AC1 pass — 選択したScopeと物理接続でBを操作元から一覧でき、5件を4件と1件に分けた。別セッションと別接続を拒否し、公開一覧の欄と資格情報の分離を確認した。
+- AC2 pass — 同時に同じ依頼を引き受けた接続は一件だけ成功し、受理した64 KiBの原文と引受値を当該Actorへ一回だけ返した。Aのサーバー内クライアントには同じ実WebSocketが必要で、公開一覧から引受できない。
+- AC3 pass — Bの現行資格、準備時の物理PJ、同じ物理Actor、期限、別の接続と同じrealmの再接続を確認した。通常HTTP、一般の中継、監視Roleでは専用操作を拒否した。
+- AC4 pass — 操作別の型とストリームの応答上限、開始前の失敗・Bの確定拒否・送信後の不明を区別した。初回の切断試験で、Bが一覧の本文を受け取った後の確認不能を検証した。引受確定後の応答喪失と再送の計数は下記の再検証で確認した。
+- AC5 pass — 実OpenSSH、実Rust・Node SDK、実Aの公開一覧と試験ドライバーでの実Bの引受・照合を結合した。通常のSSH HTTP/WSとstdioブリッジも配布ビルドで確認した。
+
+## 起動確認
+
+製品 `3b6ea6a` の外部worktreeを、専用の出力先とHOMEで配布用として検証した。Rust851件、Node12件、実起動確認3本が通過した。Rustのignoredの2件は既存の個別SDKフィクスチャであり、今回の実OpenSSHの確認で同じRust・Nodeの作者例を別プロセスとして起動した。恒久smoke51件の設定を同じバイト列に復元し、隔離worktreeに追跡差分がないことを確認した。[全出力](external-machine-operator.log) [検証情報](external-machine-operator.json)
+
+```text
+smoke: 20261119-native-machine-operator-relay
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-operator
+smoke: pass (exit 0)
+```
+
+## 未検証の範囲
+
+Aの公開承認、Aの実担当起動、追加指示、作業ツール、画面とCLIは後続で検証する。実SSHのBは同じLinux利用者で隔離した子プロセス。他OSと別OSアカウントはこの工程では扱っていない。

@@ -1,9 +1,14 @@
 use super::*;
 use crate::{
     auth::{Command, Reply},
-    runtime::{auth_command, bridge::test_client, http::AgentHttpFixture, machines::link},
+    runtime::{
+        auth_command, bridge::test_client, http::AgentHttpFixture, lifecycle::ConnectionGrant,
+        machines::link,
+    },
 };
+use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::client::IntoClientRequest};
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }
@@ -74,13 +79,40 @@ async fn get(pin: &Pin, caller: &CallerGrant) -> Vec<u8> {
     bytes
 }
 
+async fn screen(
+    fixture: &AgentHttpFixture,
+    caller: &CallerGrant,
+) -> (
+    WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+    ConnectionGrant,
+) {
+    let mut upgrade = format!("ws://{}/api/v1/ws", fixture.server.address())
+        .into_client_request()
+        .unwrap();
+    for (name, value) in [
+        ("cookie", fixture.cookie.as_str()),
+        ("origin", &fixture.server.url()),
+        ("sec-websocket-protocol", "soda.v1"),
+    ] {
+        upgrade.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(upgrade).await.unwrap();
+    let welcome = tokio::time::timeout(Duration::from_secs(3), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    assert_eq!(welcome["event"], "welcome");
+    let id = Uuid::parse_str(welcome["connection_id"].as_str().unwrap()).unwrap();
+    (socket, caller.connection(id).unwrap())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_operator_relay_checks_selected_scope_screen_and_physical_send() {
     use crate::runtime::machines::proxy::OperatorFailure;
-    use futures_util::StreamExt;
     use serde_json::{Value, json};
     use sodashitsu_tasks::{Id, machine_operator as wire};
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
     let a = AgentHttpFixture::new().await;
     let b = AgentHttpFixture::with_project().await;
@@ -111,26 +143,7 @@ async fn actual_operator_relay_checks_selected_scope_screen_and_physical_send() 
         Err(OperatorFailure::Before(Error::Unauthorized))
     ));
 
-    let mut upgrade = format!("ws://{}/api/v1/ws", a.server.address())
-        .into_client_request()
-        .unwrap();
-    for (name, value) in [
-        ("cookie", a.cookie.as_str()),
-        ("origin", &a.server.url()),
-        ("sec-websocket-protocol", "soda.v1"),
-    ] {
-        upgrade.headers_mut().insert(name, value.parse().unwrap());
-    }
-    let (mut socket, _) = tokio_tungstenite::connect_async(upgrade).await.unwrap();
-    let welcome = tokio::time::timeout(Duration::from_secs(3), socket.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let welcome: Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
-    assert_eq!(welcome["event"], "welcome");
-    let connection_id = Uuid::parse_str(welcome["connection_id"].as_str().unwrap()).unwrap();
-    let screen = grant.connection(connection_id).unwrap();
+    let (mut socket, screen) = screen(&a, &grant).await;
     assert!(matches!(
         service
             .relay
@@ -239,6 +252,107 @@ async fn actual_operator_relay_checks_selected_scope_screen_and_physical_send() 
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is_lost() {
+    use crate::runtime::machines::proxy::OperatorFailure;
+    use sodashitsu_tasks::{
+        Id,
+        extension_operator::{State, Summary},
+        machine_operator::{Reply, Request},
+    };
+    use std::sync::atomic::Ordering;
+
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    let expected = Summary::from_value(requests[0].clone()).unwrap();
+    let lost_id = Id::parse(requests[1]["request_id"].as_str().unwrap()).unwrap();
+    let workspace_id = expected.workspace_id;
+    let caller = caller(&a);
+    let (mut socket, screen) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let first = Request::Claim {
+        workspace_id,
+        request_id: expected.request_id,
+    };
+    let Reply::Claimed {
+        request,
+        instruction,
+        claim,
+    } = service
+        .relay
+        .operator(&pin, &caller, &first, Some(&screen))
+        .await
+        .unwrap()
+    else {
+        panic!("A must receive a correlated claim from B");
+    };
+    assert_eq!(request, expected);
+    assert_eq!(instruction.as_str(), "original operator instruction");
+    let check = Request::Check {
+        workspace_id,
+        request_id: expected.request_id,
+        claim,
+    };
+    assert!(
+        matches!(service.relay.operator(&pin, &caller, &check, Some(&screen)).await,
+        Ok(Reply::Current { request_id, .. }) if request_id == expected.request_id)
+    );
+
+    let (attempts, committed, resume) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_machine_claim_response(lost_id);
+    let request = Request::Claim {
+        workspace_id,
+        request_id: lost_id,
+    };
+    {
+        let result = service
+            .relay
+            .operator(&pin, &caller, &request, Some(&screen));
+        tokio::pin!(result);
+        let recorded = tokio::select! {
+            outcome = &mut result => panic!("A got an outcome before the test cut the link: {outcome:?}"),
+            recorded = tokio::time::timeout(Duration::from_secs(5), committed) => recorded.unwrap().unwrap(),
+        };
+        assert_eq!(recorded, (State::Claimed, false));
+        link.stop();
+        assert!(matches!(result.await, Err(OperatorFailure::Unconfirmed)));
+    }
+    let _ = resume.send(());
+    assert!(owner.wait().await.complete);
+    test_client::detached(&b.server, pin.realm()).await;
+    let (next, mut next_owner) = attach(&b).await;
+    service.scopes.resume(pin.id(), next.clone()).await.unwrap();
+    let current = service.scopes.pin(&caller, pin.id()).unwrap();
+    assert_ne!(current.connection(), pin.connection());
+    assert_eq!(current.realm(), pin.realm());
+    let list = Request::List {
+        workspace_id,
+        after_request_id: None,
+    };
+    assert!(
+        matches!(service.relay.operator(&current, &caller, &list, None).await,
+        Ok(Reply::Listed { requests, .. }) if requests.is_empty())
+    );
+    assert_eq!(attempts.load(Ordering::Acquire), 1);
+    next.stop();
+    assert!(next_owner.wait().await.complete);
+    socket.close(None).await.unwrap();
+    a.finish().await;
+    b.finish().await;
+}
+
 #[tokio::test]
 async fn actual_scope_pins_authenticated_owner_epoch_peer_realm_and_runtime_without_summary_access()
 {

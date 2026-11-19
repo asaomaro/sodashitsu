@@ -76,8 +76,39 @@ impl Broker {
                 workspace_id,
                 request_id,
             } => {
-                self.transfer_operator(actor, *workspace_id, *request_id, None)
-                    .await
+                #[cfg(test)]
+                let probe = self
+                    .operator_claim_probe
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .filter(|probe| probe.id == *request_id)
+                    .cloned();
+                #[cfg(test)]
+                if let Some(probe) = &probe {
+                    probe
+                        .attempts
+                        .fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
+                let result = self
+                    .transfer_operator(actor, *workspace_id, *request_id, None)
+                    .await;
+                #[cfg(test)]
+                if let Some(probe) = probe
+                    && matches!(result, Ok(Reply::Claimed { .. }))
+                {
+                    let response = probe.response.lock().unwrap().take();
+                    if let Some(response) = response {
+                        let (state, retained) = {
+                            let records = self.records.lock().unwrap();
+                            let item = &records.operators[request_id];
+                            (item.summary.state, item.prepared.is_some())
+                        };
+                        let _ = response.committed.send((state, retained));
+                        let _ = response.release.await;
+                    }
+                }
+                result
             }
             Request::Check {
                 workspace_id,
