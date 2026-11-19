@@ -207,7 +207,10 @@ onBeforeUnmount(() => dialog.value?.close());
           :aria-label="field.label"
           :aria-describedby="field.help ? `pane-question-help-${index}` : undefined"
           :aria-required="field.required"
-          :class="{ 'pane-question-edit-mono': field.type === 'edit' && field.mono !== false }"
+          :class="{
+            'pane-question-edit': field.type === 'edit',
+            'pane-question-edit-mono': field.type === 'edit' && field.mono !== false,
+          }"
           :rows="field.type === 'edit' ? (field.rows ?? 6) : undefined"
           :value="value(field.id)"
           @input="update(field.id, ($event.target as HTMLTextAreaElement).value)"
@@ -333,9 +336,14 @@ onBeforeUnmount(() => dialog.value?.close());
 .pane-question-fields textarea {
   box-sizing: border-box;
   display: block;
-  min-height: 5rem;
   width: 100%;
   resize: vertical;
+}
+.pane-question-fields textarea:not(.pane-question-edit) {
+  min-height: 5rem;
+}
+.pane-question-fields .pane-question-edit {
+  font-family: inherit;
 }
 .pane-question-fields .pane-question-edit-mono {
   font-family: ui-monospace, monospace;

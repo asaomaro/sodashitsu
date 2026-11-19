@@ -1,0 +1,33 @@
+
+Running 1 test using 1 worker
+
+(node:3591482) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/pane-questions.spec.ts:119:1 › actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices
+  1) tests/pane-questions.spec.ts:119:1 › actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices
+
+    Error: expect(received).toBeLessThan(expected)
+
+    Expected: < 68
+    Received:   68
+
+      149 |   const twoLines = dialog.getByRole('textbox', { name: '変更不要の文面' });
+      150 |   expect(await oneLine.evaluate(element => element.clientHeight))
+    > 151 |     .toBeLessThan(await twoLines.evaluate(element => element.clientHeight));
+          |      ^
+      152 |   await expect(edit).toHaveCSS('font-family', 'ui-monospace, monospace');
+      153 |   const groupFont = await oneLine.evaluate(element => getComputedStyle(element.closest('fieldset')!).fontFamily);
+      154 |   await expect(oneLine).toHaveCSS('font-family', groupFont);
+        at /workspaces/sodashiitsu-rust/web/tests/pane-questions.spec.ts:151:6
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pane-questions-actual-CLI--9457e-d-order-and-per-row-choices/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pane-questions-actual-CLI--9457e-d-order-and-per-row-choices/error-context.md
+
+
+  1 failed
+    tests/pane-questions.spec.ts:119:1 › actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices

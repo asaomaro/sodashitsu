@@ -126,7 +126,8 @@ test('actual CLI receives edited text, a dragged and keyboard-adjusted order, an
   ];
   const run = await launch(page, soda, '担当の決定', 20000, false, [
     { id: 'draft', type: 'edit', label: '文面', required: true, text: '<b>初期文</b>', rows: 5 },
-    { id: 'clear', type: 'edit', label: '任意の文面', required: false, text: '削除する' },
+    { id: 'clear', type: 'edit', label: '任意の文面', required: false, text: '削除する', rows: 1, mono: false },
+    { id: 'retained', type: 'edit', label: '変更不要の文面', required: false, text: 'そのまま', rows: 2, mono: false },
     { id: 'priority', type: 'rank', label: '優先順', required: true, options: choices, default: ['b', 'c', 'a'] },
     {
       id: 'assignment', type: 'table', label: '行の担当', required: true,
@@ -144,6 +145,13 @@ test('actual CLI receives edited text, a dragged and keyboard-adjusted order, an
   const edit = dialog.getByRole('textbox', { name: '文面', exact: true });
   await expect(edit).toHaveValue('<b>初期文</b>');
   await expect(edit).toHaveAttribute('rows', '5');
+  const oneLine = dialog.getByRole('textbox', { name: '任意の文面' });
+  const twoLines = dialog.getByRole('textbox', { name: '変更不要の文面' });
+  expect(await oneLine.evaluate(element => element.clientHeight))
+    .toBeLessThan(await twoLines.evaluate(element => element.clientHeight));
+  await expect(edit).toHaveCSS('font-family', 'ui-monospace, monospace');
+  const groupFont = await oneLine.evaluate(element => getComputedStyle(element.closest('fieldset')!).fontFamily);
+  await expect(oneLine).toHaveCSS('font-family', groupFont);
   const submit = dialog.getByRole('button', { name: '回答を送る' });
   await edit.fill('');
   await submit.click();
@@ -155,7 +163,7 @@ test('actual CLI receives edited text, a dragged and keyboard-adjusted order, an
   await cdp.send('Input.insertText', { text: '編集済み' });
   await edit.press('Enter');
   await edit.pressSequentially('EDITED_INPUT_ONLY  ');
-  await dialog.getByRole('textbox', { name: '任意の文面' }).fill('');
+  await oneLine.fill('');
   const list = dialog.getByRole('list', { name: '優先順' });
   const names = list.locator('li .pane-question-rank-item > span');
   await expect(names).toHaveText(['候補 B', '候補 C', '候補 A']);
@@ -180,7 +188,7 @@ test('actual CLI receives edited text, a dragged and keyboard-adjusted order, an
   await expect.poll(run.result).toEqual({
     status: 'answered', edited: ['draft', 'clear'],
     answers: {
-      draft: '編集済み\nEDITED_INPUT_ONLY', clear: '', priority: ['a', 'c', 'b'],
+      draft: '編集済み\nEDITED_INPUT_ONLY', clear: '', retained: 'そのまま', priority: ['a', 'c', 'b'],
       assignment: { top: 'a', ['__proto__']: 'b' }, large: { detail: 'f' },
     },
   });

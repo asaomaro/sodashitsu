@@ -15,3 +15,31 @@ Rustのプロトコル10件、実サーバーとペインの対象13件、CLIの
 ## T5
 
 デバッグビルドの実CLIと実Chromiumの7件が成功した。10,000 Unicodeコードポイントの編集を実sodactlで起こし、10,001文字を画面で拒否してから10,000文字の更新と別のテキスト欄を同じ質問で受け取った。各応答の後に端末へフォーカスが戻り、質問内容が端末への入力に混ざらなかった。
+
+
+## 受け入れ基準ごとの判定
+
+- AC1 合格。編集の初期文面・行数、必須の空欄、任意の消去、IME、末尾空白と編集IDを実GUIとCLIで確認した。
+- AC2 合格。並べ替えの既定と全件相関、上下ボタンと実ドラッグ、操作後のフォーカスを確認した。
+- AC3 合格。行と質問の既定値、行ごとのラジオと選択欄、不正な回答で質問を閉じないことを確認した。
+- AC4 合格。現行の登録とrun、各型混在、10,000 Unicodeコードポイント、WebSocketの用途別上限、競合・取消・再接続を確認した。
+- AC5 合格。実sodactl、実サーバー、Chromiumのキーボード、IMEとドラッグの操作を確認した。端末には質問の入力を送らず、結果は実sodactlの標準出力から取得した。
+
+## 起動確認
+
+製品 4205d33 の隔離worktreeと専用HOMEで、Rust24件、Vue527件、Chromium7件の計558件が成功した。実sodaが現在ビルドしたUIを配信し、Chromiumから実sodactlへ結果が返った。隔離worktreeに追跡差分がなく、恒久のsmoke設定49件を元のバイト列へ戻した。記録したログは行末空白のみを除去し、元のSHA-256も保存した。[実出力](external-pane-question-structured-r1.log) [検証情報](external-pane-question-structured-r1.json)
+
+```text
+smoke: 20261119-native-pane-question-structured
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --pane-questions-web
+smoke: pass (exit 0)
+```
+
+## 未検証の範囲
+
+画像・音・コードと成果物の表示、条件分岐、SSH先の画面、独立TUIは上位計画に残る。この工程ではLinux・Chromiumで動作を確かめた。
+
+
+## 独立最終レビュー後の修正
+
+実Chromiumで行数1と2の編集欄がともに68pxになることを修正前のアセットで再現した。行数を反映する高さと画面からのフォント継承を編集欄に指定した。設定の異なる2つの欄の高さ、既定の等幅フォントと解除時の計算済みフォント、変更しない欄を編集IDへ入れない実sodactlの結果を、更新後の実ブラウザーで確認した。負対照の記録は行末空白のみを取り除いた。[実出力](negative-edit-style.log)
