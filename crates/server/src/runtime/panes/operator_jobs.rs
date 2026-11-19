@@ -483,6 +483,15 @@ impl State {
         if publication.published {
             let mut slot = Slot::new(pane);
             slot.operator_hold = Some(Arc::downgrade(job));
+            if let (OperatorLaunch::Machine(machine), Some(capability)) =
+                (job.as_ref(), &run.capability)
+            {
+                slot.project_invocation = Some(ReservedProjectInvocation {
+                    run: run.id,
+                    capability: Capability::new(*capability.bytes()),
+                    readiness: machine.project_read_readiness(),
+                });
+            }
             self.slots.insert(pane_id, slot);
         }
         if publication.saved.effect == TargetEffect::Unknown {
@@ -538,8 +547,12 @@ impl State {
             return false;
         };
         slot.operator_hold.take();
+        let invocation = slot.project_invocation.take();
+        if let OperatorLaunch::Machine(machine) = job.as_ref() {
+            machine.project_read_installed(started.handle.binding_run());
+        }
         slot.install(started.run, started.handle);
-        slot.machine_operator = matches!(job.as_ref(), OperatorLaunch::Machine(_));
+        slot.project_invocation = invocation;
         true
     }
 }

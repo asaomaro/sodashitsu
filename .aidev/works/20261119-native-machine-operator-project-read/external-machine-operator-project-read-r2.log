@@ -1,0 +1,84 @@
+smoke: 20261119-native-machine-operator-project-read
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-protocol --features json --lib pane_invocation && cargo test --release --locked --quiet -p sodashitsu-server --lib operator_project_read -- --test-threads=4 && cargo test --release --locked --quiet -p sodactl --test server_client && cargo test --release --locked --quiet -p sodashitsu-tasks machine_operator && cargo test --release --locked --quiet -p sodashitsu-server --lib operator_prompt -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::operator_requests::machine::tests -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib actual_operator_relay -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-extension-sdk --test tasks && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && python3 scripts/smoke_machine_operator_project_read.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_input.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && python3 scripts/smoke_machine_bridge.py "$CARGO_TARGET_DIR/release/soda"
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 788 filtered out; finished in 4.02s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 776 filtered out; finished in 14.11s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 782 filtered out; finished in 11.58s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 783 filtered out; finished in 2.44s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 789 filtered out; finished in 2.28s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+✔ task helpers use exact five current methods and immutable results (13.403669ms)
+✔ prepare uses a bounded snapshot while caller changes its input (1.691553ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (4.291339ms)
+✔ prepare rejects mismatched selected kind and task file replies (1.62677ms)
+✔ known ID helpers reject a valid status belonging to another task (2.231712ms)
+✔ status boundary enforces current nullability states cancel and save effects (4.897333ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.251993ms)
+✔ unadvertised task method is rejected before transport (1.501829ms)
+✔ accepted escaped path fits the larger status envelope (5.254282ms)
+✔ sent timeout and abort remain unknown without automatic start replay (184.61392ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.076582ms)
+✔ operator methods check capabilities and correlate the same application and request (3.484662ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (2.31549ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (2.641645ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 301.174148
+{"actual_open_ssh_project_read": true, "sdk_runs": ["rust", "node", "rust", "node"], "utf8_bytes": 65536, "stopped_pane_denied": true, "closed_app_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+{"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs", "actual_additional_input": [{"sdk": "rust", "instructions": 2, "notice_bytes": 202, "snapshot_bytes": 131072}, {"sdk": "node", "instructions": 2, "notice_bytes": 202, "snapshot_bytes": 131072}], "duplicate_input_denied": true, "staged_file_removed_after_stop": true, "stopped_concurrently": true}
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_operator.py", line 554, in <module>
+    main()
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_operator.py", line 527, in main
+    assert not peer.errors
+           ^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1)

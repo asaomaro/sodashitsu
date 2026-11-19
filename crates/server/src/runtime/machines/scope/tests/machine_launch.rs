@@ -8,7 +8,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const ENGINE: &str = r#"#!/usr/bin/python3
 import json, os, sys
 with open('launches', 'a') as record:
-    record.write(json.dumps({'cwd': os.getcwd(), 'argv': sys.argv[1:],
+    record.write(json.dumps({'cwd': os.getcwd(), 'argv': sys.argv[1:], 'pid': os.getpid(),
                              'terminal': os.isatty(0) and os.isatty(1),
                              'pane': os.environ['SODA_PANE_ID'],
                              'run': os.environ['SODA_PANE_RUN_ID']}) + '\n')
@@ -104,6 +104,8 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         .unwrap();
     let request_id = &requests[0]["request_id"];
     let operation = launch(&pin, b.workspace, request_id);
+    let (started_before_install, install) =
+        a.server.shared.panes.pause_next_operator_activation(true);
     let (_, finish_received, confirm_finish) = b
         .server
         .shared
@@ -134,12 +136,10 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         StatusCode::CONFLICT,
     )
     .await;
-    let receipt = outcome(&a, grant.id(), &operation).await;
-    assert_eq!(receipt["state"], "launched", "{receipt}");
-    assert_eq!(
-        post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await,
-        receipt
-    );
+    tokio::time::timeout(WAIT, started_before_install)
+        .await
+        .unwrap()
+        .unwrap();
     let cwd = a
         .config
         .state_dir
@@ -154,22 +154,40 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         0o700
     );
     assert_eq!(engine["terminal"], true);
-    assert_eq!(engine["pane"], receipt["location"]["pane_id"]);
-    assert_eq!(engine["run"], receipt["location"]["run_id"]);
     fs::write(cwd.join("notes.md"), "the A work directory").unwrap();
     let target = PaneTarget {
         pane_id: Uuid::parse_str(engine["pane"].as_str().unwrap()).unwrap(),
         run_id: Uuid::parse_str(engine["run"].as_str().unwrap()).unwrap(),
     };
-    tokio::time::timeout(WAIT, finish_received)
-        .await
-        .unwrap()
-        .unwrap();
-    let current = prompt_reporter(&a, target.pane_id, target.run_id).await;
+    let current = prompt_reporter_for_pid(
+        engine["pid"].as_u64().unwrap(),
+        target.pane_id,
+        target.run_id,
+    )
+    .await;
     let request =
         sodashitsu_protocol::pane_invocation::project_read::encode_request("notes.md").unwrap();
     let first_read = current.project_request(Some(&request));
     tokio::pin!(first_read);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), &mut first_read)
+            .await
+            .is_err(),
+        "the first CLI request must wait for the reserved PTY to attach"
+    );
+    install.send(()).unwrap();
+    let receipt = outcome(&a, grant.id(), &operation).await;
+    assert_eq!(receipt["state"], "launched", "{receipt}");
+    assert_eq!(
+        post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await,
+        receipt
+    );
+    assert_eq!(engine["pane"], receipt["location"]["pane_id"]);
+    assert_eq!(engine["run"], receipt["location"]["run_id"]);
+    tokio::time::timeout(WAIT, finish_received)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         tokio::time::timeout(Duration::from_millis(150), &mut first_read)
             .await
@@ -1042,8 +1060,6 @@ impl PromptReporter {
 
 async fn prompt_reporter(fixture: &AgentHttpFixture, pane: Uuid, run: Uuid) -> PromptReporter {
     use crate::runtime::panes::Operation as PaneOperation;
-    use sodashitsu_protocol::pane_invocation::{self, Capability, Target};
-    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
     let info = fixture
         .server
         .shared
@@ -1051,7 +1067,13 @@ async fn prompt_reporter(fixture: &AgentHttpFixture, pane: Uuid, run: Uuid) -> P
         .call(fixture.secret(), PaneOperation::Status(pane))
         .await
         .unwrap();
-    let pid = info["pid"].as_u64().unwrap();
+    prompt_reporter_for_pid(info["pid"].as_u64().unwrap(), pane, run).await
+}
+
+async fn prompt_reporter_for_pid(pid: u64, pane: Uuid, run: Uuid) -> PromptReporter {
+    use sodashitsu_protocol::pane_invocation::{self, Capability, Target};
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
+
     let env = tokio::time::timeout(WAIT, async {
         loop {
             let raw = fs::read(format!("/proc/{pid}/environ")).unwrap();

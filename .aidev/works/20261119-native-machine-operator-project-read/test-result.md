@@ -121,3 +121,47 @@ B exceeds the shared two second project IO limit: Elapsed(())
 thread 'runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty' (1999034) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:173:5:
 the first CLI request must wait for the original finish acknowledgement
 ```
+
+## 配布用再検証の失敗の証跡
+
+修正後のRust 76件とNode.js 14件、新規の実OpenSSH本文読み取り、既存の連続追加指示は通過した。以前からある起動承認スモークでは、Aを再起動して6本目のSSH接続を確認するところで試験用リレーがエラーを報告した。
+
+```text
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_operator.py", line 554, in <module>
+    main()
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_machine_operator.py", line 527, in main
+    assert not peer.errors
+           ^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1)
+```
+
+同じ配布用コミット `4d7ba7f` と修正前の開発用バイナリで、試験用リレーのエラーを表示できる状態にして起動承認スモークをそれぞれ単独実行した。どちらも再起動後の6本目のSSH接続まで通過し、リレーのエラー表示はなかった。最初の失敗の原因は特定できていない。製品コードに変更を加えず、同じ配布用コミットで起動確認全体をやり直す。
+
+## 修正を含む配布用ビルドの合格
+
+隔離したコミット `4d7ba7f` の再実行でRust 76件、Node.js SDK 14件と実プロセス結合4種が通過した。4つの担当で初回CLIを再試行せずに成功し、2秒の期限・停止後の未送信・起動確定の待機を確認するRust回帰を通過した。既存の起動承認では同じ再起動と6本目のSSH接続まで通過し、試験リレーのエラー表示はなかった。 [最初の再検証](external-machine-operator-project-read-r2.log) [合格ログ](external-machine-operator-project-read-r3.log) [合格証跡](external-machine-operator-project-read-r3.json)
+
+```text
+smoke: pass (exit 0)
+```
+
+## 取り付け前の受付・物理送信・公開期限の回帰
+
+実PTYの起動直後と、Bが起動を確定する前を個別に止め、最初の要求が同じrunで待機し、そのまま本文を受け取ることを確認した。muxの試験では認可が成功した直後にrunを閉じ、最初の物理書き込みを呼ばず、別チャネルは継続した。Bは処理完了済みでも絶対期限を過ぎた結果を拒否する。対応する修正を外した3試験はいずれも次の出力で失敗した。
+
+```text
+thread 'runtime::bridge::mux::tests::run_revocation_between_authorization_and_physical_poll_discards_the_unsent_frame' (2090887) panicked at crates/server/src/runtime/bridge/mux/tests.rs:1028:5:
+purged data never reached the physical send boundary
+```
+
+```text
+assertion `left == right` failed
+  left: Ok("late")
+```
+
+```text
+thread 'runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty' (2090928) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:172:5:
+the first CLI request must wait for the reserved PTY to attach
+```

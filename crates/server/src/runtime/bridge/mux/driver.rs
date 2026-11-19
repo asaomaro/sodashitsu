@@ -185,9 +185,9 @@ async fn writer<W: AsyncWrite + Unpin>(
                 }
                 // Scope checks can inspect the link. Evaluate them outside the
                 // mux lock, then serialize the physical poll with cancellation.
-                let allowed = fence.as_ref().is_none_or(|check| {
-                    check.upgrade().is_some_and(|check| check())
-                });
+                let live_fence = fence.as_ref().and_then(std::sync::Weak::upgrade);
+                let allowed = fence.is_none()
+                    || live_fence.as_ref().is_some_and(|fence| (fence.check)());
                 let denied = || {
                     Poll::Ready(Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)))
                 };
@@ -204,7 +204,17 @@ async fn writer<W: AsyncWrite + Unpin>(
                 let Some(meta) = state.metas.get_mut(&id) else {
                     return denied();
                 };
-                let result = std::pin::Pin::new(&mut output).poll_write(cx, bytes);
+                let mut poll = || std::pin::Pin::new(&mut output).poll_write(cx, bytes);
+                let result = match live_fence.as_ref().and_then(|fence| fence.run_gate.as_ref()) {
+                    Some(gate) => match gate.while_open(poll) {
+                        Some(result) => result,
+                        None => {
+                            cancelled = true;
+                            return denied();
+                        }
+                    },
+                    None => poll(),
+                };
                 if let Poll::Ready(Ok(count)) = result
                     && count > 0
                 {

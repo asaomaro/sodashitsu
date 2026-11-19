@@ -1,4 +1,6 @@
 use super::super::lifecycle::ConnectionGrant;
+#[cfg(target_os = "linux")]
+use super::super::lifecycle::RunSendGate;
 use super::{
     super::{Error, Result, storage::StateFiles},
     render::{Publisher, Receiver},
@@ -54,6 +56,8 @@ impl PromptInput {
 }
 
 pub(super) struct Handle {
+    #[cfg(target_os = "linux")]
+    send_gate: Arc<RunSendGate>,
     activity: Arc<observation::Activity>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
     pid: u32,
@@ -65,6 +69,7 @@ pub(super) struct Handle {
 }
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) struct BindingRun {
+    pub(in crate::runtime) send_gate: Arc<RunSendGate>,
     stop: watch::Receiver<bool>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
     control: mpsc::WeakSender<Control>,
@@ -142,12 +147,15 @@ impl Handle {
     #[cfg(target_os = "linux")]
     pub(super) fn binding_run(&self) -> BindingRun {
         BindingRun {
+            send_gate: self.send_gate.clone(),
             stop: self.stop.subscribe(),
             completed: self.completed.clone(),
             control: self.send.downgrade(),
         }
     }
     pub fn stop(&self) {
+        #[cfg(target_os = "linux")]
+        self.send_gate.close();
         self.activity.stop();
         self.stop.send_replace(true);
     }
@@ -326,8 +334,14 @@ impl PreparedStart {
             budget,
             activity.clone(),
         );
+        #[cfg(target_os = "linux")]
+        let send_gate = Arc::new(RunSendGate::default());
+        #[cfg(target_os = "linux")]
+        let close_send_gate = CloseSendGate(send_gate.clone());
         let future = async move {
             let result = future.await;
+            #[cfg(target_os = "linux")]
+            drop(close_send_gate);
             finished.send_replace(Some(
                 result
                     .as_ref()
@@ -337,6 +351,8 @@ impl PreparedStart {
             result
         };
         Ok(Handle {
+            #[cfg(target_os = "linux")]
+            send_gate,
             activity,
             completed,
             pid,
@@ -348,6 +364,16 @@ impl PreparedStart {
         })
     }
 }
+#[cfg(target_os = "linux")]
+struct CloseSendGate(Arc<RunSendGate>);
+
+#[cfg(target_os = "linux")]
+impl Drop for CloseSendGate {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 fn spawn_owned(
     spec: SpawnSpec,
     files: Arc<StateFiles>,

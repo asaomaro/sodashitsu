@@ -136,6 +136,14 @@ enum Job {
         tokio::sync::OwnedSemaphorePermit,
     ),
     #[cfg(target_os = "linux")]
+    ProjectInvocation(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<ProjectInvocation, sodashitsu_protocol::pane_invocation::Failure>,
+        >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
     QuestionAuthor(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -144,6 +152,12 @@ enum Job {
         tokio::sync::OwnedSemaphorePermit,
     ),
 }
+#[cfg(target_os = "linux")]
+type ProjectInvocation = (
+    sodashitsu_protocol::pane_invocation::Target,
+    watch::Receiver<super::operator_requests::project_read::Readiness>,
+);
+
 #[derive(Clone)]
 pub(in crate::runtime) struct TaskHandle {
     send: mpsc::Sender<Job>,
@@ -352,6 +366,17 @@ impl Hub {
                 .unwrap_or(Reply::Rejected(Failure::Unavailable)),
             Err(error) => Reply::Rejected(error),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn project_invocation(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<ProjectInvocation, sodashitsu_protocol::pane_invocation::Failure> {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::ProjectInvocation)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
     }
 
     #[cfg(target_os = "linux")]

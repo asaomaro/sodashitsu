@@ -96,6 +96,13 @@ impl Exchange {
         Ok(())
     }
 
+    fn run_send_gate(&self) -> Option<Arc<super::super::lifecycle::RunSendGate>> {
+        match self {
+            Self::Operator { run: Some(run), .. } => Some(run.send_gate.clone()),
+            _ => None,
+        }
+    }
+
     async fn run_ended(&self) {
         match self {
             Self::Operator { run: Some(run), .. } => run.ended().await,
@@ -354,15 +361,16 @@ async fn forward(
             let _ = resumed.await;
         }
     }
-    let fence: Arc<SendFence> = {
-        let owner = owner.clone();
-        let scope = scope.clone();
-        let caller = caller.clone();
-        let exchange = exchange.clone();
-        Arc::new(move || {
-            Instant::now() < deadline && exchange.authorize(&owner, &scope, &caller).is_ok()
-        })
-    };
+    let fence = Arc::new(SendFence {
+        run_gate: exchange.run_send_gate(),
+        check: Box::new({
+            let owner = owner.clone();
+            let scope = scope.clone();
+            let caller = caller.clone();
+            let exchange = exchange.clone();
+            move || Instant::now() < deadline && exchange.authorize(&owner, &scope, &caller).is_ok()
+        }),
+    });
     let mut transport = Boundary { stream, fence };
     let result = match transport.stream.install_send_fence(&transport.fence) {
         Ok(()) => tokio::select! { biased;
@@ -564,7 +572,7 @@ impl AsyncWrite for Boundary {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if !(self.fence)() {
+        if !(self.fence.check)() {
             return Poll::Ready(Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "machine scope changed",

@@ -164,7 +164,6 @@ pub(super) struct Broker {
     prompt_stop: watch::Sender<bool>,
     project_reads: Mutex<std::collections::HashMap<Uuid, Arc<project_read::Scope>>>,
     project_read_slots: Arc<Semaphore>,
-    project_read_registered: watch::Sender<()>,
     search_path: OsString,
     #[cfg(test)]
     test_launch_path: Mutex<Option<OsString>>,
@@ -202,7 +201,6 @@ impl Broker {
             prompt_stop: watch::channel(false).0,
             project_reads: Mutex::default(),
             project_read_slots: Arc::new(Semaphore::new(project_read::ACTIVE_READS)),
-            project_read_registered: watch::channel(()).0,
             search_path: std::env::var_os("PATH").unwrap_or_default(),
             #[cfg(test)]
             test_launch_path: Mutex::new(None),

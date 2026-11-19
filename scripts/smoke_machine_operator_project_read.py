@@ -22,7 +22,7 @@ BODY = "接続先の内容\n" + "\x1b" * (65536 - len("接続先の内容\n".enc
 def install_engine(root, sodactl):
     engine = root / "bin" / "codex"
     engine.write_text(f"""#!/usr/bin/python3
-import json, os, pathlib, subprocess, time
+import json, os, pathlib, subprocess
 assert os.isatty(0) and os.isatty(1)
 assert not ('SODA_SESSION' in os.environ or 'SODA_TOKEN' in os.environ)
 env = {{name: os.environ[name] for name in {PANE_VARIABLES!r}}}
@@ -31,20 +31,15 @@ fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
 with os.fdopen(fd, 'w') as stream:
     json.dump(env, stream)
 pane = env['SODA_PANE_ID']
-trigger = pathlib.Path('read-' + pane)
 result = pathlib.Path('read-result-' + pane)
-until = time.monotonic() + 60
-while time.monotonic() < until:
-    if not trigger.is_file():
-        time.sleep(.02)
-        continue
-    trigger.unlink()
-    call = subprocess.run([{sodactl!r}, 'work', 'file', 'read', '--path', {PATH!r}],
-                          capture_output=True, text=True, timeout=14)
-    evidence = {{'code': call.returncode, 'stdout': call.stdout, 'stderr': call.stderr}}
-    staged = result.with_suffix('.tmp')
-    staged.write_text(json.dumps(evidence))
-    staged.replace(result)
+pathlib.Path({PATH!r}).write_text('operation-side contents')
+call = subprocess.run([{sodactl!r}, 'work', 'file', 'read', '--path', {PATH!r}],
+                      capture_output=True, text=True, timeout=14)
+evidence = {{'code': call.returncode, 'stdout': call.stdout, 'stderr': call.stderr}}
+staged = result.with_suffix('.tmp')
+staged.write_text(json.dumps(evidence))
+staged.replace(result)
+os.execv('/bin/cat', ['/bin/cat'])
 """)
     engine.chmod(0o700)
 
@@ -128,11 +123,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             ssh.until(registered)
             assert recorded["SODA_PANE_RUN_ID"] == location["run_id"]
             assert marker.stat().st_mode & 0o777 == 0o600
-            (work / PATH).write_text("operation-side contents")
-            source = work / ("read-" + location["pane_id"])
             result = work / ("read-result-" + location["pane_id"])
-            source.touch()
             ssh.until(result.is_file)
+            assert (work / PATH).read_text() == "operation-side contents"
             call = json.loads(result.read_text())
             assert call["code"] == 0 and not call["stderr"], (call["code"], call["stderr"])
             assert len(call["stdout"].splitlines()) == 1

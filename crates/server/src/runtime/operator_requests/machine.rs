@@ -32,7 +32,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{OwnedSemaphorePermit, watch};
 
 mod followup;
 mod prompt_file;
@@ -161,6 +161,7 @@ struct Pending {
     slot: Arc<OwnedSemaphorePermit>,
     finished: AtomicBool,
     report_claim: Mutex<Option<wire::Claim>>,
+    project_read: watch::Sender<project_read::Readiness>,
 }
 
 pub(in crate::runtime) struct Job {
@@ -259,6 +260,7 @@ impl Broker {
             slot: Arc::new(slot),
             finished: AtomicBool::new(false),
             report_claim: Mutex::new(None),
+            project_read: watch::channel(project_read::Readiness::Starting).0,
         };
         tokio::spawn(job.run(peer));
         Ok(receipt)
@@ -451,6 +453,7 @@ impl Pending {
             self.slot.clone(),
         );
         let broker = self.broker.clone();
+        let project_read = self.project_read.clone();
         runtime.spawn(async move {
             let _slot = slot;
             // The relay owns the bounded exchange until settlement. No response
@@ -462,9 +465,11 @@ impl Pending {
             if let Some(followup) = followup {
                 followup.start();
             }
-            if confirmed && let Some(project) = project {
-                let _ = broker.register_project_read(project).await;
-            }
+            let ready = match (confirmed, project) {
+                (true, Some(project)) => broker.register_project_read(project).await,
+                _ => Err(Error::Unavailable),
+            };
+            project_read.send_replace(project_read::Readiness::Confirmed(ready));
         });
     }
 }
@@ -476,6 +481,21 @@ impl Drop for Pending {
 }
 
 impl Job {
+    pub(in crate::runtime) fn project_read_readiness(
+        &self,
+    ) -> watch::Receiver<project_read::Readiness> {
+        self.pending.project_read.subscribe()
+    }
+
+    pub(in crate::runtime) fn project_read_installed(
+        &self,
+        run: crate::runtime::panes::BindingRun,
+    ) {
+        self.pending
+            .project_read
+            .send_replace(project_read::Readiness::Installed(Arc::new(run)));
+    }
+
     pub(super) fn path(&self) -> &Path {
         self.work.path()
     }

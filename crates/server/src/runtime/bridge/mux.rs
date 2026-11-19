@@ -43,7 +43,10 @@ impl Signals {
         self.write.wake();
     }
 }
-pub(in crate::runtime) type SendFence = dyn Fn() -> bool + Send + Sync;
+pub(in crate::runtime) struct SendFence {
+    pub(in crate::runtime) check: Box<dyn Fn() -> bool + Send + Sync>,
+    pub(in crate::runtime) run_gate: Option<Arc<crate::runtime::lifecycle::RunSendGate>>,
+}
 
 pub(super) struct Meta {
     pub(super) signals: Arc<Signals>,

@@ -21,9 +21,34 @@ use std::{
     time::{Duration, Instant},
 };
 
+use tokio::sync::watch;
+
 pub(super) const ACTIVE_READS: usize = 2;
 const MAX_REGISTRATIONS: usize = 32;
 const REGISTER_TIME: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone)]
+pub(in crate::runtime) enum Readiness {
+    Starting,
+    Installed(Arc<BindingRun>),
+    Confirmed(Result<()>),
+}
+
+pub(in crate::runtime) async fn wait_for_confirmation(
+    mut ready: watch::Receiver<Readiness>,
+) -> Result<()> {
+    loop {
+        let current = ready.borrow_and_update().clone();
+        match current {
+            Readiness::Starting => ready.changed().await.map_err(|_| Error::Unavailable)?,
+            Readiness::Installed(run) => tokio::select! { biased;
+                _ = run.ended() => return Err(Error::Closed),
+                change = ready.changed() => change.map_err(|_| Error::Unavailable)?,
+            },
+            Readiness::Confirmed(result) => return result,
+        }
+    }
+}
 
 pub(super) struct Registration {
     pub relay: Arc<Relay>,
@@ -66,6 +91,10 @@ impl Access {
 
     pub(in crate::runtime) fn authorize(&self) -> Result<()> {
         self.scope.check()
+    }
+
+    pub(in crate::runtime) fn while_run_open<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        self.scope.run.send_gate.while_open(write)
     }
 
     pub(in crate::runtime) async fn ended(&self) {
@@ -150,22 +179,7 @@ impl Broker {
             return Err(Error::Conflict);
         }
         reads.insert(run_id, Arc::new(scope));
-        drop(reads);
-        self.project_read_registered.send_replace(());
         Ok(())
-    }
-
-    pub(in crate::runtime) async fn wait_for_project_access(
-        &self,
-        pane: PaneTarget,
-    ) -> Result<Access> {
-        let mut registered = self.project_read_registered.subscribe();
-        loop {
-            match self.project_access(pane) {
-                Err(Error::NotFound) => registered.changed().await.map_err(|_| Error::Closed)?,
-                access => return access,
-            }
-        }
     }
 
     pub(in crate::runtime) fn project_access(&self, pane: PaneTarget) -> Result<Access> {

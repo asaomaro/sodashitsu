@@ -6,7 +6,7 @@ use axum::{
     routing::post,
 };
 use sodashitsu_tasks::machine_operator::{self, PATH, REQUEST_BYTES};
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     Router::new().route(PATH, post(execute)).with_state(shared)
@@ -48,13 +48,19 @@ async fn execute_request(
         .await
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
     let request = machine_operator::Request::parse(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let deadline = matches!(request, machine_operator::Request::ProjectRead(_))
+        .then(|| Instant::now() + machine_operator::project_read::IO_TIMEOUT);
     let reply = tasks
         .machine_operator(actor, &request)
         .await
         .map_err(status)?;
-    reply
+    let encoded = reply
         .encode_for(&request)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok(encoded)
 }
 
 fn status(error: Error) -> StatusCode {

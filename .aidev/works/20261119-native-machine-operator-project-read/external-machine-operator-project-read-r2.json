@@ -1,0 +1,64 @@
+{
+  "product_head": "4d7ba7f41cddbf892a0fa6e26003072487751952",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 4,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 76,
+  "rust_groups": [
+    8,
+    3,
+    5,
+    15,
+    0,
+    15,
+    9,
+    8,
+    2,
+    11
+  ],
+  "node": 14,
+  "actual": [
+    {
+      "actual_open_ssh_project_read": true,
+      "sdk_runs": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "utf8_bytes": 65536,
+      "stopped_pane_denied": true,
+      "closed_app_denied": true,
+      "physical_replacement_denied": true,
+      "disconnected_denied": true
+    }
+  ],
+  "existing_additional_input": [
+    {
+      "scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs",
+      "actual_additional_input": [
+        {
+          "sdk": "rust",
+          "instructions": 2,
+          "notice_bytes": 202,
+          "snapshot_bytes": 131072
+        },
+        {
+          "sdk": "node",
+          "instructions": 2,
+          "notice_bytes": 202,
+          "snapshot_bytes": 131072
+        }
+      ],
+      "duplicate_input_denied": true,
+      "staged_file_removed_after_stop": true,
+      "stopped_concurrently": true
+    }
+  ],
+  "existing_operator": [],
+  "existing_bridge": [],
+  "log_sha256": "ae290725287d2b5d9bf47c99d4b1323addfe77b575f8c21213deb4fb970384f4"
+}

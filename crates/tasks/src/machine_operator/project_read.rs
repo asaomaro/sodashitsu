@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::fmt;
 
 pub const ACTION: &str = "read_project_file";
+pub const IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 pub const PATH_BYTES: usize = 1024;
 pub const TEXT_BYTES: usize = 64 * 1024;
 pub const REPLY_BYTES: usize = CLAIM_REPLY_BYTES;

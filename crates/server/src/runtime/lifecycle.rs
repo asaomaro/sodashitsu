@@ -8,6 +8,28 @@ use std::{
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
+/// Orders a pane's transition out of its run with a nonblocking transport poll.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+pub(in crate::runtime) struct RunSendGate(Mutex<bool>);
+
+#[cfg(target_os = "linux")]
+impl RunSendGate {
+    pub(in crate::runtime) fn close(&self) {
+        if let Ok(mut closed) = self.0.lock() {
+            *closed = true;
+        }
+    }
+
+    pub(in crate::runtime) fn while_open<T>(&self, poll: impl FnOnce() -> T) -> Option<T> {
+        let closed = self.0.lock().ok()?;
+        if *closed {
+            return None;
+        }
+        Some(poll())
+    }
+}
+
 pub(super) const MAX_CLIENTS: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Status {

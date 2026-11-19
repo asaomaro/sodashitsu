@@ -82,9 +82,12 @@ async fn websocket(
         let owner = owner.clone();
         let scope = scope.clone();
         let caller = caller.clone();
-        Arc::new(move || {
-            (upgraded.load(Ordering::Acquire) || Instant::now() < deadline)
-                && owner.check(&scope, &caller).is_ok()
+        Arc::new(SendFence {
+            check: Box::new(move || {
+                (upgraded.load(Ordering::Acquire) || Instant::now() < deadline)
+                    && owner.check(&scope, &caller).is_ok()
+            }),
+            run_gate: None,
         })
     };
     let mut boundary = Boundary { stream, fence };
@@ -159,7 +162,11 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for HandshakeIo<T> {
         Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
-async fn flush_control<S, M>(sink: &mut S, authority: &SendFence, deadline: Duration) -> Result<()>
+async fn flush_control<S, M>(
+    sink: &mut S,
+    authority: &(dyn Fn() -> bool + Send + Sync),
+    deadline: Duration,
+) -> Result<()>
 where
     S: Sink<M> + Unpin,
 {
@@ -211,7 +218,7 @@ async fn exchange(
         || response
             .headers()
             .contains_key(header::SEC_WEBSOCKET_EXTENSIONS)
-        || !authority()
+        || !(authority.check)()
     {
         return Err(Error::InvalidInput);
     }
@@ -229,11 +236,11 @@ async fn exchange(
         loop {
             let message = tokio::select! { biased;
                 _ = &mut remote_close => {
-                    return flush_control(&mut remote_send, &*authority, WRITE_TIMEOUT).await;
+                    return flush_control(&mut remote_send, authority.check.as_ref(), WRITE_TIMEOUT).await;
                 }
                 changed = flush_remote.changed() => {
                     changed.map_err(|_| Error::Closed)?;
-                    flush_control(&mut remote_send, &*authority, WRITE_TIMEOUT).await?;
+                    flush_control(&mut remote_send, authority.check.as_ref(), WRITE_TIMEOUT).await?;
                     continue;
                 }
                 message = browser_read.next() => message.ok_or(Error::Closed)?,
@@ -253,7 +260,7 @@ async fn exchange(
                 Message::Pong(_) => continue,
                 Message::Binary(_) => return Err(Error::InvalidInput),
             };
-            if !authority() {
+            if !(authority.check)() {
                 return Err(Error::Closed);
             }
             let closing = matches!(message, RemoteMessage::Close(_));
@@ -272,11 +279,11 @@ async fn exchange(
         loop {
             let message = tokio::select! { biased;
                 _ = &mut browser_close => {
-                    return flush_control(&mut browser_send, &*authority, WRITE_TIMEOUT).await;
+                    return flush_control(&mut browser_send, authority.check.as_ref(), WRITE_TIMEOUT).await;
                 }
                 changed = flush_browser.changed() => {
                     changed.map_err(|_| Error::Closed)?;
-                    flush_control(&mut browser_send, &*authority, WRITE_TIMEOUT).await?;
+                    flush_control(&mut browser_send, authority.check.as_ref(), WRITE_TIMEOUT).await?;
                     continue;
                 }
                 message = remote_read.next() => message.ok_or(Error::Closed)?,
@@ -304,7 +311,7 @@ async fn exchange(
                 RemoteMessage::Pong(_) => continue,
                 RemoteMessage::Frame(_) => return Err(Error::InvalidInput),
             };
-            if !authority() {
+            if !(authority.check)() {
                 return Err(Error::Closed);
             }
             let closing = matches!(message, Message::Close(_));

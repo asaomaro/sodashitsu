@@ -969,26 +969,45 @@ async fn rejected_open_acknowledges_actual_crossing_close_without_allocating_or_
     assert!(owner.wait().await.physical_joined);
 }
 
-async fn cancelled_outgoing_bytes_are_not_delivered(revoke_at_writer: bool) {
+enum WriteRevocation {
+    Fence,
+    Abort,
+    RunAfterCheck,
+}
+
+async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation) {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let (mut a, mut b) = pair().await;
     let (mut pending, mut denied) = open(&mut a, &mut b, 82).await;
     let (mut independent, mut accepted) = open(&mut a, &mut b, 83).await;
     let current = Arc::new(AtomicBool::new(true));
-    let fence: Arc<SendFence> = {
-        let current = current.clone();
-        Arc::new(move || current.load(Ordering::Acquire))
-    };
+    let run_gate = matches!(revocation, WriteRevocation::RunAfterCheck)
+        .then(|| Arc::new(crate::runtime::lifecycle::RunSendGate::default()));
+    let fence = Arc::new(SendFence {
+        check: Box::new({
+            let current = current.clone();
+            let run_gate = run_gate.clone();
+            move || {
+                let allowed = current.load(Ordering::Acquire);
+                if let Some(gate) = &run_gate {
+                    // The authorization read succeeds while the run closes before the poll.
+                    gate.close();
+                }
+                allowed
+            }
+        }),
+        run_gate,
+    });
     pending.install_send_fence(&fence).unwrap();
     // Both operations complete on the first poll in this test's executor.
     // The application bytes are queued before the physical writer can run.
     pending.write_all(b"must not forward").await.unwrap();
     let queued_only = !pending.outbound_data_started();
-    if revoke_at_writer {
-        current.store(false, Ordering::Release);
-    } else {
-        pending.abort_unsent();
+    match revocation {
+        WriteRevocation::Fence => current.store(false, Ordering::Release),
+        WriteRevocation::Abort => pending.abort_unsent(),
+        WriteRevocation::RunAfterCheck => {}
     }
     independent.write_all(b"independent").await.unwrap();
     let mut bytes = [0u8; 32];
@@ -1016,10 +1035,15 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revoke_at_writer: bool) {
 
 #[tokio::test]
 async fn physical_write_checks_currentness_before_sending_queued_data() {
-    cancelled_outgoing_bytes_are_not_delivered(true).await;
+    cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::Fence).await;
 }
 
 #[tokio::test]
 async fn abort_purges_queued_data_without_stopping_unrelated_channels() {
-    cancelled_outgoing_bytes_are_not_delivered(false).await;
+    cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::Abort).await;
+}
+
+#[tokio::test]
+async fn run_revocation_between_authorization_and_physical_poll_discards_the_unsent_frame() {
+    cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::RunAfterCheck).await;
 }

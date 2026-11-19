@@ -39,12 +39,20 @@ struct PaneRun {
     capability: Option<Capability>,
 }
 
+#[cfg(target_os = "linux")]
+struct ReservedProjectInvocation {
+    run: Uuid,
+    capability: Capability,
+    readiness:
+        tokio::sync::watch::Receiver<crate::runtime::operator_requests::project_read::Readiness>,
+}
+
 struct Slot {
     stop_pending: bool,
     #[cfg(target_os = "linux")]
     operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::OperatorLaunch>>,
     #[cfg(target_os = "linux")]
-    machine_operator: bool,
+    project_invocation: Option<ReservedProjectInvocation>,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
@@ -70,7 +78,7 @@ impl Slot {
             #[cfg(target_os = "linux")]
             operator_hold: None,
             #[cfg(target_os = "linux")]
-            machine_operator: false,
+            project_invocation: None,
             pane,
             run_id: None,
             render_sequence: 0,
@@ -97,7 +105,7 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability = run.capability;
-            self.machine_operator = false;
+            self.project_invocation = None;
             self.clear_report();
         }
     }
@@ -767,6 +775,15 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::ProjectInvocation(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.project_invocation(authenticated.into_request()));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::QuestionAuthor(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -785,10 +802,7 @@ impl State {
         };
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(request.target),
-            pane_invocation::Operation::ProjectRead if slot.machine_operator => {
-                Reply::Running(request.target)
-            }
-            pane_invocation::Operation::ProjectRead => Reply::Rejected(Failure::StalePane),
+            pane_invocation::Operation::ProjectRead => Reply::Rejected(Failure::InvalidRequest),
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
                 let replaces_session = changes_parent
@@ -821,8 +835,6 @@ impl State {
         &mut self,
         request: &pane_invocation::Request,
     ) -> std::result::Result<&mut Slot, Failure> {
-        use subtle::ConstantTimeEq;
-
         #[cfg(test)]
         self.invocation_lookups
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -833,10 +845,35 @@ impl State {
             .filter(|slot| slot.active_run(target.run_id))
             .ok_or(Failure::StalePane)?;
         let capability = slot.capability.as_ref().ok_or(Failure::StalePane)?;
-        if !bool::from(capability.bytes().ct_eq(request.capability.bytes())) {
-            return Err(Failure::Unauthorized);
-        }
+        check_invocation_capability(capability, &request.capability)?;
         Ok(slot)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn project_invocation(
+        &self,
+        request: pane_invocation::Request,
+    ) -> std::result::Result<super::ProjectInvocation, Failure> {
+        if !matches!(request.operation, pane_invocation::Operation::ProjectRead) {
+            return Err(Failure::InvalidRequest);
+        }
+        let target = request.target;
+        let slot = self.slots.get(&target.pane_id).ok_or(Failure::StalePane)?;
+        let reserved = slot
+            .project_invocation
+            .as_ref()
+            .filter(|invocation| invocation.run == target.run_id)
+            .ok_or(Failure::StalePane)?;
+        let current = if slot.run_id.is_some() {
+            slot.active_run(target.run_id)
+        } else {
+            !slot.stop_pending && slot.operator_pending()
+        };
+        if !current {
+            return Err(Failure::StalePane);
+        }
+        check_invocation_capability(&reserved.capability, &request.capability)?;
+        Ok((target, reserved.readiness.clone()))
     }
 
     #[cfg(target_os = "linux")]
@@ -1028,3 +1065,16 @@ mod stop_jobs;
 #[cfg(target_os = "linux")]
 #[path = "prompt_input.rs"]
 pub(super) mod prompt_input;
+
+#[cfg(target_os = "linux")]
+fn check_invocation_capability(
+    expected: &Capability,
+    supplied: &Capability,
+) -> std::result::Result<(), Failure> {
+    use subtle::ConstantTimeEq;
+
+    if !bool::from(expected.bytes().ct_eq(supplied.bytes())) {
+        return Err(Failure::Unauthorized);
+    }
+    Ok(())
+}

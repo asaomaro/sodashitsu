@@ -1,12 +1,7 @@
 use super::{Actor, Broker, Error, PathBuf, Reply, Result, authorize, verifier};
 use sodashitsu_tasks::machine_operator::project_read as wire;
 use sodashitsu_workspace_files::{self as workspace, FilePath};
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
-
-const IO_TIME: Duration = Duration::from_secs(2);
+use std::{sync::Arc, time::Instant};
 
 impl Broker {
     pub(super) async fn read_operator_project_file(
@@ -14,7 +9,7 @@ impl Broker {
         actor: &Actor,
         request: &wire::Request,
     ) -> Result<Reply> {
-        let deadline = Instant::now() + IO_TIME;
+        let deadline = Instant::now() + wire::IO_TIMEOUT;
         let query = &request.query;
         let claim = verifier(&request.claim);
         let check =
@@ -55,26 +50,52 @@ impl Broker {
         let run = query.run_id;
         let reply = wire::Reply::new(query.clone(), String::from(text).into_boxed_str())
             .map_err(|_| Error::Internal)?;
-        self.in_current_operator_project(
-            check,
-            Error::Conflict,
-            deadline.saturating_duration_since(Instant::now()),
-            move |broker, check, records| {
-                authorize(&actor)?;
-                let record = records
-                    .operators
-                    .get_mut(&check.id)
-                    .ok_or(Error::NotFound)?;
-                if !check.matches(record) || record.expires <= broker.now() {
-                    return Err(Error::NotFound);
-                }
-                record.retire_actor();
-                record.check_claim(&actor, &claim)?;
-                record.check_launched_run(run)?;
-                Ok(Reply::ProjectRead(reply))
-            },
-        )
-        .await
+        let reply = self
+            .in_current_operator_project(
+                check,
+                Error::Conflict,
+                deadline.saturating_duration_since(Instant::now()),
+                move |broker, check, records| {
+                    authorize(&actor)?;
+                    let record = records
+                        .operators
+                        .get_mut(&check.id)
+                        .ok_or(Error::NotFound)?;
+                    if !check.matches(record) || record.expires <= broker.now() {
+                        return Err(Error::NotFound);
+                    }
+                    record.retire_actor();
+                    record.check_claim(&actor, &claim)?;
+                    record.check_launched_run(run)?;
+                    Ok(Reply::ProjectRead(reply))
+                },
+            )
+            .await?;
+        publish_before(deadline, reply)
+    }
+}
+
+fn publish_before<T>(deadline: Instant, reply: T) -> Result<T> {
+    if Instant::now() >= deadline {
+        return Err(Error::Unavailable);
+    }
+    Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operator_project_read_publication_rejects_a_finished_but_late_response() {
+        assert_eq!(
+            publish_before(Instant::now(), "late"),
+            Err(Error::Unavailable)
+        );
+        assert_eq!(
+            publish_before(Instant::now() + wire::IO_TIMEOUT, "within limit"),
+            Ok("within limit")
+        );
     }
 }
 

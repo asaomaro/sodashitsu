@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::operator_requests::project_read::Access;
+use crate::runtime::operator_requests::project_read::{Access, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
 use sodashitsu_tasks::machine_operator::project_read::Path;
 use std::io::ErrorKind;
@@ -16,26 +16,21 @@ pub(super) async fn serve(
     let exchange_deadline = deadline - DEADLINE + local::EXCHANGE_TIMEOUT;
     let mut shutdown = shared.clients.subscribe();
     let access = async {
-        let reply =
-            tokio::time::timeout_at(deadline, shared.panes.current_invocation(authenticated))
+        let (target, ready) =
+            tokio::time::timeout_at(deadline, shared.panes.project_invocation(authenticated))
                 .await
-                .map_err(|_| Failure::Unavailable)?;
-        let target = match reply {
-            Reply::Running(target) => target,
-            Reply::Rejected(reason) => return Err(reason),
-            _ => return Err(Failure::Unavailable),
-        };
+                .map_err(|_| Failure::Unavailable)??;
+        wait_for_confirmation(ready).await.map_err(failure)?;
         let access = shared
             .operator_requests
-            .wait_for_project_access(target)
-            .await
+            .project_access(target)
             .map_err(failure)?;
         access
             .validate(&shared.operator_requests)
             .await
             .map_err(failure)?;
         outbound
-            .write_all(&reply.encode())
+            .write_all(&Reply::Running(target).encode())
             .await
             .map_err(|_| Failure::Unavailable)?;
         drop(initial);
@@ -116,9 +111,9 @@ async fn send_body(outbound: &WriteHalf<'_>, access: &Access, mut bytes: &[u8], 
         {
             return;
         }
-        match outbound.try_write(bytes) {
-            Ok(n) if n > 0 => bytes = &bytes[n..],
-            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+        match access.while_run_open(|| outbound.try_write(bytes)) {
+            Some(Ok(n)) if n > 0 => bytes = &bytes[n..],
+            Some(Err(error)) if error.kind() == ErrorKind::WouldBlock => {}
             _ => return,
         }
     }
