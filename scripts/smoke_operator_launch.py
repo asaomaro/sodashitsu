@@ -61,7 +61,12 @@ def exercise(root):
             return {'action': 'launch', 'request_id': pending['request_id'], 'claim': claimed['claim']}
 
         def settled(request_id):
-            for row in operate(listing)['requests']:
+            status, reply, _ = call(url, PATH, listing, cookie=owner, expected=None)
+            if status == 409:
+                assert reply['error']['code'] == 'work_changed'
+                return None
+            assert status == 200
+            for row in reply['requests']:
                 if row['request_id'] == request_id and row['state'] != 'starting':
                     return row
             return None

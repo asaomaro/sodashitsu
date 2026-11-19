@@ -41,12 +41,20 @@ async fn retry(f: &AgentHttpFixture, id: &str, launch: &Value) -> Value {
 async fn settled(f: &AgentHttpFixture, launch: &Value) -> Value {
     tokio::time::timeout(WAIT, async {
         loop {
-            let listed = result(
-                post(f, Some(&f.cookie), None),
-                &json!({"action":"list","workspace_id":f.workspace}),
-                StatusCode::OK,
-            )
-            .await;
+            let response = post(f, Some(&f.cookie), None)
+                .json(&json!({"action":"list","workspace_id":f.workspace}))
+                .send()
+                .await
+                .unwrap();
+            let status = response.status();
+            let listed: Value = response.json().await.unwrap();
+            if status == StatusCode::CONFLICT && listed["error"]["code"] == "work_changed" {
+                // A concurrent topology publication temporarily withholds this
+                // read; only the read is retried.
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                continue;
+            }
+            assert_eq!(status, StatusCode::OK);
             let current = listed["requests"]
                 .as_array()
                 .unwrap()
@@ -427,4 +435,69 @@ async fn actual_operator_save_wait_keeps_other_pane_subscription_input_and_stop_
     close(&f, viewer, &viewer_id).await;
     close(&f, ws, &id).await;
     f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_save_timeout_is_reported_when_current_storage_is_verified() {
+    let f = AgentHttpFixture::with_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let launch = accept(&f, &id).await;
+    let session = f.config.state_dir.join("session.json");
+    let before = fs::read(&session).unwrap();
+    let (entered, release) = f.server.shared.files.pause_next_domain_save();
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    tokio::time::timeout(WAIT, entered).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    assert_eq!(fs::read(&session).unwrap(), before);
+    release.send(()).unwrap();
+    let receipt = settled(&f, &launch).await;
+    assert_eq!(receipt["state"], "failed");
+    assert_eq!(receipt["failure"], "save_failed");
+    assert_eq!(receipt, retry(&f, &id, &launch).await);
+    assert_eq!(fs::read(&session).unwrap(), before);
+    assert_eq!(tabs(&f).tabs.len(), 1);
+    assert!(!f.root.join("operator-marker").exists());
+    let alive: Value = pane(&f, &json!(f.pane), "status")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(alive["run_id"], json!(f.run));
+    assert_eq!(alive["status"], "running");
+    let subsequent = accept(&f, &id).await;
+    assert_eq!(retry(&f, &id, &subsequent).await["state"], "starting");
+    assert_eq!(settled(&f, &subsequent).await["state"], "launched");
+    close(&f, ws, &id).await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_save_faults_if_the_unmodified_storage_no_longer_matches() {
+    let mut f = AgentHttpFixture::with_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let launch = accept(&f, &id).await;
+    let session = f.config.state_dir.join("session.json");
+    let (entered, release) = f.server.shared.files.pause_next_domain_save();
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    tokio::time::timeout(WAIT, entered).await.unwrap().unwrap();
+    let mut snapshot = f.server.shared.panes.current().unwrap().snapshot().clone();
+    snapshot.workspaces[0].label = "externally replaced".into();
+    let outside = SessionDocument::new(snapshot).unwrap().to_json().unwrap();
+    fs::write(&session, &outside).unwrap();
+    release.send(()).unwrap();
+    let mut status = f.server.shared.clients.subscribe();
+    tokio::time::timeout(
+        WAIT,
+        status.wait_for(|status| *status == crate::runtime::lifecycle::Status::Fault),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(fs::read(&session).unwrap(), outside);
+    assert!(!f.root.join("operator-marker").exists());
+    drop(ws);
+    let _ = tokio::time::timeout(WAIT, f.server.wait()).await.unwrap();
+    fs::remove_dir_all(f.root).unwrap();
 }

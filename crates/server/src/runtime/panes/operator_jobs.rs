@@ -292,7 +292,8 @@ impl State {
         let source = self.source.clone();
         let files = self.files.clone();
         let clients = self.clients.clone();
-        let publish = Self::publish_domain(&source, &files, &clients, expected, change.document);
+        let publish =
+            Self::publish_domain(&source, &files, &clients, expected, change.document, true);
         tokio::pin!(publish);
         let saved = loop {
             tokio::select! {

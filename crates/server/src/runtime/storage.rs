@@ -122,6 +122,7 @@ async fn settle<T>(operation: Operation<Result<T>>) -> Result<T> {
 pub(super) struct DomainSave {
     pub effect: TargetEffect,
     pub cleanup_incomplete: bool,
+    pub unchanged_verified: bool,
     pub result: Result<()>,
 }
 async fn settle_domain(operation: Operation<Result<()>>) -> DomainSave {
@@ -139,6 +140,7 @@ async fn settle_domain(operation: Operation<Result<()>>) -> DomainSave {
     DomainSave {
         effect: actual.effect,
         cleanup_incomplete: actual.cleanup_incomplete,
+        unchanged_verified: false,
         result,
     }
 }
@@ -423,6 +425,34 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
     ) -> Result<DomainSave> {
+        self.save_domain_with_policy(expected, document, false)
+            .await
+    }
+
+    pub(super) async fn save_operator_domain(
+        &self,
+        expected: Arc<SessionDocument>,
+        document: Arc<SessionDocument>,
+    ) -> Result<DomainSave> {
+        self.save_domain_with_policy(expected, document, true).await
+    }
+
+    fn verify_domain(&self, ctx: &Context, expected: &SessionDocument) -> Result<()> {
+        let current = self
+            .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
+            .ok_or(Error::InvalidState)?;
+        if SessionDocument::parse(&current).map_err(|_| Error::InvalidState)? != *expected {
+            return Err(Error::InvalidState);
+        }
+        Ok(())
+    }
+
+    async fn save_domain_with_policy(
+        &self,
+        expected: Arc<SessionDocument>,
+        document: Arc<SessionDocument>,
+        keep_when_unchanged: bool,
+    ) -> Result<DomainSave> {
         let bytes = document.to_json().map_err(|_| Error::InvalidState)?;
         // No work is accepted before this exclusion/admission. After pool.start,
         // a bounded monitor owns the Operation, not the caller's reply future.
@@ -433,6 +463,7 @@ impl StateFiles {
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
         let files = self.clone();
+        let before = keep_when_unchanged.then(|| expected.clone());
         let operation = self
             .pool
             .start(IO_TIMEOUT, move |ctx| {
@@ -444,14 +475,7 @@ impl StateFiles {
                         let _ = gate.release.recv();
                         ctx.ensure_live().map_err(|_| Error::Persistence)?;
                     }
-                    let current = files
-                        .read(ctx, "session.json", sodashitsu_domain::MAX_DOCUMENT_BYTES)?
-                        .ok_or(Error::InvalidState)?;
-                    if SessionDocument::parse(&current).map_err(|_| Error::InvalidState)?
-                        != *expected
-                    {
-                        return Err(Error::InvalidState);
-                    }
+                    files.verify_domain(ctx, &expected)?;
                     let parent = files.lease.parent(ctx)?;
                     let write =
                         PreparedWrite::prepare(ctx, &parent, Path::new("session.json"), &bytes)
@@ -481,20 +505,42 @@ impl StateFiles {
                 };
                 Ok(work())
             })
-            .map_err(|_| Error::Persistence)?;
+            .map_err(|_| {
+                if keep_when_unchanged {
+                    Error::Busy
+                } else {
+                    Error::Persistence
+                }
+            })?;
         let owner = DomainOwner {
             files: self.clone(),
             _permit: permit,
         };
         let (send, receive) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let report = settle_domain(operation).await;
+            let mut report = settle_domain(operation).await;
             let failed = report.result.is_err();
             let replaced = report.effect == TargetEffect::Replaced;
-            // Transfer a replaced report to the Hub before revoking scope.
-            // If no receiver remains, this monitor owns the failure instead.
+            if failed
+                && report.effect == TargetEffect::None
+                && !report.cleanup_incomplete
+                && let Some(before) = before
+            {
+                // The previous worker might have expired before it could reread
+                // the file. Use a fresh bounded operation under the same lease.
+                let files = owner.files.clone();
+                if let Ok(verify) = owner
+                    .files
+                    .pool
+                    .start(IO_TIMEOUT, move |ctx| Ok(files.verify_domain(ctx, &before)))
+                {
+                    report.unchanged_verified = settle(verify).await.is_ok();
+                }
+            }
+            let recoverable = report.unchanged_verified;
+            // Give the Hub a completed replacement before revoking old scope.
             let absent = send.send(report).is_err();
-            if failed && (!replaced || absent) {
+            if failed && !recoverable && (!replaced || absent) {
                 owner.files.clients.fault();
             }
             drop(owner);
@@ -684,6 +730,7 @@ mod tests {
             DomainSave {
                 effect: TargetEffect::Replaced,
                 cleanup_incomplete: false,
+                unchanged_verified: false,
                 result: Ok(())
             }
         );

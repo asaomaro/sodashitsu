@@ -325,7 +325,15 @@ impl State {
         expected: Arc<SessionDocument>,
         document: SessionDocument,
     ) -> Result<Publication> {
-        Self::publish_domain(&self.source, &self.files, &self.clients, expected, document).await
+        Self::publish_domain(
+            &self.source,
+            &self.files,
+            &self.clients,
+            expected,
+            document,
+            false,
+        )
+        .await
     }
 
     async fn publish_domain(
@@ -334,16 +342,25 @@ impl State {
         clients: &Clients,
         expected: Arc<SessionDocument>,
         document: SessionDocument,
+        operator_launch: bool,
     ) -> Result<Publication> {
         let document = Arc::new(document);
         source.prepare_publish(&expected)?;
-        let mut saved = files
-            .save_domain(expected.clone(), document.clone())
-            .await?;
+        let mut saved = if operator_launch {
+            files
+                .save_operator_domain(expected.clone(), document.clone())
+                .await?
+        } else {
+            files
+                .save_domain(expected.clone(), document.clone())
+                .await?
+        };
         #[cfg(test)]
         files.before_domain_publish().await;
         if saved.effect != sodashitsu_persist::TargetEffect::Replaced {
-            clients.fault();
+            if !saved.unchanged_verified {
+                clients.fault();
+            }
             saved.result = Err(saved.result.err().unwrap_or(Error::Persistence));
             return Ok(Publication {
                 saved,
