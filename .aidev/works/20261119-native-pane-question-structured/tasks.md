@@ -6,7 +6,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 厳密型、Unicode境界、不完全な回答、結果とフォームの相関。
   検証: 有効と無効な定義、複合型と従来型、重複、空と省略、同一応答、最大10,000コードポイントと48KiBの集約。
-- [ ] T2: サーバーとCLIの本来の入出力へ接続する。
+- [x] T2: サーバーとCLIの本来の入出力へ接続する。
   対象: runtime/ws/questions.rs、runtime/ws.rs、runtime/http.rs、runtime/questions.rs、sodactl/src/pane_question.rs と関連試験。
   依存: T1
   AC: AC1, AC2, AC3, AC4, AC5

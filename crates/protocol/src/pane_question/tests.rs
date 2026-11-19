@@ -23,12 +23,18 @@ fn parses_three_kinds_and_preserves_valid_answers_through_cli_result() {
     let form = parse(&fixture()).unwrap();
     let input = json!({"mode":"fast","areas":["two","one"],"text":"<literal>\n通常の内容"});
     let answers = form.answers(input.clone()).unwrap();
-    let result = Outcome::Answered { answers }.encode().unwrap();
+    let result = Outcome::Answered {
+        answers,
+        edited: Vec::new(),
+    }
+    .encode()
+    .unwrap();
     assert!(result.ends_with(b"\n"));
     let decoded = Outcome::parse(&result).unwrap();
-    let Outcome::Answered { answers } = decoded else {
+    let Outcome::Answered { answers, edited } = decoded else {
         panic!("wrong outcome");
     };
+    assert!(edited.is_empty());
     form.check_answers(&answers).unwrap();
     assert_eq!(serde_json::to_value(answers).unwrap(), input);
 
@@ -153,7 +159,11 @@ fn directly_decoded_answers_cannot_bypass_the_size_limit() {
     let answers: Answers = serde_json::from_value(Value::Object(direct)).unwrap();
     assert!(matches!(form.check_answers(&answers), Err(Error::Limit)));
     assert!(matches!(
-        Outcome::Answered { answers }.encode(),
+        Outcome::Answered {
+            answers,
+            edited: Vec::new()
+        }
+        .encode(),
         Err(Error::Limit)
     ));
 }
@@ -304,4 +314,41 @@ fn maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit() {
     let form = parse(&definition).unwrap();
     let line = Open::new(100, form).unwrap().encode().unwrap();
     assert!(Open::parse(&line).is_ok());
+}
+
+#[test]
+fn outcome_links_edited_ids_to_the_canonical_responses_and_current_form() {
+    let form = parse(&structured()).unwrap();
+    let result = form.answer_outcome(structured_answers()).unwrap();
+    let wire = result.encode().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&wire).unwrap()["edited"],
+        json!(["draft"])
+    );
+    let received = Outcome::parse(&wire).unwrap();
+    form.check_outcome(&received).unwrap();
+
+    let mut input = structured_answers();
+    input["draft"] = json!("意見\t");
+    let same = form.answer_outcome(input).unwrap();
+    let same_wire = serde_json::from_slice::<Value>(&same.encode().unwrap()).unwrap();
+    assert!(same_wire.get("edited").is_none());
+    assert_eq!(same_wire["answers"]["draft"], "意見");
+    form.check_outcome(&same).unwrap();
+
+    let mut forged: Value = serde_json::from_slice(&wire).unwrap();
+    forged.as_object_mut().unwrap().remove("edited");
+    let mut raw = forged.to_string();
+    raw.push('\n');
+    assert!(
+        form.check_outcome(&Outcome::parse(raw.as_bytes()).unwrap())
+            .is_err()
+    );
+    forged["edited"] = json!(["draft", "draft"]);
+    let mut raw = forged.to_string();
+    raw.push('\n');
+    assert!(matches!(
+        Outcome::parse(raw.as_bytes()),
+        Err(Error::Invalid)
+    ));
 }

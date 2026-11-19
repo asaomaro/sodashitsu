@@ -99,9 +99,10 @@ async fn actual_current_pane_question_is_published_and_commits_one_valid_result(
         result => panic!("expected one valid response: {result:?}"),
     };
     let answer = question.wait().await.unwrap();
-    let Outcome::Answered { answers } = answer else {
+    let Outcome::Answered { answers, edited } = answer else {
         panic!("expected an answer")
     };
+    assert!(edited.is_empty());
     assert_eq!(
         serde_json::to_value(answers).unwrap(),
         json!({"result":winner})

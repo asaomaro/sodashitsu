@@ -10,7 +10,7 @@ use std::{
 pub const FORM_BYTES: usize = 48 * 1024;
 pub const OPEN_LINE_BYTES: usize = FORM_BYTES + 64;
 pub const ANSWER_BYTES: usize = 48 * 1024;
-pub const RESULT_LINE_BYTES: usize = ANSWER_BYTES + 128;
+pub const RESULT_LINE_BYTES: usize = ANSWER_BYTES + 1024;
 pub const DEFAULT_TIMEOUT_MS: u64 = 540_000;
 const MIN_TIMEOUT_MS: u64 = 100;
 const MAX_TIMEOUT_MS: u64 = 600_000;
@@ -408,6 +408,41 @@ impl Form {
         }
         answers.check_size()
     }
+
+    pub fn answer_outcome(&self, value: Value) -> Result<Outcome> {
+        let answers = self.answers(value)?;
+        let edited = self.edited_ids(&answers);
+        Ok(Outcome::Answered { answers, edited })
+    }
+
+    pub fn check_outcome(&self, outcome: &Outcome) -> Result<()> {
+        if let Outcome::Answered { answers, edited } = outcome {
+            self.check_answers(answers)?;
+            if *edited != self.edited_ids(answers)
+                || self.0.questions.iter().any(|question| {
+                    question.kind == Kind::Edit
+                        && matches!(answers.0.get(&question.id), Some(Answer::Text(value))
+                            if value.trim_end().len() != value.len())
+                })
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
+
+    fn edited_ids(&self, answers: &Answers) -> Vec<String> {
+        self.0
+            .questions
+            .iter()
+            .filter(|question| {
+                question.kind == Kind::Edit
+                    && matches!(answers.0.get(&question.id), Some(Answer::Text(value))
+                        if value != question.text.as_deref().unwrap_or_default().trim_end())
+            })
+            .map(|question| question.id.clone())
+            .collect()
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -484,27 +519,43 @@ pub enum Unavailable {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {
-    Answered { answers: Answers },
-    Cancelled { reason: Cancellation },
+    Answered {
+        answers: Answers,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edited: Vec<String>,
+    },
+    Cancelled {
+        reason: Cancellation,
+    },
     Timeout {},
-    Unavailable { reason: Unavailable },
+    Unavailable {
+        reason: Unavailable,
+    },
 }
 
 impl Outcome {
     pub fn parse(line: &[u8]) -> Result<Self> {
         let result: Self = decode_line(line, RESULT_LINE_BYTES)?;
-        result.check_answer_size()?;
+        result.check_boundaries()?;
         Ok(result)
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        self.check_answer_size()?;
+        self.check_boundaries()?;
         line(self, RESULT_LINE_BYTES)
     }
 
-    fn check_answer_size(&self) -> Result<()> {
-        if let Self::Answered { answers } = self {
+    fn check_boundaries(&self) -> Result<()> {
+        if let Self::Answered { answers, edited } = self {
             answers.check_size()?;
+            let mut ids = HashSet::new();
+            if edited.len() > QUESTION_COUNT
+                || edited
+                    .iter()
+                    .any(|id| !identifier(id) || !answers.0.contains_key(id) || !ids.insert(id))
+            {
+                return Err(Error::Invalid);
+            }
         }
         Ok(())
     }

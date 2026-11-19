@@ -14,3 +14,10 @@ CHECK: ok
 FINDINGS: 0
 
 最大構成の定義は1500ノードでLimit、2048ノードで成功。フォームと回答のRust試験9件が通った。[負対照](negative-table-nodes.log)
+
+### T2
+
+CHECK: ok
+FINDINGS: 0
+
+現行接続の質問で長いUTF-8定義・回答、編集IDのサーバー算出、CLIと同じ再照合、通常メソッドの枠を確認した。プロトコル10件、サーバー13件、CLI1件が通過。

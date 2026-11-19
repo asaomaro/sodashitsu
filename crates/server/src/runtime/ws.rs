@@ -26,6 +26,15 @@ mod questions;
 pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
 pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 const TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
+const ORDINARY_INPUT_BYTES: usize = 16 * 1024;
+
+pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
+    #[cfg(target_os = "linux")]
+    if _shared.actor.is_none() {
+        return questions::RESPOND_BYTES;
+    }
+    ORDINARY_INPUT_BYTES
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
@@ -640,8 +649,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Message::Text(text) => match sodashitsu_protocol::json::parse(
                         text.as_bytes(),
                         sodashitsu_protocol::json::Limits {
-                            input_bytes: 16 * 1024,
-                            output_bytes: 16 * 1024,
+                            input_bytes: client_message_bytes(&shared),
+                            output_bytes: client_message_bytes(&shared),
                             max_depth: 12,
                             max_nodes: 4096,
                         },
@@ -658,7 +667,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     _ => break,
                 };
                 let maximum = match request.method {
-                    Method::PaneInput => 16 * 1024,
+                    Method::PaneInput => ORDINARY_INPUT_BYTES,
                     Method::DisplaySubscribe => 8192,
                     #[cfg(target_os = "linux")]
                     Method::QuestionRespond => questions::RESPOND_BYTES,

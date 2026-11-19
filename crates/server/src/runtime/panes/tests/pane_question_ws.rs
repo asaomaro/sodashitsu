@@ -325,3 +325,84 @@ async fn full_question_list_fits_the_websocket_with_long_origin_labels() {
     screen.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pane_question_structured_forms_use_the_large_scoped_socket_frames() {
+    use sodashitsu_protocol::pane_question::{Form, Open, Outcome};
+    use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let subscribed = screen.call("question_subscribe", None).await;
+    assert_eq!(subscribed["result"]["questions"], json!([]));
+
+    let initial = "🗾".repeat(10_000);
+    let changed = "🚢".repeat(9_998);
+    let choices = json!([{"value":"a","label":"A"},{"value":"b","label":"B"}]);
+    let definition = json!({
+        "title":"Structured form",
+        "questions":[
+            {"id":"edit","type":"edit","label":"Draft","required":true,"text":initial,"rows":4},
+            {"id":"rank","type":"rank","label":"Order","required":true,"options":choices},
+            {"id":"table","type":"table","label":"Plan","required":true,"options":choices,
+             "rows":[{"value":"top","label":"Top"},{"value":"bottom","label":"Bottom","default":"b"}]},
+            {"id":"plain","type":"text","label":"Plain","required":false}
+        ]
+    });
+    let form = Form::parse(definition.to_string().as_bytes()).unwrap();
+    let line = Open::new(30_000, form).unwrap().encode().unwrap();
+    assert!(line.len() > 16 * 1024);
+    let peer = ask(&f, f.pane, &line, true).await;
+    screen.changed().await;
+    let listed = screen.call("question_list", None).await;
+    let question = &listed["result"]["questions"][0];
+    let id = &question["id"];
+    let run = &question["origin"]["run_id"];
+    let read_form = screen.call("question_read", Some(json!({"id":id}))).await;
+    assert_eq!(read_form["result"]["form"], definition);
+    let mut response = json!({"id":id,"run_id":run,"action":"answer","answers":{
+        "edit": format!("{changed}\t　"),
+        "rank":["b","a"],
+        "table":{"top":"b"},
+        "plain":"same frame"
+    }});
+    let denied = screen
+        .call("question_respond", Some(response.clone()))
+        .await;
+    assert_eq!(denied["error"]["code"], "invalid_request");
+    response["answers"]["table"]["bottom"] = json!("a");
+    let accepted = screen
+        .call("question_respond", Some(response.clone()))
+        .await;
+    assert_eq!(accepted["result"]["accepted"], true);
+    let reply = read(peer).await;
+    let result = Outcome::parse(&reply).unwrap();
+    let form = Form::parse(definition.to_string().as_bytes()).unwrap();
+    form.check_outcome(&result).unwrap();
+    response["answers"]["edit"] = json!(changed);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&reply).unwrap(),
+        json!({"status":"answered","edited":["edit"], "answers":response["answers"]})
+    );
+
+    let oversized_ordinary = json!({
+        "id":99, "method":"state_read", "params":{"unused":"a".repeat(17 * 1024)}
+    });
+    screen
+        .ws
+        .send(Message::Text(oversized_ordinary.to_string().into()))
+        .await
+        .unwrap();
+    let closed = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Message::Close(frame) = screen.ws.next().await.unwrap().unwrap() {
+                return frame.unwrap().code;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(closed, CloseCode::Policy);
+    drop(screen);
+    f.finish().await;
+}

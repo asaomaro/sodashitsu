@@ -337,12 +337,10 @@ impl Screen {
             return Err(Error::NotFound);
         }
         let outcome = match answers {
-            Some(answers) => Outcome::Answered {
-                answers: read
-                    .form
-                    .answers(answers)
-                    .map_err(|_| Error::InvalidInput)?,
-            },
+            Some(answers) => read
+                .form
+                .answer_outcome(answers)
+                .map_err(|_| Error::InvalidInput)?,
             None => Outcome::Cancelled {
                 reason: Cancellation::ScreenCancelled,
             },

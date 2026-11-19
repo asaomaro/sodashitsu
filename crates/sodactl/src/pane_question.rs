@@ -92,10 +92,8 @@ mod linux {
             .await
             .map_err(|_| network("current pane question timed out"))?
         })?;
-        if let Outcome::Answered { answers } = &outcome {
-            form.check_answers(answers)
-                .map_err(|_| network("current pane answer is invalid"))?;
-        }
+        form.check_outcome(&outcome)
+            .map_err(|_| network("current pane answer is invalid"))?;
         let result = outcome
             .encode()
             .map_err(|_| network("current pane question result is invalid"))?;
