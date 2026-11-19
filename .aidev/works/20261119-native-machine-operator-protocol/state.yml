@@ -1,0 +1,10 @@
+schema: 11
+slug: native-machine-operator-protocol
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261118-native-machine-connections]
+harnessRev: 197e65302d9d

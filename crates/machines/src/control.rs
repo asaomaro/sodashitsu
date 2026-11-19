@@ -28,6 +28,7 @@ pub enum ChannelKind {
     Http,
     Ws,
     Summary,
+    OperatorRequests,
 }
 impl ChannelKind {
     pub fn as_str(self) -> &'static str {
@@ -35,6 +36,7 @@ impl ChannelKind {
             Self::Http => "http",
             Self::Ws => "ws",
             Self::Summary => "summary",
+            Self::OperatorRequests => "operator-requests",
         }
     }
     fn parse(v: &Value) -> Result<Self> {
@@ -42,6 +44,7 @@ impl ChannelKind {
             "http" => Ok(Self::Http),
             "ws" => Ok(Self::Ws),
             "summary" => Ok(Self::Summary),
+            "operator-requests" => Ok(Self::OperatorRequests),
             _ => Err(Error::Invalid),
         }
     }
@@ -116,6 +119,7 @@ impl ErrorCode {
         }
     }
 }
+pub const OPERATOR_REQUESTS_CAPABILITY: &str = "operator-requests-v1";
 pub const CAPABILITIES: [&str; 5] = [
     "workspace-v1",
     "terminal-v1",

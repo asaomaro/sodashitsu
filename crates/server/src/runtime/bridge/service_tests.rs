@@ -634,6 +634,23 @@ async fn summary_is_metadata_only_and_changes_only_on_actual_source_publication(
 }
 
 #[tokio::test]
+async fn typed_operator_request_open_is_unsupported_until_its_handler_is_enabled() {
+    let f = Fixture::new().await;
+    let mut connection = f.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await;
+    assert!(matches!(
+        connection
+            .try_open(realm.realm_id, ChannelKind::OperatorRequests)
+            .await,
+        Err(ErrorCode::Unsupported)
+    ));
+    let ordinary = connection.open(realm.realm_id, ChannelKind::Http).await;
+    drop(ordinary);
+    connection.finish().await;
+    f.finish().await;
+}
+
+#[tokio::test]
 async fn idle_summary_close_joins_its_job_and_allows_a_new_summary_on_the_same_live_link() {
     let f = Fixture::new().await;
     let mut connection = f.connection().await;

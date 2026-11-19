@@ -1,8 +1,40 @@
 use sodashitsu_machines::{
     RemoteDirectory, ResumeToken,
-    control::{CAPABILITIES, ChannelKind, Control, ErrorCode, Reason, Role},
+    control::{
+        CAPABILITIES, ChannelKind, Control, ErrorCode, OPERATOR_REQUESTS_CAPABILITY, Reason, Role,
+    },
     wire::{Decoder, Encoder, Kind},
 };
+
+#[test]
+fn dedicated_operator_request_channel_is_typed_without_advertising_its_future_handler() {
+    let open = Control::Open {
+        request_id: id(2),
+        realm_id: id(3),
+        kind: ChannelKind::OperatorRequests,
+    };
+    let raw = open.encode().unwrap();
+    assert!(matches!(
+        Control::parse(open.kind(), &raw).unwrap(),
+        Control::Open { request_id, realm_id, kind: ChannelKind::OperatorRequests }
+            if request_id == id(2) && realm_id == id(3)
+    ));
+    assert!(
+        std::str::from_utf8(&raw)
+            .unwrap()
+            .contains("\"kind\":\"operator-requests\"")
+    );
+    assert!(!CAPABILITIES.contains(&OPERATOR_REQUESTS_CAPABILITY));
+    let hello = Control::Hello {
+        server_instance_id: id(1),
+        capabilities: vec![
+            "workspace-v1".into(),
+            "terminal-v1".into(),
+            OPERATOR_REQUESTS_CAPABILITY.into(),
+        ],
+    };
+    assert!(hello.encode().is_err());
+}
 use uuid::Uuid;
 fn id(n: u128) -> Uuid {
     Uuid::from_u128(0xa0000000000040008000000000000000 | n)
