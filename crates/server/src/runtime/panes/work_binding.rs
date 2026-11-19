@@ -2,7 +2,7 @@
 use super::owner::BindingRun;
 use crate::runtime::agents::{Failure, Result, Target};
 use sodashitsu_protocol::agent_report::State;
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 pub(in crate::runtime) struct BindingScope {
     target: Target,
@@ -33,6 +33,13 @@ impl BindingScope {
 
     pub(in crate::runtime) fn check_report(&self) -> Result<&State> {
         self.target.with_current(|| self.check_live_report())
+    }
+
+    pub(in crate::runtime) fn is_for(
+        &self,
+        context: &Arc<crate::runtime::agents::Context>,
+    ) -> bool {
+        self.target.is_for(context)
     }
 
     /// Call only while checking the actual session and current Source elsewhere.

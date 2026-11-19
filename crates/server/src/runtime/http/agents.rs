@@ -12,6 +12,8 @@ const REPORTED: &str = "/api/v1/agents/reported";
 #[cfg(target_os = "linux")]
 const SUBAGENTS: &str = "/api/v1/agents/subagents";
 #[cfg(target_os = "linux")]
+const USAGE: &str = "/api/v1/agents/usage";
+#[cfg(target_os = "linux")]
 const REPORT_RESPONSE_BYTES: usize = 24 * 1024;
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
@@ -19,7 +21,8 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
     #[cfg(target_os = "linux")]
     let router = router
         .route(REPORTED, post(reported))
-        .route(SUBAGENTS, post(subagents));
+        .route(SUBAGENTS, post(subagents))
+        .route(USAGE, post(usage));
     router.layer(DefaultBodyLimit::max(limits::REQUEST_BYTES))
 }
 fn known(path: &str) -> bool {
@@ -31,7 +34,7 @@ fn known(path: &str) -> bool {
 }
 #[cfg(target_os = "linux")]
 fn report_read_path(path: &str) -> bool {
-    matches!(path, REPORTED | SUBAGENTS)
+    matches!(path, REPORTED | SUBAGENTS | USAGE)
 }
 fn namespace(path: &str) -> bool {
     path == "/api/v1/agents" || path.starts_with("/api/v1/agents/")
@@ -65,6 +68,10 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     None
 }
 pub(super) fn body_limit(request: &Request) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if request.uri().path() == USAGE {
+        return Some(crate::runtime::agent_usage::REQUEST_BYTES);
+    }
     known(request.uri().path()).then_some(limits::REQUEST_BYTES)
 }
 #[derive(Clone, Copy)]
@@ -143,6 +150,26 @@ async fn reported(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: B
 #[cfg(target_os = "linux")]
 async fn subagents(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
     read_report(shared, headers, body, ReportKind::Subagents).await
+}
+
+#[cfg(target_os = "linux")]
+async fn usage(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
+    let deadline = crate::runtime::agent_usage::deadline();
+    let result = async {
+        if shared.actor.is_some() {
+            return Err(Failure::NotFound);
+        }
+        let target = bind_request(&shared, &headers, &body)?;
+        let request = target.request();
+        let scope = shared.panes.binding_scope(target).await?;
+        let reading = shared.agent_usage.read(scope, deadline).await?;
+        let body = reading
+            .encode(request.workspace_id(), request.pane_id(), request.run_id())
+            .map_err(|_| Failure::Internal)?;
+        Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+    }
+    .await;
+    result.unwrap_or_else(error)
 }
 
 #[cfg(target_os = "linux")]

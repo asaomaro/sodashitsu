@@ -1,4 +1,6 @@
 //! One native owner of current state, authentication and bounded native transport.
+#[cfg(target_os = "linux")]
+mod agent_usage;
 mod agents;
 mod apps;
 mod artifacts;
@@ -123,6 +125,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     work_memory_body: Arc<tokio::sync::Semaphore>,
     agents: Arc<agents::Context>,
+    #[cfg(target_os = "linux")]
+    agent_usage: Arc<agent_usage::Broker>,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -303,10 +307,15 @@ impl Server {
         )
         .map_err(|_| Error::Internal)?;
         let panes = Arc::new(panes);
+        let agents = panes.agent_context();
+        #[cfg(target_os = "linux")]
+        let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
         let work_binding = work_binding::Broker::new(panes.clone(), files.clone(), clients.clone());
         let shared = Arc::new(Shared {
-            agents: panes.agent_context(),
+            agents,
+            #[cfg(target_os = "linux")]
+            agent_usage,
             auth,
             clients: clients.clone(),
             files,

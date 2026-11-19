@@ -1,0 +1,216 @@
+//! Own usage-record I/O for an authenticated current pane conversation.
+use super::{
+    agents::{self, Failure, Result},
+    lifecycle::{Clients, Status},
+    panes::BindingScope,
+};
+use sodashitsu_agent_usage::Sources;
+use sodashitsu_persist::{
+    Kind,
+    operation::{OperationPool, Outcome},
+};
+use sodashitsu_protocol::{
+    agent_report::State as Parent,
+    agent_usage::{Reading, State},
+};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
+
+const CAPACITY: u32 = 2;
+const TIME: Duration = Duration::from_secs(4);
+pub(super) const REQUEST_BYTES: usize = 1024;
+
+pub(super) fn deadline() -> Instant {
+    Instant::now() + TIME
+}
+
+pub(super) struct Broker {
+    clients: Arc<Clients>,
+    agents: Arc<agents::Context>,
+    sources: Arc<Sources>,
+    pool: OperationPool,
+    slots: Arc<Semaphore>,
+    #[cfg(test)]
+    fixture: std::sync::Mutex<Option<Arc<Sources>>>,
+    #[cfg(test)]
+    test_adoption: std::sync::Mutex<Option<Arc<TestAdoption>>>,
+}
+
+impl Broker {
+    pub(super) fn new(clients: Arc<Clients>, agents: Arc<agents::Context>) -> Arc<Self> {
+        Arc::new(Self {
+            clients,
+            agents,
+            sources: Arc::new(Sources::from_environment()),
+            pool: OperationPool::new(),
+            slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            #[cfg(test)]
+            fixture: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            test_adoption: std::sync::Mutex::new(None),
+        })
+    }
+
+    pub(super) async fn drain(&self) -> super::Result<()> {
+        let _all = self
+            .slots
+            .acquire_many(CAPACITY)
+            .await
+            .map_err(|_| super::Error::ShutdownIncomplete)?;
+        self.slots.close();
+        Ok(())
+    }
+
+    pub(super) async fn read(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+    ) -> Result<Reading> {
+        if !scope.is_for(&self.agents) {
+            return Err(Failure::Unauthorized);
+        }
+        if self.clients.status() != Status::Running || Instant::now() >= deadline {
+            return Err(Failure::Cancelled);
+        }
+        if !matches!(scope.check_report()?, Parent::Reported { .. }) {
+            return Ok(Reading {
+                state: State::Unreported,
+                partial: false,
+            });
+        }
+        let slot = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
+        let (send, receive) = oneshot::channel();
+        tokio::spawn(self.clone().run(scope, deadline, slot, send));
+        receive.await.map_err(|_| Failure::Internal)?
+    }
+
+    fn sources(&self) -> Arc<Sources> {
+        #[cfg(test)]
+        if let Some(sources) = self.fixture.lock().unwrap().as_ref() {
+            return sources.clone();
+        }
+        self.sources.clone()
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+        _slot: OwnedSemaphorePermit,
+        mut reply: oneshot::Sender<Result<Reading>>,
+    ) {
+        let mut shutdown = self.clients.subscribe();
+        let mut revocations = self.clients.revocations();
+        if reply.is_closed() {
+            return;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let operation = scope.check_report().cloned().and_then(|state| {
+            let Parent::Reported {
+                engine, session, ..
+            } = state
+            else {
+                return Err(Failure::Changed);
+            };
+            if self.clients.status() != Status::Running || remaining.is_zero() {
+                return Err(Failure::Cancelled);
+            }
+            let sources = self.sources();
+            self.pool
+                .start(remaining, move |context| {
+                    sources.read(context, engine, &session)
+                })
+                .map_err(persist_failure)
+        });
+        let operation = match operation {
+            Ok(operation) => operation,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return;
+            }
+        };
+
+        let cancellation = operation.cancellation();
+        let wait = operation.wait();
+        tokio::pin!(wait);
+        let output = tokio::select! { biased;
+            _ = reply.closed() => { cancellation.cancel(); wait.await },
+            _ = shutdown.changed() => { cancellation.cancel(); wait.await },
+            _ = stale(&mut revocations, &scope) => { cancellation.cancel(); wait.await },
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => { cancellation.cancel(); wait.await },
+            result = &mut wait => result,
+        };
+        let reading = match output {
+            Outcome::Finished(result) => result.map_err(persist_failure),
+            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Cancelled),
+            Outcome::CommitInProgress(pending) => {
+                let _ = pending.wait().await;
+                Err(Failure::Internal)
+            }
+        };
+        #[cfg(test)]
+        self.before_adoption(deadline).await;
+        let result = scope.check_report().and_then(|_| {
+            if self.clients.status() != Status::Running || Instant::now() >= deadline {
+                return Err(Failure::Cancelled);
+            }
+            reading
+        });
+        let _ = reply.send(result);
+        cancellation.settled().await;
+    }
+}
+
+async fn stale(revocations: &mut watch::Receiver<()>, scope: &BindingScope) {
+    while scope.check_report().is_ok() {
+        if revocations.changed().await.is_err() {
+            break;
+        }
+    }
+}
+
+fn persist_failure(error: sodashitsu_persist::Error) -> Failure {
+    match error.kind {
+        Kind::PoolFull => Failure::Busy,
+        Kind::Cancelled | Kind::TimedOut | Kind::InvalidTimeout => Failure::Cancelled,
+        Kind::ParentChanged | Kind::IdentityChanged | Kind::ConditionChanged => Failure::Changed,
+        _ => Failure::Internal,
+    }
+}
+
+#[cfg(test)]
+pub(super) struct TestAdoption {
+    pub(super) ready: tokio::sync::Notify,
+    pub(super) resume: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl Broker {
+    pub(super) fn fixture_sources(&self, sources: Sources) {
+        *self.fixture.lock().unwrap() = Some(Arc::new(sources));
+    }
+
+    pub(super) fn adoption_fixture(&self) -> Arc<TestAdoption> {
+        let gate = Arc::new(TestAdoption {
+            ready: tokio::sync::Notify::new(),
+            resume: tokio::sync::Notify::new(),
+        });
+        *self.test_adoption.lock().unwrap() = Some(gate.clone());
+        gate
+    }
+
+    async fn before_adoption(&self, deadline: Instant) {
+        let gate = self.test_adoption.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.ready.notify_one();
+            let _ = tokio::time::timeout_at(deadline.into(), gate.resume.notified()).await;
+        }
+    }
+}

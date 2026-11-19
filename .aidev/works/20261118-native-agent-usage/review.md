@@ -19,3 +19,18 @@ CHECK: ok
 FINDINGS: 0
 
 物理パス、通常ファイルとリンク、実同一FD・変更時の失敗、日付と会話ID、探索と読取りの総量を確認した。
+
+### T3 R1
+
+CHECK: findings
+FINDINGS: 1
+- [must] 別サーバーの有効なBindingScopeを渡すと、この所有者のSourcesを読める。 — 根拠: runtime/agent_usage.rs [conv:-]
+
+BindingScopeを発行したContextが利用状況の所有者と同じことを照合し、別の実サーバーの有効なscopeを拒否する試験を追加した。
+
+### T3 R2
+
+CHECK: ok
+FINDINGS: 0
+
+同じサーバーが発行した実資格だけを使用し、I/O所有と配信前の再検査を行うことを確認した。

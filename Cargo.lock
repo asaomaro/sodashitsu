@@ -2073,6 +2073,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sodashitsu-agent-observation",
+ "sodashitsu-agent-usage",
  "sodashitsu-apps",
  "sodashitsu-artifacts",
  "sodashitsu-display",

@@ -371,3 +371,175 @@ async fn real_logout_after_admission_prevents_disclosure_before_the_deadline() {
     assert_eq!(shared.panes.report_reads.available_permits(), 4);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_agent_usage_is_private_and_uses_the_current_parent_report() {
+    use sodashitsu_agent_usage::Sources;
+    use std::time::Duration;
+
+    const CODEX_ID: &str = "0452ef55-ed70-4f22-9fd7-0c2b457f8f2e";
+    let f = AgentHttpFixture::new().await;
+    let home = f.root.join("usage-fixture-home");
+    let claude_dir = home.join(".claude/projects/project");
+    let codex_dir = home.join(".codex/sessions/2026/11/18");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    let claude = claude_dir.join(format!("{A_SESSION}.jsonl"));
+    let codex = codex_dir.join(format!("rollout-2026-11-18T01-02-03-{CODEX_ID}.jsonl"));
+    let claude_record = format!(
+        "{}\n",
+        json!({"type":"assistant","sessionId":A_SESSION,"message":{
+            "id":"msg_current_usage","model":"claude-test","content":"PRIVATE_PROMPT",
+            "usage":{"input_tokens":11,"output_tokens":2,"cache_read_input_tokens":3}
+        }})
+    );
+    let codex_record = format!(
+        "{}\n{}\n",
+        json!({"type":"session_meta","payload":{"id":CODEX_ID}}),
+        json!({"type":"event_msg","payload":{"type":"token_count","info":{
+            "total_token_usage":{"input_tokens":30,"output_tokens":6,"total_tokens":36,
+                                 "cached_input_tokens":10},
+            "last_token_usage":{"total_tokens":12},
+            "model_context_window":128
+        }}})
+    );
+    std::fs::write(&claude, &claude_record).unwrap();
+    std::fs::write(&codex, &codex_record).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(home), None, None));
+    let target = f.target();
+
+    let unreported = f.post("usage").json(&target).send().await.unwrap();
+    assert_eq!(unreported.headers()["cache-control"], "no-store");
+    assert_eq!(
+        unreported.json::<Value>().await.unwrap()["status"],
+        "unreported"
+    );
+    let anon = f
+        .client
+        .post(format!("{}/api/v1/agents/usage", f.server.url()))
+        .json(&target)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), StatusCode::UNAUTHORIZED);
+    let arbitrary = f
+        .post("usage")
+        .json(&json!({
+            "workspace_id": f.workspace,"pane_id":f.pane,"run_id":f.run,"path":claude,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(arbitrary.status(), StatusCode::BAD_REQUEST);
+    let oversized = f
+        .post("usage")
+        .header("content-type", "application/json")
+        .body(" ".repeat(crate::runtime::agent_usage::REQUEST_BYTES + 1))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let (address, mut request) = child_scope(&f.server, &f.secret(), f.pane).await;
+    request.operation = start(Engine::Claude, A_SESSION);
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::ReportAccepted(request.target)
+    );
+    let response = f.post("usage").json(&target).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let raw = response.text().await.unwrap();
+    for secret in ["PRIVATE_PROMPT", A_SESSION, "msg_current_usage", ".claude/"] {
+        assert!(!raw.contains(secret));
+    }
+    let usage: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(usage["run_id"], f.run.to_string());
+    assert_eq!(usage["usage"]["basis"], "transcript");
+    assert_eq!(usage["usage"]["tokens"]["total"], 16);
+    assert_eq!(usage["usage"]["breakdown"]["main"]["input"], 11);
+
+    let gate = f.server.shared.agent_usage.adoption_fixture();
+    let pending = tokio::spawn(f.post("usage").json(&target).send());
+    tokio::time::timeout(Duration::from_secs(3), gate.ready.notified())
+        .await
+        .unwrap();
+    let second_gate = f.server.shared.agent_usage.adoption_fixture();
+    let second_pending = tokio::spawn(f.post("usage").json(&target).send());
+    tokio::time::timeout(Duration::from_secs(3), second_gate.ready.notified())
+        .await
+        .unwrap();
+    let busy = f.post("usage").json(&target).send().await.unwrap();
+    assert_eq!(busy.status(), StatusCode::TOO_MANY_REQUESTS);
+    request.operation = start(Engine::Codex, CODEX_ID);
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::ReportAccepted(request.target)
+    );
+    gate.resume.notify_one();
+    second_gate.resume.notify_one();
+    for operation in [pending, second_pending] {
+        let response = operation.await.unwrap().unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"error":{"code":"agent_changed"}})
+        );
+    }
+    let usage: Value = f
+        .post("usage")
+        .json(&target)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(usage["usage"]["basis"], "cumulative");
+    assert_eq!(usage["usage"]["tokens"]["input"], 20);
+    assert_eq!(usage["usage"]["tokens"]["total"], 36);
+    assert_eq!(usage["usage"]["context"], json!({"tokens":12,"window":128}));
+
+    request.operation = end(Engine::Codex, CODEX_ID);
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::ReportAccepted(request.target)
+    );
+    let ended = f
+        .post("usage")
+        .json(&target)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(ended["status"], "unreported");
+    assert_eq!(ended["usage"], Value::Null);
+    assert_eq!(std::fs::read_to_string(claude).unwrap(), claude_record);
+    assert_eq!(std::fs::read_to_string(codex).unwrap(), codex_record);
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn actual_agent_usage_rejects_a_scope_from_another_runtime() {
+    let f = AgentHttpFixture::new().await;
+    let other = AgentHttpFixture::new().await;
+    let shared = &other.server.shared;
+    let caller = shared.agents.caller(other.secret()).unwrap();
+    let target = shared.agents.bind(caller, other.target()).unwrap();
+    let scope = shared.panes.binding_scope(target).await.unwrap();
+    assert!(scope.check_report().is_ok());
+    let result = f
+        .server
+        .shared
+        .agent_usage
+        .read(scope, crate::runtime::agent_usage::deadline())
+        .await;
+    assert_eq!(result, Err(agents::Failure::Unauthorized));
+    other.finish().await;
+    f.finish().await;
+}

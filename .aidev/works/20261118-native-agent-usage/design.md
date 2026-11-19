@@ -2,7 +2,7 @@
 
 ## 入口と表示値
 
-- `POST /api/v1/agents/usage` は通常ログインのCookieと、既存の完全な `workspace_id`、`pane_id`、`run_id` だけを受け付ける。本文は1KiB、余分・重複欄を拒否する。通常ログインの現行runと会話をHubのスコープで取得し、返答前にも資格・runと同じ会話の世代を検査する。匿名、ブリッジ、期限と古い対象は既存の定形失敗とする。（AC3、AC4）
+- `POST /api/v1/agents/usage` は通常ログインのCookieと、既存の完全な `workspace_id`、`pane_id`、`run_id` だけを受け付ける。本文は1KiB、余分・重複欄を拒否する。通常ログインの現行runと会話をHubのスコープで取得し、その発行元がこのサーバーのContextと同じことを受付で検査する。返答前にも資格・runと同じ会話の世代を検査する。匿名、ブリッジ、期限と古い対象は既存の定形失敗とする。（AC3、AC4）
 - 応答はversion 1、指定した3つのID、status、usageで、8KiBまで。statusは `recorded`、`unreported`、`unavailable`、`not_recorded`。後ろ3つはusageがnull。親が報告されていない場合はunreported、記録が安全に開けないか見つからない場合はunavailable、安全な記録の範囲を読んでも数値が無い場合はnot_recorded。探索や記録の範囲に達したときは `partial` を応答に明示する。失敗と成功ともにno-store。ログの場所、実会話ID、応答ID、プロンプト、例外の本文を返さない。（AC1、AC2、AC3、AC4）
 - usageは `engine`、 `basis`、 `model`、 `tokens`、 `breakdown`、 `context`。値の無いmodel・内訳・コンテキストはnull。tokensは安全にJSONで表現できる非負整数のinput/output/cache_read/cache_write/totalを保持し、推論があるときはreasoningを返す。Claudeのbasisはtranscript、Codexはcumulative。Claudeはmainとsubagentsの内訳を保持する。Codexは利用可能な直近の総数と窓の上限をcontextに保持する。（AC1、AC2）
 
