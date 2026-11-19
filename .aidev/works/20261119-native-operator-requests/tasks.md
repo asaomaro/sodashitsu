@@ -6,8 +6,8 @@
   AC: AC1, AC2, AC4
   点検: 完全ID、各actionの欄、対応エンジン、状態機械、秘密の応答と公開情報。
   検証: 5操作、余分・重複、不正な秘密、引受後の再引受・拒否、同じIDの結果、一覧と単独のサイズ。
-- [ ] T2: 通常ログイン・実run・物理PJに結び付けた台帳と処理所有者を実装する。
-  対象: `runtime/operator_requests.rs` とその子、`runtime/panes/work_binding.rs`。
+- [x] T2: 通常ログイン・実run・物理PJに結び付けた台帳と処理所有者を実装する。
+  対象: `runtime/operator_requests.rs` とその子、`runtime/{caller,mod}.rs`。
   依存: T1
   AC: AC1, AC2, AC3, AC4
   点検: 発行元、元の資格とrun、物理PJとSourceの世代、WebSocket接続とclaim、期限と直列採用、I/Oの取り消し。

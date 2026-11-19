@@ -49,6 +49,10 @@ impl CallerGrant {
         self.check()?;
         grant.check_session(&self.secret)
     }
+    pub(super) fn connection(&self, id: uuid::Uuid) -> Result<ConnectionGrant> {
+        self.check()?;
+        self.clients.connection(&self.auth, self.secret.clone(), id)
+    }
 }
 impl fmt::Debug for CallerGrant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -18,6 +18,8 @@ mod lifecycle;
 #[cfg(target_os = "linux")]
 mod machines;
 #[cfg(target_os = "linux")]
+mod operator_requests;
+#[cfg(target_os = "linux")]
 mod pane_invocation;
 mod panes;
 mod storage;

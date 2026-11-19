@@ -1,0 +1,363 @@
+//! Operator launch requests owned by this runtime's current authenticated actors.
+mod records;
+
+use super::{
+    agents,
+    caller::CallerGrant,
+    files,
+    lifecycle::{Clients, ConnectionGrant, Status},
+    panes::{BindingScope, Hub, Source},
+};
+use records::{Actor, Change, Records};
+use sha2::{Digest, Sha256};
+use sodashitsu_extension_host::controller::runtime::Clock;
+use sodashitsu_persist::{
+    Kind,
+    operation::{OperationPool, Outcome},
+};
+use sodashitsu_tasks::{
+    Id,
+    operator::{Claim, Create, Reply, Request},
+};
+use sodashitsu_workspace_files::{self as project, ProjectInstance};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+const CAPACITY: u32 = 2;
+const TIME: Duration = Duration::from_secs(4);
+
+pub(super) fn deadline() -> Instant {
+    Instant::now() + TIME
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Failure {
+    Invalid,
+    Unauthorized,
+    NotFound,
+    Changed,
+    Busy,
+    Cancelled,
+    Unavailable,
+    Internal,
+}
+
+type Result<T> = std::result::Result<T, Failure>;
+
+struct Origin {
+    caller: CallerGrant,
+    input: Create,
+    scope: BindingScope,
+    epoch: u64,
+    path: PathBuf,
+    project: ProjectInstance,
+}
+
+impl Origin {
+    fn current(&self, document: &sodashitsu_domain::SessionDocument) -> Result<()> {
+        if !self.caller.owner_current() {
+            return Err(Failure::Changed);
+        }
+        self.scope.check_snapshot(document).map_err(agent_failure)?;
+        self.scope.check_live_run().map_err(agent_failure)
+    }
+}
+
+pub(super) struct Broker {
+    panes: Arc<Hub>,
+    source: Source,
+    files: Arc<files::Broker>,
+    clients: Arc<Clients>,
+    clock: Arc<dyn Clock>,
+    records: Mutex<Records>,
+    slots: Arc<Semaphore>,
+    pool: OperationPool,
+}
+
+impl Broker {
+    pub(super) fn new(
+        panes: Arc<Hub>,
+        files: Arc<files::Broker>,
+        clients: Arc<Clients>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        let source = panes.source();
+        Self {
+            panes,
+            source,
+            files,
+            clients,
+            clock,
+            records: Mutex::default(),
+            slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            pool: OperationPool::new(),
+        }
+    }
+
+    pub(super) async fn drain(&self) -> super::Result<()> {
+        let _all = self
+            .slots
+            .acquire_many(CAPACITY)
+            .await
+            .map_err(|_| super::Error::ShutdownIncomplete)?;
+        self.slots.close();
+        self.records
+            .lock()
+            .map_err(|_| super::Error::Internal)?
+            .clear();
+        Ok(())
+    }
+
+    pub(super) async fn handle(
+        &self,
+        caller: CallerGrant,
+        connection: Option<Uuid>,
+        request: Request,
+        deadline: Instant,
+    ) -> Result<Reply> {
+        self.check(&caller, deadline)?;
+        match request {
+            Request::Create(input) => self.create(caller, input, deadline).await,
+            Request::List { workspace } => self.list(&caller, workspace, deadline),
+            change => {
+                let connection = caller
+                    .connection(connection.ok_or(Failure::Unauthorized)?)
+                    .map_err(runtime_failure)?;
+                let (id, change) = match change {
+                    Request::Claim { request } => {
+                        let mut bytes = [0; 32];
+                        getrandom::fill(&mut bytes).map_err(|_| Failure::Internal)?;
+                        (
+                            request,
+                            Change::Claim {
+                                secret: Claim::new(bytes),
+                                digest: digest(&bytes),
+                            },
+                        )
+                    }
+                    Request::Reject { request } => (request, Change::Reject),
+                    Request::Finish {
+                        request,
+                        claim,
+                        result,
+                    } => (
+                        request,
+                        Change::Finish {
+                            result,
+                            digest: digest(claim.bytes()),
+                        },
+                    ),
+                    _ => return Err(Failure::Internal),
+                };
+                self.change(&caller, &connection, id, change, deadline)
+                    .await
+            }
+        }
+    }
+
+    fn check(&self, caller: &CallerGrant, deadline: Instant) -> Result<()> {
+        if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
+            return Err(Failure::Unauthorized);
+        }
+        if Instant::now() >= deadline {
+            return Err(Failure::Cancelled);
+        }
+        caller.check().map_err(runtime_failure)
+    }
+
+    async fn create(&self, caller: CallerGrant, input: Create, deadline: Instant) -> Result<Reply> {
+        let target = input.target;
+        let workspace = target.workspace.as_uuid();
+        let context = self.panes.agent_context();
+        let request = sodashitsu_agent_observation::Request::new(
+            workspace,
+            target.pane.as_uuid(),
+            target.run.as_uuid(),
+        )
+        .map_err(|_| Failure::Invalid)?;
+        let target = context
+            .bind(caller.clone(), request)
+            .map_err(agent_failure)?;
+        let scope = tokio::time::timeout_at(deadline.into(), self.panes.binding_scope(target))
+            .await
+            .map_err(|_| Failure::Cancelled)?
+            .map_err(agent_failure)?;
+        let binding = self
+            .files
+            .inspection_binding(
+                &caller,
+                project::Id::parse(&workspace.to_string()).map_err(|_| Failure::Invalid)?,
+            )
+            .map_err(file_failure)?;
+        let epoch = binding.epoch();
+        if scope.workspace_epoch() != epoch {
+            return Err(Failure::Changed);
+        }
+        let path = PathBuf::from(binding.project());
+        let instance = self.project(path.clone(), deadline).await?;
+        let id = sodashitsu_domain::new_id().map_err(|_| Failure::Internal)?;
+        let id = Id::parse(&id.to_string()).map_err(|_| Failure::Internal)?;
+        self.source
+            .with_workspace_epochs(&[(workspace, epoch)], |document| {
+                let mut records = self.records.lock().map_err(|_| Failure::Internal)?;
+                self.check(&caller, deadline)?;
+                let origin = Arc::new(Origin {
+                    caller,
+                    input,
+                    scope,
+                    epoch,
+                    path,
+                    project: instance,
+                });
+                origin.current(document)?;
+                records
+                    .create(self.clock.monotonic_ms(), id, origin)
+                    .map(Reply::Single)
+            })
+            .map_err(runtime_failure)?
+    }
+
+    fn list(&self, caller: &CallerGrant, workspace: Id, deadline: Instant) -> Result<Reply> {
+        let (_, epoch) = self
+            .source
+            .workspace_version(workspace.as_uuid())
+            .map_err(runtime_failure)?;
+        self.source
+            .with_workspace_epochs(&[(workspace.as_uuid(), epoch)], |document| {
+                let mut records = self.records.lock().map_err(|_| Failure::Internal)?;
+                self.check(caller, deadline)?;
+                Ok(Reply::Listed(records.list(
+                    self.clock.monotonic_ms(),
+                    workspace,
+                    |origin| origin.epoch == epoch && origin.current(document).is_ok(),
+                )))
+            })
+            .map_err(runtime_failure)?
+    }
+
+    async fn change(
+        &self,
+        caller: &CallerGrant,
+        connection: &ConnectionGrant,
+        id: Id,
+        change: Change,
+        deadline: Instant,
+    ) -> Result<Reply> {
+        let origin = self
+            .records
+            .lock()
+            .map_err(|_| Failure::Internal)?
+            .origin(id, self.clock.monotonic_ms())?;
+        let workspace = origin.input.target.workspace.as_uuid();
+        self.source
+            .with_workspace_epochs(&[(workspace, origin.epoch)], |document| {
+                origin.current(document)
+            })
+            .map_err(runtime_failure)??;
+        let project = self.project(origin.path.clone(), deadline).await?;
+        if project != origin.project {
+            return Err(Failure::Changed);
+        }
+        self.source
+            .with_workspace_epochs(&[(workspace, origin.epoch)], |document| {
+                let mut records = self.records.lock().map_err(|_| Failure::Internal)?;
+                self.check(caller, deadline)?;
+                caller
+                    .check_connection(connection)
+                    .map_err(runtime_failure)?;
+                origin.current(document)?;
+                let actor = Actor {
+                    owner: caller.owner(),
+                    connection: connection.id(),
+                };
+                records.apply(self.clock.monotonic_ms(), id, &origin, actor, change)
+            })
+            .map_err(runtime_failure)?
+    }
+
+    async fn project(&self, path: PathBuf, deadline: Instant) -> Result<ProjectInstance> {
+        let mut shutdown = self.clients.subscribe();
+        if *shutdown.borrow() != Status::Running {
+            return Err(Failure::Cancelled);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Failure::Cancelled);
+        }
+        let permit = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
+        let op = self
+            .pool
+            .start(remaining, move |context| {
+                let _permit = permit;
+                Ok(project::project_instance(context, &path))
+            })
+            .map_err(|error| match error.kind {
+                Kind::PoolFull => Failure::Busy,
+                _ => Failure::Internal,
+            })?;
+        let cancellation = op.cancellation();
+        let wait = op.wait();
+        tokio::pin!(wait);
+        let output = tokio::select! { biased;
+            _ = shutdown.changed() => { cancellation.cancel(); wait.await }
+            output = &mut wait => output,
+        };
+        match output {
+            Outcome::Finished(Ok(result)) => {
+                result.map_err(|error| file_failure(files::core_error(error)))
+            }
+            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Cancelled),
+            _ => Err(Failure::Internal),
+        }
+    }
+}
+
+fn digest(claim: &[u8; 32]) -> [u8; 32] {
+    Sha256::digest(claim).into()
+}
+
+fn runtime_failure(error: super::Error) -> Failure {
+    match error {
+        super::Error::Unauthorized => Failure::Unauthorized,
+        super::Error::Conflict => Failure::Changed,
+        super::Error::NotFound => Failure::NotFound,
+        _ => Failure::Internal,
+    }
+}
+
+fn agent_failure(error: agents::Failure) -> Failure {
+    match error {
+        agents::Failure::Unauthorized => Failure::Unauthorized,
+        agents::Failure::NotFound => Failure::NotFound,
+        agents::Failure::Invalid => Failure::Invalid,
+        agents::Failure::Changed => Failure::Changed,
+        agents::Failure::Busy => Failure::Busy,
+        agents::Failure::Cancelled => Failure::Cancelled,
+        agents::Failure::Internal => Failure::Internal,
+    }
+}
+
+fn file_failure(error: files::Failure) -> Failure {
+    match error {
+        files::Failure::Unauthorized => Failure::Unauthorized,
+        files::Failure::NotFound => Failure::NotFound,
+        files::Failure::Stale | files::Failure::Changed => Failure::Changed,
+        files::Failure::Invalid => Failure::Invalid,
+        files::Failure::Busy => Failure::Busy,
+        files::Failure::Timeout | files::Failure::Cancelled => Failure::Cancelled,
+        files::Failure::Unsupported | files::Failure::Io => Failure::Unavailable,
+        files::Failure::Internal => Failure::Internal,
+    }
+}
+
+#[cfg(test)]
+mod tests;
