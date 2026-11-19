@@ -106,6 +106,7 @@ impl<'op> ParentDir<'op> {
             identity: meta.identity,
             policy,
             exact,
+            invalidation: None,
         };
         parent.verify_current(context)?;
         Ok(parent)

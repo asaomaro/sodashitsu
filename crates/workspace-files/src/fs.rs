@@ -4,7 +4,11 @@ use sodashitsu_persist::{
     file::{BoundedFile, DirectoryPolicy, FileType, ParentDir, ReadPolicy},
     operation::Context,
 };
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 mod search;
 mod write;
 pub use search::search;
@@ -122,17 +126,6 @@ fn read_root_error(error: Error) -> Error {
     }
 }
 
-fn verify_read<'op>(context: &'op Context, parents: &[ParentDir<'op>], scoped: bool) -> Result<()> {
-    if scoped {
-        let (root, descendants) = parents.split_first().ok_or(Error::Internal)?;
-        root.verify_current(context)
-            .map_err(|error| read_root_error(persistence(error)))?;
-        verify(context, descendants)
-    } else {
-        verify(context, parents)
-    }
-}
-
 pub(super) fn verify(context: &Context, parents: &[ParentDir<'_>]) -> Result<()> {
     for parent in parents {
         parent.verify_current(context).map_err(persistence)?;
@@ -174,16 +167,36 @@ pub fn read_scoped_bounded(
     max_bytes: usize,
 ) -> Result<ReadData> {
     let pinned = open_project(context, root).map_err(read_root_error)?;
-    if pinned.identity() != expected.stat
-        || pinned.stable_handle(context).map_err(persistence)? != expected.handle
-    {
-        return Err(Error::Stale);
+    read_from_scoped_root(context, root, expected, pinned, path, max_bytes)
+}
+
+fn read_from_scoped_root<'op>(
+    context: &'op Context,
+    root: &Path,
+    expected: &ProjectInstance,
+    pinned: ParentDir<'op>,
+    path: &FilePath,
+    max_bytes: usize,
+) -> Result<ReadData> {
+    let invalidated = AtomicBool::new(false);
+    let pinned = pinned.observe_invalidation(&invalidated);
+    let result = (|| {
+        if pinned.identity() != expected.stat
+            || pinned.stable_handle(context).map_err(persistence)? != expected.handle
+        {
+            return Err(Error::Stale);
+        }
+        let project = ProjectSpec {
+            root: root.to_owned(),
+            identity: pinned.identity(),
+        };
+        read_inner(context, &project, Some(pinned), path, max_bytes)
+    })();
+    if invalidated.load(Ordering::Relaxed) {
+        Err(Error::Stale)
+    } else {
+        result
     }
-    let project = ProjectSpec {
-        root: root.to_owned(),
-        identity: pinned.identity(),
-    };
-    read_inner(context, &project, Some(pinned), path, max_bytes)
 }
 
 fn read_inner<'op>(
@@ -198,10 +211,9 @@ fn read_inner<'op>(
     }
     let mut parts: Vec<_> = path.as_str().split('/').collect();
     let name = parts.pop().ok_or(Error::Invalid)?;
-    let scoped = pinned.is_some();
     let parents = if let Some(root) = pinned {
         let parents = child_directories(context, root, &parts)?;
-        verify_read(context, &parents, true)?;
+        verify(context, &parents)?;
         parents
     } else {
         parents(context, project, &parts)?
@@ -224,7 +236,7 @@ fn read_inner<'op>(
     }
     let bytes = opened.read_stable(context).map_err(persistence)?;
     let text = Text::parse(std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?)?;
-    verify_read(context, &parents, scoped)?;
+    verify(context, &parents)?;
     if parent
         .entry_metadata(context, Path::new(name))
         .map_err(persistence)?

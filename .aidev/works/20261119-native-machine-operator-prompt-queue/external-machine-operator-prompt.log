@@ -1,0 +1,71 @@
+smoke: 20261119-native-machine-operator-prompt-queue
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-tasks -p sodashitsu-workspace-files && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::tasks -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-extension-sdk --test tasks && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE"
+
+running 44 tests
+............................................
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 24 tests
+........................
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 16 tests
+................
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 59 tests
+...........................................................
+test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 710 filtered out; finished in 36.73s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 762 filtered out; finished in 4.63s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+✔ task helpers use exact five current methods and immutable results (15.991835ms)
+✔ prepare uses a bounded snapshot while caller changes its input (4.268177ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (7.474871ms)
+✔ prepare rejects mismatched selected kind and task file replies (2.061652ms)
+✔ known ID helpers reject a valid status belonging to another task (2.533482ms)
+✔ status boundary enforces current nullability states cancel and save effects (5.489974ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.12325ms)
+✔ unadvertised task method is rejected before transport (1.201057ms)
+✔ accepted escaped path fits the larger status envelope (5.342757ms)
+✔ sent timeout and abort remain unknown without automatic start replay (184.151731ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.289635ms)
+✔ operator methods check capabilities and correlate the same application and request (18.669529ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (4.358749ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (2.871672ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 393.53291
+{"scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs", "pages": [4, 2], "prepared_instruction_bytes": 65536, "ssh_links": 5, "verified_actor_resume_refusal": true, "operator_pty_launches": 2, "restored_shells": 2, "overlapping_approvals": 2, "known_engine_unavailable": true, "sdk_activation_results": ["rust:launched", "node:launched", "rust:engine_unavailable", "node:engine_unavailable"], "foreign_extensions_denied": 2, "finish_denied": ["different_actor", "duplicate", "resumed_realm"], "queued_instructions": ["rust", "node"], "additional_pty_input_bytes": 0, "public_http_has_no_private_data": true, "project_replacement_invalidates": true}
+smoke: pass (exit 0)

@@ -1561,14 +1561,21 @@ async fn operator_prompt_confines_content_to_a_live_launch_and_immutable_receipt
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_prompt_serializes_overlapping_submissions_and_retires_a_changed_project() {
     use extension_operator::PROMPT_METHOD;
-    for (second_file, replace_project) in [("one.md", false), ("two.md", false), ("one.md", true)] {
+    for (second_file, replace_project, invalid_first) in [
+        ("one.md", false, false),
+        ("two.md", false, false),
+        ("one.md", true, false),
+        ("one.md", false, true),
+        ("two.md", false, true),
+    ] {
         let f = Fixture::new().await;
         let pending = f.operator_request().await;
         let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
         let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
         finish_prompt_fixture(&f, &actor, &pending, prompt_launch_fixture()).await;
         let project = f.path.join("project");
-        fs::write(project.join("one.md"), "first version").unwrap();
+        let initial = if invalid_first { "" } else { "first version" };
+        fs::write(project.join("one.md"), initial).unwrap();
         fs::write(project.join("two.md"), "second file").unwrap();
         let params = |file| {
             json!({

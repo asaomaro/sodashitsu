@@ -9,6 +9,7 @@ use std::{
     fs::File,
     io::Read,
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -435,6 +436,7 @@ pub struct ParentDir<'op> {
     identity: Identity,
     policy: DirectoryPolicy,
     exact: bool,
+    invalidation: Option<&'op AtomicBool>,
 }
 impl std::fmt::Debug for ParentDir<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -519,6 +521,7 @@ impl<'op> ParentDir<'op> {
             identity: meta.identity,
             policy: parent.policy,
             exact: parent.exact,
+            invalidation: None,
         };
         child.verify_current(context)?;
         Ok((child, created))
@@ -548,7 +551,37 @@ impl<'op> ParentDir<'op> {
         check_context(self.context, context)?;
         descriptor_metadata(&self.file)
     }
+    /// Keep observations of this pinned name even if it is restored before the caller returns.
+    pub fn observe_invalidation<'a>(self, flag: &'a AtomicBool) -> ParentDir<'a>
+    where
+        'op: 'a,
+    {
+        let mut directory: ParentDir<'a> = self;
+        directory.invalidation = Some(flag);
+        directory
+    }
+
     pub fn verify_current(&self, context: &Context) -> Result<()> {
+        let result = self.verify_identity(context);
+        if let (Some(flag), Err(error)) = (self.invalidation, &result)
+            && matches!(
+                error.kind,
+                Kind::ParentChanged
+                    | Kind::IdentityChanged
+                    | Kind::ConditionChanged
+                    | Kind::NotDirectory
+                    | Kind::Symlink
+                    | Kind::WrongOwner
+                    | Kind::Permissions
+                    | Kind::Io(_)
+            )
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn verify_identity(&self, context: &Context) -> Result<()> {
         check_context(self.context, context)?;
         let file = if self.exact {
             open_exact_directory(context, &self.logical)?

@@ -389,3 +389,78 @@ async fn metadata_scan_stops_at_soft_cutoff_before_spending_verification_budget(
     .0
     .unwrap();
 }
+
+#[tokio::test]
+async fn scoped_read_distinguishes_an_already_pinned_root_replacement_from_a_missing_file() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let original = temp.0.join("original");
+    fs::create_dir_all(root.join("dir")).unwrap();
+    fs::write(root.join("dir/file"), "original").unwrap();
+    run(move |ctx| {
+        let expected = project_instance(ctx, &root)?;
+        let pinned = open_project(ctx, &root)?;
+        fs::rename(&root, &original).unwrap();
+        fs::create_dir_all(root.join("dir")).unwrap();
+        fs::write(root.join("dir/file"), "replacement").unwrap();
+        let result = read_from_scoped_root(
+            ctx,
+            &root,
+            &expected,
+            pinned,
+            &FilePath::parse("dir/file")?,
+            4096,
+        );
+        fs::rename(&root, root.with_extension("replacement")).unwrap();
+        fs::rename(original, &root).unwrap();
+        assert_eq!(result.unwrap_err(), Error::Stale);
+        assert_eq!(
+            read_scoped_bounded(
+                ctx,
+                &root,
+                &expected,
+                &FilePath::parse("dir/missing")?,
+                4096
+            )
+            .unwrap_err(),
+            Error::NotFound,
+        );
+        Ok(())
+    })
+    .await
+    .0
+    .unwrap();
+}
+
+#[tokio::test]
+async fn lower_directory_checks_keep_root_invalidation_without_marking_a_missing_child() {
+    let temp = Temp::new();
+    let root = temp.0.join("project");
+    let former = temp.0.join("former");
+    fs::create_dir_all(root.join("dir")).unwrap();
+    fs::write(root.join("file"), "contents").unwrap();
+    run(move |ctx| {
+        for operation in ["handle", "child", "entry"] {
+            let invalidated = AtomicBool::new(false);
+            let pinned = open_project(ctx, &root)?.observe_invalidation(&invalidated);
+            assert!(ParentDir::open_child(ctx, &pinned, Path::new("missing")).is_err());
+            assert!(!invalidated.load(Ordering::Relaxed));
+            fs::rename(&root, &former).unwrap();
+            fs::create_dir(&root).unwrap();
+            let failed = match operation {
+                "handle" => pinned.stable_handle(ctx).is_err(),
+                "child" => ParentDir::open_child(ctx, &pinned, Path::new("dir")).is_err(),
+                "entry" => pinned.entry_metadata(ctx, Path::new("file")).is_err(),
+                _ => unreachable!(),
+            };
+            fs::remove_dir(&root).unwrap();
+            fs::rename(&former, &root).unwrap();
+            pinned.verify_current(ctx).map_err(persistence)?;
+            assert!(failed && invalidated.load(Ordering::Relaxed), "{operation}");
+        }
+        Ok(())
+    })
+    .await
+    .0
+    .unwrap();
+}

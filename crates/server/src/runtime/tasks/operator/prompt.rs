@@ -119,7 +119,9 @@ impl Broker {
             Ok((check, read))
         })?;
         let body = if let Some(path) = read {
-            Some(self.operator_prompt_file(check.clone(), path).await?)
+            self.operator_prompt_file(check.clone(), path)
+                .await?
+                .map(Some)
         } else {
             let observed = self
                 .operator_project(PathBuf::from(&target.binding.project), vec![check.clone()])
@@ -127,7 +129,7 @@ impl Broker {
             if observed.as_ref() != Some(&check.project) {
                 return Err(Error::NotFound);
             }
-            None
+            Ok(None)
         };
         self.with_target(&target, |records| {
             let record = records
@@ -144,7 +146,7 @@ impl Broker {
             if let Some(receipt) = operation.existing(record)? {
                 return Ok(receipt);
             }
-            let (Operation::Queue(task_file), Some(body)) = (operation, body) else {
+            let (Operation::Queue(task_file), Some(body)) = (operation, body?) else {
                 return Err(Error::Internal);
             };
             let instruction_id = Id::parse(
@@ -170,8 +172,8 @@ impl Broker {
         self: &Arc<Self>,
         check: ProjectCheck,
         path: RelativePath,
-    ) -> Result<Snapshot> {
-        let path = FilePath::parse(path.as_str()).map_err(|_| Error::InvalidInput)?;
+    ) -> Result<Result<Snapshot>> {
+        let path = FilePath::parse(path.as_str());
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
         self.operator_io(move |context| {
@@ -199,13 +201,15 @@ impl Broker {
                     pause.wait();
                 }
             }
-            let result = workspace::read_scoped_bounded(
-                context,
-                &root,
-                &check.project,
-                &path,
-                limits::FILE_BYTES,
-            );
+            let result = path.and_then(|path| {
+                workspace::read_scoped_bounded(
+                    context,
+                    &root,
+                    &check.project,
+                    &path,
+                    limits::FILE_BYTES,
+                )
+            });
             #[cfg(test)]
             broker.pause_operator_observation();
             if matches!(result, Err(workspace::Error::Stale)) {
@@ -213,7 +217,9 @@ impl Broker {
                     .retire_observed_projects(candidate, None)
                     .and(Err(Error::NotFound)));
             }
-            Ok(attest()?.and_then(|()| {
+            // A verified project's file error can defer to a concurrently
+            // committed receipt. A failed scope check cannot expose it.
+            Ok(attest()?.map(|()| {
                 let read = result.map_err(|error| match file_failure(error) {
                     Failure::InvalidFile | Failure::Changed => Error::InvalidInput,
                     Failure::Timeout | Failure::Unavailable => Error::Unavailable,
