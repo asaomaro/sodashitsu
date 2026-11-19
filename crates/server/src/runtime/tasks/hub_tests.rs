@@ -1706,3 +1706,53 @@ async fn operator_prompt_rejects_claims_without_success_and_reclaims_expired_con
         f.close().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_prompt_keeps_a_project_invalidation_observed_inside_the_read() {
+    use extension_operator::PROMPT_METHOD;
+
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    finish_prompt_fixture(&f, &actor, &pending, prompt_launch_fixture()).await;
+    let path = f.path.join("project");
+    let former = f.path.join("former-project");
+    let (entered, at_read) = tokio::sync::oneshot::channel();
+    let (resume_read, release) = std::sync::mpsc::channel();
+    *f.broker.operator_prompt_read_pause.lock().unwrap() =
+        Some(super::tests::OperatorPause { entered, release });
+    let (after_read, resume_after) = f.broker.pause_next_operator_observation();
+    let input = json!({
+        "pane_id": pending.origin.target().pane_id(),
+        "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "task_file":"task.md",
+    });
+    let change = async {
+        tokio::time::timeout(Duration::from_secs(4), at_read)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&path, &former).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("task.md"), "replacement text").unwrap();
+        resume_read.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(4), after_read)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&path, f.path.join("replacement-project")).unwrap();
+        fs::rename(&former, &path).unwrap();
+        resume_after.send(()).unwrap();
+    };
+    let (result, ()) = tokio::join!(prompt_call(&f, PROMPT_METHOD, input.clone()), change);
+    assert_eq!(result.unwrap_err().code, "task_not_found");
+    assert_eq!(
+        prompt_call(&f, PROMPT_METHOD, input)
+            .await
+            .unwrap_err()
+            .code,
+        "task_not_found"
+    );
+    f.close().await;
+}

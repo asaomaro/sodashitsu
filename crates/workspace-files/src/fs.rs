@@ -94,15 +94,45 @@ pub(super) fn parents<'op>(
     if root.identity() != project.identity || managed_root(root.path()) {
         return Err(Error::Changed);
     }
+    let parents = child_directories(context, root, components)?;
+    verify(context, &parents)?;
+    Ok(parents)
+}
+
+fn child_directories<'op>(
+    context: &'op Context,
+    root: ParentDir<'op>,
+    components: &[&str],
+) -> Result<Vec<ParentDir<'op>>> {
     let mut parents = vec![root];
     for name in components {
         let next = ParentDir::open_child(context, parents.last().expect("root"), Path::new(name))
             .map_err(persistence)?;
         parents.push(next);
     }
-    verify(context, &parents)?;
     Ok(parents)
 }
+
+fn read_root_error(error: Error) -> Error {
+    match error {
+        Error::Changed | Error::NotFound | Error::Invalid | Error::Unsupported | Error::Io => {
+            Error::Stale
+        }
+        other => other,
+    }
+}
+
+fn verify_read<'op>(context: &'op Context, parents: &[ParentDir<'op>], scoped: bool) -> Result<()> {
+    if scoped {
+        let (root, descendants) = parents.split_first().ok_or(Error::Internal)?;
+        root.verify_current(context)
+            .map_err(|error| read_root_error(persistence(error)))?;
+        verify(context, descendants)
+    } else {
+        verify(context, parents)
+    }
+}
+
 pub(super) fn verify(context: &Context, parents: &[ParentDir<'_>]) -> Result<()> {
     for parent in parents {
         parent.verify_current(context).map_err(persistence)?;
@@ -132,12 +162,50 @@ pub fn read_bounded(
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
+    read_inner(context, project, None, path, max_bytes)
+}
+
+/// Read from a uniquely identified project and distinguish a stale root from a changed file.
+pub fn read_scoped_bounded(
+    context: &Context,
+    root: &Path,
+    expected: &ProjectInstance,
+    path: &FilePath,
+    max_bytes: usize,
+) -> Result<ReadData> {
+    let pinned = open_project(context, root).map_err(read_root_error)?;
+    if pinned.identity() != expected.stat
+        || pinned.stable_handle(context).map_err(persistence)? != expected.handle
+    {
+        return Err(Error::Stale);
+    }
+    let project = ProjectSpec {
+        root: root.to_owned(),
+        identity: pinned.identity(),
+    };
+    read_inner(context, &project, Some(pinned), path, max_bytes)
+}
+
+fn read_inner<'op>(
+    context: &'op Context,
+    project: &ProjectSpec,
+    pinned: Option<ParentDir<'op>>,
+    path: &FilePath,
+    max_bytes: usize,
+) -> Result<ReadData> {
     if max_bytes > limits::TEXT_BYTES {
         return Err(Error::Limit);
     }
     let mut parts: Vec<_> = path.as_str().split('/').collect();
     let name = parts.pop().ok_or(Error::Invalid)?;
-    let parents = parents(context, project, &parts)?;
+    let scoped = pinned.is_some();
+    let parents = if let Some(root) = pinned {
+        let parents = child_directories(context, root, &parts)?;
+        verify_read(context, &parents, true)?;
+        parents
+    } else {
+        parents(context, project, &parts)?
+    };
     let parent = parents.last().expect("root");
     let opened = BoundedFile::open_at(
         context,
@@ -156,7 +224,7 @@ pub fn read_bounded(
     }
     let bytes = opened.read_stable(context).map_err(persistence)?;
     let text = Text::parse(std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?)?;
-    verify(context, &parents)?;
+    verify_read(context, &parents, scoped)?;
     if parent
         .entry_metadata(context, Path::new(name))
         .map_err(persistence)?

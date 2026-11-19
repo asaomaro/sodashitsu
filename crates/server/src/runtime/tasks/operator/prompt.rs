@@ -1,6 +1,6 @@
 use super::{
-    Broker, Error, Failure, Id, PathBuf, ProjectCheck, Record, Result, RunContext, Snapshot,
-    business, current_project, read_instruction,
+    Broker, Error, Failure, FilePath, Id, PathBuf, ProjectCheck, Record, Result, RunContext,
+    Snapshot, business, current_project, file_failure, limits, workspace,
 };
 use serde_json::Value;
 use sodashitsu_extension_host::controller::ports::BusinessError;
@@ -171,6 +171,7 @@ impl Broker {
         check: ProjectCheck,
         path: RelativePath,
     ) -> Result<Snapshot> {
+        let path = FilePath::parse(path.as_str()).map_err(|_| Error::InvalidInput)?;
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
         self.operator_io(move |context| {
@@ -191,16 +192,33 @@ impl Broker {
             if let Err(error) = attest()? {
                 return Ok(Err(error));
             }
-            let result = read_instruction(context, &root, &path, Some(&check.project));
+            #[cfg(test)]
+            {
+                let pause = broker.operator_prompt_read_pause.lock().unwrap().take();
+                if let Some(pause) = pause {
+                    pause.wait();
+                }
+            }
+            let result = workspace::read_scoped_bounded(
+                context,
+                &root,
+                &check.project,
+                &path,
+                limits::FILE_BYTES,
+            );
             #[cfg(test)]
             broker.pause_operator_observation();
+            if matches!(result, Err(workspace::Error::Stale)) {
+                return Ok(broker
+                    .retire_observed_projects(candidate, None)
+                    .and(Err(Error::NotFound)));
+            }
             Ok(attest()?.and_then(|()| {
-                result
-                    .map(|instruction| instruction.body)
-                    .map_err(|failure| match failure {
-                        Failure::InvalidFile | Failure::Changed => Error::InvalidInput,
-                        Failure::Timeout | Failure::Unavailable => Error::Unavailable,
-                    })
+                let read = result.map_err(|error| match file_failure(error) {
+                    Failure::InvalidFile | Failure::Changed => Error::InvalidInput,
+                    Failure::Timeout | Failure::Unavailable => Error::Unavailable,
+                })?;
+                Snapshot::new(Box::from(read.text.as_str())).map_err(|_| Error::InvalidInput)
             }))
         })
         .await

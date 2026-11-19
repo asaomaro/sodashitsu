@@ -197,7 +197,7 @@ impl Job {
         let input = self.input.clone();
         let mut result = Some(
             broker
-                .operator_io(move |ctx| read_instruction(ctx, &root, input.task_file(), None))
+                .operator_io(move |ctx| read_instruction(ctx, &root, input.task_file()))
                 .await,
         );
         broker.with_target(&self.target, |records| {
@@ -845,13 +845,9 @@ fn read_instruction(
     context: &Context,
     root: &Path,
     relative: &sodashitsu_tasks::RelativePath,
-    expected: Option<&ProjectInstance>,
 ) -> std::result::Result<Instruction, Failure> {
     let path = FilePath::parse(relative.as_str()).map_err(file_failure)?;
     let project = workspace::project_instance(context, root).map_err(file_failure)?;
-    if expected.is_some_and(|expected| &project != expected) {
-        return Err(Failure::Changed);
-    }
     let spec = workspace::project(context, root).map_err(file_failure)?;
     if spec.identity() != project.stat {
         return Err(Failure::Changed);

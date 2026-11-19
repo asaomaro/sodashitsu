@@ -57,6 +57,8 @@ pub(super) struct Broker {
     #[cfg(all(test, target_os = "linux"))]
     operator_observed_pause: Mutex<Option<tests::OperatorPause>>,
     #[cfg(all(test, target_os = "linux"))]
+    operator_prompt_read_pause: Mutex<Option<tests::OperatorPause>>,
+    #[cfg(all(test, target_os = "linux"))]
     operator_claim_probe: Mutex<Option<Arc<operator::ClaimProbe>>>,
     #[cfg(all(test, target_os = "linux"))]
     operator_result_probe: Mutex<Option<Arc<operator::ResultProbe>>>,
@@ -146,6 +148,8 @@ impl Broker {
             before_commit_gate: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_observed_pause: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            operator_prompt_read_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_claim_probe: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
