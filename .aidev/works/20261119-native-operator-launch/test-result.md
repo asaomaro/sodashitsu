@@ -59,3 +59,9 @@ test result: FAILED. 719 passed; 1 failed
 ## T10 平常時の共有枠
 
 既存の共有32枠の試験と、起動用の保存を実際に待つときの別ペインの購読・入力・停止を両立した。先行する通常の保存と後続の起動用保存を別の実ゲートで止め、起動予約の先行を確認したうえで実WebSocketの購読を受付した。実保存が止まったまま、購読が応答した。最後の予約が戻るときに、先に受理済みの別キューの件数だけを処理してから共有キューを再開する試験も加えた。対象Rust22件と既存の共有枠1件が成功した。
+
+## 最終再レビューの配布用起動
+
+`473ad29` を隔離worktreeに固定し、恒久の `--operator-launch` を正式なaidev smokeで実行した。PTY38件、タスク35件、サーバーとruntime729件のRust802件、実起動1本が成功した。共有32枠を維持する試験も通り、追跡差分なしと恒久47設定の元のバイト列を確認した。[再検証の生出力](external-operator-launch-r5.log) [検証情報](external-operator-launch-r5.json) [共有32枠の修正前](external-operator-launch-r4.log)
+
+最終R1の対策を個別に外した。保存中の別キューを塞ぐと実WebSocket購読がタイムアウトし、変更なしの保存失敗の扱いを止めるとAPIが途中で切断された。PTY準備後の子の照合だけを外すと以前のプロジェクトで実行された。隔離差分はいずれも復元した。[保存待ち](negative-save-blocking-live-queue.log) [保存失敗](negative-save-recoverable-effect.log) [子プロセスの照合](negative-pty-child-directory-guard.log) [検証情報](negative-operator-launch-r3.json)

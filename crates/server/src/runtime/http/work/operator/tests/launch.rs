@@ -503,6 +503,48 @@ async fn actual_operator_save_faults_if_the_unmodified_storage_no_longer_matches
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_operator_save_faults_if_recovery_reads_a_replaced_state_file() {
+    let mut f = AgentHttpFixture::with_project().await;
+    engine(&f, Some(ENGINE));
+    let (ws, id) = socket(&f, &f.cookie).await;
+    let launch = accept(&f, &id).await;
+    let session = f.config.state_dir.join("session.json");
+    let (saving, finish_save) = f.server.shared.files.pause_next_domain_save();
+    let (opened, finish_read) = f.server.shared.files.pause_next_recovery_read();
+    assert_eq!(retry(&f, &id, &launch).await["state"], "starting");
+    tokio::time::timeout(WAIT, saving).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    finish_save.send(()).unwrap();
+    tokio::time::timeout(WAIT, opened).await.unwrap().unwrap();
+
+    let mut snapshot = SessionDocument::parse(&fs::read(&session).unwrap())
+        .unwrap()
+        .snapshot()
+        .clone();
+    snapshot.workspaces[0].label = "replaced during recovery".into();
+    let outside = SessionDocument::new(snapshot).unwrap().to_json().unwrap();
+    let replacement = f.config.state_dir.join("replacement.json");
+    fs::write(&replacement, &outside).unwrap();
+    fs::set_permissions(&replacement, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(&replacement, &session).unwrap();
+    let mut status = f.server.shared.clients.subscribe();
+    finish_read.send(()).unwrap();
+
+    tokio::time::timeout(
+        WAIT,
+        status.wait_for(|status| *status == crate::runtime::lifecycle::Status::Fault),
+    )
+    .await
+    .expect("a detached state file must fault the service")
+    .unwrap();
+    assert_eq!(fs::read(&session).unwrap(), outside);
+    assert!(!f.root.join("operator-marker").exists());
+    drop(ws);
+    let _ = tokio::time::timeout(WAIT, f.server.wait()).await.unwrap();
+    fs::remove_dir_all(f.root).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn terminal_operation_admitted_behind_pending_operator_save_does_not_wait_for_disk() {
     let f = AgentHttpFixture::with_project().await;
     engine(&f, Some(ENGINE));

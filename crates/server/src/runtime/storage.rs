@@ -168,6 +168,8 @@ pub(super) struct StateFiles {
     domain_commit_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
     domain_publish_pause: Arc<std::sync::Mutex<Option<PublishPause>>>,
+    #[cfg(test)]
+    recovery_read_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
 }
 #[cfg(test)]
 type PublishPause = (
@@ -253,6 +255,8 @@ impl StateFiles {
             domain_commit_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             domain_publish_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
+            recovery_read_pause: Arc::new(std::sync::Mutex::new(None)),
         });
         let document = files
             .work(false, |ctx, files| {
@@ -327,6 +331,27 @@ impl StateFiles {
                 .is_none()
         );
         (receive, release)
+    }
+    #[cfg(test)]
+    pub(super) fn pause_next_recovery_read(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        assert!(
+            self.recovery_read_pause
+                .lock()
+                .unwrap()
+                .replace(PausedSave {
+                    entered,
+                    release: blocked
+                })
+                .is_none()
+        );
+        (ready, release)
     }
     #[cfg(test)]
     fn paused_save(&self, ctx: &Context) -> Result<()> {
@@ -447,6 +472,36 @@ impl StateFiles {
         Ok(())
     }
 
+    fn verify_unchanged_domain(&self, ctx: &Context, expected: &SessionDocument) -> Result<()> {
+        let parent = self.lease.parent(ctx)?;
+        let name = Path::new("session.json");
+        let policy = ReadPolicy {
+            max_bytes: sodashitsu_domain::MAX_DOCUMENT_BYTES,
+            expected_uid: Some(file::current_uid().map_err(|_| Error::Unsupported)?),
+            forbidden_mode: 0o077,
+        };
+        let opened =
+            BoundedFile::open_at(ctx, &parent, name, policy).map_err(|_| Error::InvalidState)?;
+        let opened_version = opened.metadata();
+        #[cfg(test)]
+        if let Some(gate) = self.recovery_read_pause.lock().unwrap().take() {
+            let _ = gate.entered.send(());
+            let _ = gate.release.recv();
+        }
+        let bytes = opened.read_stable(ctx).map_err(|_| Error::Persistence)?;
+        if SessionDocument::parse(&bytes).map_err(|_| Error::InvalidState)? != *expected {
+            return Err(Error::InvalidState);
+        }
+        let current =
+            BoundedFile::open_at(ctx, &parent, name, policy).map_err(|_| Error::InvalidState)?;
+        if current.metadata() != opened_version {
+            return Err(Error::InvalidState);
+        }
+        parent.verify_current(ctx).map_err(|_| Error::Persistence)?;
+        self.lease.parent(ctx)?;
+        Ok(())
+    }
+
     async fn save_domain_with_policy(
         &self,
         expected: Arc<SessionDocument>,
@@ -529,11 +584,9 @@ impl StateFiles {
                 // The previous worker might have expired before it could reread
                 // the file. Use a fresh bounded operation under the same lease.
                 let files = owner.files.clone();
-                if let Ok(verify) = owner
-                    .files
-                    .pool
-                    .start(IO_TIMEOUT, move |ctx| Ok(files.verify_domain(ctx, &before)))
-                {
+                if let Ok(verify) = owner.files.pool.start(IO_TIMEOUT, move |ctx| {
+                    Ok(files.verify_unchanged_domain(ctx, &before))
+                }) {
                     report.unchanged_verified = settle(verify).await.is_ok();
                 }
             }
