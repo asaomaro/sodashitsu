@@ -67,3 +67,13 @@ smoke: pass (exit 0)
 ```
 
 T9では、同じパスを通常ファイルやループするリンクに置き換え、元へ戻しても依頼を復活させないことを確認した。また実workerを止めたまま、読取りの期限を進めてTimeoutを受け、停止が引き続きworkerを待つことを確認した。プロジェクトファイルのRust42件と対象のサーバー9件が成功した。修正前には、通常ファイル置換のあとPendingが復活し、期限後の応答はworkerを待ち続けていた。[負対照の実出力](negative-extension-operator-review-r2.log) [検証情報](negative-extension-operator-review-r2.json)
+
+T9を含む製品 26b23f5 の隔離した配布用を専用HOMEで検証した。Rust800件、Node65件、合計865件が通過した。実SDKの2件はRustの集計に含む。TypeScript型検査と、恒久のsmoke設定49件の復元も成功した。[実出力](external-extension-operator-requests-r4.log) [検証情報](external-extension-operator-requests-r4.json)
+
+```text
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+smoke: pass (exit 0)
+```
+
+T10ではLinuxの非特権UIDで権限000のディレクトリ置換と復元、別の有効なPJへ差し替えた直後の新規登録、現行スコープでの競合、照合枠を埋めたときのtask_unavailableを確認した。修正前の作業ツリーに試験だけを追加すると復元、新規登録、照合枠の3件が意図した理由で失敗した。最終差分ではタスク関連49件と実拡張のHTTP試験1件が通過した。負対照の記録は行末の空白のみを取り除いた。[負対照の実出力](negative-extension-operator-review-r3.log)

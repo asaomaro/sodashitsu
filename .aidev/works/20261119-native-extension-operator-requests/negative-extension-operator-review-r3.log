@@ -1,0 +1,63 @@
+   Compiling sodashitsu-protocol v0.1.0 (/workspaces/sodashiitsu-rust/crates/protocol)
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+   Compiling vte v0.15.0 (/workspaces/sodashiitsu-rust/third_party/vte)
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-display v0.1.0 (/workspaces/sodashiitsu-rust/crates/display)
+   Compiling sodashitsu-apps v0.1.0 (/workspaces/sodashiitsu-rust/crates/apps)
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-artifacts v0.1.0 (/workspaces/sodashiitsu-rust/crates/artifacts)
+   Compiling sodashitsu-agent-usage v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-usage)
+   Compiling sodashitsu-machines v0.1.0 (/workspaces/sodashiitsu-rust/crates/machines)
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 41s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dd72245201d99f24/out/sodashitsu_server-dd72245201d99f24)
+
+running 9 tests
+test runtime::tasks::tests::extension_operator_admits_a_different_file_after_the_project_is_replaced ... FAILED
+test runtime::tasks::tests::extension_operator_never_revives_after_losing_access_to_a_project ... FAILED
+test runtime::tasks::tests::extension_operator_returns_timeout_with_the_worker_still_in_flight ... ok
+test runtime::tasks::tests::extension_operator_finishes_preparation_when_the_source_is_publishing ... ok
+test runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine ... ok
+test runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions ... ok
+test runtime::tasks::tests::extension_operator_reuses_the_cancelled_request_in_either_uuid_order ... ok
+test runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage ... FAILED
+test runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire ... ok
+
+failures:
+
+---- runtime::tasks::tests::extension_operator_admits_a_different_file_after_the_project_is_replaced stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_admits_a_different_file_after_the_project_is_replaced' (3639452) panicked at crates/server/src/runtime/tasks/tests.rs:944:68:
+called `Result::unwrap()` on an `Err` value: BusinessError { code_bytes: 13, message_bytes: 45, .. }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::tests::extension_operator_never_revives_after_losing_access_to_a_project stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_never_revives_after_losing_access_to_a_project' (3639457) panicked at crates/server/src/runtime/tasks/tests.rs:1409:9:
+assertion `left == right` failed: unreadable-directory.md
+  left: Pending
+ right: Failed(Changed)
+
+---- runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage' (3639458) panicked at crates/server/src/runtime/tasks/tests.rs:1354:5:
+assertion `left == right` failed
+  left: "task_not_found"
+ right: "task_unavailable"
+
+
+failures:
+    runtime::tasks::tests::extension_operator_admits_a_different_file_after_the_project_is_replaced
+    runtime::tasks::tests::extension_operator_never_revives_after_losing_access_to_a_project
+    runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage
+
+test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 736 filtered out; finished in 2.21s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

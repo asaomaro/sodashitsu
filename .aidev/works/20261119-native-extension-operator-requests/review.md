@@ -80,3 +80,25 @@ CHECK: ok
 FINDINGS: 0
 
 通常ファイルやループするリンクを使った復元、読取り期限を迎えてもworkerの枠と状態リースを保持する処理を確認した。
+
+## R3 — 独立最終レビュー
+
+CHECK: findings
+FINDINGS: 2
+
+- [must] 読み取り権限のないディレクトリへの置換は物理失効に分類されず、元へ戻すと古い依頼も復活する。根拠 crates/workspace-files/src/fs.rs:63 と crates/server/src/runtime/tasks/operator.rs:559 [conv:-]
+- [should] 新しい有効なプロジェクトに置換した直後、旧依頼の保留が物理照合より先に新規受付を塞ぐ。根拠 crates/server/src/runtime/tasks/operator.rs:201 [conv:-]
+
+### T10 R1
+
+CHECK: findings
+FINDINGS: 1
+
+- [nit] 物理失効の利用手順のwire値を実装と同じtarget_changedへ修正する。根拠 docs/extension-tasks.md:81 [conv:-]
+
+### T10 R2
+
+CHECK: ok
+FINDINGS: 0
+
+既存の物理PJの失効、一度だけの新規受付の再照合、通常の一件制限、照合枠不足のtyped error、利用手順を確認した。

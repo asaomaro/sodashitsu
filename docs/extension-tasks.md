@@ -78,6 +78,8 @@ Node例の execution は `{"kind":"javascript","script":"/absolute/path/task.mjs
 
 種類は `claude` または `codex` です。状態は `preparing`、`pending`、`failed`、`cancelled`、`rejected` です。受付時点のファイル内容を保持し、同じ名前を後から書き替えても古い依頼の内容は変わりません。新しい仕事には別のファイル名を使います。依頼は10分で失効します。拡張の実行終了や権限取消、対象の移動、物理PJの変更があれば使用できなくなります。
 
+別のファイルで依頼したとき、同じ対象に有効な保留があれば `task_conflict` を返します。従来の物理PJが変わったことや開けなくなったことを確認すると、古い依頼を `failed`（`target_changed`）にして新しい依頼の受付条件を確認します。物理PJの照合枠が埋まっている場合や照合が時間切れになった場合は `task_unavailable` を返し、保留を維持します。
+
 Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_operator_status`、`task_operator_cancel` を使います。Node SDKは `taskOperatorRequest`、`taskOperatorStatus`、`taskOperatorCancel` を使います。例は `user:fixture` のような実際の登録キー、相対指示ファイル、受付記録の絶対パスを引数に受け取り、現在の自分のアプリの依頼を一度作ります。 [Rustの例](../crates/extension-sdk/examples/operator_request.rs) [Nodeの例](../packages/extension-sdk/examples/operator-request.mjs)
 
 同じSodashitsuへの通常ログインで `POST /api/v1/work/extension-operator-request` を使います。`{"action":"list","workspace_id":"…"}` は現在の依頼を最大4件返します。 `next_after_request_id` があれば、次の要求に `after_request_id` として渡します。`{"action":"reject","request_id":"…"}` は同じログインで開いたWebSocketの `Soda-Connection-Id` を加えて拒否します。応答に指示本文や起動の資格は含まれません。

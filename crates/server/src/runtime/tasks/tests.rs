@@ -909,6 +909,71 @@ async fn extension_operator_invalidates_the_physical_project_without_reading_new
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_admits_a_different_file_after_the_project_is_replaced() {
+    use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
+
+    let f = Fixture::new().await;
+    let project = f.path.join("project");
+    let saved = f.path.join("saved-project");
+    let old = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "task.md"))
+        .await
+        .unwrap();
+    assert_eq!(old.state, State::Pending);
+    let next = operator_input(&f, "next.md");
+    fs::write(project.join("next.md"), "original project instruction").unwrap();
+    assert_eq!(
+        operator_call(&f, 0, REQUEST_METHOD, next.clone())
+            .await
+            .unwrap_err()
+            .code,
+        "task_conflict"
+    );
+
+    let mut same_file = operator_input(&f, "task.md");
+    same_file["kind"] = json!("claude");
+    assert_eq!(
+        operator_call(&f, 0, REQUEST_METHOD, same_file)
+            .await
+            .unwrap_err()
+            .code,
+        "task_conflict"
+    );
+
+    fs::rename(&project, &saved).unwrap();
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("next.md"), "replacement project instruction").unwrap();
+    let pending = operator_call(&f, 0, REQUEST_METHOD, next).await.unwrap();
+    assert_eq!(pending.state, State::Pending);
+    assert_ne!(pending.request_id, old.request_id);
+    let visible = operator_call(
+        &f,
+        0,
+        STATUS_METHOD,
+        json!({"request_id":pending.request_id}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(visible, pending);
+    {
+        let records = f.broker.records.lock().unwrap();
+        assert_eq!(records.operators.len(), 2);
+        assert!(records.operators[&old.request_id].body_for_test().is_none());
+        assert_eq!(
+            records.operators[&pending.request_id].body_for_test(),
+            Some("replacement project instruction")
+        );
+    }
+
+    fs::rename(&project, f.path.join("replacement-project")).unwrap();
+    fs::rename(&saved, &project).unwrap();
+    let restored = operator_call(&f, 0, STATUS_METHOD, json!({"request_id":old.request_id}))
+        .await
+        .unwrap();
+    assert_eq!(restored.state, State::Failed(Failure::Changed));
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn extension_operator_records_share_the_existing_per_generation_limit_and_expire() {
     use sodashitsu_tasks::extension_operator::{
         CANCEL_METHOD, REQUEST_METHOD, STATUS_METHOD, State,
@@ -1209,9 +1274,13 @@ async fn extension_operator_reuses_the_cancelled_request_in_either_uuid_order() 
 async fn extension_operator_project_reads_do_not_exhaust_auth_storage() {
     use crate::auth::{AuthService, Command, Reply};
     use crate::runtime::auth_command;
-    use sodashitsu_tasks::extension_operator::Failure;
+    use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
 
     let f = Fixture::new().await;
+    let pending = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "task.md"))
+        .await
+        .unwrap();
+    assert_eq!(pending.state, State::Pending);
     let auth = AuthService::start(
         f.files.clone(),
         crate::auth::Options::default(),
@@ -1247,6 +1316,16 @@ async fn extension_operator_project_reads_do_not_exhaust_auth_storage() {
     }
     readers[0].0.abort();
     let third = f.broker.operator_io(|_| Ok(())).await;
+    let status = operator_call(
+        &f,
+        0,
+        STATUS_METHOD,
+        json!({"request_id":pending.request_id}),
+    )
+    .await;
+    let instruction_retained = f.broker.records.lock().unwrap().operators[&pending.request_id]
+        .body_for_test()
+        .is_some();
     let login = auth_command(&auth, Command::Login { token }).await;
     let server_healthy = f.clients.status() == Status::Running;
 
@@ -1273,32 +1352,59 @@ async fn extension_operator_project_reads_do_not_exhaust_auth_storage() {
     );
     assert!(server_healthy);
     assert!(matches!(third, Err(Failure::Unavailable)));
+    assert_eq!(status.unwrap_err().code, "task_unavailable");
+    assert!(instruction_retained);
     assert!(waits_for_workers);
     assert!(auth_cleanup.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn extension_operator_never_revives_after_a_non_directory_or_link_loop() {
+async fn extension_operator_never_revives_after_losing_access_to_a_project() {
     use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
+
+    enum Replacement {
+        File,
+        LinkLoop,
+        UnreadableDirectory,
+    }
 
     let f = Fixture::new().await;
     let root = f.path.join("project");
     let saved = f.path.join("saved-project");
-    fs::write(root.join("next.md"), "second instruction").unwrap();
-    for (name, loop_link) in [("task.md", false), ("next.md", true)] {
+    for (name, replacement) in [
+        ("regular-file.md", Replacement::File),
+        ("link-loop.md", Replacement::LinkLoop),
+        ("unreadable-directory.md", Replacement::UnreadableDirectory),
+    ] {
+        if matches!(replacement, Replacement::UnreadableDirectory)
+            && nix::unistd::geteuid().is_root()
+        {
+            continue;
+        }
+        fs::write(root.join(name), "instruction").unwrap();
         let pending = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, name))
             .await
             .unwrap();
         assert_eq!(pending.state, State::Pending);
         let query = json!({"request_id":pending.request_id});
         fs::rename(&root, &saved).unwrap();
-        if loop_link {
-            std::os::unix::fs::symlink(&root, &root).unwrap();
-        } else {
-            fs::write(&root, "project is now a regular file").unwrap();
+        match replacement {
+            Replacement::File => fs::write(&root, "project is now a regular file").unwrap(),
+            Replacement::LinkLoop => std::os::unix::fs::symlink(&root, &root).unwrap(),
+            Replacement::UnreadableDirectory => {
+                fs::create_dir(&root).unwrap();
+                fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
+                assert_eq!(
+                    fs::read_dir(&root).err().unwrap().kind(),
+                    std::io::ErrorKind::PermissionDenied
+                );
+            }
         }
         let during = operator_call(&f, 0, STATUS_METHOD, query.clone()).await;
-        fs::remove_file(&root).unwrap();
+        match replacement {
+            Replacement::File | Replacement::LinkLoop => fs::remove_file(&root).unwrap(),
+            Replacement::UnreadableDirectory => fs::remove_dir(&root).unwrap(),
+        }
         fs::rename(&saved, &root).unwrap();
         let restored = operator_call(&f, 0, STATUS_METHOD, query).await.unwrap();
         assert_eq!(restored.state, State::Failed(Failure::Changed), "{name}");

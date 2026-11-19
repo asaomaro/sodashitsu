@@ -65,6 +65,11 @@ struct Instruction {
     body: Box<str>,
 }
 
+enum Admission {
+    Ready(Id, Option<oneshot::Receiver<()>>),
+    Reattest(Id),
+}
+
 impl Record {
     fn invalidate_project(&mut self) -> Option<Box<str>> {
         if self.summary.state == State::Pending {
@@ -178,7 +183,13 @@ impl Broker {
             }
             _ => return Err(business(Error::Unsupported)),
         };
-        result.map(|result| result.to_value()).map_err(business)
+        result.map(|result| result.to_value()).map_err(|error| {
+            if error == Error::Unavailable {
+                BusinessError::new("task_unavailable", "操作元への依頼の状態を確認できません")
+            } else {
+                business(error)
+            }
+        })
     }
 
     async fn prepare_operator(
@@ -195,55 +206,82 @@ impl Broker {
         .map_err(|_| Error::Internal)?;
         let workspace_id =
             Id::parse(&target.binding.workspace.to_string()).map_err(|_| Error::Internal)?;
-        let (id, wait) = self.with_target(&target, |records| {
-            let now = self.now();
-            let mut conflicting = false;
-            for (id, record) in &records.operators {
-                if !record.target.same(&target) || record.expires <= now {
-                    continue;
+        let mut can_reattest = true;
+        let (id, wait) = loop {
+            let admission = self.with_target(&target, |records| {
+                let now = self.now();
+                let mut conflicting = false;
+                let mut pending = None;
+                for (id, record) in &records.operators {
+                    if !record.target.same(&target) || record.expires <= now {
+                        continue;
+                    }
+                    if record.summary.origin == input {
+                        return Ok(Admission::Ready(*id, None));
+                    }
+                    if record.summary.origin.task_file() == input.task_file()
+                        || record.summary.state == State::Preparing
+                    {
+                        conflicting = true;
+                    } else if record.summary.state == State::Pending {
+                        pending = Some(*id);
+                    }
                 }
-                if record.summary.origin == input {
-                    return Ok((*id, None));
+                if conflicting {
+                    return Err(Error::Conflict);
                 }
-                conflicting |= record.summary.state.is_open()
-                    || record.summary.origin.task_file() == input.task_file();
-            }
-            if conflicting {
-                return Err(Error::Conflict);
-            }
-            if !records.can_retain(target.run()) {
-                return Err(Error::Busy);
-            }
-            if records.operators.contains_key(&id) {
-                return Err(Error::Internal);
-            }
-            let permit = self.send.try_reserve().map_err(|_| Error::Busy)?;
-            let summary = Summary {
-                request_id: id,
-                workspace_id,
-                origin: input.clone(),
-                extension: context.id.clone(),
-                state: State::Preparing,
-            };
-            let (done, wait) = oneshot::channel();
-            records.operators.insert(
-                id,
-                Record {
+                if let Some(pending) = pending {
+                    return if can_reattest {
+                        Ok(Admission::Reattest(pending))
+                    } else {
+                        Err(Error::Conflict)
+                    };
+                }
+                if !records.can_retain(target.run()) {
+                    return Err(Error::Busy);
+                }
+                if records.operators.contains_key(&id) {
+                    return Err(Error::Internal);
+                }
+                let permit = self.send.try_reserve().map_err(|_| Error::Busy)?;
+                let summary = Summary {
+                    request_id: id,
+                    workspace_id,
+                    origin: input.clone(),
+                    extension: context.id.clone(),
+                    state: State::Preparing,
+                };
+                let (done, wait) = oneshot::channel();
+                records.operators.insert(
+                    id,
+                    Record {
+                        target: target.clone(),
+                        summary,
+                        expires: now.checked_add(TTL_MS).ok_or(Error::Internal)?,
+                        project: None,
+                        prepared: None,
+                    },
+                );
+                permit.send(prepare::QueueJob::Operator(Job {
+                    id,
                     target: target.clone(),
-                    summary,
-                    expires: now.checked_add(TTL_MS).ok_or(Error::Internal)?,
-                    project: None,
-                    prepared: None,
-                },
-            );
-            permit.send(prepare::QueueJob::Operator(Job {
-                id,
-                target: target.clone(),
-                input,
-                done,
-            }));
-            Ok((id, Some(wait)))
-        })?;
+                    input: input.clone(),
+                    done,
+                }));
+                Ok(Admission::Ready(id, Some(wait)))
+            })?;
+            match admission {
+                Admission::Ready(id, wait) => break (id, wait),
+                Admission::Reattest(pending) => {
+                    // Check only the admitted blocker, with the target and records unlocked.
+                    match self.operator_status(context, pending, false).await {
+                        Ok(summary) if summary.state.is_open() => return Err(Error::Conflict),
+                        Ok(_) | Err(Error::NotFound) => can_reattest = false,
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        };
         if let Some(wait) = wait {
             let _ = tokio::time::timeout(IO_TIME, wait).await;
         }
@@ -338,7 +376,12 @@ impl Broker {
             })
             .map(|(id, record)| (*id, record.target.clone()))
             .collect::<Vec<_>>();
-        let project = self.operator_project(PathBuf::from(root)).await?;
+        let previously_attested = candidates
+            .iter()
+            .any(|(_, target)| &target.binding.project == root);
+        let project = self
+            .operator_project(PathBuf::from(root), previously_attested)
+            .await?;
         let mut rows = Vec::with_capacity(PAGE_SIZE);
         let mut more = false;
         for (id, target) in candidates {
@@ -406,7 +449,7 @@ impl Broker {
             )
         };
         let observed = self
-            .operator_project(PathBuf::from(&target.binding.project))
+            .operator_project(PathBuf::from(&target.binding.project), true)
             .await?;
         let (summary, retired) = self.with_target(&target, |records| {
             caller.check_connection(grant)?;
@@ -442,9 +485,19 @@ impl Broker {
     }
 
     #[cfg(target_os = "linux")]
-    async fn operator_project(&self, root: PathBuf) -> Result<Option<ProjectInstance>> {
+    async fn operator_project(
+        &self,
+        root: PathBuf,
+        previously_attested: bool,
+    ) -> Result<Option<ProjectInstance>> {
         match self
-            .operator_io(move |context| current_project(context, &root))
+            .operator_io(move |context| {
+                if previously_attested {
+                    current_project(context, &root)
+                } else {
+                    workspace::project_instance(context, &root).map_err(file_failure)
+                }
+            })
             .await
         {
             Ok(project) => Ok(Some(project)),
@@ -561,9 +614,9 @@ fn current_project(
     root: &Path,
 ) -> std::result::Result<ProjectInstance, Failure> {
     workspace::project_instance(context, root).map_err(|error| match error {
-        // This path had a stable handle when admitted. A newly unsupported
-        // filesystem or access policy can no longer attest that project.
-        workspace::Error::Unsupported => Failure::Changed,
+        // A filesystem or access failure at a previously attested path
+        // invalidates the retained project and its prepared instruction.
+        workspace::Error::Io | workspace::Error::Unsupported => Failure::Changed,
         _ => file_failure(error),
     })
 }
