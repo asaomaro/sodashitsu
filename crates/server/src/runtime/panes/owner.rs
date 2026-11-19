@@ -53,6 +53,18 @@ pub(super) struct BindingRun {
 }
 #[cfg(target_os = "linux")]
 impl BindingRun {
+    pub(super) async fn ended(&self) {
+        let mut stop = self.stop.clone();
+        let mut completed = self.completed.clone();
+        if !self.is_current() {
+            return;
+        }
+        tokio::select! {
+            _ = stop.wait_for(|stopping| *stopping) => {}
+            _ = completed.wait_for(Option::is_some) => {}
+        }
+    }
+
     pub(super) fn is_current(&self) -> bool {
         self.stop.has_changed().is_ok()
             && !*self.stop.borrow()

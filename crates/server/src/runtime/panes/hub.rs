@@ -652,42 +652,101 @@ impl State {
                     let _ = reply.send(self.invoke(authenticated.into_request()));
                 }
             }
+            #[cfg(target_os = "linux")]
+            Job::QuestionAuthor(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.question_author(authenticated.into_request()));
+                }
+            }
         }
     }
     #[cfg(target_os = "linux")]
     fn invoke(&mut self, request: pane_invocation::Request) -> Reply {
+        let slot = match self.invocation_slot(&request) {
+            Ok(slot) => slot,
+            Err(error) => return Reply::Rejected(error),
+        };
+        match request.operation {
+            pane_invocation::Operation::Status => Reply::Running(request.target),
+            pane_invocation::Operation::AgentReport(event) => {
+                if slot.report_generation.is_some() && slot.report.changes_parent(&event) {
+                    slot.report_generation.take();
+                }
+                if slot.report.apply(event) {
+                    Reply::ReportAccepted(request.target)
+                } else {
+                    Reply::Rejected(Failure::StalePane)
+                }
+            }
+            pane_invocation::Operation::Ask => Reply::Rejected(Failure::InvalidRequest),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn invocation_slot(
+        &mut self,
+        request: &pane_invocation::Request,
+    ) -> std::result::Result<&mut Slot, Failure> {
         use subtle::ConstantTimeEq;
 
         #[cfg(test)]
         self.invocation_lookups
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let target = request.target;
-        let Some(slot) = self
+        let slot = self
             .slots
             .get_mut(&target.pane_id)
             .filter(|slot| slot.active_run(target.run_id))
-        else {
-            return Reply::Rejected(Failure::StalePane);
-        };
-        let Some(capability) = &slot.capability else {
-            return Reply::Rejected(Failure::StalePane);
-        };
+            .ok_or(Failure::StalePane)?;
+        let capability = slot.capability.as_ref().ok_or(Failure::StalePane)?;
         if !bool::from(capability.bytes().ct_eq(request.capability.bytes())) {
-            return Reply::Rejected(Failure::Unauthorized);
+            return Err(Failure::Unauthorized);
         }
-        match request.operation {
-            pane_invocation::Operation::Status => Reply::Running(target),
-            pane_invocation::Operation::AgentReport(event) => {
-                if slot.report_generation.is_some() && slot.report.changes_parent(&event) {
-                    slot.report_generation.take();
-                }
-                if slot.report.apply(event) {
-                    Reply::ReportAccepted(target)
-                } else {
-                    Reply::Rejected(Failure::StalePane)
-                }
-            }
+        Ok(slot)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn question_author(
+        &mut self,
+        request: pane_invocation::Request,
+    ) -> std::result::Result<super::QuestionAuthor, Failure> {
+        use super::{QuestionAuthor, QuestionOrigin};
+        if !matches!(request.operation, pane_invocation::Operation::Ask) {
+            return Err(Failure::InvalidRequest);
         }
+        let target = request.target;
+        let run = self
+            .invocation_slot(&request)?
+            .handle
+            .as_ref()
+            .ok_or(Failure::StalePane)?
+            .binding_run();
+        let document = self.current().map_err(|_| Failure::Unavailable)?;
+        let origin = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find_map(|workspace| {
+                workspace.tabs.iter().find_map(|tab| {
+                    tab.panes
+                        .iter()
+                        .find(|pane| pane.id == target.pane_id)
+                        .map(|pane| QuestionOrigin {
+                            workspace_id: workspace.id,
+                            tab_id: tab.id,
+                            pane_id: pane.id,
+                            run_id: target.run_id,
+                            workspace_label: workspace.label.clone(),
+                            tab_label: tab.label.clone(),
+                            pane_label: pane.label.clone(),
+                        })
+                })
+            })
+            .ok_or(Failure::StalePane)?;
+        Ok(QuestionAuthor::new(self.agents.clone(), run, origin))
     }
     #[cfg(target_os = "linux")]
     fn report_read(&mut self, job: super::ReportRead) {

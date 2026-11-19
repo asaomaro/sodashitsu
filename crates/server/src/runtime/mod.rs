@@ -22,6 +22,8 @@ mod operator_requests;
 #[cfg(target_os = "linux")]
 mod pane_invocation;
 mod panes;
+#[cfg(target_os = "linux")]
+mod questions;
 mod storage;
 mod tasks;
 mod tls;

@@ -4,7 +4,11 @@ pub(super) use source::Source;
 #[cfg(test)]
 pub(super) use source::scope_snapshot;
 mod owner;
+#[cfg(target_os = "linux")]
+mod question;
 pub(crate) mod render;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use question::{QuestionAuthor, QuestionOrigin};
 mod snapshot;
 #[cfg(target_os = "linux")]
 mod work_binding;
@@ -96,6 +100,14 @@ enum Job {
     CurrentInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<sodashitsu_protocol::pane_invocation::Reply>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
+    QuestionAuthor(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<QuestionAuthor, sodashitsu_protocol::pane_invocation::Failure>,
+        >,
         tokio::sync::OwnedSemaphorePermit,
     ),
 }
@@ -280,25 +292,54 @@ impl Hub {
     ) -> sodashitsu_protocol::pane_invocation::Reply {
         use sodashitsu_protocol::pane_invocation::{Failure, Reply};
 
-        if self.clients.status() != Status::Running || authenticated.expired() {
-            return Reply::Rejected(Failure::Unavailable);
-        }
-        // A disconnected socket can release its connection slot before the Hub sees
-        // its job. Keep a separate permit until that job actually leaves the queue.
-        let Ok(permit) = self.invocation_jobs.clone().try_acquire_owned() else {
-            return Reply::Rejected(Failure::Busy);
-        };
-        let (reply, receive) = oneshot::channel();
-        match self
-            .send
-            .try_send(Job::CurrentInvocation(authenticated, reply, permit))
-        {
-            Ok(()) => receive
+        match self.queue_invocation(authenticated, Job::CurrentInvocation) {
+            Ok(receive) => receive
                 .await
                 .unwrap_or(Reply::Rejected(Failure::Unavailable)),
-            Err(mpsc::error::TrySendError::Full(_)) => Reply::Rejected(Failure::Busy),
-            Err(mpsc::error::TrySendError::Closed(_)) => Reply::Rejected(Failure::Unavailable),
+            Err(error) => Reply::Rejected(error),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn question_author(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<QuestionAuthor, sodashitsu_protocol::pane_invocation::Failure> {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::QuestionAuthor)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn queue_invocation<T>(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+        job: impl FnOnce(
+            super::pane_invocation::Authenticated,
+            oneshot::Sender<T>,
+            tokio::sync::OwnedSemaphorePermit,
+        ) -> Job,
+    ) -> std::result::Result<oneshot::Receiver<T>, sodashitsu_protocol::pane_invocation::Failure>
+    {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        if self.clients.status() != Status::Running || authenticated.expired() {
+            return Err(Failure::Unavailable);
+        }
+        // Retain this queue permit after a socket disconnects, until the Hub discards its job.
+        let permit = self
+            .invocation_jobs
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(job(authenticated, reply, permit))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Unavailable,
+            })?;
+        Ok(receive)
     }
     pub(in crate::runtime) async fn observe_agent(
         &self,

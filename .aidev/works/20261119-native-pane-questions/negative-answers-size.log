@@ -1,0 +1,27 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.229
+   Compiling serde v1.0.229
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.70s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-protocol/c5ee0879644719d0/out/sodashitsu_protocol-c5ee0879644719d0)
+
+running 1 test
+test pane_question::tests::directly_decoded_answers_cannot_bypass_the_size_limit ... FAILED
+
+failures:
+
+---- pane_question::tests::directly_decoded_answers_cannot_bypass_the_size_limit stdout ----
+
+thread 'pane_question::tests::directly_decoded_answers_cannot_bypass_the_size_limit' (2373400) panicked at crates/protocol/src/pane_question/tests.rs:157:5:
+assertion failed: matches!(form.check_answers(&answers), Err(Error::Limit))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pane_question::tests::directly_decoded_answers_cannot_bypass_the_size_limit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-protocol --lib`

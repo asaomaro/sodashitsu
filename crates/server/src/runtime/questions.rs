@@ -1,0 +1,302 @@
+//! Owns pending questions and screens in a single native runtime.
+use super::{
+    Error, Result, agents,
+    lifecycle::{Clients, ConnectionGrant, Status},
+    panes::{QuestionAuthor, QuestionOrigin},
+};
+use serde::Serialize;
+use serde_json::Value;
+use sodashitsu_protocol::pane_question::{Cancellation, Form, Outcome, Unavailable};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+use tokio::{
+    sync::{oneshot, watch},
+    time::Instant,
+};
+use uuid::Uuid;
+
+pub(super) const CAPACITY: usize = 8;
+
+pub(super) struct Broker {
+    clients: Arc<Clients>,
+    issuer: Arc<agents::Context>,
+    records: Mutex<Records>,
+    changes: watch::Sender<()>,
+}
+
+#[derive(Default)]
+struct Records {
+    pending: BTreeMap<Uuid, Entry>,
+    screens: BTreeMap<Uuid, ConnectionGrant>,
+}
+
+struct Entry {
+    author: Arc<QuestionAuthor>,
+    form: Arc<Form>,
+    deadline: Instant,
+    answer: oneshot::Sender<Outcome>,
+}
+
+impl Entry {
+    fn current(&self) -> bool {
+        self.author.is_current() && Instant::now() < self.deadline && !self.answer.is_closed()
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct Summary {
+    pub(super) id: Uuid,
+    pub(super) origin: QuestionOrigin,
+}
+
+pub(super) struct Read {
+    pub(super) summary: Summary,
+    pub(super) form: Arc<Form>,
+}
+
+pub(super) enum Opened {
+    Immediate(Outcome),
+    Pending(Pending),
+}
+
+pub(super) struct Pending {
+    broker: Arc<Broker>,
+    author: Arc<QuestionAuthor>,
+    id: Uuid,
+    deadline: Instant,
+    answer: oneshot::Receiver<Outcome>,
+}
+
+pub(super) struct Screen {
+    broker: Arc<Broker>,
+    connection: ConnectionGrant,
+}
+
+impl Broker {
+    pub(super) fn new(clients: Arc<Clients>, issuer: Arc<agents::Context>) -> Arc<Self> {
+        let (changes, _) = watch::channel(());
+        Arc::new(Self {
+            clients,
+            issuer,
+            records: Mutex::default(),
+            changes,
+        })
+    }
+
+    fn records(&self) -> Result<MutexGuard<'_, Records>> {
+        self.records.lock().map_err(|_| Error::Internal)
+    }
+
+    pub(super) fn register(self: &Arc<Self>, connection: ConnectionGrant) -> Result<Screen> {
+        if !connection.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        let mut records = self.records()?;
+        connection.check()?;
+        let id = connection.id();
+        if records.screens.contains_key(&id) {
+            return Err(Error::Conflict);
+        }
+        records.screens.insert(id, connection.clone());
+        Ok(Screen {
+            broker: self.clone(),
+            connection,
+        })
+    }
+
+    pub(super) fn open(
+        self: &Arc<Self>,
+        author: QuestionAuthor,
+        timeout: Duration,
+        form: Form,
+    ) -> Result<Opened> {
+        if !author.is_for(&self.issuer) {
+            return Err(Error::Unauthorized);
+        }
+        let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let author = Arc::new(author);
+        let form = Arc::new(form);
+        let (send, answer) = oneshot::channel();
+        let mut records = self.records()?;
+        if self.clients.status() != Status::Running {
+            return Ok(Opened::Immediate(Outcome::Cancelled {
+                reason: Cancellation::ServerStopping,
+            }));
+        }
+        if !author.is_current() {
+            return Err(Error::NotFound);
+        }
+        if records.pending.len() >= CAPACITY
+            || records
+                .pending
+                .values()
+                .any(|entry| entry.author.origin().pane_id == author.origin().pane_id)
+        {
+            return Err(Error::Busy);
+        }
+        if !records.screens.values().any(ConnectionGrant::owner_current) {
+            return Ok(Opened::Immediate(Outcome::Unavailable {
+                reason: Unavailable::NoScreen,
+            }));
+        }
+        if records.pending.contains_key(&id) {
+            return Err(Error::Internal);
+        }
+        let deadline = Instant::now() + timeout;
+        records.pending.insert(
+            id,
+            Entry {
+                author: author.clone(),
+                form,
+                deadline,
+                answer: send,
+            },
+        );
+        self.changes.send_replace(());
+        Ok(Opened::Pending(Pending {
+            broker: self.clone(),
+            author,
+            id,
+            deadline,
+            answer,
+        }))
+    }
+
+    fn settle(&self, records: &mut Records, id: Uuid, outcome: Option<Outcome>) {
+        if let Some(entry) = records.pending.remove(&id) {
+            if let Some(outcome) = outcome {
+                let _ = entry.answer.send(outcome);
+            }
+            self.changes.send_replace(());
+        }
+    }
+}
+
+impl Pending {
+    pub(super) async fn wait(mut self) -> Result<Outcome> {
+        let mut server = self.broker.clients.subscribe();
+        let shutdown = async {
+            let _ = server.wait_for(|status| *status != Status::Running).await;
+        };
+        let end = tokio::select! { biased;
+            received = &mut self.answer => return received.map_err(|_| Error::Closed),
+            _ = shutdown => Outcome::Cancelled { reason: Cancellation::ServerStopping },
+            _ = self.author.ended() => Outcome::Cancelled { reason: Cancellation::PaneEnded },
+            _ = tokio::time::sleep_until(self.deadline) => Outcome::Timeout {},
+        };
+        {
+            let mut records = self.broker.records()?;
+            self.broker.settle(&mut records, self.id, Some(end));
+        }
+        (&mut self.answer).await.map_err(|_| Error::Closed)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Ok(mut records) = self.broker.records() {
+            self.broker.settle(&mut records, self.id, None);
+        }
+    }
+}
+
+impl Screen {
+    fn records(&self) -> Result<MutexGuard<'_, Records>> {
+        let records = self.broker.records()?;
+        self.connection.check()?;
+        if !records.screens.contains_key(&self.connection.id()) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(records)
+    }
+
+    pub(super) fn changes(&self) -> watch::Receiver<()> {
+        self.broker.changes.subscribe()
+    }
+
+    pub(super) fn list(&self) -> Result<Vec<Summary>> {
+        let records = self.records()?;
+        Ok(records
+            .pending
+            .iter()
+            .filter(|(_, entry)| entry.current())
+            .map(|(id, entry)| Summary {
+                id: *id,
+                origin: entry.author.origin().clone(),
+            })
+            .collect())
+    }
+
+    pub(super) fn read(&self, id: Uuid) -> Result<Read> {
+        let records = self.records()?;
+        let entry = records
+            .pending
+            .get(&id)
+            .filter(|entry| entry.current())
+            .ok_or(Error::NotFound)?;
+        Ok(Read {
+            summary: Summary {
+                id,
+                origin: entry.author.origin().clone(),
+            },
+            form: entry.form.clone(),
+        })
+    }
+
+    /// Recheck a prepared read after the socket is ready, immediately before sending.
+    pub(super) fn with_current<T>(
+        &self,
+        id: Uuid,
+        read: &Read,
+        send: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let records = self.records()?;
+        if !records
+            .pending
+            .get(&id)
+            .is_some_and(|entry| entry.current() && Arc::ptr_eq(&entry.form, &read.form))
+        {
+            return Err(Error::NotFound);
+        }
+        send()
+    }
+
+    pub(super) fn respond(&self, id: Uuid, run: Uuid, answers: Option<Value>) -> Result<()> {
+        let read = self.read(id)?;
+        if read.summary.origin.run_id != run {
+            return Err(Error::NotFound);
+        }
+        let outcome = match answers {
+            Some(answers) => Outcome::Answered {
+                answers: read
+                    .form
+                    .answers(answers)
+                    .map_err(|_| Error::InvalidInput)?,
+            },
+            None => Outcome::Cancelled {
+                reason: Cancellation::ScreenCancelled,
+            },
+        };
+        let mut records = self.records()?;
+        if !records
+            .pending
+            .get(&id)
+            .is_some_and(|entry| entry.current() && Arc::ptr_eq(&entry.form, &read.form))
+        {
+            return Err(Error::NotFound);
+        }
+        self.broker.settle(&mut records, id, Some(outcome));
+        Ok(())
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        if let Ok(mut records) = self.broker.records() {
+            records.screens.remove(&self.connection.id());
+        }
+    }
+}

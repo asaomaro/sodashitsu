@@ -6,14 +6,14 @@
   AC: AC1, AC2, AC3, AC4
   点検: 定義、回答の交差検査、厳密JSON、結果の状態とサイズ。
   検証: 単一・複数・自由入力、未知や重複、必須、境界値、Unicode、結果とエラー。
-- [ ] T2: 認証した発信元と画面、待機・一回の確定を台帳へ結び付ける。
-  対象: `crates/server/src/runtime/{questions,panes/owner,panes,panes/hub}.rs` とそのテスト。
+- [x] T2: 認証した発信元と画面、待機・一回の確定を台帳へ結び付ける。
+  対象: `crates/server/src/runtime/{questions,lifecycle,mod,panes/owner,panes/question,panes,panes/hub}.rs` とそのテスト、`crates/protocol/src/pane_invocation.rs`。
   依存: T1
   AC: AC1, AC2, AC3, AC4
   点検: 発行する資格、実run、登録済み画面、停止・期限、取消・結果の競合、容量。
   検証: 二画面の競合、実runの停止と失効、別runtimeの拒否、ソケットと画面のdrop、無購読・再登録・期限。
 - [ ] T3: ペインソケットの認証と専用枠、ペイン内のCLIを接続する。
-  対象: `crates/protocol/src/pane_invocation.rs`、`crates/server/src/runtime/{pane_invocation,mod,transport}.rs`、`crates/sodactl/src/{main,pane_invocation,pane_question}.rs` とそのテスト。
+  対象: `crates/server/src/runtime/{pane_invocation,mod,transport}.rs`、`crates/sodactl/src/{main,pane_invocation,pane_question}.rs` とそのテスト。
   依存: T1, T2
   AC: AC1, AC3, AC4
   点検: 初期短い枠・質問専用枠、UIDと現行run、読取り・返信の境界、切断・停止、CLI入力と終了。

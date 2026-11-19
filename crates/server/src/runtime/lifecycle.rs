@@ -216,6 +216,10 @@ impl ConnectionGrant {
     pub fn id(&self) -> Uuid {
         self.id
     }
+    #[cfg(target_os = "linux")]
+    pub fn is_normal_for(&self, clients: &Arc<Clients>) -> bool {
+        Arc::ptr_eq(&self.clients, clients) && !self.secret.is_bridge()
+    }
     pub fn check_session(&self, secret: &Secret) -> Result<()> {
         if verifier(secret) != verifier(&self.secret) {
             return Err(Error::Unauthorized);
@@ -229,20 +233,30 @@ impl ConnectionGrant {
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
     }
+    #[cfg(target_os = "linux")]
+    pub fn owner_current(&self) -> bool {
+        self.clients.state.lock().is_ok_and(|state| {
+            self.entry(&state)
+                .is_ok_and(|entry| self.auth.session_owner_current(&entry.verifier))
+        })
+    }
     fn with_entry<T>(&self, read: impl FnOnce(&Entry) -> T) -> Result<T> {
         let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
-        let entry = state
-            .clients
-            .get(&self.id)
-            .filter(|entry| entry.verifier == verifier(&self.secret) && !*entry.cancelled.borrow());
-        if state.status != Status::Running {
-            return Err(Error::Unauthorized);
-        }
-        let entry = entry.ok_or(Error::Unauthorized)?;
+        let entry = self.entry(&state)?;
         if !self.auth.verify_session(Some(&self.secret)) {
             return Err(Error::Unauthorized);
         }
         Ok(read(entry))
+    }
+    fn entry<'a>(&self, state: &'a State) -> Result<&'a Entry> {
+        if state.status != Status::Running {
+            return Err(Error::Unauthorized);
+        }
+        state
+            .clients
+            .get(&self.id)
+            .filter(|entry| entry.verifier == verifier(&self.secret) && !*entry.cancelled.borrow())
+            .ok_or(Error::Unauthorized)
     }
 }
 impl ClientLease {

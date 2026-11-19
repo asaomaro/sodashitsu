@@ -82,6 +82,7 @@ pub struct Request {
 pub enum Operation {
     Status,
     AgentReport(Event),
+    Ask,
 }
 
 impl Request {
@@ -98,6 +99,7 @@ impl Request {
         let fields = message.as_object()?;
         let operation = match fields.get("operation")?.as_str()? {
             "status" if fields.len() == 5 => Operation::Status,
+            "ask" if fields.len() == 5 => Operation::Ask,
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
@@ -114,6 +116,7 @@ impl Request {
         let operation = match &self.operation {
             Operation::Status => "status",
             Operation::AgentReport(_) => "agent_report",
+            Operation::Ask => "ask",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),

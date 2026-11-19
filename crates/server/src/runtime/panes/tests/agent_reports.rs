@@ -13,6 +13,8 @@ mod binding_http;
 mod binding_storage;
 #[path = "../../http/work/memory_tests.rs"]
 mod memory_http;
+#[path = "pane_questions.rs"]
+mod pane_questions;
 #[path = "subagent_reports.rs"]
 mod subagents;
 #[path = "usage_cancellation.rs"]
