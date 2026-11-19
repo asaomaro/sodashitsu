@@ -69,6 +69,16 @@ impl fmt::Debug for Instruction {
     }
 }
 
+/// The operation's internal run ID appears in the private wire, never in diagnostics.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PromptRunId(pub Id);
+
+impl fmt::Debug for PromptRunId {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        output.write_str("PromptRunId([redacted])")
+    }
+}
+
 #[derive(Debug)]
 pub struct PromptDelivery {
     pub instruction_id: Id,
@@ -116,7 +126,7 @@ pub enum Request {
     TakePrompt {
         workspace_id: Id,
         request_id: Id,
-        run_id: Id,
+        run_id: PromptRunId,
         claim: Claim,
     },
 }
@@ -184,7 +194,7 @@ impl Request {
                 Ok(Self::TakePrompt {
                     workspace_id,
                     request_id: codec::id(&value["request_id"])?,
-                    run_id: codec::id(&value["run_id"])?,
+                    run_id: PromptRunId(codec::id(&value["run_id"])?),
                     claim: Claim::parse(&value["claim"])?,
                 })
             }
@@ -234,7 +244,7 @@ impl Request {
                 claim,
             } => json!({
                 "action":"take_prompt", "workspace_id":workspace_id, "request_id":request_id,
-                "run_id":run_id, "claim":claim.0.encode()
+                "run_id":run_id.0, "claim":claim.0.encode()
             }),
         };
         encode(&value, REQUEST_BYTES)
@@ -321,7 +331,7 @@ impl Request {
                 Reply::Prompt {
                     workspace_id: codec::id(&value["workspace_id"])?,
                     request_id: codec::id(&value["request_id"])?,
-                    run_id: codec::id(&value["run_id"])?,
+                    run_id: PromptRunId(codec::id(&value["run_id"])?),
                     delivery: PromptDelivery::parse(value["instruction"].take())?,
                 }
             }
@@ -355,7 +365,7 @@ pub enum Reply {
     Prompt {
         workspace_id: Id,
         request_id: Id,
-        run_id: Id,
+        run_id: PromptRunId,
         delivery: Option<PromptDelivery>,
     },
 }
@@ -402,7 +412,7 @@ impl Reply {
                 run_id,
                 delivery,
             } => json!({
-                "action":"take_prompt", "workspace_id":workspace_id, "request_id":request_id, "run_id":run_id,
+                "action":"take_prompt", "workspace_id":workspace_id, "request_id":request_id, "run_id":run_id.0,
                 "instruction":delivery.as_ref().map(|item| json!({
                     "instruction_id":item.instruction_id, "text":item.instruction.as_str(),
                 })),

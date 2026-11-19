@@ -261,7 +261,7 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     use sodashitsu_tasks::{
         Id,
         extension_operator::{State, Summary},
-        machine_operator::{Claim, Reply, Request},
+        machine_operator::{Claim, PromptRunId, Reply, Request},
         operator::{Activation, Location},
     };
     use std::sync::atomic::Ordering;
@@ -331,7 +331,7 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     let take = Request::TakePrompt {
         workspace_id,
         request_id: expected.request_id,
-        run_id: location.run,
+        run_id: PromptRunId(location.run),
         claim: Claim::new(claim_bytes).unwrap(),
     };
     assert!(matches!(
@@ -348,7 +348,7 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     ));
     assert!(
         matches!(service.relay.operator(&pin, &caller, &take, None).await,
-        Ok(Reply::Prompt { run_id, delivery: None, .. }) if run_id == location.run)
+        Ok(Reply::Prompt { run_id, delivery: None, .. }) if run_id.0 == location.run)
     );
 
     let (attempts, committed, resume) = b

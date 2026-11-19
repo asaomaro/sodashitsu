@@ -3,7 +3,7 @@ use crate::runtime::bridge::realm::{Actor, WeakActor};
 use sha2::{Digest, Sha256};
 use sodashitsu_machines::control::Role;
 use sodashitsu_tasks::{
-    machine_operator::{Claim, Reply, Request},
+    machine_operator::{Claim, PromptRunId, Reply, Request},
     operator::Activation,
 };
 use subtle::ConstantTimeEq;
@@ -22,7 +22,7 @@ enum Action {
     },
     TakePrompt {
         verifier: [u8; 32],
-        run_id: Id,
+        run_id: PromptRunId,
     },
 }
 
@@ -73,7 +73,7 @@ impl Record {
                 })
                 .ok_or(Error::NotFound)?;
             if let Action::TakePrompt { run_id, .. } = action {
-                return if matches!(self.activation, Some(Activation::Launched(location)) if location.run == *run_id)
+                return if matches!(self.activation, Some(Activation::Launched(location)) if location.run == run_id.0)
                 {
                     Ok(())
                 } else {
@@ -273,8 +273,9 @@ impl Broker {
                 project: record.project.clone().ok_or(Error::Conflict)?,
             })
         })?;
+        let root = &target.binding.project;
         let observed = self
-            .operator_project(PathBuf::from(&target.binding.project), vec![check.clone()])
+            .operator_project(PathBuf::from(root), vec![check.clone()])
             .await?;
         let new_claim = if matches!(action, Action::Claim) {
             let mut bytes = [0; 32];
@@ -288,7 +289,7 @@ impl Broker {
         } else {
             None
         };
-        self.with_target(&target, |records| {
+        let reply = self.with_target(&target, |records| {
             authorize(actor)?;
             let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
             if record.expires <= self.now() || !record.target.same(&target) {
@@ -337,6 +338,31 @@ impl Broker {
                         .and_then(super::prompt::PromptRecord::take_delivery),
                 }),
             }
-        })
+        })?;
+        // The exchange now owns the only copy. Confirm the project and the
+        // current grant again before letting that exchange publish the body.
+        if matches!(
+            &reply,
+            Reply::Prompt {
+                delivery: Some(_),
+                ..
+            }
+        ) {
+            let observed = self
+                .operator_project(PathBuf::from(root), vec![check.clone()])
+                .await?;
+            if observed.as_ref() != Some(&check.project) {
+                return Err(Error::Conflict);
+            }
+            self.with_target(&target, |records| {
+                authorize(actor)?;
+                let record = records.operators.get(&id).ok_or(Error::NotFound)?;
+                if !check.matches(record) || record.expires <= self.now() {
+                    return Err(Error::NotFound);
+                }
+                record.check_action(actor, &action)
+            })?;
+        }
+        Ok(reply)
     }
 }

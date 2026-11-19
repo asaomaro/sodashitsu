@@ -1769,7 +1769,7 @@ async fn operator_prompt_keeps_a_project_invalidation_observed_inside_the_read()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
     use extension_operator::{PROMPT_METHOD, PROMPT_STATUS_METHOD};
-    use machine_operator::{Claim, Reply::Prompt, Request::TakePrompt};
+    use machine_operator::{Claim, PromptRunId, Reply::Prompt, Request::TakePrompt};
     use sodashitsu_tasks::operator::Activation;
 
     let f = Fixture::new().await;
@@ -1787,7 +1787,7 @@ async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
     let take = || TakePrompt {
         workspace_id: pending.workspace_id,
         request_id: pending.request_id,
-        run_id: location.run,
+        run_id: PromptRunId(location.run),
         claim: Claim::new(*proof.bytes()).unwrap(),
     };
     assert!(matches!(
@@ -1823,7 +1823,7 @@ async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
     let wrong = TakePrompt {
         workspace_id: pending.workspace_id,
         request_id: pending.request_id,
-        run_id: pending.request_id,
+        run_id: PromptRunId(pending.request_id),
         claim: Claim::new(*proof.bytes()).unwrap(),
     };
     assert_eq!(
@@ -1835,7 +1835,7 @@ async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
     let wrong = TakePrompt {
         workspace_id: pending.workspace_id,
         request_id: pending.request_id,
-        run_id: location.run,
+        run_id: PromptRunId(location.run),
         claim: Claim::new(bytes).unwrap(),
     };
     assert_eq!(
@@ -1867,7 +1867,7 @@ async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
         panic!("expected one successful transfer");
     };
     assert_eq!(
-        (workspace_id, request_id, run_id),
+        (workspace_id, request_id, run_id.0),
         (pending.workspace_id, pending.request_id, location.run)
     );
     assert_eq!(json!(delivery.instruction_id), receipt["instruction_id"]);
@@ -1919,7 +1919,7 @@ async fn take_operator_prompt_checks_run_and_actor_then_moves_one_snapshot() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn take_operator_prompt_retires_a_project_replaced_before_transfer() {
     use extension_operator::PROMPT_METHOD;
-    use machine_operator::{Claim, Request::TakePrompt};
+    use machine_operator::{Claim, PromptRunId, Request::TakePrompt};
     use sodashitsu_tasks::operator::Activation;
     let f = Fixture::new().await;
     let pending = f.operator_request().await;
@@ -1941,7 +1941,7 @@ async fn take_operator_prompt_retires_a_project_replaced_before_transfer() {
     let request = TakePrompt {
         workspace_id: pending.workspace_id,
         request_id: pending.request_id,
-        run_id: location.run,
+        run_id: PromptRunId(location.run),
         claim: Claim::new(*proof.bytes()).unwrap(),
     };
     assert_eq!(
@@ -1951,6 +1951,71 @@ async fn take_operator_prompt_retires_a_project_replaced_before_transfer() {
             .unwrap_err(),
         Error::Conflict
     );
+    assert!(
+        f.broker.records.lock().unwrap().operators[&pending.request_id]
+            .prompt_for_test()
+            .is_none()
+    );
+    fs::rename(&root, f.path.join("replacement")).unwrap();
+    fs::rename(original, &root).unwrap();
+    assert_eq!(
+        f.broker
+            .machine_operator(&actor, &request)
+            .await
+            .unwrap_err(),
+        Error::NotFound
+    );
+    f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn take_operator_prompt_never_returns_the_body_after_a_delayed_project_change() {
+    use extension_operator::PROMPT_METHOD;
+    use machine_operator::{PromptRunId, Reply::Prompt, Request::TakePrompt};
+    use sodashitsu_tasks::operator::Activation;
+    let f = Fixture::new().await;
+    let pending = f.operator_request().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let activation = prompt_launch_fixture();
+    let Activation::Launched(location) = activation else {
+        unreachable!()
+    };
+    let claim = finish_prompt_fixture(&f, &actor, &pending, activation).await;
+    prompt_call(&f, PROMPT_METHOD, json!({
+        "pane_id": pending.origin.target().pane_id(), "instance_id": pending.origin.target().instance_id(),
+        "request_id": pending.request_id, "task_file":"task.md",
+    })).await.unwrap();
+    let request = TakePrompt {
+        workspace_id: pending.workspace_id,
+        request_id: pending.request_id,
+        run_id: PromptRunId(location.run),
+        claim,
+    };
+    let root = f.path.join("project");
+    let original = f.path.join("original");
+    let (observed, release) = f.broker.pause_next_operator_observation();
+    let replace = async {
+        tokio::time::timeout(Duration::from_secs(4), observed)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::rename(&root, &original).unwrap();
+        fs::create_dir(&root).unwrap();
+        release.send(()).unwrap();
+    };
+    let (result, ()) = tokio::join!(f.broker.machine_operator(&actor, &request), replace);
+    assert!(
+        !matches!(
+            result,
+            Ok(Prompt {
+                delivery: Some(_),
+                ..
+            })
+        ),
+        "body escaped the formerly observed project"
+    );
+    assert_eq!(result.unwrap_err(), Error::Conflict);
     assert!(
         f.broker.records.lock().unwrap().operators[&pending.request_id]
             .prompt_for_test()

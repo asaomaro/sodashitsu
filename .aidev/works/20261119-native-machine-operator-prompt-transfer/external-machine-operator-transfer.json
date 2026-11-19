@@ -1,0 +1,90 @@
+{
+  "product_head": "9c642f708ff4a26ae57bfba3ba608dd9f3f13d64",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "restored_smoke_entries": 52,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 138,
+  "rust_groups": [
+    45,
+    12,
+    0,
+    61,
+    7,
+    2,
+    11
+  ],
+  "rust_ignored": 0,
+  "node": 14,
+  "operator": [
+    {
+      "scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs",
+      "pages": [
+        4,
+        3
+      ],
+      "prepared_instruction_bytes": 65536,
+      "ssh_links": 5,
+      "verified_actor_resume_refusal": true,
+      "operator_pty_launches": 2,
+      "restored_shells": 2,
+      "overlapping_approvals": 2,
+      "known_engine_unavailable": true,
+      "sdk_activation_results": [
+        "rust:launched",
+        "node:launched",
+        "rust:engine_unavailable",
+        "node:engine_unavailable"
+      ],
+      "foreign_extensions_denied": 2,
+      "finish_denied": [
+        "different_actor",
+        "duplicate",
+        "resumed_realm"
+      ],
+      "queued_instructions": [
+        "rust",
+        "node"
+      ],
+      "additional_pty_input_bytes": 0,
+      "prompt_handoffs": 2,
+      "prompt_repeated_reply_has_no_body": true,
+      "prompt_reply_lost_before_read": true,
+      "prompt_wrong_actor_run_or_channel_denied": true,
+      "public_http_has_no_private_data": true,
+      "project_replacement_invalidates": true
+    }
+  ],
+  "existing_bridge": [
+    {
+      "scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY",
+      "server_processes": 2,
+      "positive_bridge_processes": 3,
+      "rejection_processes": 7,
+      "binary_stdout_only": true,
+      "private_home_cwd_path": true,
+      "long_unicode_inert_state_path": true,
+      "remote_eof_with_stdin_open": true,
+      "bridge_at_most_two_threads": true,
+      "bridge_disconnect_preserves_pty_run": true,
+      "restart_preserves_entity_uuids": true,
+      "new_boot_rejects_old_realm": true,
+      "terminal_client_pane_invocation_denied": true,
+      "terminal_client_agent_report_routes_denied": true,
+      "terminal_client_subagent_reports_denied": true,
+      "terminal_client_work_binding_denied": true,
+      "terminal_client_work_memory_denied": true,
+      "terminal_client_git_history_denied": true,
+      "terminal_client_git_commit_diff_denied": true,
+      "terminal_client_git_status_denied": true,
+      "terminal_client_git_worktree_diff_denied": true,
+      "terminal_client_agent_usage_denied": true,
+      "terminal_client_operator_requests_denied": true
+    }
+  ],
+  "existing_ssh": [],
+  "log_sha256": "82d95ac4d852cb217ee1536a3fda7f5b0375bdd09e1bbcf218a1e68a2290ca6a"
+}

@@ -367,16 +367,17 @@ fn take_prompt_correlates_the_run_and_bounds_an_escaped_snapshot() {
     let request = Request::TakePrompt {
         workspace_id: id(1),
         request_id: id(2),
-        run_id: id(3),
+        run_id: PromptRunId(id(3)),
         claim: Claim::new([0x45; 32]).unwrap(),
     };
     let wire = request.encode().unwrap();
     assert!(
         matches!(Request::parse(wire.as_bytes()).unwrap(), Request::TakePrompt {
         workspace_id, request_id, run_id, ..
-    } if workspace_id == id(1) && request_id == id(2) && run_id == id(3))
+    } if workspace_id == id(1) && request_id == id(2) && run_id.0 == id(3))
     );
     assert!(!format!("{request:?}").contains(&"45".repeat(32)));
+    assert!(!format!("{request:?}").contains(&id(3).to_string()));
 
     let text = format!(
         "private text{}",
@@ -385,7 +386,7 @@ fn take_prompt_correlates_the_run_and_bounds_an_escaped_snapshot() {
     let reply = |delivery| Reply::Prompt {
         workspace_id: id(1),
         request_id: id(2),
-        run_id: id(3),
+        run_id: PromptRunId(id(3)),
         delivery,
     };
     let loaded = reply(Some(PromptDelivery {
@@ -393,6 +394,7 @@ fn take_prompt_correlates_the_run_and_bounds_an_escaped_snapshot() {
         instruction: Instruction::new(text.clone().into_boxed_str()).unwrap(),
     }));
     assert!(!format!("{loaded:?}").contains("private text"));
+    assert!(!format!("{loaded:?}").contains(&id(3).to_string()));
     let encoded = loaded.encode_for(&request).unwrap();
     assert!(encoded.len() < CLAIM_REPLY_BYTES && encoded.len() > INSTRUCTION_BYTES * 5);
     assert!(matches!(request.parse_reply(encoded.as_bytes()).unwrap(),
