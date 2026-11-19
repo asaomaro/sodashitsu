@@ -333,3 +333,66 @@ async fn followup_file_cleanup_waits_for_transient_storage_capacity() {
     drop(files);
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn followup_files_keep_two_cleanup_batches_owned_during_storage_saturation() {
+    use prompt_file::PromptFile;
+    use sodashitsu_persist::operation::Outcome;
+
+    let fixture = AgentHttpFixture::new().await;
+    let files = fixture.server.shared.files.clone();
+    let mut batches = Vec::new();
+    let mut paths = Vec::new();
+    for _ in 0..2 {
+        let work = prompt_work(&files).await;
+        let mut batch = Vec::new();
+        for _ in 0..3 {
+            let id = id();
+            let file = PromptFile::stage(&files, &work, prompt_delivery(id, "private".into()))
+                .await
+                .unwrap();
+            paths.push(work.path().join(".soda-prompts").join(format!("{id}.md")));
+            batch.push(file);
+        }
+        batches.push(batch);
+    }
+    let mut holders = Vec::new();
+    for _ in 0..2 {
+        let (held, occupied) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let operation = files
+            .pool
+            .start(Duration::from_secs(6), move |_| {
+                held.send(()).unwrap();
+                let _ = resume.recv_timeout(Duration::from_secs(5));
+                Ok(())
+            })
+            .unwrap();
+        occupied.await.unwrap();
+        holders.push((operation, release));
+    }
+    let waiters = batches.into_iter().map(|batch| async move {
+        futures_util::future::join_all(batch.into_iter().map(PromptFile::cleanup)).await
+    });
+    let results = tokio::time::timeout(
+        Duration::from_secs(4),
+        futures_util::future::join_all(waiters),
+    )
+    .await
+    .unwrap();
+    assert!(results.iter().flatten().all(Result::is_err));
+    assert!(paths.iter().all(|path| path.is_file()));
+    for (operation, release) in holders {
+        release.send(()).unwrap();
+        assert!(matches!(operation.wait().await, Outcome::Finished(Ok(()))));
+    }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while paths.iter().any(|path| path.exists()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("every original file should be recovered once the pool has capacity");
+    drop(files);
+    fixture.finish().await;
+}

@@ -33,3 +33,53 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後の対象15件が通過した。進行中一件、明示再要求、16件の確定、新規17件目の拒否、取り出した本文の一回性、切断後の全受付の照会を確認した。
+
+## Aの連続指示と回収
+
+一件目の後で監視を終了させると、次の待機報告の後も二件目の端末入力に進まず失敗した。
+
+```text
+running 1 test
+test runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports' (1603588) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:1085:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 787 filtered out; finished in 16.36s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+容量待ちを2秒で諦める旧処理では、容量を解放した後も別々の作業先に属する二群の本文が回収されなかった。
+
+```text
+running 1 test
+test runtime::operator_requests::machine::tests::followup_files_keep_two_cleanup_batches_owned_during_storage_saturation ... FAILED
+
+failures:
+
+---- runtime::operator_requests::machine::tests::followup_files_keep_two_cleanup_batches_owned_during_storage_saturation stdout ----
+
+thread 'runtime::operator_requests::machine::tests::followup_files_keep_two_cleanup_batches_owned_during_storage_saturation' (1611458) panicked at crates/server/src/runtime/operator_requests/machine/tests.rs:392:6:
+every original file should be recovered once the pool has capacity: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::operator_requests::machine::tests::followup_files_keep_two_cleanup_batches_owned_during_storage_saturation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 788 filtered out; finished in 5.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+修正後はファイル周辺8件、マシン経路9件が通過した。二件の端末案内は異なる待機を確認して順に届き、元ログインの最終利用時刻を延長しなかった。二群の回収は共有I/O枠が2秒を超えて埋まっていても所有を継続し、空きが戻った後に元の6ファイルすべてを回収した。

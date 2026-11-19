@@ -88,7 +88,8 @@ impl Hub {
         &self,
         scope: Arc<PromptScope>,
     ) -> Result<PromptAgent> {
-        let deadline = (Instant::now() + READ_TIME).min(scope.deadline);
+        // The same authenticated read is used to retire files after input admission expires.
+        let deadline = Instant::now() + READ_TIME;
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::PromptRead(Read {

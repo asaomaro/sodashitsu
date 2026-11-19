@@ -885,7 +885,7 @@ async fn prompt_fixture_call(fixture: &AgentHttpFixture, method: &str, params: V
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn actual_machine_launch_delivers_a_followup_only_when_the_current_agent_is_waiting() {
+async fn actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports() {
     use crate::runtime::panes::Operation as PaneOperation;
     use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};
 
@@ -1040,6 +1040,76 @@ with open('followup-input', 'ab', buffering=0) as received:
     })
     .await
     .unwrap();
+
+    let second_body = "different private body\n";
+    fs::write(b.root.join("project").join("followup-two.md"), second_body).unwrap();
+    let mut create = target.clone();
+    create.as_object_mut().unwrap().remove("instruction_id");
+    create["task_file"] = json!("followup-two.md");
+    let second = prompt_fixture_call(&b, "task.operator_prompt", create).await;
+    assert_eq!(second["state"], "queued", "{second}");
+    let second_id = second["instruction_id"].as_str().unwrap();
+    assert_ne!(instruction, second_id);
+    let mut second_lookup = target.clone();
+    second_lookup["instruction_id"] = json!(second_id);
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    assert_eq!(
+        prompt_fixture_call(&b, "task.operator_prompt_status", second_lookup.clone()).await,
+        second
+    );
+    assert_eq!(fs::read(&input).unwrap(), bytes.as_bytes());
+    let second_path = cwd.join(".soda-prompts").join(format!("{second_id}.md"));
+    assert!(!second_path.exists());
+
+    reporters
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session: session(),
+            state: InputActivity::Waiting,
+        })
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let state =
+                prompt_fixture_call(&b, "task.operator_prompt_status", second_lookup.clone()).await;
+            if state["state"] == "sent" {
+                break;
+            }
+            assert!(matches!(
+                state["state"].as_str(),
+                Some("queued" | "delivering")
+            ));
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(fs::read_to_string(&second_path).unwrap(), second_body);
+    assert_eq!(fs::read_to_string(&path).unwrap(), body);
+    assert_eq!(
+        prompt_fixture_call(&b, "task.operator_prompt_status", target).await,
+        sent
+    );
+    let expected = format!(
+        "{bytes}Read .soda-prompts/{second_id}.md and carry out the additional instruction.\r"
+    );
+    tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(value) = fs::read(&input)
+                && value.len() >= expected.len()
+            {
+                assert_eq!(value, expected.as_bytes());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        a.server.shared.auth.session_last_seen_for_test(&a.secret()),
+        Some(last_seen)
+    );
+
     a.server
         .shared
         .panes
@@ -1047,13 +1117,13 @@ with open('followup-input', 'ab', buffering=0) as received:
         .await
         .unwrap();
     tokio::time::timeout(WAIT, async {
-        while path.exists() {
+        while path.exists() || second_path.exists() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(fs::read(input).unwrap(), bytes.as_bytes());
+    assert_eq!(fs::read(input).unwrap(), expected.as_bytes());
     link.stop();
     assert!(peer.wait().await.complete);
     a.finish().await;

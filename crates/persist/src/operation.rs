@@ -335,11 +335,43 @@ impl OperationPool {
     ) -> Result<Operation<T>> {
         self.start_inner(timeout, None, work)
     }
+    /// Wait for capacity before starting a previously owned operation.
+    /// The caller bounds the number of waiting owners. The timeout covers the
+    /// operation after admission, and keeps the same limits as `start`.
+    pub async fn start_waiting<
+        T: Send + 'static,
+        F: FnOnce(&Context) -> Result<T> + Send + 'static,
+    >(
+        &self,
+        timeout: Duration,
+        work: F,
+    ) -> Result<Operation<T>> {
+        let slot = self
+            .slots
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| error(Kind::PoolFull))?;
+        Self::start_with_slot(timeout, None, work, || Ok(slot))
+    }
     fn start_inner<T: Send + 'static, F: FnOnce(&Context) -> Result<T> + Send + 'static>(
         &self,
         timeout: Duration,
         writer: Option<WriterPermit>,
         work: F,
+    ) -> Result<Operation<T>> {
+        Self::start_with_slot(timeout, writer, work, || {
+            self.slots
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| error(Kind::PoolFull))
+        })
+    }
+    fn start_with_slot<T: Send + 'static, F: FnOnce(&Context) -> Result<T> + Send + 'static>(
+        timeout: Duration,
+        writer: Option<WriterPermit>,
+        work: F,
+        slot: impl FnOnce() -> Result<OwnedSemaphorePermit>,
     ) -> Result<Operation<T>> {
         let handle = tokio::runtime::Handle::try_current().map_err(|_| error(Kind::NoRuntime))?;
         if timeout.is_zero() {
@@ -351,11 +383,7 @@ impl OperationPool {
         let async_deadline = AsyncInstant::now()
             .checked_add(timeout)
             .ok_or_else(|| error(Kind::InvalidTimeout))?;
-        let slot = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| error(Kind::PoolFull))?;
+        let slot = slot()?;
         let (changed, _) = watch::channel(PREPARING);
         let state = Arc::new(State {
             status: AtomicU8::new(PREPARING),

@@ -1,4 +1,4 @@
-//! One follow-up for an already installed operator run on this server.
+//! Follow-up instructions for an already installed operator run on this server.
 use super::{
     Broker, CallerGrant, Engine, OperatorFailure, Pin, PromptSetup, Relay, StateFiles, Target,
     WorkingDirectory, prompt_file::PromptFile, wire,
@@ -9,8 +9,12 @@ use crate::runtime::{
 };
 use sodashitsu_protocol::agent_report::{SessionId, WaitingGeneration};
 use sodashitsu_pty::InputWrite;
-use sodashitsu_tasks::{extension_operator::PromptOutcome, operator::Location};
+use sodashitsu_tasks::{
+    extension_operator::{MAX_PROMPT_RECEIPTS, PromptOutcome},
+    operator::Location,
+};
 use std::{
+    collections::VecDeque,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -108,31 +112,48 @@ impl Followup {
         let mut tick = time::interval(POLL_TIME);
         tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
         let mut phase = self.pin.changed();
-        while self.current() && !stopping(stop) {
+        let mut run: Option<BindingRun> = None;
+        let mut files = VecDeque::new();
+        let mut attempts = 0;
+        let mut last_delivery = None;
+        while attempts < MAX_PROMPT_RECEIPTS && self.current() && !stopping(stop) {
             tokio::select! { biased;
-                _ = stop.changed() => return,
+                _ = stop.changed() => break,
+                _ = async {
+                    match &run {
+                        Some(run) => run.ended().await,
+                        None => std::future::pending().await,
+                    }
+                } => break,
                 _ = phase.changed() => {
                     if !self.current() {
-                        return;
+                        break;
                     }
                     continue;
                 }
                 _ = tick.tick() => {}
             }
             if !self.current() || stopping(stop) {
-                return;
+                break;
             }
             let agent = match self.broker.panes.prompt_agent(self.scope.clone()).await {
                 Ok(agent) => agent,
                 Err(Error::Busy) => continue,
-                Err(_) => return,
+                Err(_) => break,
             };
             let Some(reported) = agent.session else {
                 continue;
             };
+            run.get_or_insert(agent.run);
             let Some(generation) = agent.waiting else {
                 continue;
             };
+            if Some(generation) == last_delivery {
+                continue;
+            }
+            if !self.current() || stopping(stop) {
+                break;
+            }
             let Ok(io) = self.broker.prompt_io_slots.clone().try_acquire_owned() else {
                 continue;
             };
@@ -149,8 +170,10 @@ impl Followup {
                 }) => delivery,
                 Ok(wire::Reply::Prompt { delivery: None, .. })
                 | Err(OperatorFailure::Before(Error::Busy)) => continue,
-                _ => return,
+                _ => break,
             };
+            attempts += 1;
+            last_delivery = Some(generation);
             let instruction_id = delivery.instruction_id;
             let (result, file) = self.send(delivery, reported, generation, stop).await;
             let finish = wire::Request::FinishPrompt {
@@ -161,14 +184,25 @@ impl Followup {
                 claim: self.claim(),
                 result,
             };
-            if self.scope.check().is_ok() {
-                let _ = self.exchange(&finish).await;
-            }
+            let finished = self.scope.check().is_ok()
+                && matches!(
+                    self.exchange(&finish).await,
+                    Ok(wire::Reply::PromptFinished { .. })
+                );
             drop(io);
             if let Some(file) = file {
-                self.retain(file, agent.run, stop).await;
+                if result == PromptOutcome::Failed {
+                    let _ = file.cleanup_and_wait().await;
+                } else {
+                    files.push_back(file);
+                }
             }
-            return;
+            if !finished {
+                break;
+            }
+        }
+        if let Some(run) = run {
+            self.retain(files, run, stop).await;
         }
     }
 
@@ -203,8 +237,7 @@ impl Followup {
             && self.current()
             && !stopping(stop);
         if !allowed {
-            let _ = file.cleanup().await;
-            return (PromptOutcome::Failed, None);
+            return (PromptOutcome::Failed, Some(file));
         }
         let bytes = file.input();
         let count = bytes.len();
@@ -228,27 +261,37 @@ impl Followup {
             Err(Error::OutcomeUnknown) => PromptOutcome::Unknown,
             Err(_) => PromptOutcome::Failed,
         };
-        if outcome == PromptOutcome::Failed {
-            let _ = file.cleanup().await;
-            return (outcome, None);
-        }
         (outcome, Some(file))
     }
 
-    async fn retain(&self, file: PromptFile, run: BindingRun, stop: &mut watch::Receiver<bool>) {
+    async fn retain(
+        &self,
+        mut files: VecDeque<PromptFile>,
+        run: BindingRun,
+        stop: &mut watch::Receiver<bool>,
+    ) {
         let mut phase = self.pin.changed();
         let mut tick = time::interval(POLL_TIME);
-        let stop_at = file.expires();
-        while self.scope.check().is_ok() && run.is_current() && !stopping(stop) {
+        tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
+        while let Some(expires) = files.front().map(PromptFile::expires) {
+            if self.scope.check().is_err() || !run.is_current() || stopping(stop) {
+                break;
+            }
             tokio::select! { biased;
                 _ = stop.changed() => break,
                 _ = run.ended() => break,
-                _ = time::sleep_until(stop_at.into()) => break,
+                _ = time::sleep_until(expires.into()) => {
+                    let file = files.pop_front().expect("the retained file was just checked");
+                    let _ = file.cleanup().await;
+                }
                 _ = phase.changed() => {},
-                _ = tick.tick() => {},
+                _ = tick.tick() => match self.broker.panes.prompt_agent(self.scope.clone()).await {
+                    Ok(_) | Err(Error::Busy) => {}
+                    Err(_) => break,
+                },
             }
         }
-        let _ = file.cleanup().await;
+        futures_util::future::join_all(files.into_iter().map(PromptFile::cleanup_and_wait)).await;
     }
 }
 
