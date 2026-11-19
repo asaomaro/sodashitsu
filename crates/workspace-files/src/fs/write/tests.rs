@@ -1,6 +1,9 @@
 use super::*;
 use crate::fs::tests::{Temp, run, ticket};
-use sodashitsu_persist::TargetEffect;
+use sodashitsu_persist::{
+    TargetEffect,
+    operation::{CancelDecision, OperationPool, Outcome},
+};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -9,6 +12,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 async fn scoped_ticket(root: PathBuf, file: &'static str) -> ScopedReadTicket {
@@ -127,6 +131,126 @@ async fn scoped_save_rejects_a_child_replaced_after_preparation() {
     assert_eq!(fs::read(previous.join("note")).unwrap(), b"original");
     assert_eq!(fs::read(child.join("note")).unwrap(), b"replacement");
     assert_eq!(fs::read_dir(previous).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn scoped_save_leaves_the_original_when_current_permission_is_denied() {
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    fs::write(root.join("note"), b"original").unwrap();
+    let ticket = scoped_ticket(root.clone(), "note").await;
+    let (saved, effect, cleanup) =
+        run(move |ctx| save_scoped(ctx, &ticket, &Text::parse("new")?, || Err(Error::Cancelled)))
+            .await;
+    assert_eq!(saved, Err(Error::Cancelled));
+    assert_eq!(effect, TargetEffect::None);
+    assert!(!cleanup);
+    assert_eq!(fs::read(root.join("note")).unwrap(), b"original");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn scoped_save_distinguishes_a_precommit_deadline_from_an_owned_commit() {
+    for committing in [false, true] {
+        let temp = Temp::new();
+        let root = temp.0.clone();
+        fs::write(root.join("note"), b"original").unwrap();
+        let ticket = scoped_ticket(root.clone(), "note").await;
+        let pool = OperationPool::with_limit(1).unwrap();
+        let (enter, entered) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let operation = pool
+            .start(Duration::from_secs(1), move |ctx| {
+                let pause = || {
+                    enter.send(()).unwrap();
+                    released.recv_timeout(Duration::from_secs(6)).unwrap();
+                };
+                let text = Text::parse("new").unwrap();
+                let saved = if committing {
+                    save_scoped(ctx, &ticket, &text, || {
+                        pause();
+                        Ok(())
+                    })
+                } else {
+                    save_scoped_inner(
+                        ctx,
+                        &ticket,
+                        &text,
+                        || panic!("expired preparation cannot be authorized"),
+                        pause,
+                    )
+                };
+                Ok(saved)
+            })
+            .unwrap();
+        entered.await.unwrap();
+        let owner = operation.cancellation();
+        let outcome = operation.wait().await;
+        assert_eq!(pool.in_flight(), 1);
+        assert_eq!(fs::read(root.join("note")).unwrap(), b"original");
+        if committing {
+            let Outcome::CommitInProgress(pending) = outcome else {
+                panic!("deadline discarded the accepted commit: {outcome:?}");
+            };
+            assert_eq!(owner.cancel(), CancelDecision::CommitInProgress);
+            release.send(()).unwrap();
+            assert_eq!(pending.wait().await.unwrap(), Ok(Version::of(b"new")));
+        } else {
+            assert!(matches!(outcome, Outcome::TimedOut(_)));
+            release.send(()).unwrap();
+        }
+        let settled = owner.settled().await;
+        assert!(!settled.cleanup_incomplete);
+        if committing {
+            assert_eq!(settled.effect, TargetEffect::Replaced);
+            assert_eq!(fs::read(root.join("note")).unwrap(), b"new");
+        } else {
+            assert_eq!(settled.effect, TargetEffect::None);
+            assert_eq!(fs::read(root.join("note")).unwrap(), b"original");
+        }
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+        assert_eq!(pool.in_flight(), 0);
+    }
+}
+
+#[tokio::test]
+async fn scoped_save_reports_replacement_even_when_cleanup_fails() {
+    let temp = Temp::new();
+    let root = temp.0.clone();
+    fs::write(root.join("note"), b"original").unwrap();
+    let ticket = scoped_ticket(root.clone(), "note").await;
+    let (saved, effect, cleanup) = run({
+        let root = root.clone();
+        move |ctx| {
+            save_scoped_inner(
+                ctx,
+                &ticket,
+                &Text::parse("new")?,
+                || Ok(()),
+                || leave_unowned_entry(&root),
+            )
+        }
+    })
+    .await;
+    assert!(saved.is_err());
+    assert_eq!(effect, TargetEffect::Replaced);
+    assert!(cleanup);
+    assert_eq!(fs::read(root.join("note")).unwrap(), b"new");
+}
+
+fn leave_unowned_entry(root: &Path) {
+    let temporary = fs::read_dir(root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".soda-tmp-")
+        })
+        .unwrap();
+    fs::write(temporary.join("foreign"), b"must not delete").unwrap();
 }
 
 #[tokio::test]
@@ -249,20 +373,7 @@ async fn cleanup_failure_is_not_confused_with_absent_replacement() {
             &ticket,
             &Text::parse("after")?,
             || Ok(()),
-            || {
-                let temporary = fs::read_dir(&inject)
-                    .unwrap()
-                    .map(|e| e.unwrap().path())
-                    .find(|p| {
-                        p.file_name()
-                            .unwrap()
-                            .to_str()
-                            .unwrap()
-                            .starts_with(".soda-tmp-")
-                    })
-                    .unwrap();
-                fs::write(temporary.join("foreign"), b"must not delete").unwrap();
-            },
+            || leave_unowned_entry(&inject),
         )
     })
     .await;

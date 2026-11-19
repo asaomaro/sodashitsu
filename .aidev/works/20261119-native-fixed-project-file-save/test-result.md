@@ -32,3 +32,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
 ```
+
+## T2 保存の効果と後処理
+
+実ファイルでコミット前の期限切れと、コミット処理を所有した後の待機期限を分けて検証した。期限切れの前者は保存せず、後者は待機側の終了後も一度だけ置換して新しい版を返し、枠を解放した。現行の許可が拒否された場合は元ファイルを変更しない。一時領域の後処理に失敗した場合は、監視から実際の置換を判別できた。単体41件、値16件、コンパイル失敗を使う試験3件が通過した。
