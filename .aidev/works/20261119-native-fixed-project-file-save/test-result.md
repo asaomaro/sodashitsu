@@ -92,3 +92,9 @@ error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
 ```
 
 一時ファイルの準備後にルートまたは子を差し替えた場合は、元の対象と置換先の両方がそのままで、置換効果はなし。読み取り後に属性のみを変更した場合、ハードリンクを加えた場合、同じ位置をシンボリックリンクにした場合も処理を拒否した。固定保存に絞った9件が通過した。
+
+最終修正コミット `890aab1` の配布用ビルドを隔離して再検証した。Rust 121件、Chromium 24件、実HTTPプロセス結合1件が通過した。最終版照合の期限、物理ルート・子と属性・リンクの差し替え、通常Web編集の競合・状態照会を確認した。生成したWeb資産は対象コミットと一致した。 [最終ログ](external-fixed-project-file-save-r3.log) [証跡](external-fixed-project-file-save-r3.json)
+
+```text
+smoke: pass (exit 0)
+```

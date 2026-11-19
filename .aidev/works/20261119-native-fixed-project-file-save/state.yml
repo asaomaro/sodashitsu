@@ -1,10 +1,11 @@
 schema: 11
 slug: native-fixed-project-file-save
-current: coding
-approved: [requirements, research, design, tasks]
+current: deliver
+approved: [requirements, research, design, tasks, coding, test, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
 maxSendBacks: 3
 dependsOn: [20261117-native-workspace-files, 20261119-native-machine-operator-project-read]
 harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d
