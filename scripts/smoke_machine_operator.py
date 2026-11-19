@@ -1,0 +1,223 @@
+"""Verify the isolated A/OpenSSH/B route with both live extension SDKs."""
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import uuid
+
+from native_bridge_fixture import Bridge
+from native_ws import WebSocket
+import smoke_machine_ssh as ssh
+
+PUBLIC = '/api/v1/work/machine-extension-operator-requests'
+PRIVATE = '/api/v1/internal/work/extension-operator-requests'
+SDK_DIR = Path(__file__).resolve().parents[1] / 'packages/extension-sdk'
+
+
+def login(url, token):
+    status, headers, _ = ssh.http(url, 'POST', '/api/v1/login', {'token': token})
+    assert status == 200
+    return headers['set-cookie'].split(';', 1)[0]
+
+
+def seed(state, env, root, project, rust, node):
+    state.mkdir(mode=0o700)
+    receipts = {kind: root / f'{kind}-receipts.json' for kind in ('rust', 'node')}
+    entries = [
+        {'id': kind, 'allow': ['agent-start'], 'execution': execution,
+         'main_view': {'title': kind, 'display': 'main', 'requires_project': True}}
+        for kind, execution in [
+            ('rust', {'kind': 'native', 'program': rust,
+                      'args': ['user:rust', 'task.md', str(receipts['rust'])]}),
+            ('node', {'kind': 'javascript', 'node': node,
+                      'script': str(SDK_DIR / 'examples/operator-request.mjs'),
+                      'args': ['user:node', 'task.md', str(receipts['node'])]}),
+        ]
+    ]
+    config = state / 'extensions.json'
+    config.write_text(json.dumps({'schema_version': 1, 'extensions': entries}))
+    config.chmod(0o600)
+
+    with ssh.server(state, env, root) as (server, url, token):
+        cookie = login(url, token)
+        status, _, created = ssh.http(url, 'POST', '/api/v1/workspaces',
+                                      {'cwd': str(project), 'shell': '/bin/cat'}, cookie)
+        assert status == 201
+        workspace = created['workspace_id']
+        screen = WebSocket(url, cookie.split('=', 1)[1])
+        try:
+            headers = {'Soda-Connection-Id': screen.connection}
+
+            def app(route, body, expected=200):
+                status, _, reply = ssh.http(url, 'POST', f'/api/v1/apps/{route}', body, cookie, headers)
+                assert status == expected, (route, status)
+                return reply
+
+            def change(change):
+                revision = app('catalog', {'workspace_id': workspace})['source_revision']
+                operation = str(uuid.uuid4())
+                app('change', {'operation_id': operation, 'expected_revision': revision,
+                               'change': change}, 202)
+
+                def succeeded():
+                    result = app('operation', {'operation_id': operation})
+                    assert result['status'] not in ('rejected', 'uncertain')
+                    return result['status'] == 'succeeded' and result['effect'] == 'applied'
+
+                ssh.until(succeeded)
+
+            change({'kind': 'set_project', 'workspace_id': workspace, 'project_dir': str(project)})
+            ssh.until(lambda: len(app('catalog', {'workspace_id': workspace})['candidates']) == 2)
+            for kind in ['rust', 'node', 'rust', 'node', 'rust']:
+                catalogue = app('catalog', {'workspace_id': workspace})
+                selection = next(entry['selection'] for entry in catalogue['candidates']
+                                 if entry['selection']['extension_key'] == f'user:{kind}')
+                change({'kind': 'create', 'workspace_id': workspace, 'selection': selection})
+        finally:
+            screen.socket.close()
+        server.send_signal(signal.SIGTERM)
+        assert server.wait(timeout=15) == 0 and server.stderr.read() == b''
+    for path in receipts.values():
+        path.unlink(missing_ok=True)
+    return workspace, receipts
+
+
+@contextmanager
+def raw_link(peer, env, root):
+    with subprocess.Popen(
+        ['/usr/bin/ssh', '-F', str(peer.config), '-T', '-o', 'BatchMode=yes', 'fixture', 'soda', 'bridge'],
+        cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        bufsize=0,
+    ) as process:
+        try:
+            yield Bridge(process, peer.state)
+            process.stdin.close()
+            result = process.wait(timeout=12)
+            diagnostic = process.stderr.read()
+            assert result == 0 and diagnostic in (
+                b'', b'Connection to 127.0.0.1 closed by remote host.\r\n',
+            ), 'isolated OpenSSH link did not close cleanly'
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def private(bridge, realm, payload, status):
+    reply = bridge.http(realm, PRIVATE, 'POST', payload, kind='operator-requests',
+                        max_reply=416 * 1024 + 2048)
+    headers, divider, body = reply.partition(b'\r\n\r\n')
+    assert divider and headers.split(b' ', 2)[1] == str(status).encode()
+    assert b'cache-control: no-store' in headers.lower() and b'set-cookie' not in headers.lower()
+    return json.loads(body)
+
+
+def check_operator(aurl, atoken, astate, peer, workspace, receipts, project, instruction, env, root):
+    boot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
+    owner, stranger, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    selection = {'scope_id': scope, 'connection_id': connection, 'workspace_id': workspace}
+    status, _, first = ssh.http(aurl, 'POST', PUBLIC, selection, owner)
+    assert status == 200 and len(first['requests']) == 4 and first['next_after_request_id']
+    status, _, last = ssh.http(aurl, 'POST', PUBLIC,
+                               dict(selection, after_request_id=first['next_after_request_id']), owner)
+    assert status == 200 and len(last['requests']) == 1 and last['next_after_request_id'] is None
+    rows = first['requests'] + last['requests']
+    assert rows == sorted(receipts, key=lambda row: row['request_id'])
+    expected_fields = {'request_id', 'workspace_id', 'pane_id', 'instance_id', 'kind',
+                       'task_file', 'extension', 'state', 'failure'}
+    assert all(set(row) == expected_fields and row['state'] == 'pending' for row in rows)
+    assert ssh.http(aurl, 'POST', PUBLIC, selection, stranger)[0] == 401
+    assert ssh.http(aurl, 'POST', PUBLIC, dict(selection, connection_id=str(uuid.uuid4())), owner)[0] == 409
+    assert ssh.http(aurl, 'POST', PUBLIC, dict(selection, action='claim'), owner)[0] == 400
+    regular = f'/api/v1/machine-channels/{scope}{PRIVATE}'
+    assert ssh.http(aurl, 'POST', regular, {'action': 'list', 'workspace_id': workspace},
+                    owner, {'Soda-Machine-Connection-Id': connection})[0] == 404
+
+    (project / 'task.md').write_text('edited after both extensions prepared', encoding='utf-8')
+    request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
+    with raw_link(peer, env, root) as first_link:
+        realm = first_link.realm()
+        owner_realm = realm['realm_id']
+        claimed = private(first_link, owner_realm, request, 200)
+        assert set(claimed) == {'action', 'request', 'instruction', 'claim'}
+        assert claimed['request'] == rows[0] and claimed['instruction'] == instruction
+        assert len(claimed['claim']) == 64
+        private(first_link, owner_realm, request, 409)
+        check = dict(request, action='check', claim=claimed['claim'])
+        checked = private(first_link, owner_realm, check, 200)
+        assert checked == {key: check[key] for key in ('action', 'workspace_id', 'request_id')}
+        with raw_link(peer, env, root) as another:
+            other_realm = another.realm()['realm_id']
+            private(another, other_realm, check, 404)
+    ssh.until(lambda: peer.done >= 2 or peer.errors)
+    assert not peer.errors
+
+    with raw_link(peer, env, root) as replacement:
+        request_id = uuid.uuid4()
+        replacement.control(6, replacement.nonce, {
+            'request_id': str(request_id), 'realm_id': owner_realm, 'resume_token': realm['resume_token'],
+        })
+        resumed = replacement.response(5, request_id)
+        assert resumed['realm_id'] == owner_realm
+        private(replacement, owner_realm, check, 404)
+        private(replacement, owner_realm, request, 409)
+        ongoing = dict(request, request_id=rows[1]['request_id'])
+        claimed = private(replacement, owner_realm, ongoing, 200)
+        still_private = dict(ongoing, action='check', claim=claimed['claim'])
+        project.rename(root / 'retired-project')
+        project.mkdir(mode=0o700)
+        private(replacement, owner_realm, still_private, 409)
+    assert ssh.http(aurl, 'POST', PUBLIC, selection, owner)[2]['requests'] == []
+
+
+def main():
+    ssh.binary, rust, node = (str(Path(item).resolve(strict=True)) for item in sys.argv[1:])
+    with tempfile.TemporaryDirectory(prefix='soda-ssh-operator-') as temporary:
+        root = Path(temporary)
+        env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+        project = root / 'project'
+        project.mkdir(mode=0o700)
+        instruction = '最初の指示\n' + '\x01' * (64 * 1024 - len('最初の指示\n'.encode()))
+        (project / 'task.md').write_text(instruction, encoding='utf-8')
+        bstate = root / 'B'
+        workspace, paths = seed(bstate, env, root, project, rust, node)
+        with ssh.server(bstate, env, root) as (b, _, _):
+            ssh.until(lambda: all(path.is_file() for path in paths.values()))
+            rust_rows = json.loads(paths['rust'].read_text())
+            node_rows = json.loads(paths['node'].read_text())
+            assert len(rust_rows) == 3 and len(node_rows) == 2
+            instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
+            peer = ssh.Peer(root, bstate, instance)
+            try:
+                aenv = ssh.ssh_environment(root, env, peer)
+                astate = root / 'A'
+                ssh.catalog(astate, bstate)
+                with ssh.server(astate, aenv, root) as (a, aurl, atoken):
+                    ssh.until(lambda: peer.traces and peer.traces[0].roundtrip or peer.errors, 22)
+                    assert not peer.errors
+                    check_operator(aurl, atoken, astate, peer, workspace, rust_rows + node_rows,
+                                   project, instruction, env, root)
+                    ssh.stop_a(a, connected=True)
+                ssh.until(lambda: peer.done == peer.executions or peer.errors)
+                assert not peer.errors and peer.executions == 4
+            finally:
+                peer.close()
+            b.send_signal(signal.SIGTERM)
+            assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
+    print(json.dumps({'scope': 'actual A/System OpenSSH/native B and live Rust/Node SDKs',
+                      'pages': [4, 1], 'prepared_instruction_bytes': len(instruction.encode()),
+                      'ssh_links': 4, 'verified_actor_resume_refusal': True,
+                      'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
+
+
+if __name__ == '__main__':
+    main()

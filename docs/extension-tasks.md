@@ -91,3 +91,7 @@ Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_o
 操作元と接続先の間では、専用チャネル `operator-requests` で一覧、引受、引受の照合を区別します。一覧は対象ワークスペースの公開項目を最大4件返します。引受は受理時の最大64 KiBの指示と引受値を返し、照合は対象のIDだけを返します。要求と応答の対象、JSONの項目とサイズを確認します。指示と引受値は診断に表示しません。
 
 接続先サーバーは `operator-requests-v1` を広告し、端末操作の権限を持つ物理接続から専用チャネルを受け付けます。通常HTTPと通常HTTP中継からは専用経路に到達できません。引受後は `claimed` を拡張に返し、取消の対象から外れます。引受に使った物理接続や作業先が失効した場合、古い引受値では照合できません。操作元の画面と担当の起動は後続の工程で接続します。`./scripts/smoke --machine-core` は配布ビルドでこの通信契約と実ブリッジの経路を確認します。
+
+操作元の通常ログインからは `POST /api/v1/work/machine-extension-operator-requests` に `scope_id`、`connection_id`、`workspace_id` を指定して一覧を取得できます。次のページには `next_after_request_id` を `after_request_id` として渡します。操作元の内部クライアントは引受と照合に同じ通常ログインの現在のWebSocketを求めます。これらの操作を受け取る公開ルートは追加していません。
+
+引受の送信前に接続が変わった場合は実行前エラーを返し、接続先の確定した拒否とは区別できます。送信後の切断などで結果が確認できない場合は、同じ引受を自動で再送しません。後続の起動処理では操作元で実際に確認した依頼と、その接続で取得した引受を使います。`./scripts/smoke --machine-operator` は両SDKと実OpenSSHを使ってこの接続経路を確認します。

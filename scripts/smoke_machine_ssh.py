@@ -632,6 +632,7 @@ class Peer:
             assert cli.stderr.read() == b'', 'bridge fixed diagnostics only'
             stage = 'finish SSH relay'
             if not channel.closed:
+                channel.send_exit_status(0)
                 channel.shutdown_write()
             transport.close()
             writer.join(timeout=5)

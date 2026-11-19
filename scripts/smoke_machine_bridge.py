@@ -1,76 +1,14 @@
 from pathlib import Path
-import contextlib, json, os, selectors, signal, struct, subprocess, sys, tempfile, time, uuid
+import contextlib, json, os, signal, struct, subprocess, sys, tempfile, uuid
 import http.client as http_client
+from native_bridge_fixture import Bridge, enc, exact
 binary=str(Path(sys.argv[1]).resolve(strict=True))
-def exact(stream,n,timeout=8):
-    deadline=time.monotonic()+timeout;data=bytearray()
-    with selectors.DefaultSelector() as poll:
-        poll.register(stream,selectors.EVENT_READ)
-        while len(data)<n:
-            assert poll.select(max(0,deadline-time.monotonic())), 'owned process read deadline'
-            chunk=os.read(stream.fileno(),n-len(data));assert chunk,'unexpected process EOF';data.extend(chunk)
-    return bytes(data)
 def line(stream):
     data=bytearray()
     for _ in range(4096):
         char=exact(stream,1);data.extend(char)
         if char==b'\n':return bytes(data)
     raise AssertionError('line limit')
-def write(stream,data):
-    while data:
-        n=os.write(stream.fileno(),data);assert n>0;data=data[n:]
-def enc(kind,channel,sequence,payload):
-    return b'SDB1'+bytes([kind,0,0,0])+struct.pack('>I',len(payload))+uuid.UUID(str(channel)).bytes+struct.pack('>Q',sequence)+payload
-class Bridge:
-    def __init__(self,p,state):
-        self.p=p;self.nonce=uuid.uuid4();self.sent=0;self.received=0;self.windows={}
-        self.control(1,self.nonce,{'version':1,'state_dir':str(state)})
-        kind,channel,payload=self.read();assert kind==3 and channel==self.nonce
-        self.hello=json.loads(payload);assert self.hello['version']==1 and self.hello['api_version']==1
-        assert self.hello['capabilities']==['workspace-v1','terminal-v1','files-read-v1','work-read-v1','agent-observe-v1','operator-requests-v1']
-    def send(self,kind,channel,payload):
-        self.sent+=1;write(self.p.stdin,enc(kind,channel,self.sent,payload))
-    def control(self,kind,channel,value):self.send(kind,channel,json.dumps(value,separators=(',',':'),ensure_ascii=False).encode())
-    def read(self):
-        header=exact(self.p.stdout,36);assert header[:4]==b'SDB1' and header[5:8]==b'\0\0\0'
-        kind=header[4];length=struct.unpack('>I',header[8:12])[0];assert length<=16384
-        self.received+=1;assert struct.unpack('>Q',header[28:])[0]==self.received
-        return kind,uuid.UUID(bytes=header[12:28]),exact(self.p.stdout,length) if length else b''
-    def response(self,kind,request):
-        for _ in range(128):
-            k,c,p=self.read()
-            if k==kind:
-                value=json.loads(p);assert value['request_id']==str(request);return value
-            if k==14:self.send(15,c,b'')
-            elif k==12:assert len(p)==8
-            elif k==16:self.control(17,c,json.loads(p))
-            else:raise AssertionError('unexpected frame while awaiting control')
-        raise AssertionError('control count limit')
-    def realm(self):
-        request=uuid.uuid4();self.control(4,self.nonce,{'request_id':str(request),'role':'terminal-client'})
-        return self.response(5,request)
-    def http(self,realm,path,method='GET',body=None):
-        channel=uuid.uuid4();request=uuid.uuid4()
-        self.control(9,channel,{'request_id':str(request),'realm_id':realm,'kind':'http'})
-        assert self.response(10,request)['credit']==65536
-        headers=f'{method} {path} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\n'
-        payload=json.dumps(body).encode() if body is not None else b''
-        if body is not None:
-            headers+=f'Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n'
-        data=(headers+'\r\n').encode()+payload
-        self.send(11,channel,data);self.send(13,channel,b'');result=bytearray();consumed=0
-        for _ in range(1024):
-            k,c,p=self.read()
-            if k==11:
-                assert c==channel;result.extend(p);assert len(result)<=4*1024*1024+8192
-                consumed+=len(p);self.send(12,channel,struct.pack('>Q',consumed))
-            elif k==13:
-                assert c==channel;return bytes(result)
-            elif k==14:self.send(15,c,b'')
-            elif k==12:assert len(p)==8
-            elif k==16:self.control(17,c,json.loads(p))
-            else:raise AssertionError('unexpected HTTP frame')
-        raise AssertionError('HTTP frame limit')
 @contextlib.contextmanager
 def child(args,environment,cwd):
     p=subprocess.Popen([binary,*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0,env=environment,cwd=cwd)

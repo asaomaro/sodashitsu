@@ -1,0 +1,28 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --quiet -p sodashitsu-server --lib machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner
+warning: unused variable: `actor`
+  --> crates/server/src/runtime/tasks/operator/machine.rs:24:27
+   |
+24 |     fn check_claim(&self, actor: &Actor, verifier: Option<&[u8; 32]>) -> Result<()> {
+   |                           ^^^^^ help: if this is intentional, prefix it with an underscore: `_actor`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 1 test
+runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner --- FAILED
+
+failures:
+
+---- runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner stdout ----
+
+thread 'runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner' (4018372) panicked at crates/server/src/runtime/tasks/hub_tests.rs:880:5:
+assertion failed: matches!(f.broker.machine_operator(loser, &check).await, Err(Error::NotFound))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::hub_tests::machine_operator_claim_moves_the_snapshot_once_and_keeps_the_physical_owner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 752 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

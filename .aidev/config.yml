@@ -33,6 +33,7 @@ smokeCommands:
   - ./scripts/smoke --machine-core
   - ./scripts/smoke --machine-bridge
   - ./scripts/smoke --machine-ssh
+  - ./scripts/smoke --machine-operator
   - ./scripts/smoke --machine-web
   - ./scripts/smoke --pane-invocation
   - ./scripts/smoke --agent-reports
