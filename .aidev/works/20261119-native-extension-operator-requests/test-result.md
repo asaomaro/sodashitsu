@@ -109,3 +109,11 @@ smoke: pass (exit 0)
 ```
 
 T12では、実IOが置換を検出した後に設定を公開中の状態へ置き、元のディレクトリへ戻しても旧依頼が復活しないことを確認した。旧ワークスペース設定で始めた一覧リクエストの途中で新設定を公開し、新PJの真正な依頼を作った場合に、新しい依頼と本文が保持されることを確認した。修正前の2件が意図した理由で失敗した。修正後のタスク実行系51件と、実Python・Rust・Node拡張を含む対象14件が通過した。[公開競合の負対照](negative-extension-operator-review-r4-status.log) [旧一覧の負対照](negative-extension-operator-review-r4-list.log)
+
+T12を含む製品 05e1442 の隔離配布用で、Rust803件、Node65件の計868件と型検査が通過した。実SDKの2件をRustに含む。恒久設定50件を元のバイト列に戻し、隔離worktreeの追跡差分なしを確認した。[実出力](external-extension-operator-requests-r7.log) [検証情報](external-extension-operator-requests-r7.json)
+
+```text
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+smoke: pass (exit 0)
+```
