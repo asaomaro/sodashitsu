@@ -30,7 +30,8 @@ impl Relay {
             (
                 wire::Request::List { .. }
                 | wire::Request::Finish { .. }
-                | wire::Request::TakePrompt { .. },
+                | wire::Request::TakePrompt { .. }
+                | wire::Request::FinishPrompt { .. },
                 None,
             ) => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
@@ -63,6 +64,7 @@ impl Relay {
             wire::Request::Claim { .. }
                 | wire::Request::Finish { .. }
                 | wire::Request::TakePrompt { .. }
+                | wire::Request::FinishPrompt { .. }
         );
         let exchange = Exchange::Operator {
             limit: request.max_reply_bytes(),

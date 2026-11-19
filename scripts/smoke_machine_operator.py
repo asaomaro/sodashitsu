@@ -86,7 +86,7 @@ def seed(state, env, root, project, rust, node, observe=False):
             ssh.until(lambda: len(app('catalog', {'workspace_id': workspace})['candidates']) == 2)
             kinds = ['rust', 'node', 'rust', 'node', 'rust']
             if observe:
-                kinds.extend(['node', 'rust'])
+                kinds.extend(['node', 'rust', 'node'])
             for kind in kinds:
                 catalogue = app('catalog', {'workspace_id': workspace})
                 selection = next(entry['selection'] for entry in catalogue['candidates']
@@ -356,6 +356,12 @@ def prepare_raw_prompt(bridge, realm, workspace, root, project, row, contents, c
     return take, acknowledgement, receipt, status
 
 
+def prompt_result(take, receipt, outcome):
+    request = dict(take, action='finish_prompt', instruction_id=receipt['instruction_id'], result=outcome)
+    acknowledgement = {key: request[key] for key in ('action', 'workspace_id', 'request_id', 'run_id', 'instruction_id')}
+    return request, acknowledgement
+
+
 def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root, engine):
     boot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
     owner, stranger, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
@@ -364,7 +370,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
     assert status == 200 and len(first['requests']) == 4 and first['next_after_request_id']
     status, _, last = ssh.http(aurl, 'POST', PUBLIC,
                                dict(selection, after_request_id=first['next_after_request_id']), owner)
-    assert status == 200 and len(last['requests']) == 3 and last['next_after_request_id'] is None
+    assert status == 200 and len(last['requests']) == 4 and last['next_after_request_id'] is None
     rows = first['requests'] + last['requests']
     assert rows == sorted((row for group in receipt_groups for row in group), key=lambda row: row['request_id'])
     expected_fields = {'request_id', 'workspace_id', 'pane_id', 'instance_id', 'kind',
@@ -392,27 +398,33 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
                                          instruction, astate, engine, peer.traces[0], queued)
     check_extension_results(root, candidates, missing)
     rows = [row for row in rows if row not in candidates and row not in missing]
-    request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
+    rust_row = next(row for row in rows if row['extension'] == 'rust')
+    node_row = next(row for row in rows if row['extension'] == 'node')
+    lost_row, retired_row = [row for row in rows if row not in (rust_row, node_row)]
+    request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rust_row['request_id']}
     with raw_link(peer, env, root) as first_link:
         realm = first_link.realm()
         owner_realm = realm['realm_id']
         claimed = private(first_link, owner_realm, request, 200)
         assert set(claimed) == {'action', 'request', 'instruction', 'claim'}
-        assert claimed['request'] == rows[0] and claimed['instruction'] == instruction
+        assert claimed['request'] == rust_row and claimed['instruction'] == instruction
         assert len(claimed['claim']) == 64
         private(first_link, owner_realm, request, 409)
         check = dict(request, action='check', claim=claimed['claim'])
         checked = private(first_link, owner_realm, check, 200)
         assert checked == {key: check[key] for key in ('action', 'workspace_id', 'request_id')}
         take, reply, receipt, status = prepare_raw_prompt(
-            first_link, owner_realm, workspace, root, project, rows[0], instruction, claimed)
+            first_link, owner_realm, workspace, root, project, rust_row, instruction, claimed)
+        result, settled = prompt_result(take, receipt, 'sent')
         finish = dict(check, action='finish', result={'state': 'unknown'})
         with raw_link(peer, env, root) as another:
             other_realm = another.realm()['realm_id']
             private(another, other_realm, check, 404)
             private(another, other_realm, finish, 404)
             private(another, other_realm, take, 404)
+            private(another, other_realm, result, 404)
         private(first_link, owner_realm, finish, 409)
+        private(first_link, owner_realm, result, 409)
         private(first_link, owner_realm, dict(take, run_id=str(uuid.uuid4())), 404)
         ordinary = first_link.http(owner_realm, PRIVATE, 'POST', take, kind='http')
         assert ordinary.split(b' ', 2)[1] == b'404'
@@ -420,13 +432,33 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
             reply, instruction={'instruction_id': receipt['instruction_id'], 'text': instruction})
         assert private(first_link, owner_realm, take, 200) == dict(reply, instruction=None)
         assert status() == dict(receipt, state='delivering')
+        ordinary = first_link.http(owner_realm, PRIVATE, 'POST', result, kind='http')
+        assert ordinary.split(b' ', 2)[1] == b'404'
+        private(first_link, owner_realm, dict(result, instruction_id=str(uuid.uuid4())), 404)
+        assert private(first_link, owner_realm, result, 200) == settled
+        private(first_link, owner_realm, dict(result, result='unknown'), 409)
+        assert status() == dict(receipt, state='sent')
+
+        with raw_link(peer, env, root) as result_link:
+            result_session = result_link.realm()
+            result_realm = result_session['realm_id']
+            node_take, node_reply, node_receipt, node_status = prepare_raw_prompt(
+                result_link, result_realm, workspace, root, project, node_row, 'verify the result without reading the reply')
+            assert private(result_link, result_realm, node_take, 200) == dict(node_reply, instruction={
+                'instruction_id': node_receipt['instruction_id'], 'text': 'verify the result without reading the reply'})
+            node_result, _ = prompt_result(node_take, node_receipt, 'failed')
+            result_link.begin_http(result_realm, PRIVATE, 'POST', node_result, kind='operator-requests')
+            ssh.until(lambda: node_status() == dict(node_receipt, state='failed'))
+        assert node_status() == dict(node_receipt, state='failed')
 
         lost_take, _, lost_receipt, lost_status = prepare_raw_prompt(
-            first_link, owner_realm, workspace, root, project, rows[1], 'drop the acknowledgement')
+            first_link, owner_realm, workspace, root, project, lost_row, 'drop the acknowledgement')
         first_link.begin_http(owner_realm, PRIVATE, 'POST', lost_take, kind='operator-requests')
         ssh.until(lambda: lost_status() == dict(lost_receipt, state='delivering'))
-    ssh.until(lambda: peer.done >= 2 or peer.errors)
+    ssh.until(lambda: peer.done >= 3 or peer.errors)
     assert not peer.errors
+    assert status() == dict(receipt, state='sent')
+    assert lost_status() == dict(lost_receipt, state='unknown')
 
     with raw_link(peer, env, root) as replacement:
         request_id = uuid.uuid4()
@@ -438,9 +470,16 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
         private(replacement, owner_realm, check, 404)
         private(replacement, owner_realm, finish, 404)
         private(replacement, owner_realm, lost_take, 404)
+        private(replacement, owner_realm, result, 404)
+        resume_result = uuid.uuid4()
+        replacement.control(6, replacement.nonce, {
+            'request_id': str(resume_result), 'realm_id': result_realm, 'resume_token': result_session['resume_token'],
+        })
+        assert replacement.response(5, resume_result)['realm_id'] == result_realm
+        private(replacement, result_realm, node_result, 404)
         private(replacement, owner_realm, request, 409)
         retired, _, retired_receipt, retired_status = prepare_raw_prompt(
-            replacement, owner_realm, workspace, root, project, rows[2], 'must not cross a project')
+            replacement, owner_realm, workspace, root, project, retired_row, 'must not cross a project')
         project.rename(root / 'retired-project')
         project.mkdir(mode=0o700)
         private(replacement, owner_realm, retired, 409)
@@ -464,7 +503,7 @@ def main():
             ssh.until(lambda: all(path.is_file() for path in paths.values()))
             rust_rows = json.loads(paths['rust'].read_text())
             node_rows = json.loads(paths['node'].read_text())
-            assert len(rust_rows) == 4 and len(node_rows) == 3
+            assert len(rust_rows) == 4 and len(node_rows) == 4
             instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
             peer = ssh.Peer(root, bstate, instance)
             try:
@@ -481,19 +520,19 @@ def main():
                     ssh.stop_a(a, connected=True)
                 with ssh.server(astate, aenv, root) as (a, aurl, token):
                     assert token is None
-                    ssh.until(lambda: len(peer.traces) == 5 and peer.traces[-1].roundtrip or peer.errors, 22)
+                    ssh.until(lambda: len(peer.traces) == 6 and peer.traces[-1].roundtrip or peer.errors, 22)
                     assert not peer.errors
                     check_restored(aurl, *restored)
                     ssh.stop_a(a, connected=True)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
-                assert not peer.errors and peer.executions == 5
+                assert not peer.errors and peer.executions == 6
             finally:
                 peer.close()
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     print(json.dumps({'scope': 'actual A/System OpenSSH/native B and live Rust/Node SDKs',
-                      'pages': [4, 3], 'prepared_instruction_bytes': len(instruction.encode()),
-                      'ssh_links': 5, 'verified_actor_resume_refusal': True,
+                      'pages': [4, 4], 'prepared_instruction_bytes': len(instruction.encode()),
+                      'ssh_links': 6, 'verified_actor_resume_refusal': True,
                       'operator_pty_launches': 2, 'restored_shells': 2,
                       'overlapping_approvals': 2, 'known_engine_unavailable': True,
                       'sdk_activation_results': ['rust:launched', 'node:launched',
@@ -501,8 +540,10 @@ def main():
                       'foreign_extensions_denied': 2,
                       'finish_denied': ['different_actor', 'duplicate', 'resumed_realm'],
                       'queued_instructions': ['rust', 'node'], 'additional_pty_input_bytes': 0,
-                      'prompt_handoffs': 2, 'prompt_repeated_reply_has_no_body': True,
+                      'prompt_handoffs': 3, 'prompt_repeated_reply_has_no_body': True,
                       'prompt_reply_lost_before_read': True, 'prompt_wrong_actor_run_or_channel_denied': True,
+                      'prompt_completions': ['rust:sent', 'node:failed', 'disconnected:unknown'],
+                      'prompt_completion_reply_lost_before_read': True,
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 

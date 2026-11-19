@@ -260,7 +260,7 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     use crate::runtime::machines::proxy::OperatorFailure;
     use sodashitsu_tasks::{
         Id,
-        extension_operator::{State, Summary},
+        extension_operator::{PromptOutcome, State, Summary},
         machine_operator::{Claim, PromptRunId, Reply, Request},
         operator::{Activation, Location},
     };
@@ -350,6 +350,36 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
         matches!(service.relay.operator(&pin, &caller, &take, None).await,
         Ok(Reply::Prompt { run_id, delivery: None, .. }) if run_id.0 == location.run)
     );
+
+    let completed = Request::FinishPrompt {
+        workspace_id,
+        request_id: expected.request_id,
+        run_id: PromptRunId(location.run),
+        instruction_id: native_id(),
+        claim: Claim::new(claim_bytes).unwrap(),
+        result: PromptOutcome::Sent,
+    };
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &caller, &completed, Some(&screen))
+            .await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &stranger, &completed, None)
+            .await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &caller, &completed, None)
+            .await,
+        Err(OperatorFailure::Refused(Error::NotFound))
+    ));
 
     let (attempts, committed, resume) = b
         .server

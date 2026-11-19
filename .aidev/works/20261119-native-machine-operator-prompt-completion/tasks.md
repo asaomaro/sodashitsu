@@ -12,7 +12,7 @@
   AC: AC1, AC2, AC3
   点検: 物理接続と起動済みrun、引き渡した指示、確定と不明、失効時の回収。
   検証: 同時と重複、別Actor・run・指示、PJの失効、切断した後の同じアプリ。
-- [ ] T3: Relayと実OpenSSHを使い、Bが返す終端状態を確認する。
+- [x] T3: Relayと実OpenSSHを使い、Bが返す終端状態を確認する。
   対象: Aの専用Relay、隔離配布用の実SSH・実SDK、利用文書。
   依存: T1, T2
   AC: AC1, AC2, AC3, AC4

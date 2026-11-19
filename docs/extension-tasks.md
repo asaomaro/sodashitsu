@@ -107,8 +107,10 @@ Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_o
 | `task.operator_prompt` | `task_file`。現在のPJ内にある64 KiB以下で空でないUTF-8の通常ファイル |
 | `task.operator_prompt_status` | `instruction_id`。受付が返した追加指示のID |
 
-受付が返すのは `request_id`、`instruction_id`、プロジェクト相対の `task_file`、`state` です。同じ依頼と相対ファイル名の再要求は、同じ指示IDと現在の受付状態を返します。別のファイルを指定すると保留中は `task_conflict` になります。現在の受付期限は元の起動依頼を作成してから10分です。拡張の実行が終わるか物理接続や作業先が失効すると、保有した本文を回収します。
+受付が返すのは `request_id`、`instruction_id`、プロジェクト相対の `task_file`、`state` です。同じ依頼と相対ファイル名の再要求は、同じ指示IDと現在の受付状態を返します。別のファイルを指定すると保留中は `task_conflict` になります。現在の受付期限は元の起動依頼を作成してから10分です。拡張の実行が終わるか物理接続や作業先が失効すると、保有した本文を回収します。確定した指示の状態は、元のアプリと物理PJが期限内で現在の間に照会できます。
 
 Rustは `Client::task_operator_prompt` と `Client::task_operator_prompt_status`、Nodeは `taskOperatorPrompt` と `taskOperatorPromptStatus` を使います。作者例では、現在のアプリと依頼を指定した一件のJSONをトリガーファイルへ書けます。`action` を `prompt` または `prompt_status` にし、残りの欄を対応するSDKの入力にします。
 
-`queued` は接続先での受付、`delivering` は現在の接続を使う専用要求に本文を一度引き渡した状態です。引き渡しの応答を失った場合にも `delivering` のままになり、再取得では空の応答を返します。操作元のペインで実際に入力したことの確認は、後続の工程で接続します。
+`queued` は接続先での受付、`delivering` は専用の引き渡し処理が本文を取得した状態です。同じ依頼の次の取得は空になります。
+
+操作元が結果を確定した場合、同じ指示に `sent`、`failed`、`unknown` が記録されます。確定済みの結果は応答を読む前に切断しても照会できます。引き渡し後に結果の通知を受け取れず接続が失効した場合、`unknown` を返します。操作元が実際の端末入力を検証して結果を送信する経路は、後続の工程で接続します。
