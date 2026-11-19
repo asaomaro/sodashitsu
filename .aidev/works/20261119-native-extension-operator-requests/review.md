@@ -102,3 +102,18 @@ CHECK: ok
 FINDINGS: 0
 
 既存の物理PJの失効、一度だけの新規受付の再照合、通常の一件制限、照合枠不足のtyped error、利用手順を確認した。
+
+## R4 — 独立最終レビュー
+
+CHECK: findings
+FINDINGS: 2
+
+- [must] 物理PJの変更を確定した後に、無関係なSource公開競合が来ると確定済みの物理失効を残せない。復元で古い保留が再表示される。一覧と拒否でも同様。根拠 crates/server/src/runtime/tasks/operator.rs:328、:388、:454 [conv:-]
+- [should] 一覧が旧パスと新しいパスで受理した候補を別々に読み、旧パスの照合が新しい有効な依頼を失効させ得る。候補を同じ文書と論理パスに結び付けて保持する。根拠 crates/server/src/runtime/tasks/operator.rs:360、:388 [conv:-]
+
+### T12
+
+CHECK: ok
+FINDINGS: 0
+
+確定した物理失効を別の公開競合で失わないこと、実観測と同じ旧記録のみに適用すること、通常資格と明示拒否を再確認することを点検した。

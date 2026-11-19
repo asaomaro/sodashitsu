@@ -16,6 +16,17 @@ pub(super) struct GuardPause {
     pub entered: oneshot::Sender<()>,
     pub release: std::sync::mpsc::Receiver<()>,
 }
+pub(super) struct OperatorPause {
+    entered: oneshot::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+impl OperatorPause {
+    pub(super) fn wait(self) {
+        self.entered.send(()).unwrap();
+        self.release.recv_timeout(Duration::from_secs(4)).unwrap();
+    }
+}
+
 pub(super) struct Gate {
     pub entered: AtomicUsize,
     pub release: watch::Sender<bool>,
@@ -906,6 +917,142 @@ async fn extension_operator_invalidates_the_physical_project_without_reading_new
         current
     );
     f.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_retires_observed_replacement_during_source_publication() {
+    use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
+
+    let f = Fixture::new().await;
+    let pending = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "task.md"))
+        .await
+        .unwrap();
+    assert_eq!(pending.state, State::Pending);
+    let root = f.path.join("project");
+    let saved = f.path.join("saved-project");
+    fs::rename(&root, &saved).unwrap();
+    fs::create_dir(&root).unwrap();
+    let (entered, observed) = oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *f.broker.operator_observed_pause.lock().unwrap() = Some(OperatorPause {
+        entered,
+        release: resume,
+    });
+
+    let request = sodashitsu_extension_host::request::parse_request(
+        &json!({"id":1,"method":STATUS_METHOD,"params":{"request_id":pending.request_id}})
+            .to_string(),
+    )
+    .unwrap();
+    let broker = f.broker.clone();
+    let context = f.contexts[0].clone();
+    let query = tokio::spawn(async move { broker.handle(&context, &request).await });
+    tokio::time::timeout(Duration::from_secs(4), observed)
+        .await
+        .unwrap()
+        .unwrap();
+    let publication = f.source.block_publication_for_test();
+    release.send(()).unwrap();
+    let during = query.await.unwrap();
+    drop(publication);
+
+    fs::remove_dir(&root).unwrap();
+    fs::rename(&saved, &root).unwrap();
+    let restored = operator_call(
+        &f,
+        0,
+        STATUS_METHOD,
+        json!({"request_id":pending.request_id}),
+    )
+    .await
+    .unwrap();
+    let body_discarded = f.broker.records.lock().unwrap().operators[&pending.request_id]
+        .body_for_test()
+        .is_none();
+    f.close().await;
+
+    assert_eq!(during.unwrap_err().code, "task_busy");
+    assert_eq!(restored.state, State::Failed(Failure::Changed));
+    assert!(body_discarded);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_stale_list_cannot_retire_the_new_project_request() {
+    use crate::{
+        auth::{AuthService, Command, Reply},
+        runtime::{auth_command, caller::CallerGrant, finish_auth},
+    };
+    use sodashitsu_tasks::extension_operator::{REQUEST_METHOD, STATUS_METHOD, State};
+
+    let f = Fixture::new().await;
+    let old = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "task.md"))
+        .await
+        .unwrap();
+    assert_eq!(old.state, State::Pending);
+    let auth = AuthService::start(
+        f.files.clone(),
+        crate::auth::Options::default(),
+        f.clients.clone(),
+    )
+    .unwrap();
+    auth_command(&auth, Command::Initialize).await.unwrap();
+    let Reply::TokenIssue {
+        token: Some(token), ..
+    } = auth_command(&auth, Command::EnsureToken).await.unwrap()
+    else {
+        panic!("auth token");
+    };
+    let Reply::Login {
+        session_id: Some(session),
+    } = auth_command(&auth, Command::Login { token }).await.unwrap()
+    else {
+        panic!("auth session");
+    };
+    let caller = CallerGrant::new(auth.clone(), f.clients.clone(), session).unwrap();
+    let workspace = Id::parse(&f.workspace.to_string()).unwrap();
+    let gate = Gate::new();
+    *f.broker.operator_list_snapshot.lock().unwrap() = Some(gate.clone());
+    let broker = f.broker.clone();
+    let ongoing = {
+        let caller = caller.clone();
+        tokio::spawn(async move {
+            broker
+                .list_operator_requests(&caller, workspace, None)
+                .await
+        })
+    };
+    wait(|| gate.entered.load(Ordering::Acquire) == 1).await;
+
+    let replacement = f.path.join("new-project");
+    fs::create_dir(&replacement).unwrap();
+    fs::write(replacement.join("next.md"), "new project instruction").unwrap();
+    f.project(Some(replacement.to_str().unwrap().into()));
+    let new = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "next.md"))
+        .await
+        .unwrap();
+    assert_eq!(new.state, State::Pending);
+    assert_ne!(old.request_id, new.request_id);
+    gate.release.send_replace(true);
+    let stale = ongoing.await.unwrap();
+    let current = operator_call(&f, 0, STATUS_METHOD, json!({"request_id":new.request_id}))
+        .await
+        .unwrap();
+    let body_retained = f.broker.records.lock().unwrap().operators[&new.request_id]
+        .body_for_test()
+        .map(str::to_owned);
+    let listing = f
+        .broker
+        .list_operator_requests(&caller, workspace, None)
+        .await;
+    drop(caller);
+    finish_auth(&auth, &f.files).await.unwrap();
+    drop(auth);
+    f.close().await;
+
+    assert_eq!(stale, Err(Error::Conflict));
+    assert_eq!(current, new);
+    assert_eq!(body_retained.as_deref(), Some("new project instruction"));
+    assert_eq!(listing.unwrap()["requests"], json!([new.to_value()]));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

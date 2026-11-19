@@ -60,6 +60,19 @@ pub(super) struct Record {
     prepared: Option<Box<str>>,
 }
 
+#[derive(Clone)]
+struct ProjectCheck {
+    id: Id,
+    target: targets::Target,
+    project: ProjectInstance,
+}
+
+impl ProjectCheck {
+    fn matches(&self, record: &Record) -> bool {
+        record.target.same(&self.target) && record.project.as_ref() == Some(&self.project)
+    }
+}
+
 struct Instruction {
     project: ProjectInstance,
     body: Box<str>,
@@ -288,7 +301,12 @@ impl Broker {
         self.operator_status(context, id, false).await
     }
 
-    async fn operator_status(&self, context: &RunContext, id: Id, cancel: bool) -> Result<Summary> {
+    async fn operator_status(
+        self: &Arc<Self>,
+        context: &RunContext,
+        id: Id,
+        cancel: bool,
+    ) -> Result<Summary> {
         let target = {
             let records = self.records.lock().map_err(|_| Error::Internal)?;
             let record = records.operators.get(&id).ok_or(Error::NotFound)?;
@@ -301,7 +319,7 @@ impl Broker {
         };
         let (initial, project, retired) = self.with_target(&target, |records| {
             let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
-            if record.expires <= self.now() {
+            if !record.target.same(&target) || record.expires <= self.now() {
                 return Err(Error::NotFound);
             }
             let retired = if cancel && record.summary.state.is_open() {
@@ -325,39 +343,30 @@ impl Broker {
             return Ok(initial);
         };
         let root = PathBuf::from(&target.binding.project);
-        let changed = match self
-            .operator_io(move |ctx| current_project(ctx, &root).map(|actual| actual != project))
-            .await
-        {
-            Ok(changed) => changed,
-            Err(Failure::Changed | Failure::InvalidFile) => true,
-            Err(Failure::Timeout | Failure::Unavailable) => return Err(Error::Unavailable),
+        let check = ProjectCheck {
+            id,
+            target: target.clone(),
+            project,
         };
-        let (summary, retired) = self.with_target(&target, |records| {
-            let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
-            if record.expires <= self.now() {
+        self.operator_project(root, vec![check]).await?;
+        self.with_target(&target, |records| {
+            let record = records.operators.get(&id).ok_or(Error::NotFound)?;
+            if !record.target.same(&target) || record.expires <= self.now() {
                 return Err(Error::NotFound);
             }
-            let retired = if changed && record.summary.state == State::Pending {
-                record.invalidate_project()
-            } else {
-                None
-            };
-            Ok((record.summary.clone(), retired))
-        })?;
-        drop(retired);
-        Ok(summary)
+            Ok(record.summary.clone())
+        })
     }
 
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn list_operator_requests(
-        &self,
+        self: &Arc<Self>,
         caller: &CallerGrant,
         workspace_id: Id,
         after: Option<Id>,
     ) -> Result<Value> {
         self.check_operator_caller(caller)?;
-        let document = self.source.current()?;
+        let (document, revision) = self.source.current_with_revision()?;
         let root = document
             .snapshot()
             .workspaces
@@ -365,60 +374,71 @@ impl Broker {
             .find(|workspace| workspace.id == workspace_id.as_uuid())
             .and_then(|workspace| workspace.project_dir.as_ref())
             .ok_or(Error::NotFound)?;
-        let candidates = self
-            .records
-            .lock()
-            .map_err(|_| Error::Internal)?
-            .operators
-            .iter()
-            .filter(|(_, record)| {
-                record.summary.workspace_id == workspace_id && record.project.is_some()
-            })
-            .map(|(id, record)| (*id, record.target.clone()))
-            .collect::<Vec<_>>();
-        let previously_attested = candidates
-            .iter()
-            .any(|(_, target)| &target.binding.project == root);
+        #[cfg(test)]
+        {
+            let gate = self.operator_list_snapshot.lock().unwrap().take();
+            if let Some(gate) = gate {
+                gate.entered.fetch_add(1, Ordering::Release);
+                gate.release
+                    .subscribe()
+                    .wait_for(|ready| *ready)
+                    .await
+                    .unwrap();
+            }
+        }
+        // Match retained identities to the same Source revision as the path.
+        let candidates = self.source.with_version(&document, revision, || {
+            let records = self.records.lock().map_err(|_| Error::Internal)?;
+            Ok::<_, Error>(
+                records
+                    .operators
+                    .iter()
+                    .filter(|(_, record)| {
+                        record.target.binding.workspace == workspace_id.as_uuid()
+                            && record.target.binding.project == *root
+                    })
+                    .filter_map(|(id, record)| {
+                        Some(ProjectCheck {
+                            id: *id,
+                            target: record.target.clone(),
+                            project: record.project.clone()?,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })??;
         let project = self
-            .operator_project(PathBuf::from(root), previously_attested)
+            .operator_project(PathBuf::from(root), candidates.clone())
             .await?;
         let mut rows = Vec::with_capacity(PAGE_SIZE);
         let mut more = false;
-        for (id, target) in candidates {
-            let summary = self.with_target(&target, |records| {
+        for candidate in candidates {
+            let summary = self.with_target(&candidate.target, |records| {
                 self.check_operator_caller(caller)?;
-                let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
+                let record = records
+                    .operators
+                    .get(&candidate.id)
+                    .ok_or(Error::NotFound)?;
                 if record.expires <= self.now()
                     || !matches!(record.summary.state, State::Pending | State::Rejected)
+                    || !candidate.matches(record)
                 {
                     return Err(Error::NotFound);
                 }
-                if record.project.as_ref() != project.as_ref() {
-                    return Ok((None, record.invalidate_project()));
-                }
-                let summary = (project.is_some() && after.is_none_or(|after| id > after))
-                    .then(|| record.summary.clone());
-                Ok((summary, None))
+                let summary = (project.as_ref() == Some(&candidate.project)
+                    && after.is_none_or(|after| candidate.id > after))
+                .then(|| record.summary.clone());
+                Ok(summary)
             });
             match summary {
-                Ok((summary, retired)) => {
-                    drop(retired);
-                    if let Some(summary) = summary {
-                        if rows.len() < PAGE_SIZE {
-                            rows.push(summary);
-                        } else {
-                            more = true;
-                        }
-                    }
-                }
-                Err(Error::NotFound | Error::Unauthorized) => {}
+                Ok(Some(summary)) if rows.len() < PAGE_SIZE => rows.push(summary),
+                Ok(Some(_)) => more = true,
+                Ok(None) | Err(Error::NotFound | Error::Unauthorized) => {}
                 Err(error) => return Err(error),
             }
         }
         self.check_operator_caller(caller)?;
-        if !Arc::ptr_eq(&document, &self.source.current()?) {
-            return Err(Error::Conflict);
-        }
+        self.source.with_version(&document, revision, || ())?;
         if project.is_none() {
             return Err(Error::Conflict);
         }
@@ -427,7 +447,7 @@ impl Broker {
 
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn reject_operator_request(
-        &self,
+        self: &Arc<Self>,
         caller: &CallerGrant,
         grant: &ConnectionGrant,
         id: Id,
@@ -437,43 +457,49 @@ impl Broker {
             return Err(Error::Unauthorized);
         }
         caller.check_connection(grant)?;
-        let (target, project) = {
+        let target = {
             let records = self.records.lock().map_err(|_| Error::Internal)?;
             let record = records.operators.get(&id).ok_or(Error::NotFound)?;
             if record.expires <= self.now() {
                 return Err(Error::NotFound);
             }
-            (
-                record.target.clone(),
-                record.project.clone().ok_or(Error::Conflict)?,
-            )
+            record.target.clone()
         };
+        let check = self.with_target(&target, |records| {
+            caller.check_connection(grant)?;
+            let record = records.operators.get(&id).ok_or(Error::NotFound)?;
+            if !record.target.same(&target) || record.expires <= self.now() {
+                return Err(Error::NotFound);
+            }
+            Ok(ProjectCheck {
+                id,
+                target: target.clone(),
+                project: record.project.clone().ok_or(Error::Conflict)?,
+            })
+        })?;
         let observed = self
-            .operator_project(PathBuf::from(&target.binding.project), true)
+            .operator_project(PathBuf::from(&target.binding.project), vec![check.clone()])
             .await?;
         let (summary, retired) = self.with_target(&target, |records| {
             caller.check_connection(grant)?;
             let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
-            if record.expires <= self.now() {
+            if record.expires <= self.now() || !record.target.same(&target) {
                 return Err(Error::NotFound);
             }
-            if record.project.as_ref() != Some(&project) {
+            if !check.matches(record) || observed.as_ref() != Some(&check.project) {
                 return Err(Error::Conflict);
-            }
-            if observed.as_ref() != Some(&project) {
-                return Ok((None, record.invalidate_project()));
             }
             match record.summary.state {
                 State::Pending => {
                     record.summary.state = State::Rejected;
-                    Ok((Some(record.summary.clone()), record.prepared.take()))
+                    Ok((record.summary.clone(), record.prepared.take()))
                 }
-                State::Rejected => Ok((Some(record.summary.clone()), None)),
+                State::Rejected => Ok((record.summary.clone(), None)),
                 _ => Err(Error::Conflict),
             }
         })?;
         drop(retired);
-        summary.ok_or(Error::Conflict)
+        Ok(summary)
     }
 
     #[cfg(target_os = "linux")]
@@ -484,26 +510,69 @@ impl Broker {
         caller.check()
     }
 
-    #[cfg(target_os = "linux")]
     async fn operator_project(
-        &self,
+        self: &Arc<Self>,
         root: PathBuf,
-        previously_attested: bool,
+        candidates: Vec<ProjectCheck>,
     ) -> Result<Option<ProjectInstance>> {
-        match self
-            .operator_io(move |context| {
-                if previously_attested {
-                    current_project(context, &root)
-                } else {
-                    workspace::project_instance(context, &root).map_err(file_failure)
+        let broker = self.clone();
+        self.operator_io(move |context| {
+            let observation = if candidates.is_empty() {
+                workspace::project_instance(context, &root).map_err(file_failure)
+            } else {
+                current_project(context, &root)
+            };
+            #[cfg(all(test, target_os = "linux"))]
+            {
+                let pause = broker.operator_observed_pause.lock().unwrap().take();
+                if let Some(pause) = pause {
+                    pause.wait();
                 }
-            })
-            .await
-        {
-            Ok(project) => Ok(Some(project)),
-            Err(Failure::InvalidFile | Failure::Changed) => Ok(None),
-            Err(Failure::Timeout | Failure::Unavailable) => Err(Error::Unavailable),
+            }
+            let observed = match observation {
+                Ok(project) => Some(project),
+                Err(Failure::InvalidFile | Failure::Changed) => None,
+                Err(failure @ (Failure::Timeout | Failure::Unavailable)) => return Err(failure),
+            };
+            // The blocking worker owns this observation even when a waiter
+            // times out, goes away, or cannot revalidate its Source snapshot.
+            Ok(broker
+                .retire_observed_projects(&candidates, observed.as_ref())
+                .map(|()| observed))
+        })
+        .await
+        .map_err(|_| Error::Unavailable)?
+    }
+
+    fn retire_observed_projects(
+        &self,
+        candidates: &[ProjectCheck],
+        observed: Option<&ProjectInstance>,
+    ) -> Result<()> {
+        let mut changed = candidates
+            .iter()
+            .filter(|candidate| observed != Some(&candidate.project))
+            .peekable();
+        if changed.peek().is_none() {
+            return Ok(());
         }
+        let retired = {
+            let mut records = self.records.lock().map_err(|_| Error::Internal)?;
+            changed
+                .filter_map(|candidate| {
+                    let record = records.operators.get_mut(&candidate.id)?;
+                    if candidate.matches(record)
+                        && matches!(record.summary.state, State::Pending | State::Rejected)
+                    {
+                        record.invalidate_project()
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        drop(retired);
+        Ok(())
     }
 
     pub(super) async fn operator_io<T: Send + 'static>(

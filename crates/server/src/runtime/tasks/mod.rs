@@ -54,6 +54,10 @@ pub(super) struct Broker {
     commit_gate: Mutex<Option<Arc<tests::Gate>>>,
     #[cfg(all(test, target_os = "linux"))]
     before_commit_gate: Mutex<Option<Arc<tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    operator_observed_pause: Mutex<Option<tests::OperatorPause>>,
+    #[cfg(all(test, target_os = "linux"))]
+    operator_list_snapshot: Mutex<Option<Arc<tests::Gate>>>,
 }
 fn business(error: Error) -> BusinessError {
     let (code, message) = match error {
@@ -136,6 +140,10 @@ impl Broker {
             commit_gate: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             before_commit_gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            operator_observed_pause: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            operator_list_snapshot: Mutex::new(None),
         });
         broker
             .owner

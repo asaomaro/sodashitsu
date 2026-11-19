@@ -99,3 +99,13 @@ smoke: fail (exit 101)
 ```
 
 T11の変更後は、2件の停止試験が実workerのブロック開始まで待つ。IOの全27件がローカルで通過した。製品の停止処理は従来の経路を使う。
+
+T10・T11を含む製品 097a968 の隔離配布用で、Rust801件、Node65件の計866件、TypeScript型検査が通過した。実SDKの2件はRustに含む。恒久設定49件の復元と追跡差分なしを確認した。集計補助は、既存試験を拡張したケースを新規の独立試験に数えて802件を見込んでいた。正式smokeは終了0であり、実出力の7群が27、12、0、10、743、7、2件であることを照合した。[実出力](external-extension-operator-requests-r6.log) [検証情報](external-extension-operator-requests-r6.json)
+
+```text
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+smoke: pass (exit 0)
+```
+
+T12では、実IOが置換を検出した後に設定を公開中の状態へ置き、元のディレクトリへ戻しても旧依頼が復活しないことを確認した。旧ワークスペース設定で始めた一覧リクエストの途中で新設定を公開し、新PJの真正な依頼を作った場合に、新しい依頼と本文が保持されることを確認した。修正前の2件が意図した理由で失敗した。修正後のタスク実行系51件と、実Python・Rust・Node拡張を含む対象14件が通過した。[公開競合の負対照](negative-extension-operator-review-r4-status.log) [旧一覧の負対照](negative-extension-operator-review-r4-list.log)

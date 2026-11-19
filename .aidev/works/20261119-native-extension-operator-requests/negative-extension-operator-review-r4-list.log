@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/dd72245201d99f24/out/sodashitsu_server-dd72245201d99f24)
+
+running 1 test
+test runtime::tasks::tests::extension_operator_stale_list_cannot_retire_the_new_project_request ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::extension_operator_stale_list_cannot_retire_the_new_project_request stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_stale_list_cannot_retire_the_new_project_request' (3802099) panicked at crates/server/src/runtime/tasks/tests.rs:1046:5:
+assertion `left == right` failed
+  left: Summary { request_id: Id(89c820b0-1292-4589-ae09-7d381d363466), workspace_id: Id(59e97901-ce8e-45a7-8473-0394b3f7acb7), origin: Create { target: Target { pane_id: Id(6eba2fae-ff6a-4efb-a1e9-302a79d324b5), instance_id: Id(24a11522-3c56-49c6-923f-914ac30b5fff) }, kind: Codex, task_file: RelativePath { bytes: 7, .. } }, extension: "fixture0", state: Failed(Changed) }
+ right: Summary { request_id: Id(89c820b0-1292-4589-ae09-7d381d363466), workspace_id: Id(59e97901-ce8e-45a7-8473-0394b3f7acb7), origin: Create { target: Target { pane_id: Id(6eba2fae-ff6a-4efb-a1e9-302a79d324b5), instance_id: Id(24a11522-3c56-49c6-923f-914ac30b5fff) }, kind: Codex, task_file: RelativePath { bytes: 7, .. } }, extension: "fixture0", state: Pending }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::extension_operator_stale_list_cannot_retire_the_new_project_request
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 746 filtered out; finished in 2.02s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
