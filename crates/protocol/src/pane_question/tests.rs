@@ -102,18 +102,6 @@ fn answers_enforce_types_choices_required_and_escaping_limits() {
             .answers(json!({"mode":"slow","areas":["one"],"text":"x".repeat(TEXT_BYTES)}))
             .is_ok()
     );
-
-    let form = parse(&json!({"title":"cap","questions": (0..10).map(|id| {
-        json!({"id":format!("q{id}"),"label":"reply","type":"text","required":true})
-    }).collect::<Vec<_>>()}))
-    .unwrap();
-    let answers = (0..10)
-        .map(|id| (format!("q{id}"), json!("x\n".repeat(400))))
-        .collect();
-    assert!(matches!(
-        form.answers(Value::Object(answers)),
-        Err(Error::Limit)
-    ));
 }
 
 #[test]
@@ -150,13 +138,170 @@ fn directly_decoded_answers_cannot_bypass_the_size_limit() {
         json!({"id":format!("q{id}"),"label":"reply","type":"text","required":true})
     }).collect::<Vec<_>>()}))
     .unwrap();
-    let direct = (0..12)
-        .map(|id| (format!("q{id}"), json!("x".repeat(680))))
+    let direct: serde_json::Map<String, Value> = (0..12)
+        .map(|id| {
+            (
+                format!("q{id}"),
+                json!(format!("x{}", "\n".repeat(TEXT_BYTES - 1))),
+            )
+        })
         .collect();
+    assert!(matches!(
+        form.answers(Value::Object(direct.clone())),
+        Err(Error::Limit)
+    ));
     let answers: Answers = serde_json::from_value(Value::Object(direct)).unwrap();
     assert!(matches!(form.check_answers(&answers), Err(Error::Limit)));
     assert!(matches!(
         Outcome::Answered { answers }.encode(),
         Err(Error::Limit)
     ));
+}
+
+fn structured() -> Value {
+    let mut value = fixture();
+    value["questions"].as_array_mut().unwrap().extend([
+        json!({"id":"draft","label":"文面","type":"edit","required":false,
+            "text":"意見\n", "rows": 3, "mono": false}),
+        json!({"id":"order","label":"順位","type":"rank","required":true,
+            "options":[{"value":"a","label":"A"},{"value":"b","label":"B"}],
+            "default":["b", "a"]}),
+        json!({"id":"plan","label":"割当","type":"table","required":true,
+            "options":[{"value":"a","label":"A"},{"value":"b","label":"B"}],
+            "rows":[{"value":"top","label":"先頭","default":"a"},{"value":"last","label":"末尾"}],
+            "default":"b","row_label":"作業","pick_label":"候補"}),
+    ]);
+    value
+}
+
+fn structured_answers() -> Value {
+    json!({
+        "mode":"slow", "areas":["two"], "draft":"修正文\n末尾　\t",
+        "order":["a", "b"], "plan":{"top":"b", "last":"a"}
+    })
+}
+
+#[test]
+fn structured_questions_round_trip_and_validate_order_rows_and_editing() {
+    let def = structured();
+    let form = parse(&def).unwrap();
+    let open = Open::new(100, form).unwrap().encode().unwrap();
+    let (_, form) = Open::parse(&open).unwrap().into_parts();
+    assert_eq!(serde_json::to_value(&form).unwrap(), def);
+    let mut expected = structured_answers();
+    expected["draft"] = json!("修正文\n末尾");
+    let answer = form.answers(structured_answers()).unwrap();
+    assert_eq!(serde_json::to_value(answer).unwrap(), expected);
+
+    for (key, value) in [
+        ("draft", json!(["text"])),
+        ("draft", json!("不可\r")),
+        ("order", json!(["a"])),
+        ("order", json!(["a", "a"])),
+        ("order", json!(["a", "c"])),
+        ("plan", json!({"top":"a"})),
+        ("plan", json!({"top":"a","last":"a","new":"b"})),
+        ("plan", json!({"top":"b","last":"not_option"})),
+    ] {
+        let mut input = structured_answers();
+        input[key] = value;
+        assert!(matches!(form.answers(input), Err(Error::Invalid)), "{key}");
+    }
+    let mut blank = structured_answers();
+    blank["draft"] = json!("\t　");
+    let cleared = form.answers(blank.clone()).unwrap();
+    assert_eq!(serde_json::to_value(cleared).unwrap()["draft"], "");
+    blank.as_object_mut().unwrap().remove("draft");
+    assert!(matches!(form.answers(blank), Err(Error::Invalid)));
+
+    let mut required = def;
+    required["questions"][3]["required"] = json!(true);
+    let mut blank = structured_answers();
+    blank["draft"] = json!("\n　");
+    assert!(matches!(
+        parse(&required).unwrap().answers(blank),
+        Err(Error::Invalid)
+    ));
+}
+
+#[test]
+fn rejects_mismatched_structured_fields_defaults_and_duplicate_rows() {
+    for (index, key, value) in [
+        (2, "rows", json!(4)),
+        (3, "rows", json!(0)),
+        (3, "rows", json!(61)),
+        (3, "mono", Value::Null),
+        (4, "default", json!(["a", "a"])),
+        (4, "default", json!("a")),
+        (5, "default", json!("missing")),
+        (5, "rows", json!([])),
+        (
+            5,
+            "rows",
+            json!([{"value":"r","label":"R","default":"missing"}]),
+        ),
+        (
+            5,
+            "rows",
+            json!([{"value":"r","label":"R"},{"value":"r","label":"Duplicate"}]),
+        ),
+    ] {
+        let mut input = structured();
+        input["questions"][index][key] = value;
+        assert!(
+            matches!(parse(&input), Err(Error::Invalid)),
+            "{index}:{key}"
+        );
+    }
+}
+
+#[test]
+fn checks_edit_scalar_count_and_serialized_aggregate_independently() {
+    let mut def = structured();
+    let maximum = "🗾".repeat(EDIT_CHARACTERS);
+    def["questions"][3]["text"] = json!(maximum);
+    let form = parse(&def).unwrap();
+    let mut input = structured_answers();
+    input["draft"] = json!(maximum);
+    let answer = form.answers(input.clone()).unwrap();
+    assert_eq!(serde_json::to_value(answer).unwrap(), input);
+    input["draft"] = json!("a".repeat(EDIT_CHARACTERS + 1));
+    assert!(matches!(form.answers(input), Err(Error::Invalid)));
+
+    let mut another = def["questions"][3].clone();
+    another["id"] = json!("another");
+    let mut blank_def = def.clone();
+    blank_def["questions"]
+        .as_array_mut()
+        .unwrap()
+        .push(another.clone());
+    assert!(matches!(parse(&blank_def), Err(Error::Limit)));
+    another["text"] = json!("");
+    def["questions"].as_array_mut().unwrap().push(another);
+    let form = parse(&def).unwrap();
+    let mut input = structured_answers();
+    input["draft"] = json!(maximum);
+    input["another"] = json!(maximum);
+    assert!(matches!(form.answers(input), Err(Error::Limit)));
+}
+
+#[test]
+fn maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit() {
+    let options: Vec<_> = (0..CHOICE_COUNT)
+        .map(|index| json!({"value": format!("c{index}"), "label": "Choice"}))
+        .collect();
+    let rows: Vec<_> = (0..CHOICE_COUNT)
+        .map(|index| json!({"value": format!("r{index}"), "label": "Row", "default": "c0"}))
+        .collect();
+    let questions: Vec<_> = (0..QUESTION_COUNT)
+        .map(|index| json!({
+            "type": "table", "id": format!("t{index}"), "label": "Table", "required": true,
+            "options": options, "rows": rows, "default": "c0", "row_label": "Rows", "pick_label": "Pick"
+        }))
+        .collect();
+    let definition = json!({"title": "Tables", "questions": questions});
+    assert!(definition.to_string().len() < FORM_BYTES);
+    let form = parse(&definition).unwrap();
+    let line = Open::new(100, form).unwrap().encode().unwrap();
+    assert!(Open::parse(&line).is_ok());
 }

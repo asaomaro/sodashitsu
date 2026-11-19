@@ -1,0 +1,19 @@
+
+running 1 test
+pane_question::tests::maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit --- FAILED
+
+failures:
+
+---- pane_question::tests::maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit stdout ----
+
+thread 'pane_question::tests::maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit' (3444814) panicked at crates/protocol/src/pane_question/tests.rs:304:35:
+called `Result::unwrap()` on an `Err` value: Limit
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pane_question::tests::maximum_number_of_defined_table_rows_and_choices_fit_the_json_node_limit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-protocol --lib`

@@ -7,9 +7,9 @@ use std::{
     fmt,
 };
 
-pub const FORM_BYTES: usize = 16 * 1024;
+pub const FORM_BYTES: usize = 48 * 1024;
 pub const OPEN_LINE_BYTES: usize = FORM_BYTES + 64;
-pub const ANSWER_BYTES: usize = 8 * 1024;
+pub const ANSWER_BYTES: usize = 48 * 1024;
 pub const RESULT_LINE_BYTES: usize = ANSWER_BYTES + 128;
 pub const DEFAULT_TIMEOUT_MS: u64 = 540_000;
 const MIN_TIMEOUT_MS: u64 = 100;
@@ -20,6 +20,8 @@ const ID_BYTES: usize = 64;
 const LABEL_BYTES: usize = 256;
 const HELP_BYTES: usize = 1024;
 const TEXT_BYTES: usize = 2048;
+const EDIT_CHARACTERS: usize = 10_000;
+const EDIT_ROWS: u8 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -45,7 +47,7 @@ fn limits(bytes: usize) -> Limits {
         input_bytes: bytes,
         output_bytes: bytes,
         max_depth: 8,
-        max_nodes: 1500,
+        max_nodes: 2048,
     }
 }
 
@@ -127,6 +129,69 @@ struct Question {
         skip_serializing_if = "Option::is_none"
     )]
     options: Option<Vec<Choice>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    text: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    rows: Option<Rows>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    mono: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    default: Option<DefaultChoice>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    row_label: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pick_label: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Rows {
+    Lines(u8),
+    Table(Vec<Row>),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum DefaultChoice {
+    One(String),
+    Order(Vec<String>),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    value: String,
+    label: String,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    default: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -136,12 +201,15 @@ struct Choice {
     label: String,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy)]
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
     Single,
     Multi,
     Text,
+    Edit,
+    Rank,
+    Table,
 }
 
 fn identifier(text: &str) -> bool {
@@ -169,48 +237,115 @@ fn help(value: &Option<String>) -> bool {
         .is_none_or(|value| text(value, HELP_BYTES, true))
 }
 
+fn edit_text(value: &str) -> bool {
+    value.chars().count() <= EDIT_CHARACTERS && text(value, EDIT_CHARACTERS * 4, true)
+}
+
 impl Question {
     fn valid(&self) -> bool {
         if !identifier(&self.id) || !label(&self.label) || !help(&self.help) {
             return false;
         }
-        match (self.kind, &self.options) {
-            (Kind::Text, None) => true,
-            (Kind::Single | Kind::Multi, Some(choices))
-                if (1..=CHOICE_COUNT).contains(&choices.len()) =>
-            {
-                let mut ids = HashSet::new();
-                choices.iter().all(|choice| {
-                    identifier(&choice.value)
-                        && label(&choice.label)
-                        && ids.insert(choice.value.as_str())
-                })
-            }
-            _ => false,
+        if self.kind != Kind::Edit && (self.text.is_some() || self.mono.is_some())
+            || self.kind != Kind::Table && (self.row_label.is_some() || self.pick_label.is_some())
+            || !matches!(self.kind, Kind::Edit | Kind::Table) && self.rows.is_some()
+            || !matches!(self.kind, Kind::Rank | Kind::Table) && self.default.is_some()
+        {
+            return false;
         }
+        match self.kind {
+            Kind::Text => self.options.is_none(),
+            Kind::Edit => self.options.is_none()
+                && self.text.as_deref().is_none_or(edit_text)
+                && self.rows.as_ref().is_none_or(
+                    |rows| matches!(rows, Rows::Lines(lines) if (1..=EDIT_ROWS).contains(lines)),
+                ),
+            Kind::Single | Kind::Multi | Kind::Rank | Kind::Table => self.valid_choices(),
+        }
+    }
+
+    fn valid_choices(&self) -> bool {
+        let Some(choices) = &self.options else {
+            return false;
+        };
+        let mut ids = HashSet::new();
+        if !(1..=CHOICE_COUNT).contains(&choices.len())
+            || !choices.iter().all(|choice| {
+                identifier(&choice.value)
+                    && label(&choice.label)
+                    && ids.insert(choice.value.as_str())
+            })
+        {
+            return false;
+        }
+        match self.kind {
+            Kind::Rank => self.default.as_ref().is_none_or(
+                |value| matches!(value, DefaultChoice::Order(values) if self.permutation(values)),
+            ),
+            Kind::Table => {
+                let Some(Rows::Table(rows)) = &self.rows else {
+                    return false;
+                };
+                let mut row_ids = HashSet::new();
+                (1..=CHOICE_COUNT).contains(&rows.len())
+                    && rows.iter().all(|row| {
+                        identifier(&row.value)
+                            && label(&row.label)
+                            && row_ids.insert(row.value.as_str())
+                            && row.default.as_deref().is_none_or(|value| ids.contains(value))
+                    })
+                    && self.default.as_ref().is_none_or(
+                        |value| matches!(value, DefaultChoice::One(value) if ids.contains(value.as_str())),
+                    )
+                    && self.row_label.as_deref().is_none_or(label)
+                    && self.pick_label.as_deref().is_none_or(label)
+            }
+            _ => true,
+        }
+    }
+
+    fn contains(&self, value: &str) -> bool {
+        self.options
+            .as_ref()
+            .is_some_and(|choices| choices.iter().any(|option| option.value == value))
+    }
+
+    fn distinct_choices(&self, values: &[String]) -> bool {
+        let mut unique = HashSet::new();
+        values
+            .iter()
+            .all(|value| self.contains(value) && unique.insert(value.as_str()))
+    }
+
+    fn permutation(&self, values: &[String]) -> bool {
+        self.options
+            .as_ref()
+            .is_some_and(|options| values.len() == options.len() && self.distinct_choices(values))
     }
 
     fn accepts(&self, answer: Option<&Answer>) -> bool {
         let Some(answer) = answer else {
-            return !self.required;
-        };
-        let contains = |value: &str| {
-            self.options
-                .as_ref()
-                .is_some_and(|choices| choices.iter().any(|option| option.value == value))
+            return !self.required && !matches!(self.kind, Kind::Edit | Kind::Rank | Kind::Table);
         };
         match (self.kind, answer) {
-            (Kind::Single, Answer::Text(value)) => contains(value),
+            (Kind::Single, Answer::Text(value)) => self.contains(value),
             (Kind::Multi, Answer::List(values)) => {
-                let mut unique = HashSet::new();
                 (!self.required || !values.is_empty())
                     && values.len() <= CHOICE_COUNT
-                    && values
-                        .iter()
-                        .all(|value| contains(value) && unique.insert(value.as_str()))
+                    && self.distinct_choices(values)
             }
             (Kind::Text, Answer::Text(value)) => {
                 text(value, TEXT_BYTES, true) && (!self.required || !value.trim().is_empty())
+            }
+            (Kind::Edit, Answer::Text(value)) => {
+                edit_text(value) && (!self.required || !value.trim().is_empty())
+            }
+            (Kind::Rank, Answer::List(values)) => self.permutation(values),
+            (Kind::Table, Answer::Table(values)) => {
+                matches!(&self.rows, Some(Rows::Table(rows)) if
+                    values.len() == rows.len()
+                    && rows.iter().all(|row| values.get(&row.value).is_some_and(|value| self.contains(value)))
+                )
             }
             _ => false,
         }
@@ -249,8 +384,15 @@ impl Form {
     }
 
     pub fn answers(&self, value: Value) -> Result<Answers> {
-        let answers: Answers = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
+        let mut answers: Answers = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
         self.check_answers(&answers)?;
+        for question in &self.0.questions {
+            if question.kind == Kind::Edit
+                && let Some(Answer::Text(value)) = answers.0.get_mut(&question.id)
+            {
+                value.truncate(value.trim_end().len());
+            }
+        }
         Ok(answers)
     }
 
@@ -283,6 +425,7 @@ impl Answers {
 enum Answer {
     Text(String),
     List(Vec<String>),
+    Table(BTreeMap<String, String>),
 }
 
 #[derive(Serialize)]
