@@ -173,6 +173,92 @@ async fn clipboard_images_cancel_incomplete_bodies_on_screen_disconnect_and_rele
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clipboard_images_cancel_the_old_run_without_disconnecting_the_screen() {
+    let f = AgentHttpFixture::new().await;
+    let (mut screen, connection) = open(&f).await;
+    let mut stream = TcpStream::connect(f.server.address()).await.unwrap();
+    let headers = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nSoda-Connection-Id: {}\r\nSoda-Run-Id: {}\r\nContent-Type: image/png\r\nContent-Length: 4096\r\n\r\n",
+        endpoint(&f),
+        f.server.address(),
+        f.cookie,
+        connection,
+        f.run,
+    );
+    stream.write_all(headers.as_bytes()).await.unwrap();
+    stream.write_all(PNG).await.unwrap();
+    tokio::time::timeout(WAIT, async {
+        while f.server.shared.clipboard_images.available_for_test() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let pane_url = format!("{}/api/v1/panes/{}", f.server.url(), f.pane);
+    let stopped: serde_json::Value = f
+        .client
+        .post(format!("{pane_url}/stop"))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &connection)
+        .header("soda-run-id", f.run.to_string())
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stopped["exit"]["leader_reaped"], true);
+    let mut response = [0; b"HTTP/1.1 409".len()];
+    tokio::time::timeout(WAIT, stream.read_exact(&mut response))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&response, b"HTTP/1.1 409");
+    assert!(!f.config.state_dir.join("clipboard-images").exists());
+
+    let started: serde_json::Value = f
+        .client
+        .post(format!("{pane_url}/start"))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(started["started"], true);
+    let current: serde_json::Value = f
+        .client
+        .get(format!("{pane_url}/status"))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let run = current["run_id"].as_str().unwrap();
+    assert_ne!(run, f.run.to_string());
+    assert_eq!(valid(&f, &connection).await.status(), StatusCode::CONFLICT);
+    let current = send(&f, &connection)
+        .header("soda-run-id", run)
+        .header("content-type", "image/png")
+        .body(PNG)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(current.status(), StatusCode::CREATED);
+    screen.close(None).await.unwrap();
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn clipboard_images_enforce_the_binary_body_limit_and_keep_the_slot_available() {
     let f = AgentHttpFixture::new().await;
     let (mut screen, connection) = open(&f).await;

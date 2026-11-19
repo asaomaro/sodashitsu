@@ -28,3 +28,27 @@ CHECK: ok
 FINDINGS: 0
 
 画像の依頼と後続の未送信キーを同じ入力キューで扱う。フォーカスを離れると通信と保留を破棄する。Ctrl+Vの元のキーとKittyのリリースは、画像を読めなかったときだけ、元の順序で送る。IME中の通常貼り付けはPTYへ流さない。
+
+### cross R1
+
+CHECK: ok
+FINDINGS: 0
+
+通常ログイン・同じ画面と実runの確認から、直接本文・非公開保存・回収、画面の現在入力に至るまでの結線を点検した。保存中断と再受付、保存した画像のブラウザーからのPTY入力、フォーカスとIMEの再現、上限を含む。
+
+### 独立最終 R1
+
+REVIEW: changes
+FINDINGS: 4
+
+- [must] 実行中の転送を停止し、同じペインの新しいrunに変えた場合の試験が不足。旧パスと保留が届かず、新しいrunで入力できることを確認する。 — 根拠: `requirements.md` AC5、Rust/Chromiumの配布記録 [conv:-]
+- [must] 公開直前は状態ディレクトリの実体だけを照合するため、準備中に `server.lock` が交換されても公開できる。保持リースを再照合する。 — 根拠: `clipboard_images/storage.rs` [conv:-]
+- [must] 異常終了後の準備ディレクトリが回収対象に含まれず、繰り返すと残り続けて容量と走査の上限を押す。正確に照合した準備物を回収する。 — 根拠: `persist/atomic.rs`、`clipboard_images/storage.rs` [conv:-]
+- [should] 画像が無い場合のCtrl+Vでリピートを捨て、フォーカスを離れた後にKittyの解放が別ペインへ渡ることがある。元の順序とスコープを保持する。 — 根拠: `TerminalPane.vue`、`keyboard.ts` [conv:-]
+
+### T5
+
+CHECK: ok
+FINDINGS: 0
+
+同じ通常画面を残したまま現在runを停止し、途中の本文が409となり、新runでファイルを保存できることを実HTTPで確認した。実Chromiumでは、停止前に保留した応答とキーが新しいrunへ届かず、実PTYの新しい入力が表示された。

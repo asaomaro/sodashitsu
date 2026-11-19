@@ -1,7 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Response } from '@playwright/test';
-import { create, frames, input, login, output, test } from './harness';
+import { activePane, create, frames, input, login, output, status, test } from './harness';
 
 const imageEndpoint = /\/api\/v1\/panes\/[^/]+\/clipboard-image$/;
 const gif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -174,4 +174,58 @@ test('paste during composition keeps its own input and does not upload an image'
   await terminal.pressSequentially('CURRENT');
   await expect.poll(() => wire.bytes().subarray(offset).toString()).toBe('CURRENT');
   expect(uploads).toBe(0);
+});
+
+test('stopping and restarting the same pane drops old paste bytes and accepts the new run', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, '/bin/cat');
+  const pane = (await activePane(page).getAttribute('data-pane-id'))!;
+  const oldRun = (await status(page, soda, pane)).run_id;
+  expect(oldRun).toBeTruthy();
+  let release!: () => void;
+  let finish!: () => void;
+  let oldUploadRun = '';
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  await page.route(imageEndpoint, async route => {
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    oldUploadRun = route.request().headers()['soda-run-id']!;
+    await gate;
+    await route.fulfill({ response: saved }).catch(() => {}).finally(finish);
+  });
+  const terminal = input(page);
+  const offset = wire.bytes().length;
+  let newRun: string | null = null;
+  try {
+    await paste(terminal, 'image/png');
+    await expect.poll(() => oldUploadRun).toBe(oldRun);
+    await terminal.pressSequentially('STALE');
+    expect(wire.bytes().subarray(offset)).toHaveLength(0);
+    const connection = String(wire.received.find(frame => frame.event === 'welcome')?.connection_id);
+    const stopped = await page.request.post(`${soda.url}/api/v1/panes/${pane}/stop`, {
+      headers: { 'Soda-Connection-Id': connection, 'Soda-Run-Id': oldRun! },
+    });
+    expect(stopped.status()).toBe(200);
+    expect((await stopped.json()).exit.leader_reaped).toBe(true);
+    const start = page.getByRole('button', { name: '起動', exact: true });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await expect(activePane(page).locator('.pane-state')).toHaveText('稼働中');
+    newRun = (await status(page, soda, pane)).run_id;
+    expect(newRun).toBeTruthy();
+    expect(newRun).not.toBe(oldRun);
+  } finally {
+    release();
+  }
+  await finished;
+  await terminal.focus();
+  await terminal.pressSequentially('CURRENT');
+  await terminal.press('Enter');
+  await expect(output(page)).toContainText('CURRENT');
+  expect(wire.bytes().subarray(offset).toString()).toBe('CURRENT\r');
+  const inputFrames = wire.sent.filter(frame => frame.method === 'pane_input');
+  expect(inputFrames.length).toBeGreaterThan(0);
+  for (const frame of inputFrames) expect(frame.params).toMatchObject({ pane_id: pane, run_id: newRun });
 });
