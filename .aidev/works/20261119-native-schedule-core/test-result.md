@@ -43,3 +43,11 @@ smoke: pass (exit 0)
 ```
 
 T6では公開Serde経路で定義の重複を拒否する。公開parseの厳密な形状を保ち、定義のlabel、内部のkind、対象IDの二重指定を直接確認した。修正前はlabelの重複を受理し、修正後は21件が通過した。[負対照の実出力](negative-schedule-serde-duplicate.log)
+
+製品 2c4986a の隔離worktreeと専用HOMEで、配布プロファイルの全21件が成功した。恒久のsmoke設定50件を復元し、追跡差分はなかった。[実出力](external-schedule-core.log) [検証情報](external-schedule-core.json)
+
+```text
+smoke: 20261119-native-schedule-core
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --schedule-core
+smoke: pass (exit 0)
+```

@@ -87,3 +87,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **Linuxのペイン内質問で文面の編集、優先順の並べ替え、表の行別選択ができる。** 実sodactlから通常WSを通し、VueでIME・キーボード・ドラッグを操作できる。初期文面から変わった欄のIDを回答と一緒に返す。配布用7b1f967のRust24件、Vue527件、Chromium7件、独立最終R2の指摘0件。SSH先、メディア、条件分岐、独立したTUIは後続。 [利用手順](../pane-questions.md) [検証記録](../../.aidev/works/20261119-native-pane-question-structured/test-result.md)
 
 **Linuxで接続先Bの拡張から、操作元Aへの起動依頼を登録できる。** Rust・Node拡張は、現行アプリの資格と物理プロジェクトでClaude CodeまたはCodexを指定する。Bの通常ログインで一覧と拒否を行える。物理失効と設定更新が競合しても、照合した旧依頼の本文は復活しない。隔離配布用05e1442でRust803件・Node65件、独立最終R5は指摘0件。Aの引受・SSH結線と実起動、追加指示、画面は後続。 [利用手順](../extension-tasks.md) [検証記録](../../.aidev/works/20261119-native-extension-operator-requests/test-result.md)
+
+**予約と実行履歴のRustコアを受け入れた。** 一度・間隔・手動、重複防止と4枠、時刻と履歴、8MiBの保存形式と復元時の中断を検証した。隔離配布用2c4986aの21件、最終独立R3の指摘0件。サーバーの永続化、実行、CLIと画面は後続。 [利用手順](../schedules.md) [検証記録](../../.aidev/works/20261119-native-schedule-core/test-result.md)
