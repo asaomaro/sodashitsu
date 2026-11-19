@@ -36,3 +36,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 768 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3
+
+開発用の実OpenSSHとA/Bで、RustとNodeの実SDKそれぞれが現在のアプリから追加指示の受付と照会を実行した。元ファイルを削除しても同じIDを返し、同じ拡張の別アプリは拒否した。Aの実PTYの追加入力は0バイトであり、追加の専用チャネルは開かなかった。Bの修正後を隔離配布用で再実行する。

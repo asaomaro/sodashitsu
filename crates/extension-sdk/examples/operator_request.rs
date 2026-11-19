@@ -1,10 +1,13 @@
 //! Run as an approved extension bound to an app; arguments are the registered key,
 //! the relative instruction path, and the local receipt file. Optionally pass a
-//! query trigger and a status file to read the same requests again on demand.
+//! query trigger and a status file for explicit lookups and additional instructions.
 use serde_json::Value;
 use sodashitsu_extension_sdk::{
-    CallOptions, Options, Session,
-    task::{Id, OperatorEngine, OperatorRequest, OperatorRequestRef, RelativePath, Target},
+    CallOptions, Client, Options, Session,
+    task::{
+        Id, OperatorEngine, OperatorPrompt, OperatorPromptRef, OperatorRequest, OperatorRequestRef,
+        RelativePath, Target,
+    },
 };
 use std::{
     env, fs,
@@ -18,6 +21,33 @@ fn publish(path: &Path, rows: &[Value]) -> Result<(), Box<dyn std::error::Error>
     fs::write(&temporary, serde_json::to_vec(rows)?)?;
     fs::rename(temporary, path)?;
     Ok(())
+}
+
+async fn prompt_command(client: &Client, json: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut input: Value = serde_json::from_str(json)?;
+    let fields = input.as_object_mut().ok_or("expected command object")?;
+    let action = fields.remove("action").ok_or("missing command action")?;
+    let options = CallOptions::default();
+    let result = match action.as_str() {
+        Some("prompt") => {
+            client
+                .task_operator_prompt(&OperatorPrompt::from_value(input)?, options)
+                .await
+        }
+        Some("prompt_status") => {
+            client
+                .task_operator_prompt_status(&OperatorPromptRef::from_value(input)?, options)
+                .await
+        }
+        _ => return Err("unknown prompt command".into()),
+    };
+    match result {
+        Ok(receipt) => Ok(receipt.to_value()),
+        Err(error) => match error.service() {
+            Some(report) => Ok(serde_json::json!({"error": report.code()})),
+            None => Err(error.into()),
+        },
+    }
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -99,8 +129,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         Err(error) => return Err(error.into()),
                     };
                     let mut selected = String::new();
-                    file.take(37).read_to_string(&mut selected)?;
+                    file.take(8193).read_to_string(&mut selected)?;
                     fs::remove_file(trigger)?;
+                    if selected.len() > 8192 {
+                        return Err("command file exceeds limit".into());
+                    }
+                    if selected.starts_with('{') {
+                        publish(status, &[prompt_command(&client, &selected).await?])?;
+                        continue;
+                    }
                     let explicit = if selected.is_empty() {
                         None
                     } else {

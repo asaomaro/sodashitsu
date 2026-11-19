@@ -139,8 +139,9 @@ def private(bridge, realm, payload, status):
     return json.loads(body)
 
 
-def install_engine(root):
+def install_engine(root, observe_input=False):
     engine = root / 'bin' / 'codex'
+    command = ['/usr/bin/tee', '-a', 'engine-inputs'] if observe_input else ['/bin/cat']
     engine.write_text('''#!/usr/bin/python3
 import hashlib, json, os, sys
 with open('engine-starts', 'a') as marker:
@@ -149,13 +150,12 @@ with open('engine-starts', 'a') as marker:
                              'terminal': os.isatty(0) and os.isatty(1),
                              'pane': os.environ['SODA_PANE_ID'],
                              'run': os.environ['SODA_PANE_RUN_ID']}) + '\\n')
-os.execv('/bin/cat', ['/bin/cat'])
-''')
+''' + f'os.execv({command[0]!r}, {command!r})\n')
     engine.chmod(0o700)
     return engine
 
 
-def launch_rows(url, cookie, selection, rows, missing, marker, instruction, state, engine, trace):
+def launch_rows(url, cookie, selection, rows, missing, marker, instruction, state, engine, trace, queued):
     expected = hashlib.sha256(instruction.encode()).hexdigest()
     screen = WebSocket(url, cookie.split('=', 1)[1])
     other = WebSocket(url, cookie.split('=', 1)[1])
@@ -178,7 +178,7 @@ def launch_rows(url, cookie, selection, rows, missing, marker, instruction, stat
 
     locations = []
     try:
-        for row in rows:
+        for index, row in enumerate(rows):
             payload = dict(selection, action='launch', request_id=row['request_id'], operation_id=str(uuid.uuid4()))
             post(dict(payload, connection_id=str(uuid.uuid4())), 409)
             opened = trace.operator_channels_opened
@@ -212,6 +212,9 @@ def launch_rows(url, cookie, selection, rows, missing, marker, instruction, stat
             ssh.until(lambda: len(starts()) >= len(locations))
             assert starts()[-1] == {'argv': 1, 'instruction': expected, 'terminal': True,
                                    'pane': location['pane_id'], 'run': location['run_id']}
+            assert queued(index, row)['state'] == 'queued'
+            assert trace.operator_channels_opened == opened + 3
+            assert (marker.parent / 'engine-inputs').stat().st_size == 0
             assert ssh.http(url, 'POST', pane + '/stop', cookie=cookie, extra_headers={
                 **headers, 'Soda-Run-Id': location['run_id'],
             })[0] == 200
@@ -271,19 +274,20 @@ def check_restored(url, cookie, locations, status, marker):
         screen.close()
 
 
-def check_extension_results(root, candidates, missing):
-    paths = status_paths(root)
+def extension_query(root, kind, command=''):
+    trigger, output = status_paths(root)[kind]
+    output.unlink(missing_ok=True)
+    temporary = trigger.with_name(trigger.name + '.pending')
+    with temporary.open('x') as handle:
+        handle.write(command)
+    temporary.replace(trigger)
+    ssh.until(output.is_file)
+    return json.loads(output.read_text())
 
+
+def check_extension_results(root, candidates, missing):
     def statuses(kind, request_id=None):
-        trigger, output = paths[kind]
-        output.unlink(missing_ok=True)
-        temporary = trigger.with_name(trigger.name + '.pending')
-        with temporary.open('x') as handle:
-            if request_id is not None:
-                handle.write(request_id)
-        temporary.replace(trigger)
-        ssh.until(output.is_file)
-        return {row['request_id']: row for row in json.loads(output.read_text())}
+        return {row['request_id']: row for row in extension_query(root, kind, request_id or '')}
 
     def terminal():
         for kind, launched, unavailable in zip(('rust', 'node'), candidates, missing, strict=True):
@@ -297,6 +301,33 @@ def check_extension_results(root, candidates, missing):
     for kind, foreign in zip(('rust', 'node'), reversed(candidates), strict=True):
         request_id = foreign['request_id']
         assert statuses(kind, request_id) == {request_id: {'request_id': request_id, 'error': 'task_not_found'}}
+
+
+def check_prompt(root, kind, project, row, different_app):
+    request_id = row['request_id']
+    ssh.until(lambda: extension_query(root, kind, request_id)[0].get('state') == 'launched')
+    task_file = f'{kind}-more.md'
+    path = project / task_file
+    path.write_text(f'{kind} additional instruction', encoding='utf-8')
+    command = {key: row[key] for key in ('pane_id', 'instance_id', 'request_id')}
+
+    def send(action, fields):
+        values = extension_query(root, kind, json.dumps(dict(fields, action=action)))
+        assert len(values) == 1
+        return values[0]
+
+    wrong = dict(command, task_file=task_file,
+                 pane_id=different_app['pane_id'], instance_id=different_app['instance_id'])
+    assert send('prompt', wrong) == {'error': 'task_not_found'}
+    selected = dict(command, task_file=task_file)
+    receipt = send('prompt', selected)
+    assert uuid.UUID(receipt['instruction_id']).int != 0
+    assert receipt == {'request_id': request_id, 'instruction_id': receipt['instruction_id'],
+                       'task_file': task_file, 'state': 'queued'}
+    path.unlink()
+    assert send('prompt', selected) == receipt
+    assert send('prompt_status', dict(command, instruction_id=receipt['instruction_id'])) == receipt
+    return receipt
 
 
 def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root, engine):
@@ -327,8 +358,12 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
     candidates = [group[0] for group in receipt_groups]
     missing = [group[1] for group in receipt_groups]
     marker = astate / 'machine-work' / peer.instance / workspace / 'engine-starts'
+
+    def queued(index, row):
+        return check_prompt(root, ('rust', 'node')[index], project, row, missing[index])
+
     locations, last_status = launch_rows(aurl, owner, selection, candidates, missing, marker,
-                                         instruction, astate, engine, peer.traces[0])
+                                         instruction, astate, engine, peer.traces[0], queued)
     check_extension_results(root, candidates, missing)
     rows = [row for row in rows if row not in candidates and row not in missing]
     request = {'action': 'claim', 'workspace_id': workspace, 'request_id': rows[0]['request_id']}
@@ -396,7 +431,7 @@ def main():
             try:
                 aenv = ssh.ssh_environment(root, env, peer)
                 aenv['PATH'] = str(root / 'bin')
-                engine = install_engine(root)
+                engine = install_engine(root, observe_input=True)
                 astate = root / 'A'
                 ssh.catalog(astate, bstate)
                 with ssh.server(astate, aenv, root) as (a, aurl, atoken):
@@ -426,6 +461,7 @@ def main():
                                                  'rust:engine_unavailable', 'node:engine_unavailable'],
                       'foreign_extensions_denied': 2,
                       'finish_denied': ['different_actor', 'duplicate', 'resumed_realm'],
+                      'queued_instructions': ['rust', 'node'], 'additional_pty_input_bytes': 0,
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 

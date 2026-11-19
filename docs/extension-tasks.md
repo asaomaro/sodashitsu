@@ -97,3 +97,18 @@ Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_o
 操作元の通常ログインからは `POST /api/v1/work/machine-extension-operator-requests` に `scope_id`、`connection_id`、`workspace_id` を指定して一覧を取得できます。次のページには `next_after_request_id` を `after_request_id` として渡します。操作元の内部クライアントは引受と照合に同じ通常ログインの現在のWebSocketを求めます。これらの操作を受け取る公開ルートは追加していません。
 
 引受の送信前に接続が変わった場合は実行前エラーを返し、接続先の確定した拒否とは区別できます。送信後の切断などで結果が確認できない場合は、同じ引受を自動で再送しません。操作元での起動は、画面で承認した依頼と、その接続で取得した引受を使います。起動結果の通知は同じ接続と通常ログインで一度試みます。通知の応答を受け取れない場合も、操作元の起動結果は保持されます。`./scripts/smoke --machine-operator` は両SDKと実OpenSSHを使ってこの接続経路を確認します。
+
+### 追加指示を受け付ける
+
+接続先の拡張は、起動成功を受け取った元の依頼に一件の追加指示を登録できます。元の `pane_id`、`instance_id`、`request_id` を指定し、同じ物理接続とプロジェクトが有効な間に呼びます。
+
+| NDJSONの操作 | 追加の入力 |
+| --- | --- |
+| `task.operator_prompt` | `task_file`。現在のPJ内にある64 KiB以下で空でないUTF-8の通常ファイル |
+| `task.operator_prompt_status` | `instruction_id`。受付が返した追加指示のID |
+
+受付が返すのは `request_id`、`instruction_id`、プロジェクト相対の `task_file`、`state: "queued"` です。同じ依頼と相対ファイル名の再要求は、最初に受け付けた本文とIDを使います。別のファイルを指定すると保留中は `task_conflict` になります。現在の受付期限は元の起動依頼を作成してから10分です。拡張の実行が終わるか物理接続や作業先が失効すると、保有した本文を回収します。
+
+Rustは `Client::task_operator_prompt` と `Client::task_operator_prompt_status`、Nodeは `taskOperatorPrompt` と `taskOperatorPromptStatus` を使います。作者例では、現在のアプリと依頼を指定した一件のJSONをトリガーファイルへ書けます。`action` を `prompt` または `prompt_status` にし、残りの欄を対応するSDKの入力にします。
+
+`queued` は接続先での受付を示します。操作元のペインへの配信とその照会は後続の工程で接続します。

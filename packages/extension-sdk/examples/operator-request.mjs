@@ -1,10 +1,10 @@
 // Run as an approved extension. Use a registered app key, a relative instruction
 // path under that app's project and a local receipt file. Optionally supply a
-// query trigger and a status file to read the same requests again on demand.
+// query trigger and a status file for explicit lookups and additional instructions.
 import { closeSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { stdio, taskOperatorRequest, taskOperatorStatus } from '@sodashitsu/extension-sdk';
+import { stdio, taskOperatorPrompt, taskOperatorPromptStatus, taskOperatorRequest, taskOperatorStatus } from '@sodashitsu/extension-sdk';
 
 const args = process.argv.slice(2);
 const [key, task_file, receipt, trigger, status] = args;
@@ -26,6 +26,18 @@ async function consumeEvents() {
   }
 }
 
+async function promptCommand(text) {
+  const {action, ...params} = JSON.parse(text);
+  const call = action === 'prompt' ? taskOperatorPrompt
+    : action === 'prompt_status' ? taskOperatorPromptStatus : null;
+  if (call === null) throw new Error('Unknown prompt command');
+  try { return await call(session, params); }
+  catch (error) {
+    if (error.service === undefined) throw error;
+    return {error: error.service.code};
+  }
+}
+
 async function reportStatus(requests) {
   while (!closing.signal.aborted) {
     try { await sleep(150, undefined, {signal: closing.signal}); }
@@ -33,12 +45,17 @@ async function reportStatus(requests) {
     let input;
     try { input = openSync(trigger, 'r'); }
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    const bytes = Buffer.alloc(37);
+    const bytes = Buffer.alloc(8193);
     let length;
     try { length = readSync(input, bytes); }
     finally { closeSync(input); }
     unlinkSync(trigger);
+    if (length > 8192) throw new Error('Command file exceeds limit');
     const selected = bytes.toString('utf8', 0, length);
+    if (selected.startsWith('{')) {
+      publish(status, [await promptCommand(selected)]);
+      continue;
+    }
     const queries = length === 0 ? requests : [{request_id: selected}];
     const rows = [];
     for (const reference of queries) {
