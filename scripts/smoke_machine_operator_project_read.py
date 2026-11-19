@@ -1,5 +1,6 @@
-"""Read, list, and search B's project from real A PTYs using the shipped Rust CLI."""
+"""Read, edit, list, and search B's project from real A PTYs with the shipped CLI."""
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,12 +19,20 @@ from smoke_machine_operator import LAUNCH, extension_query, login, seed
 PANE_VARIABLES = ("SODA_PANE_ID", "SODA_PANE_RUN_ID", "SODA_PANE_CAPABILITY", "SODA_PANE_SOCKET")
 PATH = "原稿.md"
 BODY = "接続先の内容\n" + "\x1b" * (65536 - len("接続先の内容\n".encode()))
+EDIT_PATH = "編集.md"
+EDIT_LIMIT = 512 * 1024
+EDIT_START = "編集前の内容\r\n"
+EDIT_END = "編集後の内容\r\n"
+
+
+def edit_text(head):
+    return head + "\x1b" * (EDIT_LIMIT - len(head.encode()))
 
 
 def install_engine(root, sodactl):
     engine = root / "bin" / "codex"
     engine.write_text(f"""#!/usr/bin/python3
-import json, os, pathlib, subprocess
+import hashlib, json, os, pathlib, subprocess, time
 assert os.isatty(0) and os.isatty(1)
 assert not ('SODA_SESSION' in os.environ or 'SODA_TOKEN' in os.environ)
 env = {{name: os.environ[name] for name in {PANE_VARIABLES!r}}}
@@ -34,14 +43,15 @@ with os.fdopen(fd, 'w') as stream:
 pane = env['SODA_PANE_ID']
 result = pathlib.Path('read-result-' + pane)
 pathlib.Path({PATH!r}).write_text('operation-side contents')
+pathlib.Path({EDIT_PATH!r}).write_text('operation-side edit contents')
 pathlib.Path('only-in-a.txt').touch()
 pathlib.Path('docs').mkdir(exist_ok=True)
 pathlib.Path('docs/only-in-a.txt').write_text('Needle [literal] on A')
 pathlib.Path('docs/only-in-b.txt').write_text('Needle [literal] on A at the same path')
 
-def call(*arguments):
+def call(*arguments, source=None):
     command = subprocess.run([{sodactl!r}, 'work', 'file', *arguments],
-                             capture_output=True, text=True, timeout=14)
+                             input=source, capture_output=True, encoding='utf-8', timeout=14)
     return {{'code': command.returncode, 'stdout': command.stdout, 'stderr': command.stderr}}
 
 evidence = {{'read': call('read', '--path', {PATH!r}),
@@ -50,6 +60,26 @@ evidence = {{'read': call('read', '--path', {PATH!r}),
              'names': call('search', '--query', 'ONLY-IN-B', '--mode', 'name', '--path', 'docs'),
              'text': call('search', '--path', 'docs', '--query', 'needle [literal]'),
              'limited': call('search', '--path', 'docs', '--query', 'partial marker')}}
+
+read_edit = call('read', '--edit', '--path', {EDIT_PATH!r})
+assert read_edit['code'] == 0 and not read_edit['stderr'], read_edit['stderr']
+observation = json.loads(read_edit['stdout'])
+original = observation.pop('text').encode()
+assert len(original) == {EDIT_LIMIT}
+observation['observed_version'] = hashlib.sha256(original).hexdigest()
+evidence['edit_read'] = observation
+identity = ['--path', {EDIT_PATH!r}, '--document-id', observation['document_id']]
+evidence['edit_conflict'] = call('write', *identity, '--version', '0' * 64, source='stale')
+prefix = {EDIT_END!r}
+replacement = prefix + '\\x1b' * ({EDIT_LIMIT} - len(prefix.encode()))
+evidence['edit_write'] = call('write', *identity, '--version', observation['version'], source=replacement)
+for _ in range(100):
+    evidence['edit_status'] = call('status', *identity)
+    if evidence['edit_status']['code'] != 0:
+        break
+    if json.loads(evidence['edit_status']['stdout'])['state'] in ('saved', 'failed', 'cancelled', 'unknown'):
+        break
+    time.sleep(0.03)
 staged = result.with_suffix('.tmp')
 staged.write_text(json.dumps(evidence))
 staged.replace(result)
@@ -72,6 +102,11 @@ def cli_list(sodactl, env, path=None):
 def cli_search(sodactl, env, *args):
     return subprocess.run([sodactl, "work", "file", "search", *args],
                           env=env, capture_output=True, text=True, timeout=14)
+
+
+def edit_cli(sodactl, env, *args, source=None):
+    return subprocess.run([sodactl, "work", "file", *args], env=env, input=source,
+                          capture_output=True, encoding="utf-8", timeout=14)
 
 
 def output(call):
@@ -132,6 +167,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             return result
 
         for kind in ("rust", "node", "rust", "node"):
+            (project / EDIT_PATH).write_text(edit_text(EDIT_START))
             row = rows[kind].pop(0)
             operation = str(uuid.uuid4())
             post(dict(action="launch", operation_id=operation, request_id=row["request_id"],
@@ -168,7 +204,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             root_listing = output(calls["root"])
             assert root_listing["path"] == "" and not root_listing["limited"]
             assert {item["name"] for item in root_listing["entries"]} == {
-                "docs", "only-in-b.txt", "task.md", PATH,
+                "docs", "only-in-b.txt", "task.md", PATH, EDIT_PATH,
             }
             nested = output(calls["docs"])
             assert nested == {"path": "docs", "entries": [{"name": "only-in-b.txt", "kind": "file"}],
@@ -187,6 +223,21 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
                 {"path": "docs/only-in-b.txt", "line": line, "snippet": "partial marker"}
                 for line in range(3, 103)
             ]
+            edited = calls["edit_read"]
+            original_version = hashlib.sha256(edit_text(EDIT_START).encode()).hexdigest()
+            new_version = hashlib.sha256(edit_text(EDIT_END).encode()).hexdigest()
+            assert edited["path"] == EDIT_PATH and edited["observed_version"] == edited["version"] == original_version
+            assert str(uuid.UUID(edited["document_id"])) == edited["document_id"]
+            conflict = calls["edit_conflict"]
+            assert conflict["code"] == 1 and not conflict["stdout"]
+            assert json.loads(conflict["stderr"])["error"]["message"] == "conflict"
+            queued = output(calls["edit_write"])
+            assert queued["state"] == "queued" and queued["document_id"] == edited["document_id"]
+            receipt = output(calls["edit_status"])
+            assert receipt["state"] == "saved" and receipt["effect"] == "replaced"
+            assert receipt["version"] == new_version and receipt["document_id"] == edited["document_id"]
+            assert (project / EDIT_PATH).read_bytes() == edit_text(EDIT_END).encode()
+            assert (work / EDIT_PATH).read_text() == "operation-side edit contents"
             ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
             runs.append((row, location, recorded))
 
@@ -196,6 +247,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
             result = cli_search(sodactl, env, "--query", "needle")
+            denied(result, 1)
+            assert json.loads(result.stderr)["error"]["message"] == "busy"
+            result = edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
         denied(cli_search(sodactl, {}, "--query", "needle"), 1)
@@ -228,6 +282,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
+        denied(edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH), 1)
 
         row, _, env = runs[1]
         status, _, catalogue = ssh.http(burl, "POST", "/api/v1/apps/catalog",
@@ -270,6 +325,25 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         _, _, env = runs[3]
         good = cli(sodactl, env, PATH)
         assert good.returncode == 0 and json.loads(good.stdout) == {"path": PATH, "text": BODY}
+        ticket = edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH)
+        assert ticket.returncode == 0 and not ticket.stderr
+        ticket = json.loads(ticket.stdout)
+        args = ["--path", EDIT_PATH, "--document-id", ticket["document_id"]]
+        (project / EDIT_PATH).write_text("external change")
+        stale = edit_cli(sodactl, env, "write", *args, "--version", ticket["version"], source="another draft")
+        assert stale.returncode == 0 and json.loads(stale.stdout)["state"] == "queued"
+
+        def known_conflict():
+            result = edit_cli(sodactl, env, "status", *args)
+            assert result.returncode == 0 and not result.stderr
+            data = json.loads(result.stdout)
+            if data["state"] in ("queued", "writing", "committed"):
+                return False
+            assert data["state"] == "failed" and data["effect"] == "none" and data["error"] == "file_changed", data
+            return True
+
+        ssh.until(known_conflict)
+        assert (project / EDIT_PATH).read_text() == "external change"
         catalogue = ssh.cli_command(aurl, owner, ["machine", "list"])
         machine = catalogue["machines"][0]["id"]
         operation = str(uuid.uuid4())
@@ -290,6 +364,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
+        denied(edit_cli(sodactl, env, "status", *args), 1)
     finally:
         remote_screen.close()
         screen.close()
@@ -337,8 +412,11 @@ def main():
                 peer.close()
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
-    print(json.dumps({"actual_open_ssh_project_read": True, "sdk_runs": ["rust", "node", "rust", "node"],
+    print(json.dumps({"actual_open_ssh_project_read": True, "actual_open_ssh_project_edit_a": True,
+                      "sdk_runs": ["rust", "node", "rust", "node"],
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
+                      "edited_runs": 4, "edit_bytes": EDIT_LIMIT, "stale_effect_none": True,
+                      "same_edit_path_remains_local": True, "edit_shares_capacity": True,
                       "partial_searches": 4, "same_path_remains_local": True,
                       "searches_share_capacity": True,
                       "read_and_list_share_capacity": True, "stopped_pane_denied": True,
