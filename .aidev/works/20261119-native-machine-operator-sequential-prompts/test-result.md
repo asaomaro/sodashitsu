@@ -148,3 +148,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 788 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+隔離作業ツリーの修正コミット `4a54662` でRust 65件、Node.js SDK 14件、結合3種が通過した。失敗・スキップは0件。通常のPTYとブリッジ、両SDKの並行停止も再検証した。 [生ログ](external-machine-operator-sequential-r2.log) [証跡](external-machine-operator-sequential-r2.json)
+
+```text
+smoke: pass (exit 0)
+```

@@ -168,3 +168,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7のA側入力が使う、期限付きのPTY書込み受領値を受け入れた。** 実PTYで全量、部分、未書込み、期限と通常入力の順序を確認した。配布用 `0ebd1cf` のRust45件と実Linux PTYスモーク、独立最終R2指摘0件。結果はカーネルが受けたバイト数の記録であり、現在の担当へ指示を送る経路は後続で結線する。 [検証](../20261119-native-pty-input-receipt/test-result.md)
 
 **T7で、接続先Bから操作元Aの現在のClaude Codeの担当に一件の追加指示を送る経路を受け入れた。** 実OpenSSHと実PTY、実sodactl、Rust・Node.js SDKで64KiBの本文を保持し、同じ待機の案内を各一度だけ入力し、Bへの結果と停止時回収を確認した。配布用 `fa82417` のRust 100件・Node.js SDK 14件・結合3種と、最終独立再レビュー指摘0件。実Claude Codeの通知発火、Codex、長時間・連続指示、B側ワークスペース操作の残りとデスクトップ連携は続ける。 [検証記録](../20261119-native-machine-operator-prompt-input/test-result.md)
+
+**T7で、同じ起動担当への連続追加指示を受け入れた。** Bは現行本文一件と確定を含む最大16受付を保持する。Aは前件の確定応答を確認し、次の待機で入力する。両SDKの実OpenSSHで二件ずつ受け付け、実PTYに順に一回ずつ入力し、二つのrunの並行停止で4ファイルを回収した。配布用 `4a54662` のRust 65件・Node.js SDK 14件・結合3種、最終独立再レビュー指摘0件。長時間待機、実Claudeの通知発火、Codex、B側の作業ツール、デスクトップ連携は続ける。 [検証記録](../20261119-native-machine-operator-sequential-prompts/test-result.md)
