@@ -13,6 +13,7 @@ use sodashitsu_protocol::{
 use std::fmt;
 
 pub mod project_edit;
+pub mod project_git_status;
 pub mod project_list;
 pub mod project_read;
 pub mod project_search;

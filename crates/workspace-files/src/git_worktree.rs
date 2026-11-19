@@ -9,12 +9,13 @@ use sodashitsu_protocol::{
 };
 use std::{collections::HashSet, str};
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Change {
     path: String,
     status: String,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum Changes {
     NotRepository,
     Changed(Vec<Change>),
@@ -33,6 +34,20 @@ fn change_status(code: &[u8]) -> Result<&str> {
         return Err(Error::Invalid);
     }
     str::from_utf8(code).map_err(|_| Error::Invalid)
+}
+
+fn project_change(name: &str, status: &str) -> Result<Change> {
+    // An embedded repository can appear as one untracked directory.
+    let directory = status == "??" && name.ends_with('/');
+    let file = name.strip_suffix('/').filter(|_| directory).unwrap_or(name);
+    let mut path = String::from(FilePath::parse(file)?);
+    if directory {
+        path.push('/');
+    }
+    Ok(Change {
+        path,
+        status: status.to_owned(),
+    })
 }
 
 fn record<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
@@ -78,27 +93,65 @@ impl Changes {
             if !seen.insert((name, untracked)) {
                 return Err(Error::Invalid);
             }
-            // An embedded repository can appear as one untracked directory.
-            let directory = untracked && name.ends_with('/');
-            let file = name.strip_suffix('/').filter(|_| directory).unwrap_or(name);
-            let mut path = String::from(FilePath::parse(file)?);
-            if directory {
-                path.push('/');
-            }
-            files.push(Change {
-                path,
-                status: status.to_owned(),
-            });
+            files.push(project_change(name, status)?);
         }
         Ok(Self::Changed(files))
     }
 
     pub fn encode(self, workspace: Id) -> Result<String> {
-        let (status, files) = match self {
-            Self::NotRepository => ("not_repository", Vec::new()),
-            Self::Changed(files) => ("changes", files),
-        };
-        encode(&json!({"version":1,"workspace_id":workspace,"status":status,"files":files}))
+        let mut document = self.to_value();
+        document["version"] = json!(1);
+        document["workspace_id"] = json!(workspace);
+        encode(&document)
+    }
+
+    pub fn to_value(&self) -> Value {
+        match self {
+            Self::NotRepository => json!({"status":"not_repository","files":[]}),
+            Self::Changed(files) => json!({"status":"changes","files":files}),
+        }
+    }
+
+    /// Decode a change set from a bounded, duplicate-rejecting envelope.
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let document = value
+            .as_object()
+            .filter(|m| m.len() == 2)
+            .ok_or(Error::Invalid)?;
+        let rows = document
+            .get("files")
+            .and_then(Value::as_array)
+            .ok_or(Error::Invalid)?;
+        match document.get("status").and_then(Value::as_str) {
+            Some("not_repository") if rows.is_empty() => return Ok(Self::NotRepository),
+            Some("changes") => {}
+            _ => return Err(Error::Invalid),
+        }
+        if rows.len() > limits::LIST_ENTRIES {
+            return Err(Error::Limit);
+        }
+        let mut seen = HashSet::with_capacity(rows.len());
+        let mut files = Vec::with_capacity(rows.len());
+        for row in rows {
+            let row = row
+                .as_object()
+                .filter(|m| m.len() == 2)
+                .ok_or(Error::Invalid)?;
+            let name = row
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or(Error::Invalid)?;
+            let status = row
+                .get("status")
+                .and_then(Value::as_str)
+                .ok_or(Error::Invalid)?;
+            let status = change_status(status.as_bytes())?;
+            if !seen.insert((name, status == "??")) {
+                return Err(Error::Invalid);
+            }
+            files.push(project_change(name, status)?);
+        }
+        Ok(Self::Changed(files))
     }
 }
 
