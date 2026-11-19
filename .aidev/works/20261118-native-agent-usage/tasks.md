@@ -1,6 +1,6 @@
 # 作業計画 — 現在のClaude Code・Codexペインの利用状況
 
-- [ ] T1: 数値の型とClaude・Codexの有界な行解析を実装する。
+- [x] T1: 数値の型とClaude・Codexの有界な行解析を実装する。
   対象: `Cargo.toml`、`Cargo.lock`、`crates/protocol/src/{lib,agent_usage}.rs`、`crates/agent-usage/{Cargo.toml,src/{lib,claude,codex}.rs}`。
   依存: なし
   AC: AC1, AC2, AC4

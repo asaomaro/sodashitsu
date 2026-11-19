@@ -1911,6 +1911,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-agent-usage"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sodashitsu-protocol",
+]
+
+[[package]]
 name = "sodashitsu-apps"
 version = "0.1.0"
 dependencies = [
