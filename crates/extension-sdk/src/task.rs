@@ -3,10 +3,13 @@
 use crate::{CallOptions, Client, Error, ErrorKind, Result};
 use serde_json::Value;
 pub use sodashitsu_protocol::agent_report::Engine as OperatorEngine;
-use sodashitsu_tasks::extension_operator::{CANCEL_METHOD, REQUEST_METHOD, STATUS_METHOD};
+use sodashitsu_tasks::extension_operator::{
+    CANCEL_METHOD, PROMPT_METHOD, PROMPT_STATUS_METHOD, REQUEST_METHOD, STATUS_METHOD,
+};
 pub use sodashitsu_tasks::extension_operator::{
-    Create as OperatorRequest, Failure as OperatorFailure, RequestRef as OperatorRequestRef,
-    State as OperatorState, Summary as OperatorSummary,
+    Create as OperatorRequest, Failure as OperatorFailure, Prompt as OperatorPrompt,
+    PromptReceipt as OperatorPromptReceipt, PromptRef as OperatorPromptRef,
+    RequestRef as OperatorRequestRef, State as OperatorState, Summary as OperatorSummary,
 };
 pub use sodashitsu_tasks::operator::LaunchFailure as OperatorLaunchFailure;
 pub use sodashitsu_tasks::{
@@ -104,6 +107,40 @@ impl Client {
     ) -> Result<OperatorSummary> {
         self.task_operator_known(CANCEL_METHOD, request, options)
             .await
+    }
+
+    /// Queue one additional instruction for the same app's launched operator request.
+    pub async fn task_operator_prompt(
+        &self,
+        request: &OperatorPrompt,
+        options: CallOptions,
+    ) -> Result<OperatorPromptReceipt> {
+        let reply = self
+            .task_call(PROMPT_METHOD, request.to_value(), options)
+            .await?;
+        let receipt = OperatorPromptReceipt::from_value(reply).map_err(|_| protocol())?;
+        if receipt.request_id != request.request_id() || &receipt.task_file != request.task_file() {
+            return Err(protocol());
+        }
+        Ok(receipt)
+    }
+
+    /// Read the additional instruction receipt without sending or recreating the instruction.
+    pub async fn task_operator_prompt_status(
+        &self,
+        request: &OperatorPromptRef,
+        options: CallOptions,
+    ) -> Result<OperatorPromptReceipt> {
+        let reply = self
+            .task_call(PROMPT_STATUS_METHOD, request.to_value(), options)
+            .await?;
+        let receipt = OperatorPromptReceipt::from_value(reply).map_err(|_| protocol())?;
+        if receipt.request_id != request.request_id
+            || receipt.instruction_id != request.instruction_id
+        {
+            return Err(protocol());
+        }
+        Ok(receipt)
     }
 
     async fn task_operator_known(

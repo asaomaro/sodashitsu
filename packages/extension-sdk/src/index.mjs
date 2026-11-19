@@ -6,4 +6,5 @@ export { artifactStamp, artifactOpen, artifactClose } from './artifact.mjs';
 export {
   taskKinds, taskPrepare, taskStart, taskStatus, taskCancel,
   taskOperatorRequest, taskOperatorStatus, taskOperatorCancel,
+  taskOperatorPrompt, taskOperatorPromptStatus,
 } from './task.mjs';

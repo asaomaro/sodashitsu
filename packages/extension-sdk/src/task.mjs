@@ -77,8 +77,12 @@ const operatorFailures = ['target_changed', 'invalid_file', 'timeout', 'unavaila
 function operatorTarget(value) {
  target(value);
  if (!['claude', 'codex'].includes(value.kind)) fail();
- path(value.task_file);
- if (/\p{Cc}/u.test(value.task_file)) fail();
+ operatorPath(value.task_file);
+}
+
+function operatorPath(file) {
+ path(file);
+ if (/\p{Cc}/u.test(file)) fail();
 }
 
 function operatorSummary(value) {
@@ -118,4 +122,40 @@ export async function taskOperatorStatus(session, params, options) {
 
 export async function taskOperatorCancel(session, params, options) {
  return operatorKnown(session, 'task.operator_cancel', params, options);
+}
+
+function promptTarget(value, extra) {
+ keys(value, ['pane_id', 'instance_id', 'request_id', extra]);
+ target(value);
+ if (!uuid(value.request_id)) fail();
+}
+
+function promptReceipt(value) {
+ const receipt = bounded(value, 32768);
+ keys(receipt, ['request_id', 'instruction_id', 'task_file', 'state']);
+ if (!uuid(receipt.request_id) || !uuid(receipt.instruction_id) || receipt.state !== 'queued') fail();
+ operatorPath(receipt.task_file);
+ return Object.freeze(receipt);
+}
+
+/** Queue a checked project file for this app's operator task. */
+export async function taskOperatorPrompt(session, params, options) {
+ const request = input(params, value => {
+  promptTarget(value, 'task_file');
+  operatorPath(value.task_file);
+ }, 5120);
+ const receipt = reply(await rpc(session, 'task.operator_prompt', request, options), promptReceipt);
+ if (receipt.request_id !== request.request_id || receipt.task_file !== request.task_file) fail('Protocol');
+ return receipt;
+}
+
+/** Read a known instruction receipt without queueing another instruction. */
+export async function taskOperatorPromptStatus(session, params, options) {
+ const request = input(params, value => {
+  promptTarget(value, 'instruction_id');
+  if (!uuid(value.instruction_id)) fail();
+ }, 5120);
+ const receipt = reply(await rpc(session, 'task.operator_prompt_status', request, options), promptReceipt);
+ if (receipt.request_id !== request.request_id || receipt.instruction_id !== request.instruction_id) fail('Protocol');
+ return receipt;
 }

@@ -92,6 +92,15 @@ export type TaskOperatorSummary = TaskOperatorRequest & TaskOperatorRef & {
 export function taskOperatorRequest(session:Session,params:TaskOperatorRequest,options?:CallOptions):Promise<TaskOperatorSummary>;
 export function taskOperatorStatus(session:Session,params:TaskOperatorRef,options?:CallOptions):Promise<TaskOperatorSummary>;
 export function taskOperatorCancel(session:Session,params:TaskOperatorRef,options?:CallOptions):Promise<TaskOperatorSummary>;
+export interface TaskOperatorPrompt extends TaskTarget, TaskOperatorRef { readonly task_file:string }
+export interface TaskOperatorPromptRef extends TaskTarget, TaskOperatorRef { readonly instruction_id:string }
+export interface TaskOperatorPromptReceipt extends TaskOperatorRef {
+ readonly instruction_id:string;
+ readonly task_file:string;
+ readonly state:'queued';
+}
+export function taskOperatorPrompt(session:Session,params:TaskOperatorPrompt,options?:CallOptions):Promise<TaskOperatorPromptReceipt>;
+export function taskOperatorPromptStatus(session:Session,params:TaskOperatorPromptRef,options?:CallOptions):Promise<TaskOperatorPromptReceipt>;
 export function taskStart(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;
 export function taskStatus(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;
 export function taskCancel(session:Session,params:TaskRef,options?:CallOptions):Promise<TaskStatus>;

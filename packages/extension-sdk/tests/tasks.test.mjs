@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PassThrough,Writable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
-import {connect,SdkError,taskKinds,taskPrepare,taskStart,taskStatus,taskCancel,taskOperatorRequest,taskOperatorStatus,taskOperatorCancel} from '../src/index.mjs';
+import {connect,SdkError,taskKinds,taskPrepare,taskStart,taskStatus,taskCancel,taskOperatorRequest,taskOperatorStatus,taskOperatorCancel,taskOperatorPrompt,taskOperatorPromptStatus} from '../src/index.mjs';
 const id='9909396f-0463-4099-82af-95ac6815ec65',other='9909396f-0463-4099-82af-95ac6815ec66';
 const methods=['task.kinds','task.prepare','task.start','task.status','task.cancel'];
 const kinds=()=>({kinds:['claude','codex','muse','agy','copilot'].map(kind=>({kind,available:true}))});
@@ -125,6 +125,40 @@ test('operator status accepts correlated activation outcomes and rejects private
    peer.reply(await peer.next(), {...operatorResult(), ...patch});
    assert.equal((await pending).error?.kind, 'Protocol');
   }
+ } finally {
+  await peer.session.close();
+ }
+});
+
+test('additional instruction helpers preserve app target and correlate the receipt', opts, async () => {
+ const createMethod = 'task.operator_prompt', statusMethod = 'task.operator_prompt_status';
+ const peer = await host([createMethod, statusMethod]);
+ try {
+  const params = {...target(), request_id:id, task_file:'more.md'};
+  const reference = {...target(), request_id:id, instruction_id:other};
+  const receipt = {request_id:id, instruction_id:other, task_file:'more.md', state:'queued'};
+  for (const [helper, method, input] of [
+   [taskOperatorPrompt, createMethod, params],
+   [taskOperatorPromptStatus, statusMethod, reference],
+  ]) {
+   const pending = helper(peer.session, input);
+   const wire = await peer.next();
+   assert.equal(wire.method, method);
+   assert.deepEqual(wire.params, input);
+   peer.reply(wire, receipt);
+   const result = await pending;
+   assert.deepEqual(result, receipt);
+   assert(Object.isFrozen(result));
+  }
+  for (const patch of [{instruction_id:id}, {state:'sent'}, {body:'private'}]) {
+   const pending = observed(taskOperatorPromptStatus(peer.session, reference));
+   peer.reply(await peer.next(), {...receipt, ...patch});
+   assert.equal((await pending).error?.kind, 'Protocol');
+  }
+  for (const patch of [{task_file:'../private'}, {task_file:'break\n.md'}, {claim:'private'}]) {
+   await assert.rejects(taskOperatorPrompt(peer.session, {...params, ...patch}), {kind:'InvalidInput'});
+  }
+  assert.equal(peer.all.length, 5);
  } finally {
   await peer.session.close();
  }

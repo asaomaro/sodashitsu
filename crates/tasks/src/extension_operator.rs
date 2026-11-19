@@ -4,6 +4,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sodashitsu_protocol::agent_report::Engine;
 
+mod prompt;
+pub use prompt::{PROMPT_METHOD, PROMPT_STATUS_METHOD, Prompt, PromptReceipt, PromptRef};
+
 pub const REQUEST_METHOD: &str = "task.operator_request";
 pub const STATUS_METHOD: &str = "task.operator_status";
 pub const CANCEL_METHOD: &str = "task.operator_cancel";

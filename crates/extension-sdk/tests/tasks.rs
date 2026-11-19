@@ -408,3 +408,60 @@ async fn kinds_helper_rejects_changed_order_flags_and_shape() {
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Protocol);
     }
 }
+
+#[tokio::test]
+async fn operator_prompt_helpers_correlate_the_exact_receipt() {
+    use sodashitsu_extension_sdk::task::{OperatorPrompt, OperatorPromptRef};
+    const CREATE: &str = "task.operator_prompt";
+    const STATUS: &str = "task.operator_prompt_status";
+    let (session, mut reader, mut writer) = connected(&[CREATE, STATUS]).await;
+    let id = Id::parse(ID).unwrap();
+    let instruction = Id::parse(OTHER).unwrap();
+    let receipt = json!({"request_id": ID, "instruction_id": OTHER,
+                         "task_file": "more.md", "state": "queued"});
+    let prompt =
+        OperatorPrompt::new(target(), id, RelativePath::parse("more.md").unwrap()).unwrap();
+    let client = session.client();
+    let create = tokio::spawn(async move {
+        client
+            .task_operator_prompt(&prompt, CallOptions::default())
+            .await
+    });
+    let wire = request(&mut reader).await;
+    assert_eq!(wire["method"], CREATE);
+    assert_eq!(
+        wire["params"],
+        json!({"pane_id": ID, "instance_id": OTHER,
+                                     "request_id": ID, "task_file": "more.md"})
+    );
+    reply(&mut writer, &wire, receipt.clone()).await;
+    assert_eq!(create.await.unwrap().unwrap().to_value(), receipt);
+    for (field, value) in [("instruction_id", json!(ID)), ("claim", json!("private"))] {
+        let client = session.client();
+        let lookup = tokio::spawn(async move {
+            let reference = OperatorPromptRef {
+                target: target(),
+                request_id: id,
+                instruction_id: instruction,
+            };
+            client
+                .task_operator_prompt_status(&reference, CallOptions::default())
+                .await
+        });
+        let wire = request(&mut reader).await;
+        assert_eq!(wire["method"], STATUS);
+        assert_eq!(
+            wire["params"],
+            json!({"pane_id": ID, "instance_id": OTHER,
+                                         "request_id": ID, "instruction_id": OTHER})
+        );
+        let mut wrong = receipt.clone();
+        wrong[field] = value;
+        reply(&mut writer, &wire, wrong).await;
+        assert_eq!(
+            lookup.await.unwrap().unwrap_err().kind(),
+            ErrorKind::Protocol
+        );
+    }
+    session.close().await.unwrap();
+}
