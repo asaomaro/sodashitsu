@@ -86,7 +86,7 @@ def seed(state, env, root, project, rust, node, observe=False):
             ssh.until(lambda: len(app('catalog', {'workspace_id': workspace})['candidates']) == 2)
             kinds = ['rust', 'node', 'rust', 'node', 'rust']
             if observe:
-                kinds.append('node')
+                kinds.extend(['node', 'rust'])
             for kind in kinds:
                 catalogue = app('catalog', {'workspace_id': workspace})
                 selection = next(entry['selection'] for entry in catalogue['candidates']
@@ -330,6 +330,32 @@ def check_prompt(root, kind, project, row, different_app):
     return receipt
 
 
+def prepare_raw_prompt(bridge, realm, workspace, root, project, row, contents, claimed=None):
+    kind = row['extension']
+    target = {key: row[key] for key in ('pane_id', 'instance_id', 'request_id')}
+    origin = {'workspace_id': workspace, 'request_id': row['request_id']}
+    if claimed is None:
+        claimed = private(bridge, realm, dict(origin, action='claim'), 200)
+    location = {key: str(uuid.uuid4()) for key in ('workspace_id', 'tab_id', 'pane_id', 'run_id')}
+    finish = dict(origin, action='finish', claim=claimed['claim'],
+                  result={'state': 'launched', 'location': location})
+    assert private(bridge, realm, finish, 200) == dict(origin, action='finish')
+    path = f"{row['request_id']}-followup.md"
+    (project / path).write_text(contents, encoding='utf-8')
+    receipt, = extension_query(root, kind, json.dumps(dict(target, action='prompt', task_file=path)))
+    assert receipt['state'] == 'queued'
+    (project / path).write_text('edited after the snapshot', encoding='utf-8')
+
+    def status():
+        query = dict(target, action='prompt_status', instruction_id=receipt['instruction_id'])
+        result, = extension_query(root, kind, json.dumps(query))
+        return result
+
+    take = dict(origin, action='take_prompt', claim=claimed['claim'], run_id=location['run_id'])
+    acknowledgement = {key: take[key] for key in ('action', 'workspace_id', 'request_id', 'run_id')}
+    return take, acknowledgement, receipt, status
+
+
 def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, project, instruction, env, root, engine):
     boot = json.loads((astate / 'bridge.json').read_text())['server_instance_id']
     owner, stranger, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
@@ -338,7 +364,7 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
     assert status == 200 and len(first['requests']) == 4 and first['next_after_request_id']
     status, _, last = ssh.http(aurl, 'POST', PUBLIC,
                                dict(selection, after_request_id=first['next_after_request_id']), owner)
-    assert status == 200 and len(last['requests']) == 2 and last['next_after_request_id'] is None
+    assert status == 200 and len(last['requests']) == 3 and last['next_after_request_id'] is None
     rows = first['requests'] + last['requests']
     assert rows == sorted((row for group in receipt_groups for row in group), key=lambda row: row['request_id'])
     expected_fields = {'request_id', 'workspace_id', 'pane_id', 'instance_id', 'kind',
@@ -378,15 +404,27 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
         check = dict(request, action='check', claim=claimed['claim'])
         checked = private(first_link, owner_realm, check, 200)
         assert checked == {key: check[key] for key in ('action', 'workspace_id', 'request_id')}
+        take, reply, receipt, status = prepare_raw_prompt(
+            first_link, owner_realm, workspace, root, project, rows[0], instruction, claimed)
         finish = dict(check, action='finish', result={'state': 'unknown'})
         with raw_link(peer, env, root) as another:
             other_realm = another.realm()['realm_id']
             private(another, other_realm, check, 404)
             private(another, other_realm, finish, 404)
-        assert private(first_link, owner_realm, finish, 200) == {
-            key: finish[key] for key in ('action', 'workspace_id', 'request_id')
-        }
+            private(another, other_realm, take, 404)
         private(first_link, owner_realm, finish, 409)
+        private(first_link, owner_realm, dict(take, run_id=str(uuid.uuid4())), 404)
+        ordinary = first_link.http(owner_realm, PRIVATE, 'POST', take, kind='http')
+        assert ordinary.split(b' ', 2)[1] == b'404'
+        assert private(first_link, owner_realm, take, 200) == dict(
+            reply, instruction={'instruction_id': receipt['instruction_id'], 'text': instruction})
+        assert private(first_link, owner_realm, take, 200) == dict(reply, instruction=None)
+        assert status() == dict(receipt, state='delivering')
+
+        lost_take, _, lost_receipt, lost_status = prepare_raw_prompt(
+            first_link, owner_realm, workspace, root, project, rows[1], 'drop the acknowledgement')
+        first_link.begin_http(owner_realm, PRIVATE, 'POST', lost_take, kind='operator-requests')
+        ssh.until(lambda: lost_status() == dict(lost_receipt, state='delivering'))
     ssh.until(lambda: peer.done >= 2 or peer.errors)
     assert not peer.errors
 
@@ -399,13 +437,14 @@ def check_operator(aurl, atoken, astate, peer, workspace, receipt_groups, projec
         assert resumed['realm_id'] == owner_realm
         private(replacement, owner_realm, check, 404)
         private(replacement, owner_realm, finish, 404)
+        private(replacement, owner_realm, lost_take, 404)
         private(replacement, owner_realm, request, 409)
-        ongoing = dict(request, request_id=rows[1]['request_id'])
-        claimed = private(replacement, owner_realm, ongoing, 200)
-        still_private = dict(ongoing, action='check', claim=claimed['claim'])
+        retired, _, retired_receipt, retired_status = prepare_raw_prompt(
+            replacement, owner_realm, workspace, root, project, rows[2], 'must not cross a project')
         project.rename(root / 'retired-project')
         project.mkdir(mode=0o700)
-        private(replacement, owner_realm, still_private, 409)
+        private(replacement, owner_realm, retired, 409)
+        assert retired_receipt['state'] == 'queued' and retired_status() == {'error': 'task_not_found'}
     assert ssh.http(aurl, 'POST', PUBLIC, selection, owner)[2]['requests'] == []
     return owner, locations, last_status, marker
 
@@ -425,7 +464,7 @@ def main():
             ssh.until(lambda: all(path.is_file() for path in paths.values()))
             rust_rows = json.loads(paths['rust'].read_text())
             node_rows = json.loads(paths['node'].read_text())
-            assert len(rust_rows) == 3 and len(node_rows) == 3
+            assert len(rust_rows) == 4 and len(node_rows) == 3
             instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
             peer = ssh.Peer(root, bstate, instance)
             try:
@@ -453,7 +492,7 @@ def main():
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b''
     print(json.dumps({'scope': 'actual A/System OpenSSH/native B and live Rust/Node SDKs',
-                      'pages': [4, 2], 'prepared_instruction_bytes': len(instruction.encode()),
+                      'pages': [4, 3], 'prepared_instruction_bytes': len(instruction.encode()),
                       'ssh_links': 5, 'verified_actor_resume_refusal': True,
                       'operator_pty_launches': 2, 'restored_shells': 2,
                       'overlapping_approvals': 2, 'known_engine_unavailable': True,
@@ -462,6 +501,8 @@ def main():
                       'foreign_extensions_denied': 2,
                       'finish_denied': ['different_actor', 'duplicate', 'resumed_realm'],
                       'queued_instructions': ['rust', 'node'], 'additional_pty_input_bytes': 0,
+                      'prompt_handoffs': 2, 'prompt_repeated_reply_has_no_body': True,
+                      'prompt_reply_lost_before_read': True, 'prompt_wrong_actor_run_or_channel_denied': True,
                       'public_http_has_no_private_data': True, 'project_replacement_invalidates': True}))
 
 

@@ -107,8 +107,8 @@ Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_o
 | `task.operator_prompt` | `task_file`。現在のPJ内にある64 KiB以下で空でないUTF-8の通常ファイル |
 | `task.operator_prompt_status` | `instruction_id`。受付が返した追加指示のID |
 
-受付が返すのは `request_id`、`instruction_id`、プロジェクト相対の `task_file`、`state: "queued"` です。同じ依頼と相対ファイル名の再要求は、最初に受け付けた本文とIDを使います。別のファイルを指定すると保留中は `task_conflict` になります。現在の受付期限は元の起動依頼を作成してから10分です。拡張の実行が終わるか物理接続や作業先が失効すると、保有した本文を回収します。
+受付が返すのは `request_id`、`instruction_id`、プロジェクト相対の `task_file`、`state` です。同じ依頼と相対ファイル名の再要求は、同じ指示IDと現在の受付状態を返します。別のファイルを指定すると保留中は `task_conflict` になります。現在の受付期限は元の起動依頼を作成してから10分です。拡張の実行が終わるか物理接続や作業先が失効すると、保有した本文を回収します。
 
 Rustは `Client::task_operator_prompt` と `Client::task_operator_prompt_status`、Nodeは `taskOperatorPrompt` と `taskOperatorPromptStatus` を使います。作者例では、現在のアプリと依頼を指定した一件のJSONをトリガーファイルへ書けます。`action` を `prompt` または `prompt_status` にし、残りの欄を対応するSDKの入力にします。
 
-`queued` は接続先での受付を示します。操作元のペインへの配信とその照会は後続の工程で接続します。
+`queued` は接続先での受付、`delivering` は現在の接続を使う専用要求に本文を一度引き渡した状態です。引き渡しの応答を失った場合にも `delivering` のままになり、再取得では空の応答を返します。操作元のペインで実際に入力したことの確認は、後続の工程で接続します。

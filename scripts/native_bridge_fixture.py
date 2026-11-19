@@ -92,8 +92,7 @@ class Bridge:
         self.control(4, self.nonce, {'request_id': str(request), 'role': 'terminal-client'})
         return self.response(5, request)
 
-    def http(self, realm, path, method='GET', body=None, *,
-             kind='http', max_reply=4 * 1024 * 1024 + 8192):
+    def begin_http(self, realm, path, method='GET', body=None, *, kind='http'):
         channel, request = uuid.uuid4(), uuid.uuid4()
         self.control(9, channel, {'request_id': str(request), 'realm_id': realm, 'kind': kind})
         assert self.response(10, request)['credit'] == 65536
@@ -103,6 +102,11 @@ class Bridge:
             headers += f'Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n'
         self.send(11, channel, (headers + '\r\n').encode() + payload)
         self.send(13, channel, b'')
+        return channel
+
+    def http(self, realm, path, method='GET', body=None, *,
+             kind='http', max_reply=4 * 1024 * 1024 + 8192):
+        channel = self.begin_http(realm, path, method, body, kind=kind)
         result = bytearray()
         for _ in range(1024):
             frame, target, data = self.read()

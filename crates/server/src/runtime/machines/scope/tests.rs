@@ -261,7 +261,8 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     use sodashitsu_tasks::{
         Id,
         extension_operator::{State, Summary},
-        machine_operator::{Reply, Request},
+        machine_operator::{Claim, Reply, Request},
+        operator::{Activation, Location},
     };
     use std::sync::atomic::Ordering;
 
@@ -297,6 +298,7 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     };
     assert_eq!(request, expected);
     assert_eq!(instruction.as_str(), "original operator instruction");
+    let claim_bytes = *claim.bytes();
     let check = Request::Check {
         workspace_id,
         request_id: expected.request_id,
@@ -305,6 +307,48 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     assert!(
         matches!(service.relay.operator(&pin, &caller, &check, Some(&screen)).await,
         Ok(Reply::Current { request_id, .. }) if request_id == expected.request_id)
+    );
+    let native_id = || Id::parse(&id().to_string()).unwrap();
+    let location = Location {
+        workspace: native_id(),
+        tab: native_id(),
+        pane: native_id(),
+        run: native_id(),
+    };
+    let activation = Request::Finish {
+        workspace_id,
+        request_id: expected.request_id,
+        claim: Claim::new(claim_bytes).unwrap(),
+        result: Activation::Launched(location),
+    };
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &caller, &activation, None)
+            .await,
+        Ok(Reply::Finished { .. })
+    ));
+    let take = Request::TakePrompt {
+        workspace_id,
+        request_id: expected.request_id,
+        run_id: location.run,
+        claim: Claim::new(claim_bytes).unwrap(),
+    };
+    assert!(matches!(
+        service
+            .relay
+            .operator(&pin, &caller, &take, Some(&screen))
+            .await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+    let stranger = other(&a).await;
+    assert!(matches!(
+        service.relay.operator(&pin, &stranger, &take, None).await,
+        Err(OperatorFailure::Before(Error::Unauthorized))
+    ));
+    assert!(
+        matches!(service.relay.operator(&pin, &caller, &take, None).await,
+        Ok(Reply::Prompt { run_id, delivery: None, .. }) if run_id == location.run)
     );
 
     let (attempts, committed, resume) = b
@@ -339,6 +383,14 @@ async fn actual_operator_relay_never_replays_a_committed_claim_when_its_reply_is
     let current = service.scopes.pin(&caller, pin.id()).unwrap();
     assert_ne!(current.connection(), pin.connection());
     assert_eq!(current.realm(), pin.realm());
+    assert!(matches!(
+        service.relay.operator(&pin, &caller, &take, None).await,
+        Err(OperatorFailure::Before(Error::Closed | Error::Conflict))
+    ));
+    assert!(matches!(
+        service.relay.operator(&current, &caller, &take, None).await,
+        Err(OperatorFailure::Refused(Error::NotFound))
+    ));
     let list = Request::List {
         workspace_id,
         after_request_id: None,

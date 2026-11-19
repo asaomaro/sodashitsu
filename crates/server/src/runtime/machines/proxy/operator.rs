@@ -27,7 +27,12 @@ impl Relay {
             return Err(Before(Error::Unauthorized));
         }
         match (request, connection) {
-            (wire::Request::List { .. } | wire::Request::Finish { .. }, None) => {}
+            (
+                wire::Request::List { .. }
+                | wire::Request::Finish { .. }
+                | wire::Request::TakePrompt { .. },
+                None,
+            ) => {}
             (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
                 if grant.is_normal_for(&self.clients) =>
             {
@@ -55,7 +60,9 @@ impl Relay {
             .map_err(|_| Before(Error::Internal))?;
         let mutates = matches!(
             request,
-            wire::Request::Claim { .. } | wire::Request::Finish { .. }
+            wire::Request::Claim { .. }
+                | wire::Request::Finish { .. }
+                | wire::Request::TakePrompt { .. }
         );
         let exchange = Exchange::Operator {
             limit: request.max_reply_bytes(),
