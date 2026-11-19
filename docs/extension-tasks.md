@@ -1,6 +1,6 @@
 # 拡張から新しい作業ペインへ依頼する
 
-Rust／Node 拡張から、プロジェクト内の指示ファイルを確認し、同じタブの新しい作業ペインへ担当エージェントを起動できます。既存端末へ文字列を入力する API ではありません。現在の実装は Linux のサーバ側起動です。operator／別PC／desktop-agent／`task.prompt` はまだ提供しません。
+Rust／Node 拡張から、プロジェクト内の指示ファイルを確認し、同じタブの新しい作業ペインへ担当エージェントを起動できます。Linuxでは、操作元に向けた起動依頼を作成し、利用者が一覧を確認して拒否することもできます。操作元で実際に起動する経路と追加指示は後続の工程で扱います。
 
 現在の実行中拡張に `agent-start` が許可され、起動基盤が接続されている場合だけ、hello／`ext.features` に次の5操作が出ます。呼出時にも実行中の権限、現在の自分の main／追加view、そのインスタンスの明示プロジェクトを検査します。アプリ／ビューの設定方法は[アプリ](app-runtime.md)、実行基盤は[ホスト](extensions-host.md)を参照してください。
 
@@ -65,3 +65,21 @@ Node例の execution は `{"kind":"javascript","script":"/absolute/path/task.mjs
 拡張の再起動で表示用のメモリは初期化されます。サーバの通常保存には新しいペインのcwdと `/bin/sh` を記録し、一回分の初期指示やCLI argvは記録しません。通常復元／ペインの開始から元のタスクを自動再実行しません。
 
 `./scripts/smoke --tasks` は隔離fixtureのCLIを使います。実モデルやユーザー設定を使って性能やモデル処理を保証するテストではありません。他OSと正式な資源比較は未検証です。
+
+## 操作元に起動を依頼する
+
+拡張が動く側のSodashitsuで、現在の自分のアプリ、明示したPJ、承認済みの `agent-start` を使って、操作元にClaude CodeまたはCodexを依頼できます。受理した指示は64 KiB以下のUTF-8の通常ファイルです。受付側に担当CLIを導入せずに依頼を作れます。ローカルの `task.start` で担当を起動する経路と同じ準備枠を使います。
+
+| NDJSONの操作 | 入力と効果 |
+| --- | --- |
+| `task.operator_request` | `pane_id`、`instance_id`、`kind`、`task_file`。同じ依頼の再要求は同じ受付結果を返す |
+| `task.operator_status` | `request_id`。自分の現在の依頼の状態を取得 |
+| `task.operator_cancel` | `request_id`。準備中または保留中の依頼を取り消す |
+
+種類は `claude` または `codex` です。状態は `preparing`、`pending`、`failed`、`cancelled`、`rejected` です。受付時点のファイル内容を保持し、同じ名前を後から書き替えても古い依頼の内容は変わりません。新しい仕事には別のファイル名を使います。依頼は10分で失効します。拡張の実行終了や権限取消、対象の移動、物理PJの変更があれば使用できなくなります。
+
+Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_operator_status`、`task_operator_cancel` を使います。Node SDKは `taskOperatorRequest`、`taskOperatorStatus`、`taskOperatorCancel` を使います。例は `user:fixture` のような実際の登録キー、相対指示ファイル、受付記録の絶対パスを引数に受け取り、現在の自分のアプリの依頼を一度作ります。 [Rustの例](../crates/extension-sdk/examples/operator_request.rs) [Nodeの例](../packages/extension-sdk/examples/operator-request.mjs)
+
+同じSodashitsuへの通常ログインで `POST /api/v1/work/extension-operator-request` を使います。`{"action":"list","workspace_id":"…"}` は現在の依頼を最大4件返します。 `next_after_request_id` があれば、次の要求に `after_request_id` として渡します。`{"action":"reject","request_id":"…"}` は同じログインで開いたWebSocketの `Soda-Connection-Id` を加えて拒否します。応答に指示本文や起動の資格は含まれません。
+
+`./scripts/smoke --extension-operator-requests` で、実Rust例、実Node例、通常HTTPとWebSocketを使った一覧・拒否・失効を確認できます。
