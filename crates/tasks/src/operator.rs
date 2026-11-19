@@ -86,6 +86,15 @@ pub struct Location {
     pub run: Id,
 }
 
+impl Location {
+    pub(crate) fn wire(self) -> Value {
+        json!({
+            "workspace_id": self.workspace, "tab_id": self.tab,
+            "pane_id": self.pane, "run_id": self.run,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaunchFailure {
     EngineUnavailable,
@@ -98,7 +107,7 @@ pub enum LaunchFailure {
 }
 
 impl LaunchFailure {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::EngineUnavailable => "engine_unavailable",
             Self::ProjectChanged => "project_changed",
@@ -278,10 +287,7 @@ impl Summary {
                 {
                     return Err(Error::Invalid);
                 }
-                reply["location"] = json!({
-                    "workspace_id":location.workspace, "tab_id":location.tab,
-                    "pane_id":location.pane, "run_id":location.run,
-                });
+                reply["location"] = location.wire();
             }
             Some(Activation::Failed(failure)) => reply["failure"] = json!(failure.name()),
             Some(Activation::Unknown) | None => {}
