@@ -1,7 +1,7 @@
 # 作業計画 — ペイン内プログラムの質問
 
-- [ ] T1: 定義・回答・結果の型と有界なJSON検査を作る。
-  対象: `crates/protocol/src/{lib,pane_question}.rs` とその子。
+- [x] T1: 定義・回答・結果の型と有界なJSON検査を作る。
+  対象: `crates/protocol/Cargo.toml`、`crates/protocol/src/{lib,pane_question}.rs` とその子。
   依存: なし
   AC: AC1, AC2, AC3, AC4
   点検: 定義、回答の交差検査、厳密JSON、結果の状態とサイズ。

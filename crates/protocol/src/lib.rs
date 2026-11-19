@@ -179,6 +179,8 @@ pub mod json;
 #[cfg(feature = "json")]
 pub mod pane_invocation;
 #[cfg(feature = "json")]
+pub mod pane_question;
+#[cfg(feature = "json")]
 pub mod subagent_report;
 #[cfg(feature = "json")]
 pub mod work_binding;
