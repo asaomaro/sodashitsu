@@ -44,7 +44,7 @@ pub(super) fn status<T>(
                             "-z",
                             "--untracked-files=all",
                             "--no-renames",
-                            "--ignore-submodules=all",
+                            "--ignore-submodules=dirty",
                             "--",
                         ])
                         .arg(tree.prefix.unwrap_or_else(|| Path::new(".")));
@@ -90,7 +90,8 @@ fn changes(
             "--no-textconv",
             "--no-color",
             "--no-renames",
-            "--ignore-submodules=all",
+            "--ignore-submodules=dirty",
+            "--submodule=short",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--unified=3",

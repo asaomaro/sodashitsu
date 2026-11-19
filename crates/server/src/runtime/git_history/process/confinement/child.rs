@@ -4,6 +4,9 @@ use std::io;
 
 pub(super) struct Fence(Vec<libc::sock_filter>);
 
+const ADDRESS_SPACE: libc::rlim_t = 96 * 1024 * 1024;
+const CPU_SECONDS: libc::rlim_t = 3;
+
 #[repr(C)]
 struct Syscall {
     number: i32,
@@ -83,6 +86,26 @@ impl Fence {
     }
 
     pub(super) fn enter(&self) -> io::Result<()> {
+        let limit = |resource, maximum| {
+            let mut current = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            // SAFETY: Only the forked child's limits are read and lowered.
+            unsafe {
+                if libc::getrlimit(resource, &mut current) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                current.rlim_cur = current.rlim_cur.min(maximum);
+                current.rlim_max = current.rlim_max.min(maximum);
+                if libc::setrlimit(resource, &current) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        };
+        limit(libc::RLIMIT_AS, ADDRESS_SPACE)?;
+        limit(libc::RLIMIT_CPU, CPU_SECONDS)?;
         let filter = libc::sock_fprog {
             len: self.0.len() as u16,
             filter: self.0.as_ptr().cast_mut(),
@@ -117,6 +140,19 @@ mod tests {
                     return Err(io::Error::last_os_error());
                 }
                 fence.enter()?;
+                let within = |resource, maximum| {
+                    let mut limit = libc::rlimit {
+                        rlim_cur: 0,
+                        rlim_max: 0,
+                    };
+                    libc::getrlimit(resource, &mut limit) == 0
+                        && limit.rlim_cur <= maximum
+                        && limit.rlim_max <= maximum
+                };
+                if !within(libc::RLIMIT_AS, ADDRESS_SPACE) || !within(libc::RLIMIT_CPU, CPU_SECONDS)
+                {
+                    return Err(io::Error::from_raw_os_error(libc::EACCES));
+                }
                 let socket = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
                 if socket >= 0 {
                     libc::close(socket);

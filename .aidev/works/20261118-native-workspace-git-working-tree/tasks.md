@@ -24,3 +24,10 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 通常ログインで使う実バイナリ、範囲と無変更、起動停止、検証の再現性。
   検証: 隔離Gitから現在の状態とパッチを取得し、Gitの前後と終了を観測する。負対照、コミット差分・履歴、実ブリッジ、最終独立レビューとstrict検証を行う。
+
+- [x] T5: Git子のメモリ・CPU上限と、親のgitlink差分を修正する。
+  対象: `crates/server/src/runtime/git_history/{process/confinement/child,worktree,worktree/tests}.rs`、`docs/workspace-git.md`、設計と検証記録。
+  依存: T1、T2、T3、T4
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: Linux子だけの実資源上限、gitlinkを集約する行と短いパッチ、外部のサブモジュール作業内容の不使用。
+  検証: 実Gitの大きな追跡ファイルと小さい出力、実際に適用した上限の値、gitlinkの追加・更新・削除、配布バイナリと最終再レビュー。

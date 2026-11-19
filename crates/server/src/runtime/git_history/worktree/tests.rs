@@ -249,3 +249,67 @@ async fn git_worktree_reports_real_merge_conflicts() {
     assert!(patch.contains("diff --git a/file b/file"));
     assert!(patch.contains("+<<<<<<< HEAD"));
 }
+
+#[tokio::test]
+async fn git_worktree_shows_gitlink_changes_staged_in_the_parent_index() {
+    let dir = TestDir::new();
+    let root = &dir.0;
+    fixture_git(root, &["init", "-b", "main"]);
+    fs::write(root.join("ordinary"), "base\n").unwrap();
+    fixture_git(root, &["add", "ordinary"]);
+    fixture_git(root, &["commit", "-m", "base"]);
+    fixture_git(root, &["config", "diff.ignoreSubmodules", "all"]);
+    let first = "1".repeat(40);
+    let next = "2".repeat(40);
+    for (status, object, text) in [
+        ('A', Some(&first), &first),
+        ('M', Some(&next), &next),
+        ('D', None, &next),
+    ] {
+        if let Some(object) = object {
+            let cache = format!("160000,{object},module");
+            fixture_git(root, &["update-index", "--add", "--cacheinfo", &cache]);
+        } else {
+            fixture_git(root, &["update-index", "--force-remove", "--", "module"]);
+        }
+        let report = status_json(root).await.unwrap();
+        assert!(
+            report["files"].as_array().unwrap().iter().any(|entry| {
+                entry["path"] == "module" && entry["status"].as_str().unwrap().starts_with(status)
+            }),
+            "{report}"
+        );
+        let patch = diff_json(root, GitDiffMode::Staged, None).await.unwrap();
+        assert!(
+            patch["patch"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("Subproject commit {text}")),
+            "{patch}"
+        );
+        fixture_git(root, &["commit", "-m", "gitlink change"]);
+    }
+}
+
+#[tokio::test]
+async fn git_worktree_caps_actual_git_with_large_tracked_binary_inputs() {
+    use std::io::Write;
+
+    let dir = TestDir::new();
+    let root = &dir.0;
+    fixture_git(root, &["init", "-b", "main"]);
+    let path = root.join("binary");
+    let write_binary = |content: &[u8], bytes| {
+        let mut file = fs::File::create(&path).unwrap();
+        file.write_all(content).unwrap();
+        file.set_len(bytes).unwrap();
+    };
+    write_binary(b"before\0", 64 * 1024 * 1024);
+    fixture_git(root, &["add", "binary"]);
+    fixture_git(root, &["commit", "-m", "large binary"]);
+    write_binary(b"after\0", 64 * 1024 * 1024);
+    assert_eq!(
+        diff_json(root, GitDiffMode::Unstaged, Some("binary")).await,
+        Err(Failure::Failed),
+    );
+}

@@ -17,3 +17,11 @@ Git関連33件が通過した。実サーバーの通常Cookieで一覧、ステ
 デバッグ用の実sodaを通常ログインで操作し、Git履歴、コミット差分、作業ツリー、ステージ、未追跡、PJ切替からの結果を確認した。実ファイルとGitの内容は取得の前後で一致した。別プロセスの実ブリッジではGit一覧と作業ツリー差分を404で拒否し、終了時に停止した実Git PIDが消えた。
 
 独立worktreeの製品コミット `1a8953f` を一時変異した。上位に通常ファイルの読取りを加えると実Gitが兄弟の設定を読んで拒否試験が失敗した。ソケットの禁止を外すと子がソケットを作りseccompの試験が失敗した。どちらも変異は復元した。[ファイル読取り](negative-scope.log) [ソケット](negative-child.log) [実行情報](negative-worktree.json)
+
+## 隔離した配布用バイナリ
+
+製品コミット `cb5d23b` を外部worktreeと専用HOME・ビルド先に固定し、`aidev smoke 20261118-native-workspace-git-working-tree` が終了コード0だった。Rust848件と実起動2本で、履歴・コミット・変更一覧・未コミット差分、ブリッジ拒否、Git終了と通常の停止を確認した。外部worktreeの追跡差分は無く、恒久設定42本を元のバイト列に戻した。[生出力](external-git-working-tree.log) [検証情報](external-git-working-tree.json)
+
+## T5 Gitの子の資源とgitlink
+
+実Gitと既存経路を含む35件が通過した。子でアドレス空間とCPUのsoft/hard上限を照合した。64MiBの追跡バイナリで、修正前は小さなパッチを返す一方、修正後は定形エラーになった。ローカルの無視設定がある状態で、親indexのgitlink追加・更新・削除は一覧と短いパッチで区別できた。追加した同じ試験を旧製品 `cb5d23b` に載せた負対照では2件が失敗し、試験用worktreeを復元した。[旧実装の再現](r1-negative-working-tree.log) [復元情報](r1-negative-working-tree.json)

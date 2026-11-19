@@ -1,0 +1,7 @@
+{
+  "product_before_fix": "cb5d23bdde765326e392c7c9ac1ccf51ae8b7b2c",
+  "restored_clean": true,
+  "expected_failures": 2,
+  "fixture_sha256": "537c209f77ccb114f5f3d52d634b5e226e3b05976ea0b38326d39b801527727d",
+  "log_sha256": "9f2397acd88ea33d7966f93bf55098bb7e8e4d075c0cb8529e212eef6f3bb16b"
+}

@@ -10,12 +10,12 @@
 
 - 既存の `Repository::find/recheck` と共有Brokerを使用し、PJ、そこから最寄りのGitルートまでの祖先、`.git` を保持する。作業ツリー用Gitのcwdを検証したGitルートFDで固定し、物理メタデータと作業ツリーを明示する。コマンドの実行前後に所有者のContextと物理ディレクトリを再照合する。ルートが切替中なら結果を捨て、GitをCWDの自動検出に委ねない。（AC3、AC4）
 - Landlockに既存の物理 `.git`、システムの実行に必要なファイルに加え、物理PJの `READ_FILE|READ_DIR` を設定する。部分PJのGitルートには `READ_DIR` だけを追加し、上位各ディレクトリの `.gitignore` と `.gitattributes` は、物理パスから確認した単一リンクの通常ファイルにだけ `READ_FILE` を付ける。当該ファイルの内容はGitの判定用に限る。Gitの管理外の兄弟ファイルのデータ読取りを許さない。子を起動した後も設定と指定祖先の現在性を確認する。追跡済みの作業ツリーに物理的に置かれたハードリンクはGitがそのエントリの通常ファイルとして扱う。本文として読む未追跡は既存入口に合わせて単一リンクを必須にする。（AC2、AC3、AC4）
-- 既存の固定環境に、親プロセスの属性やexclude設定、FS monitorなどを継承しない指定を加える。作業ツリーを扱うGitだけはLandlock直後にseccompで新しいプロセス・スレッドとソケットの作成を拒否する。対応するLinux x86-64またはaarch64のABIだけを許し、制限できない環境は拒否する。Gitは読み取り専用、`GIT_OPTIONAL_LOCKS=0` とし、Git内部で必要な読み取りは1スレッドで動く設定を使う。必須外部filterのため比較が失敗した場合は定形エラーにする。（AC2、AC3、AC4）
+- 既存の固定環境に、親プロセスの属性やexclude設定、FS monitorなどを継承しない指定を加える。作業ツリーを扱うGitだけはLandlock直後に子の仮想アドレス空間96MiBとCPU時間3秒を上限にし、seccompで新しいプロセス・スレッドとソケットの作成を拒否する。既存のOS資源制限がより厳しい場合は維持する。対応するLinux x86-64またはaarch64のABIだけを許し、制限できない環境は拒否する。Gitは読み取り専用、`GIT_OPTIONAL_LOCKS=0` とし、Git内部で必要な読み取りは1スレッドで動く設定を使う。必須外部filterのため比較が失敗した場合は定形エラーにする。（AC2、AC3、AC4）
 
 ## コマンドとフォールバック
 
-- 変更一覧は `status --porcelain=v1 -z --untracked-files=all --no-renames --ignore-submodules=all -- <scope>`。部分ならGitルートからの固定prefix、全体なら `.`。正しいprefixを区切り文字まで比較し、変換したファイル名だけを返す。renameは追加と削除の別行とし、サブモジュールの作業内容は比較しない。同じファイルでステージ側の削除と作業ツリー側の未追跡が共存する場合は2行を保持する。埋め込みリポジトリを未追跡のディレクトリとして返す場合は、末尾のスラッシュでファイルと区別する。（AC1、AC3）
-- 差分は `diff --no-ext-diff --no-textconv --no-color --no-renames --ignore-submodules=all` に固定の表示設定を付け、stagedなら `--cached`、部分は `--relative=<prefix>/` を使う。引数に作業モードとリテラルpathspecを与える。新規repoのstagedは空から比較される。未ステージの競合パッチは `--ours` により現在のブランチ側（index stage 2）と比較する。rawパッチの整形はコミット差分と同じ実装。単一パスでは同じGit呼び出しの `--raw -z --patch` が出す先頭のパスを解析し、指定と完全一致する行だけを受け付ける。ディレクトリのpathspecが複数または子ファイルに広がった場合は `409 git_path_not_file`。空の結果は差分なしとして扱う。（AC2、AC3）
+- 変更一覧は `status --porcelain=v1 -z --untracked-files=all --no-renames --ignore-submodules=dirty -- <scope>`。部分ならGitルートからの固定prefix、全体なら `.`。正しいprefixを区切り文字まで比較し、変換したファイル名だけを返す。renameは追加と削除の別行とし、親が記録するgitlinkの変更は取得する。サブモジュール内部の未コミット変更は比較しない。同じファイルでステージ側の削除と作業ツリー側の未追跡が共存する場合は2行を保持する。埋め込みリポジトリを未追跡のディレクトリとして返す場合は、末尾のスラッシュでファイルと区別する。（AC1、AC3）
+- 差分は `diff --no-ext-diff --no-textconv --no-color --no-renames --ignore-submodules=dirty` に固定の表示設定を付け、stagedなら `--cached`、部分は `--relative=<prefix>/` を使う。引数に作業モードとリテラルpathspecを与える。新規repoのstagedは空から比較される。未ステージの競合パッチは `--ours` により現在のブランチ側（index stage 2）と比較する。rawパッチの整形はコミット差分と同じ実装。単一パスでは同じGit呼び出しの `--raw -z --patch` が出す先頭のパスを解析し、指定と完全一致する行だけを受け付ける。ディレクトリのpathspecが複数または子ファイルに広がった場合は `409 git_path_not_file`。空の結果は差分なしとして扱う。（AC2、AC3）
 - `unstaged`・単一パスで空patchの場合だけ `ls-files --others --exclude-standard -z -- <exact>` を実行し、Gitの応答が完全に同じ名前の1件であるときだけ、既存の `read_bounded` で開く。物理ディレクトリ展開、対象のリンク、バイナリ、複数名、不一致、途中の変更は既存のファイルエラーかGitの定形エラーで終了する。別要求で一覧を取っている間に作業ツリーが変わることは許容する。（AC2、AC3、AC4）
 
 ## 依拠する事実

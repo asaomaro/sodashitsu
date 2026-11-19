@@ -1,0 +1,38 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.51s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/da75c4934c1704e5/out/sodashitsu_server-da75c4934c1704e5)
+
+running 9 tests
+test runtime::git_history::process::confinement::child::tests::git_worktree_child_rejects_socket_and_process_syscalls ... ok
+test runtime::git_history::worktree::tests::git_worktree_does_not_start_a_repository_clean_filter ... ok
+test runtime::git_history::worktree::tests::git_worktree_shows_gitlink_changes_staged_in_the_parent_index ... FAILED
+test runtime::git_history::worktree::tests::git_worktree_handles_an_unborn_index_and_rejects_unsafe_untracked_content ... ok
+test runtime::git_history::worktree::tests::git_worktree_reports_real_merge_conflicts ... ok
+test runtime::git_history::worktree::tests::git_worktree_reads_real_index_changes_and_bounds_partial_project_files ... ok
+test runtime::http::files::git::tests::actual_git_worktree_http_rejects_unknown_oversize_and_revoked_requests ... ok
+test runtime::http::files::git::tests::actual_git_worktree_http_uses_current_project_and_reports_three_read_modes ... ok
+test runtime::git_history::worktree::tests::git_worktree_caps_actual_git_with_large_tracked_binary_inputs ... FAILED
+
+failures:
+
+---- runtime::git_history::worktree::tests::git_worktree_shows_gitlink_changes_staged_in_the_parent_index stdout ----
+
+thread 'runtime::git_history::worktree::tests::git_worktree_shows_gitlink_changes_staged_in_the_parent_index' (1988510) panicked at crates/server/src/runtime/git_history/worktree/tests.rs:276:9:
+{"files":[],"status":"changes","version":1,"workspace_id":"0452ef55-ed70-4f22-9fd7-0c2b457f8f2e"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::git_history::worktree::tests::git_worktree_caps_actual_git_with_large_tracked_binary_inputs stdout ----
+
+thread 'runtime::git_history::worktree::tests::git_worktree_caps_actual_git_with_large_tracked_binary_inputs' (1988504) panicked at crates/server/src/runtime/git_history/worktree/tests.rs:311:5:
+assertion `left == right` failed
+  left: Ok(Object {"mode": String("unstaged"), "patch": String("diff --git a/binary b/binary\nindex 0eaabc7..a6e631e 100644\nBinary files a/binary and b/binary differ\n"), "status": String("diff"), "version": Number(1), "workspace_id": String("0452ef55-ed70-4f22-9fd7-0c2b457f8f2e")})
+ right: Err(Failed)
+
+
+failures:
+    runtime::git_history::worktree::tests::git_worktree_caps_actual_git_with_large_tracked_binary_inputs
+    runtime::git_history::worktree::tests::git_worktree_shows_gitlink_changes_staged_in_the_parent_index
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 674 filtered out; finished in 1.24s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
