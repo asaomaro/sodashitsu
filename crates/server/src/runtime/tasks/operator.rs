@@ -1,12 +1,14 @@
 use super::{Broker, Error, Id, Result, RunContext, business, limits, prepare, targets};
+#[cfg(target_os = "linux")]
 use crate::runtime::{caller::CallerGrant, lifecycle::ConnectionGrant};
 use serde_json::Value;
 use sodashitsu_extension_host::{controller::ports::BusinessError, request::Request};
 use sodashitsu_persist::operation::{Context, Outcome};
 use sodashitsu_tasks::extension_operator::{
-    CANCEL_METHOD, Create, Failure, PAGE_SIZE, REQUEST_METHOD, RequestRef, STATUS_METHOD, State,
-    Summary, page,
+    CANCEL_METHOD, Create, Failure, REQUEST_METHOD, RequestRef, STATUS_METHOD, State, Summary,
 };
+#[cfg(target_os = "linux")]
+use sodashitsu_tasks::extension_operator::{PAGE_SIZE, page};
 use sodashitsu_workspace_files::{self as workspace, FilePath, ProjectInstance};
 use std::{
     path::{Path, PathBuf},
@@ -35,10 +37,24 @@ struct Instruction {
     body: Box<str>,
 }
 
+impl Record {
+    fn invalidate_project(&mut self) -> Option<Box<str>> {
+        if self.summary.state == State::Pending {
+            self.summary.state = State::Failed(Failure::Changed);
+        }
+        self.project = None;
+        self.prepared.take()
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 impl Record {
     pub(super) fn body_for_test(&self) -> Option<&str> {
         self.prepared.as_deref()
+    }
+
+    pub(super) fn set_id_for_test(&mut self, id: Id) {
+        self.summary.request_id = id;
     }
 }
 
@@ -51,44 +67,65 @@ pub(super) struct Job {
 
 impl Job {
     pub(super) async fn run(self, broker: Arc<Broker>) {
-        let current = broker.with_target(&self.target, |records| {
-            let record = records.operators.get(&self.id).ok_or(Error::NotFound)?;
-            if record.summary.state != State::Preparing || record.expires <= broker.now() {
-                return Err(Error::NotFound);
-            }
-            Ok(())
-        });
-        if current.is_ok() {
-            let root = PathBuf::from(&self.target.binding.project);
-            let result = broker
-                .operator_io(move |ctx| read_instruction(ctx, &root, &self.input))
-                .await;
-            let mut result = Some(result);
-            let published = broker.with_target(&self.target, |records| {
-                let record = records.operators.get_mut(&self.id).ok_or(Error::NotFound)?;
-                if record.summary.state != State::Preparing || record.expires <= broker.now() {
-                    return Err(Error::NotFound);
-                }
-                match result.take().ok_or(Error::Internal)? {
-                    Ok(instruction) => {
-                        record.project = Some(instruction.project);
-                        record.prepared = Some(instruction.body);
-                        record.summary.state = State::Pending;
-                    }
-                    Err(failure) => record.summary.state = State::Failed(failure),
-                }
-                Ok(())
-            });
-            drop(result);
-            if published == Err(Error::Internal) {
+        if let Err(error) = self.prepare(&broker).await {
+            let failure = match error {
+                Error::NotFound | Error::Unauthorized => Failure::Changed,
+                _ => Failure::Unavailable,
+            };
+            broker.fail_operator_preparation(self.id, failure);
+            if error == Error::Internal {
                 broker.clients.fault();
             }
         }
         let _ = self.done.send(());
     }
+
+    async fn prepare(&self, broker: &Broker) -> Result<()> {
+        broker.with_target(&self.target, |records| {
+            let record = records.operators.get(&self.id).ok_or(Error::NotFound)?;
+            if record.summary.state != State::Preparing || record.expires <= broker.now() {
+                return Err(Error::NotFound);
+            }
+            Ok(())
+        })?;
+        let root = PathBuf::from(&self.target.binding.project);
+        let input = self.input.clone();
+        let mut result = Some(
+            broker
+                .operator_io(move |ctx| read_instruction(ctx, &root, &input))
+                .await,
+        );
+        broker.with_target(&self.target, |records| {
+            let record = records.operators.get_mut(&self.id).ok_or(Error::NotFound)?;
+            if record.summary.state != State::Preparing || record.expires <= broker.now() {
+                return Err(Error::NotFound);
+            }
+            match result.take().ok_or(Error::Internal)? {
+                Ok(instruction) => {
+                    record.project = Some(instruction.project);
+                    record.prepared = Some(instruction.body);
+                    record.summary.state = State::Pending;
+                }
+                Err(failure) => record.summary.state = State::Failed(failure),
+            }
+            Ok(())
+        })
+    }
 }
 
 impl Broker {
+    fn fail_operator_preparation(&self, id: Id, failure: Failure) {
+        if let Ok(mut records) = self.records.lock() {
+            if let Some(record) = records.operators.get_mut(&id)
+                && record.summary.state == State::Preparing
+            {
+                record.summary.state = State::Failed(failure);
+            }
+        } else {
+            self.clients.fault();
+        }
+    }
+
     pub(super) async fn handle_operator(
         self: &Arc<Self>,
         context: &RunContext,
@@ -132,6 +169,7 @@ impl Broker {
             Id::parse(&target.binding.workspace.to_string()).map_err(|_| Error::Internal)?;
         let (id, wait) = self.with_target(&target, |records| {
             let now = self.now();
+            let mut conflicting = false;
             for (id, record) in &records.operators {
                 if !record.target.same(&target) || record.expires <= now {
                     continue;
@@ -139,11 +177,11 @@ impl Broker {
                 if record.summary.origin == input {
                     return Ok((*id, None));
                 }
-                if record.summary.state.is_open()
-                    || record.summary.origin.task_file() == input.task_file()
-                {
-                    return Err(Error::Conflict);
-                }
+                conflicting |= record.summary.state.is_open()
+                    || record.summary.origin.task_file() == input.task_file();
+            }
+            if conflicting {
+                return Err(Error::Conflict);
             }
             if !records.can_retain(target.run()) {
                 return Err(Error::Busy);
@@ -239,8 +277,7 @@ impl Broker {
                 return Err(Error::NotFound);
             }
             let retired = if changed && record.summary.state == State::Pending {
-                record.summary.state = State::Failed(Failure::Changed);
-                record.prepared.take()
+                record.invalidate_project()
             } else {
                 None
             };
@@ -250,6 +287,7 @@ impl Broker {
         Ok(summary)
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn list_operator_requests(
         &self,
         caller: &CallerGrant,
@@ -265,38 +303,46 @@ impl Broker {
             .find(|workspace| workspace.id == workspace_id.as_uuid())
             .and_then(|workspace| workspace.project_dir.as_ref())
             .ok_or(Error::NotFound)?;
-        let project = self.operator_project(PathBuf::from(root)).await?;
         let candidates = self
             .records
             .lock()
             .map_err(|_| Error::Internal)?
             .operators
             .iter()
-            .filter(|(id, record)| {
-                after.is_none_or(|after| **id > after)
-                    && record.summary.workspace_id == workspace_id
-                    && record.project.as_ref() == Some(&project)
+            .filter(|(_, record)| {
+                record.summary.workspace_id == workspace_id && record.project.is_some()
             })
             .map(|(id, record)| (*id, record.target.clone()))
             .collect::<Vec<_>>();
+        let project = self.operator_project(PathBuf::from(root)).await?;
         let mut rows = Vec::with_capacity(PAGE_SIZE);
         let mut more = false;
         for (id, target) in candidates {
             let summary = self.with_target(&target, |records| {
-                let record = records.operators.get(&id).ok_or(Error::NotFound)?;
+                self.check_operator_caller(caller)?;
+                let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
                 if record.expires <= self.now()
-                    || record.project.as_ref() != Some(&project)
                     || !matches!(record.summary.state, State::Pending | State::Rejected)
                 {
                     return Err(Error::NotFound);
                 }
-                Ok(record.summary.clone())
+                if record.project.as_ref() != project.as_ref() {
+                    return Ok((None, record.invalidate_project()));
+                }
+                let summary = (project.is_some() && after.is_none_or(|after| id > after))
+                    .then(|| record.summary.clone());
+                Ok((summary, None))
             });
             match summary {
-                Ok(summary) if rows.len() < PAGE_SIZE => rows.push(summary),
-                Ok(_) => {
-                    more = true;
-                    break;
+                Ok((summary, retired)) => {
+                    drop(retired);
+                    if let Some(summary) = summary {
+                        if rows.len() < PAGE_SIZE {
+                            rows.push(summary);
+                        } else {
+                            more = true;
+                        }
+                    }
                 }
                 Err(Error::NotFound | Error::Unauthorized) => {}
                 Err(error) => return Err(error),
@@ -306,9 +352,13 @@ impl Broker {
         if !Arc::ptr_eq(&document, &self.source.current()?) {
             return Err(Error::Conflict);
         }
+        if project.is_none() {
+            return Err(Error::Conflict);
+        }
         page(&rows, more).map_err(|_| Error::Internal)
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn reject_operator_request(
         &self,
         caller: &CallerGrant,
@@ -331,32 +381,35 @@ impl Broker {
                 record.project.clone().ok_or(Error::Conflict)?,
             )
         };
-        if self
+        let observed = self
             .operator_project(PathBuf::from(&target.binding.project))
-            .await?
-            != project
-        {
-            return Err(Error::Conflict);
-        }
+            .await?;
         let (summary, retired) = self.with_target(&target, |records| {
             caller.check_connection(grant)?;
             let record = records.operators.get_mut(&id).ok_or(Error::NotFound)?;
-            if record.expires <= self.now() || record.project.as_ref() != Some(&project) {
+            if record.expires <= self.now() {
                 return Err(Error::NotFound);
+            }
+            if record.project.as_ref() != Some(&project) {
+                return Err(Error::Conflict);
+            }
+            if observed.as_ref() != Some(&project) {
+                return Ok((None, record.invalidate_project()));
             }
             match record.summary.state {
                 State::Pending => {
                     record.summary.state = State::Rejected;
-                    Ok((record.summary.clone(), record.prepared.take()))
+                    Ok((Some(record.summary.clone()), record.prepared.take()))
                 }
-                State::Rejected => Ok((record.summary.clone(), None)),
+                State::Rejected => Ok((Some(record.summary.clone()), None)),
                 _ => Err(Error::Conflict),
             }
         })?;
         drop(retired);
-        Ok(summary)
+        summary.ok_or(Error::Conflict)
     }
 
+    #[cfg(target_os = "linux")]
     fn check_operator_caller(&self, caller: &CallerGrant) -> Result<()> {
         if !caller.belongs_to(&self.clients) || caller.session().is_bridge() {
             return Err(Error::Unauthorized);
@@ -364,15 +417,18 @@ impl Broker {
         caller.check()
     }
 
-    async fn operator_project(&self, root: PathBuf) -> Result<ProjectInstance> {
-        self.operator_io(move |context| {
-            workspace::project_instance(context, &root).map_err(file_failure)
-        })
-        .await
-        .map_err(|failure| match failure {
-            Failure::InvalidFile | Failure::Changed => Error::Conflict,
-            Failure::Timeout | Failure::Unavailable => Error::Unavailable,
-        })
+    #[cfg(target_os = "linux")]
+    async fn operator_project(&self, root: PathBuf) -> Result<Option<ProjectInstance>> {
+        match self
+            .operator_io(move |context| {
+                workspace::project_instance(context, &root).map_err(file_failure)
+            })
+            .await
+        {
+            Ok(project) => Ok(Some(project)),
+            Err(Failure::InvalidFile | Failure::Changed) => Ok(None),
+            Err(Failure::Timeout | Failure::Unavailable) => Err(Error::Unavailable),
+        }
     }
 
     async fn operator_io<T: Send + 'static>(

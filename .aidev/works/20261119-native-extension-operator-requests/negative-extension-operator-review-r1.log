@@ -1,0 +1,45 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 50.60s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 8 tests
+test runtime::http::work::extension_operator::tests::extension_operator_http_lists_rejects_and_paginates_a_live_extension ... FAILED
+test runtime::http::work::extension_operator::tests::extension_operator_node_sdk_uses_live_transport ... ignored, requires an absolute Node binary in SODA_OPERATOR_NODE
+test runtime::http::work::extension_operator::tests::extension_operator_rust_sdk_uses_live_transport ... ignored, requires built SDK example configured with SODA_OPERATOR_RUST_EXAMPLE
+test runtime::tasks::tests::extension_operator_finishes_preparation_when_the_source_is_publishing ... FAILED
+test runtime::tasks::tests::extension_operator_holds_the_first_file_and_needs_no_local_engine ... ok
+test runtime::tasks::tests::extension_operator_invalidates_the_physical_project_without_reading_new_instructions ... ok
+test runtime::tasks::tests::extension_operator_records_share_the_existing_per_generation_limit_and_expire ... ok
+test runtime::tasks::tests::extension_operator_reuses_the_cancelled_request_in_either_uuid_order ... FAILED
+
+failures:
+
+---- runtime::http::work::extension_operator::tests::extension_operator_http_lists_rejects_and_paginates_a_live_extension stdout ----
+
+thread 'runtime::http::work::extension_operator::tests::extension_operator_http_lists_rejects_and_paginates_a_live_extension' (3451406) panicked at crates/server/src/runtime/http/work/extension_operator/tests.rs:278:5:
+assertion `left == right` failed
+  left: Array [Object {"extension": String("fixture"), "failure": Null, "instance_id": String("8876e695-ad4d-4da7-921f-a63ba2f848de"), "kind": String("codex"), "pane_id": String("b953cdfe-8526-4229-8753-8821fb4e6325"), "request_id": String("0fa71c73-7d2b-4bdb-88a6-88de2ac1fcc3"), "state": String("pending"), "task_file": String("task.md"), "workspace_id": String("a73a7a45-a0c4-43e9-8673-cebb85aed2f0")}, Object {"extension": String("fixture"), "failure": Null, "instance_id": String("2097eab9-2ed3-479d-b06e-6c6338a33611"), "kind": String("codex"), "pane_id": String("f3a77221-c33b-404a-8640-9e31608f0bd4"), "request_id": String("cb482504-d2c9-4b8a-beac-60a7d0a1e1e6"), "state": String("pending"), "task_file": String("task.md"), "workspace_id": String("a73a7a45-a0c4-43e9-8673-cebb85aed2f0")}, Object {"extension": String("fixture"), "failure": Null, "instance_id": String("4df3c735-e16b-485e-9780-98bd20d0ab7f"), "kind": String("codex"), "pane_id": String("8cc6f552-53f4-4e83-8971-9ad046943903"), "request_id": String("dd4a6dc2-f79a-4523-9f23-e12d7955316b"), "state": String("pending"), "task_file": String("task.md"), "workspace_id": String("a73a7a45-a0c4-43e9-8673-cebb85aed2f0")}, Object {"extension": String("fixture"), "failure": Null, "instance_id": String("614ab66e-b3a7-47eb-8b66-768b55cf4a29"), "kind": String("codex"), "pane_id": String("b8bc864a-d7cd-4b5c-bc13-2e486ac0e584"), "request_id": String("ec61c471-9da3-49c2-b850-bed0f09f2a4d"), "state": String("pending"), "task_file": String("task.md"), "workspace_id": String("a73a7a45-a0c4-43e9-8673-cebb85aed2f0")}]
+ right: Array []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::tests::extension_operator_finishes_preparation_when_the_source_is_publishing stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_finishes_preparation_when_the_source_is_publishing' (3451413) panicked at crates/server/src/runtime/tasks/tests.rs:1164:5:
+assertion `left == right` failed
+  left: Preparing
+ right: Failed(Unavailable)
+
+---- runtime::tasks::tests::extension_operator_reuses_the_cancelled_request_in_either_uuid_order stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_reuses_the_cancelled_request_in_either_uuid_order' (3451719) panicked at crates/server/src/runtime/tasks/tests.rs:1199:9:
+expected exact retry for order [Id(ffffffff-ffff-4fff-8fff-ffffffffffff), Id(00000000-0000-4000-8000-000000000001)]
+
+
+failures:
+    runtime::http::work::extension_operator::tests::extension_operator_http_lists_rejects_and_paginates_a_live_extension
+    runtime::tasks::tests::extension_operator_finishes_preparation_when_the_source_is_publishing
+    runtime::tasks::tests::extension_operator_reuses_the_cancelled_request_in_either_uuid_order
+
+test result: FAILED. 3 passed; 3 failed; 2 ignored; 0 measured; 732 filtered out; finished in 8.42s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

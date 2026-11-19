@@ -40,8 +40,18 @@ smoke: fail (exit 101)
 
 ## 起動確認
 
-初回の隔離配布では上記の公開操作試験が失敗した。公開操作を集合で照合する修正後、対象の1件を個別実行し、合格を確認した。
+権限試験を修正した対象1件が成功した。隔離worktreeの配布用 `4b36984` と専用HOMEで、Rust794件とNode65件の計859件、TypeScript型検査が成功した。Rust794件に、最初のサーバー群では除外し必要な実行ファイルを揃えてから実行した実Rust・Node SDK 2件を含む。試験は実サーバーと通常HTTP・WebSocketを開始した。隔離worktreeに追跡差分がなく、恒久のsmoke設定49件は同じバイト列へ戻った。[実出力](external-extension-operator-requests.log) [検証情報](external-extension-operator-requests.json)
+
+```text
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+smoke: pass (exit 0)
+```
 
 ## 未検証の範囲
 
 Aでの引き受けと固定CLIの起動、SSHでの接続、VueとCLIの引き受け操作、追加指示は上位計画T7の後続に残る。今回はLinuxの実拡張とBの通常利用者APIを検証した。
+
+## 最終レビューの修正
+
+T7では、Source公開中の受付を終端にする、UUIDの両順で同じ依頼を返す、通常HTTPが物理ディレクトリの変更を観測した後に元へ戻しても依頼を復活させない、の3件を追加した。既存試験と合わせて対象の6件が成功した。修正前の製品に試験だけを足すと意図した3件が失敗した。非Linux向けでは通常HTTPの専用関数を呼ぶ入口と同じ条件でビルド対象を絞った。[負対照の実出力](negative-extension-operator-review-r1.log) [検証情報](negative-extension-operator-review-r1.json)

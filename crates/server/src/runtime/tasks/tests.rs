@@ -1107,3 +1107,100 @@ async fn sweep_defers_transient_publication_without_recording_stale_intent() {
     assert_eq!(recovered.state(), TaskState::Ready);
     assert!(intent.is_none());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_finishes_preparation_when_the_source_is_publishing() {
+    use sodashitsu_tasks::extension_operator::{Failure, REQUEST_METHOD, STATUS_METHOD, State};
+
+    let f = Fixture::new().await;
+    let gate = Gate::new();
+    *f.broker.prepared_gate.lock().unwrap() = Some(gate.clone());
+    let mut jobs = Vec::new();
+    for name in ["busy-one.md", "busy-two.md"] {
+        fs::write(f.path.join("project").join(name), "hold local preparation").unwrap();
+        let input = Prepare::new(
+            f.input().target(),
+            Kind::Codex,
+            sodashitsu_tasks::RelativePath::parse(name).unwrap(),
+        );
+        let broker = f.broker.clone();
+        let context = f.contexts[0].clone();
+        jobs.push(tokio::spawn(async move {
+            broker.prepare(&context, input).await
+        }));
+    }
+    wait(|| gate.entered.load(Ordering::Acquire) == 2).await;
+    let input = operator_input(&f, "task.md");
+    let broker = f.broker.clone();
+    let context = f.contexts[0].clone();
+    let call = tokio::spawn(async move {
+        let request = sodashitsu_extension_host::request::parse_request(
+            &json!({"id":1,"method":REQUEST_METHOD,"params":input}).to_string(),
+        )
+        .unwrap();
+        broker.handle(&context, &request).await
+    });
+    wait(|| f.broker.records.lock().unwrap().operators.len() == 1).await;
+    let id = *f
+        .broker
+        .records
+        .lock()
+        .unwrap()
+        .operators
+        .keys()
+        .next()
+        .unwrap();
+    let publishing = f.source.block_publication_for_test();
+    gate.release.send_replace(true);
+    assert_eq!(call.await.unwrap().unwrap_err().code, "task_busy");
+    drop(publishing);
+    for job in jobs {
+        let _ = job.await.unwrap();
+    }
+    let result = operator_call(&f, 0, STATUS_METHOD, json!({"request_id":id}))
+        .await
+        .unwrap();
+    f.close().await;
+    assert_eq!(result.state, State::Failed(Failure::Unavailable));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_reuses_the_cancelled_request_in_either_uuid_order() {
+    use sodashitsu_tasks::extension_operator::{CANCEL_METHOD, REQUEST_METHOD, State};
+
+    let f = Fixture::new().await;
+    let old_input = operator_input(&f, "task.md");
+    let old = operator_call(&f, 0, REQUEST_METHOD, old_input.clone())
+        .await
+        .unwrap();
+    let cancelled = operator_call(&f, 0, CANCEL_METHOD, json!({"request_id":old.request_id}))
+        .await
+        .unwrap();
+    assert_eq!(cancelled.state, State::Cancelled);
+    fs::write(f.path.join("project/next.md"), "new work").unwrap();
+    let new = operator_call(&f, 0, REQUEST_METHOD, operator_input(&f, "next.md"))
+        .await
+        .unwrap();
+    assert_eq!(new.state, State::Pending);
+    let low = Id::parse("00000000-0000-4000-8000-000000000001").unwrap();
+    let high = Id::parse("ffffffff-ffff-4fff-8fff-ffffffffffff").unwrap();
+    let mut prior = [old.request_id, new.request_id];
+    for order in [[low, high], [high, low]] {
+        {
+            let mut records = f.broker.records.lock().unwrap();
+            let old = records.operators.remove(&prior[0]).unwrap();
+            let new = records.operators.remove(&prior[1]).unwrap();
+            for (id, mut record) in order.into_iter().zip([old, new]) {
+                record.set_id_for_test(id);
+                records.operators.insert(id, record);
+            }
+        }
+        let result = operator_call(&f, 0, REQUEST_METHOD, old_input.clone()).await;
+        assert!(result.is_ok(), "expected exact retry for order {order:?}");
+        let result = result.unwrap();
+        assert_eq!(result.request_id, order[0]);
+        assert_eq!(result.state, State::Cancelled);
+        prior = order;
+    }
+    f.close().await;
+}

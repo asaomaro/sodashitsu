@@ -40,3 +40,21 @@ CHECK: ok
 FINDINGS: 0
 
 NDJSONの現行資格、指示の一回読取り、共有枠と取消・期限、通常HTTPの物理PJと現在のアプリ、SDKの同じ受付IDが結び付くことを確認した。通常の一覧には指示本文や起動権限を出さない。
+
+## R1 — 独立最終レビュー
+
+CHECK: findings
+FINDINGS: 5
+
+- [must] Sourceの一時的な公開競合が準備前または読取り後に起きると、準備が終わっても依頼がpreparingに残る。失敗を記録し、競合を制御した試験を行う。根拠 crates/server/src/runtime/tasks/operator.rs:54 [conv:-]
+- [must] 旧依頼と同じ要求を再送するとき、別の準備済み依頼のUUID順で結果が変わる。同一要求を優先する。根拠 crates/server/src/runtime/tasks/operator.rs:139 [conv:-]
+- [must] 非LinuxでもコンパイルされるモジュールからLinux限定のWebSocket資格検査を参照している。入口と同じ条件にする。根拠 crates/server/src/runtime/tasks/operator.rs:319 [conv:-]
+- [must] 拡張のファイル読取りと通常HTTPから状態保存の2枠を使い切ると、通常ログインの保存がエラーでサーバーを停止させる。有界な別のI/O所有を使う。根拠 crates/server/src/runtime/tasks/operator.rs:382 および crates/server/src/runtime/storage.rs:418 [conv:-]
+- [should] 通常HTTPが物理ディレクトリの置換を観測したあとも古い依頼と本文を保持するため、元のディレクトリを戻すと再表示される。照合時に失効させる。根拠 crates/server/src/runtime/tasks/operator.rs:275 [conv:-]
+
+### T7
+
+CHECK: ok
+FINDINGS: 0
+
+準備終了の記録、UUID両順の再要求、通常HTTPで物理変更を観測した後の復元、Linux限定入口を確認した。

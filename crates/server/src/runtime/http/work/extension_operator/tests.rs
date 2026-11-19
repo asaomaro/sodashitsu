@@ -248,9 +248,48 @@ async fn run_extension_transport(producer: Producer) {
     );
     fs::rename(&project, f.root.join("former-project")).unwrap();
     fs::create_dir(&project).unwrap();
+    let reject_pending = json!({"action":"reject","request_id":rows[0]["request_id"]});
+    assert_eq!(
+        call(
+            &f.client,
+            &url,
+            Some(&cookie),
+            Some(connection),
+            reject_pending.clone(),
+            StatusCode::CONFLICT
+        )
+        .await["error"]["code"],
+        "work_changed"
+    );
+    assert_eq!(
+        call(
+            &f.client,
+            &url,
+            Some(&cookie),
+            None,
+            list.clone(),
+            StatusCode::OK
+        )
+        .await["requests"],
+        json!([])
+    );
+    fs::remove_dir(&project).unwrap();
+    fs::rename(f.root.join("former-project"), &project).unwrap();
     assert_eq!(
         call(&f.client, &url, Some(&cookie), None, list, StatusCode::OK).await["requests"],
         json!([])
+    );
+    assert_eq!(
+        call(
+            &f.client,
+            &url,
+            Some(&cookie),
+            Some(connection),
+            reject_pending,
+            StatusCode::CONFLICT
+        )
+        .await["error"]["code"],
+        "work_changed"
     );
     assert_eq!(
         call(

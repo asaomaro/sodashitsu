@@ -1,0 +1,119 @@
+smoke: 20261119-native-extension-operator-requests
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --extension-operator-requests
+
+running 27 tests
+...........................
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+running 738 tests
+....................................................................................... 87/738
+....................................................................................... 174/738
+....................................................................................... 261/738
+....................................................................................... 348/738
+...........................................ii.......................................... 435/738
+....................................................................................... 522/738
+....................................................................................... 609/738
+....................................................................................... 696/738
+..........................................
+test result: ok. 736 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 132.89s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+✔ app call preserves typed immutable target and exact u64 without changing caller data (4.273785ms)
+✔ app call rejects missing unknown alias duplicate and noncanonical identity (28.253922ms)
+✔ app call enforces byte depth node key and object bounds (56.475478ms)
+✔ public accessor never executes getters or proxy traps and validates current values again (0.427187ms)
+✔ current host escaped strings and short float notation retain their original bounded wire sizes (7.231174ms)
+✔ exact BigIntStats and negative subsecond epochs (1.672278ms)
+✔ known reference open close preserves exact values and hides bearer diagnostics (2.284153ms)
+✔ invalid selection is rejected before transport and getters are not evaluated (3.24048ms)
+✔ strict reference rejects changed path lifetime and additional fields (15.756562ms)
+✔ unknown result is never retried or converted to successful open (1.422906ms)
+✔ standard values preserve Unicode, keys, i64/u64 and finite float bits (22.114924ms)
+✔ duplicate decoded keys, nonstandard scalars, encoding and syntax fail without payload diagnostics (4.605569ms)
+✔ outbound input rejects non-JSON values and never invokes getters, toJSON or proxy traps (2.907896ms)
+✔ depth and node budgets stop before parsing invalid large tails (160.479521ms)
+✔ directional exact byte budgets stay separate (392.626155ms)
+✔ current hello is strict immutable metadata with user and project scope (3.149708ms)
+✔ requests use fresh SDK UUIDs and replies preserve absent and explicit null (1.965321ms)
+✔ current event shapes reject malformed data instead of treating it as a reply (1.438867ms)
+✔ framing keeps split Unicode/CRLF bytes, blank rules and poison on partial EOF (1.163587ms)
+✔ framing accepts its exact line limit and releases storage on overrun (53.644031ms)
+✔ current closed preserves targets and accepts only native reasons (3.243505ms)
+✔ current action preserves target operation and optional string data (0.989048ms)
+✔ missing legacy alias unknown fields and bad target IDs fail (1.869571ms)
+✔ display names actions times and string data have current bounds (96.401269ms)
+✔ actual native parser and reply producer preserve Node values and SDK correlation IDs (41.60878ms)
+✔ native host accepts the exact four-MiB request and produces an eight-MiB-minus-one reply (406.01806ms)
+✔ a small hello arrives without filling 8192 bytes or ending the stream (11.336478ms)
+✔ concurrent calls correlate reverse replies and distinguish absent, null and business errors (7.463246ms)
+✔ queued Abort resists stopImmediatePropagation and removes only its own listener (3.314699ms)
+✔ an admission exception settles the original promise without an orphan rejection or write (3.272249ms)
+✔ sent Abort keeps eight tombstones, and a late reply frees only its own slot (24.456711ms)
+✔ a blocked write leaves read and deadlines live and never emits expired or cancelled queued lines (107.423268ms)
+✔ outgoing bytes include the blocked active writer while admission slots remain available (301.215771ms)
+✔ a result arriving before the write callback never releases active bytes or replays the request (164.512576ms)
+✔ normal EOF drains coalesced pane events then wakes an empty pending consumer (4.552817ms)
+✔ required event overflow preserves existing data and returns the terminal fault once (1.374034ms)
+✔ large pane replacement does not deadlock and required event byte overflow is explicit (218.104404ms)
+✔ unknown and duplicate reply IDs are terminal and never complete another request (2.242494ms)
+✔ truncated input, unexpected hello and nonadvertised events do not recover silently (1.5517ms)
+✔ failed constructor closes owned streams and cleanup removes only SDK listeners (12.928258ms)
+✔ shutdown observation timeout retains an unfinished write owner until its actual callback (5016.566898ms)
+✔ ordinary stream IO errors become fixed Transport diagnostics and resolve outstanding calls as unknown (2.42051ms)
+✔ one owned Duplex closes once and repeated completed calls release Abort subscriptions (2.450977ms)
+✔ invalid transport mode or options reject before taking ownership (0.486398ms)
+✔ a buffer produced synchronously by read(0) cannot exceed the observed input cap or publish hello first (3.803848ms)
+✔ a synchronous producer during an empty-buffer pull cannot dispatch data beyond the observed cap (3.263642ms)
+✔ actual process stdio close (117.383899ms)
+✔ actual process stdio retry (108.711541ms)
+✔ actual process stdio eof (67.92871ms)
+✔ actual process stdio slow (5253.071624ms)
+✔ actual process stdio broken (161.544006ms)
+✔ actual process stdio worker (66.881336ms)
+✔ actual process stdio unsupported (40.900611ms)
+✔ task helpers use exact five current methods and immutable results (20.064031ms)
+✔ prepare uses a bounded snapshot while caller changes its input (16.419545ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (13.359992ms)
+✔ prepare rejects mismatched selected kind and task file replies (2.965049ms)
+✔ known ID helpers reject a valid status belonging to another task (4.723327ms)
+✔ status boundary enforces current nullability states cancel and save effects (10.703675ms)
+✔ kinds accepts only the fixed ordered boolean entries (3.206353ms)
+✔ unadvertised task method is rejected before transport (1.725999ms)
+✔ accepted escaped path fits the larger status envelope (11.117092ms)
+✔ sent timeout and abort remain unknown without automatic start replay (186.811908ms)
+✔ host business error passes through with redacted diagnostics and no retry (2.402717ms)
+✔ operator methods check capabilities and correlate the same application and request (6.439709ms)
+ℹ tests 65
+ℹ suites 0
+ℹ pass 65
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6014.491859
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 736 filtered out; finished in 4.56s
+
+smoke: pass (exit 0)
