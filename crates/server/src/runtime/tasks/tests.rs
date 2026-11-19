@@ -1204,3 +1204,75 @@ async fn extension_operator_reuses_the_cancelled_request_in_either_uuid_order() 
     }
     f.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_operator_project_reads_do_not_exhaust_auth_storage() {
+    use crate::auth::{AuthService, Command, Reply};
+    use crate::runtime::auth_command;
+    use sodashitsu_tasks::extension_operator::Failure;
+
+    let f = Fixture::new().await;
+    let auth = AuthService::start(
+        f.files.clone(),
+        crate::auth::Options::default(),
+        f.clients.clone(),
+    )
+    .unwrap();
+    auth_command(&auth, Command::Initialize).await.unwrap();
+    let Reply::TokenIssue {
+        token: Some(token), ..
+    } = auth_command(&auth, Command::EnsureToken).await.unwrap()
+    else {
+        panic!("auth token");
+    };
+    let mut readers = Vec::new();
+    for _ in 0..2 {
+        let (entered, ready) = oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let broker = f.broker.clone();
+        let reader = tokio::spawn(async move {
+            broker
+                .operator_io(move |_| {
+                    entered.send(()).unwrap();
+                    gate.recv_timeout(Duration::from_secs(4)).unwrap();
+                    Ok(())
+                })
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(2), ready)
+            .await
+            .unwrap()
+            .unwrap();
+        readers.push((reader, release));
+    }
+    readers[0].0.abort();
+    let third = f.broker.operator_io(|_| Ok(())).await;
+    let login = auth_command(&auth, Command::Login { token }).await;
+    let server_healthy = f.clients.status() == Status::Running;
+
+    let broker = f.broker.clone();
+    let shutdown = tokio::spawn(async move { broker.shutdown().await });
+    wait(|| f.broker.records.lock().unwrap().closed).await;
+    let waits_for_workers = !shutdown.is_finished();
+    for (reader, release) in readers {
+        release.send(()).unwrap();
+        let _ = reader.await;
+    }
+    assert!(shutdown.await.unwrap().is_ok());
+    let auth_cleanup = crate::runtime::finish_auth(&auth, &f.files).await;
+    drop(auth);
+    f.close().await;
+    assert!(
+        matches!(
+            login,
+            Ok(Reply::Login {
+                session_id: Some(_)
+            })
+        ),
+        "auth storage was exhausted: {login:?}"
+    );
+    assert!(server_healthy);
+    assert!(matches!(third, Err(Failure::Unavailable)));
+    assert!(waits_for_workers);
+    assert!(auth_cleanup.is_ok());
+}

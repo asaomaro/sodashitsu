@@ -1,0 +1,34 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/protocol)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/display)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/apps)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/artifacts)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-usage)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-observation)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/machines)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.56s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage ... FAILED
+
+failures:
+
+---- runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage stdout ----
+
+thread 'runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage' (3457803) panicked at crates/server/src/runtime/tasks/tests.rs:1265:5:
+auth storage was exhausted: Err(Persistence)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::tasks::tests::extension_operator_project_reads_do_not_exhaust_auth_storage
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 740 filtered out; finished in 2.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -58,3 +58,10 @@ CHECK: ok
 FINDINGS: 0
 
 準備終了の記録、UUID両順の再要求、通常HTTPで物理変更を観測した後の復元、Linux限定入口を確認した。
+
+### T8
+
+CHECK: ok
+FINDINGS: 0
+
+二枠の封鎖、通常認証の持続、切断した読取りの実workerを待つ終了処理を確認した。

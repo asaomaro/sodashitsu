@@ -55,3 +55,5 @@ Aでの引き受けと固定CLIの起動、SSHでの接続、VueとCLIの引き�
 ## 最終レビューの修正
 
 T7では、Source公開中の受付を終端にする、UUIDの両順で同じ依頼を返す、通常HTTPが物理ディレクトリの変更を観測した後に元へ戻しても依頼を復活させない、の3件を追加した。既存試験と合わせて対象の6件が成功した。修正前の製品に試験だけを足すと意図した3件が失敗した。非Linux向けでは通常HTTPの専用関数を呼ぶ入口と同じ条件でビルド対象を絞った。[負対照の実出力](negative-extension-operator-review-r1.log) [検証情報](negative-extension-operator-review-r1.json)
+
+T8では別の2枠でプロジェクトを読む。実workerを2件保持し、最初の依頼元を切断した後も3件目を拒否する。通常ログインの状態保存は成功し、タスク終了が残ったworkerを待つ。対象7件が成功した。修正前は同じ条件で実ログインが Err(Persistence) になった。[負対照の実出力](negative-extension-operator-storage.log) [検証情報](negative-extension-operator-storage.json)

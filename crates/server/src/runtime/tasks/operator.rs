@@ -1,9 +1,9 @@
-use super::{Broker, Error, Id, Result, RunContext, business, limits, prepare, targets};
+use super::{Broker, Error, Id, Result, RunContext, Status, business, limits, prepare, targets};
 #[cfg(target_os = "linux")]
 use crate::runtime::{caller::CallerGrant, lifecycle::ConnectionGrant};
 use serde_json::Value;
 use sodashitsu_extension_host::{controller::ports::BusinessError, request::Request};
-use sodashitsu_persist::operation::{Context, Outcome};
+use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_tasks::extension_operator::{
     CANCEL_METHOD, Create, Failure, REQUEST_METHOD, RequestRef, STATUS_METHOD, State, Summary,
 };
@@ -12,13 +12,40 @@ use sodashitsu_tasks::extension_operator::{PAGE_SIZE, page};
 use sodashitsu_workspace_files::{self as workspace, FilePath, ProjectInstance};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, oneshot};
 
 const TTL_MS: u64 = 10 * 60 * 1000;
 const IO_TIME: Duration = Duration::from_millis(limits::IO_TIMEOUT_MS);
+const PROJECT_IO_SLOTS: u32 = 2;
+
+pub(super) struct ProjectIo {
+    pool: OperationPool,
+    slots: Arc<Semaphore>,
+    closing: AtomicBool,
+}
+
+impl ProjectIo {
+    pub(super) fn new() -> Self {
+        Self {
+            pool: OperationPool::new(),
+            slots: Arc::new(Semaphore::new(PROJECT_IO_SLOTS as usize)),
+            closing: AtomicBool::new(false),
+        }
+    }
+
+    pub(super) async fn drain(&self) {
+        self.closing.store(true, Ordering::Release);
+        if let Ok(_all) = self.slots.acquire_many(PROJECT_IO_SLOTS).await {
+            self.slots.close();
+        }
+    }
+}
 
 pub(super) fn handles(method: &str) -> bool {
     matches!(method, REQUEST_METHOD | STATUS_METHOD | CANCEL_METHOD)
@@ -431,15 +458,24 @@ impl Broker {
         }
     }
 
-    async fn operator_io<T: Send + 'static>(
+    pub(super) async fn operator_io<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Context) -> std::result::Result<T, Failure> + Send + 'static,
     ) -> std::result::Result<T, Failure> {
+        let io = &self.operator_io;
+        let slot = io
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Unavailable)?;
+        if io.closing.load(Ordering::Acquire) || self.clients.status() != Status::Running {
+            return Err(Failure::Unavailable);
+        }
         let files = self.files.clone();
-        let operation = self
-            .files
+        let operation = io
             .pool
             .start(IO_TIME, move |ctx| {
+                let _slot = slot;
                 let _lease = files;
                 Ok(work(ctx))
             })

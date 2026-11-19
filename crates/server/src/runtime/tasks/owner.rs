@@ -18,6 +18,7 @@ struct Settlement {
 }
 struct Cleanup {
     io: Arc<IoOwner>,
+    operator_io: Arc<operator::ProjectIo>,
     clients: Arc<Clients>,
     _files: Arc<StateFiles>,
 }
@@ -28,7 +29,7 @@ impl Drop for Guard {
             cleanup.clients.fault();
             // Panic/abort transfers both Core settlement and the server lease.
             tokio::spawn(async move {
-                let _ = cleanup.io.shutdown().await;
+                let _ = tokio::join!(cleanup.io.shutdown(), cleanup.operator_io.drain());
                 drop(cleanup);
             });
         }
@@ -47,6 +48,7 @@ impl Owner {
             wake.clone(),
             Guard(Some(Cleanup {
                 io: broker.io.clone(),
+                operator_io: broker.operator_io.clone(),
                 clients: broker.clients.clone(),
                 _files: broker.files.clone(),
             })),
@@ -146,11 +148,10 @@ async fn run(
         }
     }
     let io = match guard.0.as_ref() {
-        Some(cleanup) => cleanup
-            .io
-            .shutdown()
-            .await
-            .map_err(|_| Error::ShutdownIncomplete),
+        Some(cleanup) => {
+            let (core, ()) = tokio::join!(cleanup.io.shutdown(), cleanup.operator_io.drain());
+            core.map_err(|_| Error::ShutdownIncomplete)
+        }
         None => Err(Error::Internal),
     };
     if io.is_err()

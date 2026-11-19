@@ -44,6 +44,7 @@ pub(super) struct Broker {
     send: mpsc::Sender<prepare::QueueJob>,
     owner: OnceLock<owner::Owner>,
     files: Arc<StateFiles>,
+    operator_io: Arc<operator::ProjectIo>,
     hub: OnceLock<super::panes::TaskHandle>,
     #[cfg(all(test, target_os = "linux"))]
     prepared_gate: Mutex<Option<Arc<tests::Gate>>>,
@@ -125,6 +126,7 @@ impl Broker {
             send,
             owner: OnceLock::new(),
             files,
+            operator_io: Arc::new(operator::ProjectIo::new()),
             hub: OnceLock::new(),
             #[cfg(all(test, target_os = "linux"))]
             prepared_gate: Mutex::new(None),
