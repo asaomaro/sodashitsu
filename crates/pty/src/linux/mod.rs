@@ -391,7 +391,7 @@ mod tests {
         spec.program = "/usr/bin/python3".into();
         spec.args = vec![
             "-c".into(),
-            "import os,tty;tty.setraw(0);os.write(1,b'RDY');x=b''\nwhile len(x)<4:x+=os.read(0,4-len(x))\nos.write(1,x)".into(),
+            "import os,tty;tty.setraw(0);os.write(1,b'RDY');x=b''\nwhile len(x)<12:x+=os.read(0,12-len(x))\nos.write(1,x)".into(),
         ];
         let mut pty = Pty::spawn(spec, limits()).unwrap();
         let mut observer = pty.exit_observer();
@@ -425,11 +425,16 @@ mod tests {
                 .unwrap(),
             InputWrite::Written(4)
         );
+        let unobserved = pty
+            .try_write_tracked(b"lost", Instant::now() + Duration::from_secs(3))
+            .unwrap();
+        drop(unobserved);
+        pty.try_write(b"next").unwrap();
         assert_eq!(
             timeout(Duration::from_secs(4), drain(&mut pty))
                 .await
                 .unwrap(),
-            b"\xff\0AB"
+            b"\xff\0ABlostnext"
         );
         assert_eq!(observer.wait().await.unwrap().code, Some(0));
         assert!(matches!(
