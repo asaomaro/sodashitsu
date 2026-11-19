@@ -1,7 +1,7 @@
 //! Filesystem validation only. Actual caller/scope authorization is a predicate.
 use crate::*;
 use sodashitsu_persist::{
-    file::{BoundedFile, DirectoryPolicy, FileType, ParentDir, ReadPolicy},
+    file::{BoundedFile, DirectoryPolicy, FileType, Metadata, ParentDir, ReadPolicy},
     operation::Context,
 };
 use std::{
@@ -168,7 +168,7 @@ pub fn read_bounded(
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
-    read_inner(context, project, None, None, path, max_bytes)
+    read_inner(context, project, None, path, max_bytes)
 }
 
 /// Read from a uniquely identified project and distinguish a stale root from a changed file.
@@ -196,7 +196,7 @@ fn read_from_scoped_root<'op>(
             root: root.to_owned(),
             identity: pinned.identity(),
         };
-        read_inner(context, &project, Some(pinned), None, path, max_bytes)
+        read_inner(context, &project, Some(pinned), path, max_bytes)
     })
 }
 
@@ -227,7 +227,6 @@ fn read_inner<'op>(
     context: &'op Context,
     project: &ProjectSpec,
     pinned: Option<ParentDir<'op>>,
-    observe_child: Option<&'op AtomicBool>,
     path: &FilePath,
     max_bytes: usize,
 ) -> Result<ReadData> {
@@ -237,29 +236,14 @@ fn read_inner<'op>(
     let mut parts: Vec<_> = path.as_str().split('/').collect();
     let name = parts.pop().ok_or(Error::Invalid)?;
     let parents = if let Some(root) = pinned {
-        let parents = child_directories(context, root, &parts, observe_child)?;
+        let parents = child_directories(context, root, &parts, None)?;
         verify(context, &parents)?;
         parents
     } else {
         parents(context, project, &parts)?
     };
     let parent = parents.last().expect("root");
-    let opened = BoundedFile::open_at(
-        context,
-        parent,
-        Path::new(name),
-        ReadPolicy {
-            max_bytes,
-            expected_uid: None,
-            forbidden_mode: 0,
-        },
-    )
-    .map_err(persistence)?;
-    let metadata = opened.metadata();
-    if metadata.links != 1 {
-        return Err(Error::Unsupported);
-    }
-    let bytes = opened.read_stable(context).map_err(persistence)?;
+    let (metadata, bytes) = read_stable_at(context, parent, Path::new(name), max_bytes)?;
     let text = Text::parse(std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?)?;
     verify(context, &parents)?;
     if parent
@@ -279,6 +263,31 @@ fn read_inner<'op>(
         },
         text,
     })
+}
+
+fn read_stable_at(
+    context: &Context,
+    parent: &ParentDir<'_>,
+    name: &Path,
+    max_bytes: usize,
+) -> Result<(Metadata, Vec<u8>)> {
+    let opened = BoundedFile::open_at(
+        context,
+        parent,
+        name,
+        ReadPolicy {
+            max_bytes,
+            expected_uid: None,
+            forbidden_mode: 0,
+        },
+    )
+    .map_err(persistence)?;
+    let metadata = opened.metadata();
+    if metadata.links != 1 {
+        return Err(Error::Unsupported);
+    }
+    let bytes = opened.read_stable(context).map_err(persistence)?;
+    Ok((metadata, bytes))
 }
 /// A verified partial listing is explicit; hard deadline errors are not results.
 pub fn list(

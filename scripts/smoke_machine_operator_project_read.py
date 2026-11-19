@@ -37,6 +37,7 @@ pathlib.Path({PATH!r}).write_text('operation-side contents')
 pathlib.Path('only-in-a.txt').touch()
 pathlib.Path('docs').mkdir(exist_ok=True)
 pathlib.Path('docs/only-in-a.txt').write_text('Needle [literal] on A')
+pathlib.Path('docs/only-in-b.txt').write_text('Needle [literal] on A at the same path')
 
 def call(*arguments):
     command = subprocess.run([{sodactl!r}, 'work', 'file', *arguments],
@@ -47,7 +48,8 @@ evidence = {{'read': call('read', '--path', {PATH!r}),
              'root': call('list'),
              'docs': call('list', '--path', 'docs'),
              'names': call('search', '--query', 'ONLY-IN-B', '--mode', 'name', '--path', 'docs'),
-             'text': call('search', '--path', 'docs', '--query', 'needle [literal]')}}
+             'text': call('search', '--path', 'docs', '--query', 'needle [literal]'),
+             'limited': call('search', '--path', 'docs', '--query', 'partial marker')}}
 staged = result.with_suffix('.tmp')
 staged.write_text(json.dumps(evidence))
 staged.replace(result)
@@ -179,6 +181,12 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert not text["limited"] and text["matches"] == [
                 {"path": "docs/only-in-b.txt", "line": 2, "snippet": "Needle [literal] on B"},
             ]
+            assert (work / "docs/only-in-b.txt").read_text() == "Needle [literal] on A at the same path"
+            partial = output(calls["limited"])
+            assert partial["limited"] and partial["matches"] == [
+                {"path": "docs/only-in-b.txt", "line": line, "snippet": "partial marker"}
+                for line in range(3, 103)
+            ]
             ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
             runs.append((row, location, recorded))
 
@@ -299,7 +307,9 @@ def main():
         (project / PATH).write_text(BODY)
         (project / "only-in-b.txt").touch()
         (project / "docs").mkdir()
-        (project / "docs/only-in-b.txt").write_text("first line\nNeedle [literal] on B")
+        (project / "docs/only-in-b.txt").write_text(
+            "first line\nNeedle [literal] on B\n" + "partial marker\n" * 101
+        )
         (project / "docs/skip-link").symlink_to("only-in-b.txt")
         bstate = root / "B"
         workspace, receipts, btoken = seed(bstate, env, root, project, rust, node, observe=True)
@@ -329,6 +339,7 @@ def main():
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
     print(json.dumps({"actual_open_ssh_project_read": True, "sdk_runs": ["rust", "node", "rust", "node"],
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
+                      "partial_searches": 4, "same_path_remains_local": True,
                       "searches_share_capacity": True,
                       "read_and_list_share_capacity": True, "stopped_pane_denied": True,
                       "closed_app_denied": True, "physical_replacement_denied": True, "disconnected_denied": True}))

@@ -56,3 +56,50 @@ error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
 ## 実OpenSSHとCLIの開発時確認
 
 隔離した実A/Bと4個の実PTYで、RustとNodeの拡張を各2回実行した。Bだけのファイル名と本文の検索が計8回成功した。本文・一覧・検索は同じ容量を使い、停止・引受の終了・物理ルートの差し替え・切断後の検索を拒否した。
+
+## 配布用ビルドの受け入れ
+
+切り離したコミット `cf516c7` を専用HOMEで検証した。Rust 116件、Node.js SDK 14件、実プロセス結合4種が通過した。恒久スモーク52件の設定は検証後に復元し、隔離した作業ツリーに追跡差分が残っていないことを確認した。 [生ログ](external-machine-operator-project-search-r1.log) [証跡](external-machine-operator-project-search-r1.json)
+
+- AC1 同梱CLIと現在の担当で検索でき、通常ペインと失効後の受付を拒否した。
+- AC2 元のActor、引受、runと物理ルートを照合した。子で途中失効を観測した場合、ルートを元に戻しても部分結果を返さなかった。
+- AC3 リテラルな名前と本文、大小文字、ルートと子、応答上限、途中打ち切り、越境拒否を確認した。
+- AC4 検索条件と結果の相関、本文・一覧・検索の共有枠、停止と回線回収を確認した。
+- AC5 RustとNode.jsの拡張が依頼した4つの実PTYから、実OpenSSH経由で名前と本文を計8回検索した。Aに同じ検索語を含む別ファイルを配置し、Bの結果だけを返すことを確認した。既存の本文と一覧、追加指示、起動承認、通常ブリッジを再検証した。
+
+```text
+smoke: pass (exit 0)
+```
+
+## 子ディレクトリの列挙後の差し替え
+
+列挙後に子を同名の別ディレクトリへ差し替え、固定したPJルートには変更を加えなかった。元の子のFDで項目を取得する修正は結果を破棄した。列挙後に再び相対パスを開く負対照では、置換した子を検索して失敗した。
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-workspace-files/bdf90b29f1600a7a/out/sodashitsu_workspace_files-bdf90b29f1600a7a)
+
+running 1 test
+test fs::search::tests::scoped_search_cannot_switch_children_after_enumerating_names ... FAILED
+
+failures:
+
+---- fs::search::tests::scoped_search_cannot_switch_children_after_enumerating_names stdout ----
+
+thread 'tokio-rt-worker' (2508881) panicked at crates/workspace-files/src/fs/search.rs:487:13:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Changed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'fs::search::tests::scoped_search_cannot_switch_children_after_enumerating_names' (2508880) panicked at crates/workspace-files/src/fs/search.rs:497:10:
+called `Result::unwrap()` on an `Err` value: Internal
+
+
+failures:
+    fs::search::tests::scoped_search_cannot_switch_children_after_enumerating_names
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
+```

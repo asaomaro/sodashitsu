@@ -1,4 +1,5 @@
 use super::*;
+use sodashitsu_persist::file::DirectoryNames;
 pub fn search(
     context: &Context,
     project: &ProjectSpec,
@@ -79,7 +80,7 @@ fn search_project<'a>(
         case_sensitive,
         cutoff,
     );
-    let walked = search.walk(path, 0);
+    let walked = search.walk(path);
     search.check_directories()?;
     walked?;
     let parents = search.directories(&[])?;
@@ -154,23 +155,17 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn read_text(&self, file: &FilePath) -> Result<Text> {
-        let result = match &self.scoped {
-            Some(scoped) => {
-                let root = scoped.root.duplicate(self.context).map_err(persistence)?;
-                read_inner(
-                    self.context,
-                    self.project,
-                    Some(root),
-                    Some(scoped.invalidated),
-                    file,
-                    limits::TEXT_BYTES,
-                )
-            }
-            None => read(self.context, self.project, file),
-        };
-        self.check_directories()?;
-        result.map(|data| data.text)
+    fn read_text(&self, directory: &ParentDir<'_>, name: &Path, listed: Metadata) -> Result<Text> {
+        let (metadata, bytes) = read_stable_at(self.context, directory, name, limits::TEXT_BYTES)?;
+        if metadata != listed
+            || directory
+                .entry_metadata(self.context, name)
+                .map_err(persistence)?
+                != metadata
+        {
+            return Err(Error::Changed);
+        }
+        Text::parse(std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?)
     }
 
     fn done(&mut self) -> Result<bool> {
@@ -193,28 +188,46 @@ impl<'a> Search<'a> {
             text.to_lowercase().contains(&self.needle)
         }
     }
-    fn walk(&mut self, path: &RelativePath, depth: usize) -> Result<()> {
+    fn walk(&mut self, path: &RelativePath) -> Result<()> {
         if self.done()? {
             return Ok(());
         }
-        // Release parent descriptors before descending. Recursive frames retain
-        // only bounded names; they do not retain a quadratic number of fds.
-        let names = {
-            let parts: Vec<_> = path.components().collect();
-            let parents = self.directories(&parts)?;
-            let names = parents
-                .last()
-                .expect("root")
-                .names(
-                    self.context,
-                    limits::VISITS - self.visited,
-                    limits::LIST_NAME_BYTES,
-                    self.cutoff,
-                )
-                .map_err(persistence)?;
-            verify(self.context, &parents)?;
-            names
-        };
+        let parts: Vec<_> = path.components().collect();
+        let mut directories = self.directories(&parts)?;
+        let directory = directories.pop().expect("search directory");
+        drop(directories);
+        self.walk_directory(path, 0, &directory)
+    }
+
+    fn walk_directory(
+        &mut self,
+        path: &RelativePath,
+        depth: usize,
+        directory: &ParentDir<'a>,
+    ) -> Result<()> {
+        if self.done()? {
+            return Ok(());
+        }
+        let names = directory
+            .names(
+                self.context,
+                limits::VISITS - self.visited,
+                limits::LIST_NAME_BYTES,
+                self.cutoff,
+            )
+            .map_err(persistence)?;
+        // Keep one descriptor per active recursion level, shared by enumeration,
+        // entry inspection, text reads and child directory opens.
+        self.walk_entries(path, depth, directory, names)
+    }
+
+    fn walk_entries(
+        &mut self,
+        path: &RelativePath,
+        depth: usize,
+        directory: &ParentDir<'a>,
+        names: DirectoryNames,
+    ) -> Result<()> {
         self.limited |= names.limited;
         for raw in names.names {
             if self.done()? {
@@ -242,16 +255,8 @@ impl<'a> Search<'a> {
                     continue;
                 }
             };
-            let metadata = {
-                let parts: Vec<_> = path.components().collect();
-                let parents = self.directories(&parts)?;
-                let result = parents
-                    .last()
-                    .expect("root")
-                    .entry_metadata(self.context, Path::new(name.as_str()));
-                verify(self.context, &parents)?;
-                result
-            };
+            let name = Path::new(name.as_str());
+            let metadata = directory.entry_metadata(self.context, name);
             self.check_directories()?;
             let metadata = match metadata {
                 Ok(m) => m,
@@ -274,10 +279,25 @@ impl<'a> Search<'a> {
                     self.skipped += 1;
                     continue;
                 }
-                // An unreadable child is explicitly skipped, while a stale root
-                // is caught by the final project verification.
-                match self.walk(&file.relative(), depth + 1) {
+                let walked = (|| {
+                    let child = ParentDir::open_child(self.context, directory, name)
+                        .map_err(persistence)?;
+                    if child.identity() != metadata.identity {
+                        if let Some(scoped) = &self.scoped {
+                            scoped.invalidated.store(true, Ordering::Relaxed);
+                        }
+                        return Err(Error::Changed);
+                    }
+                    let child = match &self.scoped {
+                        Some(scoped) => child.observe_invalidation(scoped.invalidated),
+                        None => child,
+                    };
+                    self.walk_directory(&file.relative(), depth + 1, &child)
+                })();
+                self.check_directories()?;
+                match walked {
                     Ok(()) => {}
+                    Err(Error::Changed) if self.scoped.is_some() => return Err(Error::Changed),
                     Err(e) if matches!(e, Error::Cancelled | Error::TimedOut | Error::Internal) => {
                         return Err(e);
                     }
@@ -289,7 +309,9 @@ impl<'a> Search<'a> {
                         self.matches.push(Match::new(file, None, None)?);
                     }
                 } else {
-                    let text = match self.read_text(&file) {
+                    let text = self.read_text(directory, name, metadata);
+                    self.check_directories()?;
+                    let text = match text {
                         Ok(text) => text,
                         Err(e)
                             if matches!(
@@ -326,7 +348,7 @@ impl<'a> Search<'a> {
                 self.skipped += 1;
             }
         }
-        Ok(())
+        directory.verify_current(self.context).map_err(persistence)
     }
 }
 
@@ -421,6 +443,54 @@ mod tests {
             fs::rename(&root, &replacement).unwrap();
             fs::rename(&previous, &root).unwrap();
             assert_eq!(search.check_directories(), Err(Error::Changed));
+            Ok(())
+        })
+        .await
+        .0
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn scoped_search_cannot_switch_children_after_enumerating_names() {
+        let temp = Temp::new();
+        let root = temp.0.join("project");
+        let directory = root.join("docs");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("note"), "needle original").unwrap();
+
+        run(move |context| {
+            let original = project(context, &root)?;
+            let pinned = open_project(context, &root)?;
+            let observed = AtomicBool::new(false);
+            let mut search = Search::new(
+                context,
+                &original,
+                Some(Scoped {
+                    root: &pinned,
+                    invalidated: &observed,
+                }),
+                &Query::parse("needle")?,
+                SearchMode::Text,
+                true,
+                Instant::now() + Duration::from_secs(1),
+            );
+            let directories = search.directories(&["docs"])?;
+            let child = directories.last().expect("docs");
+            let names = child
+                .names(context, 4, 128, search.cutoff)
+                .map_err(persistence)?;
+            assert_eq!(names.names, ["note"]);
+            fs::rename(&directory, temp.0.join("previous")).unwrap();
+            fs::create_dir(&directory).unwrap();
+            fs::write(directory.join("note"), "needle replacement").unwrap();
+            pinned.verify_current(context).map_err(persistence)?;
+
+            assert_eq!(
+                search.walk_entries(&RelativePath::parse("docs")?, 0, child, names),
+                Err(Error::Changed)
+            );
+            assert!(observed.load(Ordering::Relaxed));
+            assert!(search.matches.is_empty());
             Ok(())
         })
         .await
