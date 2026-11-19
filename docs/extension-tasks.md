@@ -85,3 +85,9 @@ Rust SDKは `OperatorRequest::new` と `Client::task_operator_request`、`task_o
 同じSodashitsuへの通常ログインで `POST /api/v1/work/extension-operator-request` を使います。`{"action":"list","workspace_id":"…"}` は現在の依頼を最大4件返します。 `next_after_request_id` があれば、次の要求に `after_request_id` として渡します。`{"action":"reject","request_id":"…"}` は同じログインで開いたWebSocketの `Soda-Connection-Id` を加えて拒否します。応答に指示本文や起動の資格は含まれません。
 
 `./scripts/smoke --extension-operator-requests` で、実Rust例、実Node例、通常HTTPとWebSocketを使った一覧・拒否・失効を確認できます。
+
+### 別マシン間の受け渡し
+
+操作元と接続先の間では、専用チャネル `operator-requests` で一覧、引受、引受の照合を区別します。一覧は対象ワークスペースの公開項目を最大4件返します。引受は受理時の最大64 KiBの指示と引受値を返し、照合は対象のIDだけを返します。要求と応答の対象、JSONの項目とサイズを確認します。指示と引受値は診断に表示しません。
+
+現行サーバーは通常のHTTP中継を提供し、専用チャネルを開く要求は拒否します。実際の受け口を追加する工程で、物理接続と依頼の現在性を照合する認証をつなぎ、能力 `operator-requests-v1` を広告します。`./scripts/smoke --machine-core` は配布ビルドでこの通信契約と現在のブリッジの動作を確認します。
