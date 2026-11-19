@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import { initialQuestionAnswers, type QuestionAnswer, type QuestionAnswers, type QuestionOrigin } from '../pane-questions';
+import {
+  initialQuestionAnswers, type Question, type QuestionAnswer, type QuestionAnswers,
+  type QuestionOrigin, type TableAnswer,
+} from '../pane-questions';
 import type { QuestionView } from '../question-screen';
 import type { UUID } from '../protocol';
 
@@ -17,6 +20,7 @@ const heading = ref<HTMLElement>();
 const composing = ref(false);
 const draft = shallowRef<QuestionAnswers>(Object.create(null));
 const record = computed(() => props.view.form);
+const dragging = shallowRef<{ field: string; item: string }>();
 let opener: HTMLElement | null = null;
 
 const feedback: Record<string, string> = {
@@ -65,6 +69,75 @@ function toggle(id: string, option: string, selected: boolean): void {
   update(id, next.length ? next : undefined);
 }
 
+type RankQuestion = Extract<Question, { type: 'rank' }>;
+
+function ranked(field: RankQuestion): RankQuestion['options'] {
+  const answer = draft.value[field.id];
+  if (!Array.isArray(answer)) return field.options;
+  const lookup = new Map(field.options.map(option => [option.value, option]));
+  return answer.map(id => lookup.get(id)!);
+}
+
+function moveRank(field: RankQuestion, item: string, to: number, control?: HTMLButtonElement): void {
+  if (props.view.busy || composing.value) return;
+  const order = ranked(field).map(option => option.value);
+  const from = order.indexOf(item);
+  if (from < 0 || from === to || to < 0 || to >= order.length) return;
+  order.splice(from, 1);
+  order.splice(to, 0, item);
+  const current = record.value;
+  const restoreFocus = control && document.activeElement === control;
+  update(field.id, order);
+  if (restoreFocus) {
+    void nextTick(() => {
+      const active = document.activeElement;
+      if (props.open && !props.view.busy && record.value === current && control.isConnected &&
+          (active === document.body || active === dialog.value)) {
+        control.focus({ preventScroll: true });
+      }
+    });
+  }
+}
+
+function startRankDrag(event: DragEvent, field: string, item: string): void {
+  if (props.view.busy || composing.value || !event.dataTransfer) {
+    event.preventDefault();
+    return;
+  }
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', item);
+  dragging.value = { field, item };
+}
+
+function allowRankDrop(event: DragEvent, field: string): void {
+  if (dragging.value?.field !== field || props.view.busy || composing.value) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+}
+
+function dropRank(event: DragEvent, field: RankQuestion, to: number): void {
+  const current = dragging.value;
+  dragging.value = undefined;
+  if (!current || current.field !== field.id) return;
+  event.preventDefault();
+  moveRank(field, current.item, to);
+}
+
+function tablePicks(id: string): TableAnswer | undefined {
+  const answer = draft.value[id];
+  return answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : undefined;
+}
+
+function tablePick(id: string, row: string): string {
+  return tablePicks(id)?.[row] ?? '';
+}
+
+function updateTable(id: string, row: string, option: string): void {
+  const next: TableAnswer = Object.assign(Object.create(null), tablePicks(id));
+  next[row] = option;
+  update(id, next);
+}
+
 function focusable(element: HTMLElement | null): element is HTMLElement {
   return !!element?.isConnected && !!element.getClientRects().length && !element.matches(':disabled');
 }
@@ -76,6 +149,7 @@ function dismiss(): void {
 watch(record, value => {
   draft.value = initialQuestionAnswers(value?.form);
   composing.value = false;
+  dragging.value = undefined;
 });
 
 watch(() => props.open, async (open) => {
@@ -129,10 +203,12 @@ onBeforeUnmount(() => dialog.value?.close());
         <legend>{{ field.label }} <small v-if="field.required">必須</small></legend>
         <p v-if="field.help" :id="`pane-question-help-${index}`" class="pane-question-description">{{ field.help }}</p>
         <textarea
-          v-if="field.type === 'text'"
+          v-if="field.type === 'text' || field.type === 'edit'"
           :aria-label="field.label"
           :aria-describedby="field.help ? `pane-question-help-${index}` : undefined"
           :aria-required="field.required"
+          :class="{ 'pane-question-edit-mono': field.type === 'edit' && field.mono !== false }"
+          :rows="field.type === 'edit' ? (field.rows ?? 6) : undefined"
           :value="value(field.id)"
           @input="update(field.id, ($event.target as HTMLTextAreaElement).value)"
         />
@@ -147,6 +223,79 @@ onBeforeUnmount(() => dialog.value?.close());
           <option value="">{{ field.required ? '選択してください' : '回答を省略' }}</option>
           <option v-for="choice in field.options" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
         </select>
+        <ol
+          v-else-if="field.type === 'rank'"
+          class="pane-question-rank"
+          :aria-label="field.label"
+          :aria-describedby="field.help ? `pane-question-help-${index}` : undefined"
+        >
+          <li
+            v-for="(choice, position) in ranked(field)"
+            :key="choice.value"
+            :draggable="!view.busy && !composing"
+            @dragstart="startRankDrag($event, field.id, choice.value)"
+            @dragover="allowRankDrop($event, field.id)"
+            @drop="dropRank($event, field, position)"
+            @dragend="dragging = undefined"
+          >
+            <div class="pane-question-rank-item">
+              <span>{{ choice.label }}</span>
+              <div class="pane-question-rank-controls">
+                <button
+                  type="button"
+                  class="quiet"
+                  :aria-label="`${choice.label} を上へ`"
+                  :aria-disabled="position === 0"
+                  @click="moveRank(field, choice.value, position - 1, $event.currentTarget as HTMLButtonElement)"
+                >↑</button>
+                <button
+                  type="button"
+                  class="quiet"
+                  :aria-label="`${choice.label} を下へ`"
+                  :aria-disabled="position === field.options.length - 1"
+                  @click="moveRank(field, choice.value, position + 1, $event.currentTarget as HTMLButtonElement)"
+                >↓</button>
+              </div>
+            </div>
+          </li>
+        </ol>
+        <div v-else-if="field.type === 'table'" class="pane-question-table-scroll">
+          <table :aria-label="field.label" :aria-describedby="field.help ? `pane-question-help-${index}` : undefined">
+            <thead>
+              <tr>
+                <th scope="col">{{ field.row_label ?? '項目' }}</th>
+                <th scope="col">{{ field.pick_label ?? '選択' }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in field.rows" :key="row.value">
+                <th scope="row">{{ row.label }}</th>
+                <td>
+                  <div v-if="field.options.length <= 5" class="pane-question-table-options">
+                    <label v-for="choice in field.options" :key="choice.value" class="pane-question-choice">
+                      <input
+                        type="radio"
+                        :name="`question-${index}-${row.value}`"
+                        :aria-label="`${row.label} – ${choice.label}`"
+                        :checked="tablePick(field.id, row.value) === choice.value"
+                        @change="updateTable(field.id, row.value, choice.value)"
+                      >
+                      <span>{{ choice.label }}</span>
+                    </label>
+                  </div>
+                  <select
+                    v-else
+                    :aria-label="row.label"
+                    :value="tablePick(field.id, row.value)"
+                    @change="updateTable(field.id, row.value, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option v-for="choice in field.options" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                  </select>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <label v-for="choice in field.type === 'multi' ? field.options : []" :key="choice.value" class="pane-question-choice">
           <input
             type="checkbox"
@@ -188,6 +337,9 @@ onBeforeUnmount(() => dialog.value?.close());
   width: 100%;
   resize: vertical;
 }
+.pane-question-fields .pane-question-edit-mono {
+  font-family: ui-monospace, monospace;
+}
 .pane-question-choice {
   display: flex;
   align-items: baseline;
@@ -195,5 +347,40 @@ onBeforeUnmount(() => dialog.value?.close());
 }
 .pane-question-choice input {
   width: auto;
+}
+.pane-question-rank {
+  padding-inline-start: 1.6rem;
+}
+.pane-question-rank-item,
+.pane-question-rank-controls,
+.pane-question-table-options {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.pane-question-rank-item {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.pane-question-rank li[draggable='true'] {
+  cursor: grab;
+}
+.pane-question-rank-controls button[aria-disabled='true'] {
+  opacity: .5;
+}
+.pane-question-table-scroll {
+  overflow-x: auto;
+}
+.pane-question-table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pane-question-table-scroll :is(th, td) {
+  padding: .4rem .5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.pane-question-table-options {
+  flex-wrap: wrap;
 }
 </style>

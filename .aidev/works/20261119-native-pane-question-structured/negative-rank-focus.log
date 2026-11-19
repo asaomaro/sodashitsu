@@ -1,0 +1,42 @@
+
+Running 1 test using 1 worker
+
+(node:3518677) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/pane-questions.spec.ts:119:1 › actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices
+  1) tests/pane-questions.spec.ts:119:1 › actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices
+
+    Error: expect(locator).toBeFocused() failed
+
+    Locator:  getByRole('dialog', { name: 'ペインからの質問' }).getByRole('list', { name: '優先順' }).getByRole('button', { name: '候補 A を上へ' })
+    Expected: focused
+    Received: inactive
+    Timeout:  8000ms
+
+    Call log:
+      - Expect "toBeFocused" getByRole('dialog', { name: 'ペインからの質問' }).getByRole('list', { name: '優先順' }).getByRole('button', { name: '候補 A を上へ' }) with timeout 8000ms
+      - waiting for getByRole('dialog', { name: 'ペインからの質問' }).getByRole('list', { name: '優先順' }).getByRole('button', { name: '候補 A を上へ' })
+        20 × locator resolved to <button type="button" class="quiet" data-v-69ade444="" aria-label="候補 A を上へ" aria-disabled="false">↑</button>
+           - unexpected value "inactive"
+
+
+      164 |   await move.press('Enter');
+      165 |   await expect(names).toHaveText(['候補 B', '候補 A', '候補 C']);
+    > 166 |   await expect(move).toBeFocused();
+          |                      ^
+      167 |   const items = list.getByRole('listitem');
+      168 |   await items.nth(0).dragTo(items.nth(2));
+      169 |   await expect(names).toHaveText(['候補 A', '候補 C', '候補 B']);
+        at /workspaces/sodashiitsu-rust/web/tests/pane-questions.spec.ts:166:22
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/pane-questions-actual-CLI--9457e-d-order-and-per-row-choices/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/pane-questions-actual-CLI--9457e-d-order-and-per-row-choices/error-context.md
+
+
+  1 failed
+    tests/pane-questions.spec.ts:119:1 › actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices

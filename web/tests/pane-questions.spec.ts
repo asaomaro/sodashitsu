@@ -8,7 +8,7 @@ const sodactl = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/
 const shell = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 const questionDialog = (page: Page) => page.getByRole('dialog', { name: 'ペインからの質問' });
 
-async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false) {
+async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false, questions?: unknown[]) {
   const id = randomUUID();
   const form = join(soda.directory, id + '.json');
   const result = join(soda.directory, id + '.result');
@@ -17,7 +17,7 @@ async function launch(page: Page, soda: Harness, title: string, timeout = 8000, 
   const pid = join(soda.directory, id + '.pid');
   await writeFile(form, JSON.stringify({
     title, intro: '一行目\n二行目',
-    questions: [
+    questions: questions ?? [
       { id: 'note', type: 'text', label: '回答メモ', required: true },
       { id: 'optional', type: 'text', label: '任意のメモ', required: false },
       { id: 'one', type: 'single', label: '任意の選択', required: false, options: [{ value: 'work', label: '作業' }] },
@@ -114,6 +114,80 @@ test('an existing dialog stays, closing leaves the question pending, and explici
   await dialog.getByRole('button', { name: '質問を取り消す' }).click();
   await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
   await expect(dialog).not.toBeVisible();
+});
+
+test('actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices', async ({ page, context, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const choices = [
+    { value: 'a', label: '候補 A' }, { value: 'b', label: '候補 B' }, { value: 'c', label: '候補 C' },
+  ];
+  const run = await launch(page, soda, '担当の決定', 20000, false, [
+    { id: 'draft', type: 'edit', label: '文面', required: true, text: '<b>初期文</b>', rows: 5 },
+    { id: 'clear', type: 'edit', label: '任意の文面', required: false, text: '削除する' },
+    { id: 'priority', type: 'rank', label: '優先順', required: true, options: choices, default: ['b', 'c', 'a'] },
+    {
+      id: 'assignment', type: 'table', label: '行の担当', required: true,
+      options: choices.slice(0, 2), default: 'a', row_label: '作業', pick_label: '担当',
+      rows: [{ value: 'top', label: '一行目', default: 'b' }, { value: '__proto__', label: '二行目' }],
+    },
+    {
+      id: 'large', type: 'table', label: '詳細の担当', required: true,
+      options: [...choices, { value: 'd', label: '候補 D' }, { value: 'e', label: '候補 E' }, { value: 'f', label: '候補 F' }],
+      rows: [{ value: 'detail', label: '詳細行' }],
+    },
+  ]);
+  const dialog = questionDialog(page);
+  await expect(dialog.getByRole('heading', { name: '担当の決定' })).toBeVisible();
+  const edit = dialog.getByRole('textbox', { name: '文面', exact: true });
+  await expect(edit).toHaveValue('<b>初期文</b>');
+  await expect(edit).toHaveAttribute('rows', '5');
+  const submit = dialog.getByRole('button', { name: '回答を送る' });
+  await edit.fill('');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('必須の回答');
+  await edit.focus();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: '仮', selectionStart: 1, selectionEnd: 1 });
+  await expect(submit).toBeDisabled();
+  await cdp.send('Input.insertText', { text: '編集済み' });
+  await edit.press('Enter');
+  await edit.pressSequentially('EDITED_INPUT_ONLY  ');
+  await dialog.getByRole('textbox', { name: '任意の文面' }).fill('');
+  const list = dialog.getByRole('list', { name: '優先順' });
+  const names = list.locator('li .pane-question-rank-item > span');
+  await expect(names).toHaveText(['候補 B', '候補 C', '候補 A']);
+  const move = list.getByRole('button', { name: '候補 A を上へ' });
+  await move.focus();
+  await move.press('Enter');
+  await expect(names).toHaveText(['候補 B', '候補 A', '候補 C']);
+  await expect(move).toBeFocused();
+  const items = list.getByRole('listitem');
+  await items.nth(0).dragTo(items.nth(2));
+  await expect(names).toHaveText(['候補 A', '候補 C', '候補 B']);
+  const table = dialog.getByRole('table', { name: '行の担当' });
+  await expect(table.getByRole('columnheader', { name: '作業' })).toBeVisible();
+  await expect(table.getByRole('radio', { name: '一行目 – 候補 B' })).toBeChecked();
+  await expect(table.getByRole('radio', { name: '二行目 – 候補 A' })).toBeChecked();
+  await table.getByRole('radio', { name: '一行目 – 候補 A' }).check();
+  await table.getByRole('radio', { name: '二行目 – 候補 B' }).check();
+  const select = dialog.getByRole('combobox', { name: '詳細行' });
+  await expect(select).toHaveValue('a');
+  await select.selectOption('f');
+  await submit.click();
+  await expect.poll(run.result).toEqual({
+    status: 'answered', edited: ['draft', 'clear'],
+    answers: {
+      draft: '編集済み\nEDITED_INPUT_ONLY', clear: '', priority: ['a', 'c', 'b'],
+      assignment: { top: 'a', ['__proto__']: 'b' }, large: { detail: 'f' },
+    },
+  });
+  await expect(dialog).not.toBeVisible();
+  await expect(input(page)).toBeFocused();
+  expect(wire.bytes().toString('utf8')).not.toContain('EDITED_INPUT_ONLY');
+  expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(1);
 });
 
 test('another browser can resolve a question, then reconnect restores one pending form without replay', async ({ page, context, soda }) => {
