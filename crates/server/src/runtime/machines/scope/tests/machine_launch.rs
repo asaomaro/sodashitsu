@@ -1068,8 +1068,17 @@ impl PromptReporter {
         use sodashitsu_protocol::pane_invocation::{Capability, Reply, Request};
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
         let mut request = Request::status(self.target, Capability::new(*self.capability.bytes()));
+        let timeout = if matches!(
+            &operation,
+            sodashitsu_protocol::pane_invocation::Operation::ProjectEditSave
+        ) {
+            sodashitsu_protocol::pane_invocation::project_read::EXCHANGE_TIMEOUT
+                + Duration::from_secs(1)
+        } else {
+            WAIT
+        };
         request.operation = operation;
-        tokio::time::timeout(WAIT, async {
+        tokio::time::timeout(timeout, async {
             let socket = tokio::net::UnixStream::connect_addr(&self.socket)
                 .await
                 .unwrap();
@@ -1650,17 +1659,89 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
     .await
     .unwrap();
     assert_eq!(final_version, Some(Version::of(b"")));
-    assert!(fs::read(file).unwrap().is_empty());
+    assert!(fs::read(&file).unwrap().is_empty());
     assert_eq!(fs::read(a_file).unwrap(), b"local A");
-    a.server
+
+    let request = read.encode().unwrap();
+    let (_, body) = reporter
+        .project_exchange(Operation::ProjectEditRead, Some(&request))
+        .await;
+    let Some(pane_edit::Reply::Read {
+        path,
+        document_id: Some(document_id),
+        version,
+        ..
+    }) = pane_edit::Reply::parse_for(&read, &body)
+    else {
+        panic!("expected a new edit ticket for the saved file");
+    };
+    let write = pane_edit::Request::Save {
+        path,
+        document_id,
+        version,
+        text: Text::parse("confirmed on B").unwrap(),
+    };
+    let body = write.encode().unwrap();
+    {
+        let (prepared, release) = services.relay.pause_next_before_send();
+        let waiting = reporter.project_exchange(Operation::ProjectEditSave, Some(&body));
+        tokio::pin!(waiting);
+        tokio::select! {
+            _ = &mut waiting => panic!("the client finished before the send gate"),
+            entered = tokio::time::timeout(WAIT, prepared) => entered.unwrap().unwrap(),
+        }
+        let (ack, result) = waiting.await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            Reply::parse(&result),
+            Some(Reply::Rejected(Failure::Unavailable)),
+            "a pending SSH channel with no DATA must be a known refusal"
+        );
+        let remaining = broker.project_access(target).unwrap();
+        assert!(matches!(broker.project_access(target), Err(Error::Busy)));
+        assert!(fs::read(&file).unwrap().is_empty());
+        release.send(()).unwrap();
+        drop(remaining);
+    }
+
+    let (accepted, release) = b
+        .server
         .shared
-        .panes
-        .call(
-            a.secret(),
-            crate::runtime::panes::Operation::Stop(target.pane_id, target.run_id, grant),
-        )
-        .await
-        .unwrap();
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_next_edit_response();
+    {
+        let waiting = reporter.project_exchange(Operation::ProjectEditSave, Some(&body));
+        tokio::pin!(waiting);
+        tokio::select! {
+            _ = &mut waiting => panic!("the client finished before B accepted the save"),
+            accepted = tokio::time::timeout(WAIT, accepted) => accepted.unwrap().unwrap(),
+        }
+        a.server
+            .shared
+            .panes
+            .call(
+                a.secret(),
+                crate::runtime::panes::Operation::Stop(target.pane_id, target.run_id, grant),
+            )
+            .await
+            .unwrap();
+        let (ack, result) = waiting.await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            Reply::parse(&result),
+            Some(Reply::Rejected(Failure::OutcomeUnknown))
+        );
+    }
+    let _ = release.send(());
+    tokio::time::timeout(WAIT, async {
+        while fs::read(&file).unwrap() != b"confirmed on B" {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
     let (ack, body) = reporter
         .project_exchange(Operation::ProjectEditStatus, None)
         .await;

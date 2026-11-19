@@ -19,3 +19,31 @@ sodactlの66件が通過した。標準入力を接続前に検査し、空本�
 ## T5 実OpenSSHと配布CLIの結合
 
 隔離したA/B、システムOpenSSH、同梱sodactl、実PTYを使用した。RustとNode.jsの拡張から各2件の担当を起動し、4ペインで最大512 KiBのUTF-8・CRLFを読み取り、版と本文を検証し、Bだけに書き込んだ。違う版に対する明示拒否の後に元の正しい票を使い、受付と保存済みの版を分けて確認した。読取り後にBのファイルを差し替えた場合、結果は `file_changed` と効果なしで、外部変更を保った。読取りと一覧で2枠を占有すると編集用読取りもbusyになった。停止後と回線切断後の拒否、既存読取り4件・一覧8件・検索8件も通過した。
+
+## 配布用ビルド R1
+
+隔離した作業ツリーのコミット `3536f87` と専用HOMEでRust延べ240件、Node.js SDK 14件、実プロセス結合4種が通過した。Rustはスモーク本体の231件と、`json` featureを明示した同じコミットのペインプロトコル9件。スモーク本体のプロトコル起動ではfeature省略により0件だったため、補足の実行記録を確認した。恒久のスモーク設定52件はバイト単位で復元し、検証に使ったツリーに追跡差分はない。 [スモーク生ログ](external-machine-operator-project-edit-a-r1.log) [実行証跡](external-machine-operator-project-edit-a-r1.json) [プロトコル試験](external-protocol-r1.log)
+
+- AC1 実PTYの担当だけが編集できる。通常ペインと停止後の拒否、通常の読み取り・一覧・検索を確認した。
+- AC2 4ペインで最大512 KiB、UTF-8とCRLF、空本文、古い版と物理変更、票・位置の不一致を確認した。
+- AC3 実Unixソケットと実OpenSSHを使い、既存の2枠との共有、別の入口の拒否と実接続の回収を確認した。
+- AC4 送信前の拒否、Bの受付後の応答喪失、同じ票の状態と確定版、明示的な競合をそれぞれ確認した。
+- AC5 実RustとNode.js拡張の4件の担当からBを書き換え、Aの同じ相対位置の内容が残ることを確認した。
+
+```text
+smoke: pass (exit 0)
+```
+
+## 最終独立レビュー R1 の修正
+
+実ペインのUnixソケットで、A側のリレーを物理DATAの前に止めた。保存は明示的な `unavailable` を返し、Bのファイルは変わらなかった。ソケットが終了した後もRelayが同時枠を保持し、未送信のチャネルを回収するまで二件枠が増えないことを確認した。Bの受理後に同じAペインを停止した試験では、ソケットは `outcome_unknown` を返し、Bは受理済みの本文を保存した。Aの停止後は照会を拒否した。
+
+開設待ちから未送信を返す分岐を一時的に外すと、同じ実ペイン試験で以下のとおり不明を返して失敗した。変更を復元してバイト単位で一致を確認した。
+
+```text
+thread 'runtime::machines::scope::tests::machine_launch::actual_operator_edit_relay_tracks_unsent_and_lost_save_replies' (237047) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:1695:9:
+assertion `left == right` failed: a pending SSH channel with no DATA must be a known refusal
+  left: Some(Rejected(OutcomeUnknown))
+ right: Some(Rejected(Unavailable))
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 804 filtered out; finished in 10.08s
+```

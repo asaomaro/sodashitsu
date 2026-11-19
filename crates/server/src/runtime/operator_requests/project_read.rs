@@ -141,6 +141,9 @@ impl Access {
         use OperatorFailure::{Before, Unconfirmed};
 
         let deadline = deadline.min(self.scope.expires.into());
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Before(Error::Unavailable));
+        }
         tokio::time::timeout_at(deadline, self.validate(broker))
             .await
             .map_err(|_| Before(Error::Unavailable))?

@@ -338,12 +338,52 @@ async fn forward(
         let _ = reply.send(Err(Failure::Before(Error::Unavailable)));
         return true;
     }
-    // Open is already bounded and owned by the link. Await its typed result so
-    // this job retains the channel if the HTTP caller disappears mid-open.
-    let started = if exchange.uses_held_login() {
-        scope.begin_held_operator_channel(&caller).await
-    } else {
-        scope.begin_channel(&caller, exchange.kind()).await
+    let project_save = matches!(
+        &exchange,
+        Exchange::Operator {
+            mutates: true,
+            run: Some(_),
+            ..
+        }
+    );
+    // This phase cannot send DATA. Keep ownership of the possibly pending
+    // open even if its caller has already received a definite refusal.
+    let opening = async {
+        let stream = if exchange.uses_held_login() {
+            scope.begin_held_operator_channel(&caller).await?
+        } else {
+            scope.begin_channel(&caller, exchange.kind()).await?
+        };
+        #[cfg(test)]
+        {
+            let pause = owner.before_send_pause.lock().unwrap().take();
+            if let Some((entered, resumed)) = pause {
+                let _ = entered.send(());
+                let _ = resumed.await;
+            }
+        }
+        Ok(stream)
+    };
+    let cannot_send = async {
+        tokio::select! { biased;
+            error = cancelled(owner, &scope, &caller, &exchange) => error,
+            _ = exchange.run_ended() => Error::Closed,
+            _ = tokio::time::sleep_until(deadline) => Error::Unavailable,
+        }
+    };
+    tokio::pin!(opening);
+    let started = tokio::select! { biased;
+        started = &mut opening => started,
+        error = cannot_send, if project_save => {
+            let _ = reply.send(Err(Failure::Before(error)));
+            if let Ok(stream) = opening.await {
+                let retired = stream.retired();
+                stream.abort_unsent();
+                drop(stream);
+                return retired.await || scope.physical_drained().await;
+            }
+            return true;
+        }
     };
     let stream = match started {
         Ok(stream) => stream,
@@ -353,14 +393,6 @@ async fn forward(
         }
     };
     let retired = stream.retired();
-    #[cfg(test)]
-    {
-        let pause = owner.before_send_pause.lock().unwrap().take();
-        if let Some((entered, resumed)) = pause {
-            let _ = entered.send(());
-            let _ = resumed.await;
-        }
-    }
     let fence = Arc::new(SendFence {
         run_gate: exchange.run_send_gate(),
         check: Box::new({

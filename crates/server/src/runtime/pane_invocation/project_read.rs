@@ -7,6 +7,9 @@ use sodashitsu_workspace_files::{pane_edit, pane_listing, pane_search};
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
+const SAVE_RELAY_MARGIN: Duration = Duration::from_millis(500);
+const SAVE_REPLY_MARGIN: Duration = Duration::from_millis(100);
+
 pub(super) async fn serve(
     shared: Arc<Shared>,
     mut reader: BufReader<ReadHalf<'_>>,
@@ -86,13 +89,21 @@ pub(super) async fn serve(
         Err(reason) => Err(reason),
         Ok(input) => {
             let saving = matches!(&input, FileQuery::Edit(pane_edit::Request::Save { .. }));
-            let exchange = execute(&shared, &access, input, exchange_deadline, saving);
+            let (relay_deadline, observer_deadline) = if saving {
+                (
+                    exchange_deadline - SAVE_RELAY_MARGIN,
+                    exchange_deadline - SAVE_REPLY_MARGIN,
+                )
+            } else {
+                (exchange_deadline, exchange_deadline)
+            };
+            let exchange = execute(&shared, &access, input, relay_deadline, saving);
             tokio::select! { biased;
                 _ = shutdown.wait_for(|status| *status != Status::Running) => return,
                 // The save relay observes whether DATA started when the run ends.
                 _ = access.ended(), if !saving => Err(Failure::StalePane),
                 _ = reader.read_u8() => return,
-                result = tokio::time::timeout_at(exchange_deadline, exchange) => {
+                result = tokio::time::timeout_at(observer_deadline, exchange) => {
                     result.unwrap_or_else(|_| Err(unconfirmed(saving, Failure::Unavailable)))
                 },
             }

@@ -305,6 +305,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
+        denied(edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH), 1)
 
         _, _, env = runs[2]
         moved = project.with_name("previous-project")
@@ -420,7 +421,8 @@ def main():
                       "partial_searches": 4, "same_path_remains_local": True,
                       "searches_share_capacity": True,
                       "read_and_list_share_capacity": True, "stopped_pane_denied": True,
-                      "closed_app_denied": True, "physical_replacement_denied": True, "disconnected_denied": True}))
+                      "closed_app_denied": True, "closed_app_edit_denied": True,
+                      "physical_replacement_denied": True, "disconnected_denied": True}))
 
 
 if __name__ == "__main__":
