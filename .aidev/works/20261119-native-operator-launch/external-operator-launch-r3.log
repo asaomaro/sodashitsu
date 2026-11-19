@@ -1,0 +1,23 @@
+smoke: 20261119-native-operator-launch
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --operator-launch
+
+running 32 tests
+.................... 20/32
+linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin --- FAILED
+...........
+failures:
+
+---- linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin stdout ----
+
+thread 'linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin' (2825103) panicked at crates/pty/src/linux/observation/tests.rs:87:10:
+called `Result::unwrap()` on an `Err` value: Limit
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin
+
+test result: FAILED. 31 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.85s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+smoke: fail (exit 101)

@@ -79,3 +79,5 @@ PJファイルfamily受入: 20261117-native-workspace-filesの3子と親全12AC�
 **Linux のペイン内質問を受け入れた。** 実行中のペインから `sodactl ask` を呼び、登録した通常WebSocketがテキスト・単一選択・複数選択に回答する。配布用 `4cd7f89` のRust824件と実起動1本、負対照6件、独立最終再レビューの指摘0件を確認した。Vue描画、追加フォーム・メディア、SSH中継は後続。[検証記録](../../.aidev/works/20261119-native-pane-questions/test-result.md)
 
 **このPCのVue画面でLinuxのペイン内質問に回答できる。** 実CLIからテキスト・単一選択・複数選択を受け付け、回答・取消、競合・再接続、期限と撤回、端末入力の分離を実ブラウザーで確認した。配布用 `09f6129` のRust17件・Vue521件・Chromium5件と最終独立再レビューの指摘0件を確認した。SSH先、追加フォーム・メディア、TUIは後続。[利用手順](../pane-questions.md) [検証記録](../../.aidev/works/20261119-native-pane-questions-web/test-result.md)
+
+**Linuxの操作元で、引き受けた依頼から実PTYを起動できる。** 同じ通常ログインと実WebSocketで引き受けた人が明示操作すると、設定したプロジェクトでClaude CodeまたはCodexを新しいタブに一度だけ起動する。配布用 `060b3ea` でRust809件と実起動1件、独立最終R3の指摘0件。拡張からの依頼、SSH中継・画面・追加指示の結線はT7で続ける。 [利用手順](../operator-requests.md) [検証記録](../../.aidev/works/20261119-native-operator-launch/test-result.md)

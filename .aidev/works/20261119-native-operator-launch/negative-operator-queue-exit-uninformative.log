@@ -1,0 +1,8 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.48s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_precedes_new_stop ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 723 filtered out; finished in 0.51s

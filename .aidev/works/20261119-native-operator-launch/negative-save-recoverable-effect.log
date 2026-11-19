@@ -1,0 +1,33 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+warning: variable does not need to be mutable
+   --> crates/server/src/runtime/storage.rs:521:17
+    |
+521 |             let mut report = settle_domain(operation).await;
+    |                 ----^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.56s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::http::work::operator::tests::launch::actual_operator_save_timeout_is_reported_when_current_storage_is_verified ... FAILED
+
+failures:
+
+---- runtime::http::work::operator::tests::launch::actual_operator_save_timeout_is_reported_when_current_storage_is_verified stdout ----
+
+thread 'runtime::http::work::operator::tests::launch::actual_operator_save_timeout_is_reported_when_current_storage_is_verified' (2842296) panicked at crates/server/src/runtime/http/work/operator/tests/launch.rs:48:18:
+called `Result::unwrap()` on an `Err` value: reqwest::Error { kind: Request, url: "http://127.0.0.1:36503/api/v1/work/operator-request", source: hyper_util::client::legacy::Error(SendRequest, hyper::Error(IncompleteMessage)) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::work::operator::tests::launch::actual_operator_save_timeout_is_reported_when_current_storage_is_verified
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 719 filtered out; finished in 5.25s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

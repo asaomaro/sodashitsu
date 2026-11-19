@@ -1,10 +1,11 @@
 schema: 11
 slug: native-operator-launch
-current: coding
-approved: [requirements, research, design, architecture, tasks, coding]
+current: deliver
+approved: [requirements, research, design, architecture, tasks, coding, test, review, deliver]
 mode: autonomous
 profile: full
 humanGates: []
 maxSendBacks: 3
 dependsOn: [20261119-native-operator-requests, 20261117-native-extension-tasks]
 harnessRev: 197e65302d9d
+harnessRevDelivered: 197e65302d9d

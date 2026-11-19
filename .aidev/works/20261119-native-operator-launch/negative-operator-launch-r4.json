@@ -1,0 +1,25 @@
+{
+  "product_head": "2fa4aa2ee47dfb19a139a9f2d4ed122bce7691c1",
+  "trials": [
+    {
+      "test": "actual_operator_save_faults_if_recovery_reads_a_replaced_state_file",
+      "exit": 101,
+      "expected_marker": "a detached state file must fault the service: Elapsed",
+      "log_sha256": "86c995e43851a06fcc0fc30a45c27a9f883e33b77331159b1b50e3414738d44e"
+    },
+    {
+      "test": "terminal_operation_admitted_behind_pending_operator_save_does_not_wait_for_disk",
+      "exit": 101,
+      "expected_marker": "Elapsed(())",
+      "log_sha256": "c2b5c4d0c3392c8cffa07ed1a8fdfa688c97e9e1b70a76986e60a0675ba645f0"
+    },
+    {
+      "test": "terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first",
+      "exit": 101,
+      "expected_marker": "the real PTY saw inputs out of order",
+      "log_sha256": "23bd66050df82a490d0b6a206b4f761770ab6cccd88ce58ecfc988edcdbd2975"
+    }
+  ],
+  "exit_fixture_sha256": "064bb46204d1f58b4a5e10228906c9cce20ea4ab43ef0e562215d60419250165",
+  "external_tracked_clean": true
+}

@@ -1,0 +1,24 @@
+{
+  "product_head": "e9608fa2b02b5f5c1bbe843ced6eeedd049f87b8",
+  "trials": [
+    {
+      "test": "actual_operator_save_wait_keeps_other_pane_subscription_input_and_stop_available",
+      "exit": 101,
+      "expected_marker": "Elapsed(())",
+      "log_sha256": "3812d75ac66e0a8b50cbb0bf1ae0f67731138e99591b6859f957b9995458a73a"
+    },
+    {
+      "test": "actual_operator_save_timeout_is_reported_when_current_storage_is_verified",
+      "exit": 101,
+      "expected_marker": "IncompleteMessage",
+      "log_sha256": "972a289bbaf58400a4bf392dd2553706eec662ba0a474f85dc6ab3e613c70af9"
+    },
+    {
+      "test": "project_identity_is_checked_by_the_child_after_pty_preparation",
+      "exit": 101,
+      "expected_marker": "child accepted a former project directory",
+      "log_sha256": "757e44a267f01bd514797e3ccf4a8301f20e0148bcf4ade7252ab2c0006c2be5"
+    }
+  ],
+  "external_tracked_clean": true
+}

@@ -65,3 +65,11 @@ test result: FAILED. 719 passed; 1 failed
 `473ad29` を隔離worktreeに固定し、恒久の `--operator-launch` を正式なaidev smokeで実行した。PTY38件、タスク35件、サーバーとruntime729件のRust802件、実起動1本が成功した。共有32枠を維持する試験も通り、追跡差分なしと恒久47設定の元のバイト列を確認した。[再検証の生出力](external-operator-launch-r5.log) [検証情報](external-operator-launch-r5.json) [共有32枠の修正前](external-operator-launch-r4.log)
 
 最終R1の対策を個別に外した。保存中の別キューを塞ぐと実WebSocket購読がタイムアウトし、変更なしの保存失敗の扱いを止めるとAPIが途中で切断された。PTY準備後の子の照合だけを外すと以前のプロジェクトで実行された。隔離差分はいずれも復元した。[保存待ち](negative-save-blocking-live-queue.log) [保存失敗](negative-save-recoverable-effect.log) [子プロセスの照合](negative-pty-child-directory-guard.log) [検証情報](negative-operator-launch-r3.json)
+
+## R2指摘の再検証
+
+- `2fa4aa2` の隔離配布用R6で、Rust 804件と実起動1件が通った。現行の状態ファイルを開いた後の置換を試験し、ファイルとリースを照合して停止することを確認した。 [記録](external-operator-launch-r6.json)
+- 入口と出口を独立に再現した。入口では振り分けを外すと、実WSの購読が先行する通常編集の保留中に別キューへ受理されず、受理の検査が失敗した。修正後は受付に続き、起動の保存中にも購読が完了した。出口では受理順の処理をしないと、実PTYの順序が `shared → live` へ逆転した。再読取りで安定性と名前の照合を外すと、切り離した古いFDの内容で通常運転へ戻り、停止の検査が失敗した。 [記録](negative-operator-launch-r4.json) [入口](negative-operator-queue-entry.log) [出口](negative-operator-queue-exit.log) [再読取](negative-operator-recovery-detached-file.log)
+- 最初の出口試験は、後から受理した非同期停止が処理を追い越しても通った。シェルが読んだ二行を比較する試験へ改めた。 [参考ログ](negative-operator-queue-exit-uninformative.log)
+- `943f676` のR7では並行開発の画像上限試験が、上限超過の早期拒否後も本文を送り続けて `BrokenPipe` になった。サイズを宣言した時点のHTTP 413を直接読む試験へ修正した。 [R7失敗](external-operator-launch-r7.log)
+- `060b3ea` のR8はRust 809件（PTY 38、tasks 35、server 729＋runtime 7）と実バイナリの起動1件が成功した。隔離作業ツリーの追跡差分は空で、恒久smoke設定48本をバイト一致で復元した。 [R8記録](external-operator-launch-r8.json) [生出力](external-operator-launch-r8.log)

@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 11s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes ... FAILED
+
+failures:
+
+---- runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes stdout ----
+
+thread 'runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes' (2640610) panicked at crates/server/src/runtime/http/work/operator/tests/launch.rs:189:5:
+assertion `left == right` failed
+  left: ["/tmp/soda-operator-negative-home-iwypj_y4/soda-agent-http-cdaab823-946a-473a-943e-8ec00167c99a", "5c1e9c70-813b-4c40-929a-ebc49ea0c7b3", "ca234545-ec04-4d13-b01f-e121c095b710", "2640618", "0", "unset", "unset", "dumb", "tty"]
+ right: ["/tmp/soda-operator-negative-home-iwypj_y4/soda-agent-http-cdaab823-946a-473a-943e-8ec00167c99a", "5c1e9c70-813b-4c40-929a-ebc49ea0c7b3", "ca234545-ec04-4d13-b01f-e121c095b710", "2640618", "0", "unset", "unset", "xterm-256color", "tty"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::work::operator::tests::launch::actual_operator_launch_once_after_commit_and_supports_other_panes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 714 filtered out; finished in 0.19s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

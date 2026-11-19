@@ -1,0 +1,24 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.35s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first ... FAILED
+
+failures:
+
+---- runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first stdout ----
+
+thread 'runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first' (3077860) panicked at crates/server/src/runtime/http/work/operator/tests/launch.rs:709:5:
+assertion `left == right` failed: the real PTY saw inputs out of order
+  left: "shared\nlive\n"
+ right: "live\nshared\n"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::http::work::operator::tests::launch::terminal_input_admitted_before_operator_save_ends_reaches_the_pty_first
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 723 filtered out; finished in 0.13s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
