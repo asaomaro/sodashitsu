@@ -1,4 +1,4 @@
-"""Read and list B's project from real A operator PTYs with the shipped Rust CLI."""
+"""Read, list, and search B's project from real A PTYs using the shipped Rust CLI."""
 from contextlib import contextmanager
 import json
 import os
@@ -36,7 +36,7 @@ result = pathlib.Path('read-result-' + pane)
 pathlib.Path({PATH!r}).write_text('operation-side contents')
 pathlib.Path('only-in-a.txt').touch()
 pathlib.Path('docs').mkdir(exist_ok=True)
-pathlib.Path('docs/only-in-a.txt').touch()
+pathlib.Path('docs/only-in-a.txt').write_text('Needle [literal] on A')
 
 def call(*arguments):
     command = subprocess.run([{sodactl!r}, 'work', 'file', *arguments],
@@ -45,7 +45,9 @@ def call(*arguments):
 
 evidence = {{'read': call('read', '--path', {PATH!r}),
              'root': call('list'),
-             'docs': call('list', '--path', 'docs')}}
+             'docs': call('list', '--path', 'docs'),
+             'names': call('search', '--query', 'ONLY-IN-B', '--mode', 'name', '--path', 'docs'),
+             'text': call('search', '--path', 'docs', '--query', 'needle [literal]')}}
 staged = result.with_suffix('.tmp')
 staged.write_text(json.dumps(evidence))
 staged.replace(result)
@@ -62,6 +64,11 @@ def cli(sodactl, env, path):
 def cli_list(sodactl, env, path=None):
     args = [] if path is None else ["--path", path]
     return subprocess.run([sodactl, "work", "file", "list", *args],
+                          env=env, capture_output=True, text=True, timeout=14)
+
+
+def cli_search(sodactl, env, *args):
+    return subprocess.run([sodactl, "work", "file", "search", *args],
                           env=env, capture_output=True, text=True, timeout=14)
 
 
@@ -164,6 +171,14 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             nested = output(calls["docs"])
             assert nested == {"path": "docs", "entries": [{"name": "only-in-b.txt", "kind": "file"}],
                               "limited": False, "skipped": 1}
+            names = output(calls["names"])
+            assert not names["limited"] and names["matches"] == [
+                {"path": "docs/only-in-b.txt", "line": None, "snippet": None},
+            ]
+            text = output(calls["text"])
+            assert not text["limited"] and text["matches"] == [
+                {"path": "docs/only-in-b.txt", "line": 2, "snippet": "Needle [literal] on B"},
+            ]
             ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
             runs.append((row, location, recorded))
 
@@ -172,6 +187,16 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             result = cli_list(sodactl, env)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
+            result = cli_search(sodactl, env, "--query", "needle")
+            denied(result, 1)
+            assert json.loads(result.stderr)["error"]["message"] == "busy"
+        denied(cli_search(sodactl, {}, "--query", "needle"), 1)
+        denied(cli_search(sodactl, env, "--path", "docs"), 2)
+        denied(cli_search(sodactl, env, "--query", "needle", "--query", "other"), 2)
+        denied(cli_search(sodactl, env, "--query", "needle", "--path", "../docs"), 2)
+        sensitive = cli_search(sodactl, env, "--query", "needle", "--path", "docs", "--case-sensitive")
+        assert sensitive.returncode == 0 and not sensitive.stderr
+        assert not json.loads(sensitive.stdout)["matches"]
         denied(cli_list(sodactl, {}, "docs"), 1)
         denied(cli_list(sodactl, env, "../docs"), 2)
         denied(cli_list(sodactl, env, "missing-directory"), 1)
@@ -194,6 +219,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         assert status == 200
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
+        denied(cli_search(sodactl, env, "--query", "needle"), 1)
 
         row, _, env = runs[1]
         status, _, catalogue = ssh.http(burl, "POST", "/api/v1/apps/catalog",
@@ -215,6 +241,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         ssh.until(closed)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
+        denied(cli_search(sodactl, env, "--query", "needle"), 1)
 
         _, _, env = runs[2]
         moved = project.with_name("previous-project")
@@ -222,6 +249,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         try:
             project.mkdir(mode=0o700)
             (project / PATH).write_text("replacement contents")
+            denied(cli_search(sodactl, env, "--query", "needle"), 1)
             denied(cli_list(sodactl, env), 1)
             denied(cli(sodactl, env, PATH), 1)
         finally:
@@ -253,6 +281,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         assert not peer.errors
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
+        denied(cli_search(sodactl, env, "--query", "needle"), 1)
     finally:
         remote_screen.close()
         screen.close()
@@ -270,7 +299,7 @@ def main():
         (project / PATH).write_text(BODY)
         (project / "only-in-b.txt").touch()
         (project / "docs").mkdir()
-        (project / "docs/only-in-b.txt").touch()
+        (project / "docs/only-in-b.txt").write_text("first line\nNeedle [literal] on B")
         (project / "docs/skip-link").symlink_to("only-in-b.txt")
         bstate = root / "B"
         workspace, receipts, btoken = seed(bstate, env, root, project, rust, node, observe=True)
@@ -299,7 +328,8 @@ def main():
             b.send_signal(signal.SIGTERM)
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
     print(json.dumps({"actual_open_ssh_project_read": True, "sdk_runs": ["rust", "node", "rust", "node"],
-                      "utf8_bytes": len(BODY.encode()), "directory_listings": 8,
+                      "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
+                      "searches_share_capacity": True,
                       "read_and_list_share_capacity": True, "stopped_pane_denied": True,
                       "closed_app_denied": True, "physical_replacement_denied": True, "disconnected_denied": True}))
 

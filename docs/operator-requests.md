@@ -101,3 +101,15 @@ sodactl work file read --path src/lib.rs
 同じ担当のペインで `sodactl work file list` を実行すると、Bのプロジェクトのルートを一覧できます。サブディレクトリは `sodactl work file list --path src` のように相対パスで指定します。
 
 標準出力は一件のJSONです。`entries` に名前と種類が入り、種類は `directory` または `file` です。上限で途中までの一覧になった場合は `limited` が `true` になります。`skipped` はシンボリックリンクなどを除いた項目数です。本文の読み取りと一覧を合わせて、操作元のサーバーで同時に2件まで処理できます。
+
+### 接続先のファイル名と本文を検索する
+
+同じ担当のペインから実行します。既定はBのプロジェクトのルートの本文を、大文字と小文字を区別せずに検索します。
+
+```sh
+sodactl work file search --query TODO
+sodactl work file search --query notes --mode name --path docs
+sodactl work file search --query TODO --path docs --case-sensitive
+```
+
+検索語はUTF-8のリテラルな文字列で、最大256バイトです。結果は `matches`、`limited`、`skipped` を含むJSONを一件返します。本文検索では一致した相対パス、行番号、スニペットを返します。名前検索では行番号とスニペットに `null` が入ります。取得できる結果は最大100件です。検索、一覧、本文読み取りは合わせて同時に2件までです。
