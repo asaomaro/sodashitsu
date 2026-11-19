@@ -6,7 +6,7 @@ import type { DeferredOperation } from '../machine-leave';
 const props = defineProps<{
   open: boolean;
   machines: readonly MachineRow[];
-  workspaces: readonly MachineWorkspace[];
+  workspaces: readonly Pick<MachineWorkspace, 'workspace_id' | 'label' | 'label_truncated'>[];
   machine: string;
   workspace: string;
   currentLabel: string;

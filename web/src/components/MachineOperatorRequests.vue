@@ -13,7 +13,7 @@ const props = defineProps<{
   machine: string;
   current: () => boolean;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; openLocation: [location: OperatorLocation] }>();
 
 const MAX_ROWS = 100;
 const MAX_STARTS = 2;
@@ -139,6 +139,11 @@ function canLaunch(row: OperatorRequest): boolean {
     (previous !== undefined || results.value.size < MAX_ROWS);
 }
 
+function openLocation(id: UUID): void {
+  const location = results.value.get(id)?.location;
+  if (location && current() && props.open) emit('openLocation', location);
+}
+
 async function launch(row: OperatorRequest): Promise<void> {
   if (!current() || !canLaunch(row)) return;
   const reference = { operation_id: crypto.randomUUID(), request_id: row.request_id };
@@ -191,6 +196,8 @@ onBeforeUnmount(() => { lifetime.abort(); dialog.value?.close(); });
         </div>
         <button v-if="entries.includes(row) && row.state === 'pending' && (!results.has(row.request_id) || results.get(row.request_id)?.retry)"
           type="button" :disabled="!canLaunch(row)" @click="void launch(row)">このPCで起動</button>
+        <button v-if="results.get(row.request_id)?.location" type="button" class="quiet"
+          @click="openLocation(row.request_id)">このPCのペインを開く</button>
       </li>
     </ul>
     <footer>

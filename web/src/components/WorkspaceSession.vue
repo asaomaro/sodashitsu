@@ -507,7 +507,7 @@ async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | 
   const pane = explicitPane ?? workspacePane(id);
   if (!pane || !ready.value) return false;
   if (explicitPane && !items.value.some(item => item.workspace.id === id && item.pane.id === explicitPane)) return false;
-  if (current.value?.workspace.id === id) return true;
+  if (current.value?.workspace.id === id && (!explicitPane || current.value.pane.id === explicitPane)) return true;
   workspaceUnavailable.value = false;
   const previous = selected.value, request = selectionRequest + 1;
   const accepted = await choose(pane, focus, explicitPane !== null, false);

@@ -10,7 +10,7 @@ import { coversProtection, DeferredOperations, machineDestination, type Deferred
 import { scopeMatches, type MachineCatalog, type MachineIntent, type MachinePacket, type MachineRow } from './machine-model';
 import { machineOperationFinished, MachineOperations, type MachineOperation } from './machine-operations';
 import { MachineRecovery, MachineTransport } from './machine-scope';
-import type { OperatorSelection } from './machine-operator';
+import type { OperatorLocation, OperatorSelection } from './machine-operator';
 import type { UUID } from './protocol';
 
 interface RemoteView {
@@ -23,6 +23,7 @@ interface Destination { machine: UUID | null; workspace: UUID | null; pane: UUID
 interface Confirmation { destination: Destination; origin: string; protection: WorkspaceProtection; label: string }
 interface OperatorScreen { readonly client: Client; readonly generation: number; readonly monitorId: number }
 interface OperatorTarget extends OperatorScreen { readonly key: string; readonly selection: OperatorSelection }
+interface OperatorDestination { readonly origin: OperatorTarget; readonly location: OperatorLocation }
 type SummaryPacket = Extract<MachinePacket, { kind: 'summary' }>;
 
 const workspace = ref<InstanceType<typeof WorkspaceSession>>();
@@ -34,6 +35,9 @@ const open = ref(false);
 const manageOpen = ref(false);
 const operatorOpen = ref(false);
 const operatorScreen = shallowRef<OperatorScreen | null>(null);
+const operatorDestination = shallowRef<OperatorDestination | null>(null);
+const localOperatorPane = shallowRef<OperatorLocation | null>(null);
+const operatorNavigationError = ref('');
 const chosen = ref('');
 const chosenWorkspace = ref('');
 let chosenPane: UUID | null = null;
@@ -94,10 +98,23 @@ function closeOperatorRequests(): void {
   });
 }
 
-watch(() => operatorTarget.value?.key, () => { operatorOpen.value = false; }, { flush: 'sync' });
+watch(() => operatorTarget.value?.key, () => {
+  operatorOpen.value = false;
+  if (!operatorDestination.value) return;
+  operatorDestination.value = null;
+  if (!switching.value && open.value && !chosen.value) {
+    chooseWorkspace('');
+    confirmation.value = null;
+    problem.value = '接続先が変わりました。切替先を選び直してください。';
+  }
+}, { flush: 'sync' });
 const managementReady = computed(() => phase.value === 'ready' && !switching.value);
 const workspaceChoices = computed(() => {
   const selected = chosen.value;
+  const destination = operatorDestination.value;
+  if (!selected && destination && operatorTargetIsCurrent(destination.origin)()) {
+    return [{ workspace_id: destination.location.workspace_id, label: '担当ペイン', label_truncated: false }];
+  }
   if ((remote.value?.transport.identity.machine_id ?? '') === selected && !disconnected.value) {
     return workspace.value?.workspaceChoices() ?? [];
   }
@@ -347,7 +364,7 @@ async function selectMachine(machine: MachineRow, destination: Destination, appr
   }
 }
 
-async function returnLocal(): Promise<void> {
+async function returnLocal(location?: OperatorLocation): Promise<void> {
   const previous = workspace.value;
   if (!remote.value || switching.value || !previous) return;
   switching.value = true;
@@ -356,6 +373,7 @@ async function returnLocal(): Promise<void> {
   await previous.retire();
   stopMonitor();
   if (!disposed) {
+    localOperatorPane.value = location ?? null;
     catalog.value = null;
     summaries.value = new Map();
     remote.value = null;
@@ -399,6 +417,7 @@ function clearLogin(): void {
   moveAfter.clear();
   managerEpoch++;
   manageOpen.value = false;
+  localOperatorPane.value = null;
   finishPicker();
 }
 
@@ -412,6 +431,7 @@ function refreshLedger(): void {
 
 function showPicker(fromFiles = false): void {
   if (open.value || manageOpen.value || operatorOpen.value || switching.value) return;
+  operatorNavigationError.value = '';
   filesOrigin = fromFiles ? workspace.value : undefined;
   chosen.value = remote.value?.transport.identity.machine_id ?? '';
   chosenWorkspace.value = disconnected.value ? '' : workspace.value?.activeWorkspace() ?? '';
@@ -499,6 +519,7 @@ function finishPicker(): void {
   const visible = open.value;
   filesOrigin = undefined;
   confirmation.value = null;
+  operatorDestination.value = null;
   problem.value = '';
   open.value = false;
   if (visible) void nextTick(() => {
@@ -526,8 +547,23 @@ function chooseMachine(id: string): void {
 }
 
 function chooseWorkspace(id: string): void {
+  const location = operatorDestination.value?.location;
+  if (id !== location?.workspace_id) operatorDestination.value = null;
   chosenWorkspace.value = id;
-  chosenPane = null;
+  chosenPane = location && id === location.workspace_id ? location.pane_id : null;
+}
+
+async function openOperatorLocation(location: OperatorLocation): Promise<void> {
+  const origin = operatorTarget.value;
+  if (!operatorOpen.value || !origin) return;
+  operatorOpen.value = false;
+  await nextTick();
+  if (!operatorTargetIsCurrent(origin)() || open.value || manageOpen.value) return;
+  showPicker();
+  chooseMachine('');
+  operatorDestination.value = { origin, location };
+  chooseWorkspace(location.workspace_id);
+  await select();
 }
 
 async function navigateWorkspace(id: UUID, pane: UUID): Promise<void> {
@@ -579,7 +615,11 @@ async function select(): Promise<void> {
       else checkCurrentScope();
     }
   } else if (!destination.machine) {
-    if (retainProtection(protection)) await returnLocal();
+    if (retainProtection(protection)) {
+      const requested = operatorDestination.value?.location;
+      await returnLocal(requested && requested.workspace_id === destination.workspace &&
+        requested.pane_id === destination.pane ? requested : undefined);
+    }
   } else {
     const machine = row(destination.machine);
     if (machine) await selectMachine(machine, destination, protection);
@@ -590,6 +630,14 @@ watch([open, manageOpen, workspace, remote], () => {
   if (!remote.value) workspace.value?.setMachineOverview(open.value || manageOpen.value);
 }, { flush: 'post' });
 watch([operationRows, viewKey], pruneReturns);
+watch([phase, remote, workspace, localOperatorPane], async ([state, view, session, location]) => {
+  if (state !== 'ready' || view || !session || !location) return;
+  localOperatorPane.value = null;
+  if (!await session.selectWorkspace(location.workspace_id, false, location.pane_id, true) &&
+      workspace.value === session && !remote.value && phase.value === 'ready') {
+    operatorNavigationError.value = '担当ペインを開けませんでした。このPCのワークスペースを確認してください。';
+  }
+}, { flush: 'post' });
 onBeforeUnmount(() => {
   disposed = true;
   clearTimeout(expiryTimer);
@@ -630,13 +678,15 @@ onBeforeUnmount(() => {
       <button v-if="operatorTarget" type="button" class="quiet" data-machine-operator :aria-expanded="operatorOpen"
         :disabled="disabled || controlsBlocked" @click="operatorOpen = true">担当依頼</button>
       <span v-if="disconnected && !open" role="status">{{ problem || '接続先との通信が途切れました。' }}</span>
+      <span v-if="operatorNavigationError" role="status">{{ operatorNavigationError }}</span>
       <button v-if="disconnected && !open" type="button" class="quiet" :disabled="disabled || switching"
         @click="showPicker(); chooseMachine('')">このPCへ戻る</button>
     </template>
   </WorkspaceSession>
   <MachineOperatorRequests v-if="operatorTarget" :key="operatorTarget.key" :open="operatorOpen"
     :client="operatorTarget.client" :generation="operatorTarget.generation" :selection="operatorTarget.selection"
-    :machine="machineName" :current="operatorTargetIsCurrent(operatorTarget)" @close="closeOperatorRequests" />
+    :machine="machineName" :current="operatorTargetIsCurrent(operatorTarget)" @close="closeOperatorRequests"
+    @open-location="openOperatorLocation" />
   <MachinePicker :open="open" :machines="catalog?.machines ?? []" :workspaces="workspaceChoices"
     :machine="chosen" :workspace="chosenWorkspace" :current-label="machineName" :ready="canChoose"
     :busy="switching" :error="problem" :confirmation="confirmationKind" :confirmation-label="confirmation?.label ?? ''"
