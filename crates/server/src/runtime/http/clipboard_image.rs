@@ -100,14 +100,26 @@ async fn receive(
         .clipboard_images
         .admit(secret, connection, pane, run)
         .await?;
+    #[cfg(test)]
+    let observe = shared.clipboard_images.take_body_observer_for_test();
+    let read = image_bytes(
+        body,
+        length,
+        #[cfg(test)]
+        observe,
+    );
     let bytes = tokio::select! { biased;
         error = upload.invalidated() => Err(error),
-        result = tokio::time::timeout(RECEIVE_TIME, image_bytes(body, length)) => result.map_err(|_| Failure::Timeout)?,
+        result = tokio::time::timeout(RECEIVE_TIME, read) => result.map_err(|_| Failure::Timeout)?,
     }?;
     shared.clipboard_images.save(upload, format, bytes).await
 }
 
-async fn image_bytes(body: Body, length: Option<usize>) -> Result<Vec<u8>, Failure> {
+async fn image_bytes(
+    body: Body,
+    length: Option<usize>,
+    #[cfg(test)] mut observe: Option<tokio::sync::oneshot::Sender<()>>,
+) -> Result<Vec<u8>, Failure> {
     let mut chunks = body.into_data_stream();
     let mut bytes = Vec::new();
     if let Some(length) = length {
@@ -134,6 +146,12 @@ async fn image_bytes(body: Body, length: Option<usize>) -> Result<Vec<u8>, Failu
                 .map_err(|_| Failure::Limit)?;
         }
         bytes.extend_from_slice(&chunk);
+        #[cfg(test)]
+        if !bytes.is_empty()
+            && let Some(observer) = observe.take()
+        {
+            let _ = observer.send(());
+        }
     }
     if length.is_some_and(|length| length != bytes.len()) {
         return Err(Failure::Invalid);

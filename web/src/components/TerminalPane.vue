@@ -64,14 +64,17 @@ onMounted(async()=>{
     if(!snapshot)return false;
     const encoded=kittyKey(event,snapshot.header.input,layout);
     const press=clipboardKeyPress(document,event);
-    if(press){
+    const imageChord=event.code==='KeyV'&&event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.metaKey&&event.key.toLowerCase()==='v';
+    if(press&&(press.scope!==clipboardScope.signal||event.type==='keyup'||imageChord)){
       const bytes=encoded??(event.type==='keydown'?'\x16':'');
       event.preventDefault();event.stopPropagation();
-      if(bytes&&press.scope===clipboardScope.signal)emit('input',new TextEncoder().encode(bytes),press.acceptsFallback);
+      if(bytes&&press.scope===clipboardScope.signal){
+        emit('input',new TextEncoder().encode(bytes),event.type==='keyup'?press.acceptsRelease:press.acceptsFallback);
+      }
       return false;
     }
-    if(props.clipboardImages&&event.code==='KeyV'&&event.type==='keydown'&&event.ctrlKey&&
-       !event.shiftKey&&!event.altKey&&!event.metaKey&&event.key.toLowerCase()==='v'&&typeof navigator.clipboard?.read==='function'){
+    if(press)press.ordinaryRepeat=true;
+    if(props.clipboardImages&&event.type==='keydown'&&imageChord&&typeof navigator.clipboard?.read==='function'){
       event.preventDefault();event.stopPropagation();
       const pressed=beginClipboardKey(document,clipboardScope.signal);
       clipboardImage(readClipboardImage,encoded??'\x16',()=>{pressed.fallback=true;});

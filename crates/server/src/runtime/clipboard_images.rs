@@ -76,6 +76,8 @@ pub(super) struct Broker {
     pool: OperationPool,
     #[cfg(test)]
     commit_gate: std::sync::Mutex<Option<CommitGate>>,
+    #[cfg(test)]
+    first_body_bytes: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 #[cfg(test)]
 struct CommitGate {
@@ -91,12 +93,36 @@ impl Broker {
             pool: OperationPool::new(),
             #[cfg(test)]
             commit_gate: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            first_body_bytes: std::sync::Mutex::new(None),
         })
     }
 
     #[cfg(test)]
     pub(in crate::runtime) fn available_for_test(&self) -> bool {
         self.serial.available_permits() == 1
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn observe_next_body_for_test(
+        &self,
+    ) -> tokio::sync::oneshot::Receiver<()> {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        assert!(
+            self.first_body_bytes
+                .lock()
+                .unwrap()
+                .replace(send)
+                .is_none()
+        );
+        receive
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn take_body_observer_for_test(
+        &self,
+    ) -> Option<tokio::sync::oneshot::Sender<()>> {
+        self.first_body_bytes.lock().unwrap().take()
     }
 
     #[cfg(test)]

@@ -16,8 +16,10 @@ export interface ClipboardImageInput {
 interface ClipboardKeyPress {
   scope: AbortSignal;
   fallback: boolean;
+  ordinaryRepeat: boolean;
   listening: AbortController;
   acceptsFallback: () => boolean;
+  acceptsRelease: () => boolean;
 }
 
 const pressedKeys = new WeakMap<Document, ClipboardKeyPress>();
@@ -26,8 +28,9 @@ const releasedKeys = new WeakMap<KeyboardEvent, ClipboardKeyPress>();
 export function beginClipboardKey(doc: Document, scope: AbortSignal): ClipboardKeyPress {
   pressedKeys.get(doc)?.listening.abort();
   const press: ClipboardKeyPress = {
-    scope, fallback: false, listening: new AbortController(),
+    scope, fallback: false, ordinaryRepeat: false, listening: new AbortController(),
     acceptsFallback: () => press.fallback && !scope.aborted,
+    acceptsRelease: () => (press.fallback || press.ordinaryRepeat) && !scope.aborted,
   };
   pressedKeys.set(doc, press);
   // Observe the physical release even if focus moved to a different terminal

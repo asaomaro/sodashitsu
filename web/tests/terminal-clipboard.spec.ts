@@ -127,6 +127,9 @@ test('Ctrl+V reads a permitted image and falls back to the usual key when the cl
     await page.keyboard.down('v');
     await page.keyboard.down('v');
     await expect.poll(sent).toBe(path + '\x16\x16\x16');
+    await page.keyboard.up('Control');
+    await page.keyboard.down('v');
+    await expect.poll(sent).toBe(path + '\x16\x16\x16v');
   } finally {
     await page.keyboard.up('v');
     await page.keyboard.up('Control');
@@ -160,6 +163,36 @@ test('a held Ctrl+V does not release a Kitty event into a newly focused terminal
   }
   await terminal.pressSequentially('CURRENT');
   await expect.poll(sent).toBe(pressed + 'CURRENT');
+});
+
+test('after a Kitty image paste, an ordinary V repeat still gets its own key release', async ({ page, context, soda }) => {
+  const wire = frames(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const program = join(soda.directory, 'kitty-all-events');
+  await writeFile(program, "#!/bin/sh\nprintf '\\033[>11uKITTY_READY\\n'\nexec /bin/cat\n", { mode: 0o700 });
+  await login(page, soda);
+  await create(page, soda, program);
+  const terminal = input(page);
+  await expect(output(page)).toContainText('KITTY_READY');
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('PNG clipboard fixture unavailable');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  });
+  const offset = wire.bytes().length;
+  const sent = () => wire.bytes().subarray(offset).toString();
+  await page.keyboard.down('Control');
+  try {
+    await page.keyboard.down('v');
+    await expect.poll(sent).toMatch(/\/clipboard-images\/soda-image-[0-9a-f-]+\.png/);
+    await page.keyboard.up('Control');
+    await page.keyboard.down('v');
+  } finally {
+    await page.keyboard.up('v');
+  }
+  await expect.poll(sent).toContain('\x1b[118;1:2u\x1b[118;1:3u');
 });
 
 test('a response received after focus leaves and returns cannot paste a late path', async ({ page, soda }) => {

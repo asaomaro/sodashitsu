@@ -176,6 +176,11 @@ async fn clipboard_images_cancel_incomplete_bodies_on_screen_disconnect_and_rele
 async fn clipboard_images_cancel_the_old_run_without_disconnecting_the_screen() {
     let f = AgentHttpFixture::new().await;
     let (mut screen, connection) = open(&f).await;
+    let reading = f
+        .server
+        .shared
+        .clipboard_images
+        .observe_next_body_for_test();
     let mut stream = TcpStream::connect(f.server.address()).await.unwrap();
     let headers = format!(
         "POST {} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nSoda-Connection-Id: {}\r\nSoda-Run-Id: {}\r\nContent-Type: image/png\r\nContent-Length: 4096\r\n\r\n",
@@ -187,13 +192,7 @@ async fn clipboard_images_cancel_the_old_run_without_disconnecting_the_screen() 
     );
     stream.write_all(headers.as_bytes()).await.unwrap();
     stream.write_all(PNG).await.unwrap();
-    tokio::time::timeout(WAIT, async {
-        while f.server.shared.clipboard_images.available_for_test() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    tokio::time::timeout(WAIT, reading).await.unwrap().unwrap();
     let pane_url = format!("{}/api/v1/panes/{}", f.server.url(), f.pane);
     let stopped: serde_json::Value = f
         .client
