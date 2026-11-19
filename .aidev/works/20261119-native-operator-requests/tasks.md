@@ -18,7 +18,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 通常Cookieと実接続、本文とエラー、ブリッジ、shutdown、実WSの同時引受。
   検証: 実ペイン、通常HTTPとWebSocket、失効、外部のscope、拒否、再起動、起動や設定書込みが起きないこと。
-- [ ] T4: 配布用の実起動、負対照、利用手順と最終独立レビューを記録する。
+- [x] T4: 配布用の実起動、負対照、利用手順と最終独立レビューを記録する。
   対象: `docs/operator-requests.md`、`scripts/{smoke,smoke_operator_requests.py,smoke_machine_bridge.py}`、`.aidev/config.yml`、検証記録。
   依存: T1、T2、T3
   AC: AC1, AC2, AC3, AC4, AC5

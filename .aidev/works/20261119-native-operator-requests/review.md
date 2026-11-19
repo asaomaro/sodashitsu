@@ -26,3 +26,10 @@ CHECK: ok
 FINDINGS: 0
 
 通常HTTPの前処理、本文の上限、同じ通常ログインのWS、bridgeへの非公開、停止と台帳の終了順を点検した。実WSの競合と切断後の資格を実HTTPから確認した。
+
+### T4 R1
+
+CHECK: ok
+FINDINGS: 0
+
+配布用起動入口、実PTYと別Cookieの二つのWebSocket、通常のPJ設定と停止、ローカルの依頼と実ブリッジの拒否、利用手順を確認した。

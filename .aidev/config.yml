@@ -43,6 +43,7 @@ smokeCommands:
   - ./scripts/smoke --git-working-tree
   - ./scripts/smoke --work-memory
   - ./scripts/smoke --agent-usage
+  - ./scripts/smoke --operator-requests
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]
