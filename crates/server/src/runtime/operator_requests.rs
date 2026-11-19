@@ -1,4 +1,5 @@
 //! Operator launch requests owned by this runtime's current authenticated actors.
+mod launch;
 mod records;
 
 use super::{
@@ -21,6 +22,7 @@ use sodashitsu_tasks::{
 };
 use sodashitsu_workspace_files::{self as project, ProjectInstance};
 use std::{
+    ffi::OsString,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -77,6 +79,9 @@ pub(super) struct Broker {
     records: Mutex<Records>,
     slots: Arc<Semaphore>,
     pool: OperationPool,
+    launch_slots: Arc<Semaphore>,
+    launch_pool: OperationPool,
+    search_path: OsString,
     #[cfg(test)]
     test_project: Mutex<Option<Arc<ProjectGate>>>,
 }
@@ -98,6 +103,9 @@ impl Broker {
             records: Mutex::default(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             pool: OperationPool::new(),
+            launch_slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            launch_pool: OperationPool::new(),
+            search_path: std::env::var_os("PATH").unwrap_or_default(),
             #[cfg(test)]
             test_project: Mutex::new(None),
         }
@@ -110,6 +118,12 @@ impl Broker {
             .await
             .map_err(|_| super::Error::ShutdownIncomplete)?;
         self.slots.close();
+        let _launches = self
+            .launch_slots
+            .acquire_many(CAPACITY)
+            .await
+            .map_err(|_| super::Error::ShutdownIncomplete)?;
+        self.launch_slots.close();
         self.records
             .lock()
             .map_err(|_| super::Error::Internal)?

@@ -2,10 +2,11 @@ use super::{Failure, Origin, Result};
 use crate::auth::Verifier;
 use sodashitsu_tasks::{
     Id,
-    operator::{Claim, Create, MAX_REQUESTS, Reply, State, Summary, Transition},
+    operator::{Activation, Claim, Create, MAX_REQUESTS, Reply, State, Summary, Transition},
 };
 use std::{collections::BTreeMap, sync::Arc};
 use subtle::ConstantTimeEq;
+use tokio::sync::OwnedSemaphorePermit;
 use uuid::Uuid;
 
 const PENDING_TTL_MS: u64 = 10 * 60 * 1000;
@@ -26,11 +27,29 @@ struct Entry {
     summary: Summary,
     until: u64,
     claim: Option<Accepted>,
+    launch: Option<LaunchPhase>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LaunchPhase {
+    Preparing,
+    Committed,
+}
+
+pub(super) enum LaunchAdmission {
+    Known(Summary),
+    Accepted(Summary, OwnedSemaphorePermit),
 }
 
 struct Accepted {
     actor: Actor,
     digest: [u8; 32],
+}
+
+impl Accepted {
+    fn owns(&self, actor: &Actor, digest: &[u8; 32]) -> bool {
+        self.actor.same(actor) && bool::from(self.digest.ct_eq(digest))
+    }
 }
 
 impl Actor {
@@ -57,7 +76,8 @@ impl Records {
     }
 
     fn expire(&mut self, now: u64) {
-        self.values.retain(|_, value| now < value.until);
+        self.values
+            .retain(|_, value| now < value.until || value.launch.is_some());
     }
 
     pub(super) fn origin(&self, id: Id, now: u64) -> Result<Arc<Origin>> {
@@ -89,7 +109,10 @@ impl Records {
                 && entry.origin.epoch == origin.epoch
                 && entry.origin.project == origin.project
                 && entry.origin.caller.owner_current()
-                && matches!(entry.summary.state, State::Pending | State::Claimed)
+                && matches!(
+                    entry.summary.state,
+                    State::Pending | State::Claimed | State::Starting
+                )
         });
         if occupied || self.values.len() == MAX_REQUESTS {
             return Err(Failure::Busy);
@@ -105,6 +128,7 @@ impl Records {
                 summary,
                 until: now.saturating_add(PENDING_TTL_MS),
                 claim: None,
+                launch: None,
             },
         );
         Ok(summary)
@@ -140,9 +164,11 @@ impl Records {
             Change::Claim { .. } => Transition::Claim,
             Change::Reject => Transition::Reject,
             Change::Finish { result, digest } => {
-                if !entry.claim.as_ref().is_some_and(|claim| {
-                    claim.actor.same(&actor) && bool::from(claim.digest.ct_eq(digest))
-                }) {
+                if !entry
+                    .claim
+                    .as_ref()
+                    .is_some_and(|claim| claim.owns(&actor, digest))
+                {
                     return Err(Failure::NotFound);
                 }
                 Transition::Finish(*result)
@@ -169,6 +195,95 @@ impl Records {
                 entry.claim = None;
                 Ok(Reply::Single(entry.summary))
             }
+        }
+    }
+
+    pub(super) fn begin_launch(
+        &mut self,
+        now: u64,
+        id: Id,
+        origin: &Arc<Origin>,
+        actor: &Actor,
+        digest: &[u8; 32],
+        reserve: impl FnOnce() -> Result<OwnedSemaphorePermit>,
+    ) -> Result<LaunchAdmission> {
+        let entry = self.values.get_mut(&id).ok_or(Failure::NotFound)?;
+        if now >= entry.until || !Arc::ptr_eq(origin, &entry.origin) {
+            return Err(Failure::Changed);
+        }
+        if !entry
+            .claim
+            .as_ref()
+            .is_some_and(|claim| claim.owns(actor, digest))
+        {
+            return Err(Failure::NotFound);
+        }
+        if entry.launch.is_some() || entry.summary.activation.is_some() {
+            return Ok(LaunchAdmission::Known(entry.summary));
+        }
+        let state = entry
+            .summary
+            .state
+            .transition(Transition::Launch)
+            .ok_or(Failure::Changed)?;
+        let permit = reserve()?;
+        entry.summary.state = state;
+        entry.launch = Some(LaunchPhase::Preparing);
+        Ok(LaunchAdmission::Accepted(entry.summary, permit))
+    }
+
+    pub(super) fn check_preparing(
+        &mut self,
+        now: u64,
+        id: Id,
+        origin: &Arc<Origin>,
+        commit: bool,
+    ) -> Result<()> {
+        let entry = self.values.get_mut(&id).ok_or(Failure::NotFound)?;
+        if now >= entry.until
+            || !Arc::ptr_eq(origin, &entry.origin)
+            || entry.launch != Some(LaunchPhase::Preparing)
+        {
+            return Err(Failure::Changed);
+        }
+        if commit {
+            entry.launch = Some(LaunchPhase::Committed);
+        }
+        Ok(())
+    }
+
+    pub(super) fn settle_launch(
+        &mut self,
+        now: u64,
+        id: Id,
+        origin: &Arc<Origin>,
+        result: Activation,
+    ) {
+        let Some(entry) = self
+            .values
+            .get_mut(&id)
+            .filter(|entry| Arc::ptr_eq(origin, &entry.origin))
+        else {
+            return;
+        };
+        let Some(phase) = entry.launch.take() else {
+            return;
+        };
+        let result = if matches!(result, Activation::Launched(_)) && phase != LaunchPhase::Committed
+        {
+            Activation::Unknown
+        } else {
+            result
+        };
+        if let Some(state) = entry.summary.state.transition(Transition::Complete(result)) {
+            entry.summary.state = state;
+            entry.summary.activation = Some(result);
+            let keep = if state == State::Launched {
+                LAUNCHED_TTL_MS
+            } else {
+                PENDING_TTL_MS
+            };
+            entry.until = now.saturating_add(keep);
         }
     }
 }

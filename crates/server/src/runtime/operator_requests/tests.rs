@@ -10,7 +10,7 @@ use std::{
 };
 
 #[derive(Default)]
-struct TestClock(AtomicU64);
+pub(super) struct TestClock(AtomicU64);
 impl Clock for TestClock {
     fn monotonic_ms(&self) -> u64 {
         self.0.load(Ordering::Acquire)
@@ -21,11 +21,11 @@ impl Clock for TestClock {
     }
 }
 
-fn id(value: Uuid) -> Id {
+pub(super) fn id(value: Uuid) -> Id {
     Id::parse(&value.to_string()).unwrap()
 }
 
-fn random_id() -> Id {
+pub(super) fn random_id() -> Id {
     id(sodashitsu_domain::new_id().unwrap())
 }
 
@@ -44,7 +44,7 @@ fn configure(f: &AgentHttpFixture, directory: &Path) {
         .unwrap();
 }
 
-async fn setup() -> (AgentHttpFixture, Broker, Arc<TestClock>, PathBuf) {
+pub(super) async fn setup() -> (AgentHttpFixture, Broker, Arc<TestClock>, PathBuf) {
     let f = AgentHttpFixture::new().await;
     let path = f.root.join("project");
     fs::create_dir(&path).unwrap();
@@ -60,11 +60,11 @@ async fn setup() -> (AgentHttpFixture, Broker, Arc<TestClock>, PathBuf) {
     (f, broker, clock, path)
 }
 
-fn caller(f: &AgentHttpFixture) -> CallerGrant {
+pub(super) fn caller(f: &AgentHttpFixture) -> CallerGrant {
     f.server.shared.agents.caller(f.secret()).unwrap()
 }
 
-fn input(f: &AgentHttpFixture) -> Create {
+pub(super) fn input(f: &AgentHttpFixture) -> Create {
     Create {
         operation: random_id(),
         target: Target {
@@ -80,7 +80,7 @@ async fn submit(broker: &Broker, f: &AgentHttpFixture, request: Request) -> Resu
     broker.handle(caller(f), None, request, deadline()).await
 }
 
-fn single(reply: Result<Reply>) -> Summary {
+pub(super) fn single(reply: Result<Reply>) -> Summary {
     let Ok(Reply::Single(summary)) = reply else {
         panic!(
             "expected successful single reply, received {:?}",
