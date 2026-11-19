@@ -206,3 +206,11 @@ thread 'runtime::tasks::hub_tests::operator_edit::operator_project_edit_rechecks
 a file in the final managed root cannot receive a ticket
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 803 filtered out; finished in 0.03s
 ```
+
+### 配布用ビルド R3
+
+修正後の切り離したコミット `d0a1f97` と専用HOMEで、Rust延べ152件、Node.js SDK 14件、実プロセス結合4種が通過した。既存の通常Web保存、追加指示、読み取り・一覧・検索の回帰を含む。恒久のスモーク設定52件は復元済みで、隔離ツリーに追跡差分はない。 [生ログ](external-machine-operator-project-edit-b-r3.log) [証跡](external-machine-operator-project-edit-b-r3.json)
+
+```text
+smoke: pass (exit 0)
+```
