@@ -523,8 +523,15 @@ impl PromptVerification {
                     return Err(Error::Busy);
                 }
                 input.scope.check()?;
-                pty.try_write_tracked(&input.bytes, input.deadline)
-                    .map_err(input_error)
+                let scope = input.scope.clone();
+                let current = input.current.clone();
+                let stopped = stop.clone();
+                pty.try_write_tracked_when(&input.bytes, input.deadline, move || {
+                    scope.check().is_ok()
+                        && !*stopped.borrow()
+                        && current.load(std::sync::atomic::Ordering::Acquire)
+                })
+                .map_err(input_error)
             });
             let accepted = result.is_ok();
             input.reply_with(result);

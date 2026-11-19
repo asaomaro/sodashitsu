@@ -152,11 +152,30 @@ impl Pty {
         bytes: &[u8],
         deadline: std::time::Instant,
     ) -> Result<PendingInput, InputError> {
+        self.enqueue_tracked(bytes, deadline, None)
+    }
+    /// Recheck a tracked input whenever the master is ready for a kernel write.
+    /// The permit check must be quick and must not perform I/O on the writer.
+    pub fn try_write_tracked_when(
+        &self,
+        bytes: &[u8],
+        deadline: std::time::Instant,
+        allowed: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Result<PendingInput, InputError> {
+        self.enqueue_tracked(bytes, deadline, Some(Box::new(allowed)))
+    }
+    fn enqueue_tracked(
+        &self,
+        bytes: &[u8],
+        deadline: std::time::Instant,
+        allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+    ) -> Result<PendingInput, InputError> {
         let (reply, receive) = oneshot::channel();
         self.enqueue_input(
             bytes,
             Some(TrackedInput {
                 deadline: tokio::time::Instant::from_std(deadline),
+                allowed,
                 reply,
             }),
         )?;
@@ -505,6 +524,91 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(report.leader_reaped && !report.timed_out);
+    }
+
+    #[tokio::test]
+    async fn tracked_real_input_rechecks_permission_when_the_kernel_can_write_again() {
+        use rustix::process::{Pid, Signal, kill_process};
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec![
+            "-c".into(),
+            concat!(
+                "import os,signal,threading,tty\n",
+                "tty.setraw(0)\n",
+                "ready=threading.Event()\n",
+                "signal.signal(signal.SIGUSR1, lambda *_: ready.set())\n",
+                "os.write(1,b'RDY')\n",
+                "ready.wait()\n",
+                "while True:\n",
+                " data=os.read(0,4096)\n",
+                " os.write(1,data)\n",
+                " if data.endswith(b'\\n'): break\n"
+            )
+            .into(),
+        ];
+        let mut pty = Pty::spawn(
+            spec,
+            Limits {
+                chunk_bytes: 64 * 1024,
+                ..limits()
+            },
+        )
+        .unwrap();
+        let mut observer = pty.exit_observer();
+        let mut readiness = Vec::new();
+        while readiness.len() < 3 {
+            readiness.extend(
+                timeout(Duration::from_secs(3), pty.read())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(readiness, b"RDY");
+        let buffer = vec![b'a'; 64 * 1024];
+        let fill = pty
+            .try_write_tracked(&buffer, Instant::now() + Duration::from_millis(200))
+            .unwrap();
+        let InputWrite::Partial(filled) =
+            timeout(Duration::from_secs(3), fill.wait()).await.unwrap()
+        else {
+            panic!("the blocked raw PTY must hold only part of the fill");
+        };
+        assert!(filled > 0 && filled < buffer.len());
+
+        let current = Arc::new(AtomicBool::new(true));
+        let allowed = current.clone();
+        let waiting = pty
+            .try_write_tracked_when(
+                b"stale",
+                Instant::now() + Duration::from_secs(3),
+                move || allowed.load(Ordering::Acquire),
+            )
+            .unwrap();
+        tokio::task::yield_now().await;
+        assert_eq!(pty.pending_write_chunks(), 1);
+        current.store(false, Ordering::Release);
+        kill_process(Pid::from_raw(pty.pid() as i32).unwrap(), Signal::USR1).unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(2), waiting.wait())
+                .await
+                .unwrap(),
+            InputWrite::Unwritten
+        );
+        pty.try_write(b"fresh\n").unwrap();
+        let mut expected = buffer[..filled].to_vec();
+        expected.extend_from_slice(b"fresh\n");
+        assert_eq!(
+            timeout(Duration::from_secs(3), drain(&mut pty))
+                .await
+                .unwrap(),
+            expected
+        );
+        assert_eq!(observer.wait().await.unwrap().code, Some(0));
     }
 
     #[tokio::test]

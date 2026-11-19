@@ -20,6 +20,7 @@ pub(super) struct Counters {
 }
 pub(super) struct TrackedInput {
     pub deadline: Instant,
+    pub allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     pub reply: oneshot::Sender<InputWrite>,
 }
 pub(super) struct InputPacket {
@@ -95,12 +96,21 @@ async fn read_with(
         }
     }
 }
-async fn write_ready(fd: &Master, bytes: &[u8], deadline: Option<Instant>) -> io::Result<usize> {
+async fn write_ready(
+    fd: &Master,
+    bytes: &[u8],
+    tracked: Option<&TrackedInput>,
+) -> io::Result<Option<usize>> {
     write_with(fd, bytes, |fd, bytes| {
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            return Err(io::ErrorKind::TimedOut.into());
+        if let Some(tracked) = tracked
+            && (!tracked.allowed.as_ref().is_none_or(|allowed| allowed())
+                || Instant::now() >= tracked.deadline)
+        {
+            return Ok(None);
         }
-        rustix::io::write(fd.get_ref(), bytes).map_err(io::Error::from)
+        rustix::io::write(fd.get_ref(), bytes)
+            .map(Some)
+            .map_err(io::Error::from)
     })
     .await
 }
@@ -110,11 +120,11 @@ async fn input_deadline(deadline: Option<Instant>) {
         None => std::future::pending().await,
     }
 }
-async fn write_with(
+async fn write_with<T>(
     fd: &Master,
     bytes: &[u8],
-    mut write: impl FnMut(&Master, &[u8]) -> io::Result<usize>,
-) -> io::Result<usize> {
+    mut write: impl FnMut(&Master, &[u8]) -> io::Result<T>,
+) -> io::Result<T> {
     loop {
         let mut ready = fd.writable().await?;
         if let Ok(result) = ready.try_io(|fd| write(fd, bytes)) {
@@ -190,16 +200,11 @@ pub(super) async fn writer(
             let result = tokio::select! { biased;
                 _ = cancelled(&mut cancel) => return,
                 _ = input_deadline(deadline) => break,
-                result = write_ready(&fd, &packet.bytes[packet.offset..], deadline) => result,
+                result = write_ready(&fd, &packet.bytes[packet.offset..], packet.tracked.as_ref()) => result,
             };
             match result {
-                Ok(n) if n > 0 => packet.advance(n),
-                Err(error)
-                    if error.kind() == io::ErrorKind::TimedOut
-                        && deadline.is_some_and(|deadline| Instant::now() >= deadline) =>
-                {
-                    break;
-                }
+                Ok(Some(n)) if n > 0 => packet.advance(n),
+                Ok(None) => break,
                 _ => {
                     let _ = faults.try_send(Cause::WriteIo);
                     return;
@@ -292,6 +297,7 @@ mod tests {
         while n < input.len() {
             n += write_ready(&prepared.writer, &input[n..], None)
                 .await
+                .unwrap()
                 .unwrap();
         }
         let mut n = 0;
@@ -312,6 +318,7 @@ mod tests {
             counters.clone(),
             Some(TrackedInput {
                 deadline: Instant::now(),
+                allowed: None,
                 reply,
             }),
         );
@@ -346,6 +353,7 @@ mod tests {
             counters.clone(),
             Some(TrackedInput {
                 deadline: Instant::now(),
+                allowed: None,
                 reply,
             }),
         ))

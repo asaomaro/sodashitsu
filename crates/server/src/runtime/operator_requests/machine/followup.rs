@@ -44,7 +44,6 @@ struct Followup {
     work: Arc<WorkingDirectory>,
     scope: Arc<PromptScope>,
     run_id: wire::PromptRunId,
-    deadline: Instant,
 }
 
 impl Registration {
@@ -60,6 +59,7 @@ impl Registration {
             self.setup.engine,
             self.caller.clone(),
             self.pin.clone(),
+            Instant::now() + REGISTER_TIME,
         ) else {
             return;
         };
@@ -75,7 +75,6 @@ impl Registration {
             work: self.setup.work,
             scope,
             run_id: wire::PromptRunId(self.location.run),
-            deadline: Instant::now() + REGISTER_TIME,
         };
         tokio::spawn(async move {
             let _slot = slot;
@@ -86,7 +85,7 @@ impl Registration {
 
 impl Followup {
     fn current(&self) -> bool {
-        Instant::now() < self.deadline && self.scope.check().is_ok()
+        self.scope.eligible()
     }
 
     fn claim(&self) -> wire::Claim {

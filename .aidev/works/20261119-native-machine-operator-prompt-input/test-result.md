@@ -173,3 +173,62 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 - 修正後は対象7件が通過した。公開後の完了を遅らせても呼び出し側は2秒で戻り、終了した所有者が同じ本文を消した。共有I/Oが一時的に満杯でも枠の解放後に元の本文を回収した。
+
+## 検証R2の受け入れ
+
+- 隔離作業ツリーの配布用 `c94e884` でRust 54件、Node.js SDK 14件、実A/Bの結合3種を確認し、失敗とスキップは0件。恒久設定52本は検証終了後に元のSHA-256へ戻った。対象の恒久入口は `./scripts/smoke --machine-operator`。 [生ログ](external-machine-operator-input-r2.log) [証跡](external-machine-operator-input-r2.json)
+- AC1 — 現行の元Actor・アプリ・物理PJ・引受・同じAのrunと最初の会話を照合し、切断・差し替え・会話変更は拒否した。
+- AC2 — 64KiBの本文はAの私用ファイルに保持した。通常入力と待機世代を照合し、両SDKの101バイトの固定の案内が一度ずつ実PTYに入った。
+- AC3 — 全量・未記入・不明の区別を既存の追跡PTYとBの一回確定につなぎ、応答喪失と重複入力を拒否した。
+- AC4 — 既存の起動枠を分け、通常入力を妨げず、本文所有を待つ側から切り離した。遅延時と共有枠の一時満杯、停止後の回収を確認した。
+- AC5 — 実OpenSSHと実A/B、実PTY、実sodactl、Rust/Node.jsの拡張で、正規形式の待機報告の前後と両SDKの終端状態を確認した。
+
+```text
+smoke: pass (exit 0)
+```
+
+今回の配布用検証はLinux。待機は模擬Claudeが正規形式で報告し、実Claude Codeで通知が発生する条件は別途確認する。Codex、長時間と複数回の追加入力は親計画で追跡する。
+
+## 最終レビューR1の修正検証
+
+Linux実PTYのwriter試験35件とサーバーの対象9件が通過した。満杯のPTYを読み取り可能にする前に失効させると案内は0バイトで、直後の通常入力は実PTYへ届いた。writerの失効照合だけを無効化すると、失効済みの5バイトが実際に書き込まれた。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-pty --features process --lib tracked_real_input_rechecks_permission_when_the_kernel_can_write_again
+Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+warning: field `allowed` is never read
+  --> crates/pty/src/linux/io.rs:23:9
+   |
+21 | pub(super) struct TrackedInput {
+   |                   ------------ field in this struct
+22 |     pub deadline: Instant,
+23 |     pub allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+   |         ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-pty` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.28s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/7ed6b940c7f15140/out/sodashitsu_pty-7ed6b940c7f15140)
+
+running 1 test
+test linux::tests::tracked_real_input_rechecks_permission_when_the_kernel_can_write_again ... FAILED
+
+failures:
+
+---- linux::tests::tracked_real_input_rechecks_permission_when_the_kernel_can_write_again stdout ----
+
+thread 'linux::tests::tracked_real_input_rechecks_permission_when_the_kernel_can_write_again' (1542824) panicked at crates/pty/src/linux/mod.rs:596:9:
+assertion `left == right` failed
+  left: Written(5)
+ right: Unwritten
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::tests::tracked_real_input_rechecks_permission_when_the_kernel_can_write_again
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.22s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```

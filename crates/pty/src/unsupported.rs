@@ -36,6 +36,14 @@ impl Pty {
     ) -> Result<PendingInput, InputError> {
         Err(InputError::Closed)
     }
+    pub fn try_write_tracked_when(
+        &self,
+        _bytes: &[u8],
+        _deadline: std::time::Instant,
+        _allowed: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Result<PendingInput, InputError> {
+        Err(InputError::Closed)
+    }
     pub fn pending_write_bytes(&self) -> usize {
         0
     }

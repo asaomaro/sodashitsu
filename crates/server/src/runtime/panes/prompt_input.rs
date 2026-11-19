@@ -25,6 +25,7 @@ pub(in crate::runtime) struct PromptScope {
     engine: Engine,
     caller: CallerGrant,
     pin: Pin,
+    deadline: Instant,
 }
 
 impl PromptScope {
@@ -33,6 +34,7 @@ impl PromptScope {
         engine: Engine,
         caller: CallerGrant,
         pin: Pin,
+        deadline: Instant,
     ) -> Option<Arc<Self>> {
         if caller.session().is_bridge() {
             return None;
@@ -42,11 +44,16 @@ impl PromptScope {
             engine,
             caller,
             pin,
+            deadline,
         }))
     }
 
     pub(in crate::runtime) fn check(&self) -> Result<()> {
         self.pin.check_held(&self.caller)
+    }
+
+    pub(in crate::runtime) fn eligible(&self) -> bool {
+        Instant::now() < self.deadline && self.check().is_ok()
     }
 
     fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
@@ -81,7 +88,7 @@ impl Hub {
         &self,
         scope: Arc<PromptScope>,
     ) -> Result<PromptAgent> {
-        let deadline = Instant::now() + READ_TIME;
+        let deadline = (Instant::now() + READ_TIME).min(scope.deadline);
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::PromptRead(Read {
@@ -104,7 +111,7 @@ impl Hub {
         bytes: Vec<u8>,
         verify: impl Future<Output = Result<()>> + Send + 'static,
     ) -> Result<PendingInput> {
-        let deadline = Instant::now() + WRITE_TIME;
+        let deadline = (Instant::now() + WRITE_TIME).min(scope.deadline);
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::PromptWrite(Write {

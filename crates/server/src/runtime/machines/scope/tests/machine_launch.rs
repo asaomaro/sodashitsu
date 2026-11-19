@@ -611,7 +611,14 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         pane: ident(a.pane),
         run: ident(a.run),
     };
-    let scope = PromptScope::new(location, Engine::Claude, caller, pin).unwrap();
+    let scope = PromptScope::new(
+        location,
+        Engine::Claude,
+        caller,
+        pin,
+        std::time::Instant::now() + Duration::from_secs(60),
+    )
+    .unwrap();
     let session = || SessionId::parse("pty-agent-test").unwrap();
     let ready = || Event::InputActivity {
         engine: Engine::Claude,
