@@ -1,0 +1,32 @@
+# 作業計画 — 拡張から操作元への起動依頼
+
+- [x] T1: 拡張と通常画面が使う現在の型を定義する。
+  対象: `crates/tasks/src/extension_operator.rs` とその公開・単体試験。
+  依存: なし
+  AC: AC1, AC3, AC4
+  点検: 厳密入力、kindと相対名、状態とfailure、ページと上限。
+  検証: 未知欄・不正資格文字列・未知kind・過大・応答相関・秘密の出力を確かめる。
+- [ ] T2: 受付と保持した指示ファイルを既存のタスク所有者へ接続する。
+  対象: `crates/server/src/runtime/tasks/{mod,targets,prepare,operator}.rs` と関係する拡張Control、実行世代の試験。
+  依存: T1
+  AC: AC1, AC2, AC4, AC5
+  点検: 共有容量、生成世代、物理PJ、安定ファイル、失効と所有権。
+  検証: 非実行の準備、同一性、別owner、アプリ移動、PJ差し替え、取消、期限、停止。
+- [ ] T3: 通常ログインで依頼の閲覧と拒否を行う。
+  対象: `crates/server/src/runtime/http/work` の専用経路と `tasks/operator` の照合、実HTTP/WS試験。
+  依存: T2
+  AC: AC2, AC3, AC4, AC5
+  点検: 現在のログインと接続、物理PJ、ページと公開内容、拒否と並行。
+  検証: 通常Cookie、実WSを持つ拒否、別接続、現在スコープ、ページ、拒否で起動しないこと。
+- [ ] T4: Rust・Node SDKと実拡張の例を接続する。
+  対象: `crates/extension-sdk`、`packages/extension-sdk`、実プロセス fixture。
+  依存: T1, T2, T3
+  AC: AC1, AC2, AC3, AC5
+  点検: 両SDKの同じ契約、メソッド、結果相関と再要求。
+  検証: 実Rust、実Node、現在のアプリを使って受理・拒否・追跡。権限の無い例を拒む。
+- [ ] T5: 配布と実環境で確認し、後続の結線境界を公開する。
+  対象: `scripts/smoke`、`docs/extension-tasks.md`、受け入れの記録。
+  依存: T1, T2, T3, T4
+  AC: AC1, AC2, AC3, AC4, AC5
+  点検: 全体点検にまとめる。
+  検証: 隔離配布で通常接続・SDK・実プロセスと終了、負対照、独立最終レビュー。

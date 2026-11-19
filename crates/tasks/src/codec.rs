@@ -28,7 +28,7 @@ pub(crate) fn keys(value: &Value, keys: &[&str]) -> Result<()> {
 pub(crate) fn reply_keys(value: &Value, keys: &[&str]) -> Result<()> {
     bounded_keys(value, keys, limits::REPLY_BYTES)
 }
-fn bounded_keys(value: &Value, keys: &[&str], bytes: usize) -> Result<()> {
+pub(crate) fn bounded_keys(value: &Value, keys: &[&str], bytes: usize) -> Result<()> {
     native::validate(value, budget(bytes)).map_err(error)?;
     struct Count {
         len: usize,

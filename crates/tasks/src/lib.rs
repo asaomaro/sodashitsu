@@ -1,5 +1,6 @@
 //! Current task values. Preparing instructions never authorizes a process.
 mod codec;
+pub mod extension_operator;
 mod file;
 mod io;
 mod kind;
