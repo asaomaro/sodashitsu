@@ -119,13 +119,17 @@ fn child_directories<'op>(
 ) -> Result<Vec<ParentDir<'op>>> {
     let mut parents = vec![root];
     for name in components {
-        let next = ParentDir::open_child(context, parents.last().expect("root"), Path::new(name))
-            .map_err(persistence)?;
+        let directory = parents.last().expect("root");
+        let name = Path::new(name);
         let next = match observe_child {
-            Some(flag) => next.observe_invalidation(flag),
-            None => next,
+            Some(flag) => ParentDir::open_child_observed(context, directory, name, flag),
+            None => ParentDir::open_child(context, directory, name),
         };
-        parents.push(next);
+        if next.is_err() && observe_child.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            parents[0].verify_current(context).map_err(persistence)?;
+            return Err(Error::Changed);
+        }
+        parents.push(next.map_err(persistence)?);
     }
     Ok(parents)
 }

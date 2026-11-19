@@ -280,18 +280,22 @@ impl<'a> Search<'a> {
                     continue;
                 }
                 let walked = (|| {
-                    let child = ParentDir::open_child(self.context, directory, name)
-                        .map_err(persistence)?;
+                    let child = match &self.scoped {
+                        Some(scoped) => ParentDir::open_child_observed(
+                            self.context,
+                            directory,
+                            name,
+                            scoped.invalidated,
+                        ),
+                        None => ParentDir::open_child(self.context, directory, name),
+                    }
+                    .map_err(persistence)?;
                     if child.identity() != metadata.identity {
                         if let Some(scoped) = &self.scoped {
                             scoped.invalidated.store(true, Ordering::Relaxed);
                         }
                         return Err(Error::Changed);
                     }
-                    let child = match &self.scoped {
-                        Some(scoped) => child.observe_invalidation(scoped.invalidated),
-                        None => child,
-                    };
                     self.walk_directory(&file.relative(), depth + 1, &child)
                 })();
                 self.check_directories()?;

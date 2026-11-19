@@ -103,3 +103,50 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-workspace-files --lib`
 ```
+
+修正後の配布用コミット `eaa452d` を専用HOMEで検証した。Rust 117件、Node.js SDK 14件、実プロセス結合4種が通過した。4つの実PTYのそれぞれで、名前と本文を計8回検索した。Aの同一相対位置に別内容を置いてもBの結果を返した。Bに101行の一致を置き、4つの同梱CLIが100件と `limited: true` を返した。本文と一覧、共有枠、停止・切断後の拒否も通過した。 [最終ログ](external-machine-operator-project-search-r2.log) [証跡](external-machine-operator-project-search-r2.json)
+
+```text
+smoke: pass (exit 0)
+```
+
+## 子FDを開いた直後に観測した失効
+
+元から存在しない子と、開いたFDの初回照合で子の名前が消えた場合は、どちらもファイルシステムからNotFoundを受け取る。後者だけに失効を記録する。初回照合にフラグを渡さない負対照では、開いた子の失効が記録されず失敗した。
+
+```text
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+warning: unused variable: `invalidation`
+   --> crates/persist/src/file.rs:499:9
+    |
+499 |         invalidation: Option<&'op AtomicBool>,
+    |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_invalidation`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-persist` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-persist --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/7d1fbfffcca9bad0/out/sodashitsu_persist-7d1fbfffcca9bad0)
+
+running 1 test
+test file::tests::child_observation_distinguishes_missing_from_renamed_after_open ... FAILED
+
+failures:
+
+---- file::tests::child_observation_distinguishes_missing_from_renamed_after_open stdout ----
+
+thread 'tokio-rt-worker' (2600707) panicked at crates/persist/src/file.rs:800:17:
+assertion failed: observed.load(Ordering::Relaxed)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'file::tests::child_observation_distinguishes_missing_from_renamed_after_open' (2600706) panicked at crates/persist/src/file.rs:807:9:
+assertion failed: matches!(outcome, Outcome::Finished(Ok(())))
+
+
+failures:
+    file::tests::child_observation_distinguishes_missing_from_renamed_after_open
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`
+```

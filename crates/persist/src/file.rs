@@ -453,6 +453,25 @@ impl<'op> ParentDir<'op> {
     pub fn open_child(context: &'op Context, parent: &ParentDir<'op>, name: &Path) -> Result<Self> {
         Self::child(context, parent, name, false).map(|(child, _)| child)
     }
+    /// Record a mismatch from the first name check after opening the child.
+    /// A child that cannot be opened in the first place does not set the flag.
+    pub fn open_child_observed(
+        context: &'op Context,
+        parent: &ParentDir<'op>,
+        name: &Path,
+        invalidation: &'op AtomicBool,
+    ) -> Result<Self> {
+        Self::child_inner(
+            context,
+            parent,
+            name,
+            false,
+            Some(invalidation),
+            || {},
+            || {},
+        )
+        .map(|(child, _)| child)
+    }
     /// Initialize a normal private child directory; existing permissions are kept.
     /// Returns whether this operation created it. The directory is persistent
     /// initialization and may remain if a later file operation fails.
@@ -470,14 +489,16 @@ impl<'op> ParentDir<'op> {
         name: &Path,
         create: bool,
     ) -> Result<(Self, bool)> {
-        Self::child_inner(context, parent, name, create, || {})
+        Self::child_inner(context, parent, name, create, None, || {}, || {})
     }
     fn child_inner(
         context: &'op Context,
         parent: &ParentDir<'op>,
         name: &Path,
         create: bool,
+        invalidation: Option<&'op AtomicBool>,
         after_create: impl FnOnce(),
+        before_child_check: impl FnOnce(),
     ) -> Result<(Self, bool)> {
         check_context(parent.context, context)?;
         supported(context)?;
@@ -521,8 +542,9 @@ impl<'op> ParentDir<'op> {
             identity: meta.identity,
             policy: parent.policy,
             exact: parent.exact,
-            invalidation: None,
+            invalidation,
         };
+        before_child_check();
         child.verify_current(context)?;
         Ok((child, created))
     }
@@ -733,6 +755,58 @@ fn initialize_child(_: &Context, _: &ParentDir<'_>, _: &Path, _: i32) -> Result<
 mod tests {
     use super::*;
     use crate::operation::{OperationPool, Outcome};
+
+    #[tokio::test]
+    async fn child_observation_distinguishes_missing_from_renamed_after_open() {
+        use std::os::unix::fs::DirBuilderExt;
+        let root =
+            std::env::temp_dir().join(crate::atomic::random_name("soda-child-check-").unwrap());
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let cleanup = root.clone();
+        let outcome = OperationPool::new()
+            .start(std::time::Duration::from_secs(10), move |ctx| {
+                let parent = ParentDir::open(ctx, &root)?;
+                let observed = AtomicBool::new(false);
+                let name = Path::new("child");
+                assert_eq!(
+                    ParentDir::open_child_observed(ctx, &parent, name, &observed)
+                        .unwrap_err()
+                        .kind,
+                    Kind::Io(std::io::ErrorKind::NotFound)
+                );
+                assert!(!observed.load(Ordering::Relaxed));
+
+                std::fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(root.join(name))
+                    .unwrap();
+                let result = ParentDir::child_inner(
+                    ctx,
+                    &parent,
+                    name,
+                    false,
+                    Some(&observed),
+                    || {},
+                    || std::fs::rename(root.join(name), root.join("previous")).unwrap(),
+                );
+                assert_eq!(
+                    result.unwrap_err().kind,
+                    Kind::Io(std::io::ErrorKind::NotFound)
+                );
+                parent.verify_current(ctx)?;
+                assert!(observed.load(Ordering::Relaxed));
+                Ok(())
+            })
+            .unwrap()
+            .wait()
+            .await;
+        std::fs::remove_dir_all(cleanup).unwrap();
+        assert!(matches!(outcome, Outcome::Finished(Ok(()))));
+    }
+
     #[tokio::test]
     async fn stable_read_rejects_a_file_changed_after_its_bytes_were_read() {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -785,13 +859,21 @@ mod tests {
         let outcome = OperationPool::new()
             .start(std::time::Duration::from_secs(10), move |ctx| {
                 let parent = ParentDir::open(ctx, &root)?;
-                let result = ParentDir::child_inner(ctx, &parent, Path::new(".soda"), true, || {
-                    std::fs::rename(root.join(".soda"), root.join("original")).unwrap();
-                    std::fs::DirBuilder::new()
-                        .mode(0o700)
-                        .create(root.join(".soda"))
-                        .unwrap();
-                });
+                let result = ParentDir::child_inner(
+                    ctx,
+                    &parent,
+                    Path::new(".soda"),
+                    true,
+                    None,
+                    || {
+                        std::fs::rename(root.join(".soda"), root.join("original")).unwrap();
+                        std::fs::DirBuilder::new()
+                            .mode(0o700)
+                            .create(root.join(".soda"))
+                            .unwrap();
+                    },
+                    || {},
+                );
                 assert_eq!(result.unwrap_err().kind, Kind::ParentChanged);
                 assert_ne!(
                     metadata(ctx, &root.join(".soda"))?.identity,
