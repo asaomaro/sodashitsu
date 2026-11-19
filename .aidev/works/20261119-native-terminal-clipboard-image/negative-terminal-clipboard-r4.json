@@ -1,0 +1,8 @@
+{
+  "baseline": "09ea1f2c6270cc2e1999e36d5b0e88d25725ccd2",
+  "test_fixture_sha256": "3e1e74d7cc1a020fe69ee5ffbac7a568e6564b7a6ba4d39932774717fa0c6c13",
+  "exit": 1,
+  "external_tracked_clean": true,
+  "raw_log_sha256": "8113b58ddc9f9f77babe082a8713e177ab4c37192f900d27ca469ace1835a629",
+  "log_sha256": "31cbe5bd30ec33f6f3597ac331a902b0468fb63f818152b5fd8381eebd2a588f"
+}

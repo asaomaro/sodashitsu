@@ -22,3 +22,9 @@
 - 文書単位で物理キーの押下・解放を保持し、フォーカス変更後のキー解放を別の入力へ送らない。画像のない場合のCtrl+Vとリピート、Ctrlを離した後のV、画像を使った後に通常Vへ移った場合のKittyリピートと解放を実ブラウザーで確認した。
 - 修正を外した負対照はR2のRust3・Chromium2件と、R3のRust1・Chromium2件で再現した。検証では旧runの本文が停止後も残って読み取り応答を待つ、意図しない画像公開、回収失敗、リピートの欠落、別フォーカスへの解放、通常Vの代わりに制御文字が出る、Kittyの解放が消えることを観測した。 [R2の記録](negative-terminal-clipboard-r2.json) [R3の記録](negative-terminal-clipboard-r3.json)
 - `7cffdb8` の隔離配布用R3はRust12、Vue525、Chromium8件が成功した。追加修正後の `09ea1f2` でR4を実行し、Rust12、Vue525、Chromium9件（計546）が成功した。二つのビルドで配布用JS/CSSの照合が一致し、作業ツリーの追跡差分は空、恒久設定48本をバイト一致で復元した。 [R3の記録](external-terminal-clipboard-image-r3.json) [R4の記録](external-terminal-clipboard-image-r4.json)
+
+## 独立最終R2の再検証
+
+実際の2ペインで、AのCtrl+Vを保持しShiftを加えたままBへ移っても、ブラウザーがBへクリップボードを貼らないことを確認した。Bで新しいCtrl+Shift+Vを押すと同じクリップボードを通常どおり貼り付けた。修正前の配布用 `09ea1f2` を再ビルドし同じ試験だけを載せると、実ブラウザーの送信フレームに古い文字列が含まれて試験が失敗した。 [負対照の記録](negative-terminal-clipboard-r4.json) [生出力](negative-terminal-clipboard-platform-paste.log)
+
+`67b345b` の隔離配布用R5でRust 12件、Vue 525件、Chromium 10件の計547件が通過した。実配布バイナリのJS/CSSはビルドと一致し、隔離作業ツリーの追跡差分は空、恒久設定48本はバイト一致で復元した。 [R5の記録](external-terminal-clipboard-image-r5.json) [生出力](external-terminal-clipboard-image-r5.log)

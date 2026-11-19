@@ -1,0 +1,18 @@
+{
+  "product_head": "7cffdb87f0c1974c506de95a718b53104db26395",
+  "external_tracked_clean": true,
+  "trials": [
+    {
+      "file": "negative-terminal-clipboard-run-lease-cleanup.log",
+      "failed_cases": 3,
+      "raw_log_sha256": "2fe57751f70d9753f1c1ac6adbae05450801323b4b832098bbc2108f99badf91",
+      "log_sha256": "2fe57751f70d9753f1c1ac6adbae05450801323b4b832098bbc2108f99badf91"
+    },
+    {
+      "file": "negative-terminal-clipboard-repeat-release.log",
+      "failed_cases": 2,
+      "raw_log_sha256": "ce866d380b696071a06bf993156924f3f46c9042f89acca91dcb11bef35f94f6",
+      "log_sha256": "1fcf54c7819a93188f5db72290a2d1d8f1963c67864b3310c318026e04816603"
+    }
+  ]
+}

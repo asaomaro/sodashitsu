@@ -1,0 +1,91 @@
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 101 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.63 kB │ gzip:   5.64 kB
+dist/assets/app.js   746.01 kB │ gzip: 210.29 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 3.17s
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-usage)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 01s
+
+Running 2 tests using 1 worker
+
+(node:3235909) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/terminal-clipboard.spec.ts:101:1 › Ctrl+V reads a permitted image and falls back to the usual key when the clipboard has only text
+  1) tests/terminal-clipboard.spec.ts:101:1 › Ctrl+V reads a permitted image and falls back to the usual key when the clipboard has only text
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "/tmp/soda-clipboard-negative-r2-1621pn17/soda-browser-e2e-62ZmSa/state/clipboard-images/soda-image-7467cba5-c849-44a1-b5c9-85fbd74468da.png"
+    Received: "/tmp/soda-clipboard-negative-r2-1621pn17/soda-browser-e2e-62ZmSa/state/clipboard-images/soda-image-7467cba5-c849-44a1-b5c9-85fbd74468da.png"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      127 |     await page.keyboard.down('v');
+      128 |     await page.keyboard.down('v');
+    > 129 |     await expect.poll(sent).toBe(path + '\x16\x16\x16');
+          |                             ^
+      130 |   } finally {
+      131 |     await page.keyboard.up('v');
+      132 |     await page.keyboard.up('Control');
+        at /tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/web/tests/terminal-clipboard.spec.ts:129:29
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../soda-clipboard-negative-r2-1621pn17/browser-results/terminal-clipboard-Ctrl-V--a0c6c-the-clipboard-has-only-text/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../soda-clipboard-negative-r2-1621pn17/browser-results/terminal-clipboard-Ctrl-V--a0c6c-the-clipboard-has-only-text/error-context.md
+
+
+(node:3236277) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/terminal-clipboard.spec.ts:136:1 › a held Ctrl+V does not release a Kitty event into a newly focused terminal
+  2) tests/terminal-clipboard.spec.ts:136:1 › a held Ctrl+V does not release a Kitty event into a newly focused terminal
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: ":1uCURRENT"
+    Received: ":1u:3uCURRENT"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      160 |   }
+      161 |   await terminal.pressSequentially('CURRENT');
+    > 162 |   await expect.poll(sent).toBe(pressed + 'CURRENT');
+          |                           ^
+      163 | });
+      164 |
+      165 | test('a response received after focus leaves and returns cannot paste a late path', async ({ page, soda }) => {
+        at /tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/web/tests/terminal-clipboard.spec.ts:162:27
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../soda-clipboard-negative-r2-1621pn17/browser-results/terminal-clipboard-a-held--72f06-to-a-newly-focused-terminal/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../soda-clipboard-negative-r2-1621pn17/browser-results/terminal-clipboard-a-held--72f06-to-a-newly-focused-terminal/error-context.md
+
+
+  2 failed
+    tests/terminal-clipboard.spec.ts:101:1 › Ctrl+V reads a permitted image and falls back to the usual key when the clipboard has only text
+    tests/terminal-clipboard.spec.ts:136:1 › a held Ctrl+V does not release a Kitty event into a newly focused terminal

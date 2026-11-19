@@ -138,3 +138,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 このPCのVueの質問画面を `20261119-native-pane-questions-web` の全5基準で受け入れた。Linuxの実 `sodactl ask` と通常のWebSocket、テキスト・単一選択・複数選択、IME、他画面の競合、再接続、期限と撤回をブラウザーで照合した。配布用 `09f6129` のRust17件・Vue521件・Chromium5件、独立最終R2の残指摘0件。SSH先、追加フォーム・メディア、TUIの表示は後続。[検証記録](../20261119-native-pane-questions-web/test-result.md)
 
 **Linuxの操作元から、引き受けた依頼で実PTYを起動する経路を受け入れた。** 実WebSocketで引き受けた同じ通常接続から、設定プロジェクトのClaude CodeまたはCodexを新しいタブで一度だけ起動する。配布用 `060b3ea` でRust809件と実起動1件、独立最終R3は指摘0件。T7の残りは拡張の依頼元、SSH中継と画面、`task.prompt`、専用デスクトップへの接続。 [検証記録](../20261119-native-operator-launch/test-result.md)
+
+**ローカルVue端末のクリップボード画像を受け入れた。** LinuxでPNG・JPEG・GIF・WebPを保存し、現在の実PTYへパスを渡せる。元run・フォーカスの消失では保留を破棄し、非公開領域に保存、期限切れと異常終了時の準備を回収する。配布用 `67b345b` のRust12件・Vue525件・Chromium10件、最終独立R3は指摘0件。SSH先の画像、任意ファイル、端末内画像表示、スタンドアロンTUIの画像はT9・T13で続ける。 [検証記録](../20261119-native-terminal-clipboard-image/test-result.md)

@@ -1,0 +1,20 @@
+{
+  "product_head": "09ea1f2c6270cc2e1999e36d5b0e88d25725ccd2",
+  "trials": [
+    {
+      "exit": 101,
+      "failed_cases": 1,
+      "file": "negative-terminal-clipboard-body-stop.log",
+      "raw_log_sha256": "458ee25b10f8d06717da39a701b72621e1142a1132bf554c423c454845dfdc28",
+      "log_sha256": "458ee25b10f8d06717da39a701b72621e1142a1132bf554c423c454845dfdc28"
+    },
+    {
+      "exit": 1,
+      "failed_cases": 2,
+      "file": "negative-terminal-clipboard-modifier-release.log",
+      "raw_log_sha256": "591b79892529edfbde52b0c4bdef2c723be53d2d5e88eccc1c8a2e4850544701",
+      "log_sha256": "7ac0702ee352c2bc3f2e387b1ce7e398aa17c73d67795abd402faa9fac2b334e"
+    }
+  ],
+  "external_tracked_clean": true
+}

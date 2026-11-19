@@ -1,0 +1,37 @@
+    Finished `release` profile [optimized] target(s) in 0.09s
+
+Running 1 test using 1 worker
+
+(node:3292895) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/terminal-clipboard.spec.ts:198:1 › a stale held V cannot trigger the browser paste shortcut in another pane
+  1) tests/terminal-clipboard.spec.ts:198:1 › a stale held V cannot trigger the browser paste shortcut in another pane
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "CURRENT"
+    Received: "STALE_REPEAT_CLIPBOARDCURRENT"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      231 |   }
+      232 |   await input(page).pressSequentially('CURRENT');
+    > 233 |   await expect.poll(sent).toBe('\x16CURRENT');
+          |                           ^
+      234 |   await input(page).press('Control+Shift+v');
+      235 |   await expect.poll(sent).toBe('\x16CURRENT' + clip);
+      236 | });
+        at /tmp/soda-native-live-external-omw5fkrr/worktree/web/tests/terminal-clipboard.spec.ts:233:27
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../soda-clipboard-native-negative-x8mqh16n/results/terminal-clipboard-a-stale-22d31-te-shortcut-in-another-pane/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../soda-clipboard-native-negative-x8mqh16n/results/terminal-clipboard-a-stale-22d31-te-shortcut-in-another-pane/error-context.md
+
+
+  1 failed
+    tests/terminal-clipboard.spec.ts:198:1 › a stale held V cannot trigger the browser paste shortcut in another pane

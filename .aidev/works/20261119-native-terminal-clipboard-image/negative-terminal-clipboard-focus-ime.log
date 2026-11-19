@@ -1,0 +1,134 @@
+? Verifying lockfile against supply-chain policies (111 entries)...
+Update available! 12.10.1 → 12.21.0.
+Changelog: https://pnpm.io/v/12.21.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (111 entries in 1.4s)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/tmp/soda-native-child-runtime-negative-
+      c7x9o1kt/worktree/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 101 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.63 kB │ gzip:   5.64 kB
+dist/assets/app.js   745.23 kB │ gzip: 210.07 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.13s
+   Compiling once_cell v1.21.4
+   Compiling tokio v1.54.1
+   Compiling sync_wrapper v1.0.2
+   Compiling axum-core v0.5.6
+   Compiling tempfile v3.27.0
+   Compiling rustls v0.23.46
+   Compiling gix-tempfile v26.0.1
+   Compiling gix-lock v26.0.1
+   Compiling gix-ref v0.69.1
+   Compiling gix-config v0.62.2
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling hyper v1.12.0
+   Compiling sodashitsu-pty v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/pty)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/artifacts)
+   Compiling tower v0.5.3
+   Compiling tokio-tungstenite v0.29.0
+   Compiling tokio-rustls v0.26.6
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/tasks)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-usage)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-observation)
+   Compiling hyper-util v0.1.21
+   Compiling axum v0.8.9
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.90s
+✓ Lockfile passes supply-chain policies (verified 42s ago)
+Lockfile is up to date, resolution step is skipped
+Already up to date
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "/tmp/soda-native-child-runtime-negative-
+      c7x9o1kt/worktree/web/node_modules": workspace hoist directory is not a
+      real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+
+Running 2 tests using 1 worker
+
+(node:3106368) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/2] tests/terminal-clipboard.spec.ts:127:1 › a response received after focus leaves and returns cannot paste a late path
+  1) tests/terminal-clipboard.spec.ts:127:1 › a response received after focus leaves and returns cannot paste a late path
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "CURRENT"
+    Received: "STALECURRENT"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      157 |   await finished;
+      158 |   await terminal.pressSequentially('CURRENT');
+    > 159 |   await expect.poll(() => wire.bytes().subarray(offset).toString()).toBe('CURRENT');
+          |                                                                     ^
+      160 | });
+      161 |
+      162 | test('paste during composition keeps its own input and does not upload an image', async ({ page, soda }) => {
+        at /tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/web/tests/terminal-clipboard.spec.ts:159:69
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../soda-clipboard-negative-qwk7j92t/browser-results/terminal-clipboard-a-respo-15857-ns-cannot-paste-a-late-path/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../soda-clipboard-negative-qwk7j92t/browser-results/terminal-clipboard-a-respo-15857-ns-cannot-paste-a-late-path/error-context.md
+
+
+(node:3106775) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[2/2] tests/terminal-clipboard.spec.ts:162:1 › paste during composition keeps its own input and does not upload an image
+  2) tests/terminal-clipboard.spec.ts:162:1 › paste during composition keeps its own input and does not upload an image
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "CURRENT"
+    Received: "STALECURRENT"
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+      173 |   await terminal.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' })));
+      174 |   await terminal.pressSequentially('CURRENT');
+    > 175 |   await expect.poll(() => wire.bytes().subarray(offset).toString()).toBe('CURRENT');
+          |                                                                     ^
+      176 |   expect(uploads).toBe(0);
+      177 | });
+      178 |
+        at /tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/web/tests/terminal-clipboard.spec.ts:175:69
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../soda-clipboard-negative-qwk7j92t/browser-results/terminal-clipboard-paste-d-cf8fb-nd-does-not-upload-an-image/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../soda-clipboard-negative-qwk7j92t/browser-results/terminal-clipboard-paste-d-cf8fb-nd-does-not-upload-an-image/error-context.md
+
+
+  2 failed
+    tests/terminal-clipboard.spec.ts:127:1 › a response received after focus leaves and returns cannot paste a late path
+    tests/terminal-clipboard.spec.ts:162:1 › paste during composition keeps its own input and does not upload an image

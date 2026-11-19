@@ -1,0 +1,48 @@
+   Compiling sodashitsu-persist v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/persist)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/workspace-files)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-host)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/agent-usage)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 05s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 7 tests
+test runtime::http::clipboard_image::tests::clipboard_images_refuse_publication_if_the_held_lease_is_replaced ... FAILED
+test runtime::http::clipboard_image::tests::clipboard_images_refuse_a_replaced_or_public_storage_directory ... ok
+test runtime::http::clipboard_image::tests::clipboard_images_cancel_incomplete_bodies_on_screen_disconnect_and_release_capacity ... ok
+test runtime::http::clipboard_image::tests::clipboard_images_ignore_foreign_entries_and_reclaim_expired_generated_images_on_restart ... FAILED
+test runtime::http::clipboard_image::tests::clipboard_images_save_only_for_the_current_normal_run_and_never_serve_bytes ... ok
+test runtime::http::clipboard_image::tests::clipboard_images_enforce_the_binary_body_limit_and_keep_the_slot_available ... ok
+test runtime::http::clipboard_image::tests::clipboard_images_cancel_the_old_run_without_disconnecting_the_screen ... FAILED
+
+failures:
+
+---- runtime::http::clipboard_image::tests::clipboard_images_refuse_publication_if_the_held_lease_is_replaced stdout ----
+
+thread 'runtime::http::clipboard_image::tests::clipboard_images_refuse_publication_if_the_held_lease_is_replaced' (3231716) panicked at crates/server/src/runtime/http/clipboard_image/tests.rs:400:5:
+assertion `left == right` failed
+  left: 201
+ right: 503
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::http::clipboard_image::tests::clipboard_images_ignore_foreign_entries_and_reclaim_expired_generated_images_on_restart stdout ----
+
+thread 'runtime::http::clipboard_image::tests::clipboard_images_ignore_foreign_entries_and_reclaim_expired_generated_images_on_restart' (3231714) panicked at crates/server/src/runtime/http/clipboard_image/tests.rs:351:5:
+abandoned atomic staging must be reclaimed
+
+---- runtime::http::clipboard_image::tests::clipboard_images_cancel_the_old_run_without_disconnecting_the_screen stdout ----
+
+thread 'runtime::http::clipboard_image::tests::clipboard_images_cancel_the_old_run_without_disconnecting_the_screen' (3231712) panicked at crates/server/src/runtime/http/clipboard_image/tests.rs:216:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+
+failures:
+    runtime::http::clipboard_image::tests::clipboard_images_cancel_the_old_run_without_disconnecting_the_screen
+    runtime::http::clipboard_image::tests::clipboard_images_ignore_foreign_entries_and_reclaim_expired_generated_images_on_restart
+    runtime::http::clipboard_image::tests::clipboard_images_refuse_publication_if_the_held_lease_is_replaced
+
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 725 filtered out; finished in 4.43s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

@@ -1,0 +1,110 @@
+smoke: 20261119-native-terminal-clipboard-image
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --terminal-clipboard-image
+$ vitest run
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+ ✓ tests/protocol.test.ts (40 tests) 62ms
+ ✓ tests/apps.test.ts (9 tests) 85ms
+ ✓ tests/terminal.test.ts (7 tests) 102ms
+ ✓ tests/registrations.test.ts (7 tests) 121ms
+ ✓ tests/machine.test.ts (9 tests) 155ms
+ ✓ tests/extensions.test.ts (9 tests) 152ms
+ ✓ tests/display-frame-protocol.test.ts (19 tests) 193ms
+ ✓ tests/files.test.ts (9 tests) 321ms
+ ✓ tests/work-inspection.test.ts (11 tests) 248ms
+ ✓ tests/display-operations.test.ts (13 tests) 89ms
+ ✓ tests/display-client.test.ts (16 tests) 100ms
+ ✓ tests/machine-operations.test.ts (6 tests) 89ms
+ ✓ tests/file-operations.test.ts (22 tests) 169ms
+ ✓ tests/app-operations.test.ts (14 tests) 155ms
+ ✓ tests/app-client.test.ts (8 tests) 205ms
+ ✓ tests/agent-client.test.ts (37 tests) 140ms
+ ✓ tests/display-transport.test.ts (24 tests) 232ms
+ ✓ tests/agent-transport.test.ts (16 tests) 208ms
+ ✓ tests/displays.test.ts (49 tests) 65ms
+ ✓ tests/work-transport.test.ts (20 tests) 258ms
+ ✓ tests/machine-scope.test.ts (8 tests) 299ms
+ ✓ tests/app-views.test.ts (5 tests) 38ms
+ ✓ tests/workspace.test.ts (2 tests) 14ms
+ ✓ tests/pane-questions.test.ts (5 tests) 46ms
+ ✓ tests/agent-observation.test.ts (12 tests) 44ms
+ ✓ tests/resize.test.ts (5 tests) 30ms
+ ✓ tests/question-screen.test.ts (5 tests) 40ms
+ ✓ tests/file-client.test.ts (12 tests) 53ms
+ ✓ tests/keyboard.test.ts (7 tests) 13ms
+ ✓ tests/machine-leave.test.ts (4 tests) 13ms
+ ✓ tests/display-focus.test.ts (3 tests) 19ms
+ ✓ tests/work-client.test.ts (23 tests) 618ms
+ ✓ tests/client.test.ts (76 tests) 844ms
+ ✓ tests/display-script.test.ts (6 tests) 1567ms
+ ✓ tests/display-static.test.ts (7 tests) 2894ms
+   ✓ static DOM producer (7)
+     ✓ renders text literally and Markdown through the sanitizer with current headings/tables/code 455ms
+     ✓ emits only trusted explicit button/form actions, includes submitter strings and prevents navigation 314ms
+     ✓ bounds the resulting DOM at 10000 nodes/depth64 before insertion and refuses reuse 596ms
+
+ Test Files  35 passed (35)
+      Tests  525 passed (525)
+   Start at  13:20:56
+   Duration  4.03s (transform 50%, tests 35%, import 13%, worker 1%)
+
+  Transform  transforming modules took 13.79s · 50% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 101 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   24.63 kB │ gzip:   5.64 kB
+dist/assets/app.js   746.21 kB │ gzip: 210.34 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 950ms
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 727 filtered out; finished in 0.55s
+
+
+Running 10 tests using 1 worker
+
+(node:3303138) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/10] tests/terminal-clipboard.spec.ts:36:1 › normal paste saves PNG, JPEG, GIF and WebP, and delivers each path to the real terminal
+[2/10] tests/terminal-clipboard.spec.ts:58:1 › a paste carrying text and an image sends only its text
+[3/10] tests/terminal-clipboard.spec.ts:73:1 › a real saved image precedes keys typed while the browser response is held
+[4/10] tests/terminal-clipboard.spec.ts:101:1 › Ctrl+V reads a permitted image and falls back to the usual key when the clipboard has only text
+[5/10] tests/terminal-clipboard.spec.ts:139:1 › a held Ctrl+V does not release a Kitty event into a newly focused terminal
+[6/10] tests/terminal-clipboard.spec.ts:168:1 › after a Kitty image paste, an ordinary V repeat still gets its own key release
+[7/10] tests/terminal-clipboard.spec.ts:198:1 › a stale held V cannot trigger the browser paste shortcut in another pane
+[8/10] tests/terminal-clipboard.spec.ts:238:1 › a response received after focus leaves and returns cannot paste a late path
+[9/10] tests/terminal-clipboard.spec.ts:273:1 › paste during composition keeps its own input and does not upload an image
+[10/10] tests/terminal-clipboard.spec.ts:290:1 › stopping and restarting the same pane drops old paste bytes and accepts the new run
+  10 passed (22.6s)
+smoke: pass (exit 0)

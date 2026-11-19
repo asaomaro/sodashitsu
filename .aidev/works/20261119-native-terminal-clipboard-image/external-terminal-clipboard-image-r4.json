@@ -1,0 +1,26 @@
+{
+  "product_head": "09ea1f2c6270cc2e1999e36d5b0e88d25725ccd2",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "target": "/tmp/soda-native-live-external-omw5fkrr/worktree/target",
+  "private_home": true,
+  "config_sha256": "e0db4464324e6d53a3af8c559a1d4578858743ec7dc0bfd3d08ee0dc0b0205dd",
+  "restored_smoke_entries": 48,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "rust": 12,
+  "rust_groups": [
+    4,
+    0,
+    0,
+    8
+  ],
+  "vue": 525,
+  "chromium": 9,
+  "asset_sha256": {
+    "web/dist/assets/app.js": "7c305b5b82a0053d7940539cee07f225479c6e89021f76737b859d6091186e23",
+    "web/dist/assets/app.css": "075ca0f8aa06490f3dbe88c364bbf7721f8c5f98b93f8422851503bd692d19be"
+  },
+  "log_sha256": "1136daaccbb93ae21132fdae93386f487d8ac77f1e4649cae945cf5f8fdb7246",
+  "raw_log_sha256": "0536ff9ac78bf3a319dc0210b14ffd762f989b9cc8232fe114fdd3591bc7ffa9",
+  "normalization": "trimmed ASCII horizontal whitespace at end of log lines"
+}
