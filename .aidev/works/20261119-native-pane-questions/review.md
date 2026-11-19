@@ -37,3 +37,10 @@ CHECK: ok
 FINDINGS: 0
 
 通常WebSocketの登録と再登録、一覧と本文の境界、送信直前の資格、厳密な入力と実画面間の競合、実ブリッジの拒否を確認した。
+
+### T5 R1
+
+CHECK: ok
+FINDINGS: 0
+
+実sodaとsodactlのCLIを使う恒久入口、通常WebSocketの登録・回答、失敗時の出力、使い方の条件を確認した。

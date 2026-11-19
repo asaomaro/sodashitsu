@@ -24,7 +24,7 @@
   AC: AC1, AC2, AC3, AC4, AC5
   点検: 通常資格、本文レス通知、再接続、厳密JSON、枠と出力の所有。
   検証: 実WebSocket、登録と再接続、二画面の競合・期限・停止、実terminalのCLIと端末通信の継続。
-- [ ] T5: 配布用の実起動、負対照、使い方と最終独立レビューを記録する。
+- [x] T5: 配布用の実起動、負対照、使い方と最終独立レビューを記録する。
   対象: `scripts/{smoke,smoke_pane_questions.py}`、`.aidev/config.yml`、`docs/pane-questions.md`、検証記録。
   依存: T1, T2, T3, T4
   AC: AC1, AC2, AC3, AC4, AC5
