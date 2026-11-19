@@ -43,6 +43,8 @@ struct Slot {
     stop_pending: bool,
     #[cfg(target_os = "linux")]
     operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::OperatorLaunch>>,
+    #[cfg(target_os = "linux")]
+    machine_operator: bool,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
@@ -67,6 +69,8 @@ impl Slot {
             stop_pending: false,
             #[cfg(target_os = "linux")]
             operator_hold: None,
+            #[cfg(target_os = "linux")]
+            machine_operator: false,
             pane,
             run_id: None,
             render_sequence: 0,
@@ -93,6 +97,7 @@ impl Slot {
         #[cfg(target_os = "linux")]
         {
             self.capability = run.capability;
+            self.machine_operator = false;
             self.clear_report();
         }
     }
@@ -779,9 +784,11 @@ impl State {
             Err(error) => return Reply::Rejected(error),
         };
         match request.operation {
-            pane_invocation::Operation::Status | pane_invocation::Operation::ProjectRead => {
+            pane_invocation::Operation::Status => Reply::Running(request.target),
+            pane_invocation::Operation::ProjectRead if slot.machine_operator => {
                 Reply::Running(request.target)
             }
+            pane_invocation::Operation::ProjectRead => Reply::Rejected(Failure::StalePane),
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
                 let replaces_session = changes_parent

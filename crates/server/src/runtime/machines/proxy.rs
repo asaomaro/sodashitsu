@@ -53,9 +53,12 @@ pub(in crate::runtime) struct Reply {
 
 type Outcome = std::result::Result<Reply, Failure>;
 
+use crate::runtime::panes::BindingRun;
+
 struct ProjectReadLease {
     _slot: Arc<OwnedSemaphorePermit>,
     deadline: Instant,
+    run: Arc<BindingRun>,
 }
 
 #[derive(Clone)]
@@ -66,6 +69,7 @@ enum Exchange {
         mutates: bool,
         connection: Option<ConnectionGrant>,
         use_held_login: bool,
+        run: Option<Arc<BindingRun>>,
     },
 }
 
@@ -79,13 +83,24 @@ impl Exchange {
 
     fn check(&self, caller: &CallerGrant) -> Result<()> {
         if let Self::Operator {
-            connection: Some(connection),
-            ..
+            connection, run, ..
         } = self
         {
-            caller.check_connection(connection)?;
+            if let Some(connection) = connection {
+                caller.check_connection(connection)?;
+            }
+            if run.as_ref().is_some_and(|run| !run.is_current()) {
+                return Err(Error::Closed);
+            }
         }
         Ok(())
+    }
+
+    async fn run_ended(&self) {
+        match self {
+            Self::Operator { run: Some(run), .. } => run.ended().await,
+            _ => std::future::pending().await,
+        }
     }
 
     fn uses_held_login(&self) -> bool {
@@ -135,6 +150,8 @@ pub(in crate::runtime) struct Relay {
     manager: manager::Handle,
     #[cfg(test)]
     retirement_pause: std::sync::Mutex<Option<RetirementPause>>,
+    #[cfg(test)]
+    before_send_pause: std::sync::Mutex<Option<RetirementPause>>,
 }
 impl Relay {
     pub fn new(clients: Arc<Clients>, store: Arc<Store>, manager: manager::Handle) -> Arc<Self> {
@@ -148,6 +165,8 @@ impl Relay {
             manager,
             #[cfg(test)]
             retirement_pause: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            before_send_pause: std::sync::Mutex::new(None),
         })
     }
     #[cfg(test)]
@@ -157,6 +176,17 @@ impl Relay {
         let (entered, observed) = oneshot::channel();
         let (release, resumed) = oneshot::channel();
         let mut next = self.retirement_pause.lock().unwrap();
+        assert!(next.replace((entered, resumed)).is_none());
+        (observed, release)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_before_send(
+        &self,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, observed) = oneshot::channel();
+        let (release, resumed) = oneshot::channel();
+        let mut next = self.before_send_pause.lock().unwrap();
         assert!(next.replace((entered, resumed)).is_none());
         (observed, release)
     }
@@ -316,6 +346,14 @@ async fn forward(
         }
     };
     let retired = stream.retired();
+    #[cfg(test)]
+    {
+        let pause = owner.before_send_pause.lock().unwrap().take();
+        if let Some((entered, resumed)) = pause {
+            let _ = entered.send(());
+            let _ = resumed.await;
+        }
+    }
     let fence: Arc<SendFence> = {
         let owner = owner.clone();
         let scope = scope.clone();
@@ -330,6 +368,7 @@ async fn forward(
         Ok(()) => tokio::select! { biased;
             error = cancelled(owner, &scope, &caller, &exchange) => Err(error),
             _ = exchange.screen_closed() => Err(Error::Unauthorized),
+            _ = exchange.run_ended() => Err(Error::Closed),
             _ = tokio::time::sleep_until(deadline) => Err(Error::Unavailable),
             result = request_once(&mut transport, request, &exchange) => result,
         },

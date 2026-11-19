@@ -1,7 +1,12 @@
 use super::{Actor, Broker, Error, PathBuf, Reply, Result, authorize, verifier};
 use sodashitsu_tasks::machine_operator::project_read as wire;
 use sodashitsu_workspace_files::{self as workspace, FilePath};
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const IO_TIME: Duration = Duration::from_secs(2);
 
 impl Broker {
     pub(super) async fn read_operator_project_file(
@@ -9,6 +14,7 @@ impl Broker {
         actor: &Actor,
         request: &wire::Request,
     ) -> Result<Reply> {
+        let deadline = Instant::now() + IO_TIME;
         let query = &request.query;
         let claim = verifier(&request.claim);
         let check =
@@ -21,45 +27,53 @@ impl Broker {
         let broker = self.clone();
         let reading = check.clone();
         let text = self
-            .operator_io(move |context| {
-                let read = workspace::read_scoped_bounded(
-                    context,
-                    &root,
-                    &reading.project,
-                    &path,
-                    wire::TEXT_BYTES,
-                );
-                #[cfg(test)]
-                broker.pause_operator_observation();
-                let outcome = match read {
-                    Ok(data) => Ok(data.text),
-                    Err(workspace::Error::Stale) => broker
-                        .retire_observed_projects(&[reading], None)
-                        .and(Err(Error::Conflict)),
-                    Err(error) => Err(read_error(error)),
-                };
-                Ok(outcome)
-            })
+            .operator_io_for(
+                deadline.saturating_duration_since(Instant::now()),
+                move |context| {
+                    let read = workspace::read_scoped_bounded(
+                        context,
+                        &root,
+                        &reading.project,
+                        &path,
+                        wire::TEXT_BYTES,
+                    );
+                    #[cfg(test)]
+                    broker.pause_operator_observation();
+                    let outcome = match read {
+                        Ok(data) => Ok(data.text),
+                        Err(workspace::Error::Stale) => broker
+                            .retire_observed_projects(&[reading], None)
+                            .and(Err(Error::Conflict)),
+                        Err(error) => Err(read_error(error)),
+                    };
+                    Ok(outcome)
+                },
+            )
             .await
             .map_err(|_| Error::Unavailable)??;
         let actor = actor.clone();
         let run = query.run_id;
         let reply = wire::Reply::new(query.clone(), String::from(text).into_boxed_str())
             .map_err(|_| Error::Internal)?;
-        self.in_current_operator_project(check, Error::Conflict, move |broker, check, records| {
-            authorize(&actor)?;
-            let record = records
-                .operators
-                .get_mut(&check.id)
-                .ok_or(Error::NotFound)?;
-            if !check.matches(record) || record.expires <= broker.now() {
-                return Err(Error::NotFound);
-            }
-            record.retire_actor();
-            record.check_claim(&actor, &claim)?;
-            record.check_launched_run(run)?;
-            Ok(Reply::ProjectRead(reply))
-        })
+        self.in_current_operator_project(
+            check,
+            Error::Conflict,
+            deadline.saturating_duration_since(Instant::now()),
+            move |broker, check, records| {
+                authorize(&actor)?;
+                let record = records
+                    .operators
+                    .get_mut(&check.id)
+                    .ok_or(Error::NotFound)?;
+                if !check.matches(record) || record.expires <= broker.now() {
+                    return Err(Error::NotFound);
+                }
+                record.retire_actor();
+                record.check_claim(&actor, &claim)?;
+                record.check_launched_run(run)?;
+                Ok(Reply::ProjectRead(reply))
+            },
+        )
         .await
     }
 }

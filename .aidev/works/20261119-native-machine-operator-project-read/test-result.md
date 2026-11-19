@@ -88,3 +88,36 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```json
 {"actual_open_ssh_project_read": true, "sdk_runs": ["rust", "node", "rust", "node"], "utf8_bytes": 65536, "stopped_pane_denied": true, "closed_app_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
 ```
+
+## 隔離した配布用ビルド
+
+コミット `5f9d2e0` を切り離した作業ツリーと専用HOMEで起動した。aidev smokeのRust 68件に加え、同じコミットの `json` 機能で実行内通信のRust 8件を確認した。Node.js SDK 14件、実プロセスの結合4種が通過した。既存の連続追加指示、起動承認、SSHブリッジを再確認した。 [起動確認](external-machine-operator-project-read-r1.log) [証跡](external-machine-operator-project-read-r1.json) [実行内通信](external-pane-invocation-protocol-r1.log)
+
+- AC1 現行runからのみ本文を受け、通常ペイン・不正なcapability・別run・停止を拒否した。承認画面を閉じた後も元のログインを更新せず使用し、物理接続の停止で利用できなくなった。
+- AC2 Bの同じActor・引受・実行・元アプリを確認し、プロジェクトの差し替え中と復元後に本文を返さない。取得後の物理照合を省くと追加の回帰試験が失敗した。
+- AC3 日本語の相対パス、エスケープが必要な64 KiB、上限超過、越境、追加行、待ちの期限、取消中・回収中の同時処理枠を確認した。
+- AC4 同梱Rust CLIは実行内ソケットを使い、Bの専用Operator経路で本文を取得する。通常HTTPとterminal-client bridgeには受け口が無いことを確認した。
+- AC5 実A/B・システムOpenSSH・PTYと両SDKで4ペインを検証し、AとBに同名の別内容がある場合にもBだけを返した。ペイン・アプリ・物理PJ・回線の失効を確認した。
+
+```text
+smoke: pass (exit 0)
+```
+
+## レビュー後の回帰確認
+
+Aの現行runを送信直前に停止し、Bに要求が届かないことを確認した。Bの読み取りと最終照合の各処理を止めて、合わせて2秒の期限で応答を破棄した。起動確定応答を保留した状態で初回CLIと同じソケット要求を開始し、確定後に同じ要求で成功した。修正を個別に外すと、それぞれ対応する試験が次の理由で失敗した。
+
+```text
+thread 'runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty' (1995567) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:367:32:
+B read was started after A's run stopped
+```
+
+```text
+thread 'runtime::tasks::hub_tests::operator_project_read_discards_buffered_text_and_retires_a_replaced_project' (1995617) panicked at crates/server/src/runtime/tasks/hub_tests.rs:2189:14:
+B exceeds the shared two second project IO limit: Elapsed(())
+```
+
+```text
+thread 'runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty' (1999034) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:173:5:
+the first CLI request must wait for the original finish acknowledgement
+```

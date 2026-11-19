@@ -41,13 +41,9 @@ while time.monotonic() < until:
     trigger.unlink()
     call = subprocess.run([{sodactl!r}, 'work', 'file', 'read', '--path', {PATH!r}],
                           capture_output=True, text=True, timeout=14)
-    if call.returncode != 0:
-        time.sleep(.02)
-        trigger.touch()
-        continue
-    assert not call.stderr and len(call.stdout.splitlines()) == 1
+    evidence = {{'code': call.returncode, 'stdout': call.stdout, 'stderr': call.stderr}}
     staged = result.with_suffix('.tmp')
-    staged.write_text(call.stdout)
+    staged.write_text(json.dumps(evidence))
     staged.replace(result)
 """)
     engine.chmod(0o700)
@@ -133,13 +129,15 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert recorded["SODA_PANE_RUN_ID"] == location["run_id"]
             assert marker.stat().st_mode & 0o777 == 0o600
             (work / PATH).write_text("operation-side contents")
-            ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
-
             source = work / ("read-" + location["pane_id"])
             result = work / ("read-result-" + location["pane_id"])
             source.touch()
             ssh.until(result.is_file)
-            assert json.loads(result.read_text()) == {"path": PATH, "text": BODY}
+            call = json.loads(result.read_text())
+            assert call["code"] == 0 and not call["stderr"], (call["code"], call["stderr"])
+            assert len(call["stdout"].splitlines()) == 1
+            assert json.loads(call["stdout"]) == {"path": PATH, "text": BODY}
+            ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
             runs.append((row, location, recorded))
 
         row, location, env = runs[0]

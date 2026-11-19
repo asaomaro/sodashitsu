@@ -756,12 +756,13 @@ impl Broker {
         self: &Arc<Self>,
         check: ProjectCheck,
         stale: Error,
+        time: Duration,
         apply: impl FnOnce(&Broker, &ProjectCheck, &mut Records) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let root = PathBuf::from(&check.target.binding.project);
         let broker = self.clone();
         let (timed_out, mut timeout) = oneshot::channel();
-        let operation = self.operator_io(move |context| {
+        let operation = self.operator_io_for(time, move |context| {
             #[cfg(test)]
             broker.pause_operator_observation();
             let invalidated = AtomicBool::new(false);
@@ -917,6 +918,17 @@ impl Broker {
         &self,
         work: impl FnOnce(&Context) -> std::result::Result<T, Failure> + Send + 'static,
     ) -> std::result::Result<T, Failure> {
+        self.operator_io_for(IO_TIME, work).await
+    }
+
+    async fn operator_io_for<T: Send + 'static>(
+        &self,
+        time: Duration,
+        work: impl FnOnce(&Context) -> std::result::Result<T, Failure> + Send + 'static,
+    ) -> std::result::Result<T, Failure> {
+        if time.is_zero() {
+            return Err(Failure::Timeout);
+        }
         let io = &self.operator_io;
         let slot = io
             .slots
@@ -929,7 +941,7 @@ impl Broker {
         let files = self.files.clone();
         let operation = io
             .pool
-            .start(IO_TIME, move |ctx| {
+            .start(time, move |ctx| {
                 let _slot = slot;
                 let _lease = files;
                 Ok(work(ctx))

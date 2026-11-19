@@ -2167,6 +2167,29 @@ async fn operator_project_read_discards_buffered_text_and_retires_a_replaced_pro
     let project = f.path.join("project");
     let previous = f.path.join("previous");
     fs::write(project.join("notes.md"), "old private text").unwrap();
+    let (first, release_first) = f.broker.pause_next_operator_observation();
+    let pause_final = async {
+        first.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let (final_observation, release_final) = f.broker.pause_next_operator_observation();
+        release_first.send(()).unwrap();
+        final_observation.await.unwrap();
+        release_final
+    };
+    let (failed, release_final) = tokio::join!(
+        tokio::time::timeout(
+            Duration::from_millis(2550),
+            f.broker.machine_operator(&actor, &request)
+        ),
+        pause_final,
+    );
+    release_final.send(()).unwrap();
+    assert_eq!(
+        failed
+            .expect("B exceeds the shared two second project IO limit")
+            .unwrap_err(),
+        Error::Unavailable
+    );
     let (observed, release) = f.broker.pause_next_operator_observation();
     let read_file = f.broker.machine_operator(&actor, &request);
     let replace_project = async {

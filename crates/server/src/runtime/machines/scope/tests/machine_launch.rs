@@ -104,6 +104,13 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         .unwrap();
     let request_id = &requests[0]["request_id"];
     let operation = launch(&pin, b.workspace, request_id);
+    let (_, finish_received, confirm_finish) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_machine_result_response(Id::parse(request_id.as_str().unwrap()).unwrap());
     let mut forged = operation.clone();
     forged["program"] = json!("/bin/sh");
     post(&a, grant.id(), &forged, StatusCode::BAD_REQUEST).await;
@@ -154,6 +161,32 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         pane_id: Uuid::parse_str(engine["pane"].as_str().unwrap()).unwrap(),
         run_id: Uuid::parse_str(engine["run"].as_str().unwrap()).unwrap(),
     };
+    tokio::time::timeout(WAIT, finish_received)
+        .await
+        .unwrap()
+        .unwrap();
+    let current = prompt_reporter(&a, target.pane_id, target.run_id).await;
+    let request =
+        sodashitsu_protocol::pane_invocation::project_read::encode_request("notes.md").unwrap();
+    let first_read = current.project_request(Some(&request));
+    tokio::pin!(first_read);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), &mut first_read)
+            .await
+            .is_err(),
+        "the first CLI request must wait for the original finish acknowledgement"
+    );
+    confirm_finish.send(()).unwrap();
+    let (ack, body) = first_read.await;
+    assert_eq!(
+        ack,
+        sodashitsu_protocol::pane_invocation::Reply::Running(target)
+    );
+    assert_eq!(
+        sodashitsu_protocol::pane_invocation::project_read::parse_reply("notes.md", &body)
+            .as_deref(),
+        Some("the B project")
+    );
     let path = || ProjectPath::parse("notes.md").unwrap();
     let broker = &a.server.shared.operator_requests;
     let reply = tokio::time::timeout(WAIT, async {
@@ -300,6 +333,46 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         assert_eq!(ack, Reply::Running(target));
         assert!(body.is_empty());
     }
+    let (before_send, release_send) = services.relay.pause_next_before_send();
+    let read = tokio::spawn({
+        let broker = broker.clone();
+        async move { broker.read_operator_project(target, path()).await }
+    });
+    tokio::time::timeout(WAIT, before_send)
+        .await
+        .unwrap()
+        .unwrap();
+    let (mut stop_socket, stop_grant) = screen(&a, &caller).await;
+    a.server
+        .shared
+        .panes
+        .call(
+            a.secret(),
+            crate::runtime::panes::Operation::Stop(target.pane_id, target.run_id, stop_grant),
+        )
+        .await
+        .unwrap();
+    assert_eq!(read.await.unwrap().unwrap_err(), Error::Closed);
+    let (mut read_b, release_b) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_next_operator_observation();
+    let (retiring, release_retirement) = services.relay.pause_next_retirement();
+    release_send.send(()).unwrap();
+    tokio::time::timeout(WAIT, async {
+        tokio::select! { biased;
+            _ = &mut read_b => panic!("B read was started after A's run stopped"),
+            retired = retiring => retired.unwrap(),
+        }
+    })
+    .await
+    .unwrap();
+    release_retirement.send(()).unwrap();
+    release_b.send(()).unwrap();
+    stop_socket.close(None).await.unwrap();
     link.stop();
     assert!(owner.wait().await.complete);
     assert!(broker.read_operator_project(target, path()).await.is_err());
@@ -935,7 +1008,7 @@ impl PromptReporter {
             let mut line = Vec::new();
             reader.read_until(b'\n', &mut line).await.unwrap();
             let ack = Reply::parse(&line).unwrap();
-            if let Some(body) = body {
+            if let (Reply::Running(_), Some(body)) = (ack, body) {
                 write.write_all(body).await.unwrap();
             }
             let mut result = Vec::new();

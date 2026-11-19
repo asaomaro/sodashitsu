@@ -37,7 +37,7 @@ pub(super) struct Registration {
 
 pub(super) struct Scope {
     registration: Registration,
-    run: BindingRun,
+    run: Arc<BindingRun>,
     expires: Instant,
 }
 
@@ -104,6 +104,7 @@ impl Access {
                     request,
                     Arc::clone(&self.slot),
                     deadline,
+                    self.scope.run.clone(),
                 )
                 .await
                 .map_err(|error| match error {
@@ -130,7 +131,7 @@ impl Broker {
             .await?;
         let scope = Scope {
             registration,
-            run,
+            run: Arc::new(run),
             expires: Instant::now() + REGISTER_TIME,
         };
         let mut reads = self.project_reads.lock().map_err(|_| Error::Internal)?;
@@ -149,7 +150,22 @@ impl Broker {
             return Err(Error::Conflict);
         }
         reads.insert(run_id, Arc::new(scope));
+        drop(reads);
+        self.project_read_registered.send_replace(());
         Ok(())
+    }
+
+    pub(in crate::runtime) async fn wait_for_project_access(
+        &self,
+        pane: PaneTarget,
+    ) -> Result<Access> {
+        let mut registered = self.project_read_registered.subscribe();
+        loop {
+            match self.project_access(pane) {
+                Err(Error::NotFound) => registered.changed().await.map_err(|_| Error::Closed)?,
+                access => return access,
+            }
+        }
     }
 
     pub(in crate::runtime) fn project_access(&self, pane: PaneTarget) -> Result<Access> {

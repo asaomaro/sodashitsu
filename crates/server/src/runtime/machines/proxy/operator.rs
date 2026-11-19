@@ -1,6 +1,6 @@
 use super::{
-    Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, Instant, OwnedSemaphorePermit,
-    ProjectReadLease, Relay, Request, Scope, StatusCode, header,
+    BindingRun, Body, CallerGrant, ConnectionGrant, Error, Exchange, Failure, Instant,
+    OwnedSemaphorePermit, ProjectReadLease, Relay, Request, Scope, StatusCode, header,
 };
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_tasks::machine_operator::{self as wire, Reply};
@@ -32,6 +32,7 @@ impl Relay {
         request: wire::project_read::Request,
         slot: Arc<OwnedSemaphorePermit>,
         deadline: Instant,
+        run: Arc<BindingRun>,
     ) -> std::result::Result<wire::project_read::Reply, OperatorFailure> {
         let Reply::ProjectRead(reply) = self
             .exchange_operator(
@@ -42,6 +43,7 @@ impl Relay {
                 Some(ProjectReadLease {
                     _slot: slot,
                     deadline,
+                    run,
                 }),
             )
             .await?
@@ -92,6 +94,7 @@ impl Relay {
             limit: request.max_reply_bytes(),
             mutates,
             connection: connection.cloned(),
+            run: project_read_lease.as_ref().map(|lease| lease.run.clone()),
             use_held_login: matches!(
                 request,
                 wire::Request::TakePrompt { .. }

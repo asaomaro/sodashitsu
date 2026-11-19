@@ -1,0 +1,15 @@
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/protocol)
+    Finished `release` profile [optimized] target(s) in 4.61s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-protocol/d68de04f9aa16ed5/out/sodashitsu_protocol-d68de04f9aa16ed5)
+
+running 8 tests
+test pane_invocation::project_read::tests::request_requires_an_exact_bounded_relative_path ... ok
+test pane_invocation::tests::agent_report_has_a_distinct_bounded_and_strict_wire_shape ... ok
+test pane_invocation::tests::child_report_accepts_the_maximum_fields_and_only_the_claude_shape ... ok
+test pane_invocation::tests::input_activity_is_a_closed_local_report_without_payload ... ok
+test pane_invocation::tests::reply_rejects_ambiguous_success_or_unknown_failure ... ok
+test pane_invocation::tests::request_and_reply_round_trip_without_returning_the_capability ... ok
+test pane_invocation::tests::request_rejects_unknown_duplicate_or_noncanonical_inputs ... ok
+test pane_invocation::project_read::tests::reply_requires_the_requested_path_and_exactly_one_bounded_utf8_result ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s

@@ -16,7 +16,10 @@ pub(super) async fn serve(
     let exchange_deadline = deadline - DEADLINE + local::EXCHANGE_TIMEOUT;
     let mut shutdown = shared.clients.subscribe();
     let access = async {
-        let reply = shared.panes.current_invocation(authenticated).await;
+        let reply =
+            tokio::time::timeout_at(deadline, shared.panes.current_invocation(authenticated))
+                .await
+                .map_err(|_| Failure::Unavailable)?;
         let target = match reply {
             Reply::Running(target) => target,
             Reply::Rejected(reason) => return Err(reason),
@@ -24,7 +27,8 @@ pub(super) async fn serve(
         };
         let access = shared
             .operator_requests
-            .project_access(target)
+            .wait_for_project_access(target)
+            .await
             .map_err(failure)?;
         access
             .validate(&shared.operator_requests)
@@ -39,13 +43,14 @@ pub(super) async fn serve(
     };
     let access = tokio::select! { biased;
         _ = shutdown.wait_for(|status| *status != Status::Running) => return,
-        result = tokio::time::timeout_at(deadline, access) => result,
+        _ = reader.read_u8() => return,
+        result = tokio::time::timeout_at(exchange_deadline, access) => result,
     };
     let access = match access {
         Ok(Ok(access)) => access,
         Ok(Err(reason)) => {
             let _ = tokio::time::timeout_at(
-                deadline,
+                exchange_deadline,
                 outbound.write_all(&Reply::Rejected(reason).encode()),
             )
             .await;
@@ -53,12 +58,15 @@ pub(super) async fn serve(
         }
         Err(_) => return,
     };
+    let payload_deadline = (Instant::now() + DEADLINE).min(exchange_deadline);
     let result = async {
-        let line =
-            tokio::time::timeout_at(deadline, read_line(&mut reader, local::REQUEST_LINE_BYTES))
-                .await
-                .map_err(|_| Failure::InvalidRequest)?
-                .map_err(|_| Failure::InvalidRequest)?;
+        let line = tokio::time::timeout_at(
+            payload_deadline,
+            read_line(&mut reader, local::REQUEST_LINE_BYTES),
+        )
+        .await
+        .map_err(|_| Failure::InvalidRequest)?
+        .map_err(|_| Failure::InvalidRequest)?;
         let path = local::parse_request(&line).ok_or(Failure::InvalidRequest)?;
         let selected = Path::parse(&path).map_err(|_| Failure::InvalidRequest)?;
         tokio::select! { biased;

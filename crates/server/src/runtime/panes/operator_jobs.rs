@@ -539,6 +539,7 @@ impl State {
         };
         slot.operator_hold.take();
         slot.install(started.run, started.handle);
+        slot.machine_operator = matches!(job.as_ref(), OperatorLaunch::Machine(_));
         true
     }
 }
