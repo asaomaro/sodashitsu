@@ -617,3 +617,49 @@ describe('current native file transport',()=>{
   next.setHttp((_path,init)=>new Promise((_resolve,reject)=>{init?.signal?.addEventListener('abort',()=>{aborted=true;reject(new DOMException('cancelled','AbortError'));});}));const reading=next.c.fileScope(W,cancelled),observed=expect(reading).rejects.toEqual(new OperationError('unavailable'));await tick();abort();await observed;expect(aborted).toBe(true);
  });
 });
+
+describe('pane questions on the current ordinary socket', () => {
+  it('binds notifications and round trips to the current socket', async () => {
+    const f = fixture();
+    f.hooks.questionsChanged = vi.fn();
+    await f.ready();
+    const current = f.sockets[0]!;
+    const origin = { workspace_id: W, tab_id: C, pane_id: P, run_id: R,
+      workspace_label: '作業', tab_label: '', pane_label: null };
+    const question = { id: P, origin };
+    const form = { title: '選択', questions: [{ id: 'reply', type: 'text', label: 'あなたの回答', required: true }] };
+    current.handler = request => {
+      if (request.method === 'question_subscribe' || request.method === 'question_list') {
+        expect(request.params).toBeUndefined();
+        current.reply(request.id, { questions: [question] });
+      } else if (request.method === 'question_read') {
+        expect(request.params).toEqual({ id: P });
+        current.reply(request.id, { question, form });
+      } else {
+        expect(request.method).toBe('question_respond');
+        expect(request.params).toEqual({ id: P, run_id: R, action: 'answer', answers: { reply: '日本語' } });
+        current.reply(request.id, { accepted: true });
+      }
+    };
+    expect(await f.c.subscribeQuestions()).toEqual([question]);
+    current.frame({ event: 'questions_changed' });
+    await tick();
+    expect(f.hooks.questionsChanged).toHaveBeenCalledTimes(1);
+    expect(await f.c.listQuestions()).toEqual([question]);
+    const selected = await f.c.readQuestion(question);
+    await expect(f.c.respondQuestion(selected, { reply: '日本語' })).resolves.toBeUndefined();
+    f.c.dispose();
+    current.frame({ event: 'questions_changed' });
+    await tick();
+    expect(f.hooks.questionsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('excludes a remote binding even when it exposes a question callback', async () => {
+    const f = fixture(true);
+    f.hooks.questionsChanged = vi.fn();
+    await f.ready();
+    await expect(f.c.subscribeQuestions()).rejects.toEqual(new OperationError('unavailable'));
+    expect(f.sockets[0]!.sent.some(request => request.method === 'question_subscribe')).toBe(false);
+    expect(f.hooks.questionsChanged).not.toHaveBeenCalled();
+  });
+});

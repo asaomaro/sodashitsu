@@ -1,0 +1,22 @@
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-child-runtime-negative-c7x9o1kt/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 42.16s
+     Running unittests src/lib.rs (/tmp/soda-native-child-runtime-negative-c7x9o1kt/target/debug/build/sodashitsu-server/2fa9c261db0529c7/out/sodashitsu_server-2fa9c261db0529c7)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::pane_question_ws::full_question_list_fits_the_websocket_with_long_origin_labels ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::pane_question_ws::full_question_list_fits_the_websocket_with_long_origin_labels stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::pane_question_ws::full_question_list_fits_the_websocket_with_long_origin_labels' (2706157) panicked at crates/server/src/runtime/panes/tests/pane_question_ws.rs:50:58:
+called `Result::unwrap()` on an `Err` value: Error("expected value", line: 1, column: 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::pane_question_ws::full_question_list_fits_the_websocket_with_long_origin_labels
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 716 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

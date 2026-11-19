@@ -16,6 +16,11 @@ import { displayAck, displayCapabilities, displayFrame, displayFrameReply, displ
   type DisplayCapabilities, type DisplayIntent, type DisplayOperation, type DisplayOperationKind, type DisplayPacket,
   type DisplayPreferences, type DisplayTarget } from './displays';
 
+import {
+  questionAccepted, questionChanged, questionList, questionRead, questionResponse,
+  type PendingQuestion, type QuestionAnswers, type QuestionSummary,
+} from './pane-questions';
+
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
 export class OperationError extends Error {
   constructor(readonly code: string) { super(code); }
@@ -40,6 +45,7 @@ export interface Hooks {
   status: (pane: UUID, status: PaneStatus | null) => void;
   render: (snapshot: Snapshot) => Promise<boolean>;
   notice: (code: string) => void;
+  questionsChanged?: () => void;
   displays?: (packet: DisplayPacket) => boolean;
   displayReset?: () => void;
   machines?: (packet: MachinePacket) => void;
@@ -342,6 +348,11 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
+    if (questionChanged(parsed)) {
+      if (!this.connection || !this.hooks.questionsChanged || this.env.binding) throw new ProtocolError();
+      this.hooks.questionsChanged();
+      return;
+    }
     const machines = machinePacket(parsed, raw);
     if (machines) {
       if (!this.connection || !this.hooks.machines) throw new ProtocolError();
@@ -601,6 +612,29 @@ export class Client {
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
   get displayGeneration(): number { return this.epoch; }
+  private questionControl(method: string, params?: unknown): Promise<unknown> {
+    if (this.phase !== 'ready' || !this.hooks.questionsChanged || this.env.binding) {
+      return Promise.reject(new OperationError('unavailable'));
+    }
+    return this.control(method, params);
+  }
+
+  async subscribeQuestions(): Promise<QuestionSummary[]> {
+    return questionList(await this.questionControl('question_subscribe'));
+  }
+
+  async listQuestions(): Promise<QuestionSummary[]> {
+    return questionList(await this.questionControl('question_list'));
+  }
+
+  async readQuestion(entry: QuestionSummary): Promise<PendingQuestion> {
+    return questionRead(await this.questionControl('question_read', { id: entry.id }), entry);
+  }
+
+  async respondQuestion(entry: PendingQuestion, answers?: QuestionAnswers): Promise<void> {
+    questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers)));
+  }
+
   async displaySubscribe(panes: UUID[], capabilities: DisplayCapabilities, bound?: (subscription: UUID) => void): Promise<UUID> {
     this.requireReady(); const epoch = this.epoch;
     let subscription: UUID | null = null;
