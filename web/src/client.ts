@@ -5,6 +5,9 @@ import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileLi
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
 import { workspaceOutcome, type WorkspaceEdit, type WorkspaceOutcome } from './workspace';
 import { machineJSON, machinePacket, type MachinePacket } from './machine-model';
+import { OPERATOR_LAUNCH, OPERATOR_LIST, OPERATOR_PAGE_BYTES, OPERATOR_RECEIPT_BYTES,
+  operatorJSON, operatorPage, operatorReceipt, operatorReference, operatorSelection,
+  type OperatorPage, type OperatorReceipt, type OperatorReference, type OperatorSelection } from './machine-operator';
 import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
   type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
 import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
@@ -724,6 +727,55 @@ export class Client {
   report(error: unknown): void { this.hooks.notice(error instanceof OperationError ? error.code : 'protocol_error'); }
   private requireReady(): void { if (this.phase !== 'ready' || !this.connection) throw new OperationError('unavailable'); }
   get displayGeneration(): number { return this.epoch; }
+
+  get machineOperatorGeneration(): number | null {
+    return this.phase === 'ready' && this.connection && !this.env.binding ? this.epoch : null;
+  }
+
+  private async machineOperatorRequest(generation: number, path: string, fields: object,
+    maximum: number, expectedStatus: 200 | 202, cancelled?: Promise<void>): Promise<unknown> {
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('stale_connection');
+    const approving = expectedStatus === 202;
+    const result = await this.http(path, { method: 'POST', redirect: 'error', headers: {
+      'Content-Type': 'application/json', 'Soda-Connection-Id': this.connection!,
+    }, body: JSON.stringify(fields) }, cancelled, {
+      maximum, expectedStatus, readOnly: !approving, parse: operatorJSON, errorMaximum: 1024,
+      error: (status, raw) => new OperationError(approving && status >= 500 ? 'outcome_unknown' : workErrorCode(status, raw)),
+    });
+    if (this.machineOperatorGeneration !== generation) {
+      throw new OperationError(approving ? 'outcome_unknown' : 'stale_connection');
+    }
+    return result;
+  }
+
+  async listMachineOperatorRequests(generation: number, selection: OperatorSelection, cursor?: UUID,
+    cancelled?: Promise<void>): Promise<OperatorPage> {
+    const selected = operatorSelection(selection);
+    const after = cursor === undefined ? undefined : uuid(cursor);
+    const body = { ...selected, ...(after === undefined ? {} : { after_request_id: after }) };
+    const result = await this.machineOperatorRequest(generation, OPERATOR_LIST, body, OPERATOR_PAGE_BYTES, 200, cancelled);
+    return operatorPage(result, selected.workspace_id, after);
+  }
+
+  async launchMachineOperator(generation: number, selection: OperatorSelection, reference: OperatorReference,
+    cancelled?: Promise<void>): Promise<OperatorReceipt> {
+    const body = { action: 'launch', ...operatorSelection(selection), ...operatorReference(reference) };
+    try {
+      const result = await this.machineOperatorRequest(generation, OPERATOR_LAUNCH, body, OPERATOR_RECEIPT_BYTES, 202, cancelled);
+      return operatorReceipt(result, body);
+    } catch (error) {
+      if (error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+
+  async machineOperatorStatus(generation: number, reference: OperatorReference, cancelled?: Promise<void>): Promise<OperatorReceipt> {
+    const ref = operatorReference(reference);
+    const result = await this.machineOperatorRequest(generation, OPERATOR_LAUNCH,
+      { action: 'status', operation_id: ref.operation_id }, OPERATOR_RECEIPT_BYTES, 200, cancelled);
+    return operatorReceipt(result, ref);
+  }
+
   private questionControl(method: string, params?: unknown): Promise<unknown> {
     if (this.phase !== 'ready' || !this.hooks.questionsChanged || this.env.binding) {
       return Promise.reject(new OperationError('unavailable'));
