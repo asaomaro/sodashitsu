@@ -35,6 +35,7 @@ smokeCommands:
   - ./scripts/smoke --machine-ssh
   - ./scripts/smoke --machine-operator
   - ./scripts/smoke --machine-web
+  - ./scripts/smoke --machine-operator-web
   - ./scripts/smoke --pane-invocation
   - ./scripts/smoke --agent-reports
   - ./scripts/smoke --subagent-reports

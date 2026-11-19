@@ -118,6 +118,18 @@ case "${1:-}" in
     )
     exit 0
     ;;
+  --machine-operator-web)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'machine operator browser: Node must be an absolute path' >&2; exit 1 ;; esac
+    pnpm --dir web test
+    pnpm --dir web build
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example operator_request
+    SODA_SERVER_BIN="$soda_target/release/soda" SODA_OPERATOR_NODE="$soda_node" \
+      SODA_OPERATOR_RUST_EXAMPLE="$soda_target/release/examples/operator_request" \
+      pnpm --dir web exec playwright test --config playwright.machine-operator.config.ts
+    exit 0
+    ;;
   --machine-ssh)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     python3 scripts/smoke_machine_cli.py "$soda_target/release/sodactl"
@@ -377,5 +389,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

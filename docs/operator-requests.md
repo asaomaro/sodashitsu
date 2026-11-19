@@ -54,6 +54,10 @@ LinuxのSodashitsuで、設定済みプロジェクトのペインからClaude C
 
 ## 接続先の拡張機能から届いた依頼を操作元で起動する
 
+Vueの操舵室で接続先とワークスペースを開き、上部の「担当依頼」を押すと、依頼した拡張、エンジン、作業ファイルが表示されます。対象行の「このPCで起動」を押すと操作元で準備を始めます。起動が済むと「このPCのペインを開く」から、現在の画面に対する通常の切替確認を経て実行先へ移動します。画面に結果不明が表示された場合は、このPCのワークスペースを確認してください。
+
+### APIから操作する
+
 操作元のLinuxサーバーにログインし、選択した接続先とワークスペースの依頼を `POST /api/v1/work/machine-extension-operator-requests` で確認します。本文に `scope_id`、`connection_id`、`workspace_id` を指定します。残りのページは `next_after_request_id` を `after_request_id` として送ると取得できます。
 
 操作者が依頼を選んだら、操作元サーバーの `POST /api/v1/work/machine-operator-launch` に同じ選択と依頼のIDを送ります。操作元のCookieと、同じログインで開いた通常のWebSocketの `Soda-Connection-Id` を付けます。本文と応答はそれぞれ最大4 KiBです。
