@@ -26,10 +26,11 @@ impl Relay {
         if caller.session().is_bridge() {
             return Err(Before(Error::Unauthorized));
         }
-        let list = matches!(request, wire::Request::List { .. });
-        match connection {
-            None if list => {}
-            Some(grant) if !list && grant.is_normal_for(&self.clients) => {
+        match (request, connection) {
+            (wire::Request::List { .. } | wire::Request::Finish { .. }, None) => {}
+            (wire::Request::Claim { .. } | wire::Request::Check { .. }, Some(grant))
+                if grant.is_normal_for(&self.clients) =>
+            {
                 caller.check_connection(grant).map_err(Before)?;
             }
             _ => return Err(Before(Error::Unauthorized)),
@@ -52,7 +53,10 @@ impl Relay {
             .header(header::CONNECTION, "close")
             .body(Body::from(body))
             .map_err(|_| Before(Error::Internal))?;
-        let mutates = matches!(request, wire::Request::Claim { .. });
+        let mutates = matches!(
+            request,
+            wire::Request::Claim { .. } | wire::Request::Finish { .. }
+        );
         let exchange = Exchange::Operator {
             limit: request.max_reply_bytes(),
             mutates,

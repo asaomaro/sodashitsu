@@ -86,6 +86,19 @@ struct PausedClaimResponse {
     release: oneshot::Receiver<()>,
 }
 
+#[cfg(all(test, target_os = "linux"))]
+pub(super) struct ResultProbe {
+    id: Id,
+    attempts: Arc<std::sync::atomic::AtomicUsize>,
+    response: std::sync::Mutex<Option<PausedResultResponse>>,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+struct PausedResultResponse {
+    committed: oneshot::Sender<sodashitsu_tasks::operator::Activation>,
+    release: oneshot::Receiver<()>,
+}
+
 impl ProjectCheck {
     fn matches(&self, record: &Record) -> bool {
         record.target.same(&self.target) && record.project.as_ref() == Some(&self.project)
@@ -209,6 +222,33 @@ impl Broker {
         });
         assert!(
             self.operator_claim_probe
+                .lock()
+                .unwrap()
+                .replace(probe)
+                .is_none()
+        );
+        (attempts, observed, resume)
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_machine_result_response(
+        &self,
+        id: Id,
+    ) -> (
+        Arc<std::sync::atomic::AtomicUsize>,
+        oneshot::Receiver<sodashitsu_tasks::operator::Activation>,
+        oneshot::Sender<()>,
+    ) {
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (committed, observed) = oneshot::channel();
+        let (resume, release) = oneshot::channel();
+        let probe = Arc::new(ResultProbe {
+            id,
+            attempts: attempts.clone(),
+            response: std::sync::Mutex::new(Some(PausedResultResponse { committed, release })),
+        });
+        assert!(
+            self.operator_result_probe
                 .lock()
                 .unwrap()
                 .replace(probe)

@@ -160,16 +160,42 @@ impl Broker {
                 claim,
                 result,
             } => {
-                self.transfer_operator(
-                    actor,
-                    *workspace_id,
-                    *request_id,
-                    Action::Finish {
-                        verifier: verifier(claim),
-                        result: *result,
-                    },
-                )
-                .await
+                #[cfg(test)]
+                let probe = self
+                    .operator_result_probe
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .filter(|probe| probe.id == *request_id)
+                    .cloned();
+                #[cfg(test)]
+                if let Some(probe) = &probe {
+                    probe
+                        .attempts
+                        .fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
+                let replied = self
+                    .transfer_operator(
+                        actor,
+                        *workspace_id,
+                        *request_id,
+                        Action::Finish {
+                            verifier: verifier(claim),
+                            result: *result,
+                        },
+                    )
+                    .await;
+                #[cfg(test)]
+                if let Some(probe) = probe
+                    && replied.is_ok()
+                {
+                    let response = probe.response.lock().unwrap().take();
+                    if let Some(response) = response {
+                        let _ = response.committed.send(*result);
+                        let _ = response.release.await;
+                    }
+                }
+                replied
             }
         }
     }

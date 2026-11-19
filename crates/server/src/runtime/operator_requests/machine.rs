@@ -144,6 +144,7 @@ struct Pending {
     deadline: Instant,
     slot: Arc<OwnedSemaphorePermit>,
     finished: AtomicBool,
+    report_claim: Mutex<Option<wire::Claim>>,
 }
 
 pub(in crate::runtime) struct Job {
@@ -241,6 +242,7 @@ impl Broker {
             deadline,
             slot: Arc::new(slot),
             finished: AtomicBool::new(false),
+            report_claim: Mutex::new(None),
         };
         tokio::spawn(job.run(peer));
         Ok(receipt)
@@ -307,6 +309,8 @@ impl Pending {
             .map_err(|_| Activation::Unknown)?
             .starting(&self.ticket)
             .map_err(|_| Activation::Unknown)?;
+        let check = wire::Claim::new(*claim.bytes()).map_err(|_| Activation::Unknown)?;
+        *self.report_claim.lock().map_err(|_| Activation::Unknown)? = Some(claim);
         self.check().map_err(Activation::Failed)?;
         let files = self.files.clone();
         let work = self
@@ -315,7 +319,7 @@ impl Pending {
             })
             .await
             .map_err(Activation::Failed)?;
-        Ok((Arc::new(work), request.origin.kind(), instruction, claim))
+        Ok((Arc::new(work), request.origin.kind(), instruction, check))
     }
 
     async fn run(self, peer: Id) {
@@ -366,7 +370,43 @@ impl Pending {
         });
         if !settled {
             self.broker.clients.fault();
+            return;
         }
+        self.report_result(activation);
+    }
+
+    fn report_result(&self, result: Activation) {
+        // After commitment the screen can close. The same authenticated
+        // operator session and the original physical pin still govern the report.
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let Some(claim) = self
+            .report_claim
+            .lock()
+            .ok()
+            .and_then(|mut claim| claim.take())
+        else {
+            return;
+        };
+        let request = wire::Request::Finish {
+            workspace_id: self.target.workspace_id,
+            request_id: self.target.request_id,
+            claim,
+            result,
+        };
+        let (relay, scope, caller, slot) = (
+            self.relay.clone(),
+            self.scope.clone(),
+            self.caller.clone(),
+            self.slot.clone(),
+        );
+        runtime.spawn(async move {
+            let _slot = slot;
+            // The relay owns the bounded exchange until settlement. No response
+            // can revoke or change the A receipt, and no failure is replayed.
+            let _ = relay.operator(&scope, &caller, &request, None).await;
+        });
     }
 }
 

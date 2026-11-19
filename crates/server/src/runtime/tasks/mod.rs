@@ -59,6 +59,8 @@ pub(super) struct Broker {
     #[cfg(all(test, target_os = "linux"))]
     operator_claim_probe: Mutex<Option<Arc<operator::ClaimProbe>>>,
     #[cfg(all(test, target_os = "linux"))]
+    operator_result_probe: Mutex<Option<Arc<operator::ResultProbe>>>,
+    #[cfg(all(test, target_os = "linux"))]
     operator_list_snapshot: Mutex<Option<Arc<tests::Gate>>>,
 }
 fn business(error: Error) -> BusinessError {
@@ -146,6 +148,8 @@ impl Broker {
             operator_observed_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_claim_probe: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            operator_result_probe: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_list_snapshot: Mutex::new(None),
         });

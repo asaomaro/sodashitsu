@@ -1,7 +1,7 @@
 use super::*;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use sodashitsu_tasks::{Id, extension_operator::State, machine_launch::PATH};
+use sodashitsu_tasks::{Id, extension_operator::State, machine_launch::PATH, operator::Activation};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::atomic::Ordering};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -433,6 +433,136 @@ async fn machine_launch_refuses_lost_privacy_at_the_last_pty_boundary() {
     link.stop();
     assert!(owner.wait().await.complete);
     socket.close(None).await.unwrap();
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_keeps_the_a_result_and_never_replays_a_b_result_with_a_lost_reply() {
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let request_id = &requests[0]["request_id"];
+    let operation = launch(&pin, b.workspace, request_id);
+    let (attempts, committed, reply) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_machine_result_response(Id::parse(request_id.as_str().unwrap()).unwrap());
+    post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    let Activation::Launched(location) = tokio::time::timeout(WAIT, committed)
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("B must receive the attached A run");
+    };
+    let receipt = outcome(&a, grant.id(), &operation).await;
+    assert_eq!(receipt["state"], "launched");
+    assert_eq!(
+        receipt["location"]["run_id"],
+        location.run.as_uuid().to_string()
+    );
+    assert_eq!(
+        receipt["location"]["pane_id"],
+        location.pane.as_uuid().to_string()
+    );
+
+    link.stop();
+    let _ = reply.send(());
+    assert!(owner.wait().await.complete);
+    test_client::detached(&b.server, pin.realm()).await;
+    let (next, mut next_owner) = attach(&b).await;
+    service.scopes.resume(pin.id(), next.clone()).await.unwrap();
+    let renewed = service.scopes.pin(&caller, pin.id()).unwrap();
+    assert_ne!(renewed.connection(), pin.connection());
+    let list = sodashitsu_tasks::machine_operator::Request::List {
+        workspace_id: Id::parse(&b.workspace.to_string()).unwrap(),
+        after_request_id: None,
+    };
+    assert!(
+        service
+            .relay
+            .operator(&renewed, &caller, &list, None)
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        post(&a, grant.id(), &status(&operation), StatusCode::OK).await,
+        receipt
+    );
+    assert_eq!(attempts.load(Ordering::Acquire), 1);
+    next.stop();
+    assert!(next_owner.wait().await.complete);
+    socket.close(None).await.unwrap();
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_reports_a_committed_result_after_the_approving_screen_closes() {
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+    install_engine(&a);
+    let caller = caller(&a);
+    let (mut socket, grant) = screen(&a, &caller).await;
+    let (link, mut owner) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let request_id = &requests[0]["request_id"];
+    let operation = launch(&pin, b.workspace, request_id);
+    let (attempts, result, release_reply) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_machine_result_response(Id::parse(request_id.as_str().unwrap()).unwrap());
+    let (before_spawn, proceed) = a.server.shared.panes.pause_next_operator_activation(false);
+    post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    tokio::time::timeout(WAIT, before_spawn)
+        .await
+        .unwrap()
+        .unwrap();
+    socket.close(None).await.unwrap();
+    tokio::time::timeout(WAIT, async {
+        while grant.check().is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    proceed.send(()).unwrap();
+    assert!(matches!(
+        tokio::time::timeout(WAIT, result).await.unwrap().unwrap(),
+        Activation::Launched(_)
+    ));
+    release_reply.send(()).unwrap();
+    assert_eq!(attempts.load(Ordering::Acquire), 1);
+    post(
+        &a,
+        grant.id(),
+        &status(&operation),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    link.stop();
+    assert!(owner.wait().await.complete);
     a.finish().await;
     b.finish().await;
 }
