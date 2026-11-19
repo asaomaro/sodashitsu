@@ -25,32 +25,33 @@ impl Relay {
             .await
     }
 
-    pub(in crate::runtime) async fn read_operator_project(
+    pub(in crate::runtime) async fn operator_project_files(
         self: &Arc<Self>,
         scope: &Scope,
         caller: &CallerGrant,
-        request: wire::project_read::Request,
+        request: wire::Request,
         slot: Arc<OwnedSemaphorePermit>,
         deadline: Instant,
         run: Arc<BindingRun>,
-    ) -> std::result::Result<wire::project_read::Reply, OperatorFailure> {
-        let Reply::ProjectRead(reply) = self
-            .exchange_operator(
-                scope,
-                caller,
-                &wire::Request::ProjectRead(request),
-                None,
-                Some(ProjectReadLease {
-                    _slot: slot,
-                    deadline,
-                    run,
-                }),
-            )
-            .await?
-        else {
-            return Err(OperatorFailure::Unconfirmed);
-        };
-        Ok(reply)
+    ) -> std::result::Result<Reply, OperatorFailure> {
+        if !matches!(
+            request,
+            wire::Request::ProjectRead(_) | wire::Request::ProjectList(_)
+        ) {
+            return Err(OperatorFailure::Before(Error::Unauthorized));
+        }
+        self.exchange_operator(
+            scope,
+            caller,
+            &request,
+            None,
+            Some(ProjectReadLease {
+                _slot: slot,
+                deadline,
+                run,
+            }),
+        )
+        .await
     }
 
     async fn exchange_operator(

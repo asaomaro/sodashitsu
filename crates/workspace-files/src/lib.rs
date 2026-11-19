@@ -3,6 +3,7 @@ mod codec;
 mod fs;
 pub mod git_worktree;
 pub mod limits;
+pub mod pane_listing;
 mod replies;
 mod requests;
 mod status;

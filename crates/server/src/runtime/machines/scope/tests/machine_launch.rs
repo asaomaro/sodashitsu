@@ -325,7 +325,8 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         last_seen
     );
     {
-        use sodashitsu_protocol::pane_invocation::{Failure, Reply, project_read};
+        use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, project_read};
+        use sodashitsu_workspace_files::pane_listing;
         let valid = prompt_reporter(&a, target.pane_id, target.run_id).await;
         let normal = prompt_reporter(&a, a.pane, a.run).await;
         assert_eq!(
@@ -345,6 +346,27 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             Reply::parse(&body),
             Some(Reply::Rejected(Failure::InvalidRequest))
         );
+        let root = pane_listing::path("").unwrap();
+        let list = pane_listing::encode_request(&root).unwrap();
+        assert_eq!(
+            normal
+                .project_exchange(Operation::ProjectList, None)
+                .await
+                .0,
+            Reply::Rejected(Failure::StalePane)
+        );
+        let (ack, body) = valid
+            .project_exchange(Operation::ProjectList, Some(&list))
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        let listing = pane_listing::parse_reply(&root, &body).unwrap();
+        let names = listing
+            .entries()
+            .iter()
+            .map(|entry| entry.name().as_str())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"notes.md"));
+        assert!(!names.contains(&"launches"));
         let mut duplicate = request.clone();
         duplicate.extend_from_slice(&request);
         let (ack, body) = valid.project_request(Some(&duplicate)).await;
@@ -1012,10 +1034,22 @@ impl PromptReporter {
         &self,
         body: Option<&[u8]>,
     ) -> (sodashitsu_protocol::pane_invocation::Reply, Vec<u8>) {
-        use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+        self.project_exchange(
+            sodashitsu_protocol::pane_invocation::Operation::ProjectRead,
+            body,
+        )
+        .await
+    }
+
+    async fn project_exchange(
+        &self,
+        operation: sodashitsu_protocol::pane_invocation::Operation,
+        body: Option<&[u8]>,
+    ) -> (sodashitsu_protocol::pane_invocation::Reply, Vec<u8>) {
+        use sodashitsu_protocol::pane_invocation::{Capability, Reply, Request};
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
         let mut request = Request::status(self.target, Capability::new(*self.capability.bytes()));
-        request.operation = Operation::ProjectRead;
+        request.operation = operation;
         tokio::time::timeout(WAIT, async {
             let socket = tokio::net::UnixStream::connect_addr(&self.socket)
                 .await

@@ -46,3 +46,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 52 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
 ```
+
+## 操作元とCLIの受付
+
+AとBの実PTY・専用ソケットの対象試験1件、ローカルNDJSONの試験1件が通過した。対象の担当からBのルートを取得し、通常のペインを拒否した。同じペインで既存の本文読み取りと初回受付・親の実行停止も確認した。

@@ -802,7 +802,9 @@ impl State {
         };
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(request.target),
-            pane_invocation::Operation::ProjectRead => Reply::Rejected(Failure::InvalidRequest),
+            pane_invocation::Operation::ProjectRead | pane_invocation::Operation::ProjectList => {
+                Reply::Rejected(Failure::InvalidRequest)
+            }
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
                 let replaces_session = changes_parent
@@ -854,7 +856,10 @@ impl State {
         &self,
         request: pane_invocation::Request,
     ) -> std::result::Result<super::ProjectInvocation, Failure> {
-        if !matches!(request.operation, pane_invocation::Operation::ProjectRead) {
+        if !matches!(
+            request.operation,
+            pane_invocation::Operation::ProjectRead | pane_invocation::Operation::ProjectList
+        ) {
             return Err(Failure::InvalidRequest);
         }
         let target = request.target;

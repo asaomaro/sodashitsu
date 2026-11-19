@@ -1,7 +1,8 @@
 use super::*;
-use crate::runtime::operator_requests::project_read::{Access, wait_for_confirmation};
+use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
-use sodashitsu_tasks::machine_operator::project_read::Path;
+use sodashitsu_tasks::machine_operator::{self as wire, project_list, project_read};
+use sodashitsu_workspace_files::pane_listing;
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
@@ -12,6 +13,11 @@ pub(super) async fn serve(
     authenticated: Authenticated,
     initial: OwnedSemaphorePermit,
 ) {
+    let operation = match authenticated.request.operation {
+        Operation::ProjectRead => FileOperation::Read,
+        Operation::ProjectList => FileOperation::List,
+        _ => return,
+    };
     let deadline = authenticated.deadline;
     let exchange_deadline = deadline - DEADLINE + local::EXCHANGE_TIMEOUT;
     let mut shutdown = shared.clients.subscribe();
@@ -62,14 +68,18 @@ pub(super) async fn serve(
         .await
         .map_err(|_| Failure::InvalidRequest)?
         .map_err(|_| Failure::InvalidRequest)?;
-        let path = local::parse_request(&line).ok_or(Failure::InvalidRequest)?;
-        let selected = Path::parse(&path).map_err(|_| Failure::InvalidRequest)?;
+        let selected = operation
+            .parse_request(&line)
+            .ok_or(Failure::InvalidRequest)?;
         tokio::select! { biased;
             // A vanishing peer or any additional request cancels the read.
             _ = reader.read_u8() => return Ok(None),
             reply = access.read(&shared.operator_requests, selected, exchange_deadline) => {
-                let reply = reply.map_err(failure)?;
-                let bytes = local::encode_reply(&path, reply.text()).ok_or(Failure::Unavailable)?;
+                let bytes = match reply.map_err(failure)? {
+                    wire::Reply::ProjectRead(reply) => local::encode_reply(reply.query().path.as_str(), reply.text()),
+                    wire::Reply::ProjectList(reply) => pane_listing::encode_reply(reply.listing()),
+                    _ => None,
+                }.ok_or(Failure::Unavailable)?;
                 access.validate(&shared.operator_requests).await.map_err(failure)?;
                 Ok(Some(bytes))
             }
@@ -100,6 +110,28 @@ pub(super) async fn serve(
     tokio::select! { biased;
         _ = shutdown.wait_for(|status| *status != Status::Running) => {}
         _ = tokio::time::timeout_at(exchange_deadline, send) => {}
+    }
+}
+
+enum FileOperation {
+    Read,
+    List,
+}
+
+impl FileOperation {
+    fn parse_request(&self, line: &[u8]) -> Option<FileRequest> {
+        match self {
+            Self::Read => {
+                let path = local::parse_request(line)?;
+                project_read::Path::parse(&path).ok().map(FileRequest::Read)
+            }
+            Self::List => {
+                let path = pane_listing::parse_request(line)?;
+                project_list::Path::parse(path.as_str())
+                    .ok()
+                    .map(FileRequest::List)
+            }
+        }
     }
 }
 

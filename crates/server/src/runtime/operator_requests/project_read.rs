@@ -13,7 +13,7 @@ use crate::runtime::{
 use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
-    machine_operator::{self as wire, project_read as read},
+    machine_operator::{self as wire, project_list as list, project_read as read},
     operator::Location,
 };
 use std::{
@@ -75,6 +75,42 @@ impl Scope {
     }
 }
 
+pub(in crate::runtime) enum FileRequest {
+    Read(read::Path),
+    List(list::Path),
+}
+
+impl FileRequest {
+    fn into_wire(self, registration: &Registration, read_id: Id) -> Result<wire::Request> {
+        let claim = wire::Claim::new(*registration.claim.bytes()).map_err(|_| Error::Internal)?;
+        let workspace_id = registration.workspace;
+        let request_id = registration.request;
+        let run_id = registration.location.run;
+        Ok(match self {
+            Self::Read(path) => wire::Request::ProjectRead(read::Request {
+                query: read::Query {
+                    workspace_id,
+                    request_id,
+                    run_id,
+                    read_id,
+                    path,
+                },
+                claim,
+            }),
+            Self::List(path) => wire::Request::ProjectList(list::Request {
+                query: list::Query {
+                    workspace_id,
+                    request_id,
+                    run_id,
+                    read_id,
+                    path,
+                },
+                claim,
+            }),
+        })
+    }
+}
+
 pub(in crate::runtime) struct Access {
     scope: Arc<Scope>,
     slot: Arc<tokio::sync::OwnedSemaphorePermit>,
@@ -104,30 +140,21 @@ impl Access {
     pub(in crate::runtime) async fn read(
         &self,
         broker: &Broker,
-        path: read::Path,
+        file: FileRequest,
         deadline: tokio::time::Instant,
-    ) -> Result<read::Reply> {
+    ) -> Result<wire::Reply> {
         let deadline = deadline.min(self.scope.expires.into());
         let read = async {
             self.validate(broker).await?;
             let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
             let registration = &self.scope.registration;
-            let request = read::Request {
-                query: read::Query {
-                    workspace_id: registration.workspace,
-                    request_id: registration.request,
-                    run_id: registration.location.run,
-                    read_id: Id::parse(&id.to_string()).map_err(|_| Error::Internal)?,
-                    path,
-                },
-                claim: wire::Claim::new(*registration.claim.bytes())
-                    .map_err(|_| Error::Internal)?,
-            };
+            let read_id = Id::parse(&id.to_string()).map_err(|_| Error::Internal)?;
+            let request = file.into_wire(registration, read_id)?;
             // Keep the slot in the Relay job through channel retirement, even
             // when the caller has already dropped its wait.
             let reply = registration
                 .relay
-                .read_operator_project(
+                .operator_project_files(
                     &registration.pin,
                     &registration.caller,
                     request,
@@ -212,7 +239,14 @@ impl Broker {
     ) -> Result<read::Reply> {
         let deadline = tokio::time::Instant::now()
             + sodashitsu_protocol::pane_invocation::project_read::EXCHANGE_TIMEOUT;
-        self.project_access(pane)?.read(self, path, deadline).await
+        let reply = self
+            .project_access(pane)?
+            .read(self, FileRequest::Read(path), deadline)
+            .await?;
+        match reply {
+            wire::Reply::ProjectRead(reply) => Ok(reply),
+            _ => Err(Error::Internal),
+        }
     }
 
     pub(super) async fn drain_project_reads(&self) -> Result<()> {
