@@ -44,6 +44,8 @@ struct InputState {
     started: bool,
     #[cfg(all(feature = "process", target_os = "linux"))]
     output_epoch: Option<u64>,
+    #[cfg(all(feature = "process", target_os = "linux"))]
+    continuation_epoch: Option<u64>,
 }
 
 impl InputGate {

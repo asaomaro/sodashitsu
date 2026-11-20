@@ -12,23 +12,7 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
         .filter(|(_, l)| !l.is_empty())
         .collect();
     // These views cannot prove the current input composer. Never retain an old idle value.
-    if meaningful.iter().any(|(_, l)| {
-        let lower = l.to_ascii_lowercase();
-        [
-            "```",
-            "showing detailed transcript",
-            "↑/↓ to scroll",
-            "sign in",
-            "log in",
-            "authentication",
-            "/login",
-            "error:",
-            "■ turn interrupted",
-            "■ model interrupted",
-        ]
-        .iter()
-        .any(|s| lower.contains(s))
-    }) {
+    if meaningful.iter().any(|(_, line)| diagnostic(line)) {
         return Evidence::None;
     }
     let blocked = blocker(kind, screen);
@@ -66,17 +50,129 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
     }
     Evidence::ScreenIdle
 }
+const DIAGNOSTICS: &[&str] = &[
+    "```",
+    "showing detailed transcript",
+    "↑/↓ to scroll",
+    "sign in",
+    "log in",
+    "authentication",
+    "/login",
+    "error:",
+    "■ turn interrupted",
+    "■ model interrupted",
+];
+
+fn diagnostic(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    DIAGNOSTICS.iter().any(|marker| lower.contains(marker))
+}
+
+fn conflicting_output(lines: &[String]) -> bool {
+    lines.iter().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        DIAGNOSTICS
+            .iter()
+            .chain(&[
+                "would you like to run the following command?",
+                "do you want to proceed?",
+                "authorization required",
+                "enter to confirm",
+                "esc to interrupt",
+                "esc to cancel",
+            ])
+            .any(|marker| lower.contains(marker))
+    })
+}
+
+/// Recognize the foreground input composer after a tracked write may have filled it.
+pub fn editable_composer(kind: Kind, screen: &Screen) -> bool {
+    let empty = match detect(kind, screen) {
+        Evidence::ScreenIdle => true,
+        Evidence::ScreenBlocked | Evidence::ScreenWorking => return false,
+        Evidence::None => false,
+    };
+    if screen.cursor.0 < 2 || blocker(kind, screen) {
+        return false;
+    }
+    let lines = &screen.lines;
+    let row = screen.cursor.1;
+    match kind {
+        Kind::Codex => {
+            let prompt = if empty {
+                row
+            } else {
+                let Some(prompt) = lines[..=row]
+                    .iter()
+                    .rposition(|line| line.starts_with("› "))
+                else {
+                    return false;
+                };
+                prompt
+            };
+            if conflicting_output(&lines[..prompt]) || !indented_input(&lines[prompt + 1..=row]) {
+                return false;
+            }
+            if empty {
+                return true;
+            }
+            match footer(&lines[row + 1..]).as_slice() {
+                ["? for shortcuts"] => true,
+                [model] => codex_model_footer(model),
+                [model, controls] => {
+                    codex_footer(model, controls)
+                        || (codex_model_footer(model) && codex_warning(controls))
+                }
+                _ => false,
+            }
+        }
+        Kind::Claude => {
+            let Some(top) = lines[..row].iter().rposition(|line| rule(line)) else {
+                return false;
+            };
+            let Some(bottom) = (row + 1..lines.len()).find(|&index| rule(&lines[index])) else {
+                return false;
+            };
+            if conflicting_output(&lines[..top]) {
+                return false;
+            }
+            if empty {
+                return true;
+            }
+            let prompt = &lines[top + 1];
+            (prompt.starts_with("❯ ") || prompt.starts_with("❯\u{a0}"))
+                && indented_input(&lines[top + 2..bottom])
+                && matches!(
+                    footer(&lines[bottom + 1..]).as_slice(),
+                    ["? for shortcuts"]
+                        | ["⏵⏵ auto mode on (shift+tab to cycle)"]
+                        | ["⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"]
+                )
+        }
+        _ => false,
+    }
+}
+
+fn indented_input(rows: &[String]) -> bool {
+    rows.iter()
+        .all(|line| line.is_empty() || line.starts_with("  "))
+}
+
+fn footer(lines: &[String]) -> Vec<&str> {
+    lines
+        .iter()
+        .filter(|line| !line.is_empty())
+        .map(|line| line.trim_start_matches(' '))
+        .collect()
+}
+
 fn codex_prompt(s: &Screen) -> Option<usize> {
     let row = s.cursor.1;
     if s.cursor.0 != 2 {
         return None;
     }
     let prompt = s.lines.get(row)?.as_str();
-    let after: Vec<_> = s.lines[row + 1..]
-        .iter()
-        .filter(|l| !l.is_empty())
-        .map(|line| line.trim_start_matches(' '))
-        .collect();
+    let after = footer(&s.lines[row + 1..]);
     match (prompt, after.as_slice()) {
         ("›", ["? for shortcuts"]) => Some(row),
         ("› Ask Codex to do anything", [model, controls])
@@ -88,31 +184,34 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
     }
 }
 fn codex_footer(model: &str, controls: &str) -> bool {
+    codex_model_footer(model)
+        && controls
+            .strip_prefix("? for shortcuts")
+            .is_some_and(|suffix| {
+                suffix.is_empty() || codex_warning(suffix.trim_start_matches(' '))
+            })
+}
+
+fn codex_model_footer(model: &str) -> bool {
     let Some((profile, cwd)) = model.split_once(" · ") else {
         return false;
     };
     let Some((model, effort)) = profile.split_once(' ') else {
         return false;
     };
-    if model.is_empty()
-        || !model
+    !model.is_empty()
+        && model
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._-:".contains(&c))
-        || ![
+        && [
             "default", "minimal", "none", "low", "medium", "high", "xhigh", "max",
         ]
         .contains(&effort)
-        || !(cwd.starts_with('/') || cwd.starts_with("~/"))
-    {
-        return false;
-    }
-    let Some(suffix) = controls.strip_prefix("? for shortcuts") else {
-        return false;
-    };
-    if suffix.is_empty() {
-        return true;
-    }
-    let Some((warning, view)) = suffix.trim_start_matches(' ').split_once(" · ") else {
+        && (cwd.starts_with('/') || cwd.starts_with("~/"))
+}
+
+fn codex_warning(controls: &str) -> bool {
+    let Some((warning, view)) = controls.split_once(" · ") else {
         return false;
     };
     let Some((count, noun)) = warning.strip_prefix("⚠ ").and_then(|s| s.split_once(' ')) else {
@@ -132,11 +231,7 @@ fn claude_prompt(s: &Screen) -> Option<usize> {
     if s.cursor.0 != 2 || row == 0 || !rule(&s.lines[row - 1]) || !rule(s.lines.get(row + 1)?) {
         return None;
     }
-    let after: Vec<_> = s.lines[row + 2..]
-        .iter()
-        .filter(|l| !l.is_empty())
-        .map(|line| line.trim_start_matches(' '))
-        .collect();
+    let after = footer(&s.lines[row + 2..]);
     match (prompt, after.as_slice()) {
         ("❯", ["? for shortcuts"])
         | ("❯\u{a0}", ["⏵⏵ auto mode on (shift+tab to cycle)"])

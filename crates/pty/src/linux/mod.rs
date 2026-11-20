@@ -285,6 +285,15 @@ impl Pty {
     /// Verify that all PTY output has been consumed by the terminal owner.
     /// A subsequent read invalidates this gate until its first write succeeds.
     pub fn guard_unwritten_output(&self, gate: &InputGate) -> bool {
+        self.guard_prompt_output(gate, false)
+    }
+
+    /// Require reviewed output on each write after the first body bytes.
+    pub fn guard_split_output(&self, gate: &InputGate) -> bool {
+        self.guard_prompt_output(gate, true)
+    }
+
+    fn guard_prompt_output(&self, gate: &InputGate, continuation: bool) -> bool {
         let Ok(mut state) = gate.0.lock() else {
             return false;
         };
@@ -295,8 +304,32 @@ impl Pty {
             return false;
         }
         state.output_epoch = Some(*output);
+        state.continuation_epoch = continuation.then_some(*output);
         true
     }
+
+    pub fn output_consumed(&self) -> bool {
+        self.counters
+            .output_epoch
+            .lock()
+            .is_ok_and(|output| *output == self.consumed_output)
+    }
+
+    /// Called after the owner has parsed and reviewed the latest consumed output.
+    pub fn refresh_split_output(&self, gate: &InputGate) -> bool {
+        let Ok(mut state) = gate.0.lock() else {
+            return false;
+        };
+        let Ok(output) = self.counters.output_epoch.lock() else {
+            return false;
+        };
+        if state.revoked || state.continuation_epoch.is_none() || *output != self.consumed_output {
+            return false;
+        }
+        state.continuation_epoch = Some(*output);
+        true
+    }
+
     pub async fn read(&mut self) -> Option<Vec<u8>> {
         let bytes = self.output.recv().await?;
         self.consumed_output = self.consumed_output.checked_add(1)?;
@@ -577,6 +610,28 @@ mod tests {
         );
         receive(&mut pty, b"\rnext").await;
 
+        let unread_screen = Arc::new(InputGate::default());
+        assert!(pty.guard_split_output(&unread_screen));
+        pty.pause();
+        let hidden = pty
+            .try_write_split_tracked_when(
+                b"unread",
+                b"\r",
+                Duration::from_millis(250),
+                Instant::now() + Duration::from_secs(2),
+                unread_screen,
+                |step| step.perform(),
+            )
+            .unwrap();
+        assert_eq!(hidden.wait().await, InputWrite::Partial(6));
+        pty.resume();
+        receive(&mut pty, b"unread").await;
+        assert!(
+            timeout(Duration::from_millis(80), pty.read())
+                .await
+                .is_err()
+        );
+
         let insufficient = pty
             .try_write_split_tracked_when(
                 b"too late",
@@ -659,6 +714,98 @@ mod tests {
                 .unwrap(),
             b"end\n"
         );
+        assert_eq!(observer.wait().await.unwrap().code, Some(0));
+    }
+
+    #[tokio::test]
+    async fn tracked_split_stops_remaining_body_after_unreviewed_physical_output() {
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec![
+            "-c".into(),
+            concat!(
+                "import os,select,time,tty\n",
+                "tty.setraw(0)\nos.write(1,b'READY')\n",
+                "time.sleep(.3)\nos.write(1,b'MODE')\n",
+                "count=0\nwhile select.select([0],[],[],.5)[0]:\n",
+                " data=os.read(0,4096)\n if not data: break\n count+=len(data)\n",
+                "os.write(1,str(count).encode()+b'\\n')\n",
+            )
+            .into(),
+        ];
+        let mut bounds = limits();
+        bounds.tracked_split_bytes = Some(65536);
+        let mut pty = Pty::spawn(spec, bounds).unwrap();
+        let ready = timeout(Duration::from_secs(3), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ready, b"READY");
+        let gate = Arc::new(InputGate::default());
+        assert!(pty.guard_split_output(&gate));
+
+        let (reviewed, released) = watch::channel(false);
+        let started = Arc::new(AtomicBool::new(false));
+        assert!(gate.prepare_with({
+            let started = started.clone();
+            move || {
+                let mut released = released.clone();
+                let continuing = started.load(Ordering::Acquire);
+                async move {
+                    if continuing {
+                        released.wait_for(|released| *released).await.ok()?;
+                    }
+                    Some(Instant::now())
+                }
+            }
+        }));
+        let (first, actual) = oneshot::channel();
+        let first = Mutex::new(Some(first));
+        let write = pty
+            .try_write_split_tracked_when(
+                &vec![b'x'; 65535],
+                b"\r",
+                Duration::from_millis(100),
+                Instant::now() + Duration::from_secs(4),
+                gate,
+                move |step| {
+                    let written = step.perform()?;
+                    if let Some(count) = written.filter(|count| *count > 0)
+                        && let Some(first) = first.lock().unwrap().take()
+                    {
+                        started.store(true, Ordering::Release);
+                        let _ = first.send(count);
+                    }
+                    Ok(written)
+                },
+            )
+            .unwrap();
+        let written = timeout(Duration::from_secs(2), actual)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            (1..65535).contains(&written),
+            "first physical write was {written}"
+        );
+        let modal = timeout(Duration::from_secs(2), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(modal, b"MODE");
+        reviewed.send_replace(true);
+        assert_eq!(
+            timeout(Duration::from_secs(1), write.wait()).await.unwrap(),
+            InputWrite::Partial(written)
+        );
+        let observed = timeout(Duration::from_secs(3), drain(&mut pty))
+            .await
+            .unwrap();
+        assert_eq!(observed, format!("{written}\n").as_bytes());
+        let mut observer = pty.exit_observer();
         assert_eq!(observer.wait().await.unwrap().code, Some(0));
     }
 

@@ -4,20 +4,33 @@ import select
 import tty
 
 tty.setraw(0)
-os.write(
-    1,
-    ("\x1b[2J\x1b[19;1HWould you like to run the following command?"
-     "\x1b[20;1H› 1. Yes, proceed (y)"
-     "\x1b[21;1H  2. No, and tell Codex what to do differently (esc)"
-     "\x1b[22;1HPress enter to confirm or esc to cancel\x1b[20;3H").encode(),
-)
-rendered = False
+def show_blocker(overlay=False):
+    if overlay:
+        # Keep the composer and its footer on screen while the approval redraws.
+        scene = ("\x1b[16;1HWould you like to run the following command?"
+                 "\x1b[17;1H  1. Yes, proceed (y)\x1b[18;1H› 2. No"
+                 "\x1b[19;1HAuthorization required"
+                 "\x1b[22;4Hscheduled composer text")
+    else:
+        scene = ("\x1b[2J\x1b[19;1HWould you like to run the following command?"
+                 "\x1b[20;1H› 1. Yes, proceed (y)"
+                 "\x1b[21;1H  2. No, and tell Codex what to do differently (esc)"
+                 "\x1b[22;1HPress enter to confirm or esc to cancel\x1b[20;3H")
+    os.write(1, scene.encode())
+
+show_blocker()
 paste = False
 with open("received", "ab", buffering=0) as received:
     while True:
-        if not rendered and Path("show-composer").exists():
+        if Path("show-composer").exists():
+            Path("show-composer").unlink()
             os.write(1, "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H".encode())
-            rendered = True
+        if Path("switch-to-approval").exists():
+            Path("switch-to-approval").unlink()
+            show_blocker(overlay=True)
+        if Path("redraw-body").exists():
+            Path("redraw-body").unlink()
+            os.write(1, "\x1b[22;4Hscheduled composer text".encode())
         if not paste and Path("enable-bracketed-paste").exists():
             os.write(1, b"\x1b[?2004h")
             paste = True

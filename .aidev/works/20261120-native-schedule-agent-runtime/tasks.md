@@ -37,6 +37,13 @@
   点検: 全体点検で確認する。
   検証: 通常認証のAPIから正規の公式フックを持つ実Claude Codeと実Codexへ同じペインrunで予約。hook会話とモデルの予定入力一回、履歴の実行IDを対応付ける。異常復元の保存イメージでは旧実行IDを中断にし、無配送と正規の次回の新IDを確認する。
 
+- [x] T7: 予約のEnter直前まで端末の承認画面を確認する。
+  対象: crates/{agent-observation/src/{lib.rs,screen.rs,detect.rs,detect/tests.rs},pty/src/{lib,linux/{io,mod}}.rs,server/src/runtime/{panes/owner.rs,panes/prompt_input/,schedules/agent_tests.rs}}
+  依存: T1, T2, T3, T4, T5, T6
+  AC: AC2, AC3
+  点検: 前面画面の最終確認と本文・Enterの書込み順を独立点検する。
+  検証: 同じ実PTYと公式会話のまま、本文後の承認画面でEnterを拒否し同じ予約実行IDを不明にする。通常の入力欄再描画では本文とEnterを送り、未処理の物理出力中のEnterを止める。
+
 ## テスト方針
 
 実際の通常APIから登録・手動・自動の出入口を確認し、保存された実行から物理書込みと履歴へ進める。ペースト境界、既存の実行ID、空欄、本文後の失効の各回帰に対して、修正前または該当境界だけを除いた試験の失敗を保存する。配布試験は独立worktree、専用HOME、ローカルテストモデルと公式フックを使い、サーバー全体に加え前workのCodex・Claude Code追加入力の関連回帰を含める。

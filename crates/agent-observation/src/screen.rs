@@ -9,6 +9,16 @@ pub struct Screen {
 }
 impl Screen {
     pub fn capture(terminal: &LiveSession) -> Result<Self> {
+        Self::capture_screen(terminal, limits::SCREEN_ROWS)
+    }
+
+    /// Scheduled input requires a view of the entire visible terminal.
+    /// The existing cell, column and byte limits still apply.
+    pub fn capture_visible(terminal: &LiveSession) -> Result<Self> {
+        Self::capture_screen(terminal, usize::MAX)
+    }
+
+    fn capture_screen(terminal: &LiveSession, rows: usize) -> Result<Self> {
         if terminal.is_poisoned() || terminal.next_deadline().is_some() {
             return Err(Error::Unavailable);
         }
@@ -16,7 +26,7 @@ impl Screen {
         if view.columns() > limits::SCREEN_COLUMNS {
             return Err(Error::Limit);
         }
-        let start = view.rows().saturating_sub(limits::SCREEN_ROWS);
+        let start = view.rows().saturating_sub(rows);
         let count = view.rows() - start;
         if view
             .columns()

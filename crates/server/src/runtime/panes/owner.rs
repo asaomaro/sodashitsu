@@ -7,6 +7,8 @@ use super::{
     snapshot::{TextSnapshot, complete},
 };
 #[cfg(target_os = "linux")]
+use sodashitsu_agent_observation::{Kind, Screen, editable_composer};
+#[cfg(target_os = "linux")]
 use sodashitsu_pty::InputGate;
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
 use sodashitsu_terminal::{
@@ -537,6 +539,10 @@ struct PromptVerification {
     pending: Option<PromptInput>,
     #[cfg(target_os = "linux")]
     active: Option<std::sync::Weak<InputGate>>,
+    #[cfg(target_os = "linux")]
+    scheduled_actor: Option<Kind>,
+    #[cfg(target_os = "linux")]
+    pending_screen: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -579,13 +585,48 @@ impl PromptVerification {
             if let Some(active) = self.active.take().and_then(|active| active.upgrade()) {
                 active.revoke();
             }
+            self.scheduled_actor = None;
+            self.pending_screen = false;
         }
     }
 
-    fn changing_screen(&self) {
+    fn changing_screen(&self, resized: bool) {
         #[cfg(target_os = "linux")]
         if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
-            active.revoke_unwritten_on_screen_change();
+            if resized && self.scheduled_actor.is_some() {
+                active.revoke();
+            } else {
+                active.revoke_unwritten_on_screen_change();
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn received_output(&mut self) {
+        self.pending_screen |= self.scheduled_actor.is_some();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn review_output(&mut self, pty: &Pty, terminal: &LiveSession) {
+        if !self.pending_screen || !pty.output_consumed() || terminal.next_deadline().is_some() {
+            return;
+        }
+        let (Some(kind), Some(gate)) = (
+            self.scheduled_actor,
+            self.active.as_ref().and_then(std::sync::Weak::upgrade),
+        ) else {
+            self.pending_screen = false;
+            return;
+        };
+        if !gate.is_current() {
+            self.pending_screen = false;
+            return;
+        }
+        if Screen::capture_visible(terminal).is_ok_and(|screen| editable_composer(kind, &screen)) {
+            self.pending_screen = !pty.refresh_split_output(&gate);
+        } else {
+            gate.revoke();
+            self.pending_screen = false;
         }
     }
 
@@ -609,6 +650,7 @@ impl PromptVerification {
         #[cfg(target_os = "linux")]
         {
             let input = self.pending.take().expect("completed prompt verification");
+            let scheduled = input.scope.scheduled_text();
             let result = proof.and_then(|()| {
                 if input.reply.is_closed()
                     || *stop.borrow()
@@ -617,7 +659,6 @@ impl PromptVerification {
                 {
                     return Err(Error::Conflict);
                 }
-                let scheduled = input.scope.scheduled_text();
                 let maximum = if scheduled.is_some() {
                     sodashitsu_schedules::MAX_ACTION_BYTES
                 } else {
@@ -646,10 +687,21 @@ impl PromptVerification {
                 input.scope.check()?;
                 let foreground = match &input.observed {
                     Some(actor) if terminal.next_deadline().is_none() => {
+                        if scheduled.is_some()
+                            && !Screen::capture_visible(terminal)
+                                .is_ok_and(|screen| editable_composer(actor.kind, &screen))
+                        {
+                            return Err(Error::Conflict);
+                        }
                         let observed = observation
                             .idle_actor(actor.id, actor.kind, terminal)
                             .ok_or(Error::Conflict)?;
-                        if !pty.guard_unwritten_output(&input.current) {
+                        let guarded = if scheduled.is_some() {
+                            pty.guard_split_output(&input.current)
+                        } else {
+                            pty.guard_unwritten_output(&input.current)
+                        };
+                        if !guarded {
                             return Err(Error::Conflict);
                         }
                         let context = actor.context.clone();
@@ -702,6 +754,12 @@ impl PromptVerification {
             let accepted = result.is_ok();
             if accepted {
                 self.active = Some(Arc::downgrade(&input.current));
+                self.scheduled_actor = if scheduled.is_some() {
+                    input.observed.as_ref().map(|actor| actor.kind)
+                } else {
+                    None
+                };
+                self.pending_screen = false;
             }
             input.reply_with(result);
             accepted
@@ -773,7 +831,7 @@ async fn run(
                 .next_deadline()
                 .is_some_and(|deadline| deadline <= now)
             {
-                prompt.changing_screen();
+                prompt.changing_screen(false);
             }
             if terminal
                 .flush_expired(now)
@@ -831,6 +889,8 @@ async fn run(
                     }
                 }
             }
+            #[cfg(target_os = "linux")]
+            prompt.review_output(&pty, &terminal);
             if pending.is_empty() {
                 pending_since = None;
             } else if pending_since.is_none() {
@@ -877,6 +937,8 @@ async fn run(
                 publisher.dirty();
                 if !observation.changed() { closing=true;controls.close();pty.stop(); }
                 if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;controls.close();pty.stop();}
+                #[cfg(target_os = "linux")]
+                prompt.received_output();
                 if closing { terminal.take_responses(); }
             },
             request=controls.recv(),if !closing=>{
@@ -910,7 +972,7 @@ async fn run(
                         let result=match prepared {
                             Err(error)=>Err(error),
                             Ok(context)=>{
-                                prompt.changing_screen();
+                                prompt.changing_screen(true);
                                 if pty.resize(geometry).is_err() {Err(Error::Conflict)}
                                 else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
                                     error=Some("resize_incomplete");closing=true;controls.close();pty.stop();Err(Error::Internal)

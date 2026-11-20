@@ -349,3 +349,35 @@ async fn schedule_agent_waits_for_an_unrelated_source_publication() {
     assert_eq!(fixture.received(), b"still the same pane\r");
     fixture.http.finish().await;
 }
+
+#[tokio::test]
+async fn schedule_agent_suppresses_enter_when_the_same_agent_draws_an_approval() {
+    let fixture = ScheduledPaneFixture::new().await;
+    let http = &fixture.http;
+    fixture.show_composer().await;
+    let session = SessionId::parse("schedule-physical-approval").unwrap();
+    let body = "scheduled composer text";
+    let job = create(http, agent_draft(fixture.pane, body)).await;
+
+    fixture.waiting(&session, "redraw-body", true).await;
+    let sent = accepted(manual(http, job)).await;
+    super::tests::until(|| fixture.received() == body.as_bytes()).await;
+    fixture.redraw_body().await;
+    assert_eq!(reported(http, sent).await["state"]["kind"], "sent");
+    let mut input = body.as_bytes().to_vec();
+    input.push(b'\r');
+    assert_eq!(fixture.received(), input);
+
+    fixture.show_composer().await;
+    fixture
+        .waiting(&session, "same-agent-approval", false)
+        .await;
+    let blocked = accepted(manual(http, job)).await;
+    input.extend_from_slice(body.as_bytes());
+    super::tests::until(|| fixture.received() == input).await;
+    fixture.show_blocker().await;
+    let row = reported(http, blocked).await;
+    assert_eq!(row["state"]["kind"], "unknown", "{row}");
+    assert_eq!(fixture.received(), input);
+    fixture.http.finish().await;
+}

@@ -132,12 +132,16 @@ async fn write_ready(
             },
             None => None,
         };
-        // Keep the reader's physical read ordered with the first checked write.
-        let output_guard = match state
-            .as_ref()
-            .filter(|state| !state.started)
-            .and_then(|state| state.output_epoch)
-        {
+        // Each write in a protected packet is ordered against output reads.
+        // The first body write requires the original empty composer.
+        let expected_output = state.as_ref().and_then(|state| {
+            if state.started {
+                state.continuation_epoch
+            } else {
+                state.output_epoch
+            }
+        });
+        let output_guard = match expected_output {
             Some(expected) => match counters.output_epoch.lock() {
                 Ok(output) if *output == expected => Some(output),
                 _ => return Ok(None),

@@ -160,12 +160,8 @@ impl Fixture {
     pub(in crate::runtime) async fn show_composer(&self) {
         fs::write(self.directory.join("show-composer"), "").unwrap();
         self.wait_terminal(|terminal| {
-            terminal["screen"].as_array().is_some_and(|rows| {
-                rows.iter().any(|line| {
-                    line.as_str()
-                        .is_some_and(|line| line.contains("? for shortcuts"))
-                })
-            })
+            screen_has(terminal, "? for shortcuts")
+                && !screen_has(terminal, "scheduled composer text")
         })
         .await;
     }
@@ -174,6 +170,20 @@ impl Fixture {
         fs::write(self.directory.join("enable-bracketed-paste"), "").unwrap();
         self.wait_terminal(|terminal| terminal["bracketed_paste"] == true)
             .await;
+    }
+
+    pub(in crate::runtime) async fn redraw_body(&self) {
+        fs::write(self.directory.join("redraw-body"), "").unwrap();
+        self.wait_terminal(|terminal| screen_has(terminal, "scheduled composer text"))
+            .await;
+    }
+
+    pub(in crate::runtime) async fn show_blocker(&self) {
+        fs::write(self.directory.join("switch-to-approval"), "").unwrap();
+        self.wait_terminal(|terminal| {
+            screen_has(terminal, "Would you like to run the following command?")
+        })
+        .await;
     }
 
     async fn wait_terminal(&self, predicate: impl Fn(&Value) -> bool) {
@@ -378,4 +388,11 @@ async fn scheduled_current_agent_scope_requires_the_original_run_and_empty_foreg
         .unwrap();
     assert!(partial.with_current(|| ()).is_none());
     fixture.http.finish().await;
+}
+
+fn screen_has(terminal: &Value, expected: &str) -> bool {
+    terminal["screen"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|line| line.as_str().is_some_and(|line| line.contains(expected)))
+    })
 }

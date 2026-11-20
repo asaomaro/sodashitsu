@@ -359,3 +359,76 @@ fn current_composers_do_not_mask_authentication_permission_or_working() {
         assert_eq!(evidence(kind, &t), Evidence::ScreenWorking);
     }
 }
+
+#[test]
+fn continued_input_requires_a_current_composer_instead_of_an_unrecognized_dialog() {
+    for (kind, lines) in [
+        (
+            Kind::Codex,
+            vec![
+                (19, "› Scheduled line 1"),
+                (20, "  line 2 and more Unicode 確認"),
+                (23, "  gpt-5 default · /tmp/private"),
+                (24, "                        ⚠ 1 warning · f2 to view"),
+            ],
+        ),
+        (
+            Kind::Claude,
+            vec![
+                (18, "────────────────"),
+                (19, "❯\u{a0}Scheduled line 1"),
+                (20, "  line 2 and more Unicode 確認"),
+                (21, "────────────────"),
+                (22, "  ⏵⏵ auto mode on (shift+tab to cycle)"),
+            ],
+        ),
+    ] {
+        let mut term = terminal(120, 27);
+        draw(&mut term, &lines, (30, 20));
+        let screen = Screen::capture(&term).unwrap();
+        assert!(editable_composer(kind, &screen), "{kind:?}");
+        assert_ne!(detect(kind, &screen), Evidence::ScreenIdle);
+        for conflicting in [
+            "Would you like to run the following command?",
+            "Do you want to proceed?",
+            "Sign in to continue",
+            "◦ Working (1m 02s • esc to interrupt)",
+        ] {
+            let mut conflicting_lines = lines.clone();
+            conflicting_lines.push((16, conflicting));
+            draw(&mut term, &conflicting_lines, (30, 20));
+            assert!(
+                !editable_composer(kind, &Screen::capture(&term).unwrap()),
+                "{kind:?} accepted a stale composer under {conflicting}"
+            );
+        }
+        draw(&mut term, &lines, (30, 20));
+        feed(
+            &mut term,
+            "\x1b[22;1H\x1b[2KPress enter to confirm or esc to cancel\x1b[21;3H",
+        );
+        assert!(!editable_composer(kind, &Screen::capture(&term).unwrap()));
+    }
+}
+
+#[test]
+fn tracked_composer_recheck_reads_above_the_observation_crop() {
+    let mut term = terminal(132, 43);
+    draw(
+        &mut term,
+        &[
+            (15, "Would you like to run the following command?"),
+            (39, "› scheduled text"),
+            (40, "? for shortcuts"),
+        ],
+        (15, 39),
+    );
+    assert!(editable_composer(
+        Kind::Codex,
+        &Screen::capture(&term).unwrap()
+    ));
+    assert!(!editable_composer(
+        Kind::Codex,
+        &Screen::capture_visible(&term).unwrap()
+    ));
+}

@@ -97,3 +97,62 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out;
 {"engine": "claude", "sdk": "rust", "schedule_run_id": "e045d987-93bb-42b2-8365-79f34d50817b", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
 {"engine": "claude", "sdk": "node", "schedule_run_id": "52526cc4-eec5-4bbc-a2c9-8c436020b5cc", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
 ```
+
+## 最終配布検証 · eeefb25
+
+外部worktreeの配布ビルドに `aidev smoke` を3本実施した。予約コア24件、サーバーの予約23件、停止・実行IDの復元、実Codexと実Claude Codeの予約4件、公式Codex StopとClaudeの長時間待機後の既存追加入力4件が成功した。Codexの画面に残した利用者下書きは従来どおり上書きされなかった。
+
+全体点検を受けて、配布試験の準備に使う通常ログイン二つを失効させた。どちらのCookieもHTTP 401、失効の確認は自動開始時刻より前。両エンジンとも新しい通常ログインを作る前に手動・自動の本文がモデルへ一回届き、その後の履歴で自動割当の `started_ms` と予定時刻を照合した。
+
+同じコードの配布プロファイルのサーバーライブラリ全体は891件成功、失敗0件、既定の除外8件。検証用のaidev設定を通常の内容に戻し、外部worktreeの追跡ファイルに差分がないことを確認した。
+
+```text
+test result: ok. 891 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 212.63s
+```
+
+```json
+{"restored_without_replay": "849ff091-1f66-4779-9710-524c9ed718fe", "next_schedule_delivery": "39972047-0363-41c0-b5f6-373e9b3c34f9"}
+{"engine": "codex", "sdk": "rust", "schedule_run_id": "6cae9b96-447c-426c-91f4-18c0e0e5e26e", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "codex", "sdk": "node", "schedule_run_id": "a5bd6035-58a2-44ab-b3ec-1e39f90f5655", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "claude", "sdk": "rust", "schedule_run_id": "d77639ee-2bfd-44fb-a5a1-affc4a1bf02b", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "claude", "sdk": "node", "schedule_run_id": "ddc3045c-80ec-4b2f-98b2-08a1a88c4108", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+{"sdk": "rust", "official_idle_wait_seconds": 2.064}
+{"sdk": "node", "official_idle_wait_seconds": 2.218}
+{"sdk": "rust", "official_idle_wait_seconds": 17.137}
+{"sdk": "node", "official_idle_wait_seconds": 17.403}
+```
+
+## T7 · 本文途中とEnter直前の画面
+
+実PTYで同じ前面と公式会話を保ったまま本文送信後に表示を切り替えた。通常の入力欄を再描画した実行は本文とEnterを受け取った。元の入力欄が残っていても、その上に承認と選択肢が出ている実行は本文だけとなり、同じ実行IDが配送不明になった。実CodexとClaude Codeの1行・複数行入力の採取から、現在の入力欄に必要な形とフッターを確認した。通常観測は下部24行、予約の書込み判定は既存のセル・列・バイト上限内で可視範囲全体を確認する。
+
+実PTYの読取りを停止したケースは、未判定の物理出力がある間にEnterを送らない。別の実PTYでは長い本文の最初の短い書込みを実測し、その後にペインから別の画面の出力を発生させ、追加の本文やEnterが届かず、最初に書いた実際のバイト数だけを受け取った。
+
+予約関連24件、観測41件、PTYライブラリ42件と相互作用6件が通過した。以下は修正前の回帰試験と、本文途中の出力条件だけを外した別コピーの生出力。
+
+```text
+thread 'runtime::schedules::agent_tests::schedule_agent_suppresses_enter_when_the_same_agent_draws_an_approval' (3944829) panicked at crates/server/src/runtime/schedules/agent_tests.rs:380:5:
+  left: String("sent")
+ right: "unknown"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 899 filtered out; finished in 2.14s
+```
+
+```text
+thread 'detect::tests::continued_input_requires_a_current_composer_instead_of_an_unrecognized_dialog' (3964381) panicked at crates/agent-observation/src/detect/tests.rs:400:13:
+Codex accepted a stale composer under Would you like to run the following command?
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.01s
+```
+
+```text
+thread 'runtime::schedules::agent_tests::schedule_agent_suppresses_enter_when_the_same_agent_draws_an_approval' (3968623) panicked at crates/server/src/runtime/schedules/agent_tests.rs:380:5:
+  left: String("sent")
+ right: "unknown"
+test result: FAILED. 23 passed; 1 failed; 0 ignored; 0 measured; 876 filtered out; finished in 5.97s
+```
+
+```text
+thread 'linux::tests::tracked_split_stops_remaining_body_after_unreviewed_physical_output' (3960888) panicked at pty/src/linux/mod.rs:800:9:
+  left: Partial(65535)
+ right: Partial(11776)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.45s
+```
