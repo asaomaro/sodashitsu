@@ -83,3 +83,27 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 943 filtered out
 ```
 
 WSの受信側が終了すると、通常のリースに加えて、その要求の起動許可を失効させる。許可をすでに確定した一件は既存の実起動所有処理が最後まで扱う。回帰修正後の実WS5件と既存の担当起動5件が成功した。
+
+## T5
+
+BのHTTP/WS運搬を独立に保ち、Bのログイン資格と接続リースが有効なまま、物理接続だけを失効させた。一覧の同期受付直前と、再開の実ファイル・PJ検査が終わった直後を別々に止めた。前者は一覧を返さず、後者は追加済みのペインに実runを作らない。Aの復路を選択中のスコープで失効する試験では、準備済みの一覧を旧画面に返さず、選び直したスコープで同じ一覧を取得した。対象のサーバー試験41件と通常WSの再開5件が成功した。
+
+一覧ではBの同期送信から物理資格の検査を外した。再開ではBの起動許可から物理資格の検査を外し、最終返信の検査を残した。前者は一覧が漏れ、後者は返信が拒否されても実runが起動した。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib history_b_detach -- --test-threads=2
+assertion `left == right` failed: {"id":1,"result":{"partial":false,"sessions":[{"cwd":null,"kind":"claude","session_id":"direct-b-history","title":"Only B's history","updated_at":1795217269433}]}}
+  left: Null
+ right: "authentication_required"
+assertion failed: status["run_id"].is_null()
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 945 filtered out; finished in 0.05s
+```
+
+実OpenSSH試験ではAとBで同じ会話IDを使い、履歴に入れた作業先、元ペインの場所、現在設定したPJをすべて分けた。実際の設定APIから保存したPJに、両方の新しいPTYが一回ずつ起動した。一覧は履歴に記録したディレクトリーを返した。相手の識別子による再開、旧SSHスコープの再接続は拒否された。Bの一覧を実中継で待機させた後にSSHを切ると旧応答は閉じ、Bを選び直すと一覧を取得した。
+
+試験用のAの起動環境はSSHを隔離する既存関数がPATHを作り直し、最初は試験用CLIが見つからなかった。次に試験用Python CLI内の改行を修正した。実サーバーのコードは変更せず、PATHと試験用CLIを直して起動を確認した。
+
+```text
+$ python3 scripts/smoke_agent_history.py target/debug/soda
+ok isolated OpenSSH: distinct history, actual A/B PTY argv, retired listing, current B list
+```

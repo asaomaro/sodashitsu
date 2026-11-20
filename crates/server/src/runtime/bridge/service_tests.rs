@@ -13,6 +13,7 @@ use tokio::{
 use uuid::Uuid;
 
 mod conversation;
+mod history;
 mod operator_exec;
 mod operator_memory;
 mod operator_skill;

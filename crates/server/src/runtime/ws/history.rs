@@ -3,9 +3,11 @@ use super::*;
 use crate::runtime::{
     agent_usage,
     agents::{self, Failure},
+    bridge::realm::{Actor, WeakActor},
     lifecycle::{ConnectionGrant, RunSendGate},
     operator_requests::resume::{self, ResumeError},
 };
+use sodashitsu_machines::control::Role;
 use sodashitsu_protocol::agent_history::{ListRequest, ResumeRequest};
 use tokio::sync::oneshot;
 
@@ -29,6 +31,7 @@ impl Drop for Pending {
 struct Prepared {
     encoded: String,
     connection: ConnectionGrant,
+    attachment: Option<WeakActor>,
     deadline: Option<Instant>,
 }
 
@@ -49,7 +52,11 @@ pub(super) fn start(
     lease: &ClientLease,
 ) -> Result<Pending, (u32, Failure)> {
     let id = request.id;
-    if shared.actor.is_some() {
+    if shared
+        .actor
+        .as_ref()
+        .is_some_and(|actor| actor.role() != Role::TerminalClient)
+    {
         return Err((id, Failure::Unauthorized));
     }
     if pending.is_some() {
@@ -76,6 +83,7 @@ pub(super) fn start(
         .grant(&shared.auth)
         .map_err(|error| (id, agents::runtime(error)))?;
     let credential = lease.secret();
+    let attachment = shared.actor.as_ref().map(Actor::downgrade);
     let shared = shared.clone();
     let (mut send, receive) = oneshot::channel();
     tokio::spawn(async move {
@@ -84,7 +92,11 @@ pub(super) fn start(
                 Action::List(params, deadline) => {
                     let catalogue = tokio::time::timeout_at(
                         deadline.into(),
-                        shared.agent_usage.catalogue(connection.clone(), deadline),
+                        shared.agent_usage.catalogue(
+                            connection.clone(),
+                            attachment.clone(),
+                            deadline,
+                        ),
                     )
                     .await
                     .map_err(|_| Failure::Cancelled)??;
@@ -102,12 +114,16 @@ pub(super) fn start(
                     )
                     .map_err(|_| Failure::Invalid)?;
                     let target = shared.agents.bind(caller, target)?;
-                    let scope = shared.panes.binding_scope(target).await?;
+                    let scope = shared
+                        .panes
+                        .conversation_scope(target, shared.actor.as_ref())
+                        .await?;
                     let location = shared
                         .operator_requests
                         .resume(
                             scope,
                             connection.clone(),
+                            shared.actor.as_ref(),
                             admission,
                             params,
                             shared.agent_usage.sources(),
@@ -128,6 +144,7 @@ pub(super) fn start(
             Ok(Prepared {
                 encoded,
                 connection,
+                attachment,
                 deadline,
             })
         };
@@ -183,15 +200,17 @@ pub(super) async fn deliver(
     if let Some(deadline) = prepared.deadline {
         shared.agent_usage.before_publication(deadline).await;
     }
-    match prepared.connection.publish(|| {
-        if prepared
-            .deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
-            return Err(Failure::Cancelled);
-        }
-        Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
-    }) {
+    match prepared
+        .connection
+        .publish_with_attachment(prepared.attachment.as_ref(), || {
+            if prepared
+                .deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                return Err(Failure::Cancelled);
+            }
+            Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
+        }) {
         Ok(Ok(Ok(()))) => flush(socket, lease).await,
         Ok(Ok(Err(_))) => Err(()),
         Ok(Err(error)) => conversation::reject(reply.id, error, socket, shared, lease).await,

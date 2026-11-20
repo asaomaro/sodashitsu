@@ -185,6 +185,8 @@ pub(super) struct Broker {
     test_project: Mutex<Option<Arc<ProjectGate>>>,
     #[cfg(test)]
     project_pane_publication: Mutex<Option<ProjectPanePause>>,
+    #[cfg(test)]
+    resume_commit_pause: Mutex<Option<resume::CommitPause>>,
 }
 
 #[cfg(test)]
@@ -298,6 +300,8 @@ impl Broker {
             test_project: Mutex::new(None),
             #[cfg(test)]
             project_pane_publication: Mutex::new(None),
+            #[cfg(test)]
+            resume_commit_pause: Mutex::new(None),
         }
     }
 

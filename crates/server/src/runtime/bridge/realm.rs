@@ -33,6 +33,7 @@ struct ActorInner {
     auth: AuthService,
     sealed: Arc<AtomicBool>,
 }
+#[derive(Clone)]
 pub(in crate::runtime) struct WeakActor(Weak<ActorInner>);
 
 impl WeakActor {

@@ -26,7 +26,7 @@ TypeScriptの一覧・見出し・再開引数を現行Rustの記録とPTYに結
       依存: T2, T3
       AC: AC2, AC3
       点検: 構造保存・起動の最終認可・実PTYを独立点検。実行ファイルにClaudeとCodexの固定argvを記録させ、起動したディレクトリーと元ペインの維持を観測する。構造を保存した後、起動許可より前に作業先と記録をそれぞれ入れ替える。新規実runの不在、保存済みペインの停止、元ペインに入力がないことを確認する。記録の欠落、実起動失敗、確定後の応答喪失と新しいrun一件の再照会も別々に行う。実WSで一覧と起動を合わせて一件までとし、再開で既存起動の共通枠を占有したとき、返信先の切断後も実処理の回収まで枠を返さないことを確認する。
-- [ ] T5: BのTerminalClientの一覧と起動を既存の選択中SSHへ公開する。
+- [x] T5: BのTerminalClientの一覧と起動を既存の選択中SSHへ公開する。
       対象: `crates/server/src/runtime/machines/{scope.rs,proxy/websocket.rs}`、`bridge::realm::Actor`、`ConnectionGrant::publish_with_attachment` と実OpenSSH fixture。
       依存: T3, T4
       AC: AC4

@@ -1,6 +1,6 @@
 //! Build one cache snapshot at a time using the shared record read owners.
 use super::{Broker, Failure, Outcome, Result, Sources, Status, agents, persist_failure};
-use crate::runtime::lifecycle::ConnectionGrant;
+use crate::runtime::{bridge::realm::WeakActor, lifecycle::ConnectionGrant};
 use sodashitsu_protocol::agent_history::Catalogue;
 use std::{
     sync::{Arc, Mutex},
@@ -37,9 +37,12 @@ impl Broker {
     pub(in crate::runtime) async fn catalogue(
         self: &Arc<Self>,
         connection: ConnectionGrant,
+        attachment: Option<WeakActor>,
         deadline: Instant,
     ) -> Result<Arc<Catalogue>> {
-        connection.check().map_err(agents::runtime)?;
+        connection
+            .publish_with_attachment(attachment.as_ref(), || ())
+            .map_err(agents::runtime)?;
         self.check_catalogue_deadline(deadline)?;
         if let Some(snapshot) = self.history.current()? {
             return Ok(snapshot);
@@ -58,7 +61,7 @@ impl Broker {
         let broker = self.clone();
         tokio::spawn(async move {
             let result = broker
-                .run_catalogue(connection, deadline, slot, refresh, &mut reply)
+                .run_catalogue(connection, attachment, deadline, slot, refresh, &mut reply)
                 .await;
             let _ = reply.send(result);
         });
@@ -75,6 +78,7 @@ impl Broker {
     async fn run_catalogue(
         self: Arc<Self>,
         connection: ConnectionGrant,
+        attachment: Option<WeakActor>,
         deadline: Instant,
         _slot: OwnedSemaphorePermit,
         _refresh: OwnedSemaphorePermit,
@@ -108,7 +112,7 @@ impl Broker {
         let snapshot = Arc::new(snapshot?);
         self.check_catalogue_deadline(deadline)?;
         let replaced = connection
-            .publish(|| -> Result<Option<Snapshot>> {
+            .publish_with_attachment(attachment.as_ref(), || -> Result<Option<Snapshot>> {
                 let mut value = self.history.value.lock().map_err(|_| Failure::Internal)?;
                 Ok(value.replace((Instant::now(), snapshot.clone())))
             })

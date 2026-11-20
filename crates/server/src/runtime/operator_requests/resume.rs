@@ -5,10 +5,12 @@ use super::{
 };
 use crate::runtime::{
     agents::{self, Failure},
+    bridge::realm::{Actor, WeakActor},
     lifecycle::{ConnectionGrant, RunSendGate},
     panes::BindingScope,
 };
 use sodashitsu_agent_usage::{ResumeRecord, Sources};
+use sodashitsu_machines::control::Role;
 use sodashitsu_persist::Kind;
 use sodashitsu_protocol::agent_history::ResumeRequest;
 use sodashitsu_tasks::{
@@ -46,11 +48,13 @@ pub(in crate::runtime) struct ResumeJob {
     request: ResumeRequest,
     scope: BindingScope,
     connection: ConnectionGrant,
+    attachment: Option<WeakActor>,
     admission: Arc<RunSendGate>,
     path: PathBuf,
     sources: Arc<Sources>,
     record: Mutex<Option<ResumeRecord>>,
     initially_missing: AtomicBool,
+    revoked: AtomicBool,
     committed: AtomicBool,
     reply: Mutex<Option<oneshot::Sender<Result<Location>>>>,
     deadline: Instant,
@@ -66,14 +70,28 @@ impl Broker {
         self: &Arc<Self>,
         scope: BindingScope,
         connection: ConnectionGrant,
+        actor: Option<&Actor>,
         admission: Arc<RunSendGate>,
         request: ResumeRequest,
         sources: Arc<Sources>,
         deadline: Instant,
     ) -> Result<Location> {
-        if !connection.is_normal_for(&self.clients) {
+        if !connection.belongs_to(&self.clients) {
             return Err(Failure::Unauthorized.into());
         }
+        let attachment = if let Some(actor) = actor {
+            if actor.role() != Role::TerminalClient {
+                return Err(Failure::Unauthorized.into());
+            }
+            let secret = actor.secret().ok_or(Failure::Unauthorized)?;
+            connection.check_session(&secret).map_err(agents::runtime)?;
+            Some(actor.downgrade())
+        } else {
+            if !connection.is_normal_for(&self.clients) {
+                return Err(Failure::Unauthorized.into());
+            }
+            None
+        };
         if admission.while_open(|| ()).is_none() || Instant::now() >= deadline {
             return Err(Failure::Cancelled.into());
         }
@@ -113,11 +131,13 @@ impl Broker {
             request,
             scope,
             connection,
+            attachment,
             admission,
             path,
             sources,
             record: Mutex::new(None),
             initially_missing: AtomicBool::new(false),
+            revoked: AtomicBool::new(false),
             committed: AtomicBool::new(false),
             reply: Mutex::new(Some(reply)),
             deadline,
@@ -161,7 +181,7 @@ impl ResumeJob {
 
     fn current(&self, permission: impl FnOnce() -> agents::Result<()>) -> Preparation<()> {
         self.scope
-            .publish_run(&self.connection, || {
+            .publish_run(&self.connection, self.attachment.as_ref(), || {
                 self.admission
                     .while_open(|| {
                         if Instant::now() >= self.deadline {
@@ -172,7 +192,11 @@ impl ResumeJob {
                     .ok_or(Failure::Cancelled)?
             })
             .map_err(|error| match error {
-                Failure::Unauthorized | Failure::Cancelled => LaunchFailure::Cancelled,
+                Failure::Unauthorized => {
+                    self.revoked.store(true, Ordering::Release);
+                    LaunchFailure::Cancelled
+                }
+                Failure::Cancelled => LaunchFailure::Cancelled,
                 Failure::Changed | Failure::NotFound => LaunchFailure::ProjectChanged,
                 Failure::Busy => LaunchFailure::Capacity,
                 _ => LaunchFailure::Internal,
@@ -228,11 +252,17 @@ impl ResumeJob {
             self.initially_missing.store(!replacing, Ordering::Release);
             return Err(LaunchFailure::ProjectChanged);
         };
-        let mut prepared = self.record.lock().map_err(|_| LaunchFailure::Internal)?;
-        match prepared.as_ref() {
-            Some(previous) if previous != &record => return Err(LaunchFailure::ProjectChanged),
-            None => *prepared = Some(record),
-            _ => {}
+        {
+            let mut prepared = self.record.lock().map_err(|_| LaunchFailure::Internal)?;
+            match prepared.as_ref() {
+                Some(previous) if previous != &record => return Err(LaunchFailure::ProjectChanged),
+                None => *prepared = Some(record),
+                _ => {}
+            }
+        }
+        #[cfg(test)]
+        if replacing {
+            self.broker.before_resume_commit_for_test().await;
         }
         Ok(launch)
     }
@@ -249,6 +279,11 @@ impl ResumeJob {
                 Err(Failure::NotFound.into())
             }
             Activation::Failed(LaunchFailure::ProjectChanged) => Err(Failure::Changed.into()),
+            Activation::Failed(LaunchFailure::Cancelled)
+                if self.revoked.load(Ordering::Acquire) =>
+            {
+                Err(Failure::Unauthorized.into())
+            }
             Activation::Failed(LaunchFailure::Cancelled) => Err(Failure::Cancelled.into()),
             Activation::Failed(LaunchFailure::Capacity) => Err(Failure::Busy.into()),
             Activation::Failed(LaunchFailure::EngineUnavailable | LaunchFailure::SpawnFailed) => {
@@ -263,5 +298,37 @@ impl ResumeJob {
 impl Drop for ResumeJob {
     fn drop(&mut self) {
         self.finish(Activation::Unknown);
+    }
+}
+
+#[cfg(test)]
+pub(super) struct CommitPause {
+    entered: oneshot::Sender<()>,
+    release: oneshot::Receiver<()>,
+}
+
+#[cfg(test)]
+impl Broker {
+    pub(in crate::runtime) fn pause_resume_commit_for_test(
+        &self,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, observed) = oneshot::channel();
+        let (proceed, release) = oneshot::channel();
+        assert!(
+            self.resume_commit_pause
+                .lock()
+                .unwrap()
+                .replace(CommitPause { entered, release })
+                .is_none()
+        );
+        (observed, proceed)
+    }
+
+    async fn before_resume_commit_for_test(&self) {
+        let pause = self.resume_commit_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            let _ = pause.entered.send(());
+            let _ = pause.release.await;
+        }
     }
 }

@@ -34,11 +34,12 @@ impl BindingScope {
     pub(in crate::runtime) fn publish_run<T>(
         &self,
         connection: &ConnectionGrant,
+        actor: Option<&crate::runtime::bridge::realm::WeakActor>,
         effect: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         self.target.with_current(|| {
             connection
-                .publish(|| {
+                .publish_with_attachment(actor, || {
                     let _run = self.run.lock_current().ok_or(Failure::Changed)?;
                     effect()
                 })
