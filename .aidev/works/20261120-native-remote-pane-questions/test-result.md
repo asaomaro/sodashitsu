@@ -177,3 +177,11 @@ Received array:  [{"id": 4000000002, "method": "question_respond", "params": [Ob
 ```
 
 Chromiumで、実SSHを通した49,153バイトの回答と10,001文字の欄がBで拒否され、49,409バイトのRPCと16,385バイトの端末入力・通常RPCではAの実WebSocketが閉じることを確認した。保留していた元のBのフォームとCLIには、後から送った約30KiBの有効回答だけが届いた。Bの質問を閉じて保留した状態からAへ移ると旧WSが閉じ、Bを再選択した画面は同じ質問IDとrunを受信して一回回答した。この実ブラウザー試験は38.3秒で成功した。
+
+`9502ad4e` の隔離worktreeで型検査、実SSHのブラウザー試験、資産確認を再実行した。`35acf5ce` との差分はブラウザー試験とaidev記録で、両バイナリと配布Vueのソースは一致した。全サーバー試験は冒頭の配布版結果を使った。
+
+```text
+  1 passed (39.9s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && git diff --exit-code -- web/dist/assets
+smoke: pass (exit 0, 3 本)
+```
