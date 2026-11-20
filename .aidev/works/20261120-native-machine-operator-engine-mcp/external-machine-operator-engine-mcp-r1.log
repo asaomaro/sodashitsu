@@ -1,0 +1,103 @@
+smoke: 20261120-native-machine-operator-engine-mcp
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-tasks --lib && cargo test --release --locked --quiet -p sodactl && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::machines::scope::tests::machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::http::work::operator::tests && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs
+
+running 76 tests
+............................................................................
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+
+running 40 tests
+........................................
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 17 tests
+...........i.....
+test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 826 filtered out; finished in 28.13s
+
+
+running 14 tests
+..............
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 829 filtered out; finished in 5.64s
+
+✔ task helpers use exact five current methods and immutable results (13.651778ms)
+✔ prepare uses a bounded snapshot while caller changes its input (1.774068ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (4.243904ms)
+✔ prepare rejects mismatched selected kind and task file replies (1.940962ms)
+✔ known ID helpers reject a valid status belonging to another task (2.283569ms)
+✔ status boundary enforces current nullability states cancel and save effects (4.98654ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.673047ms)
+✔ unadvertised task method is rejected before transport (0.914496ms)
+✔ accepted escaped path fits the larger status envelope (5.000175ms)
+✔ sent timeout and abort remain unknown without automatic start replay (192.028632ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.207338ms)
+✔ operator methods check capabilities and correlate the same application and request (2.819991ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (2.06122ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (2.215971ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 343.851234
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && SODA_TEST_SODACTL_BIN="$CARGO_TARGET_DIR/release/sodactl" cargo test --release --locked --quiet -p sodashitsu-server --lib file_publication_mcp_preserves_request_id_after_held_login_revocation -- --ignored && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_engine_mcp.py --require-engines "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_input.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec_mcp.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl"
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 842 filtered out; finished in 4.62s
+
+{"actual_engine_remote_work": "codex"}
+{"actual_engine_remote_work": "claude"}
+{"actual_open_ssh_operator_engine_mcp": true, "engine_sdk_ptys": [["codex", "rust"], ["codex", "node"], ["claude", "rust"], ["claude", "node"]], "ordinary_panes_denied": 2, "revoked_live_ptys_denied": 4, "one_b_effect_per_pty": 4, "real_engine_equipment_skipped": []}
+{"scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs", "pages": [4, 4], "prepared_instruction_bytes": 65536, "ssh_links": 6, "verified_actor_resume_refusal": true, "operator_pty_launches": 2, "restored_shells": 2, "overlapping_approvals": 2, "known_engine_unavailable": true, "sdk_activation_results": ["rust:launched", "node:launched", "rust:engine_unavailable", "node:engine_unavailable"], "foreign_extensions_denied": 2, "finish_denied": ["different_actor", "duplicate", "resumed_realm"], "queued_instructions": ["rust", "node"], "additional_pty_input_bytes": 0, "prompt_handoffs": 3, "prompt_repeated_reply_has_no_body": true, "prompt_reply_lost_before_read": true, "prompt_wrong_actor_run_or_channel_denied": true, "prompt_completions": ["rust:sent", "node:failed", "disconnected:unknown"], "prompt_completion_reply_lost_before_read": true, "public_http_has_no_private_data": true, "project_replacement_invalidates": true}
+{"scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs", "actual_additional_input": [{"sdk": "rust", "instructions": 2, "notice_bytes": 202, "snapshot_bytes": 131072}, {"sdk": "node", "instructions": 2, "notice_bytes": 202, "snapshot_bytes": 131072}], "duplicate_input_denied": true, "staged_file_removed_after_stop": true, "stopped_concurrently": true}
+{"actual_open_ssh_project_exec_mcp": true, "sdk_ptys": ["rust", "node", "rust", "node"], "ordinary_pane_denied": true, "different_operator_cannot_observe_or_stop": 2, "lost_stdout_and_eof_keep_one_live_job": 2, "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2, "disconnect_reaps_before_deadline_and_old_pty_denies": 2, "file_observations_match_cli_and_exclude_other_roots": 2, "ordinary_and_revoked_panes_refuse_file_output": true}
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cd web && SODA_SERVER_BIN="$CARGO_TARGET_DIR/release/soda" SODA_OPERATOR_RUST_EXAMPLE="$CARGO_TARGET_DIR/release/examples/operator_request" SODA_OPERATOR_NODE="$SODA_TEST_NODE" PYTHONPATH="$SODA_TEST_PYTHONPATH" pnpm exec playwright test --config playwright.machine-operator.config.ts --grep "Chromium approves an SDK request"
+Downloading the pnpm 12.10.1 binary for linux-x64...
+
+Running 1 test using 1 worker
+
+(node:2022575) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/1] tests/machine-operator-web.spec.ts:55:1 › Chromium approves an SDK request on this PC once and opens the reported local pane
+  1 passed (52.7s)
+smoke: pass (exit 0, 3 本)

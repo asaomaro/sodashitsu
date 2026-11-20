@@ -1,0 +1,143 @@
+{
+  "product_head": "9f9344b907aa7cde6016f69e662e0bc1e05e797a",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 193,
+  "rust_groups": [
+    76,
+    40,
+    5,
+    4,
+    3,
+    6,
+    11,
+    12,
+    5,
+    16,
+    14,
+    1
+  ],
+  "node": 14,
+  "matrix": [
+    {
+      "actual_open_ssh_operator_engine_mcp": true,
+      "engine_sdk_ptys": [
+        [
+          "codex",
+          "rust"
+        ],
+        [
+          "codex",
+          "node"
+        ],
+        [
+          "claude",
+          "rust"
+        ],
+        [
+          "claude",
+          "node"
+        ]
+      ],
+      "ordinary_panes_denied": 2,
+      "revoked_live_ptys_denied": 4,
+      "one_b_effect_per_pty": 4,
+      "real_engine_equipment_skipped": []
+    }
+  ],
+  "engines": [
+    "codex",
+    "claude"
+  ],
+  "previous_pty": [
+    {
+      "scope": "actual A/System OpenSSH/native B and live Rust/Node SDKs",
+      "pages": [
+        4,
+        4
+      ],
+      "prepared_instruction_bytes": 65536,
+      "ssh_links": 6,
+      "verified_actor_resume_refusal": true,
+      "operator_pty_launches": 2,
+      "restored_shells": 2,
+      "overlapping_approvals": 2,
+      "known_engine_unavailable": true,
+      "sdk_activation_results": [
+        "rust:launched",
+        "node:launched",
+        "rust:engine_unavailable",
+        "node:engine_unavailable"
+      ],
+      "foreign_extensions_denied": 2,
+      "finish_denied": [
+        "different_actor",
+        "duplicate",
+        "resumed_realm"
+      ],
+      "queued_instructions": [
+        "rust",
+        "node"
+      ],
+      "additional_pty_input_bytes": 0,
+      "prompt_handoffs": 3,
+      "prompt_repeated_reply_has_no_body": true,
+      "prompt_reply_lost_before_read": true,
+      "prompt_wrong_actor_run_or_channel_denied": true,
+      "prompt_completions": [
+        "rust:sent",
+        "node:failed",
+        "disconnected:unknown"
+      ],
+      "prompt_completion_reply_lost_before_read": true,
+      "public_http_has_no_private_data": true,
+      "project_replacement_invalidates": true
+    }
+  ],
+  "followup": [
+    {
+      "scope": "actual A wait hooks, native PTY and OpenSSH to B SDKs",
+      "actual_additional_input": [
+        {
+          "sdk": "rust",
+          "instructions": 2,
+          "notice_bytes": 202,
+          "snapshot_bytes": 131072
+        },
+        {
+          "sdk": "node",
+          "instructions": 2,
+          "notice_bytes": 202,
+          "snapshot_bytes": 131072
+        }
+      ],
+      "duplicate_input_denied": true,
+      "staged_file_removed_after_stop": true,
+      "stopped_concurrently": true
+    }
+  ],
+  "previous_mcp": [
+    {
+      "actual_open_ssh_project_exec_mcp": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "ordinary_pane_denied": true,
+      "different_operator_cannot_observe_or_stop": 2,
+      "lost_stdout_and_eof_keep_one_live_job": 2,
+      "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2,
+      "disconnect_reaps_before_deadline_and_old_pty_denies": 2,
+      "file_observations_match_cli_and_exclude_other_roots": 2,
+      "ordinary_and_revoked_panes_refuse_file_output": true
+    }
+  ],
+  "browser_pass": true,
+  "log_sha256": "054123d2e4da18f25753c63867d8f18606629e1a2ba07b4d9217ce291cdc1037"
+}
