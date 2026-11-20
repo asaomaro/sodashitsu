@@ -10,6 +10,8 @@ pub mod machine_operator;
 pub mod operator;
 mod status;
 mod values;
+#[cfg(target_os = "linux")]
+pub use file::MachineMcp;
 pub use file::{InitialLaunch, Prepared};
 pub use io::{IoOwner, Resources};
 pub use kind::{Kind, Kinds};

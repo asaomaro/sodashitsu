@@ -6,7 +6,7 @@
   対象: crates/sodactl/src/work_mcp/tool.rs と関連テスト。
   点検: runtimeの入力検証・結果形式、ツール説明と既存動作の整合。
   検証: ルートの固定された操作・行動とプロパティが公開され、正しい入力のみディスパッチする。CodexとClaudeの実ツール一覧を後続の結合試験で照合する。
-- [ ] T2: 既存のrun環境を用いたCodex・Claudeの登録引数を生成する。
+- [x] T2: 既存のrun環境を用いたCodex・Claudeの登録引数を生成する。
   依存: T1
   AC: AC1, AC2, AC3
   対象: crates/tasks/src/file.rs とそのテスト、必要時同ディレクトリの小モジュール。

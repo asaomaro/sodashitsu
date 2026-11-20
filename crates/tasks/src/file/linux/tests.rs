@@ -64,6 +64,7 @@ fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory(
             &instruction,
             &fixture.path(),
             &cancel(),
+            None,
         )
         .unwrap();
         assert_eq!(initial.program().file_name().unwrap(), engine.as_str());
@@ -80,11 +81,116 @@ fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory(
             Engine::Codex,
             &instruction,
             &fixture.path(),
-            &cancel()
+            &cancel(),
+            None,
         ),
         Err(Error::Unavailable)
     ));
 }
+#[test]
+fn remote_work_registration_keeps_engine_configuration_and_instruction_separate() {
+    use crate::{Id, machine_operator::Instruction};
+    use serde_json::{Value, json};
+    use sodashitsu_protocol::{
+        agent_report::Engine,
+        pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV},
+    };
+
+    let fixture = Fixture::new();
+    let program = fixture.0.join(r#"操舵室 "quoted"\bin/sodactl"#);
+    let registration = Id::parse("11223344-5566-4778-8899-aabbccddeeff").unwrap();
+    let name = "sodashitsu_remote_11223344556647788899aabb";
+    let text = "--mcp-config {unexpected}\n$(inert) 日本語";
+    let instruction = Instruction::new(text.into()).unwrap();
+    let environment = [PANE_ENV, RUN_ENV, CAPABILITY_ENV, SOCKET_ENV];
+    for engine in [Engine::Codex, Engine::Claude] {
+        let mcp = MachineMcp::new(&program, registration).unwrap();
+        let launch = InitialLaunch::machine_instruction(
+            &fixture.0,
+            engine,
+            &instruction,
+            &fixture.path(),
+            &cancel(),
+            Some(mcp),
+        )
+        .unwrap();
+        let args = launch
+            .args()
+            .iter()
+            .map(|arg| arg.to_str().unwrap())
+            .collect::<Vec<_>>();
+        let (prompt, options) = args.split_last().unwrap();
+        assert_eq!(options.last(), Some(&"--"));
+        let (guide, suffix) = prompt.split_once("\n\n").unwrap();
+        assert!(guide.contains("remote_work"));
+        assert_eq!(suffix, text);
+
+        match engine {
+            Engine::Codex => {
+                assert_eq!(options.len(), 4);
+                assert_eq!(&options[..2], ["--no-daemon", "-c"]);
+                let config = options[2];
+                let prefix = format!("mcp_servers.{name}={{command=");
+                let suffix = format!(",args=[\"work\",\"mcp\"],env_vars={}}}", json!(environment));
+                let command = config
+                    .strip_prefix(&prefix)
+                    .unwrap()
+                    .strip_suffix(&suffix)
+                    .unwrap();
+                assert_eq!(
+                    serde_json::from_str::<String>(command).unwrap(),
+                    program.to_str().unwrap()
+                );
+            }
+            Engine::Claude => {
+                assert_eq!(options.len(), 3);
+                assert_eq!(options[0], "--mcp-config");
+                let config: Value = serde_json::from_str(options[1]).unwrap();
+                let server = &config["mcpServers"][name];
+                assert_eq!(config["mcpServers"].as_object().unwrap().len(), 1);
+                assert_eq!(server["type"], "stdio");
+                assert_eq!(server["command"], program.to_str().unwrap());
+                assert_eq!(server["args"], json!(["work", "mcp"]));
+                assert_eq!(server["env"].as_object().unwrap().len(), environment.len());
+                for key in environment {
+                    assert_eq!(server["env"][key], format!("${{{key}}}"));
+                }
+            }
+        }
+
+        let ordinary =
+            InitialLaunch::interactive(&fixture.0, engine, &fixture.path(), &cancel()).unwrap();
+        assert!(ordinary.args().is_empty());
+    }
+
+    let other = Id::parse("ffeeddcc-bbaa-4889-8667-554433221100").unwrap();
+    let first = MachineMcp::new(&program, registration).unwrap();
+    let second = MachineMcp::new(&program, other).unwrap();
+    assert_ne!(
+        first.arguments(Engine::Codex),
+        second.arguments(Engine::Codex)
+    );
+}
+
+#[test]
+fn remote_work_registration_rejects_paths_that_cannot_be_forwarded_verbatim() {
+    use crate::Id;
+    use std::os::unix::ffi::OsStrExt;
+
+    let registration = Id::parse("11223344-5566-4778-8899-aabbccddeeff").unwrap();
+    for path in [
+        OsStr::new("relative/sodactl"),
+        OsStr::new("/new\nline/sodactl"),
+        OsStr::new("/${rewrite}/sodactl"),
+        OsStr::from_bytes(b"/invalid-\xff/sodactl"),
+    ] {
+        assert!(matches!(
+            MachineMcp::new(Path::new(path), registration),
+            Err(Error::Unavailable)
+        ));
+    }
+}
+
 #[test]
 fn captures_checked_utf8_once_and_does_not_reread_mutable_task_path() {
     let f = Fixture::new();

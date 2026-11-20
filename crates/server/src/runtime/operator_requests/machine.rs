@@ -124,9 +124,15 @@ impl WorkingDirectory {
         search: &OsStr,
         cancel: &Cancellation,
     ) -> Result<InitialLaunch> {
-        let initial =
-            InitialLaunch::machine_instruction(self.path(), engine, instruction, search, cancel)
-                .map_err(super::launch::preparation_failure)?;
+        let initial = InitialLaunch::machine_instruction(
+            self.path(),
+            engine,
+            instruction,
+            search,
+            cancel,
+            None,
+        )
+        .map_err(super::launch::preparation_failure)?;
         if !initial.matches_directory(self.identity.device, self.identity.inode) {
             return Err(LaunchFailure::ProjectChanged);
         }

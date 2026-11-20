@@ -17,6 +17,72 @@ mod linux {
         path::PathBuf,
         time::Duration,
     };
+
+    pub struct MachineMcp<'a> {
+        command: &'a str,
+        registration: crate::Id,
+    }
+
+    impl<'a> MachineMcp<'a> {
+        pub fn new(command: &'a Path, registration: crate::Id) -> Result<Self> {
+            let text = command
+                .to_str()
+                .filter(|text| !text.contains("${") && !text.chars().any(char::is_control))
+                .filter(|_| command.is_absolute())
+                .ok_or(Error::Unavailable)?;
+            Ok(Self {
+                command: text,
+                registration,
+            })
+        }
+
+        fn arguments(&self, engine: sodashitsu_protocol::agent_report::Engine) -> Vec<OsString> {
+            use serde_json::json;
+            use sodashitsu_protocol::{
+                agent_report::Engine,
+                pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV},
+            };
+            use std::collections::BTreeMap;
+
+            const PANE_ENVIRONMENT: [&str; 4] = [PANE_ENV, RUN_ENV, CAPABILITY_ENV, SOCKET_ENV];
+            const COMMAND_ARGS: [&str; 2] = ["work", "mcp"];
+            let suffix = self.registration.as_uuid().simple().to_string();
+            let name = format!("sodashitsu_remote_{}", &suffix[..24]);
+            match engine {
+                Engine::Codex => {
+                    // JSON string literals and string arrays are also valid TOML
+                    // after rejecting control characters in the executable path.
+                    let config = format!(
+                        "mcp_servers.{name}={{command={},args={},env_vars={}}}",
+                        json!(self.command),
+                        json!(COMMAND_ARGS),
+                        json!(PANE_ENVIRONMENT),
+                    );
+                    vec![
+                        "--no-daemon".into(),
+                        "-c".into(),
+                        config.into(),
+                        "--".into(),
+                    ]
+                }
+                Engine::Claude => {
+                    let environment: BTreeMap<_, _> = PANE_ENVIRONMENT
+                        .into_iter()
+                        .map(|key| (key, format!("${{{key}}}")))
+                        .collect();
+                    let config = json!({"mcpServers":{(name):{
+                        "type":"stdio","command":self.command,"args":COMMAND_ARGS,"env":environment,
+                    }}});
+                    vec![
+                        "--mcp-config".into(),
+                        config.to_string().into(),
+                        "--".into(),
+                    ]
+                }
+            }
+        }
+    }
+
     struct Directory {
         logical: PathBuf,
         canonical: PathBuf,
@@ -244,11 +310,20 @@ mod linux {
             instruction: &crate::machine_operator::Instruction,
             search_path: &OsStr,
             cancel: &Cancellation,
+            mcp: Option<MachineMcp<'_>>,
         ) -> Result<Self> {
             const PREFIX: &str = "You are on the operator machine. The work project is on the connected machine. Follow this checked initial instruction.\n\n";
-            debug_assert!(PREFIX.len() <= limits::PROMPT_PREFIX_BYTES);
+            const TOOL_PREFIX: &str = "You are on the operator machine. Use the remote_work MCP tool for file access and command execution in the fixed connected project. Follow this checked initial instruction.\n\n";
+            debug_assert!(TOOL_PREFIX.len() <= limits::PROMPT_PREFIX_BYTES);
             let mut launch = Self::interactive(root, engine, search_path, cancel)?;
-            let mut prompt = OsString::from(PREFIX);
+            let prefix = match mcp {
+                Some(registration) => {
+                    launch.args = registration.arguments(engine);
+                    TOOL_PREFIX
+                }
+                None => PREFIX,
+            };
+            let mut prompt = OsString::from(prefix);
             prompt.push(instruction.as_str());
             launch.args.push(prompt);
             Ok(launch)
@@ -335,7 +410,7 @@ mod linux {
 #[cfg(target_os = "linux")]
 pub(crate) use linux::kinds;
 #[cfg(target_os = "linux")]
-pub use linux::{InitialLaunch, Prepared};
+pub use linux::{InitialLaunch, MachineMcp, Prepared};
 
 #[cfg(not(target_os = "linux"))]
 pub struct Prepared;

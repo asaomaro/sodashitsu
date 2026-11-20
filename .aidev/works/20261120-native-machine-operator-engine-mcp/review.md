@@ -25,3 +25,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+## T2のタスク点検
+
+独立点検は指摘0件。Rust14件が、CodexとClaudeの引数、変数名、引用、固有名、末尾の単一指示、不正パスと通常起動を確認した。
