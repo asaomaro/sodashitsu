@@ -18,9 +18,21 @@ from smoke_machine_operator_real_input import (
 from smoke_schedule_runtime import SCHEDULES, clock, http, line, select, start, stop, until
 
 
-def check(engine, hits, url, token, owner, root, locations):
+def login(url, token):
+    _, headers = http(url, "POST", "/api/v1/login", {"token": token})
+    return headers["Set-Cookie"].split(";", 1)[0]
+
+
+def logout(url, owner):
+    http(url, "POST", "/api/v1/logout", cookie=owner)
+    http(url, "GET", SCHEDULES, cookie=owner, expected=401)
+
+
+def check(engine, hits, url, token, owner, second_owner, root, locations):
+    logout(url, second_owner)
     reported = wait_for_official_input(engine, url, owner, root, locations)
     planned = {}
+    automatic_at = None
     for index, (sdk, location) in enumerate(locations):
         pane = location["pane_id"]
         payload = {key: location[key] for key in ("workspace_id", "run_id", "pane_id")}
@@ -28,9 +40,11 @@ def check(engine, hits, url, token, owner, root, locations):
         assert status == 200 and report["agent"]["session_id"] == reported[pane][1], report
         assert all(report[key] == value for key, value in payload.items()), report
         automatic = index == 1
-        at = clock() + 2_000
-        trigger = ({"kind": "interval", "start_ms": at, "every_minutes": 1}
-                   if automatic else {"kind": "once", "at_ms": at})
+        if automatic:
+            automatic_at = clock() + 3_000
+            trigger = {"kind": "interval", "start_ms": automatic_at, "every_minutes": 1}
+        else:
+            trigger = {"kind": "once", "at_ms": clock()}
         message = f"Scheduled input from {sdk} on {engine} · 確認"
         draft = {
             "label": f"{engine} {sdk}",
@@ -47,30 +61,37 @@ def check(engine, hits, url, token, owner, root, locations):
             run_id = started["id"]
         planned[pane] = (message, job, run_id, sdk, payload)
 
-    http(url, "POST", "/api/v1/logout", cookie=owner)
-    http(url, "GET", SCHEDULES, cookie=owner, expected=401)
-    _, headers = http(url, "POST", "/api/v1/login", {"token": token})
-    reader = headers["Set-Cookie"].split(";", 1)[0]
+    logout(url, owner)
+    logged_out_at = clock()
+    assert logged_out_at < automatic_at
 
     seen = set()
     for _ in planned:
         try:
             pane, model_text = hits.get(timeout=15)
         except Empty as error:
+            reader = login(url, token)
             document, _ = http(url, "GET", SCHEDULES, cookie=reader)
             jobs = {entry[1] for entry in planned.values()}
             states = {row["job_id"]: row["state"] for row in document["runs"] if row["job_id"] in jobs}
             raise AssertionError(f"{engine} model delivery deadline: {states}") from error
         assert pane not in seen and pane in planned, pane
-        expected, job, run_id, sdk, payload = planned[pane]
+        expected, _, run_id, _, _ = planned[pane]
         assert model_text == expected, (pane, model_text)
+        if run_id is None:
+            assert clock() >= automatic_at
         seen.add(pane)
+    require_no_model_input(hits, "a completed schedule replayed its input")
+
+    reader = login(url, token)
+    for pane, (_, job, run_id, sdk, payload) in planned.items():
         result = until(lambda: select(
             http(url, "GET", SCHEDULES, cookie=reader)[0],
             run=run_id, job=job, finished=True,
         ))
         assert result["state"]["kind"] == "sent" and result["state"]["exit_code"] is None, result
         if run_id is None:
+            assert logged_out_at < automatic_at <= result["started_ms"]
             document, _ = http(url, "GET", SCHEDULES, cookie=reader)
             next_run, = (entry["next_ms"] for entry in document["jobs"] if entry["id"] == job)
             assert next_run > result["started_ms"]
@@ -91,14 +112,12 @@ def check(engine, hits, url, token, owner, root, locations):
         print(json.dumps({"engine": engine, "sdk": sdk, "schedule_run_id": result["id"],
                           "action": "auto-after-logout" if run_id is None else "manual",
                           "original_pane_run": True, "exact_model_input_once": True}), flush=True)
-    require_no_model_input(hits, "a completed schedule replayed its input")
 
 
 RECOVERY_PANE = r"""
 import json
 import os
 from pathlib import Path
-from queue import Empty
 import subprocess
 import tty
 

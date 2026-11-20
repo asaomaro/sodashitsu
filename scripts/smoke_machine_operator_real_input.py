@@ -306,7 +306,7 @@ def require_no_model_input(hits, reason, seconds=2):
 def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only, deferred, codex_stop, scenario=None):
     started = monotonic()
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
-    owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    owner, second_owner, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     locations = []
     screen = WebSocket(aurl, owner.split("=", 1)[1])
     try:
@@ -347,7 +347,7 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             print(json.dumps({"engine": engine, "sdk": sdk, "actual_initial_model_input": True}))
         assert len(set(observed.values())) == len(locations)
         if scenario is not None:
-            scenario(engine, hits, aurl, atoken, owner, root, locations)
+            scenario(engine, hits, aurl, atoken, owner, second_owner, root, locations)
             return
         if screen_only:
             observe_screens(engine, aurl, owner, screen, locations)
