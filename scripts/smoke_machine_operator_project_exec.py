@@ -1,5 +1,6 @@
 """Exercise the operator-only command service through isolated system OpenSSH."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,16 @@ def new_job(scope):
 
 def proposal(job, script, *, directory="", timeout_ms=7000):
     return dict(job, command=script, directory=directory, timeout_ms=timeout_ms)
+
+
+def expected_input(start):
+    digest = hashlib.sha256(b"sodashitsu-project-exec-v1")
+    for key in ("command", "directory"):
+        value = start[key].encode("utf-8")
+        digest.update(len(value).to_bytes(8, "big"))
+        digest.update(value)
+    digest.update(start["timeout_ms"].to_bytes(16, "big"))
+    return digest.hexdigest()
 
 
 def terminal(bridge, realm, job):
@@ -144,7 +155,7 @@ def process_jobs(bridge, realm, scopes, project):
     for name, sdk in (("cancel-a", "rust"), ("cancel-b", "node"),
                       ("disconnect-rust", "rust"), ("disconnect-node", "node")):
         disconnect = name.startswith("disconnect-")
-        sleep_seconds, timeout_ms = (60, 45000) if disconnect else (12, 10000)
+        sleep_seconds, timeout_ms = (60, 45000) if disconnect else (45, 35000)
         script = ("printf started; printf error >&2; printf '%s' \"$$\" > pid; "
                   f"/usr/bin/touch ready; /bin/sleep {sleep_seconds}; /usr/bin/touch leaked")
         cwd = project / name
@@ -160,15 +171,27 @@ def process_jobs(bridge, realm, scopes, project):
     assert not gone(a_pid) and not gone(b_pid)
     call(bridge, realm, "start", held[0][1], 429)
     assert call(bridge, realm, "status", a[0]) == {"status": "accepted"}
-    for entry, pid in ((a, a_pid), (b, b_pid)):
-        call(bridge, realm, "cancel", entry[0])
-        done = terminal(bridge, realm, entry[0])
+    for (job, start, cwd), pid in ((a, a_pid), (b, b_pid)):
+        variations = (
+            dict(start, command=start["command"] + "; exit 0"),
+            dict(start, directory=""),
+            dict(start, timeout_ms=start["timeout_ms"] + 1),
+        )
+        for different in variations:
+            guard = dict(job, expected_input=expected_input(different))
+            call(bridge, realm, "status", guard, 409)
+            call(bridge, realm, "cancel", guard, 409)
+        assert not gone(pid)
+        guard = dict(job, expected_input=expected_input(start))
+        assert call(bridge, realm, "status", guard) == {"status": "accepted"}
+        call(bridge, realm, "cancel", guard)
+        done = terminal(bridge, realm, job)
         assert done == {
             "status": "cancelled",
             "output": {"stdout": "started", "stderr": "error",
                        "stdout_truncated": False, "stderr_truncated": False},
         }, done
-        assert gone(pid) and not (entry[2] / "leaked").exists()
+        assert gone(pid) and not (cwd / "leaked").exists()
     running = []
     for job, start, cwd in held:
         assert call(bridge, realm, "start", start) == {"status": "accepted"}
@@ -235,6 +258,7 @@ def main():
         "deadline_reaped_after_wire_submission": 2,
         "retired_circuit_reaped_pids": 2,
         "two_live_slots_cancel_and_reuse": True,
+        "different_live_input_checks": 12,
         "link_disconnect_reaps_and_denies_old_scope": True,
         "foreign_actor_generic_and_public_routes_denied": True,
     }))

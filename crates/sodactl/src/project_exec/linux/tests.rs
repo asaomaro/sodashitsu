@@ -121,6 +121,42 @@ async fn interrupt_during_start_waits_for_settlement_then_cancels_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn interrupt_retries_only_a_proved_unsent_cancel() {
+    let mut steps = VecDeque::from([
+        (Kind::Start, Attempt::State(State::Accepted)),
+        (Kind::Cancel, Attempt::Refused(Rejection::Busy)),
+        (Kind::Cancel, Attempt::Refused(Rejection::Unavailable)),
+        (Kind::Cancel, Attempt::Unknown),
+        (Kind::Status, Attempt::Refused(Rejection::Busy)),
+        (
+            Kind::Status,
+            Attempt::State(State::Cancelled { output: output() }),
+        ),
+    ]);
+    let request = start();
+    let expected = request.operation.input_version().unwrap();
+    let report = follow(
+        request,
+        wire::Timeout::from_millis(1000).unwrap(),
+        Instant::now(),
+        sleep(Duration::from_millis(100)),
+        async |request, _| {
+            let (kind, answer) = steps.pop_front().unwrap();
+            assert_eq!(request.operation.kind(), kind);
+            assert_eq!(request.exec_id.to_string(), ID);
+            if kind != Kind::Start {
+                assert_eq!(request.expected_input.as_ref(), Some(&expected));
+            }
+            answer
+        },
+    )
+    .await;
+    assert!(steps.is_empty());
+    assert_eq!(report.code, 130);
+    assert_eq!(report.result["status"], "cancelled");
+}
+
+#[tokio::test(start_paused = true)]
 async fn accepted_at_either_observation_deadline_is_reported_unknown() {
     for interrupt in [None, Some(2), Some(20)] {
         let started_at = Instant::now();

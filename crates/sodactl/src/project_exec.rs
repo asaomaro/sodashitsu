@@ -278,7 +278,6 @@ mod linux {
             // An ambiguous Start can still be arriving on B. Observe an
             // accepted job before spending the one cancellation request.
             let operation = if waiting.interrupted && seen && !cancel_sent {
-                cancel_sent = true;
                 wire::Operation::Cancel
             } else {
                 wire::Operation::Status
@@ -289,7 +288,18 @@ mod linux {
                 operation,
                 expected_input: Some(expected_input.clone()),
             };
-            match waiting.until(exchange(request, waiting.deadline)).await {
+            let attempt = waiting.until(exchange(request, waiting.deadline)).await;
+            // For Cancel, Refused is proof from the relay that no B bytes
+            // were sent. Any ambiguous result consumes the one physical send.
+            if cancelling
+                && !matches!(
+                    attempt,
+                    Some(Attempt::Refused(Rejection::Busy | Rejection::Unavailable))
+                )
+            {
+                cancel_sent = true;
+            }
+            match attempt {
                 Some(Attempt::State(wire::State::Accepted)) => seen = true,
                 Some(Attempt::State(state)) => return Report::state(state, true),
                 Some(

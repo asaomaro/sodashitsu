@@ -118,3 +118,10 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 836 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## 独立最終レビュー R1
+
+配布用 `0a64428` とRust283件、Node.js SDK14件、実プロセス5種のログを確認した。必須0件、推奨2件、軽微0件。SSHのロック順序に逆転は見つからなかった。
+
+- [should] Aの枠が埋まり、停止を送信する前に混雑が返ると、Ctrl+C後の再照会だけが続く。送信前と確定した一時障害だけを、同じIDと開始入力の照合値で待機期限内に再試行する。
+- [should] BのRust試験は、稼働中の子に対し異なる照合値で照会・停止をそれぞれ拒否し、子が生存することを確認している。これを実OpenSSHでも、コマンド、作業位置、期限を一項目ずつ変えて検証する。停止側の照合だけを外した負の対照を記録する。
