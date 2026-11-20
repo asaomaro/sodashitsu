@@ -38,3 +38,7 @@
 - cross R1 [should] 固定TypeScript版の再開も保存されたpane.cwdを使う。PJ未設定時の基準はペインの起動cwdと明記した。 [conv:-]
 - cross R1 [should] 隔離実OpenSSHでもBの起動確定待ちの間に物理接続を閉じる。全起動枠を回収してから、再選択したBで停止した追加ペイン、元run、受領書一件を照合する治具を追加した。 [conv:-]
 - cross R2 [should] PTYや監視FDの準備の後、Command::spawn直前の既存フックに記録の照合を移した。準備済みのフックで止めて記録を差し替え、エンジンの起動を拒否する。最終独立レビューでも差分を確認する。 [conv:regression-negative-control]
+
+## 最終独立レビュー
+
+- [should] R1 · 配布版の実WSで、8192個の空白の後に「動画を作る」とある最初の発言が、見出し「 」になって検索できなかった。固定TypeScriptの `recordMessage` でも本文8192 UTF-16単位を先に適用する。共有の発話抽出を使い続け、履歴では最大128KiBの入力から空白を畳んでから150単位で区切る。本文ページには従来の8192単位を使う。 [conv:regression-negative-control]

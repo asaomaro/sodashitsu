@@ -1,6 +1,6 @@
 //! Extract the visible heading and directory from a bounded record prefix.
 use crate::{
-    conversation::{record, text_at_limit},
+    conversation::{message_text, text_at_limit},
     parse_line,
 };
 use sodashitsu_protocol::{
@@ -35,10 +35,9 @@ pub fn header(engine: Engine, session: &SessionId, prefix: &[u8]) -> Header {
                 .map(|path| text_at_limit(path, CWD_UNITS).0.to_owned());
         }
         if title.is_none()
-            && let Some((message, _)) = record(&row, engine, session, 0)
-            && message.role == Role::User
+            && let Some((Role::User, text)) = message_text(&row, engine)
         {
-            title = Some(heading(&message.text));
+            title = Some(heading(&text));
         }
         if title.is_some() && cwd.is_some() {
             break;
@@ -54,14 +53,22 @@ pub fn header(engine: Engine, session: &SessionId, prefix: &[u8]) -> Header {
 fn heading(text: &str) -> String {
     let mut in_space = false;
     let mut title = String::new();
+    let mut remaining = TITLE_UNITS;
     for ch in text.chars() {
         let space = ch.is_whitespace() || ch == '\u{feff}';
-        if !space || !in_space {
-            title.push(if space { ' ' } else { ch });
+        if space && in_space {
+            continue;
         }
+        let visible = if space { ' ' } else { ch };
+        let units = visible.len_utf16();
+        if units > remaining {
+            break;
+        }
+        title.push(visible);
+        remaining -= units;
         in_space = space;
     }
-    text_at_limit(&title, TITLE_UNITS).0.to_owned()
+    title
 }
 
 #[cfg(test)]

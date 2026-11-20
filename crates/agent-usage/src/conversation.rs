@@ -5,6 +5,7 @@ use sodashitsu_protocol::{
     agent_conversation::{MESSAGE_BYTES, MESSAGE_COUNT, Message, Role},
     agent_report::{Engine, SessionId},
 };
+use std::borrow::Cow;
 
 const WINDOW: u64 = 1024 * 1024;
 const SCAN_BYTES: u64 = 16 * WINDOW;
@@ -48,12 +49,7 @@ fn metadata_marker(value: &Value) -> bool {
     }
 }
 
-pub(crate) fn record(
-    value: &Value,
-    engine: Engine,
-    session: &SessionId,
-    position: u64,
-) -> Option<(Message, bool)> {
+pub(crate) fn message_text(value: &Value, engine: Engine) -> Option<(Role, Cow<'_, str>)> {
     if metadata_marker(&value["isMeta"]) {
         return None;
     }
@@ -67,11 +63,10 @@ pub(crate) fn record(
         "assistant" => Role::Assistant,
         _ => return None,
     };
-    let blocks;
     let text = match &payload["content"] {
-        Value::String(text) => text.as_str(),
-        Value::Array(items) => {
-            blocks = items
+        Value::String(text) => Cow::Borrowed(text.as_str()),
+        Value::Array(items) => Cow::Owned(
+            items
                 .iter()
                 .filter(|item| {
                     matches!(
@@ -81,9 +76,8 @@ pub(crate) fn record(
                 })
                 .map(|item| item["text"].as_str().unwrap_or_default())
                 .collect::<Vec<_>>()
-                .join("\n");
-            &blocks
-        }
+                .join("\n"),
+        ),
         _ => return None,
     };
     let trimmed = text.trim_start_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}');
@@ -95,7 +89,17 @@ pub(crate) fn record(
     {
         return None;
     }
-    let (text, shortened) = text_at_limit(text, TEXT_UNITS);
+    Some((role, text))
+}
+
+fn record(
+    value: &Value,
+    engine: Engine,
+    session: &SessionId,
+    position: u64,
+) -> Option<(Message, bool)> {
+    let (role, text) = message_text(value, engine)?;
+    let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
     let at = value["timestamp"]
         .as_str()
         .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned());

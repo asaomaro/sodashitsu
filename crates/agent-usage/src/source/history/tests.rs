@@ -86,6 +86,37 @@ async fn catalogue_reads_verified_recent_records_and_skips_duplicates_and_links(
 }
 
 #[tokio::test]
+async fn catalogue_search_collapses_whitespace_beyond_the_conversation_page_cap() {
+    use sodashitsu_protocol::{agent_history::ListRequest, agent_report::SessionId};
+
+    let home = Temporary::new();
+    let text = format!("{}動画を作る", " ".repeat(8192));
+    claude(&home, "project", "spaced", &text, 100);
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let catalogue = sources.catalogue(context)?;
+        let query = ListRequest::parse(json!({"kind":"claude","query":"動画"})).unwrap();
+        let reply = catalogue.encode(1, &query).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(value["result"]["sessions"][0]["title"], " 動画を作る");
+        assert_eq!(value["result"]["sessions"][0]["session_id"], "spaced");
+
+        let page = sources
+            .conversation(
+                context,
+                Engine::Claude,
+                &SessionId::parse("spaced").unwrap(),
+                None,
+            )?
+            .unwrap();
+        assert!(page.partial);
+        assert_eq!(page.messages[0].text, " ".repeat(8192));
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn catalogue_reads_at_most_the_latest_three_hundred_headers() {
     let home = Temporary::new();
     for index in 1..=305 {

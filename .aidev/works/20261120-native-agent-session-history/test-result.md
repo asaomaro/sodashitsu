@@ -107,3 +107,49 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 945 filtered out
 $ python3 scripts/smoke_agent_history.py target/debug/soda
 ok isolated OpenSSH: distinct history, actual A/B PTY argv, retired listing, current B list
 ```
+
+## 全体点検の回帰試験
+
+PTY、監視FD、パイプを準備した後の親側フックで停止し、同じ名前に別の記録を置いた。正規のコードは `agent_changed` を返し、追加ペインのrunは無く、元runは動き続け、試験用CLIの起動受領書は無かった。通常ログインの同じ再開試験群6件も通過した。
+
+最後のフックと試験の停止点を保持し、記録の再検査だけを外すと、一件の試験が失敗して実PTYの試験用CLIが `--resume past-claude` で起動した。取り除いた行は復元し、ファイルが配布候補の内容と一致することを確認した。
+
+```text
+test result: ok. 6 passed; 0 failed; 0 ignored
+replaced record started an actual engine with ["--resume", "past-claude"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored
+```
+
+独立したBのテスト用バリアでも実OpenSSHを使った。Bが構造保存と記録検査を済ませた位置で停止した。要求から4秒未満かつ起動の5秒の期限前に物理SSHを閉じ、全起動枠の回収後にBを選び直した。起動の受領書は先行の通常再開の一件だけ、今回の新規ペインは停止、基準runは維持された。起動バリアはRustのテストに限り、同じスクリプトは通常の配布用サーバーで先にA/Bと実PTYを検証する。
+
+```text
+ok isolated OpenSSH: distinct history, actual A/B PTY argv, retired listing, current B list
+ok isolated OpenSSH: B prepared resume, SSH closed, new pane stopped, origin run preserved
+```
+
+## 全体点検後の再検証
+
+最初の6タスクの配布候補 `a21af129` を別作業ツリーに完全なコミットIDで展開した。利用状況・会話記録31件、プロトコル60件・5件・9件、起動・担当処理83件・12件、サーバーライブラリー939件・既存8件除外、runtime結合7件が通過した。同じ候補の配布版で隔離実OpenSSHの一覧・起動・旧スコープの試験が通過した。
+
+その後の全体点検から、記録照合をPTY準備後の `Command::spawn` 直前へ移し、Bで再開を確定する直前に実OpenSSHを切る試験を追加した。PJ未設定時の基準は固定TypeScript版も使う基準ペインの起動cwdであり、説明の曖昧さを直した。確定からPTY起動までの検査対象が増えたため、永続部品・PTY・履歴と再開・配布版を修正候補 `e4426de9` の外部作業ツリーで再検証した。 永続部品73件、PTY48件、履歴41件、再開6件が通り、通常の配布版とBのテストバリアの実OpenSSHで別々に成功した。履歴に含まれる手動の補助サーバー1件は標準テストの対象から外し、配布版のsmokeで明示的に実行した。外部作業ツリーの追跡ファイルに変更は無かった。
+
+| 受入基準 | 結果 | 観測 |
+| --- | --- | --- |
+| AC1 | PASS | 固定入力の見出し、二番目の発言なし、種類とID、更新順、201件の既定100件と最大200件、JSON枠の省略を確認した。 |
+| AC2 | PASS | 5秒境界、1,001件の候補範囲、リンクと不一致Codex、候補の差替えを確認した。PTY準備後に同一名の記録を差替えると `agent_changed` になり、新しい実runは成立しない。 |
+| AC3 | PASS | ClaudeとCodexの実PTYを記録用fixtureで起動し、設定済みPJ、固定argv、元runを照合した。欠落記録、保存後のPJ変更、exec失敗、確定後の応答喪失を別々に観測した。 |
+| AC4 | PASS | 隔離実OpenSSHで同IDのA/Bの別記録と設定済みPJ、旧一覧の停止、再開確定前の物理切断を観測した。全起動枠の回収後、追加ペインは停止状態、元runは維持され、記録用エンジンの起動は先行成功の一件だけ。現行Bで一覧を取り直し、旧スコープは拒否された。 |
+
+本番の履歴や認証情報は使用していない。実PTY上で試験用のClaude・Codexコマンドを使い、コマンドに渡ったargv、ディレクトリー、ペインとrunを観測した。実エンジンへのログインとVue表示は今回の検証範囲外。起動確定直前のバリアはテスト用Rustランタイムのみに含まれ、配布用sodaでの通常SSH起動も同じsmokeで確認した。
+
+## 最終レビューR1の見出し回帰
+
+実ファイルの先頭ユーザー行には、8192個の空白に続いて「動画を作る」を置いた。修正前は有効な行にもかかわらず、実カタログを `query:"動画"` で検索した結果に行が現れなかった。修正後は見出し「 動画を作る」と会話IDを返す。現在の会話ページは同じファイルを読み、従来どおり先頭8192単位で打ち切って `partial` を返す。
+
+```text
+before: left: Null, right: " 動画を作る"
+before: test result: FAILED. 0 passed; 1 failed
+after:  test result: ok. 32 passed; 0 failed
+```
+
+試験の追加時にSessionIdのimportを直し、修正前の実行ではコンパイル後に検索結果のアサーションが失敗することを確認した。この調整は現行の表示を自然に検索できるようにしたもので、固定TypeScript版の該当箇所も8192単位の切り詰めが先だった。
