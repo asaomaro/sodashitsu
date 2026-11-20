@@ -2,8 +2,8 @@ use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
 use sodashitsu_workspace_files::{
     FilePath, GitDiffMode, Id, RelativePath, SearchMode, Text, Version, limits,
-    operator_search::Filter, pane_edit, pane_git_status, pane_git_worktree_diff, pane_listing,
-    pane_search,
+    operator_search::Filter, pane_edit, pane_git_history, pane_git_status, pane_git_worktree_diff,
+    pane_listing, pane_search,
 };
 use std::{ffi::OsString, io::Read};
 
@@ -12,6 +12,7 @@ enum Query<'a> {
     List(RelativePath),
     Search(Filter),
     Edit(pane_edit::Request),
+    GitHistory,
     GitStatus,
     GitWorktreeDiff(pane_git_worktree_diff::Selection),
 }
@@ -19,10 +20,11 @@ enum Query<'a> {
 impl<'a> Query<'a> {
     fn parse(args: &'a [OsString], stdin: impl Read) -> Result<Self, Failure> {
         match args {
+            [git, history] if git == "git" && history == "history" => Ok(Self::GitHistory),
             [git, status] if git == "git" && status == "status" => Ok(Self::GitStatus),
             [git, diff, options @ ..] if git == "git" && diff == "diff" => Self::git_diff(options),
             [git, ..] if git == "git" => Err(Failure::input(
-                "expected sodactl work git status or sodactl work git diff [--staged] [--path FILE]",
+                "expected sodactl work git status, sodactl work git history, or sodactl work git diff [--staged] [--path FILE | --path=FILE]",
             )),
             [file, search, rest @ ..] if file == "file" && search == "search" => {
                 Self::search(rest).map(Self::Search)
@@ -217,6 +219,7 @@ impl<'a> Query<'a> {
             Self::List(path) => pane_listing::encode_request(path),
             Self::Search(filter) => pane_search::encode_request(filter),
             Self::Edit(request) => request.encode(),
+            Self::GitHistory => Some(pane_git_history::REQUEST.to_vec()),
             Self::GitStatus => Some(pane_git_status::REQUEST.to_vec()),
             Self::GitWorktreeDiff(selection) => selection.encode_request(),
         }
@@ -227,6 +230,7 @@ impl<'a> Query<'a> {
             Self::Read(_) => Operation::ProjectRead,
             Self::List(_) => Operation::ProjectList,
             Self::Search(_) => Operation::ProjectSearch,
+            Self::GitHistory => Operation::ProjectGitHistory,
             Self::GitStatus => Operation::ProjectGitStatus,
             Self::GitWorktreeDiff(_) => Operation::ProjectGitWorktreeDiff,
             Self::Edit(request) => match request.kind() {
@@ -240,6 +244,7 @@ impl<'a> Query<'a> {
     fn reply_bytes(&self) -> usize {
         match self {
             Self::Search(_) => pane_search::REPLY_LINE_BYTES,
+            Self::GitHistory => pane_git_history::REPLY_LINE_BYTES,
             Self::GitStatus => pane_git_status::REPLY_LINE_BYTES,
             Self::GitWorktreeDiff(_) => pane_git_worktree_diff::REPLY_LINE_BYTES,
             Self::Edit(request) => request.kind().reply_line_bytes(),
@@ -257,6 +262,7 @@ impl<'a> Query<'a> {
             Self::Search(filter) => {
                 serde_json::to_value(pane_search::parse_reply(filter, line)?).ok()
             }
+            Self::GitHistory => Some(pane_git_history::parse_reply(line)?.to_value()),
             Self::GitStatus => Some(pane_git_status::parse_reply(line)?.to_value()),
             Self::GitWorktreeDiff(selection) => {
                 let mut output = selection.parse_reply(line)?.to_value();
@@ -298,6 +304,7 @@ impl Query<'_> {
         Failure {
             name: match self {
                 Self::Edit(_) => "ProjectEditError",
+                Self::GitHistory => "ProjectGitHistoryError",
                 Self::GitStatus => "ProjectGitStatusError",
                 Self::GitWorktreeDiff(_) => "ProjectGitDiffError",
                 _ => "ProjectReadError",
@@ -442,6 +449,47 @@ mod tests {
             assert_eq!(Query::parse(&args, UnusedStdin).err().unwrap().code, 2);
         }
     }
+    #[test]
+    fn git_history_sends_a_fixed_request_and_does_not_read_stdin() {
+        use sodashitsu_protocol::git_history::History;
+
+        struct UnusedStdin;
+        impl Read for UnusedStdin {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                panic!("git history must not read stdin")
+            }
+        }
+        let args = ["git", "history"].map(OsString::from);
+        let query = Query::parse(&args, UnusedStdin).ok().unwrap();
+        assert!(matches!(query.operation(), Operation::ProjectGitHistory));
+        assert_eq!(query.encode().as_deref(), Some(pane_git_history::REQUEST));
+        assert!(!query.saves());
+        let complete = serde_json::json!({
+            "status":"history",
+            "commits":[{
+                "id":"1".repeat(40),"parents":["2".repeat(40)],
+                "subject":"修正","decorations":"refs/tags/reviewed",
+            }],
+            "truncated":false,
+        });
+        for history in [
+            History::parse(b"").unwrap(),
+            History::NotRepository,
+            History::from_value(&complete).unwrap(),
+        ] {
+            let line = pane_git_history::encode_reply(&history).unwrap();
+            assert_eq!(query.output(&line), Some(history.to_value()));
+        }
+        assert_eq!(query.output(b"{}\n"), None);
+        let error = query.error("invalid response");
+        assert_eq!(error.name, "ProjectGitHistoryError");
+        assert_eq!(error.code, 1);
+        for option in ["HEAD", "--path", "--limit", "--help"] {
+            let args = ["git", "history", option].map(OsString::from);
+            assert_eq!(Query::parse(&args, UnusedStdin).err().unwrap().code, 2);
+        }
+    }
+
     #[test]
     fn git_diff_validates_options_and_emits_the_selected_comparison() {
         for (options, mode, path) in [
