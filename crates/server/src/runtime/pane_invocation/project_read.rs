@@ -3,7 +3,7 @@ use crate::runtime::machines::proxy::OperatorFailure;
 use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
 use sodashitsu_tasks::machine_operator::{self as wire, project_edit, project_list, project_read};
-use sodashitsu_workspace_files::{pane_edit, pane_listing, pane_search};
+use sodashitsu_workspace_files::{pane_edit, pane_git_status, pane_listing, pane_search};
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
@@ -18,12 +18,13 @@ pub(super) async fn serve(
     initial: OwnedSemaphorePermit,
 ) {
     let operation = match authenticated.request.operation {
-        Operation::ProjectRead => FileOperation::Read,
-        Operation::ProjectList => FileOperation::List,
-        Operation::ProjectSearch => FileOperation::Search,
-        Operation::ProjectEditRead => FileOperation::Edit(pane_edit::Kind::Read),
-        Operation::ProjectEditSave => FileOperation::Edit(pane_edit::Kind::Save),
-        Operation::ProjectEditStatus => FileOperation::Edit(pane_edit::Kind::Status),
+        Operation::ProjectRead => ProjectOperation::Read,
+        Operation::ProjectList => ProjectOperation::List,
+        Operation::ProjectSearch => ProjectOperation::Search,
+        Operation::ProjectGitStatus => ProjectOperation::GitStatus,
+        Operation::ProjectEditRead => ProjectOperation::Edit(pane_edit::Kind::Read),
+        Operation::ProjectEditSave => ProjectOperation::Edit(pane_edit::Kind::Save),
+        Operation::ProjectEditStatus => ProjectOperation::Edit(pane_edit::Kind::Status),
         _ => return,
     };
     let deadline = authenticated.deadline;
@@ -88,7 +89,7 @@ pub(super) async fn serve(
     let reply = match incoming {
         Err(reason) => Err(reason),
         Ok(input) => {
-            let saving = matches!(&input, FileQuery::Edit(pane_edit::Request::Save { .. }));
+            let saving = matches!(&input, ProjectQuery::Edit(pane_edit::Request::Save { .. }));
             let (relay_deadline, observer_deadline) = if saving {
                 (
                     exchange_deadline - SAVE_RELAY_MARGIN,
@@ -129,19 +130,21 @@ pub(super) async fn serve(
     }
 }
 
-enum FileOperation {
+enum ProjectOperation {
     Read,
     List,
     Search,
+    GitStatus,
     Edit(pane_edit::Kind),
 }
 
-enum FileQuery {
+enum ProjectQuery {
     Observe(FileRequest),
+    GitStatus,
     Edit(pane_edit::Request),
 }
 
-impl FileOperation {
+impl ProjectOperation {
     fn request_line_bytes(&self) -> usize {
         match self {
             Self::Edit(kind) => kind.request_line_bytes(),
@@ -149,7 +152,7 @@ impl FileOperation {
         }
     }
 
-    fn parse_request(&self, line: &[u8]) -> Option<FileQuery> {
+    fn parse_request(&self, line: &[u8]) -> Option<ProjectQuery> {
         let observing = match self {
             Self::Read => {
                 let path = local::parse_request(line)?;
@@ -162,22 +165,27 @@ impl FileOperation {
                     .ok()
                     .map(FileRequest::List)
             }
-            Self::Edit(kind) => return pane_edit::Request::parse(*kind, line).map(FileQuery::Edit),
+            Self::GitStatus => {
+                return pane_git_status::valid_request(line).then_some(ProjectQuery::GitStatus);
+            }
+            Self::Edit(kind) => {
+                return pane_edit::Request::parse(*kind, line).map(ProjectQuery::Edit);
+            }
         };
-        observing.map(FileQuery::Observe)
+        observing.map(ProjectQuery::Observe)
     }
 }
 
 async fn execute(
     shared: &Shared,
     access: &Access,
-    input: FileQuery,
+    input: ProjectQuery,
     deadline: Instant,
     saving: bool,
 ) -> std::result::Result<Vec<u8>, Failure> {
     let broker = &shared.operator_requests;
     let bytes = match input {
-        FileQuery::Observe(input) => match access
+        ProjectQuery::Observe(input) => match access
             .read(broker, input, deadline)
             .await
             .map_err(failure)?
@@ -191,7 +199,17 @@ async fn execute(
             }
             _ => None,
         },
-        FileQuery::Edit(request) => {
+        ProjectQuery::GitStatus => {
+            let reply = access
+                .git_status(broker, deadline)
+                .await
+                .map_err(|error| match error {
+                    Error::Conflict => Failure::Conflict,
+                    _ => failure(error),
+                })?;
+            pane_git_status::encode_reply(reply.changes())
+        }
+        ProjectQuery::Edit(request) => {
             let reply =
                 access
                     .edit(broker, &request, deadline)

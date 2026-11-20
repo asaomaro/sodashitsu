@@ -14,8 +14,8 @@ use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
-        self as wire, project_edit as edit, project_list as list, project_read as read,
-        project_search as search,
+        self as wire, project_edit as edit, project_git_status as git_status, project_list as list,
+        project_read as read, project_search as search,
     },
     operator::Location,
 };
@@ -231,25 +231,78 @@ impl Access {
         file: FileRequest,
         deadline: tokio::time::Instant,
     ) -> Result<wire::Reply> {
-        let deadline = deadline.min(self.scope.expires.into());
-        let read = async {
-            self.validate(broker).await?;
-            let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-            let registration = &self.scope.registration;
-            let read_id = Id::parse(&id.to_string()).map_err(|_| Error::Internal)?;
-            let request = file.into_wire(registration, read_id)?;
-            // Keep the slot in the Relay job through channel retirement, even
-            // when the caller has already dropped its wait.
-            let reply = registration
+        self.observe(
+            broker,
+            deadline,
+            async move |registration, read_id, deadline| {
+                let request = file
+                    .into_wire(registration, read_id)
+                    .map_err(OperatorFailure::Before)?;
+                registration
+                    .relay
+                    .operator_project_files(
+                        &registration.pin,
+                        &registration.caller,
+                        request,
+                        Arc::clone(&self.slot),
+                        deadline,
+                        Arc::clone(&self.scope.run),
+                    )
+                    .await
+            },
+        )
+        .await
+    }
+
+    pub(in crate::runtime) async fn git_status(
+        &self,
+        broker: &Broker,
+        deadline: tokio::time::Instant,
+    ) -> Result<git_status::Reply> {
+        self.observe(broker, deadline, async |registration, read_id, deadline| {
+            let claim = wire::Claim::new(*registration.claim.bytes())
+                .map_err(|_| OperatorFailure::Before(Error::Internal))?;
+            let request = git_status::Request {
+                query: git_status::Query {
+                    workspace_id: registration.workspace,
+                    request_id: registration.request,
+                    run_id: registration.location.run,
+                    read_id,
+                },
+                claim,
+            };
+            registration
                 .relay
-                .operator_project_files(
+                .operator_project_git_status(
                     &registration.pin,
                     &registration.caller,
                     request,
                     Arc::clone(&self.slot),
                     deadline,
-                    self.scope.run.clone(),
+                    Arc::clone(&self.scope.run),
                 )
+                .await
+        })
+        .await
+    }
+
+    async fn observe<T>(
+        &self,
+        broker: &Broker,
+        deadline: tokio::time::Instant,
+        send: impl AsyncFnOnce(
+            &Registration,
+            Id,
+            tokio::time::Instant,
+        ) -> std::result::Result<T, OperatorFailure>,
+    ) -> Result<T> {
+        let deadline = deadline.min(self.scope.expires.into());
+        let read = async {
+            self.validate(broker).await?;
+            let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+            let read_id = Id::parse(&id.to_string()).map_err(|_| Error::Internal)?;
+            // The Relay job holds the slot through physical channel retirement.
+            let reply = send(&self.scope.registration, read_id, deadline)
                 .await
                 .map_err(|error| match error {
                     OperatorFailure::Before(error) | OperatorFailure::Refused(error) => error,

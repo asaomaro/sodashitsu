@@ -327,7 +327,8 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
     {
         use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, project_read};
         use sodashitsu_workspace_files::{
-            SearchMode, operator_search::Filter, pane_listing, pane_search,
+            SearchMode, git_worktree::Changes, operator_search::Filter, pane_git_status,
+            pane_listing, pane_search,
         };
         let valid = prompt_reporter(&a, target.pane_id, target.run_id).await;
         let normal = prompt_reporter(&a, a.pane, a.run).await;
@@ -386,6 +387,32 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         assert_eq!(search.matches().len(), 1);
         assert_eq!(search.matches()[0].path().as_str(), "notes.md");
         assert_eq!(*search.matches()[0].line(), Some(1));
+        assert_eq!(
+            normal
+                .project_exchange(Operation::ProjectGitStatus, None)
+                .await
+                .0,
+            Reply::Rejected(Failure::StalePane)
+        );
+        let (ack, bytes) = valid
+            .project_exchange(Operation::ProjectGitStatus, Some(pane_git_status::REQUEST))
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            pane_git_status::parse_reply(&bytes),
+            Some(Changes::NotRepository)
+        );
+        let (ack, bytes) = valid
+            .project_exchange(
+                Operation::ProjectGitStatus,
+                Some(b"{\"version\":1,\"path\":\".\"}\n"),
+            )
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            Reply::parse(&bytes),
+            Some(Reply::Rejected(Failure::InvalidRequest))
+        );
         let mut duplicate = request.clone();
         duplicate.extend_from_slice(&request);
         let (ack, body) = valid.project_request(Some(&duplicate)).await;

@@ -3,7 +3,8 @@ use super::{
     OwnedSemaphorePermit, ProjectReadLease, Relay, Request, Scope, StatusCode, header,
 };
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
-use sodashitsu_tasks::machine_operator::{self as wire, Reply, project_edit};
+use sodashitsu_protocol::git_history::REPLY_BYTES;
+use sodashitsu_tasks::machine_operator::{self as wire, Reply, project_edit, project_git_status};
 use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +56,49 @@ impl Relay {
         }
         let data = project_edit::Reply::parse_for(&request, &operator_body(reply, mutates, true)?)
             .map_err(|_| Unconfirmed)?;
+        exchange
+            .authorize(self, scope, caller)
+            .map_err(|_| Unconfirmed)?;
+        Ok(data)
+    }
+
+    pub(in crate::runtime) async fn operator_project_git_status(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_git_status::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_git_status::Reply, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
+        let exchange = Exchange::Operator {
+            limit: REPLY_BYTES,
+            mutates: false,
+            connection: None,
+            run: Some(run.clone()),
+            use_held_login: true,
+        };
+        self.check_operator_exchange(scope, caller, &exchange)?;
+        let body = request.encode().map_err(|_| Before(Error::InvalidInput))?;
+        let http = operator_http(project_git_status::PATH, body)?;
+        let reply = self
+            .send_operator(
+                scope,
+                caller,
+                http,
+                &exchange,
+                Some(ProjectReadLease {
+                    _slot: slot,
+                    deadline,
+                    run,
+                }),
+            )
+            .await?;
+        let data =
+            project_git_status::Reply::parse_for(&request, &operator_body(reply, false, true)?)
+                .map_err(|_| Unconfirmed)?;
         exchange
             .authorize(self, scope, caller)
             .map_err(|_| Unconfirmed)?;
