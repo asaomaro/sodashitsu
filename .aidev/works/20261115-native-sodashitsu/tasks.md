@@ -186,7 +186,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.04 | 通常ログインのGit履歴、状態、未コミット差分、コミット差分 | 受入済 | [検証1](../20261118-native-workspace-git-history/test-result.md) [検証2](../20261118-native-workspace-git-working-tree/test-result.md) [検証3](../20261118-native-workspace-git-commit-diff/test-result.md) |
 | T8.05 | エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告 | 受入済 | [検証1](../20261117-native-agent-observation/test-result.md) [検証2](../20261118-native-agent-reports/test-result.md) [検証3](../20261118-native-subagent-reports/test-result.md) |
 | T8.06 | Claude Code・Codexのペイン別利用状況 | 受入済 | [検証](../20261118-native-agent-usage/test-result.md) |
-| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 部分受入 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。過去履歴と再開、別作業先への転送を続ける。表示はT9・T13。 [検証](../20261120-native-agent-conversation/test-result.md) |
+| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 部分受入 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。過去履歴の検索と新規ペインでの再開も受入。別作業先への転送を続ける。表示はT9・T13。 [本文](../20261120-native-agent-conversation/test-result.md) [履歴と再開](../20261120-native-agent-session-history/test-result.md) |
 | T8.08 | 追加エンジンの検出・会話・利用状況、アカウントの利用枠 | 未受入 | エンジン別の対応機能と取得元を確定し、実入口で確認する。 |
 | T8.09 | システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り | 受入済 | [検証](../20261118-native-machine-connections/test-result.md) |
 | T8.10 | 実PTY内のCLI認証と現行runの紐付け | 受入済 | [検証](../20261118-native-pane-invocation/test-result.md) |
@@ -397,4 +397,6 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 
 **T8.12の条件・添付・成果物付き質問を受け入れた。** 固定TypeScript版の条件評価と表示の扱いを参照し、実CLI、ローカルと実SSHのChromium、配布版Rustで検証した。受入済みは43/67項目（64.2%）。 [検証](../20261120-native-pane-question-rich-content/test-result.md)
 
-**T8.07の現在の会話の読取りを受け入れた。** 固定TypeScript版の抽出規則を使い、Rustの現行WSと隔離実OpenSSHで現在の本文と失効を検証した。過去セッションの検索・再開と別作業先への会話転送が残るため部分受入。全体は43/67項目（64.2%）。 [検証](../20261120-native-agent-conversation/test-result.md)
+**T8.07の現在の会話の読取りを受け入れた。** 固定TypeScript版の抽出規則を使い、Rustの現行WSと隔離実OpenSSHで現在の本文と失効を検証した。当時の完了は全体43/67項目（64.2%）。 [検証](../20261120-native-agent-conversation/test-result.md)
+
+**T8.07の過去履歴の検索と再開を受け入れた。** Claude CodeとCodexの検索、実PTYでの設定済みPJと固定argv、旧記録の差し替え・SSH切断による拒否を確認した。配布候補 `a21af129` のサーバーテスト939件・runtime結合7件、修正候補 `e4426de9` の実OpenSSH両経路と、見出し修正 `f20cab12` の別作業ツリーの確認、最終独立レビューR2の残指摘0件を記録した。別作業先への会話転送が残るため部分受入。全体43/67項目（64.2%）。 [検証](../20261120-native-agent-session-history/test-result.md)
