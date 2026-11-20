@@ -75,6 +75,7 @@ evidence = {{'git': work_call('git', 'status'), 'a_git': a_git, 'a_patch': a_pat
              'git_unstaged': work_call('git', 'diff', '--path', {PATH!r}),
              'git_unstaged_all': work_call('git', 'diff'),
              'git_untracked': work_call('git', 'diff', '--path', 'only-in-b.txt'),
+             'git_literal_path': work_call('git', 'diff', '--path=--staged'),
              'read': call('read', '--path', {PATH!r}),
              'root': call('list'),
              'docs': call('list', '--path', 'docs'),
@@ -265,9 +266,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert calls["a_git"] == "?? only-in-a.txt"
             status = output(calls["git"])
             assert status["status"] == "changes"
-            assert len(status["files"]) == 3, status
+            assert len(status["files"]) == 4, status
             assert {item["path"]: item["status"] for item in status["files"]} == {
-                PATH: " M", "task.md": "M ", "only-in-b.txt": "??",
+                PATH: " M", "task.md": "M ", "only-in-b.txt": "??", "--staged": "??",
             }, status
             assert "+local-only Git change" in calls["a_patch"]
             staged = output(calls["git_staged"])
@@ -286,13 +287,17 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
                 "mode": "unstaged", "path": "only-in-b.txt", "status": "untracked",
                 "patch": "fixture B untracked text",
             }
+            assert output(calls["git_literal_path"]) == {
+                "mode": "unstaged", "path": "--staged", "status": "untracked",
+                "patch": "fixture B with an option-like filename",
+            }
             for patch in (staged["patch"], unstaged["patch"], all_unstaged["patch"]):
                 assert "local-only Git change" not in patch and "outside.txt" not in patch
             assert output(calls["read"]) == {"path": PATH, "text": BODY}
             root_listing = output(calls["root"])
             assert root_listing["path"] == "" and not root_listing["limited"]
             assert {item["name"] for item in root_listing["entries"]} == {
-                "docs", "only-in-b.txt", "task.md", PATH, EDIT_PATH,
+                "docs", "only-in-b.txt", "task.md", "--staged", PATH, EDIT_PATH,
             }
             nested = output(calls["docs"])
             assert nested == {"path": "docs", "entries": [{"name": "only-in-b.txt", "kind": "file"}],
@@ -348,6 +353,8 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert json.loads(result.stderr)["error"]["message"] == "busy"
         denied(cli_git_diff(sodactl, {}), 1)
         denied(cli_git_diff(sodactl, env, "--no-index"), 2)
+        for option in ("--staged", "--path", "--no-index"):
+            denied(cli_git_diff(sodactl, env, "--path", option), 2)
         denied(cli_git_diff(sodactl, env, "--path", "../outside.txt"), 2)
         denied(cli_git_diff(sodactl, env, "--staged", "--staged"), 2)
         denied(cli_git_status(sodactl, {}), 1)
@@ -495,6 +502,7 @@ def main():
         (project / PATH).write_text("Git baseline for the working tree\n")
         (project / EDIT_PATH).write_text(edit_text(EDIT_START))
         (project / "only-in-b.txt").write_text("fixture B untracked text")
+        (project / "--staged").write_text("fixture B with an option-like filename")
         (project / "docs").mkdir()
         (project / "docs/only-in-b.txt").write_text(
             "first line\nNeedle [literal] on B\n" + "partial marker\n" * 101
@@ -542,7 +550,8 @@ def main():
                       "git_status_differs_from_local": True, "git_status_excludes_adjacent_changes": True,
                       "git_status_shares_capacity": True, "git_status_refuses_closed_scopes": True,
                       "git_status_refuses_normal_pane": True,
-                      "actual_open_ssh_project_git_worktree_diff_a": True, "git_worktree_diff_cli_cases": 20,
+                      "actual_open_ssh_project_git_worktree_diff_a": True, "git_worktree_diff_cli_cases": 24,
+                      "git_worktree_diff_cli_option_path": True,
                       "git_worktree_diff_refuses_closed_and_normal": True,
                       "git_worktree_diff_distinct_from_a": True, "git_worktree_diff_cwd_independent": True,
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,

@@ -17,3 +17,38 @@ CLIのRust試験4件が通過した。既定の未ステージ、ステージと
 隔離したA/BでRustとNode.jsの元依頼から計4つの実PTYを起動した。ステージ済み、ファイル単位の未ステージ、未追跡本文と、別ディレクトリからのステージ済みの比較を各PTYで実行し、合計16件の結果を検証した。Aの別内容とBの固定PJの外の変更は含まれなかった。通常ペイン、担当停止、元アプリの閉鎖、プロジェクトの交換、SSH切断、共有枠の満杯でも拒否した。既存の状態、読み取り、一覧、検索、編集も通過した。
 
 横断点検後、引数なしの全体差分を各PTYに追加した。Bの対象内の変更は含まれ、未ステージで実際に変更した隣接ファイルの名前と内容、Aの変更は含まれなかった。合計20件の差分取得と既存の試験が通過した。
+
+## 配布用ビルド R1
+
+コミット `b4cc121` を隔離作業ツリーと専用HOMEで検証した。Rust延べ210件、Node.js SDK 14件、実プロセス結合6種が通過した。スモーク設定52件をバイト単位で復元し、隔離ツリーに追跡差分はない。 [生ログ](external-machine-operator-project-git-worktree-diff-a-r1.log) [証跡](external-machine-operator-project-git-worktree-diff-a-r1.json)
+
+- AC1 既定の未ステージ、ステージ済み、空の差分、未追跡本文とリポジトリなしを区別する。一件のJSONを返す。
+- AC2 同じ担当ペインでも実行ディレクトリに左右されない。余分な引数、重複、越境パス、通常ペイン、失効した担当・アプリ・プロジェクト・回線を拒否した。
+- AC3 要求と応答、元資格、差分の条件を照合する。開設期限の後もSSHチャネルの物理回収まで枠を保持した。Git状態や既存のファイル操作も通過した。
+- AC4 実OpenSSH、RustとNode.jsの元依頼による4つの実PTYで、差分計20件を確認した。A側の差分とBの隣接ファイルの変更は含まれず、停止後や切断後の取得は拒否した。
+
+```text
+smoke: pass (exit 0)
+```
+
+## R2 の負対照
+
+修正前の引数処理に回帰試験を加えると、オプションをパスとして受理して失敗した。修正後、同じ試験を含むCLI 5件が通過した。
+
+```text
+running 1 test
+test project_read::tests::git_diff_rejects_an_option_in_place_of_the_path ... FAILED
+
+failures:
+
+---- project_read::tests::git_diff_rejects_an_option_in_place_of_the_path stdout ----
+
+thread 'project_read::tests::git_diff_rejects_an_option_in_place_of_the_path' (815715) panicked at crates/sodactl/src/project_read.rs:487:68:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+failures:
+    project_read::tests::git_diff_rejects_an_option_in_place_of_the_path
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.00s
+```

@@ -20,3 +20,7 @@
 - 既存のペイン認証、保持ログイン、相関、枠とチャネル失効。 [AのGit状態設計](../20261120-native-machine-operator-project-git-status-a/design.md) [ローカルペインヘッダ](../../../crates/protocol/src/pane_invocation.rs)
 - Bの固定プロジェクトの既存Gitの差分と閉じた結果。 [Bの設計](../20261120-native-machine-operator-project-git-worktree-diff-b/design.md) [差分の型](../../../crates/workspace-files/src/git_worktree.rs)
 - CLIと実OpenSSHの既存fixture。 [同梱CLI](../../../crates/sodactl/src/project_read.rs) [A/B実結合](../../../scripts/smoke_machine_operator_project_read.py)
+
+## オプションと同じ名前のファイル
+
+先頭が `-` の相対パスには `--path=FILE` を使う。空白で区切った `--path` の直後にオプションと解釈できる文字列を置くと、終了コード2を返す。通常の `--path FILE` と `--path=FILE` のいずれも重複指定を拒否する。

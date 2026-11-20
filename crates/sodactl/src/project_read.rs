@@ -76,21 +76,29 @@ impl<'a> Query<'a> {
         let mut path = None;
         let mut options = options.iter();
         while let Some(option) = options.next() {
-            match option.to_str() {
-                Some("--staged") if mode == GitDiffMode::Unstaged => mode = GitDiffMode::Staged,
-                Some("--path") if path.is_none() => {
-                    path = Some(
-                        options
-                            .next()
-                            .and_then(|path| path.to_str())
-                            .and_then(|path| FilePath::parse(path).ok())
-                            .ok_or_else(|| {
-                                Failure::input("diff requires a project-relative UTF-8 file path")
-                            })?,
-                    );
+            let value = match option.to_str() {
+                Some("--staged") if mode == GitDiffMode::Unstaged => {
+                    mode = GitDiffMode::Staged;
+                    continue;
+                }
+                Some("--path") if path.is_none() => options
+                    .next()
+                    .and_then(|path| path.to_str())
+                    .filter(|path| !path.starts_with('-')),
+                Some(option) if path.is_none() && option.starts_with("--path=") => {
+                    option.strip_prefix("--path=")
                 }
                 _ => return Err(Failure::input("unknown or duplicate git diff option")),
-            }
+            };
+            path = Some(
+                value
+                    .and_then(|path| FilePath::parse(path).ok())
+                    .ok_or_else(|| {
+                        Failure::input(
+                            "diff requires a project-relative UTF-8 file path; use --path=FILE for paths starting with '-'",
+                        )
+                    })?,
+            );
         }
         Ok(Self::GitWorktreeDiff(pane_git_worktree_diff::Selection {
             mode,
@@ -436,7 +444,15 @@ mod tests {
     }
     #[test]
     fn git_diff_validates_options_and_emits_the_selected_comparison() {
-        for options in [vec![], vec!["--path", "notes.md", "--staged"]] {
+        for (options, mode, path) in [
+            (vec![], "unstaged", None),
+            (
+                vec!["--path", "notes.md", "--staged"],
+                "staged",
+                Some("notes.md"),
+            ),
+            (vec!["--path=--staged"], "unstaged", Some("--staged")),
+        ] {
             let mut args = vec![OsString::from("git"), OsString::from("diff")];
             args.extend(options.iter().map(OsString::from));
             let query = Query::parse(&args, std::io::empty()).ok().unwrap();
@@ -452,23 +468,30 @@ mod tests {
             let output = query.output(&result).unwrap();
             assert_eq!(output["status"], "not_repository");
             assert_eq!(output["patch"], "");
-            if options.is_empty() {
-                assert_eq!(output["mode"], "unstaged");
-                assert!(output["path"].is_null());
-            } else {
-                assert_eq!(output["mode"], "staged");
-                assert_eq!(output["path"], "notes.md");
-            }
+            assert_eq!(output["mode"], mode);
+            assert_eq!(output["path"], serde_json::json!(path));
         }
         for options in [
             vec!["--path"],
             vec!["--path", "../outside"],
+            vec!["--path="],
+            vec!["--path=../outside"],
             vec!["--path", "first", "--path", "second"],
+            vec!["--path", "first", "--path=second"],
+            vec!["--path=first", "--path", "second"],
             vec!["--staged", "--staged"],
             vec!["--no-index"],
         ] {
             let mut args = vec![OsString::from("git"), OsString::from("diff")];
             args.extend(options.iter().map(OsString::from));
+            assert_eq!(Query::parse(&args, std::io::empty()).err().unwrap().code, 2);
+        }
+    }
+
+    #[test]
+    fn git_diff_rejects_an_option_in_place_of_the_path() {
+        for option in ["--staged", "--path", "--no-index", "-name"] {
+            let args = ["git", "diff", "--path", option].map(OsString::from);
             assert_eq!(Query::parse(&args, std::io::empty()).err().unwrap().code, 2);
         }
     }

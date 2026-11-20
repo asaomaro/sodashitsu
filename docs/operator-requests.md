@@ -155,6 +155,8 @@ sodactl work git diff
 sodactl work git diff --staged --path src/lib.rs
 ```
 
+ファイル名の先頭が `-` の場合は `--path=FILE` と書きます。たとえば、`--staged` という名前のファイルは `sodactl work git diff --path=--staged` で指定します。
+
 標準出力は一件のJSONです。`mode` と `path` が比較対象を示します。プロジェクト全体では `path` は `null` です。`status` が `diff` の場合は `patch` が差分です。変更がなければ `patch` は空です。未ステージで指定した未追跡のテキストファイルは `untracked` と検証済みのUTF-8本文を返します。リポジトリがない場合は `not_repository` と空の `patch` を返します。
 
 Git状態やファイル操作と同じペインの資格、処理枠、期限を適用します。引数の誤りは終了コード2、権限や接続の失効、Gitのエラーは終了コード1です。 [Gitの対応範囲](workspace-git.md)
