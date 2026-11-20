@@ -1,6 +1,6 @@
 # タスク — 担当MCPの固定Git情報
 
-- [ ] T1: 四つのGit観測とB由来の拒否の公開を現在の認可に同期する。
+- [x] T1: 四つのGit観測とB由来の拒否の公開を現在の認可に同期する。
   依存: なし
   AC: AC2, AC4
   対象: crates/server/src/runtime/pane_invocation/project_read.rs と実ソケットのテスト。

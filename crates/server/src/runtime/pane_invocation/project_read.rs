@@ -99,7 +99,14 @@ pub(super) async fn serve(
         Ok(ProjectQuery::Exec(request)) => Some(request.clone()),
         _ => None,
     };
-    let file_request = matches!(&incoming, Ok(ProjectQuery::Observe(_)));
+    let observation = matches!(
+        &incoming,
+        Ok(ProjectQuery::Observe(_)
+            | ProjectQuery::GitHistory
+            | ProjectQuery::GitStatus
+            | ProjectQuery::GitCommitDiff(_)
+            | ProjectQuery::GitWorktreeDiff(_))
+    );
     let reply = match incoming {
         Err(reason) => Err(reason),
         Ok(input) => {
@@ -127,7 +134,7 @@ pub(super) async fn serve(
     let send = async {
         let bytes = match reply {
             Ok(bytes) => bytes,
-            Err(reason) if file_request => rejection(None, reason),
+            Err(reason) if observation => rejection(None, reason),
             Err(reason) => {
                 let _ = outbound
                     .write_all(&rejection(exec_request.as_ref(), reason))
@@ -138,7 +145,7 @@ pub(super) async fn serve(
         let suppressed = if exec_request.is_some() {
             Some(Failure::OutcomeUnknown)
         } else {
-            file_request.then_some(Failure::StalePane)
+            observation.then_some(Failure::StalePane)
         };
         let mut remaining = bytes.as_slice();
         tokio::select! { biased;
@@ -152,8 +159,7 @@ pub(super) async fn serve(
         }
         if remaining.len() == bytes.len()
             && let Some(reason) = suppressed
-            && (!file_request
-                || (access.authorize().is_err() && Instant::now() < exchange_deadline))
+            && (!observation || (access.authorize().is_err() && Instant::now() < exchange_deadline))
         {
             let _ = outbound
                 .write_all(&rejection(exec_request.as_ref(), reason))

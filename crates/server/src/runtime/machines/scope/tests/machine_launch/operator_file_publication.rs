@@ -116,7 +116,7 @@ async fn check_file_publication(oversized: bool, partial: bool, sodactl: Option<
     b.finish().await;
 }
 
-async fn after_revocation<T: std::fmt::Debug>(
+pub(super) async fn after_revocation<T: std::fmt::Debug>(
     a: &AgentHttpFixture,
     caller: &CallerGrant,
     partial: bool,

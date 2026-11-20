@@ -6,6 +6,7 @@ use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::atomic::Ordering};
 
 mod operator_exec;
 mod operator_file_publication;
+mod operator_git_publication;
 
 const WAIT: Duration = Duration::from_secs(5);
 const ENGINE: &str = r#"#!/usr/bin/python3
