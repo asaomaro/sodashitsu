@@ -117,3 +117,28 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 
 - `cargo test --offline --locked -p sodashitsu-server --lib runtime::questions::media` は7件成功した。対応する先頭バイト、MIMEの別名、開いたfd、FIFOとデバイスの拒否、1媒体8MiB・1質問24MiB・全体128MiBの境界を確認した。
 - 取得処理を開いたfdで止め、呼出元を取り消した。実処理が止まるまで同じペイン枠と容量を再利用できず、回収後には同じ量を確保できた。準備の所有を解いても分割処理相当の媒体参照が残る間は、全体の容量が返らないことも確認した。
+
+## T4 URL検査の負対照
+
+```text
+failures:
+
+---- runtime::questions::media::remote::tests::rejects_nonpublic_or_mixed_addresses_and_parses_urls_conservatively stdout ----
+
+thread 'runtime::questions::media::remote::tests::rejects_nonpublic_or_mixed_addresses_and_parses_urls_conservatively' (374653) panicked at crates/server/src/runtime/questions/media/remote/tests.rs:197:9:
+https:///@example.invalid
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::questions::media::remote::tests::rejects_nonpublic_or_mixed_addresses_and_parses_urls_conservatively
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 923 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## T4 結果
+
+- 発信元の媒体試験13件が成功した。隔離した実TLSで検査済みアドレスの引渡し、元ホストのSNIと証明書照合、資格付きヘッダーの不在、リダイレクトでの再解決と拒否を観測した。
+- 実TLSから8MiBちょうど、Content-Lengthでの超過、分割データでの超過を送り、成功と失敗のそれぞれで予約が回収された。受信途中を取り消し、TLSの相手が切断を観測してから同じ容量で予約できることも確認した。

@@ -2,6 +2,7 @@
 mod budget;
 mod format;
 mod local;
+mod remote;
 
 use self::budget::{QuestionBudget, Reservation, ServerBudget};
 use self::format::Format;
@@ -21,6 +22,7 @@ const MEDIA_COUNT: usize = 32;
 pub(super) struct Workers {
     pool: OperationPool,
     budget: ServerBudget,
+    remote: remote::Fetcher,
 }
 
 pub(super) struct Media {
@@ -130,7 +132,10 @@ impl Workers {
                 }
                 ViewBody::Text(text) => job.load(Key::Inline(index), Some(text)).await?,
             };
-            job.prepared.presentation.views.push(View { title, media });
+            job.prepared.presentation.views.push(View {
+                title,
+                media: media.ok_or(Error::Internal)?,
+            });
         }
         Ok(job.prepared)
     }
@@ -169,7 +174,7 @@ struct Preparation<'a> {
     deadline: Instant,
     slot: Arc<SocketSlot>,
     prepared: Prepared,
-    keys: Vec<Key>,
+    keys: Vec<(Key, Option<usize>)>,
 }
 
 impl Preparation<'_> {
@@ -185,36 +190,53 @@ impl Preparation<'_> {
             Reference::Data(input) => Key::Data { image, input },
             Reference::Https(input) => Key::Https(input),
         };
-        self.load(key, None).await.map(Some)
+        self.load(key, None).await
     }
 
-    async fn load(&mut self, key: Key, inline: Option<String>) -> Result<usize> {
+    async fn load(&mut self, key: Key, inline: Option<String>) -> Result<Option<usize>> {
         if Instant::now() >= self.deadline {
             return Err(Error::Closed);
         }
-        if let Some(id) = self.keys.iter().position(|previous| *previous == key) {
-            return Ok(id);
+        if let Some((_, media)) = self.keys.iter().find(|(previous, _)| *previous == key) {
+            return Ok(*media);
         }
         if self.keys.len() >= MEDIA_COUNT {
             return Err(Error::InvalidInput);
         }
         let budget = self.budget.clone();
         let medium = match &key {
-            Key::Data { input, image } => local::data(input, *image, &budget)?,
-            Key::Https(_) => return Err(Error::InvalidInput),
+            Key::Data { input, image } => Some(local::data(input, *image, &budget)?),
+            Key::Https(input) => {
+                self.workers
+                    .remote
+                    .image(
+                        input,
+                        self.deadline,
+                        budget,
+                        self.workers,
+                        self.slot.clone(),
+                    )
+                    .await?
+            }
             Key::File { path, format } => {
                 let path = path.to_owned();
                 let format = *format;
-                self.workers
-                    .blocking(self.deadline, self.slot.clone(), move |context| {
-                        local::file(&path, format, budget, context, || {})
-                    })
-                    .await?
+                Some(
+                    self.workers
+                        .blocking(self.deadline, self.slot.clone(), move |context| {
+                            local::file(&path, format, budget, context, || {})
+                        })
+                        .await?,
+                )
             }
-            Key::Inline(_) => local::text(inline.ok_or(Error::Internal)?, &budget)?,
+            Key::Inline(_) => Some(local::text(inline.ok_or(Error::Internal)?, &budget)?),
         };
-        self.keys.push(key);
-        Ok(self.prepared.retain(medium))
+        if medium.is_none() {
+            self.prepared.presentation.warnings += 1;
+        }
+        let id = medium.map(|medium| self.prepared.retain(medium));
+        self.keys.push((key, id));
+        Ok(id)
     }
 }
 

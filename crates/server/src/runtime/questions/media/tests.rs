@@ -15,14 +15,14 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-const WAIT: Duration = Duration::from_secs(4);
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+pub(super) const WAIT: Duration = Duration::from_secs(4);
+pub(super) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 const WAV: &[u8] = b"RIFF....WAVE";
 
-struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 
 impl Temp {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
             "soda-question-media-{}",
             sodashitsu_domain::new_id().unwrap()
@@ -31,7 +31,7 @@ impl Temp {
         Self(path)
     }
 
-    async fn server(&self) -> ServerHandle {
+    pub(super) async fn server(&self) -> ServerHandle {
         Server::start(Config {
             state_dir: self.0.join("state"),
             listen: "127.0.0.1:0".parse().unwrap(),
@@ -52,7 +52,7 @@ impl Drop for Temp {
     }
 }
 
-fn slot(server: &ServerHandle) -> Arc<SocketSlot> {
+pub(super) fn slot(server: &ServerHandle) -> Arc<SocketSlot> {
     let broker = server.shared.questions.clone();
     let pane = sodashitsu_domain::new_id().unwrap();
     assert!(broker.records().unwrap().sockets.insert(pane));

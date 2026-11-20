@@ -2083,6 +2083,7 @@ dependencies = [
  "reqwest",
  "rustix",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2",
@@ -2107,6 +2108,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+ "url",
  "uuid",
  "zeroize",
 ]

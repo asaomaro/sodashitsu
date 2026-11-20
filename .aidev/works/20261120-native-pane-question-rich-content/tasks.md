@@ -29,8 +29,8 @@
       依存: T2
       AC: AC2, AC3, AC4
       点検: 実fd・形式・サイズ、処理中止と物理回収、予約を解放するまで再受付を拒む観測、入力から公開用定義への変換。Bの準備は内部試験から呼び、現行RPC・ソケットの公開入口はT5/T6で接続する。
-- [ ] T4: HTTPS画像を準備する。全DNS応答・接続先固定・TLS・リダイレクトと中断を検証する。
-      対象: `crates/server/src/runtime/questions.rs` の新規媒体準備、`crates/server/Cargo.toml` reqwest、参照版 `RemoteImageFetcher.ts` / 調査「メディアの境界と所有」
+- [x] T4: HTTPS画像を準備する。全DNS応答・接続先固定・TLS・リダイレクトと中断を検証する。
+      対象: `crates/server/src/runtime/questions/media.rs` Workers、`crates/server/Cargo.toml` Hyper/Rustls、参照版 `RemoteImageFetcher.ts` / 調査「メディアの境界と所有」
       依存: T3
       AC: AC2, AC4
       点検: 制御したDNS・HTTPSの接続先とヘッダー、公開範囲の否定、受信中止・部分容量の解放と警告。

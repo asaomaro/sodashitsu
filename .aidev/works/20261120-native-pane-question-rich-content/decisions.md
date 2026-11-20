@@ -11,3 +11,9 @@ SSHを含め、実ペインとBrokerがあるサーバーでパス、URL、権�
 ## D3 · 質問への操作を親画面で完結させる
 
 固定版の成果物iframeと可視レイアウトに沿う。アプリの資格と確定操作は親画面が所有する。現行Rustの既存WS上限に合わせて媒体の分割サイズを512KiBとし、公開ソースからの読み取りと、現在のscopeを照合する送信を分ける。成果物は表示対象が変わるまで同じフレームへの1回の本文引き渡しで公開する。
+
+## D4 · HTTPSのTCPとHTTP処理を同じfutureで所有する
+
+宛先とリダイレクトの判断はTypeScriptの `RemoteImageFetcher` の順序を引き継ぐ。Rustでは既存のRustlsとHyperに承認済みTCPを渡し、HTTP接続と応答を同じfutureで進める。応答を処理中の取消で、ソケットの所有を解いてから容量を返せる。TLS名は元のURLを使い、OSのルート証明書をサーバーごとに遅延読込みする。URL解析とルート取得は既にロック済みの依存を使う。名前解決が実行中の場合は `OperationPool` がペイン枠を持ち、解決が戻ってから解放する。
+
+IPv4の特別用途区分とIPv6のIETF割当、文書用の `3fff::/20` を公開先の判定に反映した。 [IANA IPv4 Special-Purpose Address Space](https://www.iana.org/assignments/iana-ipv4-special-registry) [IANA IPv6 Special-Purpose Address Space](https://www.iana.org/assignments/iana-ipv6-special-registry)
