@@ -496,7 +496,8 @@ test('artifact tabs render text, images, Markdown and Mermaid and adapt to the v
   expect(terminalInput()).toBe(beforeQuestionInput);
   expect(await run.result()).toBeNull();
   await memo.fill('確認済み');
-  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await tabTo(page, dialog.getByRole('button', { name: '回答を送る' }));
+  await page.keyboard.press('Space');
   await expect.poll(run.result).toEqual({ status: 'answered', answers: { memo: '確認済み' } });
 });
 
