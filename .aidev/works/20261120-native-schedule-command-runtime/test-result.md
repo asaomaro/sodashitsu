@@ -58,3 +58,29 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 891 filtered out
 ```
 
 実行単位で失効を監視した後、対象16件が全件成功した。先行候補 `c08498d` のサーバーライブラリ全体は883件成功、失敗0、別バイナリ等が必要な8件は既定どおり除外した。
+
+## 最終配布ビルド
+
+独立したrelease worktreeの `c0691c8` で `aidev smoke` の `--schedule-runtime` が成功した。Rust予約コア21件とサーバーの対象16件が成功し、Linux配布バイナリで以下を確認した。
+
+```text
+native schedules: current auth, revisions, cwd/environment/exit, deletion history, group stop, restored interrupted ID, overdue once and skipped interval passed
+smoke: pass (exit 0)
+```
+
+同じ候補の固定されたテスト実行ファイルでサーバーライブラリ全体を実行し、884件成功、失敗0、既定除外8件を確認した。
+
+## 最終R1の負対照
+
+Tokioの独立試験で、同じreadyの管理キューとゼロ長sleepを1000回競わせると自動処理0件、管理処理1000件だった。製品の `wait_for` も同じ条件を使う確認では、修正前に次の失敗を得た。
+
+```text
+test runtime::schedules::owner::tests::due_automatic_job_wins_over_the_continuously_ready_request_queue ... FAILED
+  left: 0
+ right: 64
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 892 filtered out
+```
+
+独立レビューの隔離配布試験では、サーバーをSIGKILLして再起動すると、前回の実行IDは中断になり、以前の子が残っていた。新しい手動要求は別IDで起動した。独立レビューが両方のテスト用グループを回収した。回収の受け入れ試験は通常のサーバー停止と実行期限、作業先失効で行っている。
+
+期限済み候補を直ちにreadyとした修正後、回帰試験の64回全てで自動処理を先に選び、予約とサーバーの対象17件が全て成功した。

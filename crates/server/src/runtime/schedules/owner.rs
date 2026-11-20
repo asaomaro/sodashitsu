@@ -266,8 +266,39 @@ impl Owner {
 async fn wait_for(candidate: Option<(UtcMillis, Id)>, current: UtcMillis) {
     if let Some((at, _)) = candidate {
         let ms = at.value().saturating_sub(current.value()).min(60_000);
-        tokio::time::sleep(Duration::from_millis(ms)).await;
+        // Once due, return ready in this select turn. A new zero-length
+        // Tokio sleep can still wait on the timer driver and lose to the queue.
+        if ms != 0 {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
     } else {
         std::future::pending().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn due_automatic_job_wins_over_the_continuously_ready_request_queue() {
+        let at = UtcMillis::new(100).unwrap();
+        let clock = UtcMillis::new(101).unwrap();
+        let candidate = Some((at, new_id().unwrap()));
+        let (send, mut receive) = mpsc::channel(1);
+        let mut automatic = 0;
+        for _ in 0..64 {
+            send.try_send(()).unwrap();
+            tokio::select! {
+                biased;
+                () = wait_for(candidate, clock) => {
+                    automatic += 1;
+                    receive.try_recv().unwrap();
+                }
+                request = receive.recv() => { request.unwrap(); }
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(automatic, 64);
     }
 }
