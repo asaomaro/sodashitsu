@@ -402,14 +402,19 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
     )
 
 
-def run_fixture(exercise_cases, *, arguments=None, install=install_engine, engine="codex"):
+def run_fixture(exercise_cases, *, arguments=None, install=install_engine, engine="codex",
+                separate_home=False):
     if arguments is None:
         arguments = sys.argv[1:]
     ssh.binary, rust, node, sodactl = (str(Path(item).resolve(strict=True)) for item in arguments)
     ssh.cli_binary = sodactl
     with tempfile.TemporaryDirectory(prefix="soda-ssh-operator-exec-a-") as temporary:
         root = Path(temporary)
-        env = {"HOME": str(root), "TMPDIR": str(root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+        home = root
+        if separate_home:
+            home = root / "home"
+            home.mkdir(mode=0o700)
+        env = {"HOME": str(home), "TMPDIR": str(root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
         project = root / "project"
         cwd = project / "paired"
         cwd.mkdir(parents=True, mode=0o700)

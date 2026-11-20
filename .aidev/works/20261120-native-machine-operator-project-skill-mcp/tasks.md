@@ -18,7 +18,7 @@
   対象: crates/server/src/runtime/{operator_requests,pane_invocation,machines/proxy}、crates/sodactl/src/project_read.rs。
   点検: 固定A/B、型制限、公開ガード、応答相関。
   検証: 対応するCLIから Bの候補・資料・版を取得し、操作・kind・catalogue_id・item_id・path・操作ごとの相関IDの合わない応答を拒否し、最後の公開前の実ログアウトと部分応答をソケットで観測する。
-- [ ] T4: 同梱MCPと両SDKの実PTYに接続し、全経路を照合する。
+- [x] T4: 同梱MCPと両SDKの実PTYに接続し、全経路を照合する。
   依存: T3
   AC: AC1, AC2, AC3, AC4
   対象: crates/sodactl/src/work_mcp、scriptsの実OpenSSH治具、docs/operator-requests.md。

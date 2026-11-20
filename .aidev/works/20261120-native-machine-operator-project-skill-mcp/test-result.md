@@ -230,3 +230,13 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 860 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T4 — CLI・MCPと実OpenSSH
+
+- `cargo test --offline --locked -p sodactl --bin sodactl work_mcp` は16件成功。候補の選択に必要な引数だけを受け付け、失敗にも元のJSON-RPC IDを返した。
+- `SODA_TEST_SODACTL_BIN="$PWD/target/debug/sodactl" cargo test --offline --locked -p sodashitsu-server --lib skill_publication_mcp_ -- --ignored` は1件成功。公開直前と1バイト公開後に実ログアウトし、応答の元ID、一件のエラー、Bの本文を含まないこと、Unix側で後続フレームがないことを確認した。
+- `scripts/smoke_machine_operator_project_skill.py` は実OpenSSHとRust・Node.jsの4実PTYを使った。固定Bだけの一覧・規約・スキル・資料の本文と版がCLI/MCPで一致した。旧カタログ、別担当、通常ペインを拒否し、切断後は同じ初期化済みMCPプロセスからの要求も拒否した。
+
+```json
+{"actual_open_ssh_project_skill_mcp": true, "sdk_ptys": ["rust", "node", "rust", "node"], "catalogue_rule_skill_and_asset_match_cli": 4, "escaped_asset_bytes": 524288, "normal_and_foreign_pane_denied": true, "revoked_same_live_pty_and_mcp_process": 4}
+```

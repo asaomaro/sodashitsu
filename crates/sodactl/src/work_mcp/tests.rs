@@ -3,6 +3,7 @@ use sodashitsu_workspace_files::pane_exec as wire;
 
 mod edit;
 mod git;
+mod skill;
 
 fn initialize(id: Value, revision: &str) -> Value {
     json!({
@@ -98,11 +99,14 @@ fn tools_list_exposes_one_object_usable_by_both_engines() {
         [
             "action",
             "case_sensitive",
+            "catalogue_id",
             "command",
             "commit_id",
             "cwd",
             "document_id",
             "exec_id",
+            "item_id",
+            "kind",
             "mode",
             "operation",
             "path",
@@ -115,7 +119,7 @@ fn tools_list_exposes_one_object_usable_by_both_engines() {
     );
     assert_eq!(
         fields["operation"]["enum"],
-        json!(["exec", "file", "git", "edit"])
+        json!(["exec", "file", "git", "edit", "skill"])
     );
     assert_eq!(
         fields["action"]["enum"],

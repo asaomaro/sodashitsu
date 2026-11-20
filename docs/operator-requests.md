@@ -261,3 +261,24 @@ Linuxで別マシンの依頼を引き受けて起動したCodexまたはClaude 
 最初に `{"operation":"edit","action":"read","path":"task.md"}` を呼び出します。編集可能なファイルでは、返った票と版を保存に指定できます。本文は空を含むUTF-8で512 KiBまでです。管理用など編集できない位置では、読み取りの `document_id` は `null` です。
 
 保存の通信が途切れて `outcome_unknown` が返った場合は、同じ担当の認可と回線が有効な間に同じ票の `status` を呼び出してください。MCPは保存を自動で再送しません。結果と同時処理枠は同梱CLIの版付き編集と共通です。
+
+### 担当ペインからBの規約・スキルを読む
+
+担当の `remote_work` は、Bの依頼に固定したプロジェクトの規約、スキル、付属資料を読み取れます。CLIでも同じ経路を使います。
+
+```sh
+sodactl work skill list --kind codex
+sodactl work skill read --catalogue-id CATALOGUE_UUID --item-id ITEM_UUID
+sodactl work skill read --catalogue-id CATALOGUE_UUID --item-id ITEM_UUID --path references/example.md
+```
+
+`kind` は `codex` または `claude` です。一覧に含まれる `catalogue_id` と、`skills` または `rules` の `id` を読み取りに使います。付属資料のパスは選んだスキルのディレクトリからの相対パスです。規約は本文だけを読めます。
+
+| MCP操作 | 引数 |
+| --- | --- |
+| `skill / list` | `kind` |
+| `skill / read` | `catalogue_id`、`item_id`。スキルの資料なら任意で `path` |
+
+例えば `{"operation":"skill","action":"list","kind":"claude"}` で固定BのClaude Code用候補を受け取ります。出所は `project` の階層0です。通常ログインで選べる出所については、利用手順を参照してください。 [規約とスキルの利用手順](work-inspection.md)
+
+読み取りは本文とSHA-256の版を返し、本文や資料はデータとして扱います。一覧はプロジェクトの同じ実体、依頼、担当と回線に結び付きます。新しい一覧を取得すると以前のIDは失効します。期限切れや規約・スキル本体の差し替えでは、現在の担当から一覧を取り直してください。

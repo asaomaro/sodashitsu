@@ -1,22 +1,36 @@
-use super::{operator_file_publication::after_revocation, *};
+use super::{
+    operator_file_publication::{after_revocation, assert_tool_error, mcp_tool},
+    *,
+};
 use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, Target};
 use sodashitsu_tasks::machine_operator::project_skill as wire;
 use sodashitsu_workspace_files::{FilePath, Version};
+use std::path::PathBuf;
 
 const INSTRUCTIONS: &str = "---\nname: scoped\ndescription: B-only skill\n---\nB skill body";
 const REFERENCE: &str = "B-only skill reference";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn skill_publication_withholds_a_complete_catalogue_after_logout() {
-    check_skill_publication(false).await;
+    check_skill_publication(false, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn skill_publication_stops_an_incomplete_read_reply_after_logout() {
-    check_skill_publication(true).await;
+    check_skill_publication(true, None).await;
 }
 
-async fn check_skill_publication(partial: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the built sodactl executable in SODA_TEST_SODACTL_BIN"]
+async fn skill_publication_mcp_preserves_rpc_id_and_withholds_b_content_after_logout() {
+    let binary = PathBuf::from(std::env::var_os("SODA_TEST_SODACTL_BIN").expect("sodactl path"));
+    assert!(binary.is_absolute());
+    for partial in [false, true] {
+        check_skill_publication(partial, Some(&binary)).await;
+    }
+}
+
+async fn check_skill_publication(partial: bool, sodactl: Option<&Path>) {
     let a = AgentHttpFixture::new().await;
     let (b, requests) = AgentHttpFixture::with_operator_requests().await;
     let skill = b.root.join("project/.agents/skills/scoped");
@@ -99,32 +113,61 @@ async fn check_skill_publication(partial: bool) {
             })
             .await
             .unwrap();
-        skill_relay_requires_the_exact_reply(&a, &caller, Arc::new(run), catalogue, &read, asset)
-            .await;
+        skill_relay_requires_the_exact_reply(
+            &a,
+            &caller,
+            Arc::new(run),
+            catalogue.clone(),
+            &read,
+            asset,
+        )
+        .await;
     }
 
-    let query = if partial {
-        (&read, &input)
-    } else {
-        (&list, &list_input)
-    };
-    let (ack, raw) = after_revocation(
-        &a,
-        &caller,
-        partial,
-        reporter.project_exchange(Operation::ProjectSkill, Some(query.1)),
-    )
-    .await;
-    assert_eq!(ack, Reply::Running(target));
-    if partial {
-        assert_eq!(raw, b"{");
-    } else {
-        assert_eq!(
-            Reply::parse(&raw),
-            Some(Reply::Rejected(Failure::StalePane))
+    if let Some(binary) = sodactl {
+        let arguments = if partial {
+            json!({
+                "operation":"skill","action":"read","catalogue_id":catalogue.catalogue_id(),
+                "item_id":item.id(),"path":"references/example.md",
+            })
+        } else {
+            json!({"operation":"skill","action":"list","kind":"codex"})
+        };
+        let request = mcp_tool(binary, &reporter, "paused-skill", arguments);
+        let result = after_revocation(&a, &caller, partial, request).await;
+        assert_tool_error(
+            &result,
+            "ProjectSkillError",
+            if partial {
+                "project file reply is invalid"
+            } else {
+                "stale_pane"
+            },
         );
+    } else {
+        let query = if partial {
+            (&read, &input)
+        } else {
+            (&list, &list_input)
+        };
+        let (ack, raw) = after_revocation(
+            &a,
+            &caller,
+            partial,
+            reporter.project_exchange(Operation::ProjectSkill, Some(query.1)),
+        )
+        .await;
+        assert_eq!(ack, Reply::Running(target));
+        if partial {
+            assert_eq!(raw, b"{");
+        } else {
+            assert_eq!(
+                Reply::parse(&raw),
+                Some(Reply::Rejected(Failure::StalePane))
+            );
+        }
+        assert!(wire::pane::parse_reply(query.0, &raw).is_err());
     }
-    assert!(wire::pane::parse_reply(query.0, &raw).is_err());
     link.stop();
     assert!(owner.wait().await.complete);
     a.finish().await;

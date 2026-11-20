@@ -9,7 +9,7 @@ use sodashitsu_workspace_files::{
 use std::{ffi::OsString, io::Read};
 
 #[cfg(target_os = "linux")]
-pub(super) use linux::{observe_edit, observe_files, observe_git};
+pub(super) use linux::{observe_edit, observe_files, observe_git, observe_skill};
 
 mod skill;
 
@@ -394,7 +394,9 @@ impl Query<'_> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Failure, FileObservation, GitObservation, Query, pane_edit, project_read};
+    use super::{
+        Failure, FileObservation, GitObservation, Query, pane_edit, project_read, project_skill,
+    };
     use crate::{pane_invocation::linux::scope, project_transport};
     use serde_json::Value;
     use sodashitsu_protocol::pane_invocation::{Failure as Rejection, Reply, Request};
@@ -420,6 +422,12 @@ mod linux {
             FileObservation::Search(filter) => Query::Search(filter),
         };
         observe(query).await
+    }
+
+    pub(crate) async fn observe_skill(
+        operation: project_skill::Operation,
+    ) -> Result<Value, Failure> {
+        observe(Query::Skill(operation)).await
     }
 
     pub(crate) async fn observe_edit(input: pane_edit::Request) -> Result<Value, Failure> {

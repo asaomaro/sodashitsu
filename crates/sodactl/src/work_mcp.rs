@@ -237,6 +237,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 tool::Input::Exec(request) => return project_exec::receipt(request).await,
                 tool::Input::File(query) => project_read::observe_files(query).await,
                 tool::Input::Git(query) => project_read::observe_git(query).await,
+                tool::Input::Skill(query) => project_read::observe_skill(query).await,
             };
             match output {
                 Ok(value) => (value, false),
