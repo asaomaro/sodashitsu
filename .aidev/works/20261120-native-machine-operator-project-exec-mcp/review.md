@@ -11,3 +11,7 @@
 配布用 `bdcb532` とRust91件、Node.js SDK14件、実OpenSSH3種の証跡を確認した。必須0件、推奨1件、軽微0件。
 
 - [should] JSON-RPC封筒の形式が不正でも、厳密な範囲の有効なIDを読み取れた場合は `-32600` の応答に同じIDを含める。その場合に実行処理を呼ばないことも検証する。 [MCP Error Responses](https://modelcontextprotocol.io/specification/2025-11-25/basic#error-responses)
+
+## 独立最終レビュー R2
+
+配布用 `773ab94` の不正封筒でのID相関、処理の未発行、負の対照、実OpenSSHの起動確認を照合した。現ラウンドの必須0件、推奨0件、軽微0件。R1とR2の生ログと証跡のSHA-256も一致した。

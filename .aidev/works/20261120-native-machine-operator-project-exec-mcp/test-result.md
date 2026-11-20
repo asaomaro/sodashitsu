@@ -57,3 +57,11 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+## 最終レビュー後の再検証
+
+配布用の `773ab94a5445d1591b783c22f832f5c43037ea3d` でMCPのRust6件と、両SDKの4実PTYを使用する実OpenSSH試験が通過した。不正封筒でも読み取れたIDを保持し、コマンドの中継を行わないことを検証した。サーバー、SDK、既存CLIの経路はR1の検証を併用した。 [生ログ](external-machine-operator-project-exec-mcp-r2.log) [証跡](external-machine-operator-project-exec-mcp-r2.json)
+
+```text
+smoke: pass (exit 0)
+```

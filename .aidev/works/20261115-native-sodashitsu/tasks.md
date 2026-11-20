@@ -204,3 +204,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、接続先Bの非対話コマンドの開始・照会・停止を受け入れた。** 端末専用チャネルで固定PJと現行の元依頼を照合し、同じ実行IDの開始は一度だけ受理する。両SDKの実OpenSSHで個別応答を失った後の照会、時間切れと明示停止、実回線切断時に両方の子が回収されることを確認した。配布用 `716930b` のRust118件・Node.js SDK14件・実プロセス5種、元依頼期限の追加検証 `d41ac72` のRust8件・実OpenSSH1種が通過し、独立再レビューは指摘0件。操作元Aの担当ペインと同梱CLIへ結線を続ける。 [検証記録](../20261120-native-machine-operator-project-exec-b/test-result.md)
 
 **T7で、操作元Aの担当ペインから接続先Bで非対話コマンドを実行するCLIを受け入れた。** `sodactl work exec` は固定PJで開始し、同じ実行IDと入力の照合で状態取得や停止を行う。Rust・Node.js両SDKの実OpenSSHと4ペインで、両出力、期限・停止・切断による回収、応答喪失後の一回限りの副作用を確認した。配布用 `0a64428` のRust283件・Node.js SDK14件・実プロセス5種、最終修正 `af6a8d4` のRust6件・実OpenSSH 2種が通過した。独立再レビューは指摘0件。MCPへの公開とエンジンからの接続を続ける。 [検証記録](../20261120-native-machine-operator-project-exec-a/test-result.md)
+
+**T7で、同梱stdio MCPから固定PJの実行を受け入れた。** 担当ペインの `sodactl work mcp` は `remote_work` で開始・照会・停止を扱い、既存CLIと同じペイン・保持ログイン・SSH経路を使う。両SDKの4実PTYで、stdout喪失後の照会と正常終了、副作用一回、明示停止と切断による物理回収を確認した。配布用 `bdcb532` のRust91件・Node.js SDK14件・実OpenSSH3種、最終修正 `773ab94` のRust6件・実OpenSSH1種が通過し、独立再レビューは指摘0件。ファイル・スキル・メモの公開と実エンジンへの登録を続ける。 [検証記録](../20261120-native-machine-operator-project-exec-mcp/test-result.md)

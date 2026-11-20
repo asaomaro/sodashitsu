@@ -1,0 +1,30 @@
+{
+  "product_head": "773ab94a5445d1591b783c22f832f5c43037ea3d",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 6,
+  "rust_groups": [
+    6
+  ],
+  "actual_mcp": [
+    {
+      "actual_open_ssh_project_exec_mcp": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "ordinary_pane_denied": true,
+      "different_operator_cannot_observe_or_stop": 2,
+      "lost_stdout_and_eof_keep_one_live_job": 2,
+      "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2,
+      "disconnect_reaps_before_deadline_and_old_pty_denies": 2
+    }
+  ],
+  "log_sha256": "e1f7fa3d0bcab9bf1c7efa8817724e9fb2df2d35799b21959eeebeb546ad3154"
+}
