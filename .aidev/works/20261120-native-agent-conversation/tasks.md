@@ -11,7 +11,7 @@
       依存: なし
       AC: AC1, AC2
       点検: プロトコルと読取り位置を独立点検。TypeScriptの `recordMessage`・`read` を基準に `質問0` から `質問104` を抽出後100件と5件で返し、ID、順序と二ページ目の最初の位置を照合する。模擬バイト入力で、壊れた行の次に進むこと、未完行の前で止まること、16MiB以内に改行があればその次へ進み、無ければ入力位置のまま `partial` を返すことを確認する。型・システムの除外、Unicode境界とエスケープ後のJSON上限を観測する。
-- [ ] T2: 元の記録の探索・検証済みFD・カーソル照合を利用量と会話で共有する。
+- [x] T2: 元の記録の探索・検証済みFD・カーソル照合を利用量と会話で共有する。
       対象: `crates/agent-usage/src/source.rs` の `Sources` / `Search` / `open_record`、`source/claude.rs` の `latest`、`source/codex.rs` の `read_candidate`、`crates/persist/src/file.rs` の `read_window_stable`。
       依存: T1
       AC: AC1, AC2

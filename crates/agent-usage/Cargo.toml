@@ -10,6 +10,7 @@ serde_json.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+sha2 = { version = "=0.11.1", default-features = false }
 sodashitsu-persist = { workspace = true, features = ["io"] }
 
 [dev-dependencies]

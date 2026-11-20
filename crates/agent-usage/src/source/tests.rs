@@ -10,10 +10,10 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-struct Temporary(PathBuf);
+pub(super) struct Temporary(pub(super) PathBuf);
 
 impl Temporary {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = env::temp_dir().join(format!(
             "soda-agent-usage-{}-{}",
@@ -31,7 +31,9 @@ impl Drop for Temporary {
     }
 }
 
-async fn run<T: Send + 'static>(f: impl FnOnce(&Context) -> Result<T> + Send + 'static) -> T {
+pub(super) async fn run<T: Send + 'static>(
+    f: impl FnOnce(&Context) -> Result<T> + Send + 'static,
+) -> T {
     let operation = OperationPool::new()
         .start(Duration::from_secs(5), f)
         .unwrap();

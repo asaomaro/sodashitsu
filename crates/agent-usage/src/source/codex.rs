@@ -1,4 +1,4 @@
-use super::{ParentDir, Search, open_record, record_metadata, still_named, unavailable};
+use super::{ParentDir, Record, Search, record_metadata, unavailable};
 use crate::{codex_session_matches, parse_codex};
 use sodashitsu_persist::{Result, operation::Context};
 use sodashitsu_protocol::agent_usage::{Reading, State};
@@ -31,35 +31,44 @@ fn candidate_name(name: &OsStr, suffix: &str) -> bool {
         .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(suffix))
 }
 
-fn read_candidate(
+fn read_candidate<T>(
     context: &Context,
     search: &mut Search,
     parent: &ParentDir<'_>,
     name: &Path,
     session: &str,
-) -> Result<Option<Reading>> {
+    read: &mut impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+) -> Result<Option<T>> {
     let Some(metadata) = record_metadata(context, search, parent, name)? else {
         return Ok(None);
     };
-    let Some(file) = open_record(context, search, parent, name, metadata)? else {
+    let Some(record) = Record::open(context, search, parent, name, metadata)? else {
         return Ok(None);
     };
     let header_size = metadata.len.min(HEADER_BYTES) as usize;
-    let Some(header) = search.window(context, &file, 0, header_size)? else {
+    let Some(header) = search.window(context, &record.file, 0, header_size)? else {
         return Ok(None);
     };
     if !codex_session_matches(&header, session) {
         search.partial = true;
         return Ok(None);
     }
+    read(search, record)
+}
 
-    let start = metadata.len.saturating_sub(TAIL_BYTES);
+fn read_usage(
+    context: &Context,
+    search: &mut Search,
+    record: Record<'_, '_>,
+) -> Result<Option<Reading>> {
+    let length = record.file.metadata().len;
+    let start = length.saturating_sub(TAIL_BYTES);
     let aligned = start.saturating_sub(1);
-    let size = (metadata.len - aligned) as usize;
-    let Some(tail) = search.window(context, &file, aligned, size)? else {
+    let size = (length - aligned) as usize;
+    let Some(tail) = search.window(context, &record.file, aligned, size)? else {
         return Ok(None);
     };
-    if !still_named(context, search, parent, name, metadata)? {
+    if !record.still_named(context, search)? {
         return Ok(None);
     }
     if start == 0 {
@@ -74,14 +83,15 @@ fn read_candidate(
     Ok(Some(parse_codex(&tail[newline + 1..], false)))
 }
 
-fn scan(
+fn scan<T>(
     context: &Context,
     search: &mut Search,
     dir: &ParentDir<'_>,
     depth: usize,
     suffix: &str,
     session: &str,
-) -> Result<Option<Reading>> {
+    read: &mut impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+) -> Result<Option<T>> {
     let names = search.names(context, dir)?;
     if depth == 3 {
         for name in names
@@ -89,7 +99,9 @@ fn scan(
             .rev()
             .filter(|name| candidate_name(name, suffix))
         {
-            if let Some(result) = read_candidate(context, search, dir, Path::new(name), session)? {
+            if let Some(result) =
+                read_candidate(context, search, dir, Path::new(name), session, read)?
+            {
                 return Ok(Some(result));
             }
         }
@@ -101,7 +113,7 @@ fn scan(
         .filter(|name| date_component(name, depth))
     {
         if let Some(child) = search.child(context, dir, Path::new(name))?
-            && let Some(result) = scan(context, search, &child, depth + 1, suffix, session)?
+            && let Some(result) = scan(context, search, &child, depth + 1, suffix, session, read)?
         {
             child.verify_current(context)?;
             return Ok(Some(result));
@@ -116,15 +128,28 @@ pub(super) fn read(
     root: Option<&Path>,
     session: &str,
 ) -> Result<Reading> {
+    Ok(visit(context, search, root, session, |search, record| {
+        read_usage(context, search, record)
+    })?
+    .unwrap_or_else(unavailable))
+}
+
+pub(super) fn visit<T>(
+    context: &Context,
+    search: &mut Search,
+    root: Option<&Path>,
+    session: &str,
+    mut read: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+) -> Result<Option<T>> {
     if let Some(root) = root
         && uuid_name(session)
         && let Some(root) = search.root(context, root)?
     {
         let suffix = format!("-{session}.jsonl");
-        if let Some(result) = scan(context, search, &root, 0, &suffix, session)? {
+        if let Some(result) = scan(context, search, &root, 0, &suffix, session, &mut read)? {
             root.verify_current(context)?;
-            return Ok(result);
+            return Ok(Some(result));
         }
     }
-    Ok(unavailable())
+    Ok(None)
 }

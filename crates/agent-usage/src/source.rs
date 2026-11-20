@@ -1,6 +1,7 @@
 //! Find an authorized conversation's records below server-selected roots.
 mod claude;
 mod codex;
+mod conversation;
 
 use crate::READ_BYTES;
 use sodashitsu_persist::{
@@ -9,6 +10,7 @@ use sodashitsu_persist::{
     operation::Context,
 };
 use sodashitsu_protocol::{
+    agent_conversation::FILE_BYTES,
     agent_report::{Engine, SessionId},
     agent_usage::{Reading, State},
 };
@@ -20,13 +22,15 @@ use std::{
     time::Instant,
 };
 
-const FILE_LIMIT: usize = 2 * 1024 * 1024 * 1024;
+const FILE_LIMIT: usize = FILE_BYTES as usize;
 const DIRECTORIES: usize = 512;
 const NAMES: usize = 5000;
 
 pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
+    #[cfg(test)]
+    before_conversation_open: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Sources {
@@ -58,7 +62,12 @@ impl Sources {
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
             .map(|path| path.join("sessions"));
-        Self { claude, codex }
+        Self {
+            claude,
+            codex,
+            #[cfg(test)]
+            before_conversation_open: std::sync::Mutex::new(None),
+        }
     }
 
     pub fn read(&self, context: &Context, engine: Engine, session: &SessionId) -> Result<Reading> {
@@ -92,6 +101,7 @@ struct Search {
     names: usize,
     bytes: usize,
     partial: bool,
+    changed: bool,
 }
 
 impl Search {
@@ -111,6 +121,7 @@ impl Search {
             Err(error) if error.kind == Kind::Io(ErrorKind::NotFound) => Ok(None),
             Err(error) if expected_io_error(error) => {
                 self.partial = true;
+                self.changed |= matches!(error.kind, Kind::IdentityChanged | Kind::ParentChanged);
                 Ok(None)
             }
             Err(error) => Err(error),
@@ -216,14 +227,53 @@ fn open_record<'op>(
 ) -> Result<Option<BoundedFile<'op>>> {
     parent.verify_current(context)?;
     let policy = ReadPolicy::private(FILE_LIMIT)?;
-    let Some(file) = search.available(BoundedFile::open_at(context, parent, name, policy))? else {
+    let opened = BoundedFile::open_at(context, parent, name, policy);
+    // A name selected by metadata has already been observed. Its absence
+    // during open is a change, while usage still skips this candidate.
+    search.changed |= matches!(&opened, Err(error) if error.kind == Kind::Io(ErrorKind::NotFound));
+    let Some(file) = search.available(opened)? else {
         return Ok(None);
     };
     if file.metadata() != expected || file.metadata().links != 1 {
         search.partial = true;
+        search.changed = true;
         return Ok(None);
     }
     Ok(Some(file))
+}
+
+struct Record<'a, 'op> {
+    parent: &'a ParentDir<'op>,
+    name: &'a Path,
+    file: BoundedFile<'op>,
+}
+
+impl<'a, 'op> Record<'a, 'op> {
+    fn open(
+        context: &'op Context,
+        search: &mut Search,
+        parent: &'a ParentDir<'op>,
+        name: &'a Path,
+        expected: Metadata,
+    ) -> Result<Option<Self>> {
+        Ok(
+            open_record(context, search, parent, name, expected)?.map(|file| Self {
+                parent,
+                name,
+                file,
+            }),
+        )
+    }
+
+    fn still_named(&self, context: &Context, search: &mut Search) -> Result<bool> {
+        still_named(
+            context,
+            search,
+            self.parent,
+            self.name,
+            self.file.metadata(),
+        )
+    }
 }
 
 fn still_named(

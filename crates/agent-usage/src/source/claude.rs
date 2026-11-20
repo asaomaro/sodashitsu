@@ -8,7 +8,7 @@ const PARENT_BYTES: usize = 2 * 1024 * 1024;
 const CHILD_BYTES: usize = 512 * 1024;
 const MAX_CHILDREN: usize = 16;
 
-fn latest<'op>(
+pub(super) fn latest<'op>(
     context: &'op Context,
     search: &mut Search,
     roots: &[PathBuf],

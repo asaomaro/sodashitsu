@@ -15,3 +15,6 @@
 - T1 R1 [should] 固定TypeScript版と同じ判定でメタの印を除外する。文字列のマーカーを持つレコードで再現した。 [conv:regression-negative-control]
 - T1 R1 [nit] カーソルの省略と明示nullを区別し、nullを拒否する。 [conv:regression-negative-control]
 - T1 R2 · 指摘0件。
+- T2 R1 [should] メタデータで確認済みのパスがopen時に消えた場合は、同じ期限の再探索に回す。利用状況の候補スキップは維持する。 [conv:regression-negative-control]
+- T2 R1 [should] 記録の置換と同じ記録内の不正位置を区別し、照合を改行検証より先に行う。 [conv:regression-negative-control]
+- T2 R2 · 指摘0件。
