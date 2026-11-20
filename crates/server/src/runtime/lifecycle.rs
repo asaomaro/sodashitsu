@@ -311,7 +311,7 @@ impl ConnectionGrant {
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(all(test, target_os = "linux"))]
     pub fn owner_current(&self) -> bool {
         self.clients.state.lock().is_ok_and(|state| {
             self.entry(&state)

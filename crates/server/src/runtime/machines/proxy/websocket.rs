@@ -1,7 +1,11 @@
 use super::*;
-use crate::runtime::ws::{FRAME_BYTES, STATE_BYTES};
+use crate::runtime::{
+    bridge::mux::PhysicalWrite,
+    ws::{FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, is_question_response},
+};
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
-use futures_util::{Sink, SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt, future::poll_fn};
+use sodashitsu_machines::control::PANE_QUESTIONS_CAPABILITY;
 use tokio_tungstenite::{
     client_async_with_config,
     tungstenite::{
@@ -13,8 +17,28 @@ use tokio_tungstenite::{
 
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-pub(in crate::runtime) const INPUT_BYTES: usize = 16 * 1024;
+const INPUT_BYTES: usize = 16 * 1024;
 pub(in crate::runtime) const PROTOCOL: &str = "soda.v1";
+
+pub(in crate::runtime) fn websocket_input_bytes(scope: &Scope) -> usize {
+    if scope
+        .capabilities()
+        .iter()
+        .any(|cap| cap == PANE_QUESTIONS_CAPABILITY)
+    {
+        QUESTION_RESPONSE_BYTES
+    } else {
+        INPUT_BYTES
+    }
+}
+
+fn check_browser_input(text: &str, maximum: usize) -> Result<()> {
+    if text.len() <= INPUT_BYTES || (text.len() <= maximum && is_question_response(text)) {
+        Ok(())
+    } else {
+        Err(Error::InvalidInput)
+    }
+}
 
 pub(in crate::runtime) struct Upgrade {
     job: Job,
@@ -79,26 +103,55 @@ async fn websocket(
     let deadline = Instant::now() + HANDSHAKE;
     let upgraded = Arc::new(AtomicBool::new(false));
     let fence: Arc<SendFence> = {
-        let upgraded = upgraded.clone();
         let owner = owner.clone();
         let scope = scope.clone();
         let caller = caller.clone();
+        let handshake_current = {
+            let upgraded = upgraded.clone();
+            move || upgraded.load(Ordering::Acquire) || Instant::now() < deadline
+        };
         Arc::new(SendFence {
             #[cfg(test)]
-            after_data_check: None,
-            check: Box::new(move || {
-                (upgraded.load(Ordering::Acquire) || Instant::now() < deadline)
-                    && owner.check(&scope, &caller).is_ok()
+            after_data_check: Some(Box::new({
+                let owner = owner.clone();
+                move || {
+                    let after = owner.after_data_check.lock().unwrap().take();
+                    if let Some(after) = after {
+                        after();
+                    }
+                }
+            })),
+            check: Box::new({
+                let owner = owner.clone();
+                let scope = scope.clone();
+                let caller = caller.clone();
+                let handshake_current = handshake_current.clone();
+                move || handshake_current() && owner.check(&scope, &caller).is_ok()
             }),
             run_gate: None,
-            physical_write: None,
+            physical_write: Some(PhysicalWrite {
+                deadline: scope.expires_at(),
+                authorize: Box::new(move |poll| {
+                    let stop = owner.stop.borrow();
+                    if *stop {
+                        return None;
+                    }
+                    scope.with_held_scope(&caller, || handshake_current().then(poll))
+                }),
+            }),
         })
+    };
+    let browser = BrowserAuthority {
+        owner,
+        scope: &scope,
+        caller: &caller,
+        write_deadline: std::sync::Mutex::new(None),
     };
     let mut boundary = Boundary { stream, fence };
     let result = match boundary.stream.install_send_fence(&boundary.fence) {
         Ok(()) => tokio::select! { biased;
             error = cancelled(owner, &scope, &caller, &Exchange::Http) => Err(error),
-            result = exchange(&mut boundary, socket, deadline, &upgraded) => result,
+            result = exchange(&mut boundary, socket, deadline, &upgraded, browser) => result,
         },
         Err(error) => Err(error),
     };
@@ -183,11 +236,95 @@ where
         .map_err(|_| Error::Closed)
 }
 
+struct BrowserAuthority<'a> {
+    owner: &'a Relay,
+    scope: &'a Scope,
+    caller: &'a CallerGrant,
+    write_deadline: std::sync::Mutex<Option<Instant>>,
+}
+
+impl BrowserAuthority<'_> {
+    fn poll<T>(
+        &self,
+        deadline: Option<Instant>,
+        write: impl FnOnce() -> Poll<Result<T>>,
+    ) -> Poll<Result<T>> {
+        let stop = self.owner.stop.borrow();
+        if *stop {
+            return Poll::Ready(Err(Error::Closed));
+        }
+        self.scope
+            .with_held_connection(self.caller, || {
+                if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                    return Some(Poll::Ready(Err(Error::Unavailable)));
+                }
+                Some(write())
+            })
+            .unwrap_or(Poll::Ready(Err(Error::Closed)))
+    }
+
+    async fn read(
+        &self,
+        stream: &mut (impl Stream<Item = std::result::Result<Message, axum::Error>> + Unpin),
+    ) -> Result<Message> {
+        // Tungstenite can also flush queued output when reading control frames.
+        poll_fn(|cx| {
+            let deadline = *self.write_deadline.lock().map_err(|_| Error::Internal)?;
+            self.poll(deadline, || {
+                Pin::new(&mut *stream)
+                    .poll_next(cx)
+                    .map(|frame| frame.ok_or(Error::Closed)?.map_err(|_| Error::Closed))
+            })
+        })
+        .await
+    }
+
+    async fn write<S: Sink<Message> + Unpin>(
+        &self,
+        sink: &mut S,
+        mut message: Option<Message>,
+    ) -> Result<()> {
+        let deadline = Instant::now() + WRITE_TIMEOUT;
+        *self.write_deadline.lock().map_err(|_| Error::Internal)? = Some(deadline);
+        let result = tokio::time::timeout_at(deadline, async {
+            if message.is_some() {
+                poll_fn(|cx| {
+                    self.poll(Some(deadline), || {
+                        let mut sink = Pin::new(&mut *sink);
+                        std::task::ready!(sink.as_mut().poll_ready(cx))
+                            .map_err(|_| Error::Closed)?;
+                        if Instant::now() >= deadline.min(self.scope.expires_at()) {
+                            return Poll::Ready(Err(Error::Unavailable));
+                        }
+                        Poll::Ready(
+                            sink.start_send(message.take().expect("one browser frame"))
+                                .map_err(|_| Error::Closed),
+                        )
+                    })
+                })
+                .await?;
+            }
+            poll_fn(|cx| {
+                self.poll(Some(deadline), || {
+                    Pin::new(&mut *sink)
+                        .poll_flush(cx)
+                        .map_err(|_| Error::Closed)
+                })
+            })
+            .await
+        })
+        .await;
+        *self.write_deadline.lock().map_err(|_| Error::Internal)? = None;
+        result.map_err(|_| Error::Unavailable)?
+    }
+}
+
 async fn exchange(
     boundary: &mut Boundary,
     socket: WebSocket,
     deadline: Instant,
     upgraded: &AtomicBool,
+    browser: BrowserAuthority<'_>,
 ) -> Result<()> {
     let mut request = "ws://machine.invalid/api/v1/ws"
         .into_client_request()
@@ -196,10 +333,11 @@ async fn exchange(
         header::SEC_WEBSOCKET_PROTOCOL,
         axum::http::HeaderValue::from_static(PROTOCOL),
     );
+    let browser_input_bytes = websocket_input_bytes(browser.scope);
     let config = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
-        .max_write_buffer_size(INPUT_BYTES + 8192)
+        .max_write_buffer_size(browser_input_bytes + 8192)
         .max_message_size(Some(STATE_BYTES))
         .max_frame_size(Some(STATE_BYTES));
     let authority = boundary.fence.clone();
@@ -247,11 +385,13 @@ async fn exchange(
                     flush_control(&mut remote_send, authority.check.as_ref(), WRITE_TIMEOUT).await?;
                     continue;
                 }
-                message = browser_read.next() => message.ok_or(Error::Closed)?,
+                message = browser.read(&mut browser_read) => message?,
             };
-            let message = message.map_err(|_| Error::Closed)?;
             let message = match message {
-                Message::Text(text) => RemoteMessage::Text(text.as_str().into()),
+                Message::Text(text) => {
+                    check_browser_input(&text, browser_input_bytes)?;
+                    RemoteMessage::Text(text.as_str().into())
+                }
                 Message::Close(frame) => RemoteMessage::Close(frame.map(|frame| RemoteClose {
                     code: frame.code.into(),
                     reason: frame.reason.as_str().into(),
@@ -283,11 +423,11 @@ async fn exchange(
         loop {
             let message = tokio::select! { biased;
                 _ = &mut browser_close => {
-                    return flush_control(&mut browser_send, authority.check.as_ref(), WRITE_TIMEOUT).await;
+                    return browser.write(&mut browser_send, None).await;
                 }
                 changed = flush_browser.changed() => {
                     changed.map_err(|_| Error::Closed)?;
-                    flush_control(&mut browser_send, authority.check.as_ref(), WRITE_TIMEOUT).await?;
+                    browser.write(&mut browser_send, None).await?;
                     continue;
                 }
                 message = remote_read.next() => message.ok_or(Error::Closed)?,
@@ -318,11 +458,15 @@ async fn exchange(
             if !(authority.check)() {
                 return Err(Error::Closed);
             }
+            #[cfg(test)]
+            {
+                let after = browser.owner.after_browser_check.lock().unwrap().take();
+                if let Some(after) = after {
+                    after();
+                }
+            }
             let closing = matches!(message, Message::Close(_));
-            tokio::time::timeout(WRITE_TIMEOUT, browser_send.send(message))
-                .await
-                .map_err(|_| Error::Unavailable)?
-                .map_err(|_| Error::Closed)?;
+            browser.write(&mut browser_send, Some(message)).await?;
             if closing {
                 let _ = remote_closing.send(());
                 tokio::time::sleep(WRITE_TIMEOUT).await;
@@ -337,6 +481,67 @@ async fn exchange(
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn browser_read_cannot_flush_output_after_the_shared_write_deadline() {
+        use crate::runtime::{
+            bridge::test_client,
+            http::AgentHttpFixture,
+            machines::{link, scope::Epoch},
+        };
+
+        let a = AgentHttpFixture::new().await;
+        let b = AgentHttpFixture::new().await;
+        let grant = CallerGrant::new(
+            a.server.shared.auth.clone(),
+            a.server.shared.clients.clone(),
+            a.secret(),
+        )
+        .unwrap();
+        let (peer, caps, nonce, mux, wire, incoming) =
+            test_client::attach(b.config.state_dir.clone())
+                .await
+                .unwrap();
+        let (link, mut wire) = link::start_wire(peer, caps, nonce, mux, wire, incoming).unwrap();
+        let service = a.server.shared.machines.get().unwrap();
+        let epoch = Epoch::new(sodashitsu_domain::new_id().unwrap()).unwrap();
+        let scope = service
+            .scopes
+            .open(&grant, &epoch, link.clone())
+            .await
+            .unwrap();
+        {
+            let browser = BrowserAuthority {
+                owner: &service.relay,
+                scope: &scope,
+                caller: &grant,
+                write_deadline: std::sync::Mutex::new(None),
+            };
+            tokio::time::pause();
+            let mut sink =
+                futures_util::sink::unfold((), |(), _| std::future::pending::<Result<()>>());
+            let mut write = std::pin::pin!(
+                browser.write(&mut sink, Some(Message::Text("pending form".into())))
+            );
+            assert!(futures_util::poll!(&mut write).is_pending());
+            tokio::time::advance(WRITE_TIMEOUT + Duration::from_millis(1)).await;
+            assert!(scope.check(&grant).is_ok());
+            let mut input = futures_util::stream::iter([Ok(Message::Ping(vec![7].into()))]);
+            assert!(matches!(
+                browser.read(&mut input).await,
+                Err(Error::Unavailable)
+            ));
+            assert!(
+                matches!(input.next().await, Some(Ok(Message::Ping(bytes))) if bytes.as_ref() == [7])
+            );
+            assert_eq!(write.await, Err(Error::Unavailable));
+            tokio::time::resume();
+        }
+        a.finish().await;
+        link.stop();
+        assert!(wire.wait().await.complete);
+        b.finish().await;
+    }
 
     #[tokio::test]
     async fn websocket_peer_header_budget_applies_before_native_frames() {

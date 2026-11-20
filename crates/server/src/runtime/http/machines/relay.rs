@@ -116,12 +116,13 @@ async fn websocket(
         if single(&headers, "sec-websocket-protocol").is_none() {
             return Err(Error::InvalidInput);
         }
+        let input_bytes = proxy::websocket_input_bytes(&scope);
         let upgrade = upgrade
             .protocols([proxy::PROTOCOL])
             .read_buffer_size(4096)
             .write_buffer_size(0)
-            .max_message_size(proxy::INPUT_BYTES)
-            .max_frame_size(proxy::INPUT_BYTES)
+            .max_message_size(input_bytes)
+            .max_frame_size(input_bytes)
             .max_write_buffer_size(crate::runtime::ws::STATE_BYTES + 8192);
         if upgrade.selected_protocol().map(|value| value.as_bytes())
             != Some(proxy::PROTOCOL.as_bytes())

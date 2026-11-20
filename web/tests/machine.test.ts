@@ -52,7 +52,7 @@ describe('current machine contract', () => {
 
   it('opens a machine that advertises the operator request service', async () => {
     const offered = { ...grant, capabilities: [...grant.capabilities, 'files-read-v1',
-      'work-read-v1', 'agent-observe-v1', 'operator-requests-v1'] };
+      'work-read-v1', 'agent-observe-v1', 'operator-requests-v1', 'pane-questions-v1'] };
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(offered));
     const client = new MachineClient(fetcher);
     await expect(client.open(runtime, machineCatalog(catalog).machines[0]!)).resolves.toEqual(offered);

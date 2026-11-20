@@ -71,6 +71,18 @@ fn read_id(params: Option<Value>) -> Result<Uuid, Error> {
     parse_id(&params.id).ok_or(Error::InvalidInput)
 }
 
+pub(super) fn response(params: Option<Value>) -> Result<(Uuid, Uuid, Option<Value>), Error> {
+    let params: AnswerParams = args(params)?;
+    let id = parse_id(&params.id).ok_or(Error::InvalidInput)?;
+    let run = parse_id(&params.run_id).ok_or(Error::InvalidInput)?;
+    let answers = match (params.action, params.answers) {
+        (AnswerAction::Answer, Some(answers)) => Some(answers),
+        (AnswerAction::Cancel, None) => None,
+        _ => return Err(Error::InvalidInput),
+    };
+    Ok((id, run, answers))
+}
+
 fn require(subscription: &Option<Subscription>) -> Result<&Screen, Error> {
     subscription
         .as_ref()
@@ -106,26 +118,7 @@ fn command(
             Ok(json!({"unsubscribed":true}))
         }
         Method::QuestionRespond => {
-            let params: AnswerParams = args(params)?;
-            let id = parse_id(&params.id).ok_or(Error::InvalidInput)?;
-            let run = parse_id(&params.run_id).ok_or(Error::InvalidInput)?;
-            let answers = match (params.action, params.answers) {
-                (AnswerAction::Answer, Some(answers)) => {
-                    sodashitsu_protocol::json::validate(
-                        &answers,
-                        sodashitsu_protocol::json::Limits {
-                            input_bytes: ANSWER_BYTES,
-                            output_bytes: ANSWER_BYTES,
-                            max_depth: 8,
-                            max_nodes: 4096,
-                        },
-                    )
-                    .map_err(|_| Error::ObservationLimit)?;
-                    Some(answers)
-                }
-                (AnswerAction::Cancel, None) => None,
-                _ => return Err(Error::InvalidInput),
-            };
+            let (id, run, answers) = response(params)?;
             require(subscription)?.respond(id, run, answers)?;
             Ok(json!({"accepted":true}))
         }

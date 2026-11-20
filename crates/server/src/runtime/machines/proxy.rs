@@ -31,7 +31,7 @@ use tokio::{
 mod operator;
 mod websocket;
 pub(in crate::runtime) use operator::OperatorFailure;
-pub(in crate::runtime) use websocket::{INPUT_BYTES, PROTOCOL};
+pub(in crate::runtime) use websocket::{PROTOCOL, websocket_input_bytes};
 
 pub(in crate::runtime) const BODY_LIMIT: usize = 4 * 1024 * 1024 + 8192;
 pub(in crate::runtime) const HEADER_BYTES: usize = 16 * 1024;
@@ -172,6 +172,8 @@ pub(in crate::runtime) struct Relay {
     before_send_pause: std::sync::Mutex<Option<RetirementPause>>,
     #[cfg(test)]
     after_data_check: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    #[cfg(test)]
+    after_browser_check: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 impl Relay {
     pub fn new(clients: Arc<Clients>, store: Arc<Store>, manager: manager::Handle) -> Arc<Self> {
@@ -189,6 +191,8 @@ impl Relay {
             before_send_pause: std::sync::Mutex::new(None),
             #[cfg(test)]
             after_data_check: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            after_browser_check: std::sync::Mutex::new(None),
         })
     }
     #[cfg(test)]
@@ -217,6 +221,20 @@ impl Relay {
     pub(in crate::runtime) fn after_next_data_check(&self, after: impl FnOnce() + Send + 'static) {
         assert!(
             self.after_data_check
+                .lock()
+                .unwrap()
+                .replace(Box::new(after))
+                .is_none()
+        );
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn after_next_browser_check(
+        &self,
+        after: impl FnOnce() + Send + 'static,
+    ) {
+        assert!(
+            self.after_browser_check
                 .lock()
                 .unwrap()
                 .replace(Box::new(after))

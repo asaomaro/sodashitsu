@@ -11,6 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::client::IntoClientRequest};
 
 mod machine_launch;
+mod pane_questions;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }

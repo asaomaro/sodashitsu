@@ -192,7 +192,10 @@ impl Pin {
         caller: &CallerGrant,
         publish: impl FnOnce() -> Option<T>,
     ) -> Option<T> {
-        self.with_held_scope(caller, || self.link.while_mux_connected(publish))
+        self.with_held_scope(caller, || {
+            self.link
+                .while_mux_connected(|| (Instant::now() < self.expires).then(publish).flatten())
+        })
     }
 
     /// The callback acquires the mux lock if it needs to poll the physical link.

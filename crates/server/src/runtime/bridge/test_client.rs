@@ -7,16 +7,23 @@ use sodashitsu_machines::{
 };
 use std::path::PathBuf;
 use uuid::Uuid;
-pub(in crate::runtime) async fn attach(
-    path: PathBuf,
-) -> Result<(
+type Attachment = (
     Uuid,
     Vec<String>,
     Uuid,
     mux::Handle,
     mux::Owner,
     tokio::sync::mpsc::Receiver<mux::Incoming>,
-)> {
+);
+
+pub(in crate::runtime) async fn attach(path: PathBuf) -> Result<Attachment> {
+    attach_with_io(path, |socket| Box::new(socket)).await
+}
+
+pub(in crate::runtime) async fn attach_with_io(
+    path: PathBuf,
+    wrap: impl FnOnce(tokio::net::UnixStream) -> io::BoxIo,
+) -> Result<Attachment> {
     let located = endpoint::Located::read(path).await?;
     let mut socket = located.connect().await?;
     let expected = located.record.instance();
@@ -54,7 +61,7 @@ pub(in crate::runtime) async fn attach(
     if server_instance_id != expected {
         return Err(Error::Unauthorized);
     }
-    let (handle, owner, incoming) = mux::start(Box::new(socket), nonce, decoder, encoder)?;
+    let (handle, owner, incoming) = mux::start(wrap(socket), nonce, decoder, encoder)?;
     Ok((expected, capabilities, nonce, handle, owner, incoming))
 }
 

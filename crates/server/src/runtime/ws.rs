@@ -22,6 +22,8 @@ use std::{
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod questions;
+#[cfg(target_os = "linux")]
+pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
 
 pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
 pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
@@ -45,6 +47,28 @@ struct Request {
     id: u32,
     method: Method,
     params: Option<serde_json::Value>,
+}
+
+fn parse_request(text: &str, limit: usize) -> Option<Request> {
+    let value = sodashitsu_protocol::json::parse(
+        text.as_bytes(),
+        sodashitsu_protocol::json::Limits {
+            input_bytes: limit,
+            output_bytes: limit,
+            max_depth: 12,
+            max_nodes: 4096,
+        },
+    )
+    .ok()?;
+    serde_json::from_value(value).ok()
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn is_question_response(text: &str) -> bool {
+    parse_request(text, QUESTION_RESPONSE_BYTES).is_some_and(|request| {
+        matches!(request.method, Method::QuestionRespond)
+            && questions::response(request.params).is_ok()
+    })
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -689,24 +713,15 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         let _ = tokio::time::timeout(Duration::from_secs(1), socket.flush()).await;
                         return;
                     }
-                    Message::Text(text) => match sodashitsu_protocol::json::parse(
-                        text.as_bytes(),
-                        sodashitsu_protocol::json::Limits {
-                            input_bytes: client_message_bytes(&shared),
-                            output_bytes: client_message_bytes(&shared),
-                            max_depth: 12,
-                            max_nodes: 4096,
-                        },
-                    )
-                    .ok()
-                    .and_then(|value| serde_json::from_value::<Request>(value).ok())
-                    {
-                        Some(request) => (request, text.len()),
-                        None => {
-                            code = 1008;
-                            break;
+                    Message::Text(text) => {
+                        match parse_request(&text, client_message_bytes(&shared)) {
+                            Some(request) => (request, text.len()),
+                            None => {
+                                code = 1008;
+                                break;
+                            }
                         }
-                    },
+                    }
                     _ => break,
                 };
                 let maximum = match request.method {
