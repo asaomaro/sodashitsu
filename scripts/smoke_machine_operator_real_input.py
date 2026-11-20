@@ -62,6 +62,7 @@ import shlex
 import subprocess
 import sys
 import tomllib
+from time import monotonic
 from uuid import UUID
 
 assert os.isatty(0) and os.isatty(1)
@@ -93,31 +94,36 @@ if ENGINE == "codex":
     if CODEX_STOP:
         runner = home / "codex-report"
         log = home / "hooks.ndjson"
-        runner.write_text("#!/usr/bin/python3\n" + f"SODACTL = {SODACTL!r}\nLOG = {str(log)!r}\n" + """
-import json, subprocess, sys
+        runner.write_text("#!/usr/bin/python3\n" + f"LOG = {str(log)!r}\n" + """
+import json, os, stat, sys
+assert stat.S_ISFIFO(os.fstat(0).st_mode)
 payload = sys.stdin.buffer.read(128 * 1024 + 1)
+assert len(payload) <= 128 * 1024
 event = json.loads(payload)
-subprocess.run([SODACTL, "agent", "report-hook", "--engine", "codex"],
-               input=payload, stdout=subprocess.DEVNULL, check=True, timeout=2)
 fields = {name: event[name] for name in ("hook_event_name", "session_id", "turn_id", "stop_hook_active")
           if name in event}
 if event["hook_event_name"] == "Stop":
-    fields["stdout"] = "{}"
-    print(fields["stdout"])
+    print("{}")
 with open(LOG, "a") as log:
     log.write(json.dumps(fields) + "\\n")
 """)
         runner.chmod(0o700)
         hooks = data / "hooks.json"
-        command = str(runner)
-        events = ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")
+        report = shlex.quote(SODACTL) + " agent report-hook --engine codex"
+        stop_stdout = shlex.quote(str(home / "codex-stop-stdout"))
+        stop_report = f"( {report}; printf '{{}}\\n' ) | /usr/bin/tee {stop_stdout}"
+        commands = {event: [stop_report if event == "Stop" else report, str(runner)]
+                    for event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")}
         hooks.write_text(json.dumps({"hooks": {
-            event: [{"hooks": [{"type":"command", "command":command}]}] for event in events
+            event: [{"hooks": [{"type":"command", "command": value} for value in handlers]}]
+            for event, handlers in commands.items()
         }}))
 
         def configured_hooks():
             with subprocess.Popen([BINARY, "app-server"], env=env, cwd=cwd,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+                pending = bytearray()
+
                 def exchange(method, params=None, request_id=None):
                     request = {"method": method}
                     if params is not None:
@@ -128,10 +134,22 @@ with open(LOG, "a") as log:
                     proc.stdin.flush()
                     if request_id is None:
                         return
-                    while select.select([proc.stdout], [], [], 5)[0]:
-                        response = json.loads(proc.stdout.readline())
-                        if response.get("id") == request_id:
-                            return response["result"]
+                    deadline = monotonic() + 5
+                    while monotonic() < deadline:
+                        if b"\n" in pending:
+                            line, _, rest = pending.partition(b"\n")
+                            pending[:] = rest
+                            response = json.loads(line)
+                            if response.get("id") == request_id:
+                                return response["result"]
+                            continue
+                        if not select.select([proc.stdout], [], [], max(0, deadline - monotonic()))[0]:
+                            break
+                        data = os.read(proc.stdout.fileno(), 4096)
+                        if not data:
+                            break
+                        pending.extend(data)
+                        assert len(pending) <= 128 * 1024
                     raise TimeoutError(method)
                 try:
                     exchange("initialize", {"clientInfo":{"name":"sodashitsu-private-smoke","version":"1.0.0"}}, 0)
@@ -141,8 +159,9 @@ with open(LOG, "a") as log:
                     proc.terminate()
 
         entries = configured_hooks()
-        assert len(entries) == len(events)
-        assert all(item["sourcePath"] == str(hooks) and item["command"] == command
+        assert len(entries) == sum(map(len, commands.values()))
+        expected = {command for handlers in commands.values() for command in handlers}
+        assert all(item["sourcePath"] == str(hooks) and item["command"] in expected
                    and item["trustStatus"] == "untrusted" for item in entries)
         with (data / "config.toml").open("a") as config:
             for item in entries:
@@ -234,7 +253,8 @@ def wait_for_official_input(engine, aurl, owner, root, locations):
         if engine == "codex":
             submission, = [item for item in hook_events(path) if item["hook_event_name"] == "UserPromptSubmit"]
             assert event["turn_id"] == submission["turn_id"] and event["session_id"] == submission["session_id"]
-            assert event["stdout"] == "{}"
+            stdout = folder / "codex-stop-stdout"
+            ssh.until(lambda: stdout.exists() and stdout.read_text() == "{}\n", 3)
             print(json.dumps({"sdk": sdk, "codex": (folder / "hook-version").read_text(),
                               "matching_official_turn": True, "trusted_stop_stdout": {}}), flush=True)
         notified[pane] = (monotonic(), event["session_id"])
