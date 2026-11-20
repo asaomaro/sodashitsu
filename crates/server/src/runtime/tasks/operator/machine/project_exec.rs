@@ -28,6 +28,8 @@ pub(in crate::runtime::tasks) struct Jobs {
     live: Mutex<Live>,
     #[cfg(test)]
     before_launch: Mutex<Option<super::super::super::tests::OperatorPause>>,
+    #[cfg(test)]
+    before_publication: Mutex<Option<super::super::super::tests::EditResponsePause>>,
 }
 
 #[derive(Default)]
@@ -43,6 +45,8 @@ impl Jobs {
             live: Mutex::new(Live::default()),
             #[cfg(test)]
             before_launch: Mutex::new(None),
+            #[cfg(test)]
+            before_publication: Mutex::new(None),
         }
     }
 
@@ -168,6 +172,25 @@ enum RequestAction {
 
 impl Broker {
     #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_exec_publication(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        let previous = self
+            .operator_exec
+            .before_publication
+            .lock()
+            .unwrap()
+            .replace(super::super::super::tests::EditResponsePause { entered, release });
+        assert!(previous.is_none());
+        (observed, resume)
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime::tasks) fn hold_operator_project_io_for_exec_test(
         &self,
     ) -> tokio::sync::OwnedSemaphorePermit {
@@ -178,8 +201,6 @@ impl Broker {
             .unwrap()
     }
 
-    // The bridge is wired in the following task.
-    #[allow(dead_code)]
     pub(in crate::runtime) async fn machine_operator_exec(
         self: &Arc<Self>,
         actor: &Actor,
@@ -291,6 +312,45 @@ impl Broker {
             exec_id: key.exec,
             result: state.as_ref().clone(),
         })
+    }
+
+    pub(in crate::runtime) async fn confirm_operator_exec_reply(
+        self: &Arc<Self>,
+        actor: &Actor,
+        request: &wire::Request,
+        deadline: Instant,
+    ) -> Result<()> {
+        #[cfg(test)]
+        {
+            let pause = self.operator_exec.before_publication.lock().unwrap().take();
+            if let Some(pause) = pause {
+                let _ = pause.entered.send(());
+                let _ = pause.release.await;
+            }
+        }
+        let scope = request.scope;
+        let mut access = self.project_file_access(
+            actor,
+            scope.workspace_id,
+            scope.request_id,
+            scope.run_id,
+            &request.claim,
+        )?;
+        access.deadline = access.deadline.min(deadline);
+        let exec = request.exec_id;
+        self.in_project_file_access(
+            access,
+            |_, _| Ok(()),
+            move |broker, access, records, _| {
+                let record = access.current_record(broker, records)?;
+                if record.executions.iter().any(|entry| entry.id == exec) {
+                    Ok(())
+                } else {
+                    Err(Error::NotFound)
+                }
+            },
+        )
+        .await
     }
 
     fn authorized_execution(&self, access: &ProjectAccess, key: Key) -> Result<()> {

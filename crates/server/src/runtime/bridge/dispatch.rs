@@ -38,8 +38,8 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
     }
     if kind == ChannelKind::OperatorRequests {
         use sodashitsu_tasks::machine_operator::{
-            PATH, project_edit, project_git_commit_diff, project_git_history, project_git_status,
-            project_git_worktree_diff,
+            PATH, project_edit, project_exec, project_git_commit_diff, project_git_history,
+            project_git_status, project_git_worktree_diff,
         };
         return method == Method::POST
             && (path == PATH
@@ -47,7 +47,8 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
                 || path == project_git_history::PATH
                 || path == project_git_status::PATH
                 || path == project_git_worktree_diff::PATH
-                || project_edit::Kind::from_path(path).is_some());
+                || project_edit::Kind::from_path(path).is_some()
+                || project_exec::Kind::from_path(path).is_some());
     }
     if kind != ChannelKind::Http {
         return false;

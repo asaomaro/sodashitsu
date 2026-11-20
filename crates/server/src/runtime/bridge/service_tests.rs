@@ -11,6 +11,8 @@ use tokio::{
     net::UnixStream,
 };
 use uuid::Uuid;
+
+mod operator_exec;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }

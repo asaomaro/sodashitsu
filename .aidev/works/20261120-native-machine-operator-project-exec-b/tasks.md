@@ -12,7 +12,7 @@
   対象: `runtime/project_exec` と `runtime/tasks/operator/machine`、仕事の終了を持つ `runtime/tasks/owner.rs`。
   点検: 起動を一度しか予約しない。起動直前の認可、受付と結果の境界、キャンセル後も回収まで待つ。状態とメモリの上限、終了時の所有。
   検証: 同時開始、取り違えた入力、未受付の枠不足、期限と回収、観測なし開始、起動直前の失効で子が作られず、実行後の停止で回収まで枠を保持することと、サーバー終了時の回収。依頼のID上限16件で新規を拒否し同一IDを扱うこと、全体の結果詳細16件を超えても既知IDは再実行せず、同一開始・照会・停止は保持期限切れ、変更した開始は衝突すること。
-- [ ] T3: 既存のOperatorRequests端末チャネルに専用入口を登録する。
+- [x] T3: 既存のOperatorRequests端末チャネルに専用入口を登録する。
   依存: T2
   AC: AC1, AC2, AC3
   対象: `runtime/bridge/dispatch.rs` と `runtime/bridge/dispatch/operator.rs`。

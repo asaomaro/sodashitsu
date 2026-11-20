@@ -6,8 +6,8 @@ use axum::{
     routing::post,
 };
 use sodashitsu_tasks::machine_operator::{
-    self, PATH, REQUEST_BYTES, project_edit, project_git_commit_diff, project_git_history,
-    project_git_status, project_git_worktree_diff,
+    self, PATH, REQUEST_BYTES, project_edit, project_exec, project_git_commit_diff,
+    project_git_history, project_git_status, project_git_worktree_diff,
 };
 use std::{sync::Arc, time::Instant};
 
@@ -18,6 +18,9 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route(Kind::Read.path(), post(edit))
         .route(Kind::Save.path(), post(edit))
         .route(Kind::Status.path(), post(edit))
+        .route(project_exec::Kind::Start.path(), post(exec))
+        .route(project_exec::Kind::Status.path(), post(exec))
+        .route(project_exec::Kind::Cancel.path(), post(exec))
         .route(project_git_commit_diff::PATH, post(git_commit_diff))
         .route(project_git_history::PATH, post(git_history))
         .route(project_git_status::PATH, post(git_status))
@@ -31,6 +34,10 @@ async fn execute(State(shared): State<Arc<Shared>>, request: Request) -> Respons
 
 async fn edit(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     response(execute_edit(&shared, request).await)
+}
+
+async fn exec(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    response(execute_exec(&shared, request).await)
 }
 
 async fn git_commit_diff(State(shared): State<Arc<Shared>>, request: Request) -> Response {
@@ -148,6 +155,58 @@ async fn execute_edit(
     reply
         .encode_for(&request)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn execute_exec(
+    shared: &Shared,
+    request: Request,
+) -> std::result::Result<String, StatusCode> {
+    let actor = shared.actor.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
+    let tasks = shared.extensions.tasks().ok_or(StatusCode::NOT_FOUND)?;
+    if !has_json_content(&request) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let kind = project_exec::Kind::from_path(request.uri().path()).ok_or(StatusCode::NOT_FOUND)?;
+    let slot = if kind == project_exec::Kind::Start {
+        Some(
+            shared
+                .operator_exec_bodies
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?,
+        )
+    } else {
+        None
+    };
+    let bytes = tokio::time::timeout(
+        machine_operator::project_read::IO_TIMEOUT,
+        to_bytes(request.into_body(), kind.request_bytes()),
+    )
+    .await
+    .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    let request = project_exec::Request::parse(kind, &bytes).map_err(|error| match error {
+        sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::BAD_REQUEST,
+    })?;
+    drop(bytes);
+    drop(slot);
+    let deadline = Instant::now() + machine_operator::project_read::IO_TIMEOUT;
+    let reply = tasks
+        .machine_operator_exec(actor, &request)
+        .await
+        .map_err(status)?;
+    let encoded = reply
+        .encode_for(&request)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tasks
+        .confirm_operator_exec_reply(actor, &request, deadline)
+        .await
+        .map_err(status)?;
+    if !actor.current() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(encoded)
 }
 
 async fn execute_git_history(
