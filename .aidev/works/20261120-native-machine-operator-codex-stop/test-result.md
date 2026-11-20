@@ -87,3 +87,12 @@ Traceback (most recent call last):
     raise Empty
 _queue.Empty
 ```
+
+## 最終ビルド
+
+独立したworktreeの `6a9f20e` で `aidev smoke` 3本が成功した。
+
+- `--machine-operator-codex-stop` はCodexが渡す元のFIFOを継承する製品フック全体のstdoutが `{}\n` だけであることを検査した。実Codex 0.166.0の両runで、初回と追加をモデルで受け取った。公式StopからRust SDKは2.144秒、Node SDKは2.376秒後に追加を依頼した。実画面へ手入力した下書きでは次の指示がqueuedのままだった。
+- `--machine-operator-real-input` は両SDKによる両エンジンの初回指示と、両SDKによるClaude Codeの通常の追加指示をモデルで受け取った。
+- `--machine-operator-deferred-claude` は公式通知から17秒以上経過した両会話で、同じ指示IDの追加をモデルで受け取った。
+- 元のFIFOを使った旧製品の負対照でも両会話のStopログは記録され、同じIDがqueuedのままモデルには届かず、期限で失敗した。

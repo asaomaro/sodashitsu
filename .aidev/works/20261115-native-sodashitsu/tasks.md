@@ -100,14 +100,14 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T4 | 2 | 0 | 0 | 0 | 2 |
 | T5 | 2 | 0 | 0 | 0 | 2 |
 | T6 | 2 | 0 | 0 | 0 | 2 |
-| T7 | 15 | 1 | 0 | 1 | 17 |
+| T7 | 16 | 0 | 0 | 1 | 17 |
 | T8 | 10 | 1 | 0 | 9 | 20 |
 | T9 | 0 | 1 | 0 | 3 | 4 |
 | T10 | 0 | 0 | 0 | 4 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 0 | 0 | 3 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 38 | 6 | 0 | 23 | 67 |
+| 合計 | 39 | 5 | 0 | 23 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -170,7 +170,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T7.10 | Codex・Claude Codeに同梱MCPを自動登録 | 受入済 | [検証](../20261120-native-machine-operator-engine-mcp/test-result.md) |
 | T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 受入済 | [検証](../20261120-native-machine-operator-project-skill-mcp/test-result.md) |
 | T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 受入済 | 両SDKの4実PTYと実OpenSSHで共有・版競合・領域差し替え・返信喪失・失効を確認した。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md) |
-| T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 部分受入 | 両SDKでClaude Code・Codexの初回指示と、Claude Codeの短時間・長時間待機後の追加指示が実モデル経路へ届いた。残りはCodexの公式Stopからの追加入力。 [実入力](../20261120-native-machine-operator-real-initial/test-result.md) [画面観測](../20261120-native-machine-operator-live-ready-screen/test-result.md) [長時間待機](../20261120-native-machine-operator-deferred-claude/test-result.md) |
+| T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 受入済 | 両SDKで両エンジンの初回指示と追加指示が実モデル経路へ届いた。Claude Codeの長時間待機とCodexの公式Stopの後、同じ会話への一回だけの配送を確認した。 [検証](../20261120-native-machine-operator-codex-stop/test-result.md) |
 | T7.14 | 拡張と専用デスクトップの接続 | 未受入 | 表示・通知等をT10の実デスクトップに結線し、認可・切断・終了を確認する。 |
 | T7.15 | プラグインアプリの画面・操作とplugin CLI | 受入済 | T8のpluginCLIに対応。操作の一覧・実行・結果照会まで。[検証](../20261116-native-plugin-applications/test-result.md) |
 | T7.16 | 拡張の成果物登録・取得とVue導線 | 受入済 | [検証](../20261117-native-extension-artifacts/test-result.md) |
@@ -384,3 +384,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、現行の実Claude Code・Codexの空の入力欄を通常の担当観測で識別できるようにした。** 両SDKの4実runで、公式報告が無いときの画面由来のIdleと手入力後の非Idleを確認した。待機中に指示を送る認可は既存の条件で引き続き判断する。長時間待機の指示とCodexの自動追加入力はT7.13に残る。 [検証](../20261120-native-machine-operator-live-ready-screen/test-result.md)
 
 **T7で、Claude Codeが長く待機した後の追加入力を受け入れた。** RustとNode.jsの両SDKで、公式通知を確認して17秒以上経った同じ会話に、元の指示IDの入力が一回ずつ届いた。前面と実行ファイル、空欄、認可を実書き込みに結びつけた。T7.13はCodexの公式Stopからの追加入力を待っている。 [検証](../20261120-native-machine-operator-deferred-claude/test-result.md)
+
+**T7.13の実モデル経路を受け入れた。** 配布ビルドでCodexの信頼済み公式StopとClaude Codeの短時間・長時間待機を両SDKから確認した。計39/67項目を受入済みとした。T7.14はデスクトップ連携を待つ。 [検証](../20261120-native-machine-operator-codex-stop/test-result.md)
