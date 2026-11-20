@@ -3,7 +3,9 @@ use crate::runtime::machines::proxy::OperatorFailure;
 use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
 use sodashitsu_tasks::machine_operator::{self as wire, project_edit, project_list, project_read};
-use sodashitsu_workspace_files::{pane_edit, pane_git_status, pane_listing, pane_search};
+use sodashitsu_workspace_files::{
+    pane_edit, pane_git_status, pane_git_worktree_diff, pane_listing, pane_search,
+};
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
@@ -22,6 +24,7 @@ pub(super) async fn serve(
         Operation::ProjectList => ProjectOperation::List,
         Operation::ProjectSearch => ProjectOperation::Search,
         Operation::ProjectGitStatus => ProjectOperation::GitStatus,
+        Operation::ProjectGitWorktreeDiff => ProjectOperation::GitWorktreeDiff,
         Operation::ProjectEditRead => ProjectOperation::Edit(pane_edit::Kind::Read),
         Operation::ProjectEditSave => ProjectOperation::Edit(pane_edit::Kind::Save),
         Operation::ProjectEditStatus => ProjectOperation::Edit(pane_edit::Kind::Status),
@@ -135,12 +138,14 @@ enum ProjectOperation {
     List,
     Search,
     GitStatus,
+    GitWorktreeDiff,
     Edit(pane_edit::Kind),
 }
 
 enum ProjectQuery {
     Observe(FileRequest),
     GitStatus,
+    GitWorktreeDiff(pane_git_worktree_diff::Selection),
     Edit(pane_edit::Request),
 }
 
@@ -148,6 +153,7 @@ impl ProjectOperation {
     fn request_line_bytes(&self) -> usize {
         match self {
             Self::Edit(kind) => kind.request_line_bytes(),
+            Self::GitWorktreeDiff => pane_git_worktree_diff::REQUEST_LINE_BYTES,
             _ => local::REQUEST_LINE_BYTES,
         }
     }
@@ -167,6 +173,10 @@ impl ProjectOperation {
             }
             Self::GitStatus => {
                 return pane_git_status::valid_request(line).then_some(ProjectQuery::GitStatus);
+            }
+            Self::GitWorktreeDiff => {
+                return pane_git_worktree_diff::parse_request(line)
+                    .map(ProjectQuery::GitWorktreeDiff);
             }
             Self::Edit(kind) => {
                 return pane_edit::Request::parse(*kind, line).map(ProjectQuery::Edit);
@@ -208,6 +218,16 @@ async fn execute(
                     _ => failure(error),
                 })?;
             pane_git_status::encode_reply(reply.changes())
+        }
+        ProjectQuery::GitWorktreeDiff(selection) => {
+            let reply = access
+                .git_worktree_diff(broker, &selection, deadline)
+                .await
+                .map_err(|error| match error {
+                    Error::Conflict => Failure::Conflict,
+                    _ => failure(error),
+                })?;
+            selection.encode_reply(reply.diff())
         }
         ProjectQuery::Edit(request) => {
             let reply =

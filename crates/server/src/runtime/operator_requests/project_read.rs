@@ -14,12 +14,15 @@ use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
-        self as wire, project_edit as edit, project_git_status as git_status, project_list as list,
-        project_read as read, project_search as search,
+        self as wire, project_edit as edit, project_git_status as git_status,
+        project_git_worktree_diff as git_diff, project_list as list, project_read as read,
+        project_search as search,
     },
     operator::Location,
 };
-use sodashitsu_workspace_files::{operator_search::Filter, pane_edit};
+use sodashitsu_workspace_files::{
+    operator_search::Filter, pane_edit, pane_git_worktree_diff::Selection,
+};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -274,6 +277,41 @@ impl Access {
             registration
                 .relay
                 .operator_project_git_status(
+                    &registration.pin,
+                    &registration.caller,
+                    request,
+                    Arc::clone(&self.slot),
+                    deadline,
+                    Arc::clone(&self.scope.run),
+                )
+                .await
+        })
+        .await
+    }
+
+    pub(in crate::runtime) async fn git_worktree_diff(
+        &self,
+        broker: &Broker,
+        selection: &Selection,
+        deadline: tokio::time::Instant,
+    ) -> Result<git_diff::Reply> {
+        self.observe(broker, deadline, async |registration, read_id, deadline| {
+            let claim = wire::Claim::new(*registration.claim.bytes())
+                .map_err(|_| OperatorFailure::Before(Error::Internal))?;
+            let request = git_diff::Request {
+                query: git_diff::Query {
+                    workspace_id: registration.workspace,
+                    request_id: registration.request,
+                    run_id: registration.location.run,
+                    read_id,
+                    mode: selection.mode,
+                    path: selection.path.clone(),
+                },
+                claim,
+            };
+            registration
+                .relay
+                .operator_project_git_worktree_diff(
                     &registration.pin,
                     &registration.caller,
                     request,

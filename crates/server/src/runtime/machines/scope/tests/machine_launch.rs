@@ -169,11 +169,28 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         sodashitsu_protocol::pane_invocation::project_read::encode_request("notes.md").unwrap();
     let first_read = current.project_request(Some(&request));
     tokio::pin!(first_read);
+    use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply};
+    use sodashitsu_workspace_files::{
+        GitDiffMode, git_worktree::WorktreeDiff, pane_git_worktree_diff::Selection,
+    };
+    let selected = Selection {
+        mode: GitDiffMode::Staged,
+        path: None,
+    };
+    let diff_body = selected.encode_request().unwrap();
+    let first_diff = current.project_exchange(Operation::ProjectGitWorktreeDiff, Some(&diff_body));
+    tokio::pin!(first_diff);
     assert!(
         tokio::time::timeout(Duration::from_millis(150), &mut first_read)
             .await
             .is_err(),
         "the first CLI request must wait for the reserved PTY to attach"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), &mut first_diff)
+            .await
+            .is_err(),
+        "Git diff must wait for the reserved PTY to attach"
     );
     install.send(()).unwrap();
     let receipt = outcome(&a, grant.id(), &operation).await;
@@ -194,7 +211,19 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             .is_err(),
         "the first CLI request must wait for the original finish acknowledgement"
     );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), &mut first_diff)
+            .await
+            .is_err(),
+        "Git diff must wait for the original finish acknowledgement"
+    );
     confirm_finish.send(()).unwrap();
+    let (ack, result) = first_diff.await;
+    assert_eq!(ack, Reply::Running(target));
+    assert_eq!(
+        selected.parse_reply(&result),
+        Some(WorktreeDiff::NotRepository)
+    );
     let (ack, body) = first_read.await;
     assert_eq!(
         ack,
@@ -413,6 +442,40 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             Reply::parse(&bytes),
             Some(Reply::Rejected(Failure::InvalidRequest))
         );
+        use sodashitsu_workspace_files::{
+            GitDiffMode, git_worktree::WorktreeDiff, pane_git_worktree_diff::Selection,
+        };
+        let selected = Selection {
+            mode: GitDiffMode::Staged,
+            path: None,
+        };
+        let body = selected.encode_request().unwrap();
+        assert_eq!(
+            normal
+                .project_exchange(Operation::ProjectGitWorktreeDiff, None)
+                .await
+                .0,
+            Reply::Rejected(Failure::StalePane)
+        );
+        let (ack, bytes) = valid
+            .project_exchange(Operation::ProjectGitWorktreeDiff, Some(&body))
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            selected.parse_reply(&bytes),
+            Some(WorktreeDiff::NotRepository)
+        );
+        let (ack, bytes) = valid
+            .project_exchange(
+                Operation::ProjectGitWorktreeDiff,
+                Some(b"{\"version\":1,\"mode\":\"unstaged\",\"path\":\"../outside\"}\n"),
+            )
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            Reply::parse(&bytes),
+            Some(Reply::Rejected(Failure::InvalidRequest))
+        );
         let mut duplicate = request.clone();
         duplicate.extend_from_slice(&request);
         let (ack, body) = valid.project_request(Some(&duplicate)).await;
@@ -439,6 +502,14 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         .await
         .unwrap();
     assert_eq!(read.await.unwrap().unwrap_err(), Error::Closed);
+    let (ack, result) = current
+        .project_exchange(Operation::ProjectGitWorktreeDiff, Some(&diff_body))
+        .await;
+    assert!(matches!(
+        ack,
+        Reply::Rejected(Failure::StalePane | Failure::Unauthorized)
+    ));
+    assert!(result.is_empty());
     let (mut read_b, release_b) = b
         .server
         .shared
@@ -1802,13 +1873,16 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
 ) {
     use crate::runtime::machines::proxy::OperatorFailure;
     use sodashitsu_machines::control::{Control, OPERATOR_REQUESTS_CAPABILITY};
-    use sodashitsu_tasks::machine_operator::{Claim, project_edit, project_git_status};
+    use sodashitsu_tasks::machine_operator::{
+        Claim, project_edit, project_git_status, project_git_worktree_diff,
+    };
     use sodashitsu_workspace_files as files;
 
     let service = a.server.shared.machines.get().unwrap();
     enum Request {
         Save { expires_first: bool },
         GitStatus,
+        GitWorktreeDiff,
     }
     for operation in [
         Request::Save {
@@ -1818,6 +1892,7 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
             expires_first: false,
         },
         Request::GitStatus,
+        Request::GitWorktreeDiff,
     ] {
         let expires_first = matches!(
             operation,
@@ -1825,6 +1900,7 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
                 expires_first: true
             }
         );
+        let times_out = matches!(operation, Request::GitWorktreeDiff);
         let (entered, joining) = oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
         let ((link, mut owner, mut remote), _) = raw_with_capabilities(
@@ -1857,6 +1933,8 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
         let request_id = || Id::parse(&id().to_string()).unwrap();
         let wait = if expires_first {
             Duration::from_millis(350)
+        } else if times_out {
+            WAIT + Duration::from_secs(2)
         } else {
             WAIT
         };
@@ -1884,6 +1962,25 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
                         .await
                         .map(|_| ())
                 }
+                Request::GitWorktreeDiff => {
+                    let request = project_git_worktree_diff::Request {
+                        query: project_git_worktree_diff::Query {
+                            workspace_id: request_id(),
+                            request_id: request_id(),
+                            run_id: request_id(),
+                            read_id: request_id(),
+                            mode: files::GitDiffMode::Unstaged,
+                            path: None,
+                        },
+                        claim,
+                    };
+                    relay
+                        .operator_project_git_worktree_diff(
+                            &pin, &caller, request, permit, deadline, run,
+                        )
+                        .await
+                        .map(|_| ())
+                }
                 Request::GitStatus => {
                     let request = project_git_status::Request {
                         query: project_git_status::Query {
@@ -1904,16 +2001,24 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
         assert!(
             matches!(remote.read().await.control(), Ok(Control::Open { realm_id, kind: ChannelKind::OperatorRequests, .. }) if realm_id == realm)
         );
-        if !expires_first {
+        if !expires_first && !times_out {
             link.stop();
         }
-        let result = tokio::time::timeout(WAIT, exchange).await.unwrap().unwrap();
+        let result = tokio::time::timeout(wait + Duration::from_secs(1), exchange)
+            .await
+            .unwrap()
+            .unwrap();
         if expires_first {
             assert!(matches!(
                 result,
                 Err(OperatorFailure::Before(Error::Unavailable))
             ));
             link.stop();
+        } else if times_out {
+            assert!(matches!(
+                result,
+                Err(OperatorFailure::Before(Error::OutcomeUnknown))
+            ));
         } else {
             assert!(matches!(
                 result,

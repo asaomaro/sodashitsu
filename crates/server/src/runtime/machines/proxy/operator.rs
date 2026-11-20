@@ -4,7 +4,9 @@ use super::{
 };
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_protocol::git_history::REPLY_BYTES;
-use sodashitsu_tasks::machine_operator::{self as wire, Reply, project_edit, project_git_status};
+use sodashitsu_tasks::machine_operator::{
+    self as wire, Reply, project_edit, project_git_status, project_git_worktree_diff,
+};
 use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -71,34 +73,70 @@ impl Relay {
         deadline: Instant,
         run: Arc<BindingRun>,
     ) -> std::result::Result<project_git_status::Reply, OperatorFailure> {
+        self.exchange_project_git(
+            scope,
+            caller,
+            project_git_status::PATH,
+            ProjectReadLease {
+                _slot: slot,
+                deadline,
+                run,
+            },
+            || request.encode(),
+            |body| project_git_status::Reply::parse_for(&request, body),
+        )
+        .await
+    }
+
+    pub(in crate::runtime) async fn operator_project_git_worktree_diff(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_git_worktree_diff::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_git_worktree_diff::Reply, OperatorFailure> {
+        self.exchange_project_git(
+            scope,
+            caller,
+            project_git_worktree_diff::PATH,
+            ProjectReadLease {
+                _slot: slot,
+                deadline,
+                run,
+            },
+            || request.encode(),
+            |body| project_git_worktree_diff::Reply::parse_for(&request, body),
+        )
+        .await
+    }
+
+    async fn exchange_project_git<T>(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        path: &'static str,
+        lease: ProjectReadLease,
+        encode: impl FnOnce() -> sodashitsu_tasks::Result<String>,
+        decode: impl FnOnce(&[u8]) -> sodashitsu_tasks::Result<T>,
+    ) -> std::result::Result<T, OperatorFailure> {
         use OperatorFailure::{Before, Unconfirmed};
 
         let exchange = Exchange::Operator {
             limit: REPLY_BYTES,
             mutates: false,
             connection: None,
-            run: Some(run.clone()),
+            run: Some(Arc::clone(&lease.run)),
             use_held_login: true,
         };
         self.check_operator_exchange(scope, caller, &exchange)?;
-        let body = request.encode().map_err(|_| Before(Error::InvalidInput))?;
-        let http = operator_http(project_git_status::PATH, body)?;
+        let body = encode().map_err(|_| Before(Error::InvalidInput))?;
+        let http = operator_http(path, body)?;
         let reply = self
-            .send_operator(
-                scope,
-                caller,
-                http,
-                &exchange,
-                Some(ProjectReadLease {
-                    _slot: slot,
-                    deadline,
-                    run,
-                }),
-            )
+            .send_operator(scope, caller, http, &exchange, Some(lease))
             .await?;
-        let data =
-            project_git_status::Reply::parse_for(&request, &operator_body(reply, false, true)?)
-                .map_err(|_| Unconfirmed)?;
+        let data = decode(&operator_body(reply, false, true)?).map_err(|_| Unconfirmed)?;
         exchange
             .authorize(self, scope, caller)
             .map_err(|_| Unconfirmed)?;
