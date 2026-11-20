@@ -184,6 +184,7 @@ pub fn single_file_patch<'a>(mut bytes: &'a [u8], path: &FilePath) -> Result<Opt
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum WorktreeDiff {
     NotRepository,
     Diff(Patch),
@@ -192,14 +193,43 @@ pub enum WorktreeDiff {
 
 impl WorktreeDiff {
     pub fn encode(self, workspace: Id, mode: GitDiffMode) -> Result<String> {
+        let mut document = self.to_value();
+        document["version"] = json!(1);
+        document["workspace_id"] = json!(workspace);
+        document["mode"] = json!(mode);
+        encode(&document)
+    }
+
+    pub fn to_value(&self) -> Value {
         let (status, patch) = match self {
-            Self::NotRepository => ("not_repository", String::new()),
-            Self::Diff(patch) => ("diff", patch.into_string()),
-            Self::Untracked(patch) => ("untracked", patch.into_string()),
+            Self::NotRepository => ("not_repository", ""),
+            Self::Diff(patch) => ("diff", patch.as_str()),
+            Self::Untracked(patch) => ("untracked", patch.as_str()),
         };
-        encode(
-            &json!({"version":1,"workspace_id":workspace,"mode":mode,"status":status,"patch":patch}),
-        )
+        json!({"status": status, "patch": patch})
+    }
+
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let document = value
+            .as_object()
+            .filter(|map| map.len() == 2)
+            .ok_or(Error::Invalid)?;
+        let patch = document
+            .get("patch")
+            .and_then(Value::as_str)
+            .ok_or(Error::Invalid)?;
+        let parse = || {
+            Patch::from_normalized_text(patch).map_err(|error| match error {
+                sodashitsu_protocol::git_history::Error::Limit => Error::Limit,
+                _ => Error::Invalid,
+            })
+        };
+        match document.get("status").and_then(Value::as_str) {
+            Some("not_repository") if patch.is_empty() => Ok(Self::NotRepository),
+            Some("diff") => parse().map(Self::Diff),
+            Some("untracked") => parse().map(Self::Untracked),
+            _ => Err(Error::Invalid),
+        }
     }
 }
 

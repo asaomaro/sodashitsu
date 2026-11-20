@@ -47,6 +47,7 @@ pub fn object_entry<'a>(query: &[u8], line: &'a [u8]) -> Result<ObjectEntry<'a>,
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Patch(String);
 
 impl Patch {
@@ -65,6 +66,24 @@ impl Patch {
             })
             .collect();
         Ok(Self(text))
+    }
+
+    /// Decode text that has already been normalized for the wire.
+    pub fn from_normalized_text(text: &str) -> Result<Self, Error> {
+        if text.len() > REPLY_BYTES {
+            return Err(Error::Limit);
+        }
+        if text
+            .chars()
+            .any(|character| character.is_control() && !matches!(character, '\n' | '\t'))
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 
     pub fn into_string(self) -> String {
