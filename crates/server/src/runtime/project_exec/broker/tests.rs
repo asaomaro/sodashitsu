@@ -1,6 +1,11 @@
 use super::*;
 use crate::runtime::project_exec::tests::{TestDir, wait_for_file};
-use std::{fs, sync::mpsc};
+use std::{
+    fs,
+    os::unix::process::CommandExt,
+    process::{Command, Stdio},
+    sync::mpsc,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -237,6 +242,51 @@ async fn live_deadline_keeps_captured_output_and_reaps_child() {
         .parse()
         .unwrap();
     assert_child_reaped(pid);
+    assert_eq!(exec.pool.in_flight(), 0);
+}
+
+#[tokio::test]
+async fn deadline_reaps_direct_child_even_if_it_changed_process_groups() {
+    let dir = TestDir::new();
+    let exec = executor(&dir);
+    let mut other_group = Command::new("/bin/cat")
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let script = format!(
+        r#"
+        exec /usr/bin/python3 -c '
+import os, sys, time
+from pathlib import Path
+os.setpgid(0, {})
+print("before-move-timeout", end="", flush=True)
+print("moved-error", end="", file=sys.stderr, flush=True)
+Path("moved").write_text(str(os.getpid()))
+time.sleep(2)
+Path("survived").touch()
+'
+    "#,
+        other_group.id(),
+    );
+    let mut work = request(&dir.0, "", &script).await;
+    work.timeout = Duration::from_secs(1);
+    let result = exec.start(work).unwrap().wait().await;
+    // Closing the fixture's stdin lets it exit normally only if the executor
+    // did not signal the group that its direct child joined.
+    assert!(other_group.wait().unwrap().success());
+    let result = result.unwrap();
+    let pid = fs::read_to_string(dir.0.join("moved"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(result.termination, Termination::TimedOut);
+    assert_eq!(result.stdout.text, "before-move-timeout");
+    assert_eq!(result.stderr.text, "moved-error");
+    assert_child_reaped(pid);
+    assert!(!dir.0.join("survived").exists());
     assert_eq!(exec.pool.in_flight(), 0);
 }
 
