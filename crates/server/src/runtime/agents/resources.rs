@@ -95,13 +95,37 @@ impl Resources {
         image: sodashitsu_pty::ProcessImage,
         deadline: Instant,
     ) -> Option<Instant> {
-        let lease = self.reserve().ok()?;
-        let timeout = deadline.checked_duration_since(Instant::now())?;
+        let work = loop {
+            let timeout = deadline.checked_duration_since(Instant::now())?;
+            match self.start_image_check(image.clone(), timeout) {
+                Ok(work) => break work,
+                Err(Failure::Busy) => {
+                    tokio::time::sleep(timeout.min(Duration::from_millis(25))).await;
+                }
+                Err(_) => return None,
+            }
+        };
+        match work.wait().await {
+            Outcome::Finished(Ok(matched)) => matched,
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_image_check(
+        self: &Arc<Self>,
+        image: sodashitsu_pty::ProcessImage,
+        timeout: Duration,
+    ) -> Result<Operation<Option<Instant>>> {
+        let lease = self.reserve()?;
         let files = self.files.clone();
         #[cfg(test)]
-        let before_lookup = self.confirm_before_lookup.lock().ok()?.take();
-        let work = self
-            .pool
+        let before_lookup = self
+            .confirm_before_lookup
+            .lock()
+            .map_err(|_| Failure::Internal)?
+            .take();
+        self.pool
             .start(timeout.min(IO_TIMEOUT), move |ctx| {
                 let _namespace = files;
                 let mut guard = WorkerGuard {
@@ -122,11 +146,7 @@ impl Resources {
                 drop(lease);
                 Ok(matched.then_some(started))
             })
-            .ok()?;
-        match work.wait().await {
-            Outcome::Finished(Ok(matched)) => matched,
-            _ => None,
-        }
+            .map_err(operation_error)
     }
 
     pub(in crate::runtime) fn in_flight(&self) -> usize {

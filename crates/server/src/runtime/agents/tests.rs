@@ -454,7 +454,7 @@ async fn held_observation_uses_the_same_physical_slots_without_renewing_login() 
     assert!(matches!(f.context.admit(held.clone()), Err(Failure::Busy)));
     assert!(
         f.context
-            .confirm_image(image.clone(), Instant::now() + IO_TIMEOUT)
+            .confirm_image(image.clone(), Instant::now() + Duration::from_millis(25))
             .await
             .is_none()
     );
@@ -463,11 +463,25 @@ async fn held_observation_uses_the_same_physical_slots_without_renewing_login() 
         f.auth.session_last_seen_for_test(&f.session),
         Some(last_seen)
     );
-
+    let context = f.context.clone();
+    let waiting_image = image.clone();
+    let waiting = tokio::spawn(async move {
+        context
+            .confirm_image(waiting_image, Instant::now() + IO_TIMEOUT)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    let kept_waiting = !waiting.is_finished();
+    assert_eq!(f.context.resources.in_flight(), 2);
     release_first.send(()).unwrap();
     release_second.send(()).unwrap();
+    assert!(
+        kept_waiting,
+        "temporary observation pressure ended a valid check"
+    );
     active_first.wait().await.unwrap();
     active_second.wait().await.unwrap();
+    assert!(waiting.await.unwrap().is_some());
     // The two normal workers are allowed to renew the login as they finish.
     let last_seen = f.auth.session_last_seen_for_test(&f.session).unwrap();
     let expiry = last_seen + crate::auth::SESSION_TTL_MS;

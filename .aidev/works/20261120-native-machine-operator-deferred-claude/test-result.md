@@ -200,3 +200,25 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 875 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## 最終レビュー R1 の修正
+
+両方の物理枠が通常の観測で埋まった間、短い期限の照合は送れないまま終わる。期限が残る照合は待機し、物理枠が解放されてから同じ実行ファイルを確認できた。即座に拒否する修正前の動作では次のように失敗した。
+
+```text
+failures:
+
+---- runtime::agents::tests::held_observation_uses_the_same_physical_slots_without_renewing_login stdout ----
+
+thread 'runtime::agents::tests::held_observation_uses_the_same_physical_slots_without_renewing_login' (3483905) panicked at crates/server/src/runtime/agents/tests.rs:478:5:
+temporary observation pressure ended a valid check
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::agents::tests::held_observation_uses_the_same_physical_slots_without_renewing_login
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 875 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
