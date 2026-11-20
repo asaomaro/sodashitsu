@@ -1,0 +1,20 @@
+# 独立点検
+
+- requirements R1 [should] 「許可した」は利用者個別の承認と読めた。固定版に合わせ、利用者の開始要求で条件を満たすメモを含めると明記した。 [conv:-]
+- requirements R1 [should] 固定リビジョンと元の試験パス、除外する既存引継ぎメモ名を記した。 [conv:-]
+- requirements R1 [should] 書き出しの拒否、警告での続行、32MiB境界、空の完了片と範囲外を分けた。 [conv:-]
+- requirements R1 [should] 5件目の拒否と物理回収後の再試行、SSHの旧WS無応答と選び直し後の旧ID拒否をそれぞれ記した。 [conv:-]
+- requirements R2 · 指摘0件。
+- design R1 [should] 開始応答の同期受付失敗と受付後のフラッシュ失敗の索引回収を定義した。 [conv:-]
+- design R1 [should] 受信から開始10秒・片4秒を使い、転送期限・接続・報告変更と応答を分けた。 [conv:-]
+- design R1 [should] Claudeの型は固定版の証拠条件を記載し、Codexの後続session_metaの別IDを拒否する試験を追加した。 [conv:-]
+- design R1 [should] 予約名、大小文字の重複順、メタデータ名の完全一致を定義した。 [conv:-]
+- design R2 [should] 片の4秒と転送の5分有効期限を別の応答にして、5分切れを優先した。実I/O中も別々の試験で観測する。 [conv:-]
+- architecture R1 [should] 開始と片の通常応答、BからAの選択を通る復路を図示した。 [conv:-]
+- architecture R1 [should] 全体枠の新規取得は開始だけで、全体4件を使用していても既存転送の片を取得できると記した。 [conv:-]
+- architecture R1 [should] 索引の巻き戻しと撤去の所有参照を、ゲート外で実I/O→FD→枠の順に回収する。 [conv:-]
+- architecture R2 · 指摘0件。
+- tasks R1 [should] Claudeの非文字識別とCodexの後続session_metaの識別条件を実例にした。 [conv:-]
+- tasks R1 [should] 開始10秒、全体4枠の消費中の既存チャンク、枠の回収後の再試行を記した。 [conv:-]
+- tasks R1 [should] 開始受付失敗の巻き戻し、フラッシュ失敗の全転送回収、チャンク送信直前の失効を別々に観測する。 [conv:-]
+- tasks R2 · 指摘0件。
