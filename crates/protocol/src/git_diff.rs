@@ -3,7 +3,7 @@ use crate::{
     git_history::{Error, GIT_BYTES, REPLY_BYTES, object_id},
     json::{self, Limits},
 };
-use serde_json::json as value;
+use serde_json::{Value, json as value};
 use uuid::Uuid;
 
 pub const OBJECT_FORMAT: &str = "--batch-check=%(objectname) %(objecttype)";
@@ -99,21 +99,58 @@ pub enum CommitDiff {
 }
 
 impl CommitDiff {
+    pub fn to_value(&self) -> Value {
+        let (status, patch) = match self {
+            Self::NotRepository => ("not_repository", ""),
+            Self::CommitNotFound => ("commit_not_found", ""),
+            Self::NotCommit => ("not_commit", ""),
+            Self::Diff(patch) => ("diff", patch.as_str()),
+        };
+        value!({"status":status,"patch":patch})
+    }
+
+    /// Decode a body that has already passed its envelope budget.
+    pub fn from_value(value: &Value) -> Result<Self, Error> {
+        let fields = value
+            .as_object()
+            .filter(|fields| fields.len() == 2)
+            .ok_or(Error::Invalid)?;
+        let status = fields
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or(Error::Invalid)?;
+        let patch = fields
+            .get("patch")
+            .and_then(Value::as_str)
+            .ok_or(Error::Invalid)?;
+        match (status, patch) {
+            ("not_repository", "") => Ok(Self::NotRepository),
+            ("commit_not_found", "") => Ok(Self::CommitNotFound),
+            ("not_commit", "") => Ok(Self::NotCommit),
+            ("diff", patch) => Patch::from_normalized_text(patch).map(Self::Diff),
+            _ => Err(Error::Invalid),
+        }
+    }
+
     pub fn encode(self, workspace: Uuid, commit: &str) -> Result<String, Error> {
         if workspace.is_nil() {
             return Err(Error::Invalid);
         }
         let id = object_id(commit.as_bytes())?;
-        let (status, patch) = match self {
-            Self::NotRepository => ("not_repository", String::new()),
-            Self::CommitNotFound => ("commit_not_found", String::new()),
-            Self::NotCommit => ("not_commit", String::new()),
-            Self::Diff(patch) => ("diff", patch.into_string()),
-        };
+        let mut document = self.to_value();
+        document["version"] = value!(1);
+        document["workspace_id"] = value!(workspace);
+        document["commit_id"] = value!(id);
         json::encode(
-            &value!({"version":1,"workspace_id":workspace,"commit_id":id,"status":status,"patch":patch}),
-            Limits { input_bytes: REPLY_BYTES, output_bytes: REPLY_BYTES, max_depth: 3, max_nodes: 16 },
-        ).map_err(|_| Error::Limit)
+            &document,
+            Limits {
+                input_bytes: REPLY_BYTES,
+                output_bytes: REPLY_BYTES,
+                max_depth: 3,
+                max_nodes: 16,
+            },
+        )
+        .map_err(|_| Error::Limit)
     }
 }
 

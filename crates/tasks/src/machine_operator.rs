@@ -13,6 +13,7 @@ use sodashitsu_protocol::{
 use std::fmt;
 
 pub mod project_edit;
+pub mod project_git_commit_diff;
 pub mod project_git_history;
 pub mod project_git_status;
 pub mod project_git_worktree_diff;
