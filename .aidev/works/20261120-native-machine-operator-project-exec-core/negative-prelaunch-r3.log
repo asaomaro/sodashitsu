@@ -1,0 +1,24 @@
+   Compiling sodashitsu-persist v0.1.0 (/workspaces/sodashiitsu-rust/crates/persist)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-persist/7d1fbfffcca9bad0/out/sodashitsu_persist-7d1fbfffcca9bad0)
+
+running 1 test
+test file::directory::tests::rejects_stop_after_directory_verification ... FAILED
+
+failures:
+
+---- file::directory::tests::rejects_stop_after_directory_verification stdout ----
+
+thread 'file::directory::tests::rejects_stop_after_directory_verification' (1272374) panicked at crates/persist/src/file/directory/tests.rs:135:9:
+assertion `left == right` failed
+  left: None
+ right: Some(Cancelled)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    file::directory::tests::rejects_stop_after_directory_verification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-persist --lib`

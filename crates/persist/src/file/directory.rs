@@ -52,13 +52,23 @@ impl<'op> ParentDir<'op> {
         context: &Context,
         command: &mut std::process::Command,
     ) -> Result<std::process::Child> {
+        self.spawn_in_before_launch(context, command, || {})
+    }
+
+    #[cfg(target_os = "linux")]
+    fn spawn_in_before_launch(
+        &self,
+        context: &Context,
+        command: &mut std::process::Command,
+        before_launch: impl FnOnce(),
+    ) -> Result<std::process::Child> {
         use std::os::fd::AsRawFd;
 
         self.verify_current(context)?;
-        command
-            .current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()))
-            .spawn()
-            .map_err(|error| io(error, Stage::Open))
+        command.current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()));
+        before_launch();
+        context.ensure_live()?;
+        command.spawn().map_err(|error| io(error, Stage::Open))
     }
 
     pub fn open_with_policy(

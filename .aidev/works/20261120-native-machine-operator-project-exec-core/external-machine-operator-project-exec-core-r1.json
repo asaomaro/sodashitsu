@@ -1,0 +1,34 @@
+{
+  "product_head": "320eb4f5fa9b8145538cc9614e51cd4c09ccd0fd",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 59,
+  "rust_groups": [
+    13,
+    31,
+    6,
+    9
+  ],
+  "project_exec": [
+    "broker::tests::accepted_stop_after_collection_keeps_both_outputs_and_matches_settlement",
+    "broker::tests::fixed_project_uses_literal_nested_cwd_and_rejects_escapes",
+    "broker::tests::fixed_project_rejects_replacement_before_open_and_before_spawn",
+    "broker::tests::normal_exit_stops_same_group_pipe_holder_and_reuses_slot",
+    "broker::tests::unconfirmed_child_cleanup_disables_further_starts_even_after_pool_returns",
+    "process::tests::rejects_empty_nul_and_oversized_scripts",
+    "process::tests::shell_distinguishes_signal_from_launch_error_and_reaps_child",
+    "process::tests::shell_drains_both_streams_beyond_limits_and_normalizes_bytes",
+    "broker::tests::live_two_slot_shells_keep_ownership_on_observer_drop_and_reap_on_stop",
+    "process::tests::shell_receives_only_configured_environment_and_eof",
+    "broker::tests::live_deadline_keeps_captured_output_and_reaps_child",
+    "broker::tests::stops_at_spawn_boundary_with_first_recorded_reason_and_releases_capacity",
+    "process::tests::shell_exit_with_detached_pipe_holder_can_time_out_with_partial_output"
+  ],
+  "ordinary_git": true,
+  "actual_http_files": true,
+  "log_sha256": "5fdc35d8bd9315d58e56c8e4d4963139823554d0a18919bdb19a387e2ad7fa2c"
+}

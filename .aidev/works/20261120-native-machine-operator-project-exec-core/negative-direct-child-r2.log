@@ -1,0 +1,36 @@
+$ /home/asaomaro/.cargo/bin/cargo test --offline --locked -p sodashitsu-server --lib deadline_reaps_direct_child_even_if_it_changed_process_groups
+negative control: exact 320eb4f product with only the new isolated test file
+   Compiling sodashitsu-protocol v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/protocol)
+   Compiling sodashitsu-apps v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/apps)
+   Compiling sodashitsu-workspace-files v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/workspace-files)
+   Compiling sodashitsu-display v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/display)
+   Compiling sodashitsu-artifacts v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/artifacts)
+   Compiling sodashitsu-agent-observation v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/agent-observation)
+   Compiling sodashitsu-machines v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/machines)
+   Compiling sodashitsu-agent-usage v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/agent-usage)
+   Compiling sodashitsu-extension-host v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/extension-host)
+   Compiling sodashitsu-tasks v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/tasks)
+   Compiling sodashitsu-work-inspection v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/work-inspection)
+   Compiling sodashitsu-extension-package v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/extension-package)
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.50s
+     Running unittests src/lib.rs (/workspaces/sodashiitsu-rust/target/debug/build/sodashitsu-server/693ceeb5c4ef5d85/out/sodashitsu_server-693ceeb5c4ef5d85)
+
+running 1 test
+test runtime::project_exec::broker::tests::deadline_reaps_direct_child_even_if_it_changed_process_groups ... FAILED
+
+failures:
+
+---- runtime::project_exec::broker::tests::deadline_reaps_direct_child_even_if_it_changed_process_groups stdout ----
+
+thread 'runtime::project_exec::broker::tests::deadline_reaps_direct_child_even_if_it_changed_process_groups' (1255735) panicked at crates/server/src/runtime/project_exec/broker/tests.rs:289:5:
+assertion failed: !dir.0.join("survived").exists()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::project_exec::broker::tests::deadline_reaps_direct_child_even_if_it_changed_process_groups
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 823 filtered out; finished in 2.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`

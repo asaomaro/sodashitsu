@@ -1,0 +1,43 @@
+smoke: 20261120-native-machine-operator-project-exec-core
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked -p sodashitsu-server --lib runtime::project_exec -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::git_history -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::http::files::git -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-persist --features runtime --lib operation -- --test-threads=4 && cargo build --release --locked --quiet -p sodashitsu-server --bin soda && python3 scripts/smoke_git_history.py "$CARGO_TARGET_DIR/release/soda" --git-working-tree && python3 scripts/smoke_files.py "$CARGO_TARGET_DIR/release/soda"
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 1m 40s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aaf8b401f21c3d1c/out/sodashitsu_server-aaf8b401f21c3d1c)
+
+running 13 tests
+test runtime::project_exec::broker::tests::accepted_stop_after_collection_keeps_both_outputs_and_matches_settlement ... ok
+test runtime::project_exec::broker::tests::fixed_project_uses_literal_nested_cwd_and_rejects_escapes ... ok
+test runtime::project_exec::broker::tests::fixed_project_rejects_replacement_before_open_and_before_spawn ... ok
+test runtime::project_exec::broker::tests::normal_exit_stops_same_group_pipe_holder_and_reuses_slot ... ok
+test runtime::project_exec::broker::tests::unconfirmed_child_cleanup_disables_further_starts_even_after_pool_returns ... ok
+test runtime::project_exec::process::tests::rejects_empty_nul_and_oversized_scripts ... ok
+test runtime::project_exec::process::tests::shell_distinguishes_signal_from_launch_error_and_reaps_child ... ok
+test runtime::project_exec::process::tests::shell_drains_both_streams_beyond_limits_and_normalizes_bytes ... ok
+test runtime::project_exec::broker::tests::live_two_slot_shells_keep_ownership_on_observer_drop_and_reap_on_stop ... ok
+test runtime::project_exec::process::tests::shell_receives_only_configured_environment_and_eof ... ok
+test runtime::project_exec::broker::tests::live_deadline_keeps_captured_output_and_reaps_child ... ok
+test runtime::project_exec::broker::tests::stops_at_spawn_boundary_with_first_recorded_reason_and_releases_capacity ... ok
+test runtime::project_exec::process::tests::shell_exit_with_detached_pipe_holder_can_time_out_with_partial_output ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 810 filtered out; finished in 1.07s
+
+
+running 31 tests
+...............................
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 792 filtered out; finished in 2.24s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 817 filtered out; finished in 0.46s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+native git history smoke passed: real Git, authentication, workspace switch, merge, bounds, parent environment isolation, normal restart and process reaping
+native git commit diff smoke passed: real Git, first parent, root and empty commits, literal file, object type, dirty worktree isolation and process reaping
+native git working tree smoke passed: actual status, staged and unstaged patches, untracked text, partial project, no Git writes and process reaping
+native files process smoke passed: actual WS project setup, session, list/search/read/save/status, once-only receipt, conflict, project loss/ABA, normal restart, no replay and joined shutdown
+smoke: pass (exit 0)

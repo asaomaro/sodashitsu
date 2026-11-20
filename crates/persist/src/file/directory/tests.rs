@@ -90,6 +90,55 @@ async fn final_directory_open_observes_symlink_retarget_before_open() {
 }
 
 #[tokio::test]
+async fn rejects_stop_after_directory_verification() {
+    use crate::operation::CancelDecision;
+    use std::{process::Command, sync::mpsc};
+    use tokio::sync::oneshot;
+
+    let pool = OperationPool::new();
+    for expected in [Kind::Cancelled, Kind::TimedOut] {
+        let fixture = Fixture::new();
+        let project = fixture.0.clone();
+        let (entered, ready) = oneshot::channel();
+        let (resume, release) = mpsc::channel();
+        let (reported, result) = oneshot::channel();
+        let operation = pool
+            .start(Duration::from_millis(600), move |context| {
+                let root = ParentDir::open(context, &project)?;
+                let mut command = Command::new("/usr/bin/touch");
+                command.arg("launched");
+                let child = root.spawn_in_before_launch(context, &mut command, || {
+                    entered.send(()).unwrap();
+                    release.recv_timeout(Duration::from_secs(5)).unwrap();
+                });
+                let stopped = match child {
+                    Ok(mut child) => {
+                        assert!(child.wait().unwrap().success());
+                        None
+                    }
+                    Err(error) => Some(error.kind),
+                };
+                reported.send(stopped).unwrap();
+                Ok(())
+            })
+            .unwrap();
+        let cancellation = operation.cancellation();
+        ready.await.unwrap();
+        if expected == Kind::Cancelled {
+            assert_eq!(cancellation.cancel(), CancelDecision::Cancelled);
+        } else {
+            tokio::time::sleep(Duration::from_millis(650)).await;
+        }
+        resume.send(()).unwrap();
+        operation.wait().await;
+        cancellation.settled().await;
+        assert_eq!(result.await.unwrap(), Some(expected));
+        assert!(!fixture.0.join("launched").exists());
+        assert_eq!(pool.in_flight(), 0);
+    }
+}
+
+#[tokio::test]
 async fn private_default_rejects_shared_parent_but_project_policy_keeps_its_mode() {
     let f = Fixture::new();
     fs::set_permissions(&f.0, fs::Permissions::from_mode(0o770)).unwrap();
