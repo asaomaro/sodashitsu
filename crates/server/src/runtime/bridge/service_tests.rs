@@ -1482,22 +1482,31 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
     drop((one, two));
 
     {
-        let (observed, release) = shared
-            .extensions
-            .tasks()
-            .unwrap()
-            .pause_next_operator_observation();
+        let (observed, release) = tasks.pause_after_next_operator_git_metadata();
         let read = connection.operator_http(realm, &http);
         tokio::pin!(read);
         tokio::select! {
-            reply = &mut read => panic!("published before the final project verification: {reply:?}"),
+            reply = &mut read => panic!("published before the Git metadata verification: {reply:?}"),
             entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
         }
-        fs::rename(&project, root.join("old-project")).unwrap();
+        let original = root.join("old-project");
+        fs::rename(&project, &original).unwrap();
         fs::create_dir(&project).unwrap();
         release.send(()).unwrap();
-        assert!(read.await.starts_with(b"HTTP/1.1 409"));
+        assert!(
+            read.await.starts_with(b"HTTP/1.1 409"),
+            "the fixed project name must still match after Git metadata verification"
+        );
+        fs::remove_dir(&project).unwrap();
+        fs::rename(original, &project).unwrap();
     }
+    assert!(
+        connection
+            .operator_http(realm, &http)
+            .await
+            .starts_with(b"HTTP/1.1 404"),
+        "the observed project replacement retired the request"
+    );
     connection.finish().await;
     f.finish().await;
 }

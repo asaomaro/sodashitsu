@@ -853,21 +853,16 @@ impl Broker {
                     started.recv_timeout(deadline.saturating_duration_since(Instant::now()))
                     && Instant::now() < cutoff
                 {
+                    // Attest the configured project name after any additional
+                    // metadata lookups so those lookups cannot outdate its proof.
+                    let verified = verify(context, &pinned);
                     let name = pinned.verify_logical_name(context, &check.project.handle);
                     #[cfg(test)]
                     broker.pause_operator_final_io();
                     let proof = match name {
-                        Ok(()) if context.ensure_live().is_ok() => {
-                            let verified = verify(context, &pinned);
-                            if invalidated.load(Ordering::Relaxed) {
-                                changed = true;
-                                ProjectName::Changed
-                            } else {
-                                match verified {
-                                    Ok(()) => ProjectName::Current,
-                                    Err(error) => ProjectName::Rejected(error),
-                                }
-                            }
+                        _ if invalidated.load(Ordering::Relaxed) => {
+                            changed = true;
+                            ProjectName::Changed
                         }
                         Err(error)
                             if matches!(
@@ -880,6 +875,10 @@ impl Broker {
                             changed = true;
                             ProjectName::Changed
                         }
+                        Ok(()) if context.ensure_live().is_ok() => match verified {
+                            Ok(()) => ProjectName::Current,
+                            Err(error) => ProjectName::Rejected(error),
+                        },
                         _ => ProjectName::Unavailable,
                     };
                     let _ = send.try_send(proof);

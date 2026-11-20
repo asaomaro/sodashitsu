@@ -64,3 +64,29 @@ smoke: fail (exit 101)
 ```
 
 修正前の配布用テストバイナリ `b91768f` と修正後の同じ release 試験を、それぞれ新しい専用HOMEと一時ディレクトリで1件ずつ実行した。修正前は上記と同じアサーションで失敗し、修正後は失効を検出して通過した。Gitまたはメタデータ取得でエラーが発生しても固定PJを再照合し、Git子の回収失敗は保持する。
+
+## 配布用ビルド R3
+
+コミット `47f31ca` を切り離した作業ツリーと専用HOMEで検証した。Rust延べ213件、Node.js SDK 14件、実プロセス結合6種が通過した。Git処理中のプロジェクト差し替え、読取り後のGitメタデータ差し替え、実Git子の回収までの処理枠保持を検証した。既存の通常Git・Webファイル操作・A/Bのファイル操作・通常ブリッジも通過した。スモーク設定52件をバイト単位で復元し、隔離ツリーに追跡差分はない。 [生ログ](external-machine-operator-project-git-status-b-r3.log) [証跡](external-machine-operator-project-git-status-b-r3.json)
+
+```text
+smoke: pass (exit 0)
+```
+
+## 最終独立レビュー R3 の修正
+
+祖先のGitメタデータ照合が済んだ直後、同じ最終公開処理の途中で、固定プロジェクトだけを同期して差し替える。従来の照合順序に戻すと旧プロジェクトからの結果を返して失敗した。順序の修正を戻し、ソースのバイト一致を確認した。
+
+```text
+thread 'runtime::bridge::service_tests::operator_project_git_status_checks_terminal_scope_through_publication' (528304) panicked at crates/server/src/runtime/bridge/service_tests.rs:1496:9:
+the fixed project name must still match after Git metadata verification
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_project_git_status_checks_terminal_scope_through_publication
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 806 filtered out; finished in 3.97s
+```
+
+修正後は実ブリッジ17件、既存の最終照合の期限・遅れて観測したリンク差し替え2件が通過した。Git側の試験では、固定名の差し替えで409を返し、元のディレクトリを復元しても元の依頼は404になった。

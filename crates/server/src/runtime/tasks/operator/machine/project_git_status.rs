@@ -5,6 +5,23 @@ use std::sync::Arc;
 
 impl Broker {
     #[cfg(test)]
+    pub(in crate::runtime) fn pause_after_next_operator_git_metadata(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        *self.operator_git_metadata_pause.lock().unwrap() =
+            Some(crate::runtime::tasks::tests::OperatorPause {
+                entered,
+                release: resume,
+            });
+        (observed, release)
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn operator_file_slots_for_test(&self) -> usize {
         self.operator_io.slots.available_permits()
     }
@@ -31,9 +48,21 @@ impl Broker {
                 move |context, root, expected| process.read(context, root, expected),
             )
             .await?;
+        #[cfg(test)]
+        let broker = self.clone();
         self.in_project_file_access(
             access,
-            move |context, pinned| binding.verify(context, pinned),
+            move |context, pinned| {
+                let verified = binding.verify(context, pinned);
+                #[cfg(test)]
+                {
+                    let pause = broker.operator_git_metadata_pause.lock().unwrap().take();
+                    if let Some(pause) = pause {
+                        pause.wait();
+                    }
+                }
+                verified
+            },
             move |_, _, _, _| Ok(Reply::new(query, changes)),
         )
         .await

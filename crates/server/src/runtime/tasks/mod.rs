@@ -61,6 +61,8 @@ pub(super) struct Broker {
     #[cfg(all(test, target_os = "linux"))]
     operator_final_io_pause: Mutex<Option<tests::OperatorPause>>,
     #[cfg(all(test, target_os = "linux"))]
+    operator_git_metadata_pause: Mutex<Option<tests::OperatorPause>>,
+    #[cfg(all(test, target_os = "linux"))]
     operator_prompt_read_pause: Mutex<Option<tests::OperatorPause>>,
     #[cfg(all(test, target_os = "linux"))]
     operator_edit_permission_pause:
@@ -161,6 +163,8 @@ impl Broker {
             operator_commit_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_final_io_pause: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            operator_git_metadata_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             operator_prompt_read_pause: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
