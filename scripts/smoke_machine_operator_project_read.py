@@ -30,7 +30,7 @@ def edit_text(head):
     return head + "\x1b" * (EDIT_LIMIT - len(head.encode()))
 
 
-def install_engine(root, sodactl):
+def install_engine(root, sodactl, selected_oid, outside_oid):
     engine = root / "bin" / "codex"
     engine.write_text(f"""#!/usr/bin/python3
 import hashlib, json, os, pathlib, subprocess, time
@@ -74,6 +74,13 @@ evidence = {{'git': work_call('git', 'status'), 'a_git': a_git, 'a_patch': a_pat
              'a_commit': local_commit,
              'git_history': work_call('git', 'history'),
              'git_history_nested': work_call('git', 'history', cwd='docs'),
+             'git_show': work_call('git', 'show', {selected_oid!r}),
+             'git_show_nested': work_call('git', 'show', {selected_oid!r}, cwd='docs'),
+             'git_show_path': work_call('git', 'show', {selected_oid!r}, '--path', {PATH!r}),
+             'git_show_empty': work_call('git', 'show', {selected_oid!r}, '--path=--staged'),
+             'git_show_outside': work_call('git', 'show', {outside_oid!r}),
+             'git_show_local': work_call('git', 'show', local_commit),
+             'git_show_unknown': work_call('git', 'show', 'a' * 40),
              'git_staged': work_call('git', 'diff', '--staged'),
              'git_staged_nested': work_call('git', 'diff', '--staged', cwd='docs'),
              'git_unstaged': work_call('git', 'diff', '--path', {PATH!r}),
@@ -132,6 +139,11 @@ def cli_search(sodactl, env, *args):
 
 def cli_git_status(sodactl, env, *args):
     return subprocess.run([sodactl, "work", "git", "status", *args],
+                          env=env, capture_output=True, encoding="utf-8", timeout=14)
+
+
+def cli_git_show(sodactl, env, *args):
+    return subprocess.run([sodactl, "work", "git", "show", *args],
                           env=env, capture_output=True, encoding="utf-8", timeout=14)
 
 
@@ -199,8 +211,8 @@ def check_normal_pane(aurl, owner, root, sodactl):
 import json, os, pathlib, subprocess
 assert os.isatty(0) and os.isatty(1)
 results = {{}}
-for action in ('status', 'diff', 'history'):
-    result = subprocess.run([{sodactl!r}, 'work', 'git', action], capture_output=True, text=True)
+for action, args in [('status', []), ('diff', []), ('history', []), ('show', ['a' * 40])]:
+    result = subprocess.run([{sodactl!r}, 'work', 'git', action, *args], capture_output=True, text=True)
     results[action] = {{'code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}}
 record = pathlib.Path({str(result)!r})
 pending = record.with_suffix('.tmp')
@@ -214,13 +226,13 @@ os.execv('/bin/cat', ['/bin/cat'])
     assert status == 201
     ssh.until(result.is_file)
     evidence = json.loads(result.read_text())
-    assert set(evidence) == {"status", "diff", "history"}
+    assert set(evidence) == {"status", "diff", "history", "show"}
     for attempt in evidence.values():
         assert attempt["code"] == 1 and not attempt["stdout"]
         assert json.loads(attempt["stderr"])["error"]["message"] == "stale_pane"
 
 
-def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project, root, sodactl):
+def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project, root, sodactl, outside_oid):
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     check_normal_pane(aurl, owner, root, sodactl)
@@ -243,6 +255,22 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         assert [latest["subject"], initial["subject"]] == ["Scoped update", "Initial fixture"]
         assert latest["parents"] == [initial["id"]] and initial["parents"] == []
         assert "refs/tags/scope-v1" in latest["decorations"]
+        selected_oid = latest["id"]
+        normal_patches = {}
+        for path in (None, PATH, "--staged"):
+            status, _, ordinary = ssh.http(
+                burl, "POST", "/api/v1/files/git-commit-diff",
+                {"workspace_id": workspace, "commit_id": selected_oid, "path": path}, bowner,
+            )
+            assert status == 200
+            normal_patches[path] = {
+                "commit_id": selected_oid, "path": path,
+                "status": ordinary["status"], "patch": ordinary["patch"],
+            }
+        assert normal_patches[None]["status"] == "diff"
+        assert "+second scoped baseline" in normal_patches[None]["patch"]
+        assert normal_patches["--staged"]["status"] == "diff" and normal_patches["--staged"]["patch"] == ""
+
 
 
         def post(payload, expected):
@@ -289,6 +317,22 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert remote_history == expected_history
             assert output(calls["git_history_nested"]) == remote_history
             assert all(commit["id"] != calls["a_commit"] for commit in remote_history["commits"])
+            assert output(calls["git_show"]) == normal_patches[None]
+            assert output(calls["git_show_nested"]) == normal_patches[None]
+            assert output(calls["git_show_path"]) == normal_patches[PATH]
+            assert output(calls["git_show_empty"]) == normal_patches["--staged"]
+            for case, oid in (
+                ("git_show_outside", outside_oid), ("git_show_local", calls["a_commit"]),
+                ("git_show_unknown", "a" * 40),
+            ):
+                assert output(calls[case]) == {
+                    "commit_id": oid, "path": None, "status": "commit_not_found", "patch": "",
+                }
+            for path in (None, PATH):
+                patch = normal_patches[path]["patch"]
+                assert "outside.txt" not in patch and "adjacent mixed commit" not in patch
+                assert "local-only Git change" not in patch
+
 
             status = output(calls["git"])
             assert status["status"] == "changes"
@@ -365,6 +409,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             result = cli_git_diff(sodactl, env)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
+            result = cli_git_show(sodactl, env, selected_oid)
+            denied(result, 1)
+            assert json.loads(result.stderr)["error"]["message"] == "busy"
             result = cli_git_history(sodactl, env)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
@@ -386,6 +433,12 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             denied(cli_git_diff(sodactl, env, "--path", option), 2)
         denied(cli_git_diff(sodactl, env, "--path", "../outside.txt"), 2)
         denied(cli_git_diff(sodactl, env, "--staged", "--staged"), 2)
+        denied(cli_git_show(sodactl, {}, selected_oid), 1)
+        denied(cli_git_show(sodactl, env, "HEAD"), 2)
+        denied(cli_git_show(sodactl, env, selected_oid, "--staged"), 2)
+        denied(cli_git_show(sodactl, env, selected_oid, "--path", "../outside.txt"), 2)
+        raw_request(env, b'{"version":1,"commit_id":"HEAD","path":null}\n', "invalid_request",
+                    "operator_project_git_commit_diff")
         denied(cli_git_history(sodactl, {}), 1)
         denied(cli_git_history(sodactl, env, "HEAD"), 2)
         denied(cli_git_history(sodactl, env, "--path", "docs"), 2)
@@ -423,6 +476,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         status, _, _ = ssh.http(aurl, "POST", f'/api/v1/panes/{location["pane_id"]}/stop',
                                 cookie=owner, extra_headers={**headers, "Soda-Run-Id": location["run_id"]})
         assert status == 200
+        denied(cli_git_show(sodactl, env, selected_oid), 1)
         denied(cli_git_history(sodactl, env), 1)
         denied(cli_git_status(sodactl, env), 1)
         denied(cli_git_diff(sodactl, env), 1)
@@ -449,6 +503,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             return result["status"] == "succeeded" and result["effect"] == "applied"
 
         ssh.until(closed)
+        denied(cli_git_show(sodactl, env, selected_oid), 1)
         denied(cli_git_history(sodactl, env), 1)
         denied(cli_git_status(sodactl, env), 1)
         denied(cli_git_diff(sodactl, env), 1)
@@ -463,6 +518,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         try:
             project.mkdir(mode=0o700)
             (project / PATH).write_text("replacement contents")
+            denied(cli_git_show(sodactl, env, selected_oid), 1)
             denied(cli_git_history(sodactl, env), 1)
             denied(cli_git_status(sodactl, env), 1)
             denied(cli_git_diff(sodactl, env), 1)
@@ -515,6 +571,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         ssh.until(disconnected, 18)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
+        denied(cli_git_show(sodactl, env, selected_oid), 1)
         denied(cli_git_history(sodactl, env), 1)
         denied(cli_git_status(sodactl, env), 1)
         denied(cli_git_diff(sodactl, env), 1)
@@ -553,12 +610,15 @@ def main():
             "project/" + EDIT_PATH, "project/docs", outside.name)
         git(repository, env, "commit", "-qm", "Initial fixture")
         (project / PATH).write_text("second scoped baseline\n")
-        git(repository, env, "add", "--", "project/" + PATH)
+        outside.write_text("adjacent mixed commit")
+        git(repository, env, "add", "--", "project/" + PATH, outside.name)
         git(repository, env, "commit", "-qm", "Scoped update")
         git(repository, env, "tag", "scope-v1")
+        selected_oid = git(repository, env, "rev-parse", "HEAD").strip().decode("ascii")
         outside.write_text("committed outside the project")
         git(repository, env, "add", "--", outside.name)
         git(repository, env, "commit", "-qm", "Outside only")
+        outside_oid = git(repository, env, "rev-parse", "HEAD").strip().decode("ascii")
         assert git(repository, env, "log", "-1", "--format=%s").strip() == b"Outside only"
 
         (project / "task.md").write_text("fixture request with a staged change\n")
@@ -576,14 +636,14 @@ def main():
             try:
                 aenv = ssh.ssh_environment(root, env, peer)
                 aenv["PATH"] = str(root / "bin")
-                install_engine(root, sodactl)
+                install_engine(root, sodactl, selected_oid, outside_oid)
                 astate = root / "A"
                 ssh.catalog(astate, bstate)
                 with ssh.server(astate, aenv, root) as (a, aurl, atoken):
                     ssh.until(lambda: peer.traces and peer.traces[0].roundtrip or peer.errors, 22)
                     assert not peer.errors
                     exercise(aurl, atoken, astate, burl, btoken, peer, workspace,
-                             rows, project, root, sodactl)
+                             rows, project, root, sodactl, outside_oid)
                     ssh.stop_a(a)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors
@@ -602,6 +662,10 @@ def main():
                       "actual_open_ssh_project_git_history_a": True, "git_history_cli_cases": 8,
                       "git_history_distinct_from_a": True, "git_history_excludes_adjacent_commits": True,
                       "git_history_cwd_independent": True, "git_history_refuses_closed_and_normal": True,
+                      "actual_open_ssh_project_git_commit_diff_a": True, "git_commit_diff_cli_cases": 16,
+                      "git_commit_diff_unknown_outside_and_a_equal": True,
+                      "git_commit_diff_cwd_independent": True, "git_commit_diff_refuses_closed_and_normal": True,
+
 
                       "git_worktree_diff_refuses_closed_and_normal": True,
                       "git_worktree_diff_distinct_from_a": True, "git_worktree_diff_cwd_independent": True,
