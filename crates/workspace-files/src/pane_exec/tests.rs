@@ -6,6 +6,7 @@ const OTHER: &str = "10000000-0000-4000-8000-000000000002";
 
 fn request(operation: Operation) -> Request {
     Request {
+        expected_input: None,
         exec_id: Id::parse(EXEC).unwrap(),
         operation,
     }
@@ -89,6 +90,7 @@ fn largest_reply_fits_one_line_and_matches_the_operation_and_id() {
     assert!(original.parse_reply(&line).unwrap() == status);
     assert!(request(Operation::Cancel).parse_reply(&line).is_none());
     let other = Request {
+        expected_input: None,
         exec_id: Id::parse(OTHER).unwrap(),
         operation: Operation::Status,
     };
@@ -103,6 +105,7 @@ fn largest_reply_fits_one_line_and_matches_the_operation_and_id() {
 fn rejections_correlate_known_unsent_and_uncertain_operations() {
     let original = start("exit 0", "");
     let other = Request {
+        expected_input: None,
         exec_id: Id::parse(OTHER).unwrap(),
         operation: original.operation.clone(),
     };
@@ -118,6 +121,47 @@ fn rejections_correlate_known_unsent_and_uncertain_operations() {
             .parse_reply(&pane_invocation::Reply::Rejected(Failure::OutcomeUnknown).encode())
             .is_none()
     );
+}
+
+#[test]
+fn a_followup_checks_exact_start_input_without_carrying_command_text() {
+    let original = start("printf A", "paired");
+    let expected = original.operation.input_version().unwrap();
+    assert_ne!(
+        Some(&expected),
+        start("printf B", "paired")
+            .operation
+            .input_version()
+            .as_ref()
+    );
+    assert_ne!(
+        Some(&expected),
+        start("printf A", "other")
+            .operation
+            .input_version()
+            .as_ref()
+    );
+    let Operation::Start {
+        command, directory, ..
+    } = &original.operation
+    else {
+        unreachable!()
+    };
+    assert_ne!(
+        expected,
+        input_version(command, directory, Timeout::from_millis(1).unwrap())
+    );
+    for kind in [Kind::Status, Kind::Cancel] {
+        let mut bound = request(if kind == Kind::Status {
+            Operation::Status
+        } else {
+            Operation::Cancel
+        });
+        bound.expected_input = Some(expected.clone());
+        let line = bound.encode().unwrap();
+        assert!(matches!(Request::parse(kind, &line), Some(parsed) if parsed == bound));
+        assert!(!String::from_utf8(line).unwrap().contains("printf"));
+    }
 }
 
 #[test]

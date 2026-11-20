@@ -13,6 +13,7 @@ fn parse(args: &[OsString]) -> Result<wire::Request, Failure> {
     {
         return Ok(wire::Request {
             exec_id: parse_id(id.to_str().ok_or_else(|| Failure::input(USAGE))?)?,
+            expected_input: None,
             operation: if action == "status" {
                 wire::Operation::Status
             } else {
@@ -79,6 +80,7 @@ fn parse(args: &[OsString]) -> Result<wire::Request, Failure> {
     };
     Ok(wire::Request {
         exec_id,
+        expected_input: None,
         operation: wire::Operation::Start {
             command,
             directory: directory.unwrap_or_else(|| RelativePath::parse("").expect("project root")),
@@ -255,6 +257,9 @@ mod linux {
             interrupted: false,
         };
         let exec_id = start.exec_id;
+        let Some(expected_input) = start.operation.input_version() else {
+            return Report::unknown();
+        };
         let initial = exchange(start, waiting.deadline);
         let Some(first) = waiting.until(initial).await else {
             return Report::unknown();
@@ -279,7 +284,11 @@ mod linux {
                 wire::Operation::Status
             };
             let cancelling = matches!(operation, wire::Operation::Cancel);
-            let request = wire::Request { exec_id, operation };
+            let request = wire::Request {
+                exec_id,
+                operation,
+                expected_input: Some(expected_input.clone()),
+            };
             match waiting.until(exchange(request, waiting.deadline)).await {
                 Some(Attempt::State(wire::State::Accepted)) => seen = true,
                 Some(Attempt::State(state)) => return Report::state(state, true),

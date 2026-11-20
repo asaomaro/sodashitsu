@@ -180,6 +180,7 @@ impl Access {
             claim,
             exec_id,
             operation,
+            expected_input: input.expected_input.clone(),
         };
         let reply = registration
             .relay

@@ -3,7 +3,7 @@ use super::{Claim, REQUEST_BYTES, encode, parse, project_edit::Scope};
 use crate::{Error, Id, Result, codec};
 use serde_json::json;
 use sodashitsu_protocol::project_exec::{self as common, START_BYTES};
-use sodashitsu_workspace_files::{self as files, RelativePath};
+use sodashitsu_workspace_files::{self as files, RelativePath, Version};
 
 pub use common::{
     COMMAND_BYTES, CommandText, MAX_TIMEOUT, OUTPUT_BYTES, Output, REPLY_BYTES, State, Timeout,
@@ -30,6 +30,14 @@ const START_FIELDS: &[&str] = &[
     "timeout_ms",
 ];
 const CONTROL_FIELDS: &[&str] = &["workspace_id", "request_id", "run_id", "claim", "exec_id"];
+const BOUND_CONTROL_FIELDS: &[&str] = &[
+    "workspace_id",
+    "request_id",
+    "run_id",
+    "claim",
+    "exec_id",
+    "expected_input",
+];
 const REPLY_FIELDS: &[&str] = &["workspace_id", "request_id", "run_id", "exec_id", "result"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,9 +72,10 @@ impl Kind {
         }
     }
 
-    fn fields(self) -> &'static [&'static str] {
+    fn fields(self, bound: bool) -> &'static [&'static str] {
         match self {
             Self::Start => START_FIELDS,
+            Self::Status | Self::Cancel if bound => BOUND_CONTROL_FIELDS,
             Self::Status | Self::Cancel => CONTROL_FIELDS,
         }
     }
@@ -97,12 +106,22 @@ pub struct Request {
     pub claim: Claim,
     pub exec_id: Id,
     pub operation: Operation,
+    pub expected_input: Option<Version>,
 }
 
 impl Request {
     pub fn parse(kind: Kind, bytes: &[u8]) -> Result<Self> {
         let mut value = parse(bytes, kind.request_bytes())?;
-        codec::bounded_keys(&value, kind.fields(), kind.request_bytes())?;
+        let bound = value.get("expected_input").is_some();
+        codec::bounded_keys(&value, kind.fields(bound), kind.request_bytes())?;
+        let expected_input = if bound {
+            Some(
+                Version::parse(codec::text(&value["expected_input"])?)
+                    .map_err(|_| Error::Invalid)?,
+            )
+        } else {
+            None
+        };
         let scope = Scope::parse(&value)?;
         let claim = Claim::parse(&value["claim"])?;
         let exec_id = codec::id(&value["exec_id"])?;
@@ -134,6 +153,7 @@ impl Request {
             claim,
             exec_id,
             operation,
+            expected_input,
         })
     }
 
@@ -147,9 +167,14 @@ impl Request {
             timeout,
         } = &self.operation
         {
+            if self.expected_input.is_some() {
+                return Err(Error::Invalid);
+            }
             value["command"] = json!(command.as_str());
             value["directory"] = json!(directory);
             value["timeout_ms"] = json!(timeout.duration().as_millis());
+        } else if let Some(expected) = &self.expected_input {
+            value["expected_input"] = json!(expected);
         }
         encode(&value, self.operation.kind().request_bytes())
     }

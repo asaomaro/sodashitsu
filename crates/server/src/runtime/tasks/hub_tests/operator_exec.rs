@@ -4,6 +4,7 @@ use sodashitsu_tasks::{
     operator::Activation,
 };
 use sodashitsu_workspace_files::RelativePath;
+use sodashitsu_workspace_files::Version;
 
 struct AcceptedScope {
     scope: Scope,
@@ -37,6 +38,7 @@ impl AcceptedScope {
 
     fn request(&self, exec_id: Id, operation: wire::Operation) -> wire::Request {
         wire::Request {
+            expected_input: None,
             scope: self.scope,
             claim: Claim::new(self.claim).unwrap(),
             exec_id,
@@ -301,6 +303,15 @@ async fn operator_project_exec_cancels_live_children_and_drains_on_shutdown() {
         f.broker.machine_operator_exec(&actor, &third).await.err(),
         Some(Error::Busy)
     );
+    for action in [wire::Operation::Status, wire::Operation::Cancel] {
+        let mut request = scope.request(a, action);
+        request.expected_input = Some(Version::of(b"another start input"));
+        assert_eq!(
+            f.broker.machine_operator_exec(&actor, &request).await.err(),
+            Some(Error::Conflict)
+        );
+    }
+    assert!(!reaped(a_pid));
     let cancel = scope.request(a, wire::Operation::Cancel);
     f.broker
         .machine_operator_exec(&actor, &cancel)

@@ -1,8 +1,8 @@
 use super::{Actor, Broker, Error, Id, Records, Result, project_read::ProjectAccess};
 use crate::runtime::{lifecycle::Status, project_exec as local};
-use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Kind as PersistKind, operation::Cancellation};
 use sodashitsu_tasks::machine_operator::{project_exec as wire, project_read};
+use sodashitsu_workspace_files::{Version, pane_exec::input_version};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -123,7 +123,7 @@ impl Jobs {
 
 pub(in crate::runtime::tasks::operator) struct Entry {
     id: Id,
-    digest: [u8; 32],
+    digest: Version,
     state: EntryState,
 }
 
@@ -233,6 +233,7 @@ impl Broker {
         };
         let owner = self.clone();
         let runtime = tokio::runtime::Handle::current();
+        let expected_input = request.expected_input.clone();
         let state = self
             .in_project_file_access(
                 access,
@@ -247,12 +248,18 @@ impl Broker {
                     } = action
                     else {
                         let known = known.ok_or(Error::NotFound)?;
+                        if expected_input
+                            .as_ref()
+                            .is_some_and(|expected| expected != &known.digest)
+                        {
+                            return Err(Error::Conflict);
+                        }
                         if matches!(action, RequestAction::Cancel) {
                             known.stop();
                         }
                         return Ok(known.status());
                     };
-                    let digest = fingerprint(&script, directory.as_str(), timeout);
+                    let digest = input_version(&script, &directory, timeout);
                     if let Some(known) = known {
                         return if known.digest == digest {
                             Ok(known.status())
@@ -451,16 +458,6 @@ impl Broker {
         expire_oldest(&mut records);
         Ok(())
     }
-}
-
-fn fingerprint(script: &wire::CommandText, directory: &str, timeout: wire::Timeout) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    for part in [script.as_str(), directory] {
-        hash.update((part.len() as u64).to_be_bytes());
-        hash.update(part.as_bytes());
-    }
-    hash.update(timeout.duration().as_millis().to_be_bytes());
-    hash.finalize().into()
 }
 
 fn expire_oldest(records: &mut Records) {

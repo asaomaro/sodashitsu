@@ -9,6 +9,7 @@ const OTHER: &str = "10000000-0000-4000-8000-000000000005";
 
 fn request(operation: Operation) -> Request {
     Request {
+        expected_input: None,
         scope: Scope {
             workspace_id: Id::parse(WORKSPACE).unwrap(),
             request_id: Id::parse(REQUEST).unwrap(),
@@ -39,6 +40,24 @@ fn output(text: String) -> Output {
         stdout_truncated: true,
         stderr_truncated: false,
     }
+}
+
+#[test]
+fn guarded_followup_retains_a_canonical_start_input_hash() {
+    let mut status = request(Operation::Status);
+    let digest = Version::of(b"example input");
+    status.expected_input = Some(digest.clone());
+    let encoded = status.encode().unwrap();
+    let parsed = Request::parse(Kind::Status, encoded.as_bytes()).unwrap();
+    assert_eq!(parsed.expected_input, Some(digest));
+    let mut bad: Value = serde_json::from_str(&encoded).unwrap();
+    for value in [json!(null), json!("short"), json!("A".repeat(64))] {
+        bad["expected_input"] = value;
+        assert!(parse_value(Kind::Status, &bad).is_err());
+    }
+    let mut start = start("exit 0".into(), "");
+    start.expected_input = status.expected_input;
+    assert!(start.encode().is_err());
 }
 
 #[test]

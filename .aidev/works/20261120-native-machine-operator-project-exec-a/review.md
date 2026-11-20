@@ -8,6 +8,9 @@
 
 - T3の独立点検を受け、Ctrl+Cでも元の期限を延長せず、開始の受付を受信していない場合は同じIDを照会してから停止する。両経路の回帰テストとヘルプの揃えを追加した。再点検は利用手順の軽微な指摘1件で、停止を送る条件を記載した。sodactlのRustテストは延べ76件が通過した。
 
+- 横断点検の初回は、Bが既存の別入力を拒否しても、AのCLIが同じIDから以前の結果を取得または停止できることと、物理切断の試験が子の実行期限を超え得ることを指摘した。自動照会・停止に開始入力の照合を加え、切断後の回収時刻と新規開始拒否を検証する。
+- 同じ失効と物理書き込みの境界をAからBの送信側にも適用した。保持ログイン、固定スコープと回線、muxとrunの順に同期し、失効が先に確定した場合は未送信として扱う。関連のないチャネルの通信は継続する。
+
 ### T2の負の対照
 
 ペインへの書き込みをrunだけの確認に戻し、接続先の拒否を公開条件の外に戻した状態で対象のRustテストを再ビルドした。いずれも失敗し、復元したソースが元ファイルと一致することを `cmp` で確認した。
@@ -68,4 +71,50 @@ failures:
 test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+### T5の負の対照
+
+入力照合を追加する前にビルドした製品で、同じIDに別コマンドを指定する実OpenSSH試験を実行した。前回の出力と終了値を返したため試験が失敗した。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 408, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 385, in main
+    exercise(aurl, atoken, astate, peer, workspace, rows, cwd)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 346, in exercise
+    recover_lost_receipt(pane, cwd)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 221, in recover_lost_receipt
+    repeated = pane.call(*start_args(f"/usr/bin/touch {different}", identity), code=1)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 137, in call
+    return result(self.begin(*args, lose_receipt_after=lose_receipt_after), code)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 144, in result
+    assert attempt["code"] == code and not attempt["proxy_errors"], attempt
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'code': 0, 'stdout': '{"exec_id":"3fc5e25b-813a-4b4c-81eb-f705943ae14d","result":{"code":0,"output":{"stderr":"","stderr_truncated":false,"stdout":"recovered","stdout_truncated":false},"status":"exited"}}\n', 'stderr': '', 'proxy_errors': []}
+```
+
+### T6の負の対照
+
+物理書き込みの直前の認可だけ除いてmuxの対象試験を再ビルドした。事前確認後に失効したチャネルのバイトを送信して試験が失敗した。復元後の一致を `cmp` で確認した。
+
+```text
+running 1 test
+
+thread 'runtime::bridge::mux::tests::authority_revocation_after_check_cannot_reach_the_physical_poll' (1625818) panicked at crates/server/src/runtime/bridge/mux/tests.rs:1042:5:
+purged data never reached the physical send boundary
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::bridge::mux::tests::authority_revocation_after_check_cannot_reach_the_physical_poll ... FAILED
+
+failures:
+
+failures:
+    runtime::bridge::mux::tests::authority_revocation_after_check_cannot_reach_the_physical_poll
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 836 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```

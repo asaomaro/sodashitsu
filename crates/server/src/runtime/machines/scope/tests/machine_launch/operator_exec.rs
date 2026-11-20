@@ -62,6 +62,7 @@ async fn exercise_operator_exec_publication(disconnect: bool) {
 
     let id = ExecId::parse(&id().to_string()).unwrap();
     let start = local::Request {
+        expected_input: None,
         exec_id: id,
         operation: local::Operation::Start {
             command: local::CommandText::new(
@@ -73,6 +74,7 @@ async fn exercise_operator_exec_publication(disconnect: bool) {
         },
     };
     let status = local::Request {
+        expected_input: None,
         exec_id: id,
         operation: local::Operation::Status,
     };
@@ -181,6 +183,7 @@ async fn exercise_operator_exec_publication(disconnect: bool) {
 
     let status = if disconnect {
         local::Request {
+            expected_input: None,
             exec_id: ExecId::parse(&super::id().to_string()).unwrap(),
             operation: local::Operation::Status,
         }
@@ -270,6 +273,7 @@ async fn relay_reply_must_match_the_execution_id(
         };
         let exec_id = next_id();
         let request = wire::Request {
+            expected_input: None,
             scope,
             exec_id,
             claim: Claim::new([88; 32]).unwrap(),

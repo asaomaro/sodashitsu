@@ -74,6 +74,7 @@ fn command_inputs_and_controls_are_bounded() {
 #[tokio::test(start_paused = true)]
 async fn interrupt_during_start_waits_for_settlement_then_cancels_once() {
     let mut actions = Vec::new();
+    let expected = start().operation.input_version().unwrap();
     let mut results = VecDeque::from([
         Attempt::Unknown,
         Attempt::Refused(Rejection::NotFound),
@@ -93,8 +94,10 @@ async fn interrupt_during_start_waits_for_settlement_then_cancels_once() {
             let kind = request.operation.kind();
             actions.push((kind, Instant::now() - started_at));
             if kind == Kind::Start {
+                assert!(request.expected_input.is_none());
                 sleep(Duration::from_secs(2)).await;
             } else {
+                assert_eq!(request.expected_input.as_ref(), Some(&expected));
                 assert_eq!(deadline - started_at, Duration::from_secs(16));
             }
             results.pop_front().unwrap()

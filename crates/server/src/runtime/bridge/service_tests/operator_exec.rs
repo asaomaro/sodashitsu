@@ -111,6 +111,7 @@ async fn operator_project_exec_acceptance_survives_a_lost_http_response() {
     };
     let exec_id = Id::parse(&id().to_string()).unwrap();
     let request = |operation| wire::Request {
+        expected_input: None,
         scope,
         claim: Claim::new(*proof.bytes()).unwrap(),
         exec_id,
@@ -245,6 +246,7 @@ async fn operator_project_exec_rejects_replaced_project_after_reply_encoding() {
     };
     let exec_id = Id::parse(&id().to_string()).unwrap();
     let request = |operation| wire::Request {
+        expected_input: None,
         scope,
         claim: Claim::new(*proof.bytes()).unwrap(),
         exec_id,

@@ -1,5 +1,5 @@
 //! Command values for an authenticated local operator pane.
-use crate::{Id, RelativePath, pane_git_status::parse};
+use crate::{Id, RelativePath, Version, pane_git_status::parse};
 use serde_json::{Value, json};
 use sodashitsu_protocol::pane_invocation::Failure;
 pub use sodashitsu_protocol::project_exec::{CommandText, State, Timeout};
@@ -91,12 +91,36 @@ impl Operation {
             Self::Cancel => Kind::Cancel,
         }
     }
+
+    pub fn input_version(&self) -> Option<Version> {
+        if let Self::Start {
+            command,
+            directory,
+            timeout,
+        } = self
+        {
+            Some(input_version(command, directory, *timeout))
+        } else {
+            None
+        }
+    }
+}
+
+pub fn input_version(command: &CommandText, directory: &RelativePath, timeout: Timeout) -> Version {
+    let mut bytes = b"sodashitsu-project-exec-v1".to_vec();
+    for part in [command.as_str(), directory.as_str()] {
+        bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    bytes.extend_from_slice(&timeout.duration().as_millis().to_be_bytes());
+    Version::of(&bytes)
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     pub exec_id: Id,
     pub operation: Operation,
+    pub expected_input: Option<Version>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -108,7 +132,16 @@ pub enum Reply {
 impl Request {
     pub fn parse(kind: Kind, line: &[u8]) -> Option<Self> {
         let fields = if kind == Kind::Start { 6 } else { 3 };
-        let mut message = parse(line, kind.request_limits(), fields)?;
+        let limits = kind.request_limits();
+        let (mut message, expected_input) = if let Some(message) = parse(line, limits, fields) {
+            (message, None)
+        } else if kind != Kind::Start {
+            let message = parse(line, limits, fields + 1)?;
+            let expected = Version::parse(message["expected_input"].as_str()?).ok()?;
+            (message, Some(expected))
+        } else {
+            return None;
+        };
         let exec_id = matching_header(kind, &message)?;
         let operation = match kind {
             Kind::Start => {
@@ -124,7 +157,11 @@ impl Request {
             Kind::Status => Operation::Status,
             Kind::Cancel => Operation::Cancel,
         };
-        Some(Self { exec_id, operation })
+        Some(Self {
+            exec_id,
+            operation,
+            expected_input,
+        })
     }
 
     fn header(&self) -> Value {
@@ -139,9 +176,14 @@ impl Request {
             timeout,
         } = &self.operation
         {
+            if self.expected_input.is_some() {
+                return None;
+            }
             document["command"] = json!(command.as_str());
             document["directory"] = json!(directory);
             document["timeout_ms"] = json!(timeout.duration().as_millis());
+        } else if let Some(expected) = &self.expected_input {
+            document["expected_input"] = json!(expected);
         }
         encode(&document, self.operation.kind().request_limits())
     }

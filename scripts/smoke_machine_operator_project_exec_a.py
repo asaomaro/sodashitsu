@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import time
 import uuid
 
 from native_ws import WebSocket
@@ -155,9 +156,9 @@ def expected_output(stdout, stderr):
             "stdout_truncated": False, "stderr_truncated": False}
 
 
-def shell_script(prefix):
+def shell_script(prefix, hold=30):
     return (f"printf started; printf error >&2; printf '%s' \"$$\" > {prefix}.pid; "
-            f"/usr/bin/touch {prefix}.ready; /bin/sleep 30; /usr/bin/touch {prefix}.leaked")
+            f"/usr/bin/touch {prefix}.ready; /bin/sleep {hold}; /usr/bin/touch {prefix}.leaked")
 
 
 def start_args(command, identity, timeout=7000):
@@ -216,6 +217,10 @@ def recover_lost_receipt(pane, cwd):
         "status": "exited", "code": 0, "output": expected_output("recovered", ""),
     }}, disposition
     assert marker.read_bytes() == b"x"
+    different = f"wrong-{pane.sdk}.effect"
+    repeated = pane.call(*start_args(f"/usr/bin/touch {different}", identity), code=1)
+    assert repeated == {"exec_id": identity, "result": {"status": "outcome_unknown"}}, repeated
+    assert pane.call("status", identity) == disposition and not (cwd / different).exists()
 
 
 def explicit_cancel(pane, cwd):
@@ -274,10 +279,11 @@ def launch_panes(aurl, owner, scope, connection, workspace, rows, work):
 
 def disconnect_and_reap(aurl, owner, panes, cwd, peer, observe):
     live = []
+    earliest_expiry = time.monotonic() + 60
     for pane in panes:
         prefix = f"disconnect-{pane.sdk}"
         identity = str(uuid.uuid4())
-        base = pane.begin(*start_args(shell_script(prefix), identity, 25_000))
+        base = pane.begin(*start_args(shell_script(prefix, hold=90), identity, 60_000))
         ssh.until(lambda: (cwd / f"{prefix}.ready").is_file())
         assert not gone(int((cwd / f"{prefix}.pid").read_text()))
         live.append((pane, identity, prefix, base))
@@ -286,6 +292,7 @@ def disconnect_and_reap(aurl, owner, panes, cwd, peer, observe):
     catalogue = ssh.cli_command(aurl, owner, ["machine", "list"])
     machine = catalogue["machines"][0]["id"]
     reference = ["--runtime-id", catalogue["runtime_id"], "--operation-id", str(uuid.uuid4())]
+    assert all(not gone(int((cwd / f"{prefix}.pid").read_text())) for _, _, prefix, _ in live)
     receipt = ssh.cli_command(aurl, owner, [
         "machine", "disable", machine, *reference, "--expected-revision", catalogue["revision"],
     ])
@@ -299,11 +306,20 @@ def disconnect_and_reap(aurl, owner, panes, cwd, peer, observe):
     ssh.until(disconnected, 18)
     ssh.until(lambda: peer.done == peer.executions or peer.errors)
     assert not peer.errors
+    ssh.until(lambda: all(gone(int((cwd / f"{prefix}.pid").read_text()))
+                          for _, _, prefix, _ in live), 6)
+    for _, _, prefix, _ in live:
+        check_reaped(cwd, prefix)
+    assert time.monotonic() < earliest_expiry
     for pane, identity, prefix, base in live:
         assert result(base, 1) == {"exec_id": identity, "result": {"status": "outcome_unknown"}}
-        check_reaped(cwd, prefix)
         value = pane.call("status", identity, code=1)
         assert value == {"exec_id": identity, "result": {"status": "rejected", "error": "stale_pane"}}, value
+        fresh = str(uuid.uuid4())
+        forbidden = f"after-{prefix}.effect"
+        value = pane.call(*start_args(f"/usr/bin/touch {forbidden}", fresh), code=1)
+        assert value == {"exec_id": fresh, "result": {"status": "not_sent", "error": "stale_pane"}}, value
+        assert not (cwd / forbidden).exists()
 
 
 def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
@@ -381,6 +397,7 @@ def main():
         "ctrl_c_reaps_same_id": 2,
         "standalone_cancel_reaps_same_id": 2,
         "lost_receipt_recovers_once": 2,
+        "reused_id_with_other_input_does_not_adopt_old_result": 2,
         "physical_disconnect_reaps_and_refuses": 2,
         "held_login_survives_approval_window": True,
         "short_channel_slots_are_free_during_long_execution": True,
