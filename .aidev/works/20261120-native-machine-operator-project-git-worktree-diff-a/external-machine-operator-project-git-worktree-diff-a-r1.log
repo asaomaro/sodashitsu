@@ -1,0 +1,93 @@
+smoke: 20261120-native-machine-operator-project-git-worktree-diff-a
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-protocol --features json --lib pane_invocation && cargo test --release --locked --quiet -p sodashitsu-workspace-files --lib && cargo test --release --locked --quiet -p sodashitsu-tasks machine_operator && cargo test --release --locked --quiet -p sodactl --bin sodactl project_read && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::files -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib bridge::service_tests -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::git_history -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib operator_prompt -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::http::files::git -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib actual_operator_relay -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::machines::scope::tests::machine_launch -- --test-threads=4 && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_edit.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_read.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && python3 scripts/smoke_machine_bridge.py "$CARGO_TARGET_DIR/release/soda" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_git_status.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && python3 scripts/smoke_git_history.py "$CARGO_TARGET_DIR/release/soda" --git-working-tree && python3 scripts/smoke_files.py "$CARGO_TARGET_DIR/release/soda"
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+
+
+running 51 tests
+...................................................
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
+
+
+running 27 tests
+...........................
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.05s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+
+
+running 40 tests
+........................................
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 767 filtered out; finished in 0.08s
+
+
+running 17 tests
+.................
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 790 filtered out; finished in 6.34s
+
+
+running 29 tests
+.............................
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 778 filtered out; finished in 2.24s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 792 filtered out; finished in 14.20s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 801 filtered out; finished in 0.48s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 805 filtered out; finished in 2.26s
+
+
+running 10 tests
+..........
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 797 filtered out; finished in 17.79s
+
+✔ task helpers use exact five current methods and immutable results (32.452959ms)
+✔ prepare uses a bounded snapshot while caller changes its input (2.074102ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (5.246337ms)
+✔ prepare rejects mismatched selected kind and task file replies (2.193922ms)
+✔ known ID helpers reject a valid status belonging to another task (2.535575ms)
+✔ status boundary enforces current nullability states cancel and save effects (6.626799ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.639869ms)
+✔ unadvertised task method is rejected before transport (1.638609ms)
+✔ accepted escaped path fits the larger status envelope (6.055789ms)
+✔ sent timeout and abort remain unknown without automatic start replay (184.432137ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.267127ms)
+✔ operator methods check capabilities and correlate the same application and request (3.621781ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (2.311182ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (2.850849ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 354.165631
+{"actual_open_ssh_project_edit_b": true, "saved_bytes": {"rust": 524288, "node": 20}, "foreign_and_public_routes_denied": true, "same_content_replacement_rejected": true, "exact_duplicate_observes_existing_result": true, "oversized_input_denied": true, "saved_before_reading_acceptance": true}
+{"actual_open_ssh_project_read": true, "actual_open_ssh_project_edit_a": true, "sdk_runs": ["rust", "node", "rust", "node"], "actual_open_ssh_project_git_status_a": true, "git_status_runs": 4, "git_status_differs_from_local": true, "git_status_excludes_adjacent_changes": true, "git_status_shares_capacity": true, "git_status_refuses_closed_scopes": true, "git_status_refuses_normal_pane": true, "actual_open_ssh_project_git_worktree_diff_a": true, "git_worktree_diff_cli_cases": 20, "git_worktree_diff_refuses_closed_and_normal": true, "git_worktree_diff_distinct_from_a": true, "git_worktree_diff_cwd_independent": true, "utf8_bytes": 65536, "directory_listings": 8, "searches": 8, "edited_runs": 4, "edit_bytes": 524288, "stale_effect_none": true, "same_edit_path_remains_local": true, "edit_shares_capacity": true, "partial_searches": 4, "same_path_remains_local": true, "searches_share_capacity": true, "read_and_list_share_capacity": true, "stopped_pane_denied": true, "closed_app_denied": true, "closed_app_edit_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+{"scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY", "server_processes": 2, "positive_bridge_processes": 3, "rejection_processes": 7, "binary_stdout_only": true, "private_home_cwd_path": true, "long_unicode_inert_state_path": true, "remote_eof_with_stdin_open": true, "bridge_at_most_two_threads": true, "bridge_disconnect_preserves_pty_run": true, "restart_preserves_entity_uuids": true, "new_boot_rejects_old_realm": true, "terminal_client_pane_invocation_denied": true, "terminal_client_agent_report_routes_denied": true, "terminal_client_subagent_reports_denied": true, "terminal_client_work_binding_denied": true, "terminal_client_work_memory_denied": true, "terminal_client_git_history_denied": true, "terminal_client_git_commit_diff_denied": true, "terminal_client_git_status_denied": true, "terminal_client_git_worktree_diff_denied": true, "terminal_client_agent_usage_denied": true, "terminal_client_operator_requests_denied": true}
+{"actual_open_ssh_project_git_status_b": true, "sdk_runs": ["rust", "node"], "relative_changes": 3, "adjacent_changes_excluded": true, "ordinary_git_equal": true, "public_generic_and_foreign_denied": true, "method_and_arguments_denied": true, "oversized_input_denied": true, "replacement_and_restored_request_denied": true, "index_and_head_preserved": true, "actual_open_ssh_project_git_worktree_diff_b": true, "git_worktree_diff_cases": 10, "git_worktree_diff_preserves_files": true, "git_worktree_diff_replacement_denied": true}
+native git history smoke passed: real Git, authentication, workspace switch, merge, bounds, parent environment isolation, normal restart and process reaping
+native git commit diff smoke passed: real Git, first parent, root and empty commits, literal file, object type, dirty worktree isolation and process reaping
+native git working tree smoke passed: actual status, staged and unstaged patches, untracked text, partial project, no Git writes and process reaping
+native files process smoke passed: actual WS project setup, session, list/search/read/save/status, once-only receipt, conflict, project loss/ABA, normal restart, no replay and joined shutdown
+smoke: pass (exit 0)

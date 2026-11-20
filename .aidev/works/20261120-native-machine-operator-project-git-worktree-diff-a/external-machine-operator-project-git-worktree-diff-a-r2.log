@@ -1,0 +1,9 @@
+smoke: 20261120-native-machine-operator-project-git-worktree-diff-a
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodactl --bin sodactl project_read && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_read.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl"
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+
+{"actual_open_ssh_project_read": true, "actual_open_ssh_project_edit_a": true, "sdk_runs": ["rust", "node", "rust", "node"], "actual_open_ssh_project_git_status_a": true, "git_status_runs": 4, "git_status_differs_from_local": true, "git_status_excludes_adjacent_changes": true, "git_status_shares_capacity": true, "git_status_refuses_closed_scopes": true, "git_status_refuses_normal_pane": true, "actual_open_ssh_project_git_worktree_diff_a": true, "git_worktree_diff_cli_cases": 24, "git_worktree_diff_cli_option_path": true, "git_worktree_diff_refuses_closed_and_normal": true, "git_worktree_diff_distinct_from_a": true, "git_worktree_diff_cwd_independent": true, "utf8_bytes": 65536, "directory_listings": 8, "searches": 8, "edited_runs": 4, "edit_bytes": 524288, "stale_effect_none": true, "same_edit_path_remains_local": true, "edit_shares_capacity": true, "partial_searches": 4, "same_path_remains_local": true, "searches_share_capacity": true, "read_and_list_share_capacity": true, "stopped_pane_denied": true, "closed_app_denied": true, "closed_app_edit_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+smoke: pass (exit 0)

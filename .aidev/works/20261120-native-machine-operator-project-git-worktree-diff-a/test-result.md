@@ -52,3 +52,11 @@ failures:
 
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.00s
 ```
+
+## 配布用ビルド R2
+
+コミット `39544ae` の同梱CLIのRust試験5件と実OpenSSH結合1種が通過した。4つの実PTYで24件の差分取得が成功し、うち4件で `--path=--staged` が接続先にある同名ファイルの本文を返した。現行の担当から `--path --staged`、`--path --path`、`--path --no-index` を渡すと、標準出力なしで終了コード2を返した。追加の検証でも先の固定範囲と失効の結果を維持した。 [生ログ](external-machine-operator-project-git-worktree-diff-a-r2.log) [証跡](external-machine-operator-project-git-worktree-diff-a-r2.json)
+
+```text
+smoke: pass (exit 0)
+```
