@@ -152,7 +152,7 @@ impl Pty {
         bytes: &[u8],
         deadline: std::time::Instant,
     ) -> Result<PendingInput, InputError> {
-        self.enqueue_tracked(bytes, deadline, None)
+        self.enqueue_tracked(bytes, deadline, None, None)
     }
     /// Recheck a tracked input whenever the master is ready for a kernel write.
     /// The permit check must be quick and must not perform I/O on the writer.
@@ -162,13 +162,38 @@ impl Pty {
         deadline: std::time::Instant,
         allowed: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<PendingInput, InputError> {
-        self.enqueue_tracked(bytes, deadline, Some(Box::new(allowed)))
+        self.enqueue_tracked(bytes, deadline, Some(Box::new(allowed)), None)
+    }
+    /// Keep two writes adjacent in the input queue, with an interval between
+    /// them. The existing writer rechecks the permit before either write.
+    pub fn try_write_split_tracked_when(
+        &self,
+        first: &[u8],
+        second: &[u8],
+        interval: std::time::Duration,
+        deadline: std::time::Instant,
+        allowed: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Result<PendingInput, InputError> {
+        let length = first
+            .len()
+            .checked_add(second.len())
+            .ok_or(InputError::TooLarge)?;
+        if length > self.chunk_bytes {
+            return Err(InputError::TooLarge);
+        }
+        let mut bytes = Vec::with_capacity(length);
+        bytes.extend_from_slice(first);
+        bytes.extend_from_slice(second);
+        let continuation =
+            (!first.is_empty() && !second.is_empty()).then_some((first.len(), interval));
+        self.enqueue_tracked(&bytes, deadline, Some(Box::new(allowed)), continuation)
     }
     fn enqueue_tracked(
         &self,
         bytes: &[u8],
         deadline: std::time::Instant,
         allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+        continuation: Option<(usize, std::time::Duration)>,
     ) -> Result<PendingInput, InputError> {
         let (reply, receive) = oneshot::channel();
         self.enqueue_input(
@@ -177,6 +202,7 @@ impl Pty {
                 deadline: tokio::time::Instant::from_std(deadline),
                 allowed,
                 reply,
+                continuation,
             }),
         )?;
         Ok(PendingInput(receive))
@@ -401,6 +427,107 @@ mod tests {
         assert_eq!(report.code, Some(0));
         assert!(report.io_drained && report.leader_reaped);
     }
+    #[tokio::test]
+    async fn split_prompt_keeps_queue_order_and_rechecks_permission_before_enter() {
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec![
+            "-c".into(),
+            concat!(
+                "import os,tty\n",
+                "tty.setraw(0)\n",
+                "os.write(1,b'RDY')\n",
+                "while True:\n",
+                " data=os.read(0,4096)\n",
+                " os.write(1,data)\n",
+                " if data.endswith(b'\\n'): break\n"
+            )
+            .into(),
+        ];
+        let mut pty = Pty::spawn(spec, limits()).unwrap();
+        let mut observer = pty.exit_observer();
+        async fn receive(pty: &mut Pty, prefix: &[u8]) {
+            let mut output = Vec::new();
+            while output.len() < prefix.len() {
+                output.extend(
+                    timeout(Duration::from_secs(3), pty.read())
+                        .await
+                        .unwrap()
+                        .unwrap(),
+                );
+            }
+            assert_eq!(output, prefix);
+        }
+        receive(&mut pty, b"RDY").await;
+        let delay = Duration::from_millis(400);
+        let first = pty
+            .try_write_split_tracked_when(
+                b"first",
+                b"\r",
+                delay,
+                Instant::now() + Duration::from_secs(3),
+                || true,
+            )
+            .unwrap();
+        receive(&mut pty, b"first").await;
+        pty.try_write(b"next").unwrap();
+        assert!(
+            timeout(Duration::from_millis(100), pty.read())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            timeout(Duration::from_secs(2), first.wait()).await.unwrap(),
+            InputWrite::Written(6)
+        );
+        receive(&mut pty, b"\rnext").await;
+
+        let insufficient = pty
+            .try_write_split_tracked_when(
+                b"too late",
+                b"\r",
+                Duration::from_secs(1),
+                Instant::now() + Duration::from_millis(250),
+                || true,
+            )
+            .unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(1), insufficient.wait())
+                .await
+                .unwrap(),
+            InputWrite::Unwritten
+        );
+
+        let current = Arc::new(AtomicBool::new(true));
+        let allowed = current.clone();
+        let last = pty
+            .try_write_split_tracked_when(
+                b"stale",
+                b"\r",
+                Duration::from_secs(1),
+                Instant::now() + Duration::from_secs(3),
+                move || allowed.load(Ordering::Acquire),
+            )
+            .unwrap();
+        receive(&mut pty, b"stale").await;
+        current.store(false, Ordering::Release);
+        pty.try_write(b"end\n").unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(2), last.wait()).await.unwrap(),
+            InputWrite::Partial(5)
+        );
+        assert_eq!(
+            timeout(Duration::from_secs(3), drain(&mut pty))
+                .await
+                .unwrap(),
+            b"end\n"
+        );
+        assert_eq!(observer.wait().await.unwrap().code, Some(0));
+    }
+
     #[tokio::test]
     async fn tracked_real_input_reports_all_bytes_and_discards_expired_bytes() {
         use std::time::Instant;

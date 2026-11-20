@@ -22,6 +22,7 @@ pub(super) struct TrackedInput {
     pub deadline: Instant,
     pub allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     pub reply: oneshot::Sender<InputWrite>,
+    pub continuation: Option<(usize, std::time::Duration)>,
 }
 pub(super) struct InputPacket {
     bytes: Vec<u8>,
@@ -100,11 +101,13 @@ async fn write_ready(
     fd: &Master,
     bytes: &[u8],
     tracked: Option<&TrackedInput>,
+    deadline: Option<Instant>,
 ) -> io::Result<Option<usize>> {
     write_with(fd, bytes, |fd, bytes| {
-        if let Some(tracked) = tracked
-            && (!tracked.allowed.as_ref().is_none_or(|allowed| allowed())
-                || Instant::now() >= tracked.deadline)
+        if !tracked
+            .and_then(|tracked| tracked.allowed.as_ref())
+            .is_none_or(|allowed| allowed())
+            || deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
             return Ok(None);
         }
@@ -196,11 +199,46 @@ pub(super) async fn writer(
             return;
         };
         let deadline = packet.tracked.as_ref().map(|tracked| tracked.deadline);
+        let mut continuation = packet
+            .tracked
+            .as_ref()
+            .and_then(|tracked| tracked.continuation);
+        let start_deadline = match (continuation, deadline) {
+            (Some((_, delay)), Some(deadline)) => {
+                let Some(start) = deadline.checked_sub(delay) else {
+                    continue;
+                };
+                Some(start)
+            }
+            _ => deadline,
+        };
         while packet.offset < packet.bytes.len() {
+            if let Some((offset, delay)) = continuation
+                && packet.offset == offset
+            {
+                let Some(resume) = Instant::now()
+                    .checked_add(delay)
+                    .filter(|resume| deadline.is_none_or(|deadline| *resume < deadline))
+                else {
+                    break;
+                };
+                tokio::select! { biased;
+                    _ = cancelled(&mut cancel) => return,
+                    _ = input_deadline(deadline) => break,
+                    _ = sleep_until(resume) => {}
+                }
+                continuation = None;
+            }
+            let end = continuation.map_or(packet.bytes.len(), |(offset, _)| offset);
+            let write_deadline = if packet.offset == 0 {
+                start_deadline
+            } else {
+                deadline
+            };
             let result = tokio::select! { biased;
                 _ = cancelled(&mut cancel) => return,
-                _ = input_deadline(deadline) => break,
-                result = write_ready(&fd, &packet.bytes[packet.offset..], packet.tracked.as_ref()) => result,
+                _ = input_deadline(write_deadline) => break,
+                result = write_ready(&fd, &packet.bytes[packet.offset..end], packet.tracked.as_ref(), write_deadline) => result,
             };
             match result {
                 Ok(Some(n)) if n > 0 => packet.advance(n),
@@ -295,7 +333,7 @@ mod tests {
         .unwrap();
         assert!(writes >= 2);
         while n < input.len() {
-            n += write_ready(&prepared.writer, &input[n..], None)
+            n += write_ready(&prepared.writer, &input[n..], None, None)
                 .await
                 .unwrap()
                 .unwrap();
@@ -309,6 +347,67 @@ mod tests {
         owned.group.final_kill().unwrap();
         assert_eq!(owned.reap().await.unwrap().code(), Some(0));
     }
+    #[tokio::test(start_paused = true)]
+    async fn backpressure_spends_the_split_start_budget_without_writing_a_body() {
+        use std::{os::unix::net::UnixStream, time::Duration};
+
+        let (read_end, write_end) = UnixStream::pair().unwrap();
+        read_end.set_nonblocking(true).unwrap();
+        write_end.set_nonblocking(true).unwrap();
+        let mut block = [b'x'; 4096];
+        loop {
+            match rustix::io::write(&write_end, &block) {
+                Ok(written) => assert!(written > 0),
+                Err(rustix::io::Errno::AGAIN) => break,
+                Err(error) => panic!("failed to fill the output socket: {error}"),
+            }
+        }
+        let (input, queued) = mpsc::channel(1);
+        let (cancel, stop) = watch::channel(false);
+        let (faults, _fault) = mpsc::channel(1);
+        let (reply, receipt) = oneshot::channel();
+        input
+            .try_send(InputPacket::new(
+                b"body\r".to_vec(),
+                Arc::new(Counters::default()),
+                Some(TrackedInput {
+                    deadline: Instant::now() + Duration::from_secs(4),
+                    allowed: None,
+                    reply,
+                    continuation: Some((4, Duration::from_secs(3))),
+                }),
+            ))
+            .ok()
+            .unwrap();
+        let task = tokio::spawn(writer(
+            super::super::owned::register(write_end.into()).unwrap(),
+            queued,
+            stop,
+            faults,
+        ));
+        tokio::task::yield_now().await;
+        assert_eq!(
+            input.capacity(),
+            1,
+            "writer must be waiting for writability"
+        );
+        tokio::time::advance(Duration::from_secs(2)).await;
+        loop {
+            match rustix::io::read(&read_end, &mut block) {
+                Ok(count) if count > 0 => assert!(block[..count].iter().all(|byte| *byte == b'x')),
+                Err(rustix::io::Errno::AGAIN) => break,
+                result => panic!("unexpected drain result: {result:?}"),
+            }
+        }
+        assert_eq!(receipt.await.unwrap(), InputWrite::Unwritten);
+        assert_eq!(
+            rustix::io::read(&read_end, &mut block),
+            Err(rustix::io::Errno::AGAIN)
+        );
+        cancel.send_replace(true);
+        task.await.unwrap();
+    }
+
     #[test]
     fn input_packet_drop_releases_only_the_remaining_bytes_and_one_chunk() {
         let counters = Arc::new(Counters::default());
@@ -320,6 +419,7 @@ mod tests {
                 deadline: Instant::now(),
                 allowed: None,
                 reply,
+                continuation: None,
             }),
         );
         let second = InputPacket::new(vec![0; 4], counters.clone(), None);
@@ -355,6 +455,7 @@ mod tests {
                 deadline: Instant::now(),
                 allowed: None,
                 reply,
+                continuation: None,
             }),
         ))
         .ok()

@@ -45,7 +45,7 @@ pub(super) fn resize(master: &Master, g: Geometry) -> io::Result<()> {
     termios::tcsetwinsize(master.get_ref(), winsize(g)).map_err(Into::into)
 }
 
-fn register(fd: OwnedFd) -> io::Result<Master> {
+pub(super) fn register(fd: OwnedFd) -> io::Result<Master> {
     // SAFETY: this private OwnedFd has a stable descriptor and is never replaced, closed through
     // another API, or forgotten while registered. No mutable inner/raw FD API is exposed.
     unsafe { AsyncFd::register(fd) }.map_err(|error| {

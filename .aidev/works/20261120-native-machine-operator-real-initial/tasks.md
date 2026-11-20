@@ -1,7 +1,7 @@
 # タスク · 実エンジンへの初回と追加指示
 
-- [ ] T1: PTYの追跡入力に、間隔を置く二つの書き込みを追加する。
-  対象: crates/pty/src/linux/{mod,io}.rs と未対応OSの同じAPI。
+- [x] T1: PTYの追跡入力に、間隔を置く二つの書き込みを追加する。
+  対象: crates/pty/src/linux/{mod,io,owned}.rs と未対応OSの同じAPI。
   依存: なし
   AC: AC2, AC3
   点検: 入力キュー、期限、失効、部分書き込みを独立点検する。
