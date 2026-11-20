@@ -26,6 +26,16 @@ interface Packet {
   error?: { code: string };
 }
 
+interface QuestionSummary {
+  id: string;
+  origin: { pane_id: string; run_id: string };
+}
+
+interface QuestionRead {
+  question: QuestionSummary;
+  form: { title: string };
+}
+
 function packet(message: string | Buffer): Packet {
   return JSON.parse(String(message)) as Packet;
 }
@@ -43,23 +53,43 @@ const fields = [
 ];
 
 function trace(page: Page) {
-  const connections: { remote: boolean; sent: Packet[]; received: Packet[] }[] = [];
+  const connections: { url: string; remote: boolean; closed: boolean; sent: Packet[]; received: Packet[] }[] = [];
   page.on('websocket', wire => {
-    const connection = { remote: new URL(wire.url()).pathname.includes('/machine-channels/'), sent: [] as Packet[], received: [] as Packet[] };
+    const connection = {
+      url: wire.url(), remote: new URL(wire.url()).pathname.includes('/machine-channels/'),
+      closed: false, sent: [] as Packet[], received: [] as Packet[],
+    };
     connections.push(connection);
     const record = (list: Packet[], payload: string | Buffer) => {
       try { list.push(packet(payload)); } catch { /* binary terminal frame */ }
     };
     wire.on('framesent', event => record(connection.sent, event.payload));
     wire.on('framereceived', event => record(connection.received, event.payload));
+    wire.on('close', () => { connection.closed = true; });
   });
   return {
     registrations: (remote: boolean) => connections.filter(wire => wire.remote === remote).filter(wire =>
       wire.sent.some(frame => frame.method === 'question_subscribe' &&
         wire.received.some(reply => reply.id === frame.id && 'result' in reply))).length,
     sent: (method: string) => connections.flatMap(wire => wire.sent).filter(frame => frame.method === method),
-    raw: (remote: boolean) => connections.filter(wire => wire.remote === remote).flatMap(wire => wire.received),
+    replies: (remote: boolean, ...methods: string[]) => connections.filter(wire => wire.remote === remote).flatMap(wire => {
+      const ids = new Set(wire.sent.filter(frame => frame.method && methods.includes(frame.method)).map(frame => frame.id));
+      return wire.received.filter(frame => frame.id !== undefined && ids.has(frame.id));
+    }),
+    currentRemote: () => connections.filter(wire => wire.remote).at(-1),
   };
+}
+
+function displayedQuestion(wire: ReturnType<typeof trace>, remote: boolean, title: string): QuestionSummary {
+  const results = wire.replies(remote, 'question_read').map(reply => reply.result as QuestionRead | undefined);
+  const read = results.find(value => value?.form?.title === title);
+  expect(read).toBeDefined();
+  return read!.question;
+}
+
+function listedQuestions(wire: ReturnType<typeof trace>, remote: boolean): QuestionSummary[] {
+  return wire.replies(remote, 'question_subscribe', 'question_list').flatMap(reply =>
+    (reply.result as { questions: QuestionSummary[] } | undefined)?.questions ?? []);
 }
 
 test('served Vue keeps pane questions with the selected actual SSH machine', async ({ browser }) => {
@@ -197,8 +227,19 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect(questionHeading(bPage, 'Bだけの質問')).toBeVisible();
     await expect(questionHeading(aPage, 'Bだけの質問')).toHaveCount(0);
     await expect(questionHeading(bPage, 'Aだけの質問')).toHaveCount(0);
-    expect(JSON.stringify(aWire.raw(false))).not.toContain('Bだけの質問');
-    expect(JSON.stringify(bWire.raw(true))).not.toContain('Aだけの質問');
+    const aOrigin = displayedQuestion(aWire, false, 'Aだけの質問');
+    const bOrigin = displayedQuestion(bWire, true, 'Bだけの質問');
+    expect(aOrigin.id).not.toBe(bOrigin.id);
+    expect(aOrigin.origin.pane_id).toBe(fixture.aPane);
+    expect(bOrigin.origin.pane_id).toBe(fixture.bPane);
+    expect(aOrigin.origin.run_id).not.toBe(bOrigin.origin.run_id);
+    await expect(questionDialog(aPage).locator('[data-question-origin]')).toContainText(fixture.aPane.slice(0, 8));
+    await expect(questionDialog(bPage).locator('[data-question-origin]')).toContainText(fixture.bPane.slice(0, 8));
+    const aList = listedQuestions(aWire, false), bList = listedQuestions(bWire, true);
+    expect(aList).toContainEqual(aOrigin);
+    expect(bList).toContainEqual(bOrigin);
+    expect(aList.some(row => row.id === bOrigin.id || row.origin.run_id === bOrigin.origin.run_id)).toBe(false);
+    expect(bList.some(row => row.id === aOrigin.id || row.origin.run_id === aOrigin.origin.run_id)).toBe(false);
     await cancel(aPage).click();
     await expect.poll(aQuestion.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
     const answer = { draft: '操'.repeat(5_000), notes: '舵'.repeat(5_000) };
@@ -239,6 +280,43 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     scopedServer!.send(JSON.stringify({ id: replayID, method: 'question_respond', params: sentAnswer }));
     await expect.poll(() => replayResult).toMatchObject({ error: { code: 'not_found' } });
 
+    const afterLogout = await launch('B', 'AをログアウトしてもBに残る', 30_000);
+    await expect(questionHeading(bPage, 'AをログアウトしてもBに残る')).toBeVisible();
+    const oldQuestion = displayedQuestion(bWire, true, 'AをログアウトしてもBに残る');
+    expect(oldQuestion.origin.pane_id).toBe(fixture.bPane);
+    expect(listedQuestions(bWire, true)).toContainEqual(oldQuestion);
+    const oldSocket = bWire.currentRemote()!;
+    const oldCookie = (await bContext.cookies(fixture.url)).map(cookie => `${cookie.name}=${cookie.value}`).join('; ');
+    expect(oldCookie.length).toBeGreaterThan(0);
+    const loggedOut = await bPage.request.post(fixture.url + '/api/v1/logout', { headers: { Origin: fixture.url } });
+    expect(await loggedOut.json()).toEqual({ authenticated: false });
+    await expect.poll(() => oldSocket.closed).toBe(true);
+    await expect(questionDialog(bPage)).not.toBeVisible();
+    const stale = await bPage.request.get(fixture.url + new URL(oldSocket.url).pathname, {
+      headers: {
+        Cookie: oldCookie, Origin: fixture.url, Connection: 'Upgrade', Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==', 'Sec-WebSocket-Protocol': 'soda.v1',
+      }, timeout: 4000,
+    });
+    expect(stale.status()).toBe(401);
+    expect(await afterLogout.result()).toBeNull();
+    await expect(aPage.locator('.connection')).toHaveText('接続済み');
+    await login(bPage);
+    await openRemoteChoice();
+    await workspaces.selectOption(fixture.workspace);
+    await apply();
+    await expect.poll(() => bWire.registrations(true)).toBe(4);
+    await expect(questionHeading(bPage, 'AをログアウトしてもBに残る')).toBeVisible();
+    expect(listedQuestions(bWire, true)).toContainEqual(oldQuestion);
+    const renewedSocket = bWire.currentRemote()!;
+    expect(renewedSocket).not.toBe(oldSocket);
+    expect(renewedSocket.received.some(reply => (reply.result as QuestionRead | undefined)?.question?.id === oldQuestion.id)).toBe(true);
+    await editor(bPage, '文面').fill('再認証した画面');
+    await editor(bPage, '補足').fill('同じ質問に一回');
+    await submit(bPage).click();
+    await expect.poll(afterLogout.result).toEqual({ status: 'answered', answers: { draft: '再認証した画面', notes: '同じ質問に一回' }, edited: ['draft', 'notes'] });
+    await expect(questionDialog(bPage)).not.toBeVisible();
+
     const cancelled = await launch('B', 'Bで取り消す');
     await expect(questionHeading(bPage, 'Bで取り消す')).toBeVisible();
     await cancel(bPage).click();
@@ -271,7 +349,7 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await workspaces.selectOption(fixture.workspace);
     await apply();
     await expect(bPage.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
-    await expect.poll(() => bWire.registrations(true)).toBe(4);
+    await expect.poll(() => bWire.registrations(true)).toBe(5);
 
     const ended = await launch('B', 'Bの元ペインが終わる');
     await expect(questionHeading(bPage, 'Bの元ペインが終わる')).toBeVisible();

@@ -227,6 +227,59 @@ async fn physically_closed_actor_does_not_count_as_a_question_screen_before_regi
 }
 
 #[tokio::test]
+async fn pane_question_socket_reports_pane_ended_to_a_reader_that_outlives_the_pty() {
+    let fixture = Fixture::new().await;
+    let peer = fixture.peer().await;
+    let link = id();
+    let realm = fixture
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap();
+    let actor = fixture.realms.actor(link, realm.realm_id).unwrap();
+    let shared = fixture.shared();
+    let remote = shared
+        .clients
+        .register(&shared.auth, actor.secret().unwrap())
+        .unwrap();
+    let screen = shared
+        .questions
+        .register_bridged(remote.grant(&shared.auth).unwrap(), &actor)
+        .unwrap();
+    let mut changed = screen.changes();
+    // The header comes from the actual PTY. This test keeps the receiving
+    // Unix socket in the fixture, so the owner's signal cannot kill it.
+    let pending = ask(&fixture.f).await;
+    timeout(WAIT, changed.changed()).await.unwrap().unwrap();
+    assert_eq!(screen.list().unwrap().len(), 1);
+
+    let secret = fixture.f.secret();
+    let local = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    shared
+        .panes
+        .call(
+            secret,
+            crate::runtime::panes::Operation::Stop(
+                fixture.f.pane,
+                fixture.f.run,
+                local.grant(&shared.auth).unwrap(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result(pending).await,
+        json!({"status":"cancelled","reason":"pane_ended"})
+    );
+    assert!(screen.list().unwrap().is_empty());
+    drop((screen, remote, local));
+    fixture.realms.close(link, realm.realm_id).unwrap();
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn pane_question_peer_gate_does_not_block_bridge_authentication() {
     use std::sync::mpsc;
 
