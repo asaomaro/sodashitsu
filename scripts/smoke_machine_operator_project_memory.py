@@ -171,7 +171,7 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
     write_note(first[0], "maximum", "large.md", maximum)
     read_note(second[0], "maximum-shared", "large.md", maximum)
     call(second[0], wire("limit", "write", name="large.md", content=maximum + "x",
-                         version=version(maximum)), error="invalid_arguments")
+                         version=version(maximum)), error="resource_limit")
     read_note(first[0], "after-rejection", "large.md", maximum)
     assert all(b_notes[sdk].read_text() == f"B {sdk} updated" for sdk in sdks)
     assert not b_notes["node"].with_name("large.md").exists()

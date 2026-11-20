@@ -176,21 +176,36 @@ fn execution(arguments: Value) -> Option<wire::Request> {
     })
 }
 
-fn operation(value: Value) -> Option<Input> {
+enum ArgumentError {
+    Invalid,
+    MemoryLimit,
+}
+
+fn operation(value: Value) -> Result<Input, ArgumentError> {
+    use ArgumentError::{Invalid, MemoryLimit};
     let Value::Object(mut arguments) = value else {
-        return None;
+        return Err(Invalid);
     };
-    let operation = arguments.remove("operation")?;
+    let operation = arguments.remove("operation").ok_or(Invalid)?;
     let arguments = Value::Object(arguments);
-    match operation.as_str()? {
+    let input = match operation.as_str().ok_or(Invalid)? {
         "edit" => edit::parse(arguments).map(Input::Edit),
         "exec" => execution(arguments).map(Input::Exec),
         "file" => file::parse(arguments).map(Input::File),
         "git" => git::parse(arguments).map(Input::Git),
-        "memory" => memory::parse(arguments).map(Input::Memory),
+        "memory" => {
+            use sodashitsu_protocol::work_memory::Error;
+            return memory::parse(arguments)
+                .map(Input::Memory)
+                .map_err(|error| match error {
+                    Error::Invalid => Invalid,
+                    Error::Limit => MemoryLimit,
+                });
+        }
         "skill" => skill::parse(arguments).map(Input::Skill),
         _ => None,
-    }
+    };
+    input.ok_or(Invalid)
 }
 
 pub(super) fn is_large_write(params: &Value) -> bool {
@@ -223,8 +238,15 @@ pub(super) fn call(
         return Err(Fault(-32602, "Unknown tool"));
     }
     let (value, failed) = match operation(arguments) {
-        Some(command) => exchange(command),
-        None => (json!({"error":"invalid_arguments"}), true),
+        Ok(command) => exchange(command),
+        Err(ArgumentError::Invalid) => (json!({"error":"invalid_arguments"}), true),
+        Err(ArgumentError::MemoryLimit) => {
+            let reason = sodashitsu_tasks::machine_operator::project_memory::Failure::ResourceLimit;
+            (
+                json!({"error":{"name":"ProjectMemoryError","message":reason.code()}}),
+                true,
+            )
+        }
     };
     Ok(json!({"isError":failed,"content":[{"type":"text","text":value.to_string()}]}))
 }

@@ -78,7 +78,14 @@ fn memory_tool_parses_scoped_notes_and_keeps_rpc_ids_at_the_size_bound() {
     for (index, response) in responses[1..].iter().enumerate() {
         assert_eq!(response["id"], index + 1);
         assert_eq!(response["result"]["isError"], index >= 4);
-        if index >= 4 {
+        if index == 5 {
+            assert_eq!(
+                tool_value(response),
+                json!({
+                    "error":{"name":"ProjectMemoryError","message":"resource_limit"},
+                })
+            );
+        } else if index >= 4 {
             assert_eq!(tool_value(response), json!({"error":"invalid_arguments"}));
         }
     }

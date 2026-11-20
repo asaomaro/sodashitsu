@@ -24,3 +24,22 @@
   対象: crates/sodactl/src/{project_read,work_mcp}、scriptsの実OpenSSH治具、docs/operator-requests.md。
   点検: 横断点検で同じ所有・相関・入力境界の契約を点検する。
   検証: RustとNode.js SDKの実PTYで、各担当のB元ペイン、B別ペイン、Aのルートと実cwdに異なる同名メモを置く。各SDKから一覧・読取り・書込みを行い、同じ元ペインの別担当から更新が見えること、別の元ペインと通常ペインではその内容を取得できないことを確認する。対象の上書き入力は拒否し、Bの各保存先とAのデコイの実内容を照合する。空本文、256 KiBの全エスケープ本文の保存と版、1バイト超過の拒否と本文不変を確かめる。切断後に同じライブMCP子が元RPC IDで本文なしの拒否を返すこと、送信前とB確定後の各結果が実stdioで適切なエラーになることを確かめる。既存の通常バインド、edit/saveの大きいフレーム、非書き込み・空白行・未完EOFの128 KiB境界、元RPC IDの回帰を含める。
+
+- [x] T5: MCPが明確な本文超過を型付きの上限エラーで返す。
+  対象: crates/sodactl/src/work_mcp/toolと実MCP試験。
+  依存: T4
+  AC: AC1, AC4
+  点検: 入力上限とJSON-RPC公開を独立点検する。
+  検証: 256 KiBは通過し、1バイト超過は同じRPC IDのresource_limitになる。超過時はUnixの送信関数を呼ばない。
+- [ ] T6: 最後のメモ実体照合と応答公開を修正する。
+  対象: crates/server/src/runtime/work_binding/memory.rs、crates/persist/src/atomic.rs、crates/server/src/runtime/tasks/operator/machine/project_memory.rs。
+  依存: T4
+  AC: AC2, AC3, AC4
+  点検: 作用直前の名前・実体、依頼レコードの保有中のI/O、同時更新と失効を独立点検する。
+  検証: 最終認可後・配置前のリンク置換を観測し、外の本文もリンク自身も保持する。公開時はメモ領域の複数照合をレコードロックの外へ出し、最終の認可、root、期限は維持する。外部のファイルシステム操作に対する範囲を明記する。
+- [ ] T7: 実OpenSSHの作業メモ検証でAC4に残る境界を観測する。
+  対象: scripts/smoke_machine_operator_project_memory.py、実OpenSSHの試験治具。
+  依存: T5, T6
+  AC: AC3, AC4
+  点検: 配布用差分の独立再レビュー。
+  検証: 同じ元ペインの二担当の版と作成の競合、領域の差し替え、送信前拒否、保存後の応答喪失、保持ログインの失効をそれぞれ観測し、元RPC IDと実際のBファイルの状態を照合する。

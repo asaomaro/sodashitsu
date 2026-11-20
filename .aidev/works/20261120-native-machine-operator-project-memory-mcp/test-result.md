@@ -321,3 +321,37 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 869 filtered out
 - `cargo test --offline --locked -p sodactl` で95件成功、失敗0件。メモのMCP引数・RPC ID・エスケープした256 KiBと1バイト超過、既存の非書込み/EOF/編集の制限を確認した。
 - 実 `sodactl work mcp` を起動した公開試験6件が通過。新しいメモ試験は、未送信・保存後の応答喪失・読取りと保存の公開前/一部公開後の各失効で元のRPC IDを保持し、応答喪失後に一回の保存結果を読めることを確認した。
 - 実OpenSSHでRust・Node.jsの各元ペインから同じ元ペインに属する新しい担当を起動した。4実PTYはB側でメモを共有する範囲だけ読み書きできた。A側のルートとcwdの同名ファイル、Bの別元ペイン、通常ペインを区別した。空のメモ・全エスケープ256 KiB・1バイト超過と内容不変を確認し、リンクへの読取り・更新を拒否して、リンクとその先の本文・版・inodeが変わらないことを確認した。回線切断後は同じ4つのMCP子でpingに応答した後、メモ本文なしの拒否を返した。
+
+## 配布用コミットの隔離検証
+
+対象はコミット `99a9fbc867a3eba3d6abbd8b9a7f84d0dd23ef2f`。別の作業ツリー、専用target・HOME・TMPDIRから、配布用バイナリをビルドした。
+
+| 条件 | 実経路と結果 |
+|---|---|
+| AC1 | 作成・版付き更新・競合、空の本文と256 KiB、1バイト超過、199件からの競合と200件上限、リンクの読取り・更新の拒否を確認。通常メモと共有する排他、実I/Oと大きな入力の枠も検証した。 |
+| AC2 | 両SDKから二つの元ペインと計4実PTYを起動。固定Bの同じ元ペインを共有し、通常ペイン、別元ペイン、Aの同名データを区別した。 |
+| AC3 | 相関ID・本文版・未送信・確定後の応答喪失、保存の一回効果・同じ担当からの読戻し、公開前と一部公開後の認可失効を確認した。 |
+| AC4 | 実OpenSSHと同梱MCP、通常と失効したペイン、制限違反を照合した。規約・スキル、ファイル編集、Gitの実SSH・MCPも再実行して通過した。 |
+
+Rust延べ178件、Node.js SDK 14件。実OpenSSHのメモ・規約とスキル・ファイルとGitの3シナリオが通過した。最終グループに実stdioの6件を含む。aidev smokeは3本成功、失敗0。外部作業ツリーの追跡対象は未変更、起動確認構成は元の52件へ復元した。 [実行ログ](external-machine-operator-project-memory-mcp-r1.log) [実行結果](external-machine-operator-project-memory-mcp-r1.json)
+
+## T5 — 上限超過の型付き応答
+
+本文の型検証で256 KiB+1のMCP要求に元RPC IDを付けたresource_limitを返した。要求受付のカウンターは後続の不正入力も含めて増えなかった。旧エラー分類に一時的に戻すと以下で失敗し、復元とcmp後には1件が成功した。
+
+```text
+---- work_mcp::tests::memory::memory_tool_parses_scoped_notes_and_keeps_rpc_ids_at_the_size_bound stdout ----
+
+thread 'work_mcp::tests::memory::memory_tool_parses_scoped_notes_and_keeps_rpc_ids_at_the_size_bound' (2976508) panicked at crates/sodactl/src/work_mcp/tests/memory.rs:82:13:
+assertion `left == right` failed
+  left: Object {"error": String("invalid_arguments")}
+ right: Object {"error": Object {"message": String("resource_limit"), "name": String("ProjectMemoryError")}}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    work_mcp::tests::memory::memory_tool_parses_scoped_notes_and_keeps_rpc_ids_at_the_size_bound
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.06s
+
+```
