@@ -17,6 +17,8 @@ PATH = "/api/v1/internal/work/operator-project-git-status"
 NORMAL = "/api/v1/files/git-status"
 DIFF = "/api/v1/internal/work/operator-project-git-worktree-diff"
 NORMAL_DIFF = "/api/v1/files/git-worktree-diff"
+HISTORY = "/api/v1/internal/work/operator-project-git-history"
+NORMAL_HISTORY = "/api/v1/files/git-history"
 DIFF_REQUEST_BYTES = 16 * 1024
 GIT_REPLY_BYTES = 3 * 1024 * 1024
 REQUEST_BYTES = 4 * 1024
@@ -93,6 +95,9 @@ def seed_repository(root, env):
     (repository / "outside.md").write_text("old adjacent data")
     git(repository, env, "add", "--", "project/task.md", "project/tracked.md", "outside.md")
     git(repository, env, "commit", "-m", "initial state")
+    (repository / "outside.md").write_text("outside-only committed change")
+    git(repository, env, "add", "--", "outside.md")
+    git(repository, env, "commit", "-m", "outside only")
     (project / "tracked.md").write_text("working tree")
     (project / "staged.md").write_text("staged contents")
     git(repository, env, "add", "--", "project/staged.md")
@@ -122,6 +127,7 @@ def main():
         original_files = {path: path.read_bytes() for path in targets}
         original_index = (repository / ".git/index").read_bytes()
         original_head = git(repository, env, "rev-parse", "HEAD")
+        scoped_commit = git(repository, env, "rev-list", "--max-parents=0", "HEAD").strip().decode("ascii")
         state = root / "B"
         workspace, rows, token = seed(state, env, root, project, rust, node, observe=True)
         with ssh.server(state, env, root) as (server, url, restart_token):
@@ -133,6 +139,14 @@ def main():
                 cookie = login(url, token)
                 assert ssh.http(url, "POST", PATH, {}, cookie)[0] == 404
                 assert ssh.http(url, "POST", DIFF, {}, cookie)[0] == 404
+                assert ssh.http(url, "POST", HISTORY, {}, cookie)[0] == 404
+                status, _, normal_history = ssh.http(url, "POST", NORMAL_HISTORY,
+                                                      {"workspace_id": workspace}, cookie)
+                assert status == 200
+                expected_history = {key: normal_history[key] for key in ("status", "commits", "truncated")}
+                assert expected_history["status"] == "history"
+                assert [item["id"] for item in expected_history["commits"]] == [scoped_commit]
+                assert scoped_commit.encode() != original_head.strip()
                 status, _, ordinary = ssh.http(url, "POST", NORMAL, {"workspace_id": workspace}, cookie)
                 assert status == 200
                 check_changes(ordinary)
@@ -154,6 +168,15 @@ def main():
                         query(bridge, realm, dict(request, run_id=str(uuid.uuid4())), 404)
                         query(bridge, realm, dict(request, claim="0" * 63 + "1"), 404)
                         check_diff(bridge, realm, foreign, scope, url, cookie)
+                        history = query(bridge, realm, request, route=HISTORY)
+                        assert history == expected_history
+                        query(bridge, foreign, request, 404, route=HISTORY)
+                        query(bridge, realm, request, 404, kind="http", route=HISTORY)
+                        query(bridge, realm, request, 404, method="GET", route=HISTORY)
+                        query(bridge, realm, dict(request, run_id=str(uuid.uuid4())), 404, route=HISTORY)
+                        query(bridge, realm, dict(request, revision="HEAD"), 400, route=HISTORY)
+                        query(bridge, realm, dict(request, path=".."), 400, route=HISTORY)
+                        query(bridge, realm, dict(request, path="x" * REQUEST_BYTES), 413, route=HISTORY)
                         scopes.append(request)
                     query(bridge, realm, dict(scopes[0], path="x" * REQUEST_BYTES), 413)
                     moved = project.with_name("previous-project")
@@ -167,6 +190,14 @@ def main():
                         moved.rename(project)
                     query(bridge, realm, scopes[0], 404)
                     query(bridge, realm, diff, 404, route=DIFF)
+                    project.rename(moved)
+                    try:
+                        project.mkdir(mode=0o700)
+                        query(bridge, realm, scopes[1], 409, route=HISTORY)
+                    finally:
+                        project.rmdir()
+                        moved.rename(project)
+                    query(bridge, realm, scopes[1], 404, route=HISTORY)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors and peer.executions == 1
             finally:
@@ -185,6 +216,9 @@ def main():
         "index_and_head_preserved": True,
         "actual_open_ssh_project_git_worktree_diff_b": True, "git_worktree_diff_cases": 10,
         "git_worktree_diff_preserves_files": True, "git_worktree_diff_replacement_denied": True,
+        "actual_open_ssh_project_git_history_b": True, "git_history_cases": 2,
+        "git_history_equal_to_normal": True, "git_history_excludes_outside_commit": True,
+        "git_history_replacement_denied": True,
     }))
 
 
