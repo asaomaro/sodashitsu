@@ -6,7 +6,7 @@ use axum::{
     routing::post,
 };
 use sodashitsu_tasks::machine_operator::{
-    self, PATH, REQUEST_BYTES, project_edit, project_git_status,
+    self, PATH, REQUEST_BYTES, project_edit, project_git_status, project_git_worktree_diff,
 };
 use std::{sync::Arc, time::Instant};
 
@@ -18,6 +18,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route(Kind::Save.path(), post(edit))
         .route(Kind::Status.path(), post(edit))
         .route(project_git_status::PATH, post(git_status))
+        .route(project_git_worktree_diff::PATH, post(git_worktree_diff))
         .with_state(shared)
 }
 
@@ -27,6 +28,10 @@ async fn execute(State(shared): State<Arc<Shared>>, request: Request) -> Respons
 
 async fn edit(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     response(execute_edit(&shared, request).await)
+}
+
+async fn git_worktree_diff(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    response(execute_git_worktree_diff(&shared, request).await)
 }
 
 async fn git_status(State(shared): State<Arc<Shared>>, request: Request) -> Response {
@@ -155,6 +160,46 @@ async fn execute_git_status(
     let deadline = Instant::now() + io_time;
     let reply = tasks
         .machine_project_git_status(actor, &shared.git_history, &request)
+        .await
+        .map_err(status)?;
+    let encoded = reply.encode_for(&request).map_err(|error| match error {
+        sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
+    if Instant::now() >= deadline {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok(encoded)
+}
+
+async fn execute_git_worktree_diff(
+    shared: &Shared,
+    request: Request,
+) -> std::result::Result<String, StatusCode> {
+    let actor = shared.actor.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
+    let tasks = shared.extensions.tasks().ok_or(StatusCode::NOT_FOUND)?;
+    if !has_json_content(&request) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let io_time = machine_operator::project_read::IO_TIMEOUT;
+    let bytes = tokio::time::timeout(
+        io_time,
+        to_bytes(
+            request.into_body(),
+            project_git_worktree_diff::REQUEST_BYTES,
+        ),
+    )
+    .await
+    .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    let request =
+        project_git_worktree_diff::Request::parse(&bytes).map_err(|error| match error {
+            sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
+            _ => StatusCode::BAD_REQUEST,
+        })?;
+    let deadline = Instant::now() + io_time;
+    let reply = tasks
+        .machine_project_git_worktree_diff(actor, &shared.git_history, &request)
         .await
         .map_err(status)?;
     let encoded = reply.encode_for(&request).map_err(|error| match error {

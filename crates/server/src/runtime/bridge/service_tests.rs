@@ -1402,6 +1402,39 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
             {"path":"added","status":"??"}
         ]})
     );
+    use sodashitsu_tasks::machine_operator::project_git_worktree_diff as diff_wire;
+    let diff_request = diff_wire::Request {
+        query: diff_wire::Query {
+            workspace_id,
+            request_id,
+            run_id: location.run,
+            read_id: Id::parse(&id().to_string()).unwrap(),
+            mode: sodashitsu_workspace_files::GitDiffMode::Unstaged,
+            path: Some(sodashitsu_workspace_files::FilePath::parse("note").unwrap()),
+        },
+        claim: sodashitsu_tasks::machine_operator::Claim::new(*request.claim.bytes()).unwrap(),
+    };
+    let diff_http = json_post(diff_wire::PATH, &diff_request.encode().unwrap());
+    assert!(
+        connection
+            .operator_http(foreign, &diff_http)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    assert!(
+        connection
+            .http(realm, &diff_http)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    let diff = connection.operator_http(realm, &diff_http).await;
+    let diff = diff_wire::Reply::parse_for(&diff_request, successful_http_body(&diff)).unwrap();
+    let diff = diff.diff().to_value();
+    assert_eq!(diff["status"], "diff");
+    let patch = diff["patch"].as_str().unwrap();
+    assert!(patch.contains("diff --git a/note b/note"));
+    assert!(patch.contains("+after"));
+    assert!(!patch.contains("outside"));
     let shared = f.shared();
     let one = shared.git_history.reserve_project_git().unwrap();
     let two = shared.git_history.reserve_project_git().unwrap();
