@@ -101,13 +101,13 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T5 | 2 | 0 | 0 | 0 | 2 |
 | T6 | 2 | 0 | 0 | 0 | 2 |
 | T7 | 16 | 0 | 0 | 1 | 17 |
-| T8 | 14 | 0 | 0 | 6 | 20 |
+| T8 | 14 | 1 | 0 | 5 | 20 |
 | T9 | 0 | 1 | 0 | 3 | 4 |
 | T10 | 0 | 0 | 0 | 4 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 0 | 0 | 3 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 43 | 4 | 0 | 20 | 67 |
+| 合計 | 43 | 5 | 0 | 19 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -186,7 +186,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.04 | 通常ログインのGit履歴、状態、未コミット差分、コミット差分 | 受入済 | [検証1](../20261118-native-workspace-git-history/test-result.md) [検証2](../20261118-native-workspace-git-working-tree/test-result.md) [検証3](../20261118-native-workspace-git-commit-diff/test-result.md) |
 | T8.05 | エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告 | 受入済 | [検証1](../20261117-native-agent-observation/test-result.md) [検証2](../20261118-native-agent-reports/test-result.md) [検証3](../20261118-native-subagent-reports/test-result.md) |
 | T8.06 | Claude Code・Codexのペイン別利用状況 | 受入済 | [検証](../20261118-native-agent-usage/test-result.md) |
-| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 未受入 | 転送時の会話とPJの照合、再接続後の履歴の復元を確認する。表示はT9・T13。 |
+| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 部分受入 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。過去履歴と再開、別作業先への転送を続ける。表示はT9・T13。 [検証](../20261120-native-agent-conversation/test-result.md) |
 | T8.08 | 追加エンジンの検出・会話・利用状況、アカウントの利用枠 | 未受入 | エンジン別の対応機能と取得元を確定し、実入口で確認する。 |
 | T8.09 | システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り | 受入済 | [検証](../20261118-native-machine-connections/test-result.md) |
 | T8.10 | 実PTY内のCLI認証と現行runの紐付け | 受入済 | [検証](../20261118-native-pane-invocation/test-result.md) |
@@ -396,3 +396,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T8.20のSSH経由の質問と回答を受け入れた。** AとBの質問を分離し、約30KiBの回答、上限超過、元の保留の復元、資格失効、確定結果の一回性を確認した。受入済みは42/67項目（62.7%）。 [検証](../20261120-native-remote-pane-questions/test-result.md)
 
 **T8.12の条件・添付・成果物付き質問を受け入れた。** 固定TypeScript版の条件評価と表示の扱いを参照し、実CLI、ローカルと実SSHのChromium、配布版Rustで検証した。受入済みは43/67項目（64.2%）。 [検証](../20261120-native-pane-question-rich-content/test-result.md)
+
+**T8.07の現在の会話の読取りを受け入れた。** 固定TypeScript版の抽出規則を使い、Rustの現行WSと隔離実OpenSSHで現在の本文と失効を検証した。過去セッションの検索・再開と別作業先への会話転送が残るため部分受入。全体は43/67項目（64.2%）。 [検証](../20261120-native-agent-conversation/test-result.md)

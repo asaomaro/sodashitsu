@@ -184,3 +184,23 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 935 filtered out
 要求の `kind` を必須にし、現行の報告と種類・会話IDの組を照合してから読み取るようにした。
 
 修正後は、旧エンジンの要求を本文なしの `agent_changed` とし、現行Codexの要求はCodexの記録を返した。会話に関係するサーバー試験9件が成功した。
+
+### 修正候補の起動確認
+
+コミット `2368dc4c` から変わった要求型・会話の実通信に絞り、別作業ツリーの配布版で再検証した。
+
+```text
+HEAD is now at 2368dc4c fix(conversation): bind page requests to the reported engine
+smoke: 20261120-native-agent-conversation
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-protocol --features json
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib conversation -- --test-threads=4
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 927 filtered out; finished in 4.33s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo build --release --offline --locked -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_agent_conversation.py target/release/soda target/release/sodactl
+ok isolated OpenSSH: A and B records, stale scope closed before body, fresh B context
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && git diff --exit-code HEAD
+smoke: pass (exit 0, 6 本)
+```
