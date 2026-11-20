@@ -31,7 +31,7 @@
   AC: AC1, AC4
   点検: 入力上限とJSON-RPC公開を独立点検する。
   検証: 256 KiBは通過し、1バイト超過は同じRPC IDのresource_limitになる。超過時はUnixの送信関数を呼ばない。
-- [ ] T6: 最後のメモ実体照合と応答公開を修正する。
+- [x] T6: 最後のメモ実体照合と応答公開を修正する。
   対象: crates/server/src/runtime/work_binding/memory.rs、crates/persist/src/atomic.rs、crates/server/src/runtime/tasks/operator/machine/project_memory.rs。
   依存: T4
   AC: AC2, AC3, AC4

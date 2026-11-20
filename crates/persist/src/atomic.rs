@@ -363,11 +363,25 @@ mod linux {
         /// verifies temporary/parent/lease identities immediately before publication.
         /// A blocked check remains an owned in-progress commit on cancellation.
         pub fn commit_with_check(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_final_check(context, lease, mode, check, || Ok(()))
+        }
+
+        /// Separates the early authorization from a final target predicate.
+        /// The final predicate runs after the staging, directory and lease
+        /// checks. The rename itself never follows the destination name.
+        pub fn commit_with_final_check(
             mut self,
             context: &Context,
             lease: Option<&crate::lock::LockLease<'_>>,
             mode: CommitMode,
             check: impl FnOnce() -> Result<()>,
+            final_check: impl FnOnce() -> Result<()>,
         ) -> Result<AtomicReport> {
             file::check_context(self.temporary.context, context)?;
             #[cfg(not(target_env = "gnu"))]
@@ -386,6 +400,7 @@ mod linux {
                 if let Some(lease) = lease {
                     lease.verify_for(context, self.destination, &self.target)?;
                 }
+                final_check()?;
                 let previously_none = context.possible_replacement();
                 let result = match mode {
                     CommitMode::Replace => nix::fcntl::renameat(
@@ -537,6 +552,16 @@ mod unsupported {
                 crate::Kind::Unsupported,
                 crate::Stage::Commit,
             ))
+        }
+        pub fn commit_with_final_check(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+            _final_check: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_check(context, lease, mode, check)
         }
         pub fn commit(
             self,

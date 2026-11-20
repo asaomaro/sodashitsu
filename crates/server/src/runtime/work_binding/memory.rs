@@ -14,7 +14,7 @@ use sodashitsu_persist::{
 use sodashitsu_protocol::work_memory::{
     Action, ContentVersion, FILE_COUNT, Name, Reply, TEXT_BYTES, Text,
 };
-use std::{io::ErrorKind, path::Path, time::Instant};
+use std::{cell::Cell, io::ErrorKind, path::Path, time::Instant};
 use uuid::Uuid;
 
 pub(super) fn io_error(error: persist::Error) -> Error {
@@ -177,32 +177,49 @@ impl Access<'_, '_> {
         } else {
             CommitMode::Replace
         };
-        let mut rejected = None;
-        let applied = writer.commit_with_check(self.context, None, mode, || {
-            #[cfg(test)]
-            self.pause(WriteStage::BeforeCommitValidation);
-            let check = (|| {
-                if self
-                    .write_candidate(name, expected)?
-                    .as_ref()
-                    .map(Memo::state)
-                    != previous.as_ref().map(Memo::state)
-                {
-                    return Err(Error::Conflict);
-                }
-                self.area.verify_staging(self.context, &staging)?;
-                writer_lease.verify(self.context).map_err(io_error)?;
-                self.verify()?;
-                #[cfg(test)]
-                self.pause(WriteStage::AuthorizedBeforePlacement);
-                Ok(())
-            })();
+        let rejected = Cell::new(None);
+        let remember = |check: Result<()>| {
             check.map_err(|error| {
-                rejected = Some(error);
+                rejected.set(Some(error));
                 persist::Error::new(Kind::ConditionChanged, Stage::Commit)
             })
-        });
-        if let Some(error) = rejected {
+        };
+        let expected_version = expected;
+        let expected_entry = previous.as_ref().map(Memo::state);
+        let applied = writer.commit_with_final_check(
+            self.context,
+            None,
+            mode,
+            || {
+                #[cfg(test)]
+                self.pause(WriteStage::BeforeCommitValidation);
+                remember((|| {
+                    if self
+                        .write_candidate(name, expected_version)?
+                        .as_ref()
+                        .map(Memo::state)
+                        != expected_entry
+                    {
+                        return Err(Error::Conflict);
+                    }
+                    self.area.verify_staging(self.context, &staging)?;
+                    writer_lease.verify(self.context).map_err(io_error)?;
+                    self.verify()?;
+                    #[cfg(test)]
+                    self.pause(WriteStage::AuthorizedBeforePlacement);
+                    Ok(())
+                })())
+            },
+            || {
+                remember((|| {
+                    if self.read(name)?.as_ref().map(Memo::state) != expected_entry {
+                        return Err(Error::Conflict);
+                    }
+                    Ok(())
+                })())
+            },
+        );
+        if let Some(error) = rejected.get() {
             return Err(error);
         }
         applied.map_err(io_error)?;

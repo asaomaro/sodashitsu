@@ -5,6 +5,7 @@ use super::{
 use crate::runtime::work_binding::memory;
 use sodashitsu_persist::{
     TargetEffect,
+    file::ParentDir,
     operation::{Context, Outcome},
 };
 use sodashitsu_protocol::work_memory::Action;
@@ -49,12 +50,20 @@ impl Broker {
         })?;
         #[cfg(test)]
         self.pause_encoded_memory_reply().await;
-        self.in_project_file_access(
+        #[cfg(test)]
+        let broker = self.clone();
+        self.publish_project_file_access(
             access,
-            |context, root| match publication_area {
-                Some(area) => area.verify(context, root),
-                None => Ok(()),
-            },
+            super::super::ProjectVerification::BeforeRecord(
+                move |context: &Context, root: &ParentDir<'_>| match publication_area {
+                    Some(area) => {
+                        #[cfg(test)]
+                        broker.observe_memory_records_lock();
+                        area.verify(context, root)
+                    }
+                    None => Ok(()),
+                },
+            ),
             |_, _, _, _| Ok(()),
         )
         .await?;
@@ -150,6 +159,26 @@ fn memory_failure(error: Error) -> wire::Failure {
 
 #[cfg(test)]
 impl Broker {
+    pub(in crate::runtime) fn probe_next_memory_records_lock(
+        &self,
+    ) -> tokio::sync::oneshot::Receiver<bool> {
+        let (report, observed) = tokio::sync::oneshot::channel();
+        assert!(
+            self.operator_memory_records_probe
+                .lock()
+                .unwrap()
+                .replace(report)
+                .is_none()
+        );
+        observed
+    }
+
+    fn observe_memory_records_lock(&self) {
+        if let Some(report) = self.operator_memory_records_probe.lock().unwrap().take() {
+            let _ = report.send(self.records.try_lock().is_ok());
+        }
+    }
+
     pub(in crate::runtime) fn pause_next_memory_reply_after_encoding(
         &self,
     ) -> (

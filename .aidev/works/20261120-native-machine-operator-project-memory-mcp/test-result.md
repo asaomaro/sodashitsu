@@ -355,3 +355,43 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.06s
 
 ```
+
+## T6 — 保存直前の対象と公開時の依頼ロック
+
+通常メモ14件、Bの専用HTTP3件に成功。認可後・配置前にリンクを差し替えた場合は元のファイル、リンク先、リンク自身を残す。Bの応答エンコード後に実体を確認する間、依頼レコードのロックを取得できた。非Linux用の同じAPIは既存のUnsupported結果を返す。実行確認はLinux。
+
+### 負対照 · 配置前の最終述語を外す
+
+```text
+---- runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_refuses_a_link_installed_after_write_authorization stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_refuses_a_link_installed_after_write_authorization' (3009880) panicked at crates/server/src/runtime/panes/tests/../../work_binding/memory/tests.rs:535:5:
+assertion failed: matches!(result, Outcome::Finished(Ok(Err(Error::Unsupported))))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::binding_storage::memory::work_memory_refuses_a_link_installed_after_write_authorization
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 871 filtered out; finished in 0.14s
+
+```
+
+### 負対照 · 領域検査をレコードのロック内に戻す
+
+```text
+---- runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_uses_the_original_b_pane_and_serializes_commits stdout ----
+
+thread 'runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_uses_the_original_b_pane_and_serializes_commits' (3084818) panicked at crates/server/src/runtime/bridge/service_tests/operator_memory.rs:234:5:
+checking the memory area must leave the operator records unlocked
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_uses_the_original_b_pane_and_serializes_commits
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 871 filtered out; finished in 0.14s
+
+```
+
+どちらの負対照も元に戻し、元ファイルとcmpで一致を確認した。

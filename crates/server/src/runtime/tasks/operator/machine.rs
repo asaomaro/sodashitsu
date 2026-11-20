@@ -476,7 +476,10 @@ impl Broker {
                 check.clone(),
                 Error::Conflict,
                 super::IO_TIME,
-                |_, _| Ok(()),
+                super::ProjectVerification::InRecord(
+                    |_: &sodashitsu_persist::operation::Context,
+                     _: &sodashitsu_persist::file::ParentDir<'_>| Ok(()),
+                ),
                 move |broker, check, records, _| apply(broker, check, records),
             )
             .await?

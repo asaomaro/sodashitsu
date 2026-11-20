@@ -489,6 +489,60 @@ async fn work_memory_does_not_prepare_in_a_symlinked_stage_and_keeps_reads_avail
     notes.f.finish().await;
 }
 
+#[tokio::test]
+async fn work_memory_refuses_a_link_installed_after_write_authorization() {
+    use crate::runtime::work_binding::memory::{self, Publication, WriteStage};
+    use sodashitsu_persist::{
+        TargetEffect,
+        operation::{OperationPool, Outcome},
+    };
+    use std::{os::unix::fs::symlink, time::Duration};
+
+    let notes = Notes::new().await;
+    let name = "notes.md";
+    let old = written(notes.execute(write(name, "old", None)).await.unwrap());
+    let live = notes.directory().join(name);
+    let displaced = notes.f.root.join("displaced");
+    let outside = notes.f.root.join("outside");
+    save_fixture(&outside, b"outside data");
+    let paths = (live.clone(), displaced.clone(), outside.clone());
+    let root_path = notes.root.clone();
+    let pane = notes.f.pane;
+    let action = write(name, "candidate", Some(old));
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(3), move |context| {
+            let root = sodashitsu_workspace_files::open_project(context, &root_path).unwrap();
+            let swap = |stage| {
+                if stage == WriteStage::AuthorizedBeforePlacement {
+                    fs::rename(&paths.0, &paths.1).unwrap();
+                    symlink(&paths.2, &paths.0).unwrap();
+                }
+            };
+            Ok(memory::operate(
+                context,
+                root,
+                pane,
+                context.deadline(),
+                &action,
+                &|| Ok(()),
+                Publication::Immediate,
+                Some(&swap),
+            ))
+        })
+        .unwrap();
+    let monitor = operation.cancellation();
+    let result = operation.wait().await;
+    assert!(matches!(
+        result,
+        Outcome::Finished(Ok(Err(Error::Unsupported)))
+    ));
+    assert_eq!(monitor.settled().await.effect, TargetEffect::None);
+    assert_eq!(fs::read_link(&live).unwrap(), outside);
+    assert_eq!(fs::read(&displaced).unwrap(), b"old");
+    assert_eq!(fs::read(&outside).unwrap(), b"outside data");
+    notes.f.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn work_memory_file_lease_orders_independent_owners_before_version_check() {
     use crate::runtime::work_binding::memory::{self, Publication, WriteStage};

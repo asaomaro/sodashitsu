@@ -26,3 +26,5 @@
 - [nit] 配布試験の表でAC1とAC2の説明が逆になっている。
 
 - T5 R1 指摘0件。内部の本文超過をRPC ID付きresource_limitへ返し、送信関数を呼ばない。
+- T6 R1 must 1、should 1。非Linux用のAPIを揃え、Bの公開中にAreaWitnessを検査する実スレッドでレコードのロックを取得できることを確認した。
+- T6 R2 指摘0件。

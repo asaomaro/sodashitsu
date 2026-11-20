@@ -227,6 +227,22 @@ impl Broker {
         verify: impl FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send + 'static,
         publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, &Path) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        self.publish_project_file_access(
+            access,
+            super::super::ProjectVerification::InRecord(verify),
+            publish,
+        )
+        .await
+    }
+
+    pub(super) async fn publish_project_file_access<T: Send + 'static>(
+        self: &Arc<Self>,
+        access: ProjectAccess,
+        verify: super::super::ProjectVerification<
+            impl FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send + 'static,
+        >,
+        publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, &Path) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let deadline = access.deadline;
         let reply = self
             .in_current_operator_project(

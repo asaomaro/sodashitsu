@@ -201,7 +201,10 @@ impl Broker {
                     check,
                     Error::NotFound,
                     super::IO_TIME,
-                    |_, _| Ok(()),
+                    super::ProjectVerification::InRecord(
+                        |_: &sodashitsu_persist::operation::Context,
+                         _: &sodashitsu_persist::file::ParentDir<'_>| Ok(()),
+                    ),
                     move |broker, check, records, _| {
                         broker.finalize_operator_prompt(check, records, operation, Ok(None))
                     },

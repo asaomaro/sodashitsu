@@ -41,6 +41,12 @@ const PROJECT_IO_SLOTS: u32 = 2;
 const FINAL_PROJECT_WAIT: Duration = Duration::from_millis(50);
 
 #[cfg(target_os = "linux")]
+enum ProjectVerification<V> {
+    BeforeRecord(V),
+    InRecord(V),
+}
+
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 enum ProjectName {
     Current,
@@ -781,7 +787,9 @@ impl Broker {
         check: ProjectCheck,
         stale: Error,
         time: Duration,
-        verify: impl FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send + 'static,
+        verify: ProjectVerification<
+            impl FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send + 'static,
+        >,
         apply: impl FnOnce(&Broker, &ProjectCheck, &mut Records, &Path) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let root = PathBuf::from(&check.target.binding.project);
@@ -815,6 +823,11 @@ impl Broker {
             };
             #[cfg(test)]
             broker.pause_operator_commit();
+
+            let (verified_outside, verify_inside) = match verify {
+                ProjectVerification::BeforeRecord(verify) => (verify(context, &pinned), None),
+                ProjectVerification::InRecord(verify) => (Ok(()), Some(verify)),
+            };
 
             // The IO worker keeps the pin and admission slot until both
             // threads finish. The guard can release shared state even when
@@ -871,7 +884,9 @@ impl Broker {
                 {
                     // Attest the configured project name after any additional
                     // metadata lookups so those lookups cannot outdate its proof.
-                    let verified = verify(context, &pinned);
+                    let verified = verified_outside.and_then(|()| {
+                        verify_inside.map_or(Ok(()), |verify| verify(context, &pinned))
+                    });
                     let name = pinned.verify_logical_name(context, &check.project.handle);
                     #[cfg(test)]
                     broker.pause_operator_final_io();

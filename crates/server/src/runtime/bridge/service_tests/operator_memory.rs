@@ -220,10 +220,21 @@ async fn operator_project_memory_bridge_uses_the_original_b_pane_and_serializes_
         fs::read(origin.join("note.md")).unwrap(),
         original.as_bytes()
     );
+    let records =
+        f.f.server
+            .shared
+            .extensions
+            .tasks()
+            .unwrap()
+            .probe_next_memory_records_lock();
     assert!(matches!(
         reply(&mut connection, realm, &second(Action::Read { name: name("note.md") })).await,
         Ok(Reply::Read { text, content_version, .. }) if text.as_str() == original && content_version == version
     ));
+    assert!(
+        records.await.unwrap(),
+        "checking the memory area must leave the operator records unlocked"
+    );
     assert!(matches!(
         reply(&mut connection, realm, &first(Action::List)).await,
         Ok(Reply::Listed(entries)) if entries == [name("note.md")]
