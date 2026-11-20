@@ -149,6 +149,8 @@ case "${1:-}" in
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --test runtime -- --test-threads=4
     "$soda_node" --test packages/extension-sdk/tests/tasks.test.mjs
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" "$soda_cargo" test --release --locked --quiet \
+      -p sodashitsu-server --lib file_publication_mcp_preserves_request_id_after_held_login_revocation -- --ignored
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example operator_request
     python3 scripts/smoke_machine_operator.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node"
     python3 scripts/smoke_machine_operator_input.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
