@@ -182,12 +182,15 @@ impl Handle {
     pub fn is_closed(&self) -> bool {
         self.last_response().is_none()
     }
-    pub(super) fn while_connected<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
+    pub(super) fn while_open<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
         let stop = self.stop.borrow();
         let closed = self.closed.borrow();
         if *stop || *closed || self.closed.has_changed().is_err() {
             return None;
         }
+        publish()
+    }
+    pub(super) fn while_mux_connected<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
         self.mux.while_connected(publish)
     }
     pub fn closed(&self) -> watch::Receiver<bool> {

@@ -189,6 +189,15 @@ impl Pin {
         caller: &CallerGrant,
         publish: impl FnOnce() -> Option<T>,
     ) -> Option<T> {
+        self.with_held_scope(caller, || self.link.while_mux_connected(publish))
+    }
+
+    /// The callback acquires the mux lock if it needs to poll the physical link.
+    pub fn with_held_scope<T>(
+        &self,
+        caller: &CallerGrant,
+        publish: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
         self.check_owner(caller).ok()?;
         caller.with_held_login(|| {
             let epoch = self.entry.epoch.current.borrow();
@@ -198,7 +207,7 @@ impl Pin {
             if !*epoch || *stop || *released || !self.matches_pin(*phase) {
                 return None;
             }
-            self.link.while_connected(|| {
+            self.link.while_open(|| {
                 if Instant::now() >= self.expires {
                     return None;
                 }

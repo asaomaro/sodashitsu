@@ -32,6 +32,7 @@ impl Relay {
         let kind = request.operation.kind();
         let mutates = kind != project_exec::Kind::Status;
         let exchange = Exchange::Operator {
+            fence_physical_write: true,
             limit: project_exec::REPLY_BYTES,
             mutates,
             connection: None,
@@ -80,6 +81,7 @@ impl Relay {
         let kind = request.operation.kind();
         let mutates = kind == project_edit::Kind::Save;
         let exchange = Exchange::Operator {
+            fence_physical_write: false,
             limit: kind.reply_bytes(),
             mutates,
             connection: None,
@@ -221,6 +223,7 @@ impl Relay {
         use OperatorFailure::{Before, Unconfirmed};
 
         let exchange = Exchange::Operator {
+            fence_physical_write: false,
             limit: REPLY_BYTES,
             mutates: false,
             connection: None,
@@ -325,6 +328,7 @@ impl Relay {
                 | wire::Request::FinishPrompt { .. }
         );
         let exchange = Exchange::Operator {
+            fence_physical_write: false,
             limit: request.max_reply_bytes(),
             mutates,
             connection: connection.cloned(),

@@ -973,6 +973,7 @@ enum WriteRevocation {
     Fence,
     Abort,
     RunAfterCheck,
+    AuthorityAfterCheck,
 }
 
 async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation) {
@@ -984,20 +985,33 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
     let current = Arc::new(AtomicBool::new(true));
     let run_gate = matches!(revocation, WriteRevocation::RunAfterCheck)
         .then(|| Arc::new(crate::runtime::lifecycle::RunSendGate::default()));
+    let authority = matches!(revocation, WriteRevocation::AuthorityAfterCheck);
+    let live_authority = Arc::new(std::sync::Mutex::new(true));
     let fence = Arc::new(SendFence {
         check: Box::new({
             let current = current.clone();
             let run_gate = run_gate.clone();
+            let live_authority = live_authority.clone();
             move || {
                 let allowed = current.load(Ordering::Acquire);
                 if let Some(gate) = &run_gate {
                     // The authorization read succeeds while the run closes before the poll.
                     gate.close();
                 }
+                if authority {
+                    *live_authority.lock().unwrap() = false;
+                }
                 allowed
             }
         }),
         run_gate,
+        physical_write: authority.then(|| PhysicalWrite {
+            deadline: Instant::now() + Duration::from_secs(3),
+            authorize: Box::new(move |write| {
+                let current = live_authority.lock().unwrap();
+                (*current).then(write)
+            }),
+        }),
     });
     pending.install_send_fence(&fence).unwrap();
     // Both operations complete on the first poll in this test's executor.
@@ -1007,7 +1021,7 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
     match revocation {
         WriteRevocation::Fence => current.store(false, Ordering::Release),
         WriteRevocation::Abort => pending.abort_unsent(),
-        WriteRevocation::RunAfterCheck => {}
+        WriteRevocation::RunAfterCheck | WriteRevocation::AuthorityAfterCheck => {}
     }
     independent.write_all(b"independent").await.unwrap();
     let mut bytes = [0u8; 32];
@@ -1046,4 +1060,9 @@ async fn abort_purges_queued_data_without_stopping_unrelated_channels() {
 #[tokio::test]
 async fn run_revocation_between_authorization_and_physical_poll_discards_the_unsent_frame() {
     cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::RunAfterCheck).await;
+}
+
+#[tokio::test]
+async fn authority_revocation_after_check_cannot_reach_the_physical_poll() {
+    cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::AuthorityAfterCheck).await;
 }

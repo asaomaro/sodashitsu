@@ -70,6 +70,7 @@ enum Exchange {
         connection: Option<ConnectionGrant>,
         use_held_login: bool,
         run: Option<Arc<BindingRun>>,
+        fence_physical_write: bool,
     },
 }
 
@@ -115,6 +116,16 @@ impl Exchange {
             self,
             Self::Operator {
                 use_held_login: true,
+                ..
+            }
+        )
+    }
+
+    fn fences_physical_write(&self) -> bool {
+        matches!(
+            self,
+            Self::Operator {
+                fence_physical_write: true,
                 ..
             }
         )
@@ -398,6 +409,22 @@ async fn forward(
     let retired = stream.retired();
     let fence = Arc::new(SendFence {
         run_gate: exchange.run_send_gate(),
+        physical_write: exchange.fences_physical_write().then(|| {
+            let owner = owner.clone();
+            let scope = scope.clone();
+            let caller = caller.clone();
+            super::super::bridge::mux::PhysicalWrite {
+                deadline,
+                authorize: Box::new(move |poll| {
+                    let stop = owner.stop.borrow();
+                    if *stop {
+                        return None;
+                    }
+                    // This closure enters the mux and run gates last.
+                    scope.with_held_scope(&caller, || Some(poll()))
+                }),
+            }
+        }),
         check: Box::new({
             let owner = owner.clone();
             let scope = scope.clone();

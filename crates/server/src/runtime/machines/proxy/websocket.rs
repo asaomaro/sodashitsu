@@ -89,6 +89,7 @@ async fn websocket(
                     && owner.check(&scope, &caller).is_ok()
             }),
             run_gate: None,
+            physical_write: None,
         })
     };
     let mut boundary = Boundary { stream, fence };

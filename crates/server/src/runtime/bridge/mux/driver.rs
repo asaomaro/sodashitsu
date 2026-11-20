@@ -191,38 +191,53 @@ async fn writer<W: AsyncWrite + Unpin>(
                 let denied = || {
                     Poll::Ready(Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)))
                 };
-                let Ok(mut state) = shared.lock() else {
-                    return denied();
+                let physical = live_fence.as_ref().and_then(|fence| fence.physical_write.as_ref());
+                let mut write = || {
+                    let Ok(mut state) = shared.lock() else {
+                        return denied();
+                    };
+                    if state.closed.is_some() {
+                        return denied();
+                    }
+                    if !allowed
+                        || physical.is_some_and(|scope| Instant::now() >= scope.deadline)
+                        || (fence.is_some() && state.flow.status(id).is_ok_and(|state| state.closing))
+                    {
+                        cancelled = true;
+                        return denied();
+                    }
+                    let Some(meta) = state.metas.get_mut(&id) else {
+                        return denied();
+                    };
+                    let mut poll = || std::pin::Pin::new(&mut output).poll_write(cx, bytes);
+                    let result = match live_fence.as_ref().and_then(|fence| fence.run_gate.as_ref()) {
+                        Some(gate) => match gate.while_open(poll) {
+                            Some(result) => result,
+                            None => {
+                                cancelled = true;
+                                return denied();
+                            }
+                        },
+                        None => poll(),
+                    };
+                    if let Poll::Ready(Ok(count)) = result
+                        && count > 0
+                    {
+                        started = true;
+                        meta.data_partial = count < bytes.len();
+                        meta.signals.data_started.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                    result
                 };
-                if state.closed.is_some() {
-                    return denied();
-                }
-                if !allowed || (fence.is_some() && state.flow.status(id).is_ok_and(|state| state.closing)) {
+                let result = if let Some(scope) = physical {
+                    (scope.authorize)(&mut write)
+                } else {
+                    Some(write())
+                };
+                result.unwrap_or_else(|| {
                     cancelled = true;
-                    return denied();
-                }
-                let Some(meta) = state.metas.get_mut(&id) else {
-                    return denied();
-                };
-                let mut poll = || std::pin::Pin::new(&mut output).poll_write(cx, bytes);
-                let result = match live_fence.as_ref().and_then(|fence| fence.run_gate.as_ref()) {
-                    Some(gate) => match gate.while_open(poll) {
-                        Some(result) => result,
-                        None => {
-                            cancelled = true;
-                            return denied();
-                        }
-                    },
-                    None => poll(),
-                };
-                if let Poll::Ready(Ok(count)) = result
-                    && count > 0
-                {
-                    started = true;
-                    meta.data_partial = count < bytes.len();
-                    meta.signals.data_started.store(true, std::sync::atomic::Ordering::Release);
-                }
-                result
+                    denied()
+                })
             }) => result,
         };
         // Only a wholly written frame consumes its sequence. A cancelled
