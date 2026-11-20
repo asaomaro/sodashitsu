@@ -69,6 +69,50 @@ fn stdio_negotiates_and_preserves_frame_ids() {
 }
 
 #[test]
+fn tools_list_exposes_one_object_usable_by_both_engines() {
+    let replies = exchange(vec![
+        initialize(json!(1), PROTOCOL),
+        notice("notifications/initialized"),
+        request(json!("tools"), "tools/list"),
+    ]);
+    let tools = replies[1]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0]["name"], "remote_work");
+    let schema = &tools[0]["inputSchema"];
+    assert_eq!(schema["type"], "object");
+    assert!(
+        !["oneOf", "anyOf", "allOf"]
+            .iter()
+            .any(|key| schema.get(key).is_some())
+    );
+    assert_eq!(schema["required"], json!(["operation", "action"]));
+    assert_eq!(schema["additionalProperties"], false);
+    let fields = schema["properties"].as_object().unwrap();
+    let mut names = fields.keys().map(String::as_str).collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "action",
+            "case_sensitive",
+            "command",
+            "cwd",
+            "exec_id",
+            "mode",
+            "operation",
+            "path",
+            "query",
+            "timeout_ms"
+        ]
+    );
+    assert_eq!(fields["operation"]["enum"], json!(["exec", "file"]));
+    assert_eq!(
+        fields["action"]["enum"],
+        json!(["start", "status", "cancel", "read", "list", "search"])
+    );
+}
+
+#[test]
 fn malformed_frames_are_bounded_and_cannot_turn_into_requests() {
     let mut input = vec![b' '; INPUT_BYTES + 1];
     input.push(b'\n');

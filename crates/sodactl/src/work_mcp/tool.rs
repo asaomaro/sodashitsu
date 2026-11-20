@@ -2,7 +2,7 @@ use super::{Fault, INVALID_PARAMS};
 use crate::project_read::FileObservation;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sodashitsu_workspace_files::{Id, RelativePath, pane_exec as wire};
+use sodashitsu_workspace_files::{Id, RelativePath, limits, pane_exec as wire};
 
 mod file;
 
@@ -15,40 +15,57 @@ const NAME: &str = "remote_work";
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 
 pub(super) fn list() -> Value {
-    let id = json!({
-        "type":"string",
-        "format":"uuid",
-        "pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-        "not":{"const":"00000000-0000-0000-0000-000000000000"},
-        "description":"Choose a fresh canonical non-nil UUID before starting a new command. Use that same execution ID for Status or Cancel.",
-    });
-    let control = |action| {
-        json!({
-            "additionalProperties":false,
-            "required":["operation","action","exec_id"],
-            "properties":{"operation":{"const":"exec"},"action":{"const":action},"exec_id":id},
-        })
-    };
-    let start = json!({
-        "additionalProperties":false,
-        "required":["operation","action","exec_id","command"],
-        "properties":{
-            "operation":{"const":"exec"},"action":{"const":"start"},"exec_id":id,
-            "command":{
-                "type":"string","minLength":1,"maxLength":sodashitsu_protocol::project_exec::COMMAND_BYTES,
-                "description":"Nonblank shell command with no NUL characters, at most 16 KiB when UTF-8 encoded.",
-            },
-            "cwd":{"type":"string","description":"Project-relative directory. The project root is the default."},
-            "timeout_ms":{"type":"integer","minimum":1,"maximum":300000,"default":DEFAULT_TIMEOUT_MS},
-        },
-    });
-    let mut choices = vec![start, control("status"), control("cancel")];
-    choices.extend(file::schema());
+    // A single object is understood by both engines. Dispatch still validates
+    // the exact permitted arguments for the selected operation and action.
     json!({
         "tools":[{
             "name":NAME,
             "description":"Read or search files and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
-            "inputSchema":{"type":"object","oneOf":choices},
+            "inputSchema":{
+                "type":"object",
+                "required":["operation","action"],
+                "additionalProperties":false,
+                "properties":{
+                    "operation":{"type":"string","enum":["exec","file"]},
+                    "action":{
+                        "type":"string","enum":["start","status","cancel","read","list","search"],
+                        "description":"For exec use start, status or cancel. For file use read, list or search. Include only fields for the selected action.",
+                    },
+                    "exec_id":{
+                        "type":"string","format":"uuid",
+                        "pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                        "description":"Required for every exec action. Choose a fresh canonical non-nil UUID for start. Reuse the same ID for status or cancel.",
+                    },
+                    "command":{
+                        "type":"string","minLength":1,"maxLength":sodashitsu_protocol::project_exec::COMMAND_BYTES,
+                        "description":"Required for exec start. Nonblank shell command, at most 16 KiB in UTF-8 with no NUL.",
+                    },
+                    "cwd":{
+                        "type":"string",
+                        "description":"Optional project-relative working directory for exec start. The default is the project root.",
+                    },
+                    "timeout_ms":{
+                        "type":"integer","minimum":1,"maximum":300000,
+                        "description":"Optional time limit for exec start, in milliseconds. The default is 30000.",
+                    },
+                    "path":{
+                        "type":"string",
+                        "description":"Required UTF-8 project-relative path for file read. For file list or search, an omitted or empty path selects the project root.",
+                    },
+                    "query":{
+                        "type":"string","minLength":1,"maxLength":limits::QUERY_BYTES,
+                        "description":"Required for file search. Literal search query, at most 256 bytes in UTF-8.",
+                    },
+                    "mode":{
+                        "type":"string","enum":["name","text"],
+                        "description":"Optional for file search. The default is text.",
+                    },
+                    "case_sensitive":{
+                        "type":"boolean",
+                        "description":"Optional for file search. The default is false.",
+                    },
+                },
+            },
         }],
     })
 }

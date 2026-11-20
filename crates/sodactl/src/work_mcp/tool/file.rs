@@ -1,43 +1,8 @@
 use crate::project_read::FileObservation;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sodashitsu_protocol::pane_invocation::project_read;
-use sodashitsu_workspace_files::{SearchMode, limits, operator_search::Filter, pane_listing};
-
-pub(super) fn schema() -> [Value; 3] {
-    let directory = json!({
-        "type":"string","default":"",
-        "description":"UTF-8 directory relative to the fixed project. An empty string selects the root.",
-    });
-    [
-        json!({
-            "additionalProperties":false,
-            "required":["operation","action","path"],
-            "properties":{
-                "operation":{"const":"file"},"action":{"const":"read"},
-                "path":{"type":"string","description":"UTF-8 file path relative to the fixed project."},
-            },
-        }),
-        json!({
-            "additionalProperties":false,
-            "required":["operation","action"],
-            "properties":{"operation":{"const":"file"},"action":{"const":"list"},"path":directory},
-        }),
-        json!({
-            "additionalProperties":false,
-            "required":["operation","action","query"],
-            "properties":{
-                "operation":{"const":"file"},"action":{"const":"search"},"path":directory,
-                "query":{
-                    "type":"string","minLength":1,"maxLength":limits::QUERY_BYTES,
-                    "description":"Literal search query, at most 256 UTF-8 bytes.",
-                },
-                "mode":{"type":"string","enum":["name","text"],"default":"text"},
-                "case_sensitive":{"type":"boolean","default":false},
-            },
-        }),
-    ]
-}
+use sodashitsu_workspace_files::{SearchMode, operator_search::Filter, pane_listing};
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]

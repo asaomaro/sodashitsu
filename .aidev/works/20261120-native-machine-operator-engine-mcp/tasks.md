@@ -1,6 +1,6 @@
 # タスク — 担当エンジンへ固定プロジェクトMCPを登録する
 
-- [ ] T1: 両エンジンで remote_work を提示できる入力スキーマを公開する。
+- [x] T1: 両エンジンで remote_work を提示できる入力スキーマを公開する。
   依存: なし
   AC: AC1, AC4
   対象: crates/sodactl/src/work_mcp/tool.rs と関連テスト。
