@@ -46,3 +46,16 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 806 filtered out
 ```
 
 修正後は実際のGit状態の問い合わせで、OPENの失敗を返した後も物理回収が完了するまで枠を再取得できなかった。回収を再開して枠が戻ること、既存の保存で期限先行と切断先行の両方を確認した。起動・実RelayのRust試験12件が通過した。
+
+## 配布用ビルド R2
+
+コミット `e293ed3` を切り離した作業ツリーと専用HOMEで検証した。Rust延べ204件、Node.js SDK 14件、実プロセス結合6種が通過した。スモーク設定52件をバイト単位で復元し、隔離ツリーに追跡差分はない。 [生ログ](external-machine-operator-project-git-status-a-r2.log) [証跡](external-machine-operator-project-git-status-a-r2.json)
+
+- AC1 CLIの一件のJSONと、状態あり・変更なし・リポジトリなしの現行文書を確認した。
+- AC2 通常ペイン、別run、停止、元アプリと回線の失効、物理差し替え、追加の入力を拒否した。
+- AC3 二件枠を既存のファイル操作と共有し、保持したログインと物理チャネルまでの処理枠、型付き相関を確認した。チャネルの開設結果が不明な場面で、読み取りと保存の枠が物理回収まで残ることを確認した。既存の読み取り・一覧・検索・編集も通過した。
+- AC4 実Rust/Node.jsの依頼、OpenSSH、4つの実PTY、同梱CLIでBの変更だけを返した。Aの同名ファイルとAのGit状態、Bの元PJ外の変更を含まなかった。
+
+```text
+smoke: pass (exit 0)
+```
