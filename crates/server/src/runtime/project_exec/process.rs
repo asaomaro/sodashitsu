@@ -76,24 +76,42 @@ pub(super) fn run(
     home: &Path,
     spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
 ) -> Result<Completion, Failure> {
-    run_shell(context, script, path, home, Path::new("/bin/sh"), spawn)
+    run_shell(
+        context,
+        restricted_shell(Path::new("/bin/sh"), path, home),
+        "-c",
+        script.as_str(),
+        spawn,
+    )
+}
+
+pub(in crate::runtime) fn run_workspace(
+    context: &Context,
+    script: &str,
+    spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
+) -> Result<Completion, Failure> {
+    run_shell(context, Command::new("/bin/sh"), "-lc", script, spawn)
+}
+
+fn restricted_shell(shell: &Path, path: &OsStr, home: &Path) -> Command {
+    let mut command = Command::new(shell);
+    command
+        .env_clear()
+        .env("PATH", path)
+        .env("HOME", home)
+        .env("LC_ALL", "C.UTF-8");
+    command
 }
 
 fn run_shell(
     context: &Context,
-    script: &Script,
-    path: &OsStr,
-    home: &Path,
-    shell: &Path,
+    mut command: Command,
+    mode: &str,
+    script: &str,
     spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
 ) -> Result<Completion, Failure> {
-    let mut command = Command::new(shell);
     command
-        .args(["-c", script.as_str()])
-        .env_clear()
-        .env("PATH", path)
-        .env("HOME", home)
-        .env("LC_ALL", "C.UTF-8")
+        .args([mode, script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

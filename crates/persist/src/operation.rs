@@ -317,7 +317,7 @@ impl OperationPool {
         }
     }
     pub fn with_limit(limit: usize) -> Result<Self> {
-        if !(1..=2).contains(&limit) {
+        if !(1..=4).contains(&limit) {
             return Err(error(Kind::InvalidLimit));
         }
         Ok(Self {
@@ -665,7 +665,7 @@ mod tests {
             Kind::InvalidLimit
         );
         assert_eq!(
-            OperationPool::with_limit(3).err().unwrap().kind,
+            OperationPool::with_limit(5).err().unwrap().kind,
             Kind::InvalidLimit
         );
         let gate = WriterGate::new();

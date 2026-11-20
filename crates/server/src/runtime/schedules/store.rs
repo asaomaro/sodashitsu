@@ -4,13 +4,13 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 /// Only the scheduler owns this writer. Readers observe completed replacements.
-pub(super) struct Store {
+pub(in crate::runtime) struct Store {
     files: Arc<StateFiles>,
     current: watch::Sender<Arc<Document>>,
 }
 
 impl Store {
-    pub(super) async fn load(files: Arc<StateFiles>, now: UtcMillis) -> Result<Self> {
+    pub(in crate::runtime) async fn load(files: Arc<StateFiles>, now: UtcMillis) -> Result<Self> {
         let saved = files.load_schedules().await?;
         let document = Arc::new(saved.recover(now).map_err(|_| Error::InvalidState)?);
         if document.revision() != saved.revision() {
@@ -18,6 +18,10 @@ impl Store {
         }
         let (current, _) = watch::channel(document);
         Ok(Self { files, current })
+    }
+
+    pub(super) fn snapshot(&self) -> Arc<Document> {
+        self.current.borrow().clone()
     }
 
     pub(super) fn subscribe(&self) -> watch::Receiver<Arc<Document>> {

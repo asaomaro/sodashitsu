@@ -3,6 +3,8 @@ use crate::{Error, Kind, Result, Stage, operation::Context};
 mod cleanup;
 mod directory;
 mod handle;
+#[cfg(target_os = "linux")]
+pub use directory::DirectorySpawn;
 pub use directory::{DirectoryNames, DirectoryPolicy};
 pub use handle::{DIRECTORY_HANDLE_BYTES, DirectoryHandle};
 use std::{

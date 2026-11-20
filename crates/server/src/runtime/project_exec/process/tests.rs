@@ -24,10 +24,9 @@ async fn run_in(
             let result = match shell {
                 Some(shell) => run_shell(
                     context,
-                    &script,
-                    OsStr::new("/usr/bin:/bin"),
-                    &root,
-                    &shell,
+                    restricted_shell(&shell, OsStr::new("/usr/bin:/bin"), &root),
+                    "-c",
+                    script.as_str(),
                     spawn,
                 ),
                 None => run(context, &script, OsStr::new("/usr/bin:/bin"), &root, spawn),

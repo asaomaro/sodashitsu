@@ -6,7 +6,7 @@ pub use wire::MAX_DOCUMENT_BYTES;
 
 const JOB_LIMIT: usize = 128;
 const RUN_LIMIT: usize = 500;
-const ACTIVE_LIMIT: usize = 4;
+pub const ACTIVE_LIMIT: usize = 4;
 const OUTPUT_CHARACTERS: usize = 8192;
 const RECOVERY_OUTPUT: &str = "サーバーの終了により中断されました";
 

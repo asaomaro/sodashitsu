@@ -9,10 +9,7 @@ use sodashitsu_workspace_files::{self as workspace, ProjectInstance, RelativePat
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, RwLock},
     time::Duration,
 };
 use tokio::sync::oneshot;
@@ -48,19 +45,17 @@ pub(in crate::runtime) struct Request {
 }
 
 pub(in crate::runtime) struct Executor {
-    pool: OperationPool,
+    workers: ProcessPool,
     path: OsString,
     home: PathBuf,
-    cleanup_unconfirmed: Arc<AtomicBool>,
 }
 
 impl Executor {
     pub(in crate::runtime) fn new(path: OsString, home: PathBuf) -> Self {
         Self {
-            pool: OperationPool::new(),
+            workers: ProcessPool::from_pool(OperationPool::new()),
             path,
             home,
-            cleanup_unconfirmed: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -68,29 +63,66 @@ impl Executor {
         if request.timeout.is_zero() || request.timeout > MAX_TIMEOUT {
             return Err(Failure::InvalidTimeout);
         }
-        ensure_cleanup(&self.cleanup_unconfirmed)?;
-        let cleanup_unconfirmed = Arc::clone(&self.cleanup_unconfirmed);
+        let timeout = request.timeout;
         let path = self.path.clone();
         let home = self.home.clone();
+        self.workers.start(timeout, move |context, cleanup| {
+            #[cfg(test)]
+            let (after_collect, request) = {
+                let mut request = request;
+                (request.after_collect.take(), request)
+            };
+            let result = run_pinned(context, request, &path, &home, cleanup);
+            #[cfg(test)]
+            let result = match after_collect {
+                Some(hook) => hook(result),
+                None => result,
+            };
+            result
+        })
+    }
+
+    pub(in crate::runtime) fn cleanup_confirmed(&self) -> bool {
+        ensure_cleanup(&self.workers.cleanup_unconfirmed).is_ok()
+    }
+}
+
+pub(in crate::runtime) struct ProcessPool {
+    pool: OperationPool,
+    cleanup_unconfirmed: Arc<RwLock<bool>>,
+}
+
+impl ProcessPool {
+    fn from_pool(pool: OperationPool) -> Self {
+        Self {
+            pool,
+            cleanup_unconfirmed: Arc::new(RwLock::new(false)),
+        }
+    }
+
+    pub(in crate::runtime) fn with_limit(limit: usize) -> sodashitsu_persist::Result<Self> {
+        OperationPool::with_limit(limit).map(Self::from_pool)
+    }
+
+    pub(in crate::runtime) fn start(
+        &self,
+        timeout: Duration,
+        collect: impl FnOnce(&Context, &RwLock<bool>) -> Result<Completion> + Send + 'static,
+    ) -> Result<Execution> {
+        ensure_cleanup(&self.cleanup_unconfirmed)?;
+        let cleanup_unconfirmed = Arc::clone(&self.cleanup_unconfirmed);
         let (send, receive) = oneshot::channel();
         let owner = self
             .pool
-            .start(request.timeout, move |context| {
-                #[cfg(test)]
-                let (after_collect, request) = {
-                    let mut request = request;
-                    (request.after_collect.take(), request)
-                };
-                let result = run_pinned(context, request, &path, &home, &cleanup_unconfirmed);
-                #[cfg(test)]
-                let result = match after_collect {
-                    Some(hook) => hook(result),
-                    None => result,
-                };
+            .start(timeout, move |context| {
+                let result = ensure_cleanup(&cleanup_unconfirmed)
+                    .and_then(|()| collect(context, &cleanup_unconfirmed));
                 if matches!(result, Err(Failure::Process(process::Failure::Cleanup))) {
                     // The pool releases its worker permit on return. Unconfirmed
                     // reaping must not make this executor admit another shell.
-                    cleanup_unconfirmed.store(true, Ordering::Release);
+                    *cleanup_unconfirmed
+                        .write()
+                        .unwrap_or_else(|error| error.into_inner()) = true;
                 }
                 // The pool reports cancellation immediately and can discard its
                 // worker result. Keep captured output until physical settlement.
@@ -100,10 +132,6 @@ impl Executor {
             })
             .map_err(Failure::Pool)?;
         Ok(Execution { owner, receive })
-    }
-
-    pub(in crate::runtime) fn cleanup_confirmed(&self) -> bool {
-        !self.cleanup_unconfirmed.load(Ordering::Acquire)
     }
 }
 
@@ -155,8 +183,11 @@ impl Execution {
     }
 }
 
-fn ensure_cleanup(cleanup_unconfirmed: &AtomicBool) -> Result<()> {
-    if cleanup_unconfirmed.load(Ordering::Acquire) {
+fn ensure_cleanup(cleanup_unconfirmed: &RwLock<bool>) -> Result<()> {
+    if *cleanup_unconfirmed
+        .read()
+        .map_err(|_| Failure::CleanupUnconfirmed)?
+    {
         return Err(Failure::CleanupUnconfirmed);
     }
     Ok(())
@@ -170,7 +201,7 @@ fn run_pinned(
     request: Request,
     path: &std::ffi::OsStr,
     home: &Path,
-    cleanup_unconfirmed: &AtomicBool,
+    cleanup_unconfirmed: &RwLock<bool>,
 ) -> Result<Completion> {
     let root = workspace::open_project(context, &request.project).map_err(Failure::Project)?;
     if workspace::pinned_project_instance(context, &root).map_err(Failure::Project)?

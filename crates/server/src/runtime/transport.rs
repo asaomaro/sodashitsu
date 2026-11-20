@@ -149,6 +149,7 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")] mut bridge: super::bridge::service::Owner,
     #[cfg(target_os = "linux")] machines: super::machines::Owner,
     #[cfg(target_os = "linux")] invocations: tokio::task::JoinHandle<Result<()>>,
+    #[cfg(target_os = "linux")] schedules: tokio::task::JoinHandle<Result<()>>,
 ) -> Result<StopReport> {
     let slots = shared.transport_slots.clone();
     let handshakes = Arc::new(Semaphore::new(HANDSHAKES));
@@ -192,9 +193,11 @@ pub(super) async fn run(
         #[cfg(target_os = "linux")]
         {
             let invocations = invocations.await.unwrap_or(Err(Error::ShutdownIncomplete));
+            let schedules = schedules.await.unwrap_or(Err(Error::ShutdownIncomplete));
             let result = finish_services(shared, Some(&mut bridge), Some(machines)).await;
             wait_transport_resources(&slots, &handshakes).await?;
             invocations?;
+            schedules?;
             result
         }
         #[cfg(not(target_os = "linux"))]

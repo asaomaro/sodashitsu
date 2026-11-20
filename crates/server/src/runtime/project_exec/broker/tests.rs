@@ -115,7 +115,7 @@ async fn fixed_project_rejects_replacement_before_open_and_before_spawn() {
         assert!(!retired.join("launched").exists());
         assert!(!retired.join("sub/launched").exists());
     }
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
 }
 
 #[tokio::test]
@@ -135,7 +135,7 @@ async fn stops_at_spawn_boundary_with_first_recorded_reason_and_releases_capacit
         let wait = tokio::spawn(execution.wait());
         tokio::time::sleep(Duration::from_millis(470)).await;
         assert_eq!(cancellation.cancel(), CancelDecision::AlreadyCancelled);
-        assert_eq!(exec.pool.in_flight(), 1);
+        assert_eq!(exec.workers.pool.in_flight(), 1);
         assert!(!wait.is_finished());
         release.send(()).unwrap();
         let result = wait.await.unwrap().unwrap();
@@ -146,7 +146,7 @@ async fn stops_at_spawn_boundary_with_first_recorded_reason_and_releases_capacit
         };
         assert_eq!(result, Completion::stopped(expected));
         assert!(!dir.0.join("launched").exists());
-        assert_eq!(exec.pool.in_flight(), 0);
+        assert_eq!(exec.workers.pool.in_flight(), 0);
     }
     for timeout in [Duration::ZERO, MAX_TIMEOUT + Duration::from_millis(1)] {
         let mut work = request(&dir.0, "", "exit 0").await;
@@ -182,7 +182,7 @@ async fn live_two_slot_shells_keep_ownership_on_observer_drop_and_reap_on_stop()
             .await
             .is_err()
     );
-    assert_eq!(exec.pool.in_flight(), 2);
+    assert_eq!(exec.workers.pool.in_flight(), 2);
     assert!(matches!(
         exec.start(request(&dir.0, "", "exit 0").await),
         Err(Failure::Pool(PersistError {
@@ -196,7 +196,7 @@ async fn live_two_slot_shells_keep_ownership_on_observer_drop_and_reap_on_stop()
     assert_eq!(result.stdout.text, "partial-output");
     assert_eq!(result.stderr.text, "partial-error");
     assert_child_reaped(pid_a);
-    assert_eq!(exec.pool.in_flight(), 1);
+    assert_eq!(exec.workers.pool.in_flight(), 1);
 
     let three = exec.start(request(&dir.0, "a", "/usr/bin/rm -f ready; printf '%s' \"$$\" > owner; /usr/bin/touch owned; /bin/sleep 4; /usr/bin/touch owner_completed").await).unwrap();
     wait_for_file(&a.join("owned")).await;
@@ -217,7 +217,7 @@ async fn live_two_slot_shells_keep_ownership_on_observer_drop_and_reap_on_stop()
     assert_eq!(result.stdout.text, "partial-outputcomplete");
     assert_eq!(result.stderr.text, "partial-error");
     assert_child_reaped(pid_b);
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
 }
 
 #[tokio::test]
@@ -244,7 +244,7 @@ async fn live_deadline_keeps_captured_output_and_reaps_child() {
         .parse()
         .unwrap();
     assert_child_reaped(pid);
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
 }
 
 #[tokio::test]
@@ -289,7 +289,7 @@ Path("survived").touch()
     assert_eq!(result.stderr.text, "moved-error");
     assert_child_reaped(pid);
     assert!(!dir.0.join("survived").exists());
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
 }
 
 #[tokio::test]
@@ -330,7 +330,7 @@ async fn normal_exit_stops_same_group_pipe_holder_and_reuses_slot() {
     .await
     .unwrap();
     assert!(!dir.0.join("leaked").exists());
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
     let again = exec
         .start(request(&dir.0, "", "exit 0").await)
         .unwrap()
@@ -358,13 +358,13 @@ async fn accepted_stop_after_collection_keeps_both_outputs_and_matches_settlemen
     let execution = exec.start(work).unwrap();
     wait.await.unwrap();
     assert_eq!(execution.cancel(), CancelDecision::Cancelled);
-    assert_eq!(exec.pool.in_flight(), 1);
+    assert_eq!(exec.workers.pool.in_flight(), 1);
     release.send(()).unwrap();
     let result = execution.wait().await.unwrap();
     assert_eq!(result.termination, Termination::Cancelled);
     assert_eq!(result.stdout.text, "out");
     assert_eq!(result.stderr.text, "err");
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
 }
 
 #[tokio::test]
@@ -377,7 +377,7 @@ async fn unconfirmed_child_cleanup_disables_further_starts_even_after_pool_retur
     }));
     let result = exec.start(work).unwrap().wait().await;
     assert_eq!(result, Err(Failure::Process(process::Failure::Cleanup)));
-    assert_eq!(exec.pool.in_flight(), 0);
+    assert_eq!(exec.workers.pool.in_flight(), 0);
     let again = request(&dir.0, "", "/usr/bin/touch reopened").await;
     assert!(matches!(
         exec.start(again),

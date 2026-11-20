@@ -6,8 +6,8 @@
   AC: AC1, AC2, AC3
   検証: serverライブラリに文書の永続化を登録する。実際の状態ファイルの読み込みと復元、書き込み後のrevision公開、置換失敗時に以前のrevisionを保つことを `cargo test -p sodashitsu-server schedule` で検証する。
   点検: 要。状態の所有と保存の境界。
-- [ ] T2: 所有ループ、作業先の固定と子プロセス
-  対象: `crates/server/src/runtime/schedules/`, `crates/server/src/runtime/panes/source.rs`, `crates/server/src/runtime/project_exec/`, `crates/server/src/runtime/mod.rs`, `crates/server/src/runtime/transport.rs`
+- [x] T2: 所有ループ、作業先の固定と子プロセス
+  対象: `crates/server/src/runtime/schedules/`, `crates/server/src/runtime/panes/source.rs`, `crates/server/src/runtime/lifecycle.rs`, `crates/persist/src/{file,operation}.rs`, `crates/persist/src/file/directory.rs`, `crates/server/src/runtime/project_exec/`, `crates/server/src/runtime/mod.rs`, `crates/server/src/runtime/transport.rs`
   依存: T1
   AC: AC2, AC3
   検証: T1の保存・公開を使う。所有ループのテスト用の手動要求と試験の時刻から子を起動する。4件を保持し、五件目の手動拒否と自動待機、1件の回収後の自動開始を確認する。実行割当の保存を失敗させ、revisionと子の起動数が進まないことを確認する。受理後に呼出し側を切断し、同じIDで決着することを確認する。割当後に作業先の設定・ディレクトリを置換して子の未起動を確認する。期限、対象削除、サーバー停止を個別に起こし、子グループの実回収と同じIDの中断を確認する。

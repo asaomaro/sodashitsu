@@ -36,6 +36,21 @@ pub struct DirectoryNames {
     pub limited: bool,
 }
 
+/// A configured command holding the directory and operation borrows until spawn.
+#[cfg(target_os = "linux")]
+pub struct DirectorySpawn<'a> {
+    context: &'a Context,
+    command: &'a mut std::process::Command,
+}
+
+#[cfg(target_os = "linux")]
+impl DirectorySpawn<'_> {
+    pub fn launch(self) -> Result<std::process::Child> {
+        self.context.ensure_live()?;
+        self.command.spawn().map_err(|error| io(error, Stage::Open))
+    }
+}
+
 #[cfg(target_os = "linux")]
 impl std::os::fd::AsFd for ParentDir<'_> {
     fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
@@ -64,13 +79,23 @@ impl<'op> ParentDir<'op> {
         command: &mut std::process::Command,
         before_launch: impl FnOnce() -> Result<()>,
     ) -> Result<std::process::Child> {
+        let spawn = self.prepare_spawn(context, command)?;
+        before_launch()?;
+        spawn.launch()
+    }
+
+    /// Revalidate and configure the exact cwd before taking a caller's guard.
+    #[cfg(target_os = "linux")]
+    pub fn prepare_spawn<'a>(
+        &'a self,
+        context: &'a Context,
+        command: &'a mut std::process::Command,
+    ) -> Result<DirectorySpawn<'a>> {
         use std::os::fd::AsRawFd;
 
         self.verify_current(context)?;
         command.current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()));
-        before_launch()?;
-        context.ensure_live()?;
-        command.spawn().map_err(|error| io(error, Stage::Open))
+        Ok(DirectorySpawn { context, command })
     }
 
     pub fn open_with_policy(

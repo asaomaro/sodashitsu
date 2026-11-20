@@ -149,6 +149,8 @@ struct Shared {
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
     questions: Arc<questions::Broker>,
+    #[cfg(target_os = "linux")]
+    schedules: schedules::Broker,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -279,6 +281,8 @@ impl Server {
         let guard = ManagerGuard(clients.clone());
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
         #[cfg(target_os = "linux")]
+        let schedule_store = schedules::Store::load(files.clone(), schedules::now()?).await?;
+        #[cfg(target_os = "linux")]
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         if let Some(document) = &existing {
@@ -343,6 +347,9 @@ impl Server {
         )
         .map_err(|_| Error::Internal)?;
         let panes = Arc::new(panes);
+        #[cfg(target_os = "linux")]
+        let (schedules, scheduler) =
+            schedules::Broker::prepare(schedule_store, panes.source(), clients.clone())?;
         let agents = panes.agent_context();
         #[cfg(target_os = "linux")]
         let clipboard_images = clipboard_images::Broker::new(files.clone(), panes.clone());
@@ -368,6 +375,8 @@ impl Server {
             agent_usage,
             #[cfg(target_os = "linux")]
             questions,
+            #[cfg(target_os = "linux")]
+            schedules,
             auth,
             clients: clients.clone(),
             files,
@@ -444,6 +453,7 @@ impl Server {
             #[cfg(target_os = "linux")]
             {
                 let invocations = invocation_endpoint.start(owned.clone());
+                let schedules = tokio::spawn(scheduler.run());
                 transport::run(
                     listener,
                     owned,
@@ -451,6 +461,7 @@ impl Server {
                     bridge,
                     machine_owner,
                     invocations,
+                    schedules,
                 )
                 .await
             }

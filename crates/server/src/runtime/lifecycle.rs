@@ -121,6 +121,18 @@ impl Clients {
         }
         publish()
     }
+    /// Take a short-lived launch guard without waiting after a filesystem check.
+    #[cfg(target_os = "linux")]
+    pub(super) fn try_while_running<T>(&self, launch: impl FnOnce() -> Result<T>) -> Result<T> {
+        let state = self.state.try_lock().map_err(|error| match error {
+            std::sync::TryLockError::WouldBlock => Error::Busy,
+            std::sync::TryLockError::Poisoned(_) => Error::Internal,
+        })?;
+        if state.status != Status::Running {
+            return Err(Error::Closed);
+        }
+        launch()
+    }
     pub fn revocations(&self) -> watch::Receiver<()> {
         self.revocations.subscribe()
     }

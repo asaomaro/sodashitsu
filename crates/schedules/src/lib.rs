@@ -2,7 +2,7 @@
 mod definition;
 mod state;
 pub use definition::{Action, Draft, Id, MAX_DRAFT_BYTES, Trigger, UtcMillis};
-pub use state::MAX_DOCUMENT_BYTES;
+pub use state::{ACTIVE_LIMIT, MAX_DOCUMENT_BYTES};
 pub use state::{Completion, Document, Job, ResultKind, Run, RunState, StartMode, Started};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

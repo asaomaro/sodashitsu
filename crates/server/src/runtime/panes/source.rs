@@ -102,6 +102,39 @@ impl Source {
             .epoch;
         Ok((current.document.clone(), epoch))
     }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn command_location(
+        &self,
+        workspace: uuid::Uuid,
+    ) -> Result<(std::path::PathBuf, u64)> {
+        let current = self.0.current.read().map_err(|_| Error::Internal)?;
+        let version = current.workspaces.get(&workspace).ok_or(Error::NotFound)?;
+        Ok((version.command_path().into(), version.command_epoch))
+    }
+
+    /// Keep the selected command cwd current through spawn. This lock covers
+    /// only the synchronous action, never persistence, collection or a reply.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn with_command_location<T>(
+        &self,
+        workspace: uuid::Uuid,
+        epoch: u64,
+        action: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let current = self.0.current.try_read().map_err(|error| match error {
+            std::sync::TryLockError::WouldBlock => Error::Busy,
+            std::sync::TryLockError::Poisoned(_) => Error::Internal,
+        })?;
+        if current
+            .workspaces
+            .get(&workspace)
+            .is_none_or(|version| version.command_epoch != epoch)
+        {
+            return Err(Error::Conflict);
+        }
+        action()
+    }
     /// Project-scoped adoption for two workspace IDs under one Source guard.
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_workspace_epochs<T>(
