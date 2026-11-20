@@ -45,6 +45,24 @@ async fn diff_json(path: &Path, mode: GitDiffMode, file: Option<&str>) -> Result
     .await
 }
 
+async fn pinned_diff(path: &Path, mode: GitDiffMode, file: Option<&str>) -> WorktreeDiff {
+    let root = path.to_owned();
+    let file = file.map(|value| FilePath::parse(value).unwrap());
+    run(move |context| {
+        let expected = core::project_instance(context, &root)?;
+        let tool = Tool::system(PathBuf::from(GIT));
+        core::with_scoped_project(context, &root, &expected, |context, project| {
+            super::super::with_pinned_repository(context, project, |repository| {
+                diff_in_repository(context, repository, Some(&tool), mode, file.as_ref())
+            })
+            .map(|(diff, _)| diff)
+            .map_err(|_| core::Error::Internal)
+        })
+    })
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn git_worktree_reads_real_index_changes_and_bounds_partial_project_files() {
     let dir = TestDir::new();
@@ -100,7 +118,10 @@ async fn git_worktree_reads_real_index_changes_and_bounds_partial_project_files(
             let expected = core::project_instance(context, &project)?;
             let tool = Tool::system(PathBuf::from(GIT));
             core::with_scoped_project(context, &project, &expected, |context, root| {
-                status_pinned(context, root, Some(&tool)).map_err(|_| core::Error::Internal)
+                super::super::with_pinned_repository(context, root, |repository| {
+                    status_in_repository(context, repository, Some(&tool))
+                })
+                .map_err(|_| core::Error::Internal)
             })
         }
     })
@@ -134,6 +155,16 @@ async fn git_worktree_reads_real_index_changes_and_bounds_partial_project_files(
         .unwrap();
     assert_eq!(preview["status"], "untracked");
     assert_eq!(preview["patch"], "text\t\n");
+    for (mode, file, expected) in [
+        (GitDiffMode::Staged, Some("tracked"), staged),
+        (GitDiffMode::Unstaged, None, unstaged),
+        (GitDiffMode::Unstaged, Some("new"), preview),
+    ] {
+        let data = pinned_diff(&project, mode, file).await.to_value();
+        assert_eq!(data["status"], expected["status"]);
+        assert_eq!(data["patch"], expected["patch"]);
+    }
+
     for (mode, file) in [
         (GitDiffMode::Staged, "new"),
         (GitDiffMode::Unstaged, "ignored"),

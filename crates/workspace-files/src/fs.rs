@@ -190,6 +190,21 @@ pub fn read_bounded(
     read_inner(context, project, None, path, max_bytes)
 }
 
+/// Read bounded text through the root already verified by a Git query.
+pub fn read_pinned_bounded(
+    context: &Context,
+    root: &ParentDir<'_>,
+    path: &FilePath,
+    max_bytes: usize,
+) -> Result<ReadData> {
+    let project = ProjectSpec {
+        root: root.path().to_owned(),
+        identity: root.identity(),
+    };
+    let pinned = root.duplicate(context).map_err(persistence)?;
+    read_inner(context, &project, Some(pinned), path, max_bytes)
+}
+
 /// Read from a uniquely identified project and distinguish a stale root from a changed file.
 pub fn read_scoped_bounded(
     context: &Context,

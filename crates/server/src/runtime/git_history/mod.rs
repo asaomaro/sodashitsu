@@ -7,7 +7,7 @@ mod worktree;
 
 pub(super) use broker::{Broker, deadline};
 
-use sodashitsu_persist::{Kind, operation::Context};
+use sodashitsu_persist::{Kind, file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::History;
 use std::{io::ErrorKind, path::Path};
 
@@ -77,6 +77,24 @@ fn with_repository<T>(
     let output = work(&repository)?;
     repository.recheck(context)?;
     Ok(output)
+}
+
+fn with_pinned_repository<'op, T>(
+    context: &'op Context,
+    project: ParentDir<'op>,
+    work: impl FnOnce(&repository::Repository<'op>) -> Result<T>,
+) -> Result<(T, repository::RepositoryBinding)> {
+    let repository = repository::Repository::find_pinned(context, project)?;
+    let result = work(&repository).and_then(|value| {
+        repository::RepositoryBinding::observe(context, &repository).map(|binding| (value, binding))
+    });
+    // Even a failed query can reveal that its fixed project has been replaced.
+    // Keep a physical Git child cleanup failure for the lifecycle broker.
+    if matches!(result, Err(Failure::Cleanup)) {
+        return result;
+    }
+    repository.recheck(context)?;
+    result
 }
 
 #[cfg(test)]

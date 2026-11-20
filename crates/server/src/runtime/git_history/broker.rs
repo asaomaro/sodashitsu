@@ -1,4 +1,10 @@
-use super::{Failure, Result, diff, io_failure, process::Tool, protocol_failure, query, worktree};
+use super::{
+    Failure, Result, diff, io_failure,
+    process::Tool,
+    protocol_failure, query,
+    repository::{Repository, RepositoryBinding},
+    with_pinned_repository, worktree,
+};
 use crate::runtime::{
     caller::CallerGrant,
     files,
@@ -9,8 +15,9 @@ use sodashitsu_persist::{
     operation::{Context, OperationPool, Outcome},
 };
 use sodashitsu_workspace_files::{
-    self as core, GitCommitDiffRequest, GitWorktreeDiffRequest, Id, ProjectInstance, ScopeRequest,
-    git_worktree::Changes,
+    self as core, FilePath, GitCommitDiffRequest, GitDiffMode, GitWorktreeDiffRequest, Id,
+    ProjectInstance, ScopeRequest,
+    git_worktree::{Changes, WorktreeDiff},
 };
 use std::{
     env, fs,
@@ -80,37 +87,74 @@ pub(in crate::runtime) struct Broker {
     pool: OperationPool,
     slots: Arc<Semaphore>,
     #[cfg(test)]
-    scoped_status_tool: std::sync::Mutex<Option<Tool>>,
+    scoped_git_tool: std::sync::Mutex<Option<Tool>>,
 }
 
-pub(in crate::runtime) struct ProjectStatus {
+pub(in crate::runtime) struct ProjectGit {
     broker: Arc<Broker>,
     _slot: OwnedSemaphorePermit,
     #[cfg(test)]
     tool: Option<Tool>,
 }
 
-impl ProjectStatus {
-    pub(in crate::runtime) fn read(
+impl ProjectGit {
+    pub(in crate::runtime) fn status(
         self,
         context: &Context,
         root: &Path,
         expected: &ProjectInstance,
-    ) -> core::Result<(Changes, worktree::StatusBinding)> {
+    ) -> core::Result<(Changes, RepositoryBinding)> {
+        self.read(context, root, expected, |context, repository, git| {
+            worktree::status_in_repository(context, repository, git)
+        })
+    }
+
+    pub(in crate::runtime) fn worktree_diff(
+        self,
+        context: &Context,
+        root: &Path,
+        expected: &ProjectInstance,
+        mode: GitDiffMode,
+        path: Option<&FilePath>,
+    ) -> core::Result<(WorktreeDiff, RepositoryBinding)> {
+        self.read(context, root, expected, |context, repository, git| {
+            worktree::diff_in_repository(context, repository, git, mode, path)
+        })
+    }
+
+    fn read<T>(
+        self,
+        context: &Context,
+        root: &Path,
+        expected: &ProjectInstance,
+        query: impl FnOnce(&Context, &Repository<'_>, Option<&Tool>) -> Result<T>,
+    ) -> core::Result<(T, RepositoryBinding)> {
         core::with_scoped_project(context, root, expected, |context, project| {
             let git = self.broker.git.as_ref();
             #[cfg(test)]
             let git = self.tool.as_ref().or(git);
-            let result = worktree::status_pinned(context, project, git);
+            let result = with_pinned_repository(context, project, |repository| {
+                query(context, repository, git)
+            });
             if matches!(result, Err(Failure::Cleanup)) {
                 self.broker.clients.fault();
             }
             result.map_err(|failure| match failure {
-                Failure::Unsupported | Failure::MissingGit => core::Error::Unsupported,
-                Failure::Changed => core::Error::Changed,
+                Failure::Unsupported
+                | Failure::MissingGit
+                | Failure::Scope(files::Failure::Unsupported) => core::Error::Unsupported,
+                Failure::Changed | Failure::Scope(files::Failure::Changed) => core::Error::Changed,
                 Failure::Limit => core::Error::Limit,
-                Failure::Cancelled => core::Error::Cancelled,
-                Failure::Cleanup => core::Error::Internal,
+                Failure::Cancelled | Failure::Scope(files::Failure::Cancelled) => {
+                    core::Error::Cancelled
+                }
+                Failure::Scope(files::Failure::Timeout) => core::Error::TimedOut,
+                Failure::Scope(files::Failure::NotFound) => core::Error::NotFound,
+                Failure::Scope(files::Failure::Stale) => core::Error::Stale,
+                Failure::NotFile | Failure::Scope(files::Failure::Invalid) => core::Error::Invalid,
+                Failure::Cleanup | Failure::Scope(files::Failure::Internal) => {
+                    core::Error::Internal
+                }
                 _ => core::Error::Io,
             })
         })
@@ -128,9 +172,9 @@ fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 }
 
 impl Broker {
-    pub(in crate::runtime) fn reserve_project_status(
+    pub(in crate::runtime) fn reserve_project_git(
         self: &Arc<Self>,
-    ) -> crate::runtime::Result<ProjectStatus> {
+    ) -> crate::runtime::Result<ProjectGit> {
         use crate::runtime::Error;
 
         if self.clients.status() != Status::Running {
@@ -141,11 +185,11 @@ impl Broker {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
-        Ok(ProjectStatus {
+        Ok(ProjectGit {
             broker: self.clone(),
             _slot: slot,
             #[cfg(test)]
-            tool: self.scoped_status_tool.lock().unwrap().take(),
+            tool: self.scoped_git_tool.lock().unwrap().take(),
         })
     }
 
@@ -157,7 +201,7 @@ impl Broker {
         let (pid, spawned) = oneshot::channel();
         let (resume, release) = std::sync::mpsc::channel();
         let old = self
-            .scoped_status_tool
+            .scoped_git_tool
             .lock()
             .unwrap()
             .replace(Tool::PausedFixture {
@@ -181,7 +225,7 @@ impl Broker {
             pool: OperationPool::new(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             #[cfg(test)]
-            scoped_status_tool: std::sync::Mutex::new(None),
+            scoped_git_tool: std::sync::Mutex::new(None),
         })
     }
 

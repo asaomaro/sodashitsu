@@ -377,15 +377,15 @@ async fn git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_
         "#!/bin/sh\nprintf '%s' \"$$\" > scoped-status-pid\nwhile [ ! -f release-status ]; do /bin/sleep .02; done\nprintf '?? original\\000'\n",
     );
     let broker = f.broker(tool);
-    let scoped = broker.reserve_project_status().unwrap();
-    let other = broker.reserve_project_status().unwrap();
+    let scoped = broker.reserve_project_git().unwrap();
+    let other = broker.reserve_project_git().unwrap();
     let pool = OperationPool::new();
     let operation = pool
         .start(Duration::from_secs(4), {
             let project = f.project.clone();
             move |context| {
                 let result = core::project_instance(context, &project)
-                    .and_then(|expected| scoped.read(context, &project, &expected));
+                    .and_then(|expected| scoped.status(context, &project, &expected));
                 Ok(result)
             }
         })
@@ -418,9 +418,9 @@ async fn git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_
         Outcome::Finished(Ok(Err(core::Error::Stale)))
     ));
     assert!(!Path::new(&format!("/proc/{pid}")).exists());
-    let slot = broker.reserve_project_status().unwrap();
+    let slot = broker.reserve_project_git().unwrap();
     assert!(matches!(
-        broker.reserve_project_status(),
+        broker.reserve_project_git(),
         Err(crate::runtime::Error::Busy)
     ));
     drop(slot);

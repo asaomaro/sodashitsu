@@ -40,12 +40,12 @@ impl Broker {
             query.run_id,
             &request.claim,
         )?;
-        let process = git.reserve_project_status()?;
+        let process = git.reserve_project_git()?;
         let (changes, binding) = self
             .observe_operator_project(
                 &access,
                 SCAN_FINAL_RESERVE,
-                move |context, root, expected| process.read(context, root, expected),
+                move |context, root, expected| process.status(context, root, expected),
             )
             .await?;
         #[cfg(test)]

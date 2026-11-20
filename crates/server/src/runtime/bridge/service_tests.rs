@@ -1403,8 +1403,8 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
         ]})
     );
     let shared = f.shared();
-    let one = shared.git_history.reserve_project_status().unwrap();
-    let two = shared.git_history.reserve_project_status().unwrap();
+    let one = shared.git_history.reserve_project_git().unwrap();
+    let two = shared.git_history.reserve_project_git().unwrap();
     assert!(
         connection
             .operator_http(realm, &http)
@@ -1463,9 +1463,9 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
     let process_entry = std::path::PathBuf::from(format!("/proc/{pid}"));
     assert!(process_entry.exists());
     assert_eq!(tasks.operator_file_slots_for_test(), 1);
-    let spare = shared.git_history.reserve_project_status().unwrap();
+    let spare = shared.git_history.reserve_project_git().unwrap();
     assert!(matches!(
-        shared.git_history.reserve_project_status(),
+        shared.git_history.reserve_project_git(),
         Err(crate::runtime::Error::Busy)
     ));
     drop(spare);
@@ -1477,8 +1477,8 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
     })
     .await
     .unwrap();
-    let one = shared.git_history.reserve_project_status().unwrap();
-    let two = shared.git_history.reserve_project_status().unwrap();
+    let one = shared.git_history.reserve_project_git().unwrap();
+    let two = shared.git_history.reserve_project_git().unwrap();
     drop((one, two));
 
     {

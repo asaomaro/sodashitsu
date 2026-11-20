@@ -4,7 +4,7 @@ use sodashitsu_persist::{
     file::{DirectoryPolicy, FileType, Metadata, ParentDir},
     operation::Context,
 };
-use sodashitsu_workspace_files as files;
+use sodashitsu_workspace_files::{self as files, ProjectInstance};
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -152,5 +152,44 @@ impl<'op> Repository<'op> {
             }
         }
         Ok(())
+    }
+}
+
+#[derive(PartialEq, Eq)]
+pub(in crate::runtime) struct RepositoryBinding(Option<(ProjectInstance, Option<PathBuf>)>);
+
+impl RepositoryBinding {
+    pub(super) fn observe(context: &Context, repository: &Repository<'_>) -> Result<Self> {
+        let Some((metadata, relative)) = repository.target() else {
+            return Ok(Self(None));
+        };
+        let instance = ProjectInstance {
+            stat: metadata.identity(),
+            handle: metadata.stable_handle(context).map_err(io_failure)?,
+        };
+        Ok(Self(Some((instance, relative.map(Path::to_owned)))))
+    }
+
+    pub(in crate::runtime) fn verify<'op>(
+        &self,
+        context: &'op Context,
+        project: &ParentDir<'op>,
+    ) -> crate::runtime::Result<()> {
+        use crate::runtime::Error;
+
+        let compare = || {
+            let duplicate = project.duplicate(context).map_err(io_failure)?;
+            let repository = Repository::find_pinned(context, duplicate)?;
+            let actual = Self::observe(context, &repository)?;
+            repository.recheck(context)?;
+            if actual != *self {
+                return Err(Failure::Changed);
+            }
+            Ok(())
+        };
+        compare().map_err(|error| match error {
+            Failure::Changed | Failure::Unsupported => Error::Conflict,
+            _ => Error::Unavailable,
+        })
     }
 }
