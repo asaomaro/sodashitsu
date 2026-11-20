@@ -16,7 +16,7 @@ TypeScriptの一覧・見出し・再開引数を現行Rustの記録とPTYに結
       依存: T1
       AC: AC1, AC2
       点検: 記録の同一性を独立点検。実ディレクトリーに日時違いと同名の候補を置く。更新順、重複解消、リンク、不一致のCodexヘッダー、メタデータ検査後の置換、計300候補と有界探索によるpartialを実ファイルで観測する。再開を許可する検証値の取得・照合と既存の利用状況・現在の会話の回帰も確認する。
-- [ ] T3: 共有I/O枠、5秒キャッシュ、通常WSの一覧をつなぐ。
+- [x] T3: 共有I/O枠、5秒キャッシュ、通常WSの一覧をつなぐ。
       対象: `crates/server/src/runtime/agent_usage.rs::Broker`、`runtime/ws.rs`、`ws/conversation.rs`、`lifecycle.rs::ConnectionGrant`。 [既存の所有と同期受付](research.md#実装アンカー)
       依存: T2
       AC: AC1, AC2, AC4

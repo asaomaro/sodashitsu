@@ -23,6 +23,8 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod conversation;
 #[cfg(target_os = "linux")]
+mod history;
+#[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
 pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
@@ -78,6 +80,8 @@ enum Method {
     StateRead,
     #[cfg(target_os = "linux")]
     AgentConversation,
+    #[cfg(target_os = "linux")]
+    AgentSessions,
     PaneSubscribe,
     PaneUnsubscribe,
     Ping,
@@ -220,6 +224,22 @@ type ConversationReply = ();
 async fn next_conversation(_pending: &mut Option<ConversationPending>) -> ConversationReply {
     #[cfg(target_os = "linux")]
     return conversation::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type HistoryPending = history::Pending;
+#[cfg(not(target_os = "linux"))]
+type HistoryPending = ();
+#[cfg(target_os = "linux")]
+type HistoryReply = history::Reply;
+#[cfg(not(target_os = "linux"))]
+type HistoryReply = ();
+
+async fn next_history(_pending: &mut Option<HistoryPending>) -> HistoryReply {
+    #[cfg(target_os = "linux")]
+    return history::next(_pending).await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -541,6 +561,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut history: Option<HistoryPending> = None;
     let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut cursor = 0;
@@ -563,6 +584,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        History(HistoryReply),
         Schedules(Option<u64>),
         Idle,
         AckTimeout,
@@ -634,6 +656,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                value=next_history(&mut history)=>Event::History(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
             }}=>event,
         };
@@ -665,6 +688,15 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             Event::Conversation(_reply) => {
                 #[cfg(target_os = "linux")]
                 if conversation::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Event::History(_reply) => {
+                #[cfg(target_os = "linux")]
+                if history::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
                 {
@@ -760,6 +792,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Message::Close(_) => {
                         drop(questions.take());
                         drop(conversation.take());
+                        drop(history.take());
                         #[cfg(all(test, target_os = "linux"))]
                         shared.questions.before_screen_close().await;
                         // Tungstenite queued the peer's close reply; flush it instead of sending a second close.
@@ -782,6 +815,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Method::DisplaySubscribe => 8192,
                     #[cfg(target_os = "linux")]
                     Method::QuestionRespond => questions::RESPOND_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::AgentSessions => history::LIST_INPUT_BYTES,
                     _ => 1024,
                 };
                 #[cfg(target_os = "linux")]
@@ -863,6 +898,21 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 if matches!(request.method, Method::AgentConversation) {
                     match conversation::start(request, &conversation, &shared, &lease) {
                         Ok(pending) => conversation = Some(pending),
+                        Err((id, error)) => {
+                            if conversation::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::AgentSessions) {
+                    match history::start(request, &history, &shared, &lease) {
+                        Ok(pending) => history = Some(pending),
                         Err((id, error)) => {
                             if conversation::reject(id, error, &mut socket, &shared, &mut lease)
                                 .await
@@ -1029,6 +1079,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     }
     drop(questions.take());
     drop(conversation.take());
+    drop(history.take());
     #[cfg(all(test, target_os = "linux"))]
     shared.questions.before_screen_close().await;
     let _ = tokio::time::timeout(

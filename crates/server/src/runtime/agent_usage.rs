@@ -1,4 +1,6 @@
 //! Own reads from an authenticated current pane's agent record.
+mod history;
+
 use super::{
     agents::{self, Failure, Result},
     lifecycle::{Clients, Status},
@@ -7,7 +9,7 @@ use super::{
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
     Kind,
-    operation::{Context, OperationPool, Outcome},
+    operation::{Context, Operation, OperationPool, Outcome},
 };
 use sodashitsu_protocol::{
     agent_conversation::{Cursor, Page},
@@ -36,6 +38,7 @@ pub(super) struct Broker {
     sources: Arc<Sources>,
     pool: OperationPool,
     slots: Arc<Semaphore>,
+    history: history::Cache,
     #[cfg(test)]
     fixture: std::sync::Mutex<Option<Arc<Sources>>>,
     #[cfg(test)]
@@ -54,6 +57,7 @@ impl Broker {
             sources: Arc::new(Sources::from_environment()),
             pool: OperationPool::new(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            history: history::Cache::new(),
             #[cfg(test)]
             fixture: std::sync::Mutex::new(None),
             #[cfg(test)]
@@ -135,11 +139,7 @@ impl Broker {
         + Send
         + 'static,
     ) -> RecordRead<T> {
-        let slot = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Failure::Busy)?;
+        let slot = self.reserve_read()?;
         let (send, receive) = oneshot::channel();
         tokio::spawn(self.clone().run(scope, deadline, slot, send, read));
         receive.await.map_err(|_| Failure::Internal)?
@@ -151,6 +151,39 @@ impl Broker {
             return sources.clone();
         }
         self.sources.clone()
+    }
+
+    fn reserve_read(&self) -> Result<OwnedSemaphorePermit> {
+        self.slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)
+    }
+
+    fn start_io<T: Send + 'static>(
+        &self,
+        deadline: Instant,
+        read: impl FnOnce(&Sources, &Context) -> sodashitsu_persist::Result<T> + Send + 'static,
+    ) -> Result<Operation<T>> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if self.clients.status() != Status::Running || remaining.is_zero() {
+            return Err(Failure::Cancelled);
+        }
+        let sources = self.sources();
+        #[cfg(test)]
+        let gate = self.test_read.lock().unwrap().take();
+        self.pool
+            .start(remaining, move |context| {
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    gate.ready.notify_one();
+                    let result = context.wait(Duration::from_secs(30));
+                    gate.exited.notify_one();
+                    result?;
+                }
+                read(&sources, context)
+            })
+            .map_err(persist_failure)
     }
 
     async fn run<T: Send + 'static>(
@@ -168,7 +201,6 @@ impl Broker {
         if reply.is_closed() {
             return;
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
         let operation = scope.check_report().cloned().and_then(|state| {
             let Parent::Reported {
                 engine, session, ..
@@ -176,24 +208,9 @@ impl Broker {
             else {
                 return Err(Failure::Changed);
             };
-            if self.clients.status() != Status::Running || remaining.is_zero() {
-                return Err(Failure::Cancelled);
-            }
-            let sources = self.sources();
-            #[cfg(test)]
-            let gate = self.test_read.lock().unwrap().take();
-            self.pool
-                .start(remaining, move |context| {
-                    #[cfg(test)]
-                    if let Some(gate) = gate {
-                        gate.ready.notify_one();
-                        let result = context.wait(Duration::from_secs(30));
-                        gate.exited.notify_one();
-                        result?;
-                    }
-                    read(&sources, context, engine, &session)
-                })
-                .map_err(persist_failure)
+            self.start_io(deadline, move |sources, context| {
+                read(sources, context, engine, &session)
+            })
         });
         let operation = match operation {
             Ok(operation) => operation,

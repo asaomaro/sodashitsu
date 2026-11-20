@@ -1,0 +1,125 @@
+//! Build one cache snapshot at a time using the shared record read owners.
+use super::{Broker, Failure, Outcome, Result, Sources, Status, agents, persist_failure};
+use crate::runtime::lifecycle::ConnectionGrant;
+use sodashitsu_protocol::agent_history::Catalogue;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+
+const VALID_FOR: Duration = Duration::from_secs(5);
+type Snapshot = (Instant, Arc<Catalogue>);
+
+pub(super) struct Cache {
+    value: Mutex<Option<Snapshot>>,
+    rebuilding: Arc<Semaphore>,
+}
+
+impl Cache {
+    pub(super) fn new() -> Self {
+        Self {
+            value: Mutex::new(None),
+            rebuilding: Arc::new(Semaphore::new(1)),
+        }
+    }
+
+    fn current(&self) -> Result<Option<Arc<Catalogue>>> {
+        let value = self.value.lock().map_err(|_| Failure::Internal)?;
+        Ok(value
+            .as_ref()
+            .filter(|(created, _)| created.elapsed() < VALID_FOR)
+            .map(|(_, list)| list.clone()))
+    }
+}
+
+impl Broker {
+    pub(in crate::runtime) async fn catalogue(
+        self: &Arc<Self>,
+        connection: ConnectionGrant,
+        deadline: Instant,
+    ) -> Result<Arc<Catalogue>> {
+        connection.check().map_err(agents::runtime)?;
+        self.check_catalogue_deadline(deadline)?;
+        if let Some(snapshot) = self.history.current()? {
+            return Ok(snapshot);
+        }
+        let refresh = self
+            .history
+            .rebuilding
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
+        if let Some(snapshot) = self.history.current()? {
+            return Ok(snapshot);
+        }
+        let slot = self.reserve_read()?;
+        let (mut reply, receive) = oneshot::channel();
+        let broker = self.clone();
+        tokio::spawn(async move {
+            let result = broker
+                .run_catalogue(connection, deadline, slot, refresh, &mut reply)
+                .await;
+            let _ = reply.send(result);
+        });
+        receive.await.map_err(|_| Failure::Internal)?
+    }
+
+    fn check_catalogue_deadline(&self, deadline: Instant) -> Result<()> {
+        if self.clients.status() != Status::Running || Instant::now() >= deadline {
+            return Err(Failure::Cancelled);
+        }
+        Ok(())
+    }
+
+    async fn run_catalogue(
+        self: Arc<Self>,
+        connection: ConnectionGrant,
+        deadline: Instant,
+        _slot: OwnedSemaphorePermit,
+        _refresh: OwnedSemaphorePermit,
+        reply: &mut oneshot::Sender<Result<Arc<Catalogue>>>,
+    ) -> Result<Arc<Catalogue>> {
+        let mut shutdown = self.clients.subscribe();
+        let mut disconnected = connection.cancellation().map_err(agents::runtime)?;
+        if reply.is_closed() {
+            return Err(Failure::Cancelled);
+        }
+        let operation = self.start_io(deadline, Sources::catalogue)?;
+        let cancellation = operation.cancellation();
+        let wait = operation.wait();
+        tokio::pin!(wait);
+        let outcome = tokio::select! { biased;
+            _ = reply.closed() => { cancellation.cancel(); wait.await },
+            _ = shutdown.changed() => { cancellation.cancel(); wait.await },
+            _ = disconnected.changed() => { cancellation.cancel(); wait.await },
+            _ = tokio::time::sleep_until(deadline.into()) => { cancellation.cancel(); wait.await },
+            result = &mut wait => result,
+        };
+        let snapshot = match outcome {
+            Outcome::Finished(result) => result.map_err(persist_failure),
+            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Cancelled),
+            Outcome::CommitInProgress(pending) => {
+                let _ = pending.wait().await;
+                Err(Failure::Internal)
+            }
+        };
+        cancellation.settled().await;
+        let snapshot = Arc::new(snapshot?);
+        self.check_catalogue_deadline(deadline)?;
+        let replaced = connection
+            .publish(|| -> Result<Option<Snapshot>> {
+                let mut value = self.history.value.lock().map_err(|_| Failure::Internal)?;
+                Ok(value.replace((Instant::now(), snapshot.clone())))
+            })
+            .map_err(agents::runtime)??;
+        drop(replaced);
+        Ok(snapshot)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn set_catalogue_age_for_test(&self, age: Duration) {
+        let mut value = self.history.value.lock().unwrap();
+        value.as_mut().unwrap().0 = Instant::now() - age;
+    }
+}

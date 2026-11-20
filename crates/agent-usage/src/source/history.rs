@@ -43,9 +43,18 @@ pub struct ResumeRecord {
 }
 
 impl Sources {
+    #[cfg(feature = "test-support")]
+    pub fn after_catalogue_open_for_test(&self, action: impl FnOnce(&Context) + Send + 'static) {
+        *self.after_catalogue_open.lock().unwrap() = Some(Box::new(action));
+    }
+
     pub fn catalogue(&self, context: &Context) -> Result<Catalogue> {
         context.ensure_live()?;
         let mut search = history_search();
+        #[cfg(feature = "test-support")]
+        {
+            search.after_catalogue_open = self.after_catalogue_open.lock().unwrap().take();
+        }
         let mut candidates = self.history_candidates(context, &mut search)?;
         // The soft enumeration cutoff still leaves the parent operation's
         // remaining time to read the latest available headers.
@@ -219,6 +228,10 @@ impl Candidate {
             search.partial = true;
             return Ok(None);
         };
+        #[cfg(feature = "test-support")]
+        if let Some(action) = search.after_catalogue_open.take() {
+            action(context);
+        }
         let count = self.metadata.len.min(limit as u64) as usize;
         let Some(prefix) = search.available(file.file.read_window_stable(context, 0, count))?
         else {

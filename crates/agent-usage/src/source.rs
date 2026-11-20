@@ -39,6 +39,8 @@ pub struct Sources {
     before_conversation_open: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
     #[cfg(feature = "test-support")]
     after_conversation_open: std::sync::Mutex<Option<AfterOpen>>,
+    #[cfg(feature = "test-support")]
+    after_catalogue_open: std::sync::Mutex<Option<AfterOpen>>,
 }
 
 impl Sources {
@@ -77,6 +79,8 @@ impl Sources {
             before_conversation_open: std::sync::Mutex::new(None),
             #[cfg(feature = "test-support")]
             after_conversation_open: std::sync::Mutex::new(None),
+            #[cfg(feature = "test-support")]
+            after_catalogue_open: std::sync::Mutex::new(None),
         }
     }
 
@@ -113,6 +117,8 @@ struct Search {
     partial: bool,
     changed: bool,
     cutoff: Option<Instant>,
+    #[cfg(feature = "test-support")]
+    after_catalogue_open: Option<AfterOpen>,
 }
 
 impl Search {

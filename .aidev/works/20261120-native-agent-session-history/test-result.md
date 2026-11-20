@@ -41,3 +41,19 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out;
 ```
 
 一覧と再開で、探索と上限の適用を共有した後、再開で指定されたIDだけを選ぶ。修正後のRust試験31件はすべて成功した。
+
+## T3
+
+実WebSocketから200 UTF-16単位をエスケープした検索を送り、正しい上限と201単位の拒否を確認した。検索条件を変えても5秒未満は一覧を再利用し、5秒の経過後に新しい記録が見えた。途中のpingにも応答した。更新中の二件目を拒否し、利用状況HTTPと現在の会話WSと読取り枠を共有した。履歴ファイルのFDを開いてから接続を閉じ、取消通知後も実FDを解放するまで枠を保持した。解放後に同じ一覧を取得した。
+
+書込み準備の後、同期受付から資格の確認だけを外すと、ログアウト済みの実WSへ保留した要求の返信が届いた。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib history_socket_closes_without_delivering_the_prepared_catalogue_after_logout
+assertion `left != right` failed
+  left: Number(1)
+ right: 1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 938 filtered out; finished in 0.05s
+```
+
+同期受付の確認を戻すと旧接続は本文なしで閉じた。新規3件と利用状況・現在の会話の回帰を含むサーバー試験82件が成功した。
