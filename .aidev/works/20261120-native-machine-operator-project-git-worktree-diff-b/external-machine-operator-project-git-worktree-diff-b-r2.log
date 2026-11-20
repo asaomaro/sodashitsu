@@ -1,0 +1,9 @@
+smoke: 20261120-native-machine-operator-project-git-worktree-diff-b
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-server --lib bridge::service_tests -- --test-threads=4 && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_git_status.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE"
+
+running 17 tests
+.................
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 790 filtered out; finished in 6.38s
+
+{"actual_open_ssh_project_git_status_b": true, "sdk_runs": ["rust", "node"], "relative_changes": 3, "adjacent_changes_excluded": true, "ordinary_git_equal": true, "public_generic_and_foreign_denied": true, "method_and_arguments_denied": true, "oversized_input_denied": true, "replacement_and_restored_request_denied": true, "index_and_head_preserved": true, "actual_open_ssh_project_git_worktree_diff_b": true, "git_worktree_diff_cases": 10, "git_worktree_diff_preserves_files": true, "git_worktree_diff_replacement_denied": true}
+smoke: pass (exit 0)

@@ -186,3 +186,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、接続先Bの固定プロジェクトのGit状態取得を受け入れた。** 現行の担当を認可する端末専用チャネルから、ステージ済み・作業ツリー・未追跡の変更を元プロジェクトの相対パスで取得できる。既存Gitと処理枠を共有し、Git処理中の元プロジェクト差し替えや、公開前のGitメタデータ差し替えを拒否する。隔離した配布用コミット `9a9f097` でRust延べ213件、Node.js SDK 14件、実プロセス結合6種が通過。最終独立レビューの残指摘は0件。次にAの担当ペインと同梱CLIへ結線する。 [検証記録](../20261119-native-machine-operator-project-git-status-b/test-result.md)
 
 **T7で、操作元Aの担当ペインから接続先BのGit状態取得を受け入れた。** 同梱の `sodactl work git status` で固定PJのステージ済み・未ステージ・未追跡の変更を一件のJSONで読める。RustとNode.jsが依頼した4つの実PTYで別のAのGit状態とBの固定範囲外を除いた。接続先のファイル操作と同じ二件枠を使い、開設失敗や切断の後も物理回収まで枠を保持する。配布用コミット `e293ed3` でRust延べ204件、Node.js SDK 14件、実プロセス結合6種が通過し、独立再レビューの残指摘0件。次に未コミット差分を進める。 [利用手順](../../../docs/operator-requests.md#接続先のgit状態を確認する) [検証記録](../20261120-native-machine-operator-project-git-status-a/test-result.md)
+
+**T7で、接続先Bの固定プロジェクトの未コミット差分を受け入れた。** 現行端末Actorから、ステージ済み・未ステージの差分と指定ファイルの未追跡本文を読み取れる。固定ルートFDとGitの処理枠を共有する。コミット `7615192` の配布用検証でRust延べ207件、Node.js SDK 14件、実プロセス結合6種、修正後 `3b8b3e1` で実ブリッジ17件と差分経路の実OpenSSH試験が通過した。独立再レビューの残指摘は0件。担当ペインのCLIへの結線を続ける。 [検証記録](../20261120-native-machine-operator-project-git-worktree-diff-b/test-result.md)

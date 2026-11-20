@@ -1,0 +1,32 @@
+{
+  "product_head": "3b8b3e1ca44230d5e900c0ea059a330966444510",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 17,
+  "actual_git_diff": [
+    {
+      "actual_open_ssh_project_git_status_b": true,
+      "sdk_runs": [
+        "rust",
+        "node"
+      ],
+      "relative_changes": 3,
+      "adjacent_changes_excluded": true,
+      "ordinary_git_equal": true,
+      "public_generic_and_foreign_denied": true,
+      "method_and_arguments_denied": true,
+      "oversized_input_denied": true,
+      "replacement_and_restored_request_denied": true,
+      "index_and_head_preserved": true,
+      "actual_open_ssh_project_git_worktree_diff_b": true,
+      "git_worktree_diff_cases": 10,
+      "git_worktree_diff_preserves_files": true,
+      "git_worktree_diff_replacement_denied": true
+    }
+  ],
+  "log_sha256": "493028f685b2157fc3ec56b5814d48253aa6270d9dcc73ced95f40eca8efe59e"
+}
