@@ -145,6 +145,17 @@ impl Pty {
     pub fn try_write(&self, bytes: &[u8]) -> Result<(), InputError> {
         self.enqueue_input(bytes, None)
     }
+    /// A successful manual enqueue revokes the pending tracked write before
+    /// the writer can use that gate again. A rejected enqueue leaves it valid.
+    pub fn try_write_revoking(&self, bytes: &[u8], gate: &InputGate) -> Result<(), InputError> {
+        if bytes.is_empty() {
+            return self.try_write(bytes);
+        }
+        let mut revoked = gate.0.lock().map_err(|_| InputError::Closed)?;
+        self.try_write(bytes)?;
+        *revoked = true;
+        Ok(())
+    }
     /// Enqueue input and observe how many bytes the kernel receives.
     /// Once the writer observes the deadline it will not send more bytes.
     pub fn try_write_tracked(
@@ -152,7 +163,7 @@ impl Pty {
         bytes: &[u8],
         deadline: std::time::Instant,
     ) -> Result<PendingInput, InputError> {
-        self.enqueue_tracked(bytes, deadline, None, None)
+        self.enqueue_tracked(bytes, deadline, None, None, None)
     }
     /// Recheck a tracked input whenever the master is ready for a kernel write.
     /// The permit check must be quick and must not perform I/O on the writer.
@@ -162,7 +173,7 @@ impl Pty {
         deadline: std::time::Instant,
         allowed: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<PendingInput, InputError> {
-        self.enqueue_tracked(bytes, deadline, Some(Box::new(allowed)), None)
+        self.enqueue_tracked(bytes, deadline, Some(Box::new(allowed)), None, None)
     }
     /// Keep two writes adjacent in the input queue, with an interval between
     /// them. The existing writer rechecks the permit before either write.
@@ -172,6 +183,7 @@ impl Pty {
         second: &[u8],
         interval: std::time::Duration,
         deadline: std::time::Instant,
+        gate: Arc<InputGate>,
         allowed: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<PendingInput, InputError> {
         let length = first
@@ -186,7 +198,13 @@ impl Pty {
         bytes.extend_from_slice(second);
         let continuation =
             (!first.is_empty() && !second.is_empty()).then_some((first.len(), interval));
-        self.enqueue_tracked(&bytes, deadline, Some(Box::new(allowed)), continuation)
+        self.enqueue_tracked(
+            &bytes,
+            deadline,
+            Some(Box::new(allowed)),
+            continuation,
+            Some(gate),
+        )
     }
     fn enqueue_tracked(
         &self,
@@ -194,6 +212,7 @@ impl Pty {
         deadline: std::time::Instant,
         allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
         continuation: Option<(usize, std::time::Duration)>,
+        gate: Option<Arc<InputGate>>,
     ) -> Result<PendingInput, InputError> {
         let (reply, receive) = oneshot::channel();
         self.enqueue_input(
@@ -203,6 +222,7 @@ impl Pty {
                 allowed,
                 reply,
                 continuation,
+                gate,
             }),
         )?;
         Ok(PendingInput(receive))
@@ -469,6 +489,7 @@ mod tests {
                 b"\r",
                 delay,
                 Instant::now() + Duration::from_secs(3),
+                Arc::new(InputGate::default()),
                 || true,
             )
             .unwrap();
@@ -491,6 +512,7 @@ mod tests {
                 b"\r",
                 Duration::from_secs(1),
                 Instant::now() + Duration::from_millis(250),
+                Arc::new(InputGate::default()),
                 || true,
             )
             .unwrap();
@@ -501,20 +523,25 @@ mod tests {
             InputWrite::Unwritten
         );
 
-        let current = Arc::new(AtomicBool::new(true));
-        let allowed = current.clone();
+        let current = Arc::new(InputGate::default());
         let last = pty
             .try_write_split_tracked_when(
                 b"stale",
                 b"\r",
                 Duration::from_secs(1),
                 Instant::now() + Duration::from_secs(3),
-                move || allowed.load(Ordering::Acquire),
+                current.clone(),
+                || true,
             )
             .unwrap();
         receive(&mut pty, b"stale").await;
-        current.store(false, Ordering::Release);
-        pty.try_write(b"end\n").unwrap();
+        assert!(
+            pty.try_write_revoking(&vec![0; pty.chunk_bytes + 1], &current)
+                .is_err()
+        );
+        assert!(current.is_current());
+        pty.try_write_revoking(b"end\n", &current).unwrap();
+        assert!(!current.is_current());
         assert_eq!(
             timeout(Duration::from_secs(2), last.wait()).await.unwrap(),
             InputWrite::Partial(5)

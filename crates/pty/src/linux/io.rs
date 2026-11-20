@@ -1,5 +1,5 @@
 use super::owned::Master;
-use crate::{Cause, InputWrite};
+use crate::{Cause, InputGate, InputWrite};
 use std::{
     io,
     sync::{
@@ -23,6 +23,7 @@ pub(super) struct TrackedInput {
     pub allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     pub reply: oneshot::Sender<InputWrite>,
     pub continuation: Option<(usize, std::time::Duration)>,
+    pub gate: Option<Arc<InputGate>>,
 }
 pub(super) struct InputPacket {
     bytes: Vec<u8>,
@@ -107,8 +108,18 @@ async fn write_ready(
         if !tracked
             .and_then(|tracked| tracked.allowed.as_ref())
             .is_none_or(|allowed| allowed())
-            || deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
+            return Ok(None);
+        }
+        let tracked_gate = tracked.and_then(|tracked| tracked.gate.as_ref());
+        let _gate = match tracked_gate {
+            Some(gate) => match gate.0.lock() {
+                Ok(guard) if !*guard => Some(guard),
+                _ => return Ok(None),
+            },
+            None => None,
+        };
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Ok(None);
         }
         rustix::io::write(fd.get_ref(), bytes)
@@ -375,6 +386,7 @@ mod tests {
                     allowed: None,
                     reply,
                     continuation: Some((4, Duration::from_secs(3))),
+                    gate: None,
                 }),
             ))
             .ok()
@@ -420,6 +432,7 @@ mod tests {
                 allowed: None,
                 reply,
                 continuation: None,
+                gate: None,
             }),
         );
         let second = InputPacket::new(vec![0; 4], counters.clone(), None);
@@ -456,6 +469,7 @@ mod tests {
                 allowed: None,
                 reply,
                 continuation: None,
+                gate: None,
             }),
         ))
         .ok()

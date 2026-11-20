@@ -29,6 +29,9 @@ impl Pty {
     pub fn try_write(&self, _bytes: &[u8]) -> Result<(), InputError> {
         Err(InputError::Closed)
     }
+    pub fn try_write_revoking(&self, _bytes: &[u8], _gate: &InputGate) -> Result<(), InputError> {
+        Err(InputError::Closed)
+    }
     pub fn try_write_tracked(
         &self,
         _bytes: &[u8],
@@ -50,6 +53,7 @@ impl Pty {
         _second: &[u8],
         _interval: std::time::Duration,
         _deadline: std::time::Instant,
+        _gate: std::sync::Arc<InputGate>,
         _allowed: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<PendingInput, InputError> {
         Err(InputError::Closed)

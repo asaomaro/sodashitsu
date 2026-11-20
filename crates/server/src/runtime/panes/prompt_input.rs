@@ -8,17 +8,17 @@ use crate::runtime::{
     panes::{BindingRun, Hub, queue_error},
 };
 use sodashitsu_protocol::agent_report::{Engine, SessionId, State as Report, WaitingGeneration};
-use sodashitsu_pty::PendingInput;
+use sodashitsu_pty::{InputGate, PendingInput};
 use sodashitsu_tasks::operator::Location;
 use std::{
     future::Future,
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::{sync::oneshot, time::timeout_at};
 
 const READ_TIME: Duration = Duration::from_secs(2);
-const WRITE_TIME: Duration = Duration::from_millis(750);
+const WRITE_TIME: Duration = Duration::from_millis(2250);
 
 pub(in crate::runtime) struct PromptScope {
     location: Location,
@@ -186,7 +186,7 @@ impl State {
         }
     }
 
-    fn prompt_admission(&mut self, job: &Write) -> Result<(&Handle, Instant, Arc<AtomicBool>)> {
+    fn prompt_admission(&mut self, job: &Write) -> Result<(&Handle, Instant, Arc<InputGate>)> {
         let slot = self.prompt_slot(&job.scope)?;
         if !matches!(slot.report.parent(), Report::Reported { engine, session, .. }
             if *engine == job.scope.engine && session == &job.session)
@@ -200,7 +200,7 @@ impl State {
             return Err(Error::Conflict);
         }
         slot.revoke_prompt();
-        let current = Arc::new(AtomicBool::new(true));
+        let current = Arc::new(InputGate::default());
         slot.active_prompt = Some(Arc::downgrade(&current));
         slot.report.clear_input_waiting();
         let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;

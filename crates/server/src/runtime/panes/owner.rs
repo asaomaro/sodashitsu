@@ -6,6 +6,8 @@ use super::{
     render::{Publisher, Receiver},
     snapshot::{TextSnapshot, complete},
 };
+#[cfg(target_os = "linux")]
+use sodashitsu_pty::InputGate;
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
 use sodashitsu_terminal::{
     CellPixels, LiveConfig, LiveSession, QueryContext, ResponseRole, render::RenderBudget,
@@ -42,7 +44,7 @@ enum Control {
 #[cfg(target_os = "linux")]
 pub(super) struct PromptInput {
     pub scope: Arc<super::PromptScope>,
-    pub current: Arc<std::sync::atomic::AtomicBool>,
+    pub current: Arc<InputGate>,
     pub bytes: Vec<u8>,
     pub deadline: Instant,
     pub verify: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>,
@@ -522,7 +524,12 @@ fn geometry_context(geometry: Geometry) -> Result<QueryContext> {
 struct PromptVerification {
     #[cfg(target_os = "linux")]
     pending: Option<PromptInput>,
+    #[cfg(target_os = "linux")]
+    active: Option<std::sync::Weak<InputGate>>,
 }
+
+#[cfg(target_os = "linux")]
+const PROMPT_SUBMIT_DELAY: Duration = Duration::from_secs(1);
 
 impl PromptVerification {
     #[cfg(target_os = "linux")]
@@ -548,9 +555,22 @@ impl PromptVerification {
 
     fn reject(&mut self) {
         #[cfg(target_os = "linux")]
-        if let Some(input) = self.pending.take() {
-            input.reply_with(Err(Error::Conflict));
+        {
+            if let Some(input) = self.pending.take() {
+                input.reply_with(Err(Error::Conflict));
+            }
+            if let Some(active) = self.active.take().and_then(|active| active.upgrade()) {
+                active.revoke();
+            }
         }
+    }
+
+    fn enqueue_manual(&self, pty: &Pty, bytes: &[u8]) -> std::result::Result<(), InputError> {
+        #[cfg(target_os = "linux")]
+        if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
+            return pty.try_write_revoking(bytes, &active);
+        }
+        pty.try_write(bytes)
     }
 
     fn finish(
@@ -558,6 +578,7 @@ impl PromptVerification {
         proof: Result<()>,
         pty: &Pty,
         terminal_responses_empty: bool,
+        bracketed_paste: bool,
         stop: &watch::Receiver<bool>,
     ) -> bool {
         #[cfg(target_os = "linux")]
@@ -567,34 +588,46 @@ impl PromptVerification {
                 if input.reply.is_closed()
                     || *stop.borrow()
                     || Instant::now() >= input.deadline
-                    || !input.current.load(std::sync::atomic::Ordering::Acquire)
+                    || !input.current.is_current()
                 {
                     return Err(Error::Conflict);
                 }
-                if input.bytes.is_empty() || input.bytes.len() > 8192 {
-                    return Err(Error::InvalidInput);
-                }
+                let text = input
+                    .bytes
+                    .strip_suffix(b"\r")
+                    .filter(|text| !text.is_empty() && text.len() <= 8192)
+                    .ok_or(Error::InvalidInput)?;
+                let body = if bracketed_paste {
+                    &[b"\x1b[200~", text, b"\x1b[201~"].concat()[..]
+                } else {
+                    text
+                };
                 if !terminal_responses_empty || pty.pending_write_chunks() != 0 {
                     return Err(Error::Busy);
                 }
                 input.scope.check()?;
                 let scope = input.scope.clone();
-                let current = input.current.clone();
                 let stopped = stop.clone();
-                pty.try_write_tracked_when(&input.bytes, input.deadline, move || {
-                    scope.check().is_ok()
-                        && !*stopped.borrow()
-                        && current.load(std::sync::atomic::Ordering::Acquire)
-                })
+                pty.try_write_split_tracked_when(
+                    body,
+                    b"\r",
+                    PROMPT_SUBMIT_DELAY,
+                    input.deadline,
+                    input.current.clone(),
+                    move || scope.check().is_ok() && !*stopped.borrow(),
+                )
                 .map_err(input_error)
             });
             let accepted = result.is_ok();
+            if accepted {
+                self.active = Some(Arc::downgrade(&input.current));
+            }
             input.reply_with(result);
             accepted
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (proof, pty, terminal_responses_empty, stop);
+            let _ = (proof, pty, terminal_responses_empty, bracketed_paste, stop);
             false
         }
     }
@@ -726,7 +759,7 @@ async fn run(
         };
         tokio::select! {
             proof = prompt.completed(), if !closing => {
-                if prompt.finish(proof, &pty, pending.is_empty(), &stop) && !observation.changed() {
+                if prompt.finish(proof, &pty, pending.is_empty(), terminal.view().bracketed_paste(), &stop) && !observation.changed() {
                     closing = true;
                     controls.close();
                     pty.stop();
@@ -759,7 +792,7 @@ async fn run(
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
-                            pty.try_write(&bytes).map(|_|bytes.len()).map_err(input_error)
+                            prompt.enqueue_manual(&pty,&bytes).map(|_|bytes.len()).map_err(input_error)
                         };
                         if result.is_ok() {
                             prompt.reject();
@@ -847,6 +880,25 @@ mod tests {
             geometry: Geometry::default(),
         }
     }
+    #[tokio::test]
+    async fn owner_revokes_a_prompt_before_acknowledging_a_manual_enqueue() {
+        let pty = Pty::spawn(spec(), Limits::default()).unwrap();
+        let mut exit = pty.exit_observer();
+        let gate = Arc::new(InputGate::default());
+        let prompt = PromptVerification {
+            active: Some(Arc::downgrade(&gate)),
+            ..Default::default()
+        };
+        assert!(gate.is_current());
+        prompt.enqueue_manual(&pty, b"manual").unwrap();
+        assert!(!gate.is_current());
+        pty.stop();
+        tokio::time::timeout(Duration::from_secs(3), exit.wait())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
     async fn reopen(path: &std::path::Path) -> Arc<StateFiles> {
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {

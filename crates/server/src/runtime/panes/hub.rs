@@ -66,7 +66,7 @@ struct Slot {
     #[cfg(target_os = "linux")]
     prompt_session_changed: bool,
     #[cfg(target_os = "linux")]
-    active_prompt: Option<std::sync::Weak<std::sync::atomic::AtomicBool>>,
+    active_prompt: Option<std::sync::Weak<sodashitsu_pty::InputGate>>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
@@ -124,7 +124,7 @@ impl Slot {
             .take()
             .and_then(|pending| pending.upgrade())
         {
-            pending.store(false, std::sync::atomic::Ordering::Release);
+            pending.revoke();
         }
     }
 

@@ -6,8 +6,8 @@
   AC: AC2, AC3
   点検: 入力キュー、期限、失効、部分書き込みを独立点検する。
   検証: 追跡入力の本文後、Enter待機中の通常入力を実PTYに予約する。子が受け取る本文、Enter、通常入力の順と全バイトの受領値を照合する。本文後に許可を外した場合は本文だけと部分送信、開始前から間隔の余裕がない場合は0バイトと未送信を確認する。既存の入力長、枠、期間、停止を回帰検証する。
-- [ ] T2: 追加指示で現行端末モードを使い、本文とEnterを別送する。
-  対象: crates/server/src/runtime/panes/{owner,prompt_input}.rs、operator_requests/machine/followup.rs、crates/server/src/runtime/machines/scope/tests/machine_launch.rs、docs/operator-requests.md。
+- [x] T2: 追加指示で現行端末モードを使い、本文とEnterを別送する。
+  対象: crates/ptyの入力ガード、crates/server/src/runtime/panes/{owner,prompt_input,hub}.rs、operator_requests/machine/followup.rs、crates/server/src/runtime/machines/scope/tests/machine_launch.rs、docs/operator-requests.md。
   依存: T1
   AC: AC2, AC3
   点検: 現行run、許可、待機世代、手入力による失効、報告期限を独立点検する。

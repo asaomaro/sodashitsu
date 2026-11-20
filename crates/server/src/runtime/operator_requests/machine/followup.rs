@@ -25,7 +25,7 @@ use tokio::{
 
 const POLL_TIME: Duration = Duration::from_secs(3);
 const EXCHANGE_TIME: Duration = Duration::from_secs(2);
-const WRITE_RESULT_TIME: Duration = Duration::from_secs(1);
+const WRITE_RESULT_TIME: Duration = Duration::from_secs(3);
 const REGISTER_TIME: Duration = Duration::from_secs(10 * 60);
 
 pub(super) struct Registration {
@@ -246,7 +246,6 @@ impl Followup {
             return (PromptOutcome::Failed, Some(file));
         }
         let bytes = file.input();
-        let count = bytes.len();
         let outcome = match self
             .broker
             .panes
@@ -260,7 +259,7 @@ impl Followup {
             .await
         {
             Ok(pending) => match time::timeout(WRITE_RESULT_TIME, pending.wait()).await {
-                Ok(InputWrite::Written(written)) if written == count => PromptOutcome::Sent,
+                Ok(InputWrite::Written(_)) => PromptOutcome::Sent,
                 Ok(InputWrite::Unwritten) => PromptOutcome::Failed,
                 _ => PromptOutcome::Unknown,
             },

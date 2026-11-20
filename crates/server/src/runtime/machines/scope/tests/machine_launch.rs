@@ -1608,15 +1608,32 @@ async fn actual_machine_launch_delivers_sequential_followups_on_new_waiting_repo
     fs::write(
         &engine,
         r#"#!/usr/bin/python3
-import os, tty
+import os, time, tty
 tty.setraw(0)
 open('input-ready', 'wb').close()
+paste = False
+first_body = None
 with open('followup-input', 'ab', buffering=0) as received:
     while True:
         data = os.read(0, 4096)
         if not data:
             break
         received.write(data)
+        if not paste and first_body is None:
+            first_body = time.monotonic_ns()
+        if data.endswith(b'\r') and not paste:
+            interval = time.monotonic_ns() - first_body
+            os.write(1, b'\x1b[?2004h\x1b[5n')
+            status = b''
+            while len(status) < 4:
+                chunk = os.read(0, 4 - len(status))
+                assert chunk
+                status += chunk
+            assert status == b'\x1b[0n'
+            paste = True
+            with open('paste-ready.tmp', 'w') as marker:
+                marker.write(str(interval))
+            os.replace('paste-ready.tmp', 'paste-ready')
 "#,
     )
     .unwrap();
@@ -1772,6 +1789,21 @@ with open('followup-input', 'ab', buffering=0) as received:
     assert_eq!(fs::read(&input).unwrap(), bytes.as_bytes());
     let second_path = cwd.join(".soda-prompts").join(format!("{second_id}.md"));
     assert!(!second_path.exists());
+    tokio::time::timeout(WAIT, async {
+        while !cwd.join("paste-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let interval: u64 = fs::read_to_string(cwd.join("paste-ready"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        Duration::from_nanos(interval) >= Duration::from_millis(900),
+        "Enter arrived only {interval} ns after the body"
+    );
 
     reporters
         .send(Event::InputActivity {
@@ -1802,12 +1834,13 @@ with open('followup-input', 'ab', buffering=0) as received:
         sent
     );
     let expected = format!(
-        "{bytes}Read .soda-prompts/{second_id}.md and carry out the additional instruction.\r"
+        "{bytes}\x1b[200~Read .soda-prompts/{second_id}.md and carry out the additional instruction.\x1b[201~\r"
     );
     tokio::time::timeout(WAIT, async {
         loop {
             if let Ok(value) = fs::read(&input)
-                && value.len() >= expected.len()
+                && value.len() > bytes.len()
+                && value.ends_with(b"\r")
             {
                 assert_eq!(value, expected.as_bytes());
                 break;
@@ -1822,6 +1855,87 @@ with open('followup-input', 'ab', buffering=0) as received:
         Some(last_seen)
     );
 
+    fs::write(
+        b.root.join("project").join("followup-manual.md"),
+        "must wait\n",
+    )
+    .unwrap();
+    let mut manual_request = second_lookup.clone();
+    manual_request
+        .as_object_mut()
+        .unwrap()
+        .remove("instruction_id");
+    manual_request["task_file"] = json!("followup-manual.md");
+    let queued = prompt_fixture_call(&b, "task.operator_prompt", manual_request).await;
+    assert_eq!(queued["state"], "queued", "{queued}");
+    let manual_id = queued["instruction_id"].as_str().unwrap();
+    let manual_path = cwd.join(".soda-prompts").join(format!("{manual_id}.md"));
+    second_lookup["instruction_id"] = json!(manual_id);
+    reporters
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session: session(),
+            state: InputActivity::Waiting,
+        })
+        .await;
+    let draft = format!(
+        "{expected}\x1b[200~Read .soda-prompts/{manual_id}.md and carry out the additional instruction.\x1b[201~"
+    );
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let current = fs::read(&input).unwrap();
+            if current.len() >= draft.len() {
+                assert_eq!(current, draft.as_bytes());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let manual_bytes = b"manual input";
+    let reply = a
+        .server
+        .shared
+        .panes
+        .call(
+            a.secret(),
+            PaneOperation::Input(pane, run, grant.clone(), manual_bytes.to_vec()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply["accepted_bytes"], manual_bytes.len());
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let receipt =
+                prompt_fixture_call(&b, "task.operator_prompt_status", second_lookup.clone()).await;
+            if receipt["state"] == "unknown" {
+                assert_eq!(receipt["instruction_id"], manual_id);
+                break;
+            }
+            assert!(
+                matches!(receipt["state"].as_str(), Some("queued" | "delivering")),
+                "{receipt}"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let after_manual = [draft.as_bytes(), manual_bytes].concat();
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let current = fs::read(&input).unwrap();
+            if current.len() >= after_manual.len() {
+                assert_eq!(current, after_manual);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+
     a.server
         .shared
         .panes
@@ -1829,13 +1943,13 @@ with open('followup-input', 'ab', buffering=0) as received:
         .await
         .unwrap();
     tokio::time::timeout(WAIT, async {
-        while path.exists() || second_path.exists() {
+        while path.exists() || second_path.exists() || manual_path.exists() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(fs::read(input).unwrap(), expected.as_bytes());
+    assert_eq!(fs::read(input).unwrap(), after_manual);
     link.stop();
     assert!(peer.wait().await.complete);
     a.finish().await;
