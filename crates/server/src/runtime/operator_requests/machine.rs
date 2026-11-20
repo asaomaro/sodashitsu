@@ -445,21 +445,19 @@ impl Pending {
                 _ => None,
             };
         let followup = match (result, setup) {
-            (Activation::Launched(location), Some(setup)) if setup.engine == Engine::Claude => {
-                wire::Claim::new(*claim.bytes())
-                    .ok()
-                    .map(|claim| followup::Registration {
-                        broker: self.broker.clone(),
-                        files: self.files.clone(),
-                        relay: self.relay.clone(),
-                        caller: self.caller.clone(),
-                        pin: self.scope.clone(),
-                        target: self.target,
-                        claim,
-                        location,
-                        setup,
-                    })
-            }
+            (Activation::Launched(location), Some(setup)) => wire::Claim::new(*claim.bytes())
+                .ok()
+                .map(|claim| followup::Registration {
+                    broker: self.broker.clone(),
+                    files: self.files.clone(),
+                    relay: self.relay.clone(),
+                    caller: self.caller.clone(),
+                    pin: self.scope.clone(),
+                    target: self.target,
+                    claim,
+                    location,
+                    setup,
+                }),
             _ => None,
         };
         let request = wire::Request::Finish {

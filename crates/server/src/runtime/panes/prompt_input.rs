@@ -87,9 +87,13 @@ impl PromptScope {
     }
 
     pub(in crate::runtime) async fn observe_idle(&self, hub: &Hub) -> Option<PromptActor> {
-        if self.engine != Engine::Claude || !self.eligible() {
+        if !self.eligible() {
             return None;
         }
+        let kind = match self.engine {
+            Engine::Claude => Kind::Claude,
+            Engine::Codex => Kind::Codex,
+        };
         let request = Request::new(
             self.location.workspace.as_uuid(),
             self.location.pane.as_uuid(),
@@ -100,13 +104,13 @@ impl PromptScope {
         let target = context.bind_held(self.caller.clone(), request).ok()?;
         let admission = context.admit(target).ok()?;
         let agent = hub.observe_agent(admission).await.ok()?.agent()?;
-        (agent.kind() == Kind::Claude
-            && agent.evidence() == Evidence::ScreenIdle
-            && self.eligible())
-        .then(|| PromptActor {
-            id: agent.id(),
-            context,
-        })
+        (agent.kind() == kind && agent.evidence() == Evidence::ScreenIdle && self.eligible()).then(
+            || PromptActor {
+                id: agent.id(),
+                kind,
+                context,
+            },
+        )
     }
 
     fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
@@ -123,6 +127,7 @@ pub(in crate::runtime) struct PromptAgent {
 
 pub(in crate::runtime) struct PromptActor {
     pub id: Uuid,
+    pub kind: Kind,
     pub context: Arc<crate::runtime::agents::Context>,
 }
 
@@ -260,13 +265,12 @@ impl State {
             return Err(Error::Conflict);
         }
         let (generation, expires) = match &job.readiness.observed {
-            Some(_) if job.scope.engine == Engine::Claude => (
+            Some(_) => (
                 slot.report
                     .input_waiting_candidate()
                     .ok_or(Error::Conflict)?,
                 job.deadline,
             ),
-            Some(_) => return Err(Error::Conflict),
             None => slot
                 .report
                 .input_waiting(Instant::now())

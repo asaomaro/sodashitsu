@@ -107,14 +107,17 @@ impl Observation {
         true
     }
     #[cfg(target_os = "linux")]
-    pub(super) fn idle_claude(&self, id: Uuid, terminal: &LiveSession) -> Option<IdleActor> {
+    pub(super) fn idle_actor(
+        &self,
+        id: Uuid,
+        kind: Kind,
+        terminal: &LiveSession,
+    ) -> Option<IdleActor> {
         let (foreground, image, expires) =
-            self.tracker
-                .as_ref()?
-                .actor_of(id, Kind::Claude, Instant::now())?;
+            self.tracker.as_ref()?.actor_of(id, kind, Instant::now())?;
         let screen = Screen::capture(terminal).ok()?;
         (self.probe.foreground().ok()? == foreground
-            && detect(Kind::Claude, &screen) == Evidence::ScreenIdle)
+            && detect(kind, &screen) == Evidence::ScreenIdle)
             .then(|| IdleActor {
                 probe: self.probe.clone(),
                 foreground,

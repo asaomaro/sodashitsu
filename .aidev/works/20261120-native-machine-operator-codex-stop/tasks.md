@@ -6,7 +6,7 @@
   AC: AC1, AC2, AC3
   点検: 生の通知本文の除外、他のエンジンに閉じた振り分け、turnの状態、重複、フック入力上限を独立点検する。
   検証: 公式Stop形式の正常・無効・継続、最終回答付きStopの入力上限ちょうどと上限+1、他のフックの従来上限、会話ID・turn ID・状態だけが通知として出力されること、別会話・別turn、重複Stop・重複送信報告、次の正しいturnを検証する。候補を消費した後、新しいturnに進んでから旧提出と旧停止を再着信させても再発行されず、256件の上限ではその会話の追加入力を終了すること、Codexが直接使える15秒窓を得ないこと、Claude Codeの待機処理が維持されることを確認する。
-- [ ] T2: 操作元がCodexにも追加入力を登録し、現在の担当と空欄を照合して送る。
+- [x] T2: 操作元がCodexにも追加入力を登録し、現在の担当と空欄を照合して送る。
   対象: crates/server/src/runtime/{operator_requests/machine.rs,operator_requests/machine/followup.rs,panes}。
   依存: T1
   AC: AC1, AC2, AC3

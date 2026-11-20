@@ -618,7 +618,7 @@ impl PromptVerification {
                 let foreground = match &input.observed {
                     Some(actor) if terminal.next_deadline().is_none() => {
                         let observed = observation
-                            .idle_claude(actor.id, terminal)
+                            .idle_actor(actor.id, actor.kind, terminal)
                             .ok_or(Error::Conflict)?;
                         if !pty.guard_unwritten_output(&input.current) {
                             return Err(Error::Conflict);

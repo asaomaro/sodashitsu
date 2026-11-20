@@ -1749,6 +1749,170 @@ async fn prompt_fixture_call(fixture: &AgentHttpFixture, method: &str, params: V
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_codex_stop_needs_an_empty_composer_and_continued_revokes_enter() {
+    use sodashitsu_protocol::agent_report::{
+        CodexTurnActivity, Engine, Event, SessionId, Source, TurnId,
+    };
+    let a = AgentHttpFixture::new().await;
+    let (b, requests) = AgentHttpFixture::with_shared_origin_operator_requests().await;
+    let bin = a.root.join("bin");
+    let native_dir = bin.join("native");
+    fs::create_dir_all(&native_dir).unwrap();
+    let native = native_dir.join("codex");
+    fs::copy("/usr/bin/python3", &native).unwrap();
+    let driver = bin.join("test_engine.py");
+    fs::write(
+        &driver,
+        r#"
+import os, select, tty
+from pathlib import Path
+tty.setraw(0)
+os.write(1, ("\x1b[2J\x1b[19;1HWould you like to run the following command?"
+             "\x1b[20;1H› 1. Yes, proceed (y)"
+             "\x1b[21;1H  2. No, and tell Codex what to do differently (esc)"
+             "\x1b[22;1HPress enter to confirm or esc to cancel\x1b[20;3H").encode())
+Path("codex-screen-ready").touch()
+rendered = False
+with open("codex-input", "ab", buffering=0) as received:
+    while True:
+        if not rendered and Path("show-codex-composer").exists():
+            os.write(1, "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H".encode())
+            rendered = True
+        if select.select([0], [], [], .01)[0]:
+            data = os.read(0, 4096)
+            if not data:
+                break
+            received.write(data)
+"#,
+    )
+    .unwrap();
+    let engine = bin.join("codex");
+    fs::write(
+        &engine,
+        format!(
+            "#!/bin/sh\nexec '{}' '{}'\n",
+            native.display(),
+            driver.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&engine, fs::Permissions::from_mode(0o700)).unwrap();
+    a.server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    install_operator_cli(&a);
+    let caller = caller(&a);
+    let (_screen, grant) = screen(&a, &caller).await;
+    let (link, mut peer) = attach(&b).await;
+    let pin = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let request = &requests[0];
+    let operation = launch(&pin, b.workspace, &request["request_id"]);
+    post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+    let receipt = outcome(&a, grant.id(), &operation).await;
+    assert_eq!(receipt["state"], "launched", "{receipt}");
+    let pane = Uuid::parse_str(receipt["location"]["pane_id"].as_str().unwrap()).unwrap();
+    let run = Uuid::parse_str(receipt["location"]["run_id"].as_str().unwrap()).unwrap();
+    let cwd = a
+        .config
+        .state_dir
+        .join("machine-work")
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string());
+    let captured = cwd.join("codex-input");
+    tokio::time::timeout(WAIT, async {
+        while !captured.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let reporters = prompt_reporter(&a, pane, run).await;
+    let session = SessionId::parse("codex-runtime").unwrap();
+    let turn = |activity| Event::CodexTurn {
+        session: session.clone(),
+        turn: TurnId::parse("live-turn").unwrap(),
+        activity,
+    };
+    reporters
+        .send(Event::Start {
+            engine: Engine::Codex,
+            session: session.clone(),
+            source: Source::Startup,
+        })
+        .await;
+    reporters.send(turn(CodexTurnActivity::Submitted)).await;
+    reporters.send(turn(CodexTurnActivity::Stopped)).await;
+
+    let target = json!({
+        "pane_id":request["pane_id"], "instance_id":request["instance_id"], "request_id":request["request_id"],
+    });
+    let mut create = target.clone();
+    create["task_file"] = json!("codex-followup.md");
+    fs::write(
+        b.root.join("project/codex-followup.md"),
+        "private Codex instruction",
+    )
+    .unwrap();
+    let queued = prompt_fixture_call(&b, "task.operator_prompt", create).await;
+    assert_eq!(queued["state"], "queued", "{queued}");
+    let instruction = queued["instruction_id"].as_str().unwrap();
+    let mut status = target;
+    status["instruction_id"] = json!(instruction);
+
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    assert_eq!(
+        prompt_fixture_call(&b, "task.operator_prompt_status", status.clone()).await,
+        queued
+    );
+    assert!(fs::read(&captured).unwrap().is_empty());
+    fs::write(cwd.join("show-codex-composer"), "").unwrap();
+    let body =
+        format!("Read .soda-prompts/{instruction}.md and carry out the additional instruction.");
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let seen = fs::read(&captured).unwrap();
+            if seen.len() >= body.len() {
+                assert_eq!(seen, body.as_bytes());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    reporters.send(turn(CodexTurnActivity::Continued)).await;
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let value =
+                prompt_fixture_call(&b, "task.operator_prompt_status", status.clone()).await;
+            if value["state"] == "unknown" {
+                assert_eq!(value["instruction_id"], instruction);
+                break;
+            }
+            assert_eq!(value["state"], "delivering", "{value}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(fs::read(&captured).unwrap(), body.as_bytes());
+    link.stop();
+    assert!(peer.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports() {
     use crate::runtime::panes::Operation as PaneOperation;
     use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};

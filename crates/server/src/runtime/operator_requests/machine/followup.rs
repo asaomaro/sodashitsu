@@ -1,6 +1,6 @@
 //! Follow-up instructions for an already installed operator run on this server.
 use super::{
-    Broker, CallerGrant, Engine, OperatorFailure, Pin, PromptSetup, Relay, StateFiles, Target,
+    Broker, CallerGrant, OperatorFailure, Pin, PromptSetup, Relay, StateFiles, Target,
     WorkingDirectory, prompt_file::PromptFile, wire,
 };
 use crate::runtime::{
@@ -56,7 +56,7 @@ struct Followup {
 
 impl Registration {
     pub(super) fn start(self) {
-        if self.setup.engine != Engine::Claude || *self.broker.prompt_stop.borrow() {
+        if *self.broker.prompt_stop.borrow() {
             return;
         }
         let Ok(slot) = self.broker.prompt_slots.clone().try_acquire_owned() else {

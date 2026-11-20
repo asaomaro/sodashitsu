@@ -832,6 +832,11 @@ impl State {
                         event,
                         agent_report::Event::Start { .. }
                             | agent_report::Event::InputActivity { .. }
+                            | agent_report::Event::CodexTurn {
+                                activity: agent_report::CodexTurnActivity::Submitted
+                                    | agent_report::CodexTurnActivity::Continued,
+                                ..
+                            }
                     );
                 if slot.report.apply(event) {
                     slot.prompt_session_changed |= replaces_session;
