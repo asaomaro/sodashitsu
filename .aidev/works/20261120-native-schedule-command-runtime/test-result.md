@@ -33,3 +33,15 @@ assertion `left == right` failed
  right: Err(Timeout)
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 887 filtered out
 ```
+
+## T3 · 通常CookieのRESTと購読した接続
+
+`cargo test --offline --locked -p sodashitsu-server --lib schedule` の15件が成功した。未着の本文より先に401、ログアウト後の拒否、不正キー、上限+1、存在しないワークスペース、保存済みrevisionの通知、通常の非購読接続、削除後の履歴を実HTTP/WSで検証した。実ブリッジの端末資格では管理RESTが404、購読がポリシー違反で閉じ、revisionは不変だった。
+
+本文を受け取る前の認証だけを外した負対照。
+
+```text
+test runtime::http::schedules::tests::schedule_authentication_rejects_unread_body_and_revoked_session ... FAILED
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 890 filtered out
+```

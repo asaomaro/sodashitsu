@@ -30,8 +30,8 @@
 
 - `GET /api/v1/schedules` は `Document::to_json` と同じ現行文書を返す。
 - `POST /api/v1/schedules` と `PUT /api/v1/schedules/{id}` は `Draft::parse` の予約案を本体に取り、発行済み予約のUUIDと保存revisionを返す。上限は `MAX_DRAFT_BYTES`。
-- `DELETE /api/v1/schedules/{id}` は削除後のrevisionを返す。 `POST /api/v1/schedules/{id}/run` は保存済みの実行UUIDとrevisionを返す。両者には空本文を要求する。
-- 通常ログインの認証済みWebSocketへ最新の `{"event":"schedules_changed","revision":number}` を既存の送信ガードで送る。同じ接続の複数更新は最新値にまとめ、クライアントはRESTから現行文書を読み直す。
+- `DELETE /api/v1/schedules/{id}` は削除した予約UUIDとrevisionを返す。 `POST /api/v1/schedules/{id}/run` は保存済みの実行UUIDとrevisionを返す。両者には空本文を要求する。
+- 通常ログインの認証済みWebSocketが引数なしの `schedules_subscribe` を送ると、応答で現在のrevisionを返す。購読が有効な接続だけに最新の `{"event":"schedules_changed","revision":number}` を既存の送信ガードで送る。同じ接続の複数更新は最新値にまとめ、クライアントはRESTから現行文書を読み直す。引数なしの `schedules_unsubscribe` と接続切断で購読を解除する。
 
 ## 受け入れ基準との対応
 

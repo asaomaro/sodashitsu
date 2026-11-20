@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
 mod command;
 mod owner;
@@ -16,6 +16,7 @@ const QUEUE_LENGTH: usize = 8;
 
 #[derive(Clone)]
 pub(super) struct Broker {
+    pub(super) bodies: Arc<Semaphore>,
     jobs: mpsc::Sender<Job>,
     current: watch::Receiver<Arc<Document>>,
 }
@@ -47,7 +48,14 @@ impl Broker {
         let current = store.subscribe();
         let (jobs, receiver) = mpsc::channel(QUEUE_LENGTH);
         let owner = Owner::new(store, source, clients, receiver)?;
-        Ok((Self { jobs, current }, owner))
+        Ok((
+            Self {
+                bodies: Arc::new(Semaphore::new(4)),
+                jobs,
+                current,
+            },
+            owner,
+        ))
     }
 
     pub(super) fn snapshot(&self) -> Arc<Document> {
@@ -91,7 +99,7 @@ fn new_id() -> Result<Id> {
     Id::new(uuid).map_err(|_| Error::Internal)
 }
 
-fn core_error(error: sodashitsu_schedules::Error) -> Error {
+pub(super) fn core_error(error: sodashitsu_schedules::Error) -> Error {
     use sodashitsu_schedules::Error as Core;
     match error {
         Core::Invalid => Error::InvalidInput,

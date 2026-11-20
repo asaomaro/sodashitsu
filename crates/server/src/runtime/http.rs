@@ -10,6 +10,8 @@ mod files;
 #[cfg(target_os = "linux")]
 mod machines;
 mod registrations;
+#[cfg(target_os = "linux")]
+mod schedules;
 mod work;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
@@ -138,6 +140,17 @@ fn clipboard_body(request: &Request) -> bool {
     }
 }
 
+fn schedule_namespace(_request: &Request) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        schedules::namespace(_request)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
     let artifact = artifacts::namespace(request.uri().path());
     let response = if shared.clients.status() != Status::Running {
@@ -169,6 +182,13 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
     } else if let Some(response) = machine_preflight(&request, &shared) {
         response
+    } else if schedule_namespace(&request) {
+        #[cfg(target_os = "linux")]
+        {
+            schedules::admit(request, &shared, next).await
+        }
+        #[cfg(not(target_os = "linux"))]
+        unreachable!()
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
@@ -234,6 +254,9 @@ async fn receive_body(request: Request, next: Next) -> Response {
     } else {
         8192
     };
+    bounded_body(request, next, limit).await
+}
+async fn bounded_body(request: Request, next: Next, limit: usize) -> Response {
     let (parts, body) = request.into_parts();
     match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, limit)).await {
         Err(_) => failure(StatusCode::GATEWAY_TIMEOUT),
@@ -741,7 +764,8 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = router
         .merge(machines::routes())
-        .merge(clipboard_image::routes());
+        .merge(clipboard_image::routes())
+        .merge(schedules::routes());
     router
         .merge(files::routes())
         .merge(work::routes())

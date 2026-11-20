@@ -1822,3 +1822,62 @@ async fn operator_project_git_history_rechecks_an_absent_repository() {
     connection.finish().await;
     f.finish().await;
 }
+
+#[tokio::test]
+async fn actual_terminal_bridge_cannot_manage_or_watch_local_schedules() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{
+        Message, client::IntoClientRequest, protocol::frame::coding::CloseCode,
+    };
+
+    let fixture = Fixture::new().await;
+    let shared = fixture.shared();
+    let initial = shared.schedules.snapshot().revision();
+    let mut connection = fixture.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await.realm_id;
+    let path = "/api/v1/schedules";
+    let input = serde_json::json!({
+        "label":"denied", "enabled":false, "timeout_seconds":5,
+        "trigger":{"kind":"once","at_ms":0},
+        "action":{"kind":"command","workspace_id":fixture.f.workspace,"command":"true"}
+    });
+    let response = connection
+        .http(realm, &json_post(path, &input.to_string()))
+        .await;
+    assert!(response.starts_with(b"HTTP/1.1 404 "));
+    let response = connection
+        .http(
+            realm,
+            "GET /api/v1/schedules HTTP/1.1\r\nHost: machine.invalid\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+    assert!(response.starts_with(b"HTTP/1.1 404 "));
+    let stream = connection.open(realm, ChannelKind::Ws).await;
+    let mut request = "ws://machine.invalid/api/v1/ws"
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::client_async(request, stream)
+        .await
+        .unwrap();
+    let welcome = socket.next().await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(welcome.to_text().unwrap()).unwrap()["event"],
+        "welcome"
+    );
+    socket
+        .send(Message::Text(
+            r#"{"id":1,"method":"schedules_subscribe"}"#.into(),
+        ))
+        .await
+        .unwrap();
+    let closed = socket.next().await.unwrap().unwrap();
+    assert!(matches!(closed, Message::Close(Some(frame)) if frame.code == CloseCode::Policy));
+    assert_eq!(shared.schedules.snapshot().revision(), initial);
+
+    drop((socket, shared));
+    connection.finish().await;
+    fixture.finish().await;
+}

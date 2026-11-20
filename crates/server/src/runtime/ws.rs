@@ -68,6 +68,10 @@ enum Method {
     QuestionRead,
     #[cfg(target_os = "linux")]
     QuestionRespond,
+    #[cfg(target_os = "linux")]
+    SchedulesSubscribe,
+    #[cfg(target_os = "linux")]
+    SchedulesUnsubscribe,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -167,6 +171,23 @@ async fn next_question(_subscription: &mut Option<QuestionSubscription>) -> bool
     #[cfg(target_os = "linux")]
     return questions::changed(_subscription).await;
     #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type ScheduleSubscription = tokio::sync::watch::Receiver<Arc<sodashitsu_schedules::Document>>;
+#[cfg(not(target_os = "linux"))]
+type ScheduleSubscription = ();
+
+async fn next_schedule(_subscription: &mut Option<ScheduleSubscription>) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    if let Some(subscription) = _subscription.as_mut() {
+        return subscription
+            .changed()
+            .await
+            .ok()
+            .map(|()| subscription.borrow_and_update().revision());
+    }
     std::future::pending().await
 }
 
@@ -451,6 +472,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut input_rate = Window::new();
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
+    let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut cursor = 0;
     let mut domain = shared.panes.changed();
@@ -471,6 +493,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Display(bool),
         Machine(Option<MachinePacket>),
         Questions(bool),
+        Schedules(Option<u64>),
         Idle,
         AckTimeout,
     }
@@ -540,6 +563,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
+                revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
             }}=>event,
         };
         match event {
@@ -552,6 +576,21 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             Event::Display(true) => {
                 display_updates.borrow_and_update();
             }
+            Event::Schedules(Some(revision)) => {
+                if json_send(
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &json!({"event":"schedules_changed","revision":revision}),
+                    FRAME_BYTES,
+                )
+                .await
+                .is_err()
+                {
+                    break;
+                }
+            }
+            Event::Schedules(None) => schedules = None,
             Event::Questions(_changed) =>
             {
                 #[cfg(target_os = "linux")]
@@ -683,6 +722,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                                 | Method::DisplayAck
                                 | Method::MachinesSubscribe
                                 | Method::MachinesUnsubscribe
+                                | Method::SchedulesSubscribe
+                                | Method::SchedulesUnsubscribe
                         ))
                 {
                     code = 1008;
@@ -781,6 +822,18 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     #[cfg(target_os = "linux")]
                     Method::MachinesUnsubscribe if request.params.is_none() => {
                         machines = None;
+                        Ok(json!({"unsubscribed":true}))
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::SchedulesSubscribe if request.params.is_none() => {
+                        let mut subscription = shared.schedules.changes();
+                        let revision = subscription.borrow_and_update().revision();
+                        schedules = Some(subscription);
+                        Ok(json!({"revision":revision}))
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::SchedulesUnsubscribe if request.params.is_none() => {
+                        schedules = None;
                         Ok(json!({"unsubscribed":true}))
                     }
                     Method::DisplaySubscribe => request
