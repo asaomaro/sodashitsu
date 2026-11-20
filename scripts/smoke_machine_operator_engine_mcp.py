@@ -97,6 +97,9 @@ def observe_panes(engine, probes, aurl, atoken, astate, peer, workspace, rows, c
     assert json.loads(ordinary.read_text())["registration"] is None
     panes = launch_panes(aurl, owner, scope, connection, workspace, rows, work, sdks=("rust", "node"))
     (work / "paired" / "site").write_text("A")
+    caller_relative = work / "paired" / "paired"
+    caller_relative.mkdir()
+    (caller_relative / "site").write_text("A caller directory")
     registrations = []
     identities = []
     for pane in panes:
@@ -180,6 +183,9 @@ async def observe_codex(executable, root, env, probe):
 
 def observe_claude(executable, root, env, probe):
     found = set()
+    existing = root / ".claude.json"
+    decoy = {"sodashitsu_remote": {"type": "stdio", "command": "/usr/bin/false", "args": []}}
+    existing.write_text(json.dumps({"mcpServers": decoy}))
 
     class Messages(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -210,9 +216,15 @@ def observe_claude(executable, root, env, probe):
             endpoint.shutdown()
             worker.join(timeout=5)
     assert f'mcp__{probe["registration"]}__remote_work' in found, sorted(found)
+    assert json.loads(existing.read_text())["mcpServers"] == decoy
 
 
-def run(soda, rust, node, sodactl):
+def run(soda, rust, node, sodactl, *, require_engines):
+    engines = {name: os.environ.get("SODA_TEST_" + name.upper()) for name in ("codex", "claude")}
+    skipped = [name for name, executable in engines.items() if not executable]
+    if require_engines and skipped:
+        needed = ", ".join("SODA_TEST_" + name.upper() for name in skipped)
+        raise SystemExit(f"Real engine verification requires executable paths in {needed}")
     probes = {}
     with tempfile.TemporaryDirectory(prefix="soda-native-engine-mcp-") as name:
         root = Path(name)
@@ -227,7 +239,7 @@ def run(soda, rust, node, sodactl):
                 install=partial(install_engine, engine), engine=engine,
             )
         for engine, verify in (("codex", observe_codex), ("claude", observe_claude)):
-            executable = os.environ.get("SODA_TEST_" + engine.upper())
+            executable = engines[engine]
             if not executable:
                 continue
             user_home = root / engine
@@ -244,8 +256,11 @@ def run(soda, rust, node, sodactl):
         "actual_open_ssh_operator_engine_mcp": True,
         "engine_sdk_ptys": [["codex", "rust"], ["codex", "node"], ["claude", "rust"], ["claude", "node"]],
         "ordinary_panes_denied": 2, "revoked_live_ptys_denied": 4, "one_b_effect_per_pty": 4,
+        "real_engine_equipment_skipped": skipped,
     }))
 
 
 if __name__ == "__main__":
-    run(*sys.argv[1:])
+    arguments = sys.argv[1:]
+    required = arguments[:1] == ["--require-engines"]
+    run(*(arguments[1:] if required else arguments), require_engines=required)

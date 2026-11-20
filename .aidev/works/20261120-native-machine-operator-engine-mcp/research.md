@@ -9,3 +9,11 @@ Claude Code 2.1.319を私用HOME、隔離した変数とループバックの応
 実エンジンと同梱sodactlを接続すると、Claudeは初期化とtools/listに成功した後、現在のremote_workを除外した。私用ループバック先の要求にツールがなく、デバッグログは root の oneOf を理由として表示した。Codexの同じMCPはApp Serverの一覧で検出できた。実エンジンがツールを提示するため、ルートを共有の object/properties 形式にして、操作ごとの認可と引数チェックは既存の型で行う。 [Claudeのツール定義](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)
 
 実sodactlのtools/list出力を試験中だけ中継し、ルートを一つの object に変えた比較では、Claudeのループバック要求に remote_work が載った。Codexも同じルート構造でツールを検出した。製品コードは調査中に変更していない。
+
+## 配布用の実機試験
+
+Linuxで release の soda・sodactl と extension SDK の operator_request example を用意する。システムOpenSSH、Python 3.11以降の tomllib と Paramiko、Node.js を使い、SODA_TEST_CODEX と SODA_TEST_CLAUDE に両エンジンの絶対パスを指定する。
+
+    python3 scripts/smoke_machine_operator_engine_mcp.py --require-engines SODA RUST_SDK_EXAMPLE NODE SODACTL
+
+SODA などの四項目を各実行ファイルのパスに置き換える。--require-engines を付けると両方の実エンジンを必須にする。通常の scripts/smoke --machine-operator では試験機にない実エンジンを JSON の real_engine_equipment_skipped に示し、4組の実PTY・実OpenSSHの検証は実行する。
