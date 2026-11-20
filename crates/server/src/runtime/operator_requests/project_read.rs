@@ -14,14 +14,16 @@ use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
-        self as wire, project_edit as edit, project_git_history as git_history,
-        project_git_status as git_status, project_git_worktree_diff as git_diff,
-        project_list as list, project_read as read, project_search as search,
+        self as wire, project_edit as edit, project_git_commit_diff as commit_diff,
+        project_git_history as git_history, project_git_status as git_status,
+        project_git_worktree_diff as git_diff, project_list as list, project_read as read,
+        project_search as search,
     },
     operator::Location,
 };
 use sodashitsu_workspace_files::{
-    operator_search::Filter, pane_edit, pane_git_worktree_diff::Selection,
+    operator_search::Filter, pane_edit, pane_git_commit_diff::Selection as CommitSelection,
+    pane_git_worktree_diff::Selection,
 };
 use std::{
     sync::Arc,
@@ -309,6 +311,43 @@ impl Access {
             registration
                 .relay
                 .operator_project_git_status(
+                    &registration.pin,
+                    &registration.caller,
+                    request,
+                    Arc::clone(&self.slot),
+                    deadline,
+                    Arc::clone(&self.scope.run),
+                )
+                .await
+        })
+        .await
+    }
+
+    pub(in crate::runtime) async fn git_commit_diff(
+        &self,
+        broker: &Broker,
+        selection: &CommitSelection,
+        deadline: tokio::time::Instant,
+    ) -> Result<commit_diff::Reply> {
+        self.observe(broker, deadline, async |registration, read_id, deadline| {
+            let claim = wire::Claim::new(*registration.claim.bytes())
+                .map_err(|_| OperatorFailure::Before(Error::Internal))?;
+            let request = commit_diff::Request {
+                query: commit_diff::Query {
+                    scope: git_status::Query {
+                        workspace_id: registration.workspace,
+                        request_id: registration.request,
+                        run_id: registration.location.run,
+                        read_id,
+                    },
+                    commit_id: selection.commit_id.clone(),
+                    path: selection.path.clone(),
+                },
+                claim,
+            };
+            registration
+                .relay
+                .operator_project_git_commit_diff(
                     &registration.pin,
                     &registration.caller,
                     request,
