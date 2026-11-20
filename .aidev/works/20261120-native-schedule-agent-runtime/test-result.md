@@ -12,3 +12,14 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out
 /jobs/0/draft/action/text
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out
 ```
+
+## T2 · 追跡付きの二部入力
+
+`cargo test --offline --locked -p sodashitsu-pty --features process` はライブラリ40件と実Linux相互作用6件が成功した。実PTYで16,384バイトの多バイト本文とマーカー、別に読んだEnterを照合し、子自身の時計で間隔を検査した。通常入力の8,192バイト上限と、片方だけのキュー投入、追跡付き上限+1を確認した。既存の直接実PTY試験での撤回・部分結果も成功した。`cargo check -p sodashitsu-server --tests` を通した。
+
+キューの入口に通常入力の上限を使わせた負対照では、16KiB本文が `TooLarge` になった。実際の二部入力の間隔だけをゼロにする負対照では、次の失敗が得られた。
+
+```text
+physical delay: 1.203115ms
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out
+```

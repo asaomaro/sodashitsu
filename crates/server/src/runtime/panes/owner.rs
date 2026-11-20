@@ -454,6 +454,16 @@ fn spawn_inner(
         }
     }
     #[cfg(target_os = "linux")]
+    let limits = Limits {
+        tracked_split_bytes: Some(
+            sodashitsu_schedules::MAX_ACTION_BYTES
+                + PASTE_BEGIN.len()
+                + PASTE_END.len()
+                + PROMPT_ENTER.len(),
+        ),
+        ..Limits::default()
+    };
+    #[cfg(target_os = "linux")]
     let pty = if let Some((path, device, inode, private_root)) = initial
         .as_ref()
         .and_then(|initial| initial.guarded_project())
@@ -466,12 +476,12 @@ fn spawn_inner(
                 .require_private_root(root)
                 .map_err(|_| Error::Conflict)?;
         }
-        Pty::spawn_project(spec, Limits::default(), project).map_err(|error| match error {
+        Pty::spawn_project(spec, limits, project).map_err(|error| match error {
             StartError::DirectoryChanged => Error::Conflict,
             _ => Error::SpawnFailed,
         })?
     } else {
-        Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
+        Pty::spawn(spec, limits).map_err(|_| Error::SpawnFailed)?
     };
     #[cfg(not(target_os = "linux"))]
     let pty = Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?;
@@ -531,6 +541,12 @@ struct PromptVerification {
 
 #[cfg(target_os = "linux")]
 const PROMPT_SUBMIT_DELAY: Duration = Duration::from_secs(1);
+#[cfg(target_os = "linux")]
+const PASTE_BEGIN: &[u8] = b"\x1b[200~";
+#[cfg(target_os = "linux")]
+const PASTE_END: &[u8] = b"\x1b[201~";
+#[cfg(target_os = "linux")]
+const PROMPT_ENTER: &[u8] = b"\r";
 
 impl PromptVerification {
     #[cfg(target_os = "linux")]
@@ -603,11 +619,11 @@ impl PromptVerification {
                 }
                 let text = input
                     .bytes
-                    .strip_suffix(b"\r")
+                    .strip_suffix(PROMPT_ENTER)
                     .filter(|text| !text.is_empty() && text.len() <= 8192)
                     .ok_or(Error::InvalidInput)?;
                 let body = if terminal.view().bracketed_paste() {
-                    &[b"\x1b[200~", text, b"\x1b[201~"].concat()[..]
+                    &[PASTE_BEGIN, text, PASTE_END].concat()[..]
                 } else {
                     text
                 };
@@ -645,7 +661,7 @@ impl PromptVerification {
                 let stopped = stop.clone();
                 pty.try_write_split_tracked_when(
                     body,
-                    b"\r",
+                    PROMPT_ENTER,
                     PROMPT_SUBMIT_DELAY,
                     deadline,
                     input.current.clone(),

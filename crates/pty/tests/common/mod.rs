@@ -33,6 +33,7 @@ pub fn spec(source: &Path, mode: &str, cwd: &Path, extra: &[OsString]) -> SpawnS
 pub fn limits() -> Limits {
     Limits {
         chunk_bytes: 1024,
+        tracked_split_bytes: None,
         input_chunks: 2,
         output_chunks: 2,
         grace: Duration::from_millis(20),

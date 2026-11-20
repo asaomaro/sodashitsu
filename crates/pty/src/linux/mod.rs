@@ -31,6 +31,7 @@ pub struct Pty {
     counters: Arc<Counters>,
     closed: Arc<AtomicBool>,
     chunk_bytes: usize,
+    tracked_split_bytes: usize,
     observation_root: Arc<std::sync::OnceLock<Arc<observation::proc::Root>>>,
 }
 /// Completion of a single tracked write, owned by the PTY writer.
@@ -135,6 +136,7 @@ impl Pty {
             counters,
             closed,
             chunk_bytes: limits.chunk_bytes,
+            tracked_split_bytes: limits.tracked_split_bytes.unwrap_or(limits.chunk_bytes),
             observation_root: Arc::new(std::sync::OnceLock::new()),
         }
     }
@@ -202,14 +204,14 @@ impl Pty {
             .len()
             .checked_add(second.len())
             .ok_or(InputError::TooLarge)?;
-        if length > self.chunk_bytes {
+        let continuation =
+            (!first.is_empty() && !second.is_empty()).then_some((first.len(), interval));
+        if length > self.input_limit(continuation.is_some()) {
             return Err(InputError::TooLarge);
         }
         let mut bytes = Vec::with_capacity(length);
         bytes.extend_from_slice(first);
         bytes.extend_from_slice(second);
-        let continuation =
-            (!first.is_empty() && !second.is_empty()).then_some((first.len(), interval));
         self.enqueue_tracked(
             &bytes,
             deadline,
@@ -217,6 +219,14 @@ impl Pty {
             continuation,
             Some(gate),
         )
+    }
+
+    fn input_limit(&self, split: bool) -> usize {
+        if split {
+            self.tracked_split_bytes
+        } else {
+            self.chunk_bytes
+        }
     }
     fn enqueue_tracked(
         &self,
@@ -243,7 +253,10 @@ impl Pty {
         if self.closed.load(Ordering::Acquire) {
             return Err(InputError::Closed);
         }
-        if bytes.len() > self.chunk_bytes {
+        let split = tracked
+            .as_ref()
+            .is_some_and(|input| input.continuation.is_some());
+        if bytes.len() > self.input_limit(split) {
             return Err(InputError::TooLarge);
         }
         if bytes.is_empty() {
@@ -646,6 +659,117 @@ mod tests {
                 .unwrap(),
             b"end\n"
         );
+        assert_eq!(observer.wait().await.unwrap().code, Some(0));
+    }
+
+    #[tokio::test]
+    async fn tracked_split_accepts_sixteen_kibibytes_without_extending_plain_input() {
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let body = "🧭".repeat(4096);
+        assert_eq!(body.len(), 16_384);
+        let mut first = [b"\x1b[200~".as_slice(), body.as_bytes(), b"\x1b[201~"].concat();
+        let first_size = first.len();
+        let limit = first_size + 1;
+        let mut spec = shell("");
+        spec.program = "/usr/bin/python3".into();
+        spec.args = vec![
+            "-c".into(),
+            format!(
+                r#"import os, struct, sys, time, tty
+tty.setraw(0)
+os.write(1, b'RDY')
+body = bytearray()
+while len(body) < {first_size}:
+    body.extend(os.read(0, {first_size} - len(body)))
+body_read = time.monotonic_ns()
+enter = os.read(0, 1)
+delay = time.monotonic_ns() - body_read
+sys.stdout.buffer.write(body + enter + struct.pack('!Q', delay))
+sys.stdout.buffer.flush()"#
+            )
+            .into(),
+        ];
+        let mut pty = Pty::spawn(
+            spec,
+            Limits {
+                tracked_split_bytes: Some(limit),
+                ..limits()
+            },
+        )
+        .unwrap();
+        let mut observer = pty.exit_observer();
+        let mut readiness = Vec::new();
+        while readiness.len() < 3 {
+            readiness.extend(
+                timeout(Duration::from_secs(3), pty.read())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(readiness, b"RDY");
+        let ordinary = vec![b'x'; limits().chunk_bytes + 1];
+        let deadline = Instant::now() + Duration::from_secs(4);
+        assert_eq!(pty.try_write(&ordinary), Err(InputError::TooLarge));
+        assert!(matches!(
+            pty.try_write_tracked(&ordinary, deadline),
+            Err(InputError::TooLarge)
+        ));
+        let gate = Arc::new(InputGate::default());
+        let interval = Duration::from_secs(1);
+        assert!(matches!(
+            pty.try_write_split_tracked_when(
+                &first,
+                b"",
+                interval,
+                deadline,
+                gate.clone(),
+                |step| step.perform()
+            ),
+            Err(InputError::TooLarge)
+        ));
+        first.push(b'x');
+        assert!(matches!(
+            pty.try_write_split_tracked_when(
+                &first,
+                b"\r",
+                interval,
+                deadline,
+                gate.clone(),
+                |step| step.perform()
+            ),
+            Err(InputError::TooLarge)
+        ));
+        first.pop();
+        assert_eq!(pty.pending_write_bytes(), 0);
+
+        let start = Instant::now();
+        let accepted = pty
+            .try_write_split_tracked_when(&first, b"\r", interval, deadline, gate, |step| {
+                step.perform()
+            })
+            .unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(5), accepted.wait())
+                .await
+                .unwrap(),
+            InputWrite::Written(limit)
+        );
+        first.push(b'\r');
+        let output = timeout(Duration::from_secs(5), drain(&mut pty))
+            .await
+            .unwrap();
+        let (bytes, elapsed) = output.split_at(limit);
+        assert_eq!(bytes, first);
+        let elapsed = Duration::from_nanos(u64::from_be_bytes(elapsed.try_into().unwrap()));
+        // Child-side reads can settle slightly after the first kernel write.
+        assert!(
+            elapsed >= Duration::from_millis(800),
+            "physical delay: {elapsed:?}"
+        );
+        assert!(start.elapsed() >= interval);
         assert_eq!(observer.wait().await.unwrap().code, Some(0));
     }
 

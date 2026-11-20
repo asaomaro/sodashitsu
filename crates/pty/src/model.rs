@@ -70,6 +70,8 @@ impl SpawnSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub chunk_bytes: usize,
+    /// Optional capacity for a tracked packet with both parts present.
+    pub tracked_split_bytes: Option<usize>,
     pub input_chunks: usize,
     pub output_chunks: usize,
     pub grace: Duration,
@@ -79,6 +81,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             chunk_bytes: 8192,
+            tracked_split_bytes: None,
             input_chunks: 32,
             output_chunks: 32,
             grace: Duration::from_millis(200),
@@ -89,6 +92,9 @@ impl Default for Limits {
 impl Limits {
     pub fn validate(self) -> Result<(), StartError> {
         if !(1..=65536).contains(&self.chunk_bytes)
+            || self
+                .tracked_split_bytes
+                .is_some_and(|bytes| !(1..=65536).contains(&bytes))
             || !(1..=64).contains(&self.input_chunks)
             || !(1..=64).contains(&self.output_chunks)
             || self.grace > Duration::from_secs(2)
@@ -255,6 +261,14 @@ mod tests {
             },
             Limits {
                 chunk_bytes: 65537,
+                ..Limits::default()
+            },
+            Limits {
+                tracked_split_bytes: Some(0),
+                ..Limits::default()
+            },
+            Limits {
+                tracked_split_bytes: Some(65_537),
                 ..Limits::default()
             },
             Limits {
