@@ -9,7 +9,7 @@ use nix::{
 };
 use std::{
     io,
-    process::{Child, ChildStdout, ExitStatus},
+    process::{Child, ChildStderr, ChildStdout, ExitStatus},
 };
 
 /// The child has been launched with its process group set to its own PID.
@@ -30,6 +30,10 @@ impl ChildGroup {
 
     pub(super) fn take_stdout(&mut self) -> Option<ChildStdout> {
         self.child.as_mut()?.stdout.take()
+    }
+
+    pub(super) fn take_stderr(&mut self) -> Option<ChildStderr> {
+        self.child.as_mut()?.stderr.take()
     }
 
     pub(super) fn exited(&mut self) -> io::Result<bool> {
