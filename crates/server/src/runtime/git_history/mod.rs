@@ -53,19 +53,25 @@ fn query<T>(
     prepare: impl FnOnce(History) -> Result<T>,
 ) -> Result<T> {
     with_repository(context, project, |repository| {
-        let history = if let Some((metadata, relative_path)) = repository.target() {
-            let bytes = process::log(
-                context,
-                metadata,
-                relative_path,
-                git.ok_or(Failure::MissingGit)?,
-            )?;
-            History::parse(&bytes).map_err(protocol_failure)?
-        } else {
-            History::NotRepository
-        };
-        prepare(history)
+        prepare(history_in_repository(context, repository, git)?)
     })
+}
+
+fn history_in_repository(
+    context: &Context,
+    repository: &repository::Repository<'_>,
+    git: Option<&process::Tool>,
+) -> Result<History> {
+    let Some((metadata, relative_path)) = repository.target() else {
+        return Ok(History::NotRepository);
+    };
+    let bytes = process::log(
+        context,
+        metadata,
+        relative_path,
+        git.ok_or(Failure::MissingGit)?,
+    )?;
+    History::parse(&bytes).map_err(protocol_failure)
 }
 
 fn with_repository<T>(

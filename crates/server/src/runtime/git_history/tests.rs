@@ -1,4 +1,7 @@
-use super::{Failure, Result, process::Tool, query, repository::Repository};
+use super::{
+    Failure, Result, history_in_repository, process::Tool, query, repository::Repository,
+    with_pinned_repository,
+};
 use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_protocol::git_history::History;
 use std::{
@@ -79,6 +82,19 @@ async fn history(project: &Path, tool: Option<Tool>) -> Result<History> {
     worker(move |ctx| query(ctx, &project, tool.as_ref(), Ok)).await
 }
 
+async fn scoped_history(project: &Path) -> Result<History> {
+    let project = project.to_owned();
+    worker(move |context| {
+        let root = sodashitsu_workspace_files::open_project(context, &project)
+            .map_err(|_| Failure::Changed)?;
+        with_pinned_repository(context, root, |repository| {
+            history_in_repository(context, repository, Some(&system_git()))
+        })
+        .map(|(history, _)| history)
+    })
+    .await
+}
+
 fn system_git() -> Tool {
     Tool::system(PathBuf::from(GIT))
 }
@@ -124,9 +140,44 @@ async fn git_history_reads_real_parents_and_limits_a_literal_project_subdirector
     assert_eq!(commits.last().unwrap()["id"], first);
 
     let narrowed = json(history(&project, Some(system_git())).await.unwrap());
+    let held = scoped_history(&project).await.unwrap().to_value();
+    assert_eq!(narrowed["commits"], held["commits"]);
+    assert_eq!(narrowed["truncated"], held["truncated"]);
     let commits = narrowed["commits"].as_array().unwrap();
     assert!(commits.iter().any(|commit| commit["id"] == topic));
     assert!(!commits.iter().any(|commit| commit["id"] == outside));
+}
+
+#[tokio::test]
+async fn git_history_caps_the_matching_commits_after_filtering_the_fixed_project() {
+    use sodashitsu_protocol::git_history::MAX_COMMITS;
+
+    let dir = TestDir::new();
+    let root = &dir.0;
+    let project = root.join("project");
+    fs::create_dir(&project).unwrap();
+    fixture_git(root, &["init", "-b", "main"]);
+    for index in 0..MAX_COMMITS {
+        let subject = format!("scoped change {index}");
+        fs::write(project.join("note"), &subject).unwrap();
+        fixture_git(root, &["add", "--", "project/note"]);
+        fixture_git(root, &["commit", "-qm", &subject]);
+    }
+    let outside = commit(root, "outside.txt", "outside only");
+    let exact = scoped_history(&project).await.unwrap().to_value();
+    let entries = exact["commits"].as_array().unwrap();
+    assert_eq!(entries.len(), MAX_COMMITS);
+    assert!(!entries.iter().any(|commit| commit["id"] == outside));
+    assert_eq!(exact["truncated"], false);
+    let oldest = entries.last().unwrap()["id"].clone();
+
+    let newest = commit(root, "project/note", "one more scoped change");
+    let limited = scoped_history(&project).await.unwrap().to_value();
+    let entries = limited["commits"].as_array().unwrap();
+    assert_eq!(entries.len(), MAX_COMMITS);
+    assert_eq!(entries[0]["id"], newest);
+    assert!(!entries.iter().any(|commit| commit["id"] == oldest));
+    assert_eq!(limited["truncated"], true);
 }
 
 #[tokio::test]

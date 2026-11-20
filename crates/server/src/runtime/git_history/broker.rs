@@ -98,6 +98,15 @@ pub(in crate::runtime) struct ProjectGit {
 }
 
 impl ProjectGit {
+    pub(in crate::runtime) fn history(
+        self,
+        context: &Context,
+        root: &Path,
+        expected: &ProjectInstance,
+    ) -> core::Result<(sodashitsu_protocol::git_history::History, RepositoryBinding)> {
+        self.read(context, root, expected, super::history_in_repository)
+    }
+
     pub(in crate::runtime) fn status(
         self,
         context: &Context,
