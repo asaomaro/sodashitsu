@@ -145,3 +145,16 @@ sodactl work git status
 ```
 
 元の担当実行、接続、ログインが有効な間に使えます。ファイル操作と同じ同時処理枠を使います。追加引数は終了コード2、権限・接続・Git処理のエラーは終了コード1です。利用できるリポジトリ構成は通常のGit状態と共通です。 [Gitの対応範囲](workspace-git.md)
+
+### 接続先の未コミット差分を確認する
+
+同じ担当のペインで `sodactl work git diff` を実行すると、Bの固定プロジェクトの未ステージ差分を取得できます。`--staged` でステージ済みの差分を、`--path` でプロジェクトからの相対ファイル名一件を選べます。
+
+```sh
+sodactl work git diff
+sodactl work git diff --staged --path src/lib.rs
+```
+
+標準出力は一件のJSONです。`mode` と `path` が比較対象を示します。プロジェクト全体では `path` は `null` です。`status` が `diff` の場合は `patch` が差分です。変更がなければ `patch` は空です。未ステージで指定した未追跡のテキストファイルは `untracked` と検証済みのUTF-8本文を返します。リポジトリがない場合は `not_repository` と空の `patch` を返します。
+
+Git状態やファイル操作と同じペインの資格、処理枠、期限を適用します。引数の誤りは終了コード2、権限や接続の失効、Gitのエラーは終了コード1です。 [Gitの対応範囲](workspace-git.md)

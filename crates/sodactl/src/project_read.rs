@@ -1,8 +1,9 @@
 use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
 use sodashitsu_workspace_files::{
-    Id, RelativePath, SearchMode, Text, Version, limits, operator_search::Filter, pane_edit,
-    pane_git_status, pane_listing, pane_search,
+    FilePath, GitDiffMode, Id, RelativePath, SearchMode, Text, Version, limits,
+    operator_search::Filter, pane_edit, pane_git_status, pane_git_worktree_diff, pane_listing,
+    pane_search,
 };
 use std::{ffi::OsString, io::Read};
 
@@ -12,14 +13,16 @@ enum Query<'a> {
     Search(Filter),
     Edit(pane_edit::Request),
     GitStatus,
+    GitWorktreeDiff(pane_git_worktree_diff::Selection),
 }
 
 impl<'a> Query<'a> {
     fn parse(args: &'a [OsString], stdin: impl Read) -> Result<Self, Failure> {
         match args {
             [git, status] if git == "git" && status == "status" => Ok(Self::GitStatus),
+            [git, diff, options @ ..] if git == "git" && diff == "diff" => Self::git_diff(options),
             [git, ..] if git == "git" => Err(Failure::input(
-                "expected sodactl work git status with no arguments",
+                "expected sodactl work git status or sodactl work git diff [--staged] [--path FILE]",
             )),
             [file, search, rest @ ..] if file == "file" && search == "search" => {
                 Self::search(rest).map(Self::Search)
@@ -66,6 +69,33 @@ impl<'a> Query<'a> {
                 "expected sodactl work file read, write, status, list, or search",
             )),
         }
+    }
+
+    fn git_diff(options: &[OsString]) -> Result<Self, Failure> {
+        let mut mode = GitDiffMode::Unstaged;
+        let mut path = None;
+        let mut options = options.iter();
+        while let Some(option) = options.next() {
+            match option.to_str() {
+                Some("--staged") if mode == GitDiffMode::Unstaged => mode = GitDiffMode::Staged,
+                Some("--path") if path.is_none() => {
+                    path = Some(
+                        options
+                            .next()
+                            .and_then(|path| path.to_str())
+                            .and_then(|path| FilePath::parse(path).ok())
+                            .ok_or_else(|| {
+                                Failure::input("diff requires a project-relative UTF-8 file path")
+                            })?,
+                    );
+                }
+                _ => return Err(Failure::input("unknown or duplicate git diff option")),
+            }
+        }
+        Ok(Self::GitWorktreeDiff(pane_git_worktree_diff::Selection {
+            mode,
+            path,
+        }))
     }
 
     fn edit_read(path: &OsString) -> Result<Self, Failure> {
@@ -180,6 +210,7 @@ impl<'a> Query<'a> {
             Self::Search(filter) => pane_search::encode_request(filter),
             Self::Edit(request) => request.encode(),
             Self::GitStatus => Some(pane_git_status::REQUEST.to_vec()),
+            Self::GitWorktreeDiff(selection) => selection.encode_request(),
         }
     }
 
@@ -189,6 +220,7 @@ impl<'a> Query<'a> {
             Self::List(_) => Operation::ProjectList,
             Self::Search(_) => Operation::ProjectSearch,
             Self::GitStatus => Operation::ProjectGitStatus,
+            Self::GitWorktreeDiff(_) => Operation::ProjectGitWorktreeDiff,
             Self::Edit(request) => match request.kind() {
                 pane_edit::Kind::Read => Operation::ProjectEditRead,
                 pane_edit::Kind::Save => Operation::ProjectEditSave,
@@ -201,6 +233,7 @@ impl<'a> Query<'a> {
         match self {
             Self::Search(_) => pane_search::REPLY_LINE_BYTES,
             Self::GitStatus => pane_git_status::REPLY_LINE_BYTES,
+            Self::GitWorktreeDiff(_) => pane_git_worktree_diff::REPLY_LINE_BYTES,
             Self::Edit(request) => request.kind().reply_line_bytes(),
             _ => project_read::REPLY_LINE_BYTES,
         }
@@ -217,6 +250,12 @@ impl<'a> Query<'a> {
                 serde_json::to_value(pane_search::parse_reply(filter, line)?).ok()
             }
             Self::GitStatus => Some(pane_git_status::parse_reply(line)?.to_value()),
+            Self::GitWorktreeDiff(selection) => {
+                let mut output = selection.parse_reply(line)?.to_value();
+                output["mode"] = serde_json::json!(selection.mode);
+                output["path"] = serde_json::json!(selection.path);
+                Some(output)
+            }
             Self::Edit(request) => match pane_edit::Reply::parse_for(request, line)? {
                 pane_edit::Reply::Read {
                     path,
@@ -252,6 +291,7 @@ impl Query<'_> {
             name: match self {
                 Self::Edit(_) => "ProjectEditError",
                 Self::GitStatus => "ProjectGitStatusError",
+                Self::GitWorktreeDiff(_) => "ProjectGitDiffError",
                 _ => "ProjectReadError",
             },
             message: message.into(),
@@ -364,7 +404,7 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sodashitsu_workspace_files::git_worktree::Changes;
+    use sodashitsu_workspace_files::git_worktree::{Changes, WorktreeDiff};
 
     #[test]
     fn git_status_uses_the_fixed_query_and_one_validated_json_result() {
@@ -392,6 +432,44 @@ mod tests {
         ] {
             let args = args.map(OsString::from);
             assert_eq!(Query::parse(&args, UnusedStdin).err().unwrap().code, 2);
+        }
+    }
+    #[test]
+    fn git_diff_validates_options_and_emits_the_selected_comparison() {
+        for options in [vec![], vec!["--path", "notes.md", "--staged"]] {
+            let mut args = vec![OsString::from("git"), OsString::from("diff")];
+            args.extend(options.iter().map(OsString::from));
+            let query = Query::parse(&args, std::io::empty()).ok().unwrap();
+            assert!(matches!(
+                query.operation(),
+                Operation::ProjectGitWorktreeDiff
+            ));
+            let encoded = query.encode().unwrap();
+            let selection = pane_git_worktree_diff::parse_request(&encoded).unwrap();
+            let result = selection
+                .encode_reply(&WorktreeDiff::NotRepository)
+                .unwrap();
+            let output = query.output(&result).unwrap();
+            assert_eq!(output["status"], "not_repository");
+            assert_eq!(output["patch"], "");
+            if options.is_empty() {
+                assert_eq!(output["mode"], "unstaged");
+                assert!(output["path"].is_null());
+            } else {
+                assert_eq!(output["mode"], "staged");
+                assert_eq!(output["path"], "notes.md");
+            }
+        }
+        for options in [
+            vec!["--path"],
+            vec!["--path", "../outside"],
+            vec!["--path", "first", "--path", "second"],
+            vec!["--staged", "--staged"],
+            vec!["--no-index"],
+        ] {
+            let mut args = vec![OsString::from("git"), OsString::from("diff")];
+            args.extend(options.iter().map(OsString::from));
+            assert_eq!(Query::parse(&args, std::io::empty()).err().unwrap().code, 2);
         }
     }
 }
