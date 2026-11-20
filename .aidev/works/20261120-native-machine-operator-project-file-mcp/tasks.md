@@ -1,6 +1,6 @@
 # タスク — 担当ペインのMCPから固定プロジェクトのファイルを読む
 
-- [ ] T1: 本文・一覧・検索の応答とB由来の拒否を現在のペイン認可で公開する。
+- [x] T1: 本文・一覧・検索の応答とB由来の拒否を現在のペイン認可で公開する。
   依存: なし
   AC: AC2
   対象: crates/server/src/runtime/{pane_invocation,operator_requests}/project_read.rs、operator_requests.rs、machines/scope/tests/machine_launch

@@ -170,19 +170,21 @@ pub(super) struct Broker {
     #[cfg(test)]
     test_project: Mutex<Option<Arc<ProjectGate>>>,
     #[cfg(test)]
-    exec_pane_publication: Mutex<Option<ExecPanePause>>,
+    project_pane_publication: Mutex<Option<ProjectPanePause>>,
 }
 
 #[cfg(test)]
-struct ExecPanePause {
+struct ProjectPanePause {
+    after_write: bool,
     entered: tokio::sync::oneshot::Sender<()>,
     release: tokio::sync::oneshot::Receiver<()>,
 }
 
 impl Broker {
     #[cfg(test)]
-    pub(in crate::runtime) fn pause_next_exec_pane_publication(
+    pub(in crate::runtime) fn pause_next_project_pane_publication(
         &self,
+        after_write: bool,
     ) -> (
         tokio::sync::oneshot::Receiver<()>,
         tokio::sync::oneshot::Sender<()>,
@@ -190,17 +192,34 @@ impl Broker {
         let (entered, observed) = tokio::sync::oneshot::channel();
         let (resume, release) = tokio::sync::oneshot::channel();
         let previous = self
-            .exec_pane_publication
+            .project_pane_publication
             .lock()
             .unwrap()
-            .replace(ExecPanePause { entered, release });
+            .replace(ProjectPanePause {
+                after_write,
+                entered,
+                release,
+            });
         assert!(previous.is_none());
         (observed, resume)
     }
 
     #[cfg(test)]
-    pub(in crate::runtime) async fn pause_exec_pane_publication(&self) {
-        let pause = self.exec_pane_publication.lock().unwrap().take();
+    pub(in crate::runtime) fn project_pane_pauses_after_write(&self) -> bool {
+        self.project_pane_publication
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|pause| pause.after_write)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) async fn pause_project_pane_publication(&self, after_write: bool) {
+        let pause = self
+            .project_pane_publication
+            .lock()
+            .unwrap()
+            .take_if(|pause| pause.after_write == after_write);
         if let Some(pause) = pause {
             let _ = pause.entered.send(());
             let _ = pause.release.await;
@@ -242,7 +261,7 @@ impl Broker {
             #[cfg(test)]
             test_project: Mutex::new(None),
             #[cfg(test)]
-            exec_pane_publication: Mutex::new(None),
+            project_pane_publication: Mutex::new(None),
         }
     }
 

@@ -201,7 +201,7 @@ async fn exercise_operator_exec_publication(disconnect: bool) {
             Some(local::Reply::Rejected(Failure::NotFound))
         ));
     }
-    let (encoded, release) = broker.pause_next_exec_pane_publication();
+    let (encoded, release) = broker.pause_next_project_pane_publication(false);
     let response = reporter.project_exchange(local::Kind::Status.operation(), Some(&status_body));
     tokio::pin!(response);
     tokio::select! {

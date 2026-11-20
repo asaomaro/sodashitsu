@@ -99,6 +99,7 @@ pub(super) async fn serve(
         Ok(ProjectQuery::Exec(request)) => Some(request.clone()),
         _ => None,
     };
+    let file_request = matches!(&incoming, Ok(ProjectQuery::Observe(_)));
     let reply = match incoming {
         Err(reason) => Err(reason),
         Ok(input) => {
@@ -124,31 +125,39 @@ pub(super) async fn serve(
         }
     };
     let send = async {
-        match reply {
-            Ok(bytes) => {
-                let mut remaining = bytes.as_slice();
-                tokio::select! { biased;
-                    _ = access.ended() => {}
-                    _ = reader.read_u8() => return,
-                    _ = send_body(
-                        &outbound, &access, &mut remaining, exchange_deadline, exec_request.is_some(),
-                        #[cfg(test)]
-                        &shared.operator_requests,
-                    ) => {}
-                }
-                if let Some(request) = &exec_request
-                    && remaining.len() == bytes.len()
-                {
-                    let _ = outbound
-                        .write_all(&rejection(Some(request), Failure::OutcomeUnknown))
-                        .await;
-                }
-            }
+        let bytes = match reply {
+            Ok(bytes) => bytes,
+            Err(reason) if file_request => rejection(None, reason),
             Err(reason) => {
                 let _ = outbound
                     .write_all(&rejection(exec_request.as_ref(), reason))
                     .await;
+                return;
             }
+        };
+        let suppressed = if exec_request.is_some() {
+            Some(Failure::OutcomeUnknown)
+        } else {
+            file_request.then_some(Failure::StalePane)
+        };
+        let mut remaining = bytes.as_slice();
+        tokio::select! { biased;
+            _ = access.ended() => {}
+            _ = reader.read_u8() => return,
+            _ = send_body(
+                &outbound, &access, &mut remaining, exchange_deadline, suppressed.is_some(),
+                #[cfg(test)]
+                &shared.operator_requests,
+            ) => {}
+        }
+        if remaining.len() == bytes.len()
+            && let Some(reason) = suppressed
+            && (!file_request
+                || (access.authorize().is_err() && Instant::now() < exchange_deadline))
+        {
+            let _ = outbound
+                .write_all(&rejection(exec_request.as_ref(), reason))
+                .await;
         }
     };
     tokio::select! { biased;
@@ -375,37 +384,46 @@ async fn send_body(
     access: &Access,
     bytes: &mut &[u8],
     deadline: Instant,
-    exec: bool,
+    guarded: bool,
     #[cfg(test)] broker: &crate::runtime::operator_requests::Broker,
 ) {
     while !bytes.is_empty() {
         if outbound.writable().await.is_err() || Instant::now() >= deadline {
             return;
         }
+        #[cfg(test)]
+        if guarded {
+            // Pause after an ordinary check, before acquiring the actual guards.
+            if access.authorize().is_err() {
+                return;
+            }
+            broker.pause_project_pane_publication(false).await;
+        }
         let write = || {
             if Instant::now() >= deadline {
                 return Err(ErrorKind::TimedOut.into());
             }
+            #[cfg(test)]
+            if guarded && broker.project_pane_pauses_after_write() {
+                return outbound.try_write(&bytes[..1]);
+            }
             outbound.try_write(bytes)
         };
-        let result = if exec {
-            #[cfg(test)]
-            {
-                // Reproduce invalidation between a successful standalone
-                // authority check and the write guarded in production.
-                if access.authorize().is_err() {
-                    return;
-                }
-                broker.pause_exec_pane_publication().await;
-            }
-            access.publish_exec(write)
+        let result = if guarded {
+            access.publish_project(write)
         } else if access.authorize().is_ok() {
             access.while_run_open(write)
         } else {
             None
         };
         match result {
-            Some(Ok(n)) if n > 0 => *bytes = &bytes[n..],
+            Some(Ok(n)) if n > 0 => {
+                *bytes = &bytes[n..];
+                #[cfg(test)]
+                if guarded {
+                    broker.pause_project_pane_publication(true).await;
+                }
+            }
             Some(Err(error)) if error.kind() == ErrorKind::WouldBlock => {}
             _ => return,
         }

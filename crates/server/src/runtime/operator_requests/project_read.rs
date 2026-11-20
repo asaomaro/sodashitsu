@@ -292,7 +292,7 @@ impl Access {
         self.scope.run.send_gate.while_open(write)
     }
 
-    pub(in crate::runtime) fn publish_exec<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+    pub(in crate::runtime) fn publish_project<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         let registration = &self.scope.registration;
         let expires = registration.pin.expires_at().min(self.scope.expires.into());
         registration
