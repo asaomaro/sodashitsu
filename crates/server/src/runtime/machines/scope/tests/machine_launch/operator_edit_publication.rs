@@ -1,6 +1,10 @@
-use super::{operator_file_publication::after_revocation, *};
+use super::{
+    operator_file_publication::{after_revocation, assert_tool_error, mcp_tool, pane_command},
+    *,
+};
 use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, Target};
 use sodashitsu_workspace_files::{Text, pane_edit};
+use std::{os::unix::fs::MetadataExt, path::PathBuf};
 
 const FILE: &str = "task.md";
 const ORIGINAL: &str = "B-only editable text";
@@ -10,34 +14,66 @@ enum Boundary {
     BeforeSend,
     BeforeReply,
     PartialReply,
+    LostReply,
+    SharedWriter,
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn edit_publication_retains_known_unsent_save_after_held_login_revocation() {
-    check_edit_publication(Operation::ProjectEditSave, Boundary::BeforeSend).await;
+    check_edit_publication(Operation::ProjectEditSave, Boundary::BeforeSend, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn edit_publication_suppresses_read_after_held_login_revocation() {
-    check_edit_publication(Operation::ProjectEditRead, Boundary::BeforeReply).await;
+    check_edit_publication(Operation::ProjectEditRead, Boundary::BeforeReply, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn edit_publication_suppresses_status_after_held_login_revocation() {
-    check_edit_publication(Operation::ProjectEditStatus, Boundary::BeforeReply).await;
+    check_edit_publication(Operation::ProjectEditStatus, Boundary::BeforeReply, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn edit_publication_reports_unknown_save_after_held_login_revocation() {
-    check_edit_publication(Operation::ProjectEditSave, Boundary::BeforeReply).await;
+    check_edit_publication(Operation::ProjectEditSave, Boundary::BeforeReply, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn edit_publication_closes_partial_save_after_held_login_revocation() {
-    check_edit_publication(Operation::ProjectEditSave, Boundary::PartialReply).await;
+    check_edit_publication(Operation::ProjectEditSave, Boundary::PartialReply, None).await;
 }
 
-async fn check_edit_publication(operation: Operation, boundary: Boundary) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the built sodactl executable in SODA_TEST_SODACTL_BIN"]
+async fn edit_publication_mcp_preserves_rpc_id_after_held_login_revocation() {
+    let binary = cli_binary();
+    for (operation, boundary) in [
+        (Operation::ProjectEditRead, Boundary::BeforeReply),
+        (Operation::ProjectEditStatus, Boundary::BeforeReply),
+        (Operation::ProjectEditRead, Boundary::PartialReply),
+        (Operation::ProjectEditSave, Boundary::BeforeReply),
+        (Operation::ProjectEditSave, Boundary::PartialReply),
+    ] {
+        check_edit_publication(operation, boundary, Some(&binary)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the built sodactl executable in SODA_TEST_SODACTL_BIN"]
+async fn edit_publication_mcp_handles_lost_save_and_competing_cli_writer() {
+    let binary = cli_binary();
+    for boundary in [Boundary::LostReply, Boundary::SharedWriter] {
+        check_edit_publication(Operation::ProjectEditSave, boundary, Some(&binary)).await;
+    }
+}
+
+fn cli_binary() -> PathBuf {
+    let binary = PathBuf::from(std::env::var_os("SODA_TEST_SODACTL_BIN").expect("sodactl path"));
+    assert!(binary.is_absolute());
+    binary
+}
+
+async fn check_edit_publication(operation: Operation, boundary: Boundary, sodactl: Option<&Path>) {
     let a = AgentHttpFixture::new().await;
     let (b, requests) = AgentHttpFixture::with_operator_requests().await;
     let file = b.root.join("project").join(FILE);
@@ -79,6 +115,25 @@ async fn check_edit_publication(operation: Operation, boundary: Boundary) {
         panic!("authorized pane did not receive the editable B file");
     };
     assert_eq!(text.as_str(), ORIGINAL);
+    let save_mcp = json!({
+        "operation":"edit","action":"save","path":path,"document_id":document_id,
+        "version":version,"text":UPDATED,
+    });
+    if matches!(boundary, Boundary::LostReply | Boundary::SharedWriter) {
+        let binary = sodactl.expect("real sodactl");
+        match boundary {
+            Boundary::LostReply => check_lost_save(&b, binary, &reporter, &file, save_mcp).await,
+            Boundary::SharedWriter => {
+                check_shared_writer(&b, binary, &reporter, &file, save_mcp).await
+            }
+            _ => unreachable!(),
+        }
+        link.stop();
+        assert!(owner.wait().await.complete);
+        a.finish().await;
+        b.finish().await;
+        return;
+    }
     let status = pane_edit::Request::Status {
         path: path.clone(),
         document_id,
@@ -128,33 +183,43 @@ async fn check_edit_publication(operation: Operation, boundary: Boundary) {
         return;
     }
     let partial = matches!(boundary, Boundary::PartialReply);
-    let (ack, response) = after_revocation(
-        &a,
-        &caller,
-        partial,
-        reporter.project_exchange(operation, Some(&body)),
-    )
-    .await;
-    assert_eq!(ack, Reply::Running(target));
-    if partial {
-        assert_eq!(response, b"{");
-    } else {
-        let reason = if saving {
-            Failure::OutcomeUnknown
-        } else {
-            Failure::StalePane
+    if let Some(binary) = sodactl {
+        let arguments = match operation {
+            Operation::ProjectEditRead => read_arguments(FILE),
+            Operation::ProjectEditStatus => status_arguments(&save_mcp),
+            Operation::ProjectEditSave => save_mcp,
+            _ => unreachable!("edit publication operation"),
         };
-        assert_eq!(Reply::parse(&response), Some(Reply::Rejected(reason)));
-    }
-    assert!(pane_edit::Reply::parse_for(query, &response).is_none());
-    let expected = if saving { UPDATED } else { ORIGINAL };
-    tokio::time::timeout(WAIT, async {
-        while fs::read_to_string(&file).unwrap() != expected {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+        let call = mcp_tool(binary, &reporter, "paused-edit-result", arguments);
+        let reply = after_revocation(&a, &caller, partial, call).await;
+        let expected = match (saving, partial) {
+            (true, _) => "outcome_unknown",
+            (false, true) => "project file reply is invalid",
+            (false, false) => "stale_pane",
+        };
+        assert_tool_error(&reply, "ProjectEditError", expected);
+    } else {
+        let (ack, response) = after_revocation(
+            &a,
+            &caller,
+            partial,
+            reporter.project_exchange(operation, Some(&body)),
+        )
+        .await;
+        assert_eq!(ack, Reply::Running(target));
+        if partial {
+            assert_eq!(response, b"{");
+        } else {
+            let reason = if saving {
+                Failure::OutcomeUnknown
+            } else {
+                Failure::StalePane
+            };
+            assert_eq!(Reply::parse(&response), Some(Reply::Rejected(reason)));
         }
-    })
-    .await
-    .unwrap();
+        assert!(pane_edit::Reply::parse_for(query, &response).is_none());
+    }
+    wait_for_contents(&file, if saving { UPDATED } else { ORIGINAL }).await;
     let (ack, response) = reporter
         .project_exchange(Operation::ProjectEditStatus, None)
         .await;
@@ -165,4 +230,187 @@ async fn check_edit_publication(operation: Operation, boundary: Boundary) {
     assert!(owner.wait().await.complete);
     a.finish().await;
     b.finish().await;
+}
+
+fn read_arguments(path: &str) -> Value {
+    json!({"operation":"edit","action":"read","path":path})
+}
+
+fn status_arguments(save: &Value) -> Value {
+    json!({"operation":"edit","action":"status","path":save["path"],"document_id":save["document_id"]})
+}
+
+fn tool_result(response: &Value) -> Value {
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let content = response["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 1);
+    assert_eq!(content[0]["type"], "text");
+    serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap()
+}
+
+async fn wait_for_contents(file: &Path, expected: &str) {
+    tokio::time::timeout(WAIT, async {
+        while fs::read_to_string(file).unwrap() != expected {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+async fn check_lost_save(
+    b: &AgentHttpFixture,
+    binary: &Path,
+    reporter: &PromptReporter,
+    file: &Path,
+    save: Value,
+) {
+    let tasks = b.server.shared.extensions.tasks().unwrap();
+    let (accepted, release) = tasks.pause_next_edit_response();
+    let pending = mcp_tool(binary, reporter, "lost-edit-receipt", save.clone());
+    tokio::pin!(pending);
+    tokio::select! {
+        result = &mut pending => panic!("save completed before B accepted it: {result:?}"),
+        reached = tokio::time::timeout(WAIT, accepted) => reached.unwrap().unwrap(),
+    }
+    wait_for_contents(file, UPDATED).await;
+    let committed = fs::metadata(file).unwrap();
+    // The same submitted ticket would also reach this server-side response hook.
+    let (mut repeated, no_replay) = tasks.pause_next_edit_response();
+    let reply = pending.await;
+    assert_tool_error(&reply, "ProjectEditError", "outcome_unknown");
+    let _ = release.send(());
+    let result = mcp_tool(
+        binary,
+        reporter,
+        "same-edit-ticket",
+        status_arguments(&save),
+    )
+    .await;
+    let status = tool_result(&result);
+    assert_eq!(status["state"], "saved");
+    assert_eq!(status["effect"], "replaced");
+    assert_eq!(status["path"], save["path"]);
+    assert_eq!(status["document_id"], save["document_id"]);
+    assert_eq!(
+        status["version"],
+        json!(sodashitsu_workspace_files::Version::of(UPDATED.as_bytes()))
+    );
+    assert!(matches!(
+        repeated.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
+    drop(no_replay);
+    assert_eq!(fs::metadata(file).unwrap().ino(), committed.ino());
+}
+
+async fn check_shared_writer(
+    b: &AgentHttpFixture,
+    binary: &Path,
+    reporter: &PromptReporter,
+    file: &Path,
+    save: Value,
+) {
+    let competing = mcp_tool(binary, reporter, "second-edit-ticket", read_arguments(FILE)).await;
+    let competing = tool_result(&competing);
+    assert_ne!(save["document_id"], competing["document_id"]);
+    let mut second = save.clone();
+    second["document_id"] = competing["document_id"].clone();
+    second["text"] = json!("second draft must not acquire the writer");
+
+    let (writing, release) = b
+        .server
+        .shared
+        .extensions
+        .tasks()
+        .unwrap()
+        .pause_next_edit_permission(sodashitsu_workspace_files::State::Writing);
+    let first = cli_save(binary, reporter, &save);
+    tokio::pin!(first);
+    let writing = tokio::time::timeout(WAIT, writing);
+    tokio::pin!(writing);
+    let cli_returned = tokio::select! {
+        reached = &mut writing => {
+            reached.unwrap().unwrap();
+            false
+        }
+        receipt = &mut first => {
+            assert_eq!(receipt["state"], "queued");
+            writing.await.unwrap().unwrap();
+            true
+        }
+    };
+    assert_eq!(fs::read_to_string(file).unwrap(), ORIGINAL);
+    let reply = mcp_tool(binary, reporter, "competing-edit", second.clone()).await;
+    assert_tool_error(&reply, "ProjectEditError", "busy");
+    assert_eq!(fs::read_to_string(file).unwrap(), ORIGINAL);
+    release.send(()).unwrap();
+    if !cli_returned {
+        assert_eq!(first.await["state"], "queued");
+    }
+    wait_for_contents(file, UPDATED).await;
+    let result = mcp_tool(
+        binary,
+        reporter,
+        "unused-edit-ticket",
+        status_arguments(&second),
+    )
+    .await;
+    assert_eq!(tool_result(&result)["state"], "idle");
+
+    let managed = ".soda/protected.txt";
+    let managed_file = file.with_file_name(managed);
+    fs::create_dir_all(managed_file.parent().unwrap()).unwrap();
+    fs::write(&managed_file, "B's managed file").unwrap();
+    let result = mcp_tool(binary, reporter, "read-managed", read_arguments(managed)).await;
+    let observed = tool_result(&result);
+    assert_eq!(observed["text"], "B's managed file");
+    assert!(observed["document_id"].is_null());
+    second["path"] = json!(managed);
+    second["version"] = observed["version"].clone();
+    let reply = mcp_tool(binary, reporter, "forbidden-edit", second).await;
+    assert_tool_error(&reply, "ProjectEditError", "invalid_request");
+    assert_eq!(
+        fs::read_to_string(managed_file).unwrap(),
+        "B's managed file"
+    );
+}
+
+async fn cli_save(binary: &Path, reporter: &PromptReporter, save: &Value) -> Value {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+    let mut child = pane_command(binary, reporter)
+        .args([
+            "work",
+            "file",
+            "write",
+            "--path",
+            save["path"].as_str().unwrap(),
+            "--document-id",
+            save["document_id"].as_str().unwrap(),
+            "--version",
+            save["version"].as_str().unwrap(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(save["text"].as_str().unwrap().as_bytes())
+        .await
+        .unwrap();
+    let out = tokio::time::timeout(WAIT, child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    serde_json::from_slice(&out.stdout).unwrap()
 }

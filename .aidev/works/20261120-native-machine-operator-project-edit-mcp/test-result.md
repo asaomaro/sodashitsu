@@ -124,3 +124,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+## T3 開発ビルド
+
+本物の sodactl stdioで、応答前の認可失効・部分応答、Bの確定後にだけ保存応答を止める試験、同じ票の照会、再送の検知器、CLIとの保存枠競合、管理用ファイルの拒否を含む2件が通過。両SDKのOpenSSH結合で4実PTYが全バイトエスケープの524288バイトを保存して読み直した。1バイト超過、版違い、別担当、通常、旧実PTY経路を拒否し、Aのルート・実cwdとBの固定外への副作用がなかった。開発ビルドでは実SSH待機が8秒を超えたため、外部治具の待機を35秒に伸ばし、各交換の製品期限を保った。

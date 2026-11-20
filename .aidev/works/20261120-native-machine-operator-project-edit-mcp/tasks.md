@@ -12,7 +12,7 @@
   対象: crates/sodactl/src/{project_read,work_mcp}、docs/operator-requests.md。
   点検: 現行型、上限とJSONエスケープ、通知、再送なし、既存MCP操作。
   検証: 空と通常本文、全バイトが6バイトにエスケープされる有効512 KiBの保存と再読取り、MCP外側の一件応答、版やUUID・パスの誤り、1バイト超過でディスク不変、128 KiBを超えた他操作と通知で交換を始めないこと、MCPとCLIの同じ応答型を検証する。
-- [ ] T3: 両SDKの実PTYで既存ファイルと編集票を照合する。
+- [x] T3: 両SDKの実PTYで既存ファイルと編集票を照合する。
   依存: T2
   AC: AC1, AC2, AC3, AC4
   対象: scripts/smoke_machine_operator_project_read.py と既存実応答喪失治具、scripts/smoke。

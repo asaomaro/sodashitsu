@@ -24,27 +24,27 @@ BODY = "接続先の内容\n" + "\x1b" * (65536 - len("接続先の内容\n".enc
 EDIT_PATH = "編集.md"
 EDIT_LIMIT = 512 * 1024
 EDIT_START = "編集前の内容\r\n"
-EDIT_END = "編集後の内容\r\n"
+EDIT_END = ""
 
 
 def edit_text(head):
     return head + "\x1b" * (EDIT_LIMIT - len(head.encode()))
 
 
-def git_mcp(sodactl, queries, cwd=None):
+def project_mcp(sodactl, queries, cwd=None, env=None, operation="git"):
     frames = [
         {"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": {
             "protocolVersion": "2025-11-25", "capabilities": {},
-            "clientInfo": {"name": "git-fixture", "version": "1"},
+            "clientInfo": {"name": "project-fixture", "version": "1"},
         }},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
     ]
     for label, query in queries.items():
         frames.append({"jsonrpc": "2.0", "id": label, "method": "tools/call", "params": {
-            "name": "remote_work", "arguments": {"operation": "git", **query},
+            "name": "remote_work", "arguments": {"operation": operation, **query},
         }})
     process = subprocess.run(
-        [sodactl, "work", "mcp"], cwd=cwd, encoding="utf-8", capture_output=True, timeout=25,
+        [sodactl, "work", "mcp"], cwd=cwd, env=env, encoding="utf-8", capture_output=True, timeout=25,
         input="".join(json.dumps(frame) + "\n" for frame in frames),
     )
     assert process.returncode == 0 and not process.stderr, process.stderr
@@ -84,8 +84,8 @@ def assert_git_mcp_denied(observed):
 def install_engine(root, sodactl, selected_oid, outside_oid):
     engine = root / "bin" / "codex"
     engine.write_text(f"""#!/usr/bin/python3
-import hashlib, json, os, pathlib, subprocess, time
-{inspect.getsource(git_mcp)}
+import hashlib, json, os, pathlib, subprocess, sys, time, traceback
+{inspect.getsource(project_mcp)}
 assert os.isatty(0) and os.isatty(1)
 assert not ('SODA_SESSION' in os.environ or 'SODA_TOKEN' in os.environ)
 env = {{name: os.environ[name] for name in {PANE_VARIABLES!r}}}
@@ -95,6 +95,14 @@ with os.fdopen(fd, 'w') as stream:
     json.dump(env, stream)
 pane = env['SODA_PANE_ID']
 result = pathlib.Path('read-result-' + pane)
+
+def record_error(kind, value, frames):
+    pending_error = result.with_suffix('.error.tmp')
+    pending_error.write_text(''.join(traceback.format_exception(kind, value, frames)))
+    pending_error.replace(result.with_suffix('.error'))
+    sys.__excepthook__(kind, value, frames)
+
+sys.excepthook = record_error
 pathlib.Path({PATH!r}).write_text('operation-side contents')
 pathlib.Path({EDIT_PATH!r}).write_text('operation-side edit contents')
 pathlib.Path('only-in-a.txt').touch()
@@ -125,6 +133,7 @@ local_commit = subprocess.check_output(['/usr/bin/git', 'rev-parse', 'HEAD'], te
 nested = pathlib.Path('docs')
 subprocess.run(['/usr/bin/git', 'init', '-q', '-b', 'nested'], cwd=nested, check=True)
 nested_file = nested / {PATH!r}
+(nested / {EDIT_PATH!r}).write_text('child cwd edit contents')
 if not nested_file.exists():
     nested_file.write_text('A nested baseline')
     subprocess.run(['/usr/bin/git', 'add', '--', {PATH!r}], cwd=nested, check=True, capture_output=True)
@@ -141,7 +150,7 @@ queries.update({{'outside':{{'action':'show','commit_id':{outside_oid!r}}},
 evidence = {{'git': work_call('git', 'status'), 'a_git': a_git, 'a_patch': a_patch,
              'a_commit': local_commit,
              'nested_commit': nested_commit, 'engine_pid': os.getpid(),
-             'git_mcp': git_mcp({sodactl!r}, queries, cwd=nested),
+             'git_mcp': project_mcp({sodactl!r}, queries, cwd=nested),
              'git_history': work_call('git', 'history'),
              'git_history_nested': work_call('git', 'history', cwd='docs'),
              'git_show': work_call('git', 'show', {selected_oid!r}),
@@ -173,9 +182,19 @@ observation['observed_version'] = hashlib.sha256(original).hexdigest()
 evidence['edit_read'] = observation
 identity = ['--path', {EDIT_PATH!r}, '--document-id', observation['document_id']]
 evidence['edit_conflict'] = call('write', *identity, '--version', '0' * 64, source='stale')
-prefix = {EDIT_END!r}
-replacement = prefix + '\\x1b' * ({EDIT_LIMIT} - len(prefix.encode()))
-evidence['edit_write'] = call('write', *identity, '--version', observation['version'], source=replacement)
+base = {{'path': {EDIT_PATH!r}, 'document_id': observation['document_id']}}
+save = {{'action': 'save', **base, 'version': observation['version']}}
+read = {{'action': 'read', 'path': {EDIT_PATH!r}}}
+replacement = '\\x1b' * {EDIT_LIMIT}
+identity_at_cwd = nested.resolve()
+evidence['edit_mcp_before'] = project_mcp({sodactl!r}, {{
+    'too_large': {{**save, 'text': replacement + 'a'}},
+    'conflict': {{**save, 'version': '0' * 64, 'text': 'wrong version'}},
+    'read': read,
+    'save': {{**save, 'text': replacement}}
+}}, cwd=identity_at_cwd, operation='edit')
+rejected, snapshot = evidence['edit_mcp_before']['read']
+assert not rejected and hashlib.sha256(snapshot.pop('text').encode()).hexdigest() == observation['version']
 for _ in range(100):
     evidence['edit_status'] = call('status', *identity)
     if evidence['edit_status']['code'] != 0:
@@ -183,13 +202,25 @@ for _ in range(100):
     if json.loads(evidence['edit_status']['stdout'])['state'] in ('saved', 'failed', 'cancelled', 'unknown'):
         break
     time.sleep(0.03)
+observed = project_mcp({sodactl!r}, {{
+    'status': {{'action': 'status', **base}}, 'read': read,
+}}, cwd=identity_at_cwd, operation='edit')
+error, response = observed['read']
+assert not error and response.pop('text') == replacement
+evidence['edit_mcp_after'] = observed
 staged = result.with_suffix('.tmp')
 staged.write_text(json.dumps(evidence))
 staged.replace(result)
 after = pathlib.Path('git-mcp-after-' + pane)
 while not after.with_suffix('.request').is_file():
     time.sleep(.03)
-checked = git_mcp({sodactl!r}, {git_mcp_queries(selected_oid)!r}, cwd=nested)
+checked = {{
+    'git': project_mcp({sodactl!r}, {git_mcp_queries(selected_oid)!r}, cwd=nested),
+    'edit': project_mcp({sodactl!r}, {{
+        'read': read, 'status': {{'action': 'status', **base}},
+        'save': {{**save, 'text': 'stale pane must not write'}},
+    }}, cwd=nested, operation='edit'),
+}}
 pending = after.with_suffix('.tmp')
 pending.write_text(json.dumps(checked))
 pending.replace(after.with_suffix('.json'))
@@ -286,13 +317,18 @@ def check_normal_pane(aurl, owner, root, sodactl):
     shell = local / "normal-shell"
     shell.write_text(f"""#!/usr/bin/python3
 import json, os, pathlib, subprocess
-{inspect.getsource(git_mcp)}
+{inspect.getsource(project_mcp)}
 assert os.isatty(0) and os.isatty(1)
 results = {{}}
 for action, args in [('status', []), ('diff', []), ('history', []), ('show', ['a' * 40])]:
     result = subprocess.run([{sodactl!r}, 'work', 'git', action, *args], capture_output=True, text=True)
     results[action] = {{'code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}}
-results['mcp'] = git_mcp({sodactl!r}, {git_mcp_queries('a' * 40)!r})
+results['mcp'] = project_mcp({sodactl!r}, {git_mcp_queries('a' * 40)!r})
+results['edit_mcp'] = project_mcp({sodactl!r}, {{
+    'read': {{'action': 'read', 'path': {EDIT_PATH!r}}},
+    'save': {{'action': 'save', 'path': {EDIT_PATH!r}, 'document_id': '10000000-0000-4000-8000-000000000001',
+              'version': 'a' * 64, 'text': 'ordinary pane must not write'}},
+}}, operation='edit')
 record = pathlib.Path({str(result)!r})
 pending = record.with_suffix('.tmp')
 pending.write_text(json.dumps(results))
@@ -306,6 +342,10 @@ os.execv('/bin/cat', ['/bin/cat'])
     ssh.until(result.is_file)
     evidence = json.loads(result.read_text())
     assert_git_mcp_denied(evidence.pop("mcp"))
+    assert evidence.pop("edit_mcp") == {
+        action: [True, {"error": {"name": "ProjectEditError", "message": "stale_pane"}}]
+        for action in ("read", "save")
+    }
     assert set(evidence) == {"status", "diff", "history", "show"}
     for attempt in evidence.values():
         assert attempt["code"] == 1 and not attempt["stdout"]
@@ -410,7 +450,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert recorded["SODA_PANE_RUN_ID"] == location["run_id"]
             assert marker.stat().st_mode & 0o777 == 0o600
             result = work / ("read-result-" + location["pane_id"])
-            ssh.until(result.is_file)
+            failure = result.with_suffix(".error")
+            ssh.until(lambda: result.is_file() or failure.is_file(), 35)
+            assert not failure.is_file(), failure.read_text()
             assert (work / PATH).read_text() == "operation-side contents"
             calls = json.loads(result.read_text())
             assert calls["a_git"] == "?? only-in-a.txt"
@@ -515,17 +557,46 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             conflict = calls["edit_conflict"]
             assert conflict["code"] == 1 and not conflict["stdout"]
             assert json.loads(conflict["stderr"])["error"]["message"] == "conflict"
-            queued = output(calls["edit_write"])
+            mcp_initial = calls["edit_mcp_before"]
+            assert mcp_initial["too_large"] == [True, {"error": "invalid_arguments"}]
+            assert mcp_initial["conflict"] == [True, {"error": {"name": "ProjectEditError", "message": "conflict"}}]
+            read_failed, read_result = mcp_initial["read"]
+            assert not read_failed and read_result["version"] == original_version
+            failed, queued = mcp_initial["save"]
+            assert not failed
             assert queued["state"] == "queued" and queued["document_id"] == edited["document_id"]
             receipt = output(calls["edit_status"])
             assert receipt["state"] == "saved" and receipt["effect"] == "replaced"
             assert receipt["version"] == new_version and receipt["document_id"] == edited["document_id"]
+            mcp_final = calls["edit_mcp_after"]
+            assert mcp_final["status"] == [False, receipt]
+            assert mcp_final["read"][0] is False and mcp_final["read"][1]["version"] == new_version
             assert (project / EDIT_PATH).read_bytes() == edit_text(EDIT_END).encode()
+            assert (work / "docs" / EDIT_PATH).read_text() == "child cwd edit contents"
             assert (work / EDIT_PATH).read_text() == "operation-side edit contents"
             ssh.until(lambda: extension_query(root, kind, row["request_id"])[0]["state"] == "launched")
             runs.append((row, location, recorded))
 
         row, location, env = runs[0]
+        child_cwd = work / "docs"
+        observed = project_mcp(sodactl, {"ticket": {"action": "read", "path": EDIT_PATH}},
+                               cwd=child_cwd, env=env, operation="edit")
+        failed, ticket = observed["ticket"]
+        assert not failed and ticket["text"] == edit_text(EDIT_END)
+        identity = {"path": EDIT_PATH, "document_id": ticket["document_id"]}
+        status_query = {"action": "status", **identity}
+        save_query = {"action": "save", **identity, "version": ticket["version"],
+                      "text": "another participant must not save"}
+        rejected = project_mcp(sodactl, {"status": status_query, "save": save_query},
+                               cwd=child_cwd, env=runs[1][2], operation="edit")
+        assert rejected == {
+            action: [True, {"error": {"name": "ProjectEditError", "message": "not_found"}}]
+            for action in ("status", "save")
+        }
+        current = project_mcp(sodactl, {"status": status_query},
+                              cwd=child_cwd, env=env, operation="edit")
+        assert current["status"][0] is False and current["status"][1]["state"] == "idle"
+        assert (project / EDIT_PATH).read_bytes() == edit_text(EDIT_END).encode()
         with raw_handshake(env, "operator_project_read"), raw_handshake(env, "operator_project_list"):
             result = cli_git_diff(sodactl, env)
             denied(result, 1)
@@ -700,7 +771,13 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         after.with_suffix(".request").touch()
         response = after.with_suffix(".json")
         ssh.until(response.is_file)
-        assert_git_mcp_denied(json.loads(response.read_text()))
+        old = json.loads(response.read_text())
+        assert_git_mcp_denied(old["git"])
+        assert old["edit"] == {
+            action: [True, {"error": {"name": "ProjectEditError", "message": "stale_pane"}}]
+            for action in ("read", "status", "save")
+        }
+        assert (project / EDIT_PATH).read_text() == "external change"
         assert ssh.process_start(pid) == started
         denied(cli_git_show(sodactl, env, selected_oid), 1)
         denied(cli_git_history(sodactl, env), 1)
@@ -807,6 +884,9 @@ def main():
                       "git_worktree_diff_refuses_closed_and_normal": True,
                       "git_worktree_diff_distinct_from_a": True, "git_worktree_diff_cwd_independent": True,
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
+                      "actual_open_ssh_project_edit_mcp": True, "edit_mcp_pty_cases": 4,
+                      "edit_mcp_other_owner_denied": True, "edit_mcp_normal_and_revoked_same_process_denied": True,
+                      "edit_mcp_fully_escaped_bytes": EDIT_LIMIT, "edit_mcp_one_byte_over_rejected": True,
                       "edited_runs": 4, "edit_bytes": EDIT_LIMIT, "stale_effect_none": True,
                       "same_edit_path_remains_local": True, "edit_shares_capacity": True,
                       "partial_searches": 4, "same_path_remains_local": True,

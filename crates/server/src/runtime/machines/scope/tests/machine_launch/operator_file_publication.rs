@@ -145,18 +145,11 @@ pub(super) fn assert_tool_error(response: &Value, name: &str, message: &str) {
     assert_eq!(error, json!({"error": {"name":name,"message":message}}));
 }
 
-pub(super) async fn mcp_tool(
-    binary: &Path,
-    reporter: &PromptReporter,
-    id: &str,
-    arguments: Value,
-) -> Value {
+pub(super) fn pane_command(binary: &Path, reporter: &PromptReporter) -> tokio::process::Command {
     use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
-    use std::process::Stdio;
-    use tokio::{io::AsyncWriteExt, process::Command};
 
-    let mut child = Command::new(binary)
-        .args(["work", "mcp"])
+    let mut command = tokio::process::Command::new(binary);
+    command
         .env_clear()
         .env(PANE_ENV, reporter.target.pane_id.to_string())
         .env(RUN_ENV, reporter.target.run_id.to_string())
@@ -165,10 +158,24 @@ pub(super) async fn mcp_tool(
             SOCKET_ENV,
             std::str::from_utf8(reporter.socket.as_abstract_name().unwrap()).unwrap(),
         )
+        .kill_on_drop(true);
+    command
+}
+
+pub(super) async fn mcp_tool(
+    binary: &Path,
+    reporter: &PromptReporter,
+    id: &str,
+    arguments: Value,
+) -> Value {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+
+    let mut child = pane_command(binary, reporter)
+        .args(["work", "mcp"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
         .spawn()
         .unwrap();
     {
