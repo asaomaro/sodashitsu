@@ -7,7 +7,10 @@ mod pane_invocation;
 mod pane_question;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod plugin;
+mod project_exec;
 mod project_read;
+#[cfg(target_os = "linux")]
+mod project_transport;
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 mod plugin {
     pub(super) fn run(_args: &[std::ffi::OsString]) -> std::process::ExitCode {
@@ -31,7 +34,7 @@ use std::{
 };
 
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl machine list --url URL [--ca-file ABS]\n       sodactl machine add --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine replace UUID --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine rename UUID --label LABEL --url URL\n       sodactl machine enable|disable|remove|reconnect UUID --url URL\n       sodactl machine status|cancel --runtime-id UUID --operation-id UUID --url URL\n       sodactl state --machine UUID --url URL\n       sodactl pane info|status UUID --machine UUID --url URL\n       sodactl pane status --current (Linux)\n       sodactl agent report-hook --engine claude|codex (Linux hooks)\n       sodactl ask [--timeout MS] < form.json (Linux)\n       sodactl work file read --path PATH (Linux operator pane)\n       sodactl work file read --edit --path PATH (Linux operator pane)\n       sodactl work file write --path PATH --document-id UUID --version SHA256 < FILE (Linux operator pane)\n       sodactl work file status --path PATH --document-id UUID (Linux operator pane)\n       sodactl work file list [--path PATH] (Linux operator pane)\n       sodactl work file search --query QUERY [--path PATH] [--mode name|text] [--case-sensitive] (Linux operator pane)\n       sodactl work git status (Linux operator pane)\n       sodactl work git history (Linux operator pane)\n       sodactl work git show COMMIT [--path PATH | --path=PATH] (Linux operator pane)\n       sodactl work git diff [--staged] [--path PATH | --path=PATH] (Linux operator pane)\nMachine changes accept --runtime-id UUID --expected-revision UUID --operation-id UUID together. HTTP commands accept --ca-file ABS.\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\n       sodactl plugin install INPUT (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin list (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin enable|disable|remove ID (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin operations KEY (--pane|--tab|--workspace|--instance) PREFIX --url URL [--ca-file ABS]\n       sodactl plugin call KEY OP (--pane|--tab|--workspace|--instance) PREFIX --params JSON [--operation-id UUID] --url URL [--ca-file ABS]\n       sodactl plugin operation UUID --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nHTTP login reads SODA_TOKEN. Other HTTP commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
+const USAGE: &str = "Usage: sodactl login|session|state|logout --url URL [--ca-file ABS]\n       sodactl machine list --url URL [--ca-file ABS]\n       sodactl machine add --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine replace UUID --label LABEL --target SSH --remote-state-dir DIR --url URL\n       sodactl machine rename UUID --label LABEL --url URL\n       sodactl machine enable|disable|remove|reconnect UUID --url URL\n       sodactl machine status|cancel --runtime-id UUID --operation-id UUID --url URL\n       sodactl state --machine UUID --url URL\n       sodactl pane info|status UUID --machine UUID --url URL\n       sodactl pane status --current (Linux)\n       sodactl agent report-hook --engine claude|codex (Linux hooks)\n       sodactl ask [--timeout MS] < form.json (Linux)\n       sodactl work file read --path PATH (Linux operator pane)\n       sodactl work file read --edit --path PATH (Linux operator pane)\n       sodactl work file write --path PATH --document-id UUID --version SHA256 < FILE (Linux operator pane)\n       sodactl work file status --path PATH --document-id UUID (Linux operator pane)\n       sodactl work file list [--path PATH] (Linux operator pane)\n       sodactl work file search --query QUERY [--path PATH] [--mode name|text] [--case-sensitive] (Linux operator pane)\n       sodactl work git status (Linux operator pane)\n       sodactl work git history (Linux operator pane)\n       sodactl work git show COMMIT [--path PATH | --path=PATH] (Linux operator pane)\n       sodactl work git diff [--staged] [--path PATH | --path=PATH] (Linux operator pane)\n       sodactl work exec [--cwd DIR] [--timeout MS] [--id UUID] -- COMMAND (Linux operator pane)\n       sodactl work exec status|cancel UUID (Linux operator pane)\nMachine changes accept --runtime-id UUID --expected-revision UUID --operation-id UUID together. HTTP commands accept --ca-file ABS.\n       sodactl plugin pack SOURCE --out OUTPUT [--timeout-ms N]\n       sodactl plugin inspect INPUT [--timeout-ms N]\n       sodactl plugin install INPUT (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin list (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin enable|disable|remove ID (--state-dir DIR|--project-dir DIR) [--timeout-ms N]\n       sodactl plugin operations KEY (--pane|--tab|--workspace|--instance) PREFIX --url URL [--ca-file ABS]\n       sodactl plugin call KEY OP (--pane|--tab|--workspace|--instance) PREFIX --params JSON [--operation-id UUID] --url URL [--ca-file ABS]\n       sodactl plugin operation UUID --url URL [--ca-file ABS]\nURL: verified HTTPS, or loopback HTTP\nHTTP login reads SODA_TOKEN. Other HTTP commands read SODA_SESSION.\nDevelopment diagnostics:\n       sodactl debug frame-inspect --hex HEX\n       sodactl debug frame-inspect --file PATH\n       sodactl debug line-inspect --hex HEX\n       sodactl debug line-inspect --file PATH";
 
 struct Failure {
     name: &'static str,
@@ -165,6 +168,9 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [work, exec, ..] if work == "work" && exec == "exec") {
+        return handle_result(project_exec::run(&args[2..]));
+    }
     let result = if pane_invocation::matches(&args) {
         pane_invocation::run(&args)
     } else if agent_hook::matches(&args) {
@@ -185,8 +191,12 @@ fn main() -> ExitCode {
         }
         run(&args)
     };
+    handle_result(result.map(|()| ExitCode::SUCCESS))
+}
+
+fn handle_result(result: Result<ExitCode, Failure>) -> ExitCode {
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             let value = json!({"error":{"name":error.name,"message":error.message}});
             let _ = writeln!(io::stderr().lock(), "{value}");

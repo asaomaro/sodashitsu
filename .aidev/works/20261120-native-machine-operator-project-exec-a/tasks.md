@@ -12,7 +12,7 @@
   対象: runtime/pane_invocation、runtime/operator_requests、runtime/machines/proxy。
   点検: 現行のAとBの相関、送信前後の結果不明、物理チャネルの枠と回収、保持ログイン。
   検証: 元依頼・別ID・別ペイン・保持ログイン失効、開設中の失敗で送信なしが確定すること、開始送信前の失効は未送信、部分送信の可能性があれば実行ID付きの結果不明になること。Bの相関済み正常応答を受けた後、Aのペインに書く前に失効させ、結果不明の同じローカルID以外のB出力が届かないこと。短いチャネルの枠を物理回収すること。
-- [ ] T3: 同梱の非対話CLIを追加する。
+- [x] T3: 同梱の非対話CLIを追加する。
   依存: T2
   AC: AC1, AC2
   対象: crates/sodactl/src と docs/operator-requests.md。

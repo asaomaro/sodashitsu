@@ -363,14 +363,11 @@ impl Query<'_> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{Failure, Query, project_read};
-    use crate::pane_invocation::linux::scope;
+    use crate::{pane_invocation::linux::scope, project_transport};
     use serde_json::Value;
-    use sodashitsu_protocol::pane_invocation::{Failure as Rejection, LINE_BYTES, Reply, Request};
+    use sodashitsu_protocol::pane_invocation::{Failure as Rejection, Reply, Request};
     use std::io::{self, Write};
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::{UnixStream, unix::SocketAddr},
-    };
+    use tokio::{net::unix::SocketAddr, time::Instant};
 
     pub(super) fn run(query: Query<'_>) -> Result<(), Failure> {
         let body = query
@@ -403,58 +400,27 @@ mod linux {
                 message
             })
         };
-        let mut write_started = false;
-        let result = tokio::time::timeout(project_read::EXCHANGE_TIMEOUT, async {
-            let stream = UnixStream::connect_addr(address)
-                .await
-                .map_err(|_| query.error("current pane socket is unavailable"))?;
-            if !stream
-                .peer_cred()
-                .is_ok_and(|peer| peer.uid() == nix::unistd::geteuid().as_raw())
-            {
-                return Err(query.error("current pane socket owner does not match"));
-            }
-            let (read, mut write) = stream.into_split();
-            let mut reader = BufReader::new(read);
-            write
-                .write_all(&request.encode())
-                .await
-                .map_err(|_| query.error("project file header could not be sent"))?;
-            let mut line = Vec::new();
-            (&mut reader)
-                .take(LINE_BYTES as u64 + 1)
-                .read_until(b'\n', &mut line)
-                .await
-                .map_err(|_| query.error("project file acknowledgement could not be read"))?;
-            match Reply::parse(&line) {
-                Some(Reply::Running(target)) if target == request.target => {}
-                Some(Reply::Rejected(reason)) => return Err(query.error(reason.code())),
-                _ => return Err(query.error("project file acknowledgement is invalid")),
-            }
-            write_started = true;
-            write
-                .write_all(body)
-                .await
-                .map_err(|_| after_send("project file request could not be sent"))?;
-            line.clear();
-            reader
-                .take(query.reply_bytes() as u64 + 1)
-                .read_to_end(&mut line)
-                .await
-                .map_err(|_| after_send("project file reply could not be read"))?;
-            if let Some(Reply::Rejected(reason)) = Reply::parse(&line) {
-                return Err(query.error(reason.code()));
-            }
-            query
-                .output(&line)
-                .ok_or_else(|| after_send("project file reply is invalid"))
-        })
-        .await;
-        match result {
-            Ok(result) => result,
-            Err(_) if write_started => Err(after_send("project file operation timed out")),
-            Err(_) => Err(query.error("project file operation timed out")),
+        use project_transport::TransportError;
+        let bytes = project_transport::exchange(
+            address,
+            request,
+            body,
+            query.reply_bytes(),
+            Instant::now() + project_read::EXCHANGE_TIMEOUT,
+        )
+        .await
+        .map_err(|error| match error {
+            TransportError::Before(message) => query.error(message),
+            TransportError::After(message) => after_send(message),
+            TransportError::WrongOwner => query.error("current pane socket owner does not match"),
+            TransportError::Rejected(reason) => query.error(reason.code()),
+        })?;
+        if let Some(Reply::Rejected(reason)) = Reply::parse(&bytes) {
+            return Err(query.error(reason.code()));
         }
+        query
+            .output(&bytes)
+            .ok_or_else(|| after_send("project file reply is invalid"))
     }
 
     #[cfg(test)]

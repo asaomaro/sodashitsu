@@ -6,6 +6,8 @@
 
 - T2の独立点検では、保持ログイン・固定回線の失効とペインへの書き込みを同期すること、接続先の拒否も同じ公開条件で扱うこと、呼び出し側の解放後も物理回収まで枠を保持することの3件を指摘された。同期した公開と接続先の拒否の再検証を実装し、ログアウトによる実出力の抑止、物理切断による接続先の拒否の抑止、回収後の枠の再利用を実ペインで確認した。再点検は指摘0件。
 
+- T3の独立点検を受け、Ctrl+Cでも元の期限を延長せず、開始の受付を受信していない場合は同じIDを照会してから停止する。両経路の回帰テストとヘルプの揃えを追加した。再点検は利用手順の軽微な指摘1件で、停止を送る条件を記載した。sodactlのRustテストは延べ76件が通過した。
+
 ### T2の負の対照
 
 ペインへの書き込みをrunだけの確認に戻し、接続先の拒否を公開条件の外に戻した状態で対象のRustテストを再ビルドした。いずれも失敗し、復元したソースが元ファイルと一致することを `cmp` で確認した。
@@ -32,4 +34,38 @@ failures:
 test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 834 filtered out; finished in 2.08s
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+### T3の負の対照
+
+Ctrl+Cで元の期限を上書きし、開始の受付確認前に停止を発行する形に戻して対象を再ビルドした。両テストが失敗し、復元後のソースが元ファイルと一致することを `cmp` で確認した。
+
+```text
+running 5 tests
+test project_exec::linux::tests::exit_codes_preserve_the_reason_and_observation_is_successful ... ok
+test project_exec::linux::tests::command_inputs_and_controls_are_bounded ... ok
+test project_exec::linux::tests::a_wrong_identity_after_local_write_cannot_prove_non_submission ... ok
+
+thread 'project_exec::linux::tests::interrupt_during_start_waits_for_settlement_then_cancels_once' (1578726) panicked at crates/sodactl/src/project_exec/linux/tests.rs:104:5:
+assertion `left == right` failed
+  left: [Start, Cancel, Status, Status, Status, Status]
+ right: [Start, Status, Status, Status, Status, Cancel]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test project_exec::linux::tests::interrupt_during_start_waits_for_settlement_then_cancels_once ... FAILED
+
+thread 'project_exec::linux::tests::accepted_at_either_observation_deadline_is_reported_unknown' (1578723) panicked at crates/sodactl/src/project_exec/linux/tests.rs:150:13:
+assertion `left == right` failed
+  left: 35s
+ right: 21s
+test project_exec::linux::tests::accepted_at_either_observation_deadline_is_reported_unknown ... FAILED
+
+failures:
+
+failures:
+    project_exec::linux::tests::accepted_at_either_observation_deadline_is_reported_unknown
+    project_exec::linux::tests::interrupt_during_start_waits_for_settlement_then_cancels_once
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
