@@ -1,21 +1,19 @@
 //! Notes within the current, verified target of a local work binding.
 mod directory;
 
-use super::{
-    Error, Job, Result, storage,
-    transaction::{Completion, Project},
-};
+use super::{Error, Job, Result, storage, transaction::Completion};
 use directory::{Area, validate_file};
 use sodashitsu_persist::{
     self as persist, Kind, Stage,
     atomic::{CommitMode, PreparedWrite},
     file::{BoundedFile, Metadata, ParentDir, ReadPolicy},
+    lock::{LockLease, LockOptions},
     operation::Context,
 };
 use sodashitsu_protocol::work_memory::{
     Action, ContentVersion, FILE_COUNT, Name, Reply, TEXT_BYTES, Text,
 };
-use std::{io::ErrorKind, path::Path};
+use std::{io::ErrorKind, path::Path, time::Instant};
 use uuid::Uuid;
 
 pub(super) fn io_error(error: persist::Error) -> Error {
@@ -28,7 +26,9 @@ pub(super) fn io_error(error: persist::Error) -> Error {
         | Kind::NotDirectory
         | Kind::Symlink
         | Kind::Io(ErrorKind::PermissionDenied) => Error::Unsupported,
-        Kind::IdentityChanged | Kind::ParentChanged | Kind::ConditionChanged => Error::Conflict,
+        Kind::IdentityChanged | Kind::ParentChanged | Kind::ConditionChanged | Kind::LockLost => {
+            Error::Conflict
+        }
         Kind::TimedOut | Kind::Cancelled => Error::Unavailable,
         _ => Error::Persistence,
     }
@@ -51,26 +51,33 @@ impl Memo {
     }
 }
 
+#[cfg(test)]
+pub(in crate::runtime) enum WriteStage {
+    BeforeCommitValidation,
+    AuthorizedBeforePlacement,
+    AfterReplacement,
+}
+
 struct Access<'a, 'op> {
     context: &'op Context,
-    job: &'a Job,
-    state: &'a ParentDir<'op>,
-    original: Option<&'a storage::Disk>,
-    project: &'a Project,
+    deadline: Instant,
     area: Area<'op>,
+    authorize: &'a dyn Fn() -> Result<()>,
+    #[cfg(test)]
+    pause: Option<&'a dyn Fn(WriteStage)>,
 }
 
 impl Access<'_, '_> {
     fn verify(&self) -> Result<()> {
         self.area.verify(self.context)?;
-        if storage::read(self.context, self.state)
-            .map_err(io_error)?
-            .as_ref()
-            != self.original
-        {
-            return Err(Error::Conflict);
+        (self.authorize)()
+    }
+
+    #[cfg(test)]
+    fn pause(&self, stage: WriteStage) {
+        if let Some(pause) = self.pause {
+            pause(stage);
         }
-        self.job.check_project(self.context, Some(self.project))
     }
 
     fn read(&self, name: &Name) -> Result<Option<Memo>> {
@@ -115,30 +122,52 @@ impl Access<'_, '_> {
         }))
     }
 
-    fn write(&self, name: &Name, expected: Option<&ContentVersion>, text: &Text) -> Result<Reply> {
+    fn write_candidate(
+        &self,
+        name: &Name,
+        expected: Option<&ContentVersion>,
+    ) -> Result<Option<Memo>> {
         let previous = self.read(name)?;
         if previous.as_ref().map(|memo| &memo.version) != expected {
             return Err(Error::Conflict);
         }
-        let dir = self.area.leaf().ok_or(Error::Conflict)?;
-        let entries = self.area.list(self.context, self.job.deadline)?;
+        let entries = self.area.list(self.context, self.deadline)?;
         if previous.is_none() && entries.len() == FILE_COUNT {
             return Err(Error::ResourceLimit);
         }
+        Ok(previous)
+    }
+
+    fn write(
+        &self,
+        pane: Uuid,
+        name: &Name,
+        expected: Option<&ContentVersion>,
+        text: &Text,
+    ) -> Result<Reply> {
+        let previous = self.write_candidate(name, expected)?;
         let bytes = text.as_str().as_bytes();
         let version = version(bytes)?;
         let reply = || Reply::Written {
             name: name.clone(),
             content_version: version.clone(),
         };
-        if previous
-            .as_ref()
-            .is_some_and(|memo| memo.version == version)
-        {
+        if previous.is_some_and(|memo| memo.version == version) {
             return Ok(reply());
         }
-        let path = Path::new(name.as_str());
+        let dir = self.area.leaf().ok_or(Error::Conflict)?;
         let staging = self.area.staging(self.context)?;
+        let writer_name = pane.to_string();
+        let writer_lease = LockLease::acquire(
+            self.context,
+            &staging,
+            Path::new(&writer_name),
+            LockOptions::default(),
+        )
+        .map_err(io_error)?;
+        self.area.verify(self.context)?;
+        let previous = self.write_candidate(name, expected)?;
+        let path = Path::new(name.as_str());
         let writer = PreparedWrite::prepare_staged(self.context, dir, &staging, path, bytes)
             .map_err(io_error)?;
         let mode = if previous.is_none() {
@@ -149,18 +178,22 @@ impl Access<'_, '_> {
         let mut rejected = None;
         let applied = writer.commit_with_check(self.context, None, mode, || {
             #[cfg(test)]
-            self.job.broker.pause(&self.job.broker.before_commit);
+            self.pause(WriteStage::BeforeCommitValidation);
             let check = (|| {
-                if self.read(name)?.as_ref().map(Memo::state) != previous.as_ref().map(Memo::state)
+                if self
+                    .write_candidate(name, expected)?
+                    .as_ref()
+                    .map(Memo::state)
+                    != previous.as_ref().map(Memo::state)
                 {
                     return Err(Error::Conflict);
                 }
                 self.area.verify_staging(self.context, &staging)?;
-                let entries = self.area.list(self.context, self.job.deadline)?;
-                if previous.is_none() && entries.len() == FILE_COUNT {
-                    return Err(Error::ResourceLimit);
-                }
-                self.verify()
+                writer_lease.verify(self.context).map_err(io_error)?;
+                self.verify()?;
+                #[cfg(test)]
+                self.pause(WriteStage::AuthorizedBeforePlacement);
+                Ok(())
             })();
             check.map_err(|error| {
                 rejected = Some(error);
@@ -172,7 +205,7 @@ impl Access<'_, '_> {
         }
         applied.map_err(io_error)?;
         #[cfg(test)]
-        self.job.broker.pause(&self.job.broker.after_commit);
+        self.pause(WriteStage::AfterReplacement);
         if self.read(name)?.is_none_or(|memo| memo.version != version) {
             return Err(Error::Conflict);
         }
@@ -180,16 +213,15 @@ impl Access<'_, '_> {
     }
 }
 
-pub(super) fn perform(
-    job: &Job,
-    context: &Context,
-    state: &ParentDir<'_>,
-    original: Option<&storage::Disk>,
-    revision: Uuid,
+pub(in crate::runtime) fn operate<'op>(
+    context: &'op Context,
+    root: ParentDir<'op>,
+    pane: Uuid,
+    deadline: Instant,
     action: &Action,
-) -> Result<Completion> {
-    let project = job.memory_project(context, original, revision)?;
-    let root = project.pin(context)?;
+    authorize: &dyn Fn() -> Result<()>,
+    #[cfg(test)] pause: Option<&dyn Fn(WriteStage)>,
+) -> Result<Reply> {
     let create = matches!(
         action,
         Action::Write {
@@ -197,17 +229,20 @@ pub(super) fn perform(
             ..
         }
     );
-    let area = Area::open(context, root, job.scope.pane_id, create)?;
+    if matches!(action, Action::Write { .. }) {
+        authorize()?;
+    }
+    let area = Area::open(context, root, pane, create)?;
     let access = Access {
         context,
-        job,
-        state,
-        original,
-        project: &project,
+        deadline,
         area,
+        authorize,
+        #[cfg(test)]
+        pause,
     };
     let reply = match action {
-        Action::List => access.area.list(context, job.deadline).map(Reply::Listed),
+        Action::List => access.area.list(context, deadline).map(Reply::Listed),
         Action::Read { name } => access.read(name).and_then(|memo| {
             let memo = memo.ok_or(Error::NotFound)?;
             Ok(Reply::Read {
@@ -220,8 +255,43 @@ pub(super) fn perform(
             name,
             expected_version,
             text,
-        } => access.write(name, expected_version.as_ref(), text),
+        } => access.write(pane, name, expected_version.as_ref(), text),
     };
     access.verify()?;
-    Ok(Completion::memory(reply?, project))
+    reply
+}
+
+pub(super) fn perform(
+    job: &Job,
+    context: &Context,
+    state: &ParentDir<'_>,
+    original: Option<&storage::Disk>,
+    revision: Uuid,
+    action: &Action,
+) -> Result<Completion> {
+    let project = job.memory_project(context, original, revision)?;
+    let root = project.pin(context)?;
+    let authorize = || {
+        if storage::read(context, state).map_err(io_error)?.as_ref() != original {
+            return Err(Error::Conflict);
+        }
+        job.check_project(context, Some(&project))
+    };
+    #[cfg(test)]
+    let pause = |stage| match stage {
+        WriteStage::BeforeCommitValidation => job.broker.pause(&job.broker.before_commit),
+        WriteStage::AuthorizedBeforePlacement => {}
+        WriteStage::AfterReplacement => job.broker.pause(&job.broker.after_commit),
+    };
+    let reply = operate(
+        context,
+        root,
+        job.scope.pane_id,
+        job.deadline,
+        action,
+        &authorize,
+        #[cfg(test)]
+        Some(&pause),
+    )?;
+    Ok(Completion::memory(reply, project))
 }

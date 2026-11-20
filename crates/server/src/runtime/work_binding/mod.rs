@@ -1,6 +1,6 @@
 //! An owned, bounded service for the local conversation's work binding.
 mod document;
-mod memory;
+pub(super) mod memory;
 mod storage;
 mod transaction;
 

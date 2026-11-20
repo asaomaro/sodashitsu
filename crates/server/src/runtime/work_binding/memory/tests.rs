@@ -468,6 +468,14 @@ async fn work_memory_does_not_prepare_in_a_symlinked_stage_and_keeps_reads_avail
     fs::rename(&staging, staging.with_file_name("previous-stage")).unwrap();
     std::os::unix::fs::symlink(&unsafe_target, &staging).unwrap();
 
+    let unchanged = notes
+        .execute(write("memo", "old", Some(original.clone())))
+        .await;
+    assert_eq!(written(unchanged.unwrap()).as_str(), original.as_str());
+    assert!(matches!(
+        notes.execute(write("memo", "new", None)).await,
+        Err(Error::Conflict)
+    ));
     assert!(matches!(
         notes
             .execute(write("memo", "may not be written", Some(original)))
@@ -478,5 +486,156 @@ async fn work_memory_does_not_prepare_in_a_symlinked_stage_and_keeps_reads_avail
         matches!(notes.read("memo").await, Ok(MemoReply::Read { text, .. }) if text.as_str() == "old")
     );
     assert_eq!(fs::read_dir(&unsafe_target).unwrap().count(), 1);
+    notes.f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_memory_file_lease_orders_independent_owners_before_version_check() {
+    use crate::runtime::work_binding::memory::{self, WriteStage};
+    use sodashitsu_persist::{
+        TargetEffect,
+        operation::{CancelDecision, OperationPool, Outcome},
+    };
+    use std::{
+        sync::{
+            Mutex,
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
+        time::Duration,
+    };
+
+    let notes = Notes::new().await;
+    let directory = notes.directory();
+    let old = written(notes.execute(write("notes.md", "old", None)).await.unwrap());
+    let pool = OperationPool::new();
+    let pane = notes.f.pane;
+    let (entered, authorized) = tokio::sync::oneshot::channel();
+    let (place, awaiting_placement) = mpsc::channel();
+    let (entered_readback, replaced) = tokio::sync::oneshot::channel();
+    let (readback, awaiting_readback) = mpsc::channel();
+    let first_root = notes.root.clone();
+    let first_input = write("notes.md", "first", Some(old.clone()));
+    let is_authorized = Arc::new(AtomicBool::new(true));
+    let first_authority = is_authorized.clone();
+    let first = pool
+        .start(Duration::from_secs(5), move |context| {
+            let root = sodashitsu_workspace_files::open_project(context, &first_root).unwrap();
+            let entered = Mutex::new(Some(entered));
+            let entered_readback = Mutex::new(Some(entered_readback));
+            let pause = |stage| match stage {
+                WriteStage::BeforeCommitValidation => {}
+                WriteStage::AuthorizedBeforePlacement => {
+                    entered.lock().unwrap().take().unwrap().send(()).unwrap();
+                    let _ = awaiting_placement.recv_timeout(Duration::from_secs(3));
+                }
+                WriteStage::AfterReplacement => {
+                    entered_readback
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .unwrap()
+                        .send(())
+                        .unwrap();
+                    let _ = awaiting_readback.recv_timeout(Duration::from_secs(3));
+                }
+            };
+            let authorize = || {
+                first_authority
+                    .load(Ordering::Acquire)
+                    .then_some(())
+                    .ok_or(Error::Unauthorized)
+            };
+            Ok(memory::operate(
+                context,
+                root,
+                pane,
+                context.deadline(),
+                &first_input,
+                &authorize,
+                Some(&pause),
+            ))
+        })
+        .unwrap();
+    let wait = Duration::from_secs(2);
+    tokio::time::timeout(wait, authorized)
+        .await
+        .unwrap()
+        .unwrap();
+    let completed = first.cancellation();
+    assert_eq!(completed.cancel(), CancelDecision::CommitInProgress);
+    drop(first);
+    is_authorized.store(false, Ordering::Release);
+
+    let contend = |version| {
+        let root = notes.root.clone();
+        let input = write("notes.md", "competitor", Some(version));
+        pool.start(Duration::from_millis(450), move |context| {
+            let root = sodashitsu_workspace_files::open_project(context, &root).unwrap();
+            Ok(memory::operate(
+                context,
+                root,
+                pane,
+                context.deadline(),
+                &input,
+                &|| Ok(()),
+                None,
+            ))
+        })
+        .unwrap()
+    };
+    let before_placement = contend(old.clone()).wait().await;
+    place.send(()).unwrap();
+    tokio::time::timeout(wait, replaced).await.unwrap().unwrap();
+
+    let MemoReply::Read {
+        content_version: version,
+        ..
+    } = notes.read("notes.md").await.unwrap()
+    else {
+        panic!("expected the placed memo");
+    };
+    assert_eq!(
+        version.as_str(),
+        sodashitsu_workspace_files::Version::of(b"first").as_str()
+    );
+    let before_readback = contend(version.clone()).wait().await;
+    readback.send(()).unwrap();
+    let stopped = |result| {
+        matches!(
+            result,
+            Outcome::TimedOut(_) | Outcome::Finished(Ok(Err(Error::Unavailable)))
+        )
+    };
+    assert!(
+        stopped(before_placement),
+        "the competitor reached placement with the old version while it was leased"
+    );
+    assert!(
+        stopped(before_readback),
+        "the competitor used the new version before the first owner's physical readback"
+    );
+
+    let settled = tokio::time::timeout(wait, completed.settled())
+        .await
+        .unwrap();
+    assert_eq!(settled.effect, TargetEffect::Replaced);
+    assert_eq!(fs::read(directory.join("notes.md")).unwrap(), b"first");
+    assert!(matches!(
+        notes
+            .execute(write("notes.md", "from old version", Some(old)))
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        notes
+            .execute(write("notes.md", "after first", Some(version)))
+            .await,
+        Ok(MemoReply::Written { .. })
+    ));
+    assert_eq!(
+        fs::read(directory.join("notes.md")).unwrap(),
+        b"after first"
+    );
     notes.f.finish().await;
 }

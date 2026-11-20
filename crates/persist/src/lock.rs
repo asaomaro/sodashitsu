@@ -153,6 +153,11 @@ mod linux {
         mark: Vec<u8>,
         released: bool,
     }
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Acquisition {
+        Created,
+        Locked,
+    }
     impl std::fmt::Debug for LockLease<'_> {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.debug_struct("LockLease")
@@ -166,6 +171,16 @@ mod linux {
             parent: &'op ParentDir<'op>,
             target: &Path,
             options: LockOptions,
+        ) -> Result<Self> {
+            Self::acquire_with(context, parent, target, options, |_| {})
+        }
+
+        fn acquire_with(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            target: &Path,
+            options: LockOptions,
+            observe: impl Fn(Acquisition),
         ) -> Result<Self> {
             file::check_context(parent.context, context)?;
             file::basename(target)?;
@@ -195,36 +210,43 @@ mod linux {
                 ) {
                     Ok(fd) => {
                         let file = File::from(fd);
-                        let setup: Result<(Flock<File>, Identity)> = (|| {
+                        let meta = file::descriptor_metadata(&file)
+                            .inspect_err(|error| context.cleanup_failed(error.os_code))?;
+                        observe(Acquisition::Created);
+                        let preserve_error = |file, error| {
+                            if let Err(cleanup) =
+                                remove_unclaimed(file, parent, &name, meta.identity)
+                            {
+                                context.cleanup_failed(cleanup.os_code);
+                            }
+                            error
+                        };
+                        let setup: Result<()> = (|| {
                             context.ensure_live()?;
-                            let meta = file::descriptor_metadata(&file)?;
                             check_meta(meta)?;
                             context.ensure_live()?;
                             fchmod(&file, Mode::S_IRUSR | Mode::S_IWUSR)
                                 .map_err(|e| os(e, Stage::Lock))?;
-                            context.ensure_live()?;
-                            let guard = Flock::lock(file, FlockArg::LockExclusiveNonblock)
-                                .map_err(|(_, e)| os(e, Stage::Lock))?;
-                            Ok((guard, meta.identity))
+                            context.ensure_live()
                         })();
-                        let (guard, identity) = match setup {
-                            Ok(value) => value,
-                            Err(e) => {
-                                context.cleanup_failed(e.os_code);
-                                return Err(e);
-                            }
-                        };
+                        if let Err(error) = setup {
+                            return Err(preserve_error(file, error));
+                        }
+                        let guard = Flock::lock(file, FlockArg::LockExclusiveNonblock).map_err(
+                            |(file, error)| preserve_error(file, os(error, Stage::Lock)),
+                        )?;
                         let mut lease = Self {
                             context,
                             parent,
                             target: target.to_owned(),
                             name: name.clone(),
                             guard,
-                            identity,
-                            mark: mark.clone(),
+                            identity: meta.identity,
+                            mark: Vec::with_capacity(mark.len()),
                             released: false,
                         };
-                        let mut remaining = lease.mark.as_slice();
+                        observe(Acquisition::Locked);
+                        let mut remaining = mark.as_slice();
                         while !remaining.is_empty() {
                             context.ensure_live()?;
                             match lease.guard.write(remaining) {
@@ -234,7 +256,10 @@ mod linux {
                                         Stage::Lock,
                                     ));
                                 }
-                                Ok(n) => remaining = &remaining[n..],
+                                Ok(n) => {
+                                    lease.mark.extend_from_slice(&remaining[..n]);
+                                    remaining = &remaining[n..];
+                                }
                                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                                 Err(e) => return Err(file::io(e, Stage::Lock)),
                             }
@@ -300,6 +325,25 @@ mod linux {
             result
         }
     }
+    fn remove_unclaimed(
+        file: File,
+        parent: &ParentDir<'_>,
+        name: &Path,
+        owned: Identity,
+    ) -> Result<()> {
+        // A stale-lock collector can replace this name once it acquires the flock.
+        let _guard = Flock::lock(file, FlockArg::LockExclusiveNonblock)
+            .map_err(|(_, error)| os(error, Stage::Cleanup))?;
+        match identity_at(&parent.file, name) {
+            Ok(current) if current == owned => {
+                unlinkat(&parent.file, name, UnlinkatFlags::NoRemoveDir)
+                    .map_err(|error| os(error, Stage::Cleanup))
+            }
+            Ok(_) => Err(error(Kind::LockLost)),
+            Err(error) if error.os_code == Some(nix::libc::ENOENT) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
     impl Drop for LockLease<'_> {
         fn drop(&mut self) {
             if !self.released
@@ -312,6 +356,115 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::operation::{CancelDecision, OperationPool, Outcome};
+
+        async fn cancellation_releases_a_partial_acquisition(stage: Acquisition) {
+            let root = std::env::temp_dir().join(random_name("soda-lock-acquire-").unwrap());
+            std::fs::create_dir(&root).unwrap();
+            let pool = OperationPool::new();
+            let wait = Duration::from_secs(3);
+            let worker_root = root.clone();
+            let (entered, observed) = tokio::sync::oneshot::channel();
+            let (release, resume) = std::sync::mpsc::channel();
+            let operation = pool
+                .start(wait, move |context| {
+                    let parent = ParentDir::open(context, &worker_root)?;
+                    let entered = std::cell::RefCell::new(Some(entered));
+                    LockLease::acquire_with(
+                        context,
+                        &parent,
+                        Path::new("memo"),
+                        LockOptions::default(),
+                        |current| {
+                            if current == stage {
+                                entered.borrow_mut().take().unwrap().send(()).unwrap();
+                                let _ = resume.recv_timeout(wait);
+                            }
+                        },
+                    )?
+                    .release()
+                })
+                .unwrap();
+            tokio::time::timeout(wait, observed).await.unwrap().unwrap();
+            let monitor = operation.cancellation();
+            assert_eq!(monitor.cancel(), CancelDecision::Cancelled);
+            release.send(()).unwrap();
+            assert!(matches!(operation.wait().await, Outcome::Cancelled(_)));
+            let settlement = tokio::time::timeout(wait, monitor.settled()).await.unwrap();
+            assert!(
+                !root.join("memo.lock").exists(),
+                "unfinished acquisition left a lock"
+            );
+            assert!(!settlement.cleanup_incomplete);
+
+            let next_root = root.clone();
+            let next = pool
+                .start(wait, move |context| {
+                    let parent = ParentDir::open(context, &next_root)?;
+                    LockLease::acquire(context, &parent, Path::new("memo"), LockOptions::default())?
+                        .release()
+                })
+                .unwrap();
+            assert!(matches!(next.wait().await, Outcome::Finished(Ok(()))));
+            std::fs::remove_dir(root).unwrap();
+        }
+
+        #[tokio::test]
+        async fn cancellation_after_create_removes_the_unclaimed_lock() {
+            cancellation_releases_a_partial_acquisition(Acquisition::Created).await;
+        }
+
+        #[tokio::test]
+        async fn cancellation_before_marker_removes_the_uninitialized_lock() {
+            cancellation_releases_a_partial_acquisition(Acquisition::Locked).await;
+        }
+
+        #[tokio::test]
+        async fn cancellation_leaves_the_name_while_another_collector_has_the_flock() {
+            let root = std::env::temp_dir().join(random_name("soda-lock-collector-").unwrap());
+            std::fs::create_dir(&root).unwrap();
+            let pool = OperationPool::new();
+            let wait = Duration::from_secs(3);
+            let worker_root = root.clone();
+            let (entered, observed) = tokio::sync::oneshot::channel();
+            let (release, resume) = std::sync::mpsc::channel();
+            let operation = pool
+                .start(wait, move |context| {
+                    let parent = ParentDir::open(context, &worker_root)?;
+                    let entered = std::cell::RefCell::new(Some(entered));
+                    LockLease::acquire_with(
+                        context,
+                        &parent,
+                        Path::new("memo"),
+                        LockOptions::default(),
+                        |current| {
+                            if current == Acquisition::Created {
+                                entered.borrow_mut().take().unwrap().send(()).unwrap();
+                                let _ = resume.recv_timeout(wait);
+                            }
+                        },
+                    )?
+                    .release()
+                })
+                .unwrap();
+            tokio::time::timeout(wait, observed).await.unwrap().unwrap();
+            let name = root.join("memo.lock");
+            let collector =
+                Flock::lock(File::open(&name).unwrap(), FlockArg::LockExclusiveNonblock).unwrap();
+            let monitor = operation.cancellation();
+            assert_eq!(monitor.cancel(), CancelDecision::Cancelled);
+            release.send(()).unwrap();
+            assert!(matches!(operation.wait().await, Outcome::Cancelled(_)));
+            tokio::time::timeout(wait, monitor.settled()).await.unwrap();
+            assert!(
+                name.is_file(),
+                "cancellation unlinked a lock held by another collector"
+            );
+            std::fs::remove_file(name).unwrap();
+            drop(collector);
+            std::fs::remove_dir(root).unwrap();
+        }
+
         #[test]
         fn owner_loss_is_rejected_even_with_unchanged_identity_and_times() {
             let own = file::current_uid().unwrap();
