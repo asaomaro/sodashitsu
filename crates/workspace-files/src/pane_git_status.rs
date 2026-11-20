@@ -23,7 +23,7 @@ const REPLY_LIMITS: Limits = Limits {
     max_nodes: 3 * LIST_ENTRIES + 16,
 };
 
-fn parse(line: &[u8], limits: Limits, fields: usize) -> Option<Value> {
+pub(super) fn parse(line: &[u8], limits: Limits, fields: usize) -> Option<Value> {
     let raw = line.strip_suffix(b"\n")?;
     if raw.contains(&b'\n') {
         return None;

@@ -92,6 +92,7 @@ pub enum Operation {
     ProjectEditSave,
     ProjectEditStatus,
     ProjectGitStatus,
+    ProjectGitHistory,
     ProjectGitWorktreeDiff,
 }
 
@@ -106,6 +107,7 @@ impl Operation {
                 | Self::ProjectEditSave
                 | Self::ProjectEditStatus
                 | Self::ProjectGitStatus
+                | Self::ProjectGitHistory
                 | Self::ProjectGitWorktreeDiff
         )
     }
@@ -133,6 +135,7 @@ impl Request {
             "operator_project_edit_save" if fields.len() == 5 => Operation::ProjectEditSave,
             "operator_project_edit_status" if fields.len() == 5 => Operation::ProjectEditStatus,
             "operator_project_git_status" if fields.len() == 5 => Operation::ProjectGitStatus,
+            "operator_project_git_history" if fields.len() == 5 => Operation::ProjectGitHistory,
             "operator_project_git_worktree_diff" if fields.len() == 5 => {
                 Operation::ProjectGitWorktreeDiff
             }
@@ -160,6 +163,7 @@ impl Request {
             Operation::ProjectEditSave => "operator_project_edit_save",
             Operation::ProjectEditStatus => "operator_project_edit_status",
             Operation::ProjectGitStatus => "operator_project_git_status",
+            Operation::ProjectGitHistory => "operator_project_git_history",
             Operation::ProjectGitWorktreeDiff => "operator_project_git_worktree_diff",
         };
         let mut message = value!({
@@ -351,6 +355,7 @@ mod tests {
             Operation::ProjectEditSave,
             Operation::ProjectEditStatus,
             Operation::ProjectGitStatus,
+            Operation::ProjectGitHistory,
             Operation::ProjectGitWorktreeDiff,
         ] {
             let mut request = fixture();
