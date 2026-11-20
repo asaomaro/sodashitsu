@@ -156,3 +156,32 @@ thread 'linux::tests::tracked_split_stops_remaining_body_after_unreviewed_physic
  right: Partial(11776)
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.45s
 ```
+
+## 最終レビュー後の配布再検証 · abc2e05
+
+修正を含む隔離worktreeの配布ビルドで、予約コア24件、予約と実PTY24件を通した。可視範囲と物理出力を確認する新しい条件のもとで、実Claude Code・実Codexの手動とログアウト後の自動が各1件、元の会話へ一度だけ届いた。停止、同じIDの復元、新しいIDの次回配信と、既存の公式Stop・長時間待機後の追加入力も成功した。実Codexの下書き保護を再確認した。
+
+サーバーライブラリの配布プロファイルは892件成功、既定の除外8件。aidevの配布スモークは3本通過した。設定は元に戻し、隔離worktreeの追跡ファイルは変更なし。
+
+```text
+test result: ok. 892 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 213.81s
+```
+
+```json
+{"restored_without_replay": "b2298376-322c-422c-ad75-c0f545ab2cd9", "next_schedule_delivery": "82f1d94e-9c2a-49a7-81e0-141f2ed7f993"}
+{"engine": "codex", "sdk": "rust", "schedule_run_id": "0489183b-c4fc-45f5-9c99-922c08fd4d61", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "codex", "sdk": "node", "schedule_run_id": "b41df1fe-01f6-4740-a072-0067d2ffab31", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "claude", "sdk": "rust", "schedule_run_id": "db02ea71-8f10-4b86-b850-f027ac9c6676", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "claude", "sdk": "node", "schedule_run_id": "373e6516-755e-4ff6-84f7-d95383438ba7", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+{"sdk": "rust", "official_idle_wait_seconds": 2.176}
+{"sdk": "node", "official_idle_wait_seconds": 2.372}
+{"sdk": "rust", "official_idle_wait_seconds": 17.204}
+{"sdk": "node", "official_idle_wait_seconds": 17.252}
+```
+
+同じ配布バイナリへの追加試験で、自動予約を二行の日本語混在本文に変えた。両エンジンで一度ずつ同じ本文をモデル入口で観測した。
+
+```json
+{"engine": "codex", "sdk": "node", "schedule_run_id": "40c3342f-54dd-4067-85bc-4b5eda23ebbc", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "claude", "sdk": "node", "schedule_run_id": "92465c4c-783d-428c-b91c-8043a3abff1a", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+```
