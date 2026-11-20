@@ -1,0 +1,53 @@
+{
+  "product_head": "af6a8d4821b999e53a23ee494e98379b27585955",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 6,
+  "rust_groups": [
+    6
+  ],
+  "actual_a": [
+    {
+      "actual_open_ssh_project_exec_a": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "b_fixed_cwd_and_both_streams": 4,
+      "execution_deadline_reaps": 2,
+      "ctrl_c_reaps_same_id": 2,
+      "standalone_cancel_reaps_same_id": 2,
+      "lost_receipt_recovers_once": 2,
+      "reused_id_with_other_input_does_not_adopt_old_result": 2,
+      "physical_disconnect_reaps_and_refuses": 2,
+      "held_login_survives_approval_window": true,
+      "short_channel_slots_are_free_during_long_execution": true,
+      "invalid_cwd_and_other_operator_denied": true
+    }
+  ],
+  "actual_b": [
+    {
+      "actual_open_ssh_project_exec_b": true,
+      "sdk_runs": [
+        "rust",
+        "node"
+      ],
+      "lost_http_response_recovers_once": true,
+      "fixed_cwd_and_both_streams": true,
+      "per_stream_limit": 65536,
+      "deadline_reaped_after_wire_submission": 2,
+      "retired_circuit_reaped_pids": 2,
+      "two_live_slots_cancel_and_reuse": true,
+      "different_live_input_checks": 12,
+      "link_disconnect_reaps_and_denies_old_scope": true,
+      "foreign_actor_generic_and_public_routes_denied": true
+    }
+  ],
+  "log_sha256": "24459376525b5e19fc3d599fb26d75285c15e5915a7652dbcdc64c53b3974bf1"
+}

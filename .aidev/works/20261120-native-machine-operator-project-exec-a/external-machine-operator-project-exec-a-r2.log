@@ -1,0 +1,10 @@
+smoke: 20261120-native-machine-operator-project-exec-a
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodactl --bin sodactl project_exec && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec_a.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE"
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+
+{"actual_open_ssh_project_exec_a": true, "sdk_ptys": ["rust", "node", "rust", "node"], "b_fixed_cwd_and_both_streams": 4, "execution_deadline_reaps": 2, "ctrl_c_reaps_same_id": 2, "standalone_cancel_reaps_same_id": 2, "lost_receipt_recovers_once": 2, "reused_id_with_other_input_does_not_adopt_old_result": 2, "physical_disconnect_reaps_and_refuses": 2, "held_login_survives_approval_window": true, "short_channel_slots_are_free_during_long_execution": true, "invalid_cwd_and_other_operator_denied": true}
+{"actual_open_ssh_project_exec_b": true, "sdk_runs": ["rust", "node"], "lost_http_response_recovers_once": true, "fixed_cwd_and_both_streams": true, "per_stream_limit": 65536, "deadline_reaped_after_wire_submission": 2, "retired_circuit_reaped_pids": 2, "two_live_slots_cancel_and_reuse": true, "different_live_input_checks": 12, "link_disconnect_reaps_and_denies_old_scope": true, "foreign_actor_generic_and_public_routes_denied": true}
+smoke: pass (exit 0)

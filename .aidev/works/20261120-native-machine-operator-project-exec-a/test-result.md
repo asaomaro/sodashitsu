@@ -83,3 +83,11 @@ Traceback (most recent call last):
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: b'HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncache-control: no-store\r\nconnection: close\r\ncontent-length: 235\r\ndate: Fri, 20 Nov 2026 05:32:43 GMT'
 ```
+
+## 最終レビュー後の再検証
+
+配布用の `af6a8d4821b999e53a23ee494e98379b27585955` で、CLIの実行テスト6件と、A/B両方の実OpenSSH試験が通過した。Aでは両SDKからのCtrl+C、Bでは実行中の子にコマンド・作業位置・期限の不一致を指定した照会と停止12件の拒否を確認した。入力が一致する停止では両方の子を回収した。新しい差分はCLIの停止処理、文書と試験のため、R1のサーバー・SDK・ファイル操作の検証を併用した。 [生ログ](external-machine-operator-project-exec-a-r2.log) [証跡](external-machine-operator-project-exec-a-r2.json)
+
+```text
+smoke: pass (exit 0)
+```
