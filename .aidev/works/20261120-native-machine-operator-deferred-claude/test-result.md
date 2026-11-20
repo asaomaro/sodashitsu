@@ -222,3 +222,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 875 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## 受け入れ
+
+`8025e4c` の独立worktreeで、長時間待機、従来の実入力、実画面観測の三系統が `aidev smoke` で成功。起動用Rustの操作・観測試験56件と、プロトコル・PTY・観測の144件を確認した。`a5b25bf` の独立worktreeでは変更した長時間待機を再実行し、両SDKで公式通知から17秒以上経過した同じ会話に一回ずつ届いた。観測枠の競合試験も成功した。
