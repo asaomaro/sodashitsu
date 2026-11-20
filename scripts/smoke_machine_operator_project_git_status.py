@@ -15,6 +15,9 @@ import smoke_machine_ssh as ssh
 
 PATH = "/api/v1/internal/work/operator-project-git-status"
 NORMAL = "/api/v1/files/git-status"
+DIFF = "/api/v1/internal/work/operator-project-git-worktree-diff"
+NORMAL_DIFF = "/api/v1/files/git-worktree-diff"
+DIFF_REQUEST_BYTES = 16 * 1024
 GIT_REPLY_BYTES = 3 * 1024 * 1024
 REQUEST_BYTES = 4 * 1024
 
@@ -28,8 +31,8 @@ def git(root, env, *args):
     return completed.stdout
 
 
-def query(bridge, realm, request, expected=200, *, kind="operator-requests", method="POST"):
-    reply = bridge.http(realm, PATH, method, request, kind=kind,
+def query(bridge, realm, request, expected=200, *, kind="operator-requests", method="POST", route=PATH):
+    reply = bridge.http(realm, route, method, request, kind=kind,
                         max_reply=GIT_REPLY_BYTES + 8192)
     headers, divider, body = reply.partition(b"\r\n\r\n")
     assert divider and headers.split(b" ", 2)[1] == str(expected).encode(), headers
@@ -39,10 +42,45 @@ def query(bridge, realm, request, expected=200, *, kind="operator-requests", met
         assert set(value) == {"error"}
         return None
     assert b"cache-control: no-store" in headers.lower()
-    assert set(value) == {"workspace_id", "request_id", "run_id", "read_id", "result"}
-    for key in ("workspace_id", "request_id", "run_id", "read_id"):
+    correlation = {"workspace_id", "request_id", "run_id", "read_id"}
+    if route == DIFF:
+        correlation.update({"mode", "path"})
+    assert set(value) == correlation | {"result"}
+    for key in correlation:
         assert value[key] == request[key]
     return value["result"]
+
+
+def check_diff(bridge, realm, foreign, scope, url, cookie):
+    for mode, selected, expected_status, expected_text in (
+        ("staged", None, "diff", "+staged contents"),
+        ("unstaged", None, "diff", "+working tree"),
+        ("unstaged", "tracked.md", "diff", "+working tree"),
+        ("unstaged", "untracked.txt", "untracked", "untracked contents"),
+        ("staged", "untracked.txt", "diff", ""),
+    ):
+        selection = dict(mode=mode, path=selected)
+        request = dict(scope, **selection, read_id=str(uuid.uuid4()))
+        result = query(bridge, realm, request, route=DIFF)
+        status, _, normal = ssh.http(url, "POST", NORMAL_DIFF,
+                                    dict(workspace_id=scope["workspace_id"], **selection), cookie)
+        assert status == 200
+        assert result == {"status": normal["status"], "patch": normal["patch"]}
+        assert result["status"] == expected_status and expected_text in result["patch"]
+        assert "adjacent change" not in result["patch"] and "outside.md" not in result["patch"]
+        if not expected_text:
+            assert result["patch"] == ""
+        if expected_status == "untracked":
+            assert result["patch"] == expected_text
+
+    request = dict(scope, mode="unstaged", path="tracked.md", read_id=str(uuid.uuid4()))
+    query(bridge, foreign, request, 404, route=DIFF)
+    query(bridge, realm, request, 404, kind="http", route=DIFF)
+    query(bridge, realm, request, 404, method="GET", route=DIFF)
+    query(bridge, realm, dict(request, run_id=str(uuid.uuid4())), 404, route=DIFF)
+    query(bridge, realm, dict(request, args=["--no-index"]), 400, route=DIFF)
+    query(bridge, realm, dict(request, path="../outside.md"), 400, route=DIFF)
+    query(bridge, realm, dict(request, path="x" * DIFF_REQUEST_BYTES), 413, route=DIFF)
 
 
 def seed_repository(root, env):
@@ -80,6 +118,8 @@ def main():
             "GIT_CONFIG_NOSYSTEM": "1",
         }
         repository, project = seed_repository(root, env)
+        targets = [*project.iterdir(), repository / "outside.md"]
+        original_files = {path: path.read_bytes() for path in targets}
         original_index = (repository / ".git/index").read_bytes()
         original_head = git(repository, env, "rev-parse", "HEAD")
         state = root / "B"
@@ -92,6 +132,7 @@ def main():
             try:
                 cookie = login(url, token)
                 assert ssh.http(url, "POST", PATH, {}, cookie)[0] == 404
+                assert ssh.http(url, "POST", DIFF, {}, cookie)[0] == 404
                 status, _, ordinary = ssh.http(url, "POST", NORMAL, {"workspace_id": workspace}, cookie)
                 assert status == 200
                 check_changes(ordinary)
@@ -112,6 +153,7 @@ def main():
                         query(bridge, realm, dict(request, args=["status"]), 400)
                         query(bridge, realm, dict(request, run_id=str(uuid.uuid4())), 404)
                         query(bridge, realm, dict(request, claim="0" * 63 + "1"), 404)
+                        check_diff(bridge, realm, foreign, scope, url, cookie)
                         scopes.append(request)
                     query(bridge, realm, dict(scopes[0], path="x" * REQUEST_BYTES), 413)
                     moved = project.with_name("previous-project")
@@ -129,6 +171,7 @@ def main():
                 peer.close()
             server.send_signal(signal.SIGTERM)
             assert server.wait(timeout=15) == 0 and server.stderr.read() == b""
+        assert {path: path.read_bytes() for path in targets} == original_files
         assert (repository / ".git/index").read_bytes() == original_index
         assert git(repository, env, "rev-parse", "HEAD") == original_head
         assert not (repository / ".git/index.lock").exists()
@@ -138,6 +181,8 @@ def main():
         "public_generic_and_foreign_denied": True, "method_and_arguments_denied": True,
         "oversized_input_denied": True, "replacement_and_restored_request_denied": True,
         "index_and_head_preserved": True,
+        "actual_open_ssh_project_git_worktree_diff_b": True, "git_worktree_diff_cases": 10,
+        "git_worktree_diff_preserves_files": True,
     }))
 
 

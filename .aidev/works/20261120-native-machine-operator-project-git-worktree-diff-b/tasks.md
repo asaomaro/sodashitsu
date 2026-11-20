@@ -18,7 +18,7 @@
   AC: AC1, AC2, AC3, AC4
   点検: 元の認証、公開前の物理PJとGitメタデータ、既存の経路と共有期限。
   検証: 実端末Actorの許可、別Actor・任意引数・汎用HTTPの拒否、元PJの途中差し替え。
-- [ ] T4: 実OpenSSHと実Gitで差分を検証する。
+- [x] T4: 実OpenSSHと実Gitで差分を検証する。
   対象: 隔離Bの実プロセス試験、実Rust・Node.jsの元依頼、通常Gitとの照合。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4
