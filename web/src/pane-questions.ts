@@ -17,7 +17,8 @@ export interface QuestionOrigin {
   pane_label: string | null;
 }
 export interface QuestionSummary { id: UUID; origin: QuestionOrigin }
-interface QuestionFields { id: string; label: string; required: boolean; help?: string }
+type Conditions = Record<string, string[]>;
+interface QuestionFields { id: string; label: string; required: boolean; help?: string; show_if?: Conditions }
 interface Choice { value: string; label: string }
 interface Row extends Choice { default?: string }
 export type Question = QuestionFields & (
@@ -123,11 +124,20 @@ function orderedChoices(value: unknown, accepted: Set<string>): string[] {
     .map(item => choiceId(item, accepted)), id => id);
 }
 
+function conditions(value: unknown): Conditions {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+  const result: Conditions = Object.create(null);
+  for (const [id, candidates] of Object.entries(value)) {
+    result[identifier(id)] = boundedArray(candidates, 1, 2048).map(candidate => text(candidate, FORM_BYTES));
+  }
+  return result;
+}
+
 function question(value: unknown): Question {
   if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'type')) invalid();
   const kind = (value as Record<string, unknown>).type;
   const required = ['id', 'label', 'type', 'required'];
-  const optional = ['help'];
+  const optional = ['help', 'show_if'];
   switch (kind) {
     case 'text': break;
     case 'edit': optional.push('text', 'rows', 'mono'); break;
@@ -147,6 +157,7 @@ function question(value: unknown): Question {
     label: label(raw.label),
     required: raw.required,
     ...(Object.hasOwn(raw, 'help') ? { help: questionText(raw.help, 1024, true) } : {}),
+    ...(Object.hasOwn(raw, 'show_if') ? { show_if: conditions(raw.show_if) } : {}),
   };
   if (kind === 'text') return { ...common, type: kind };
   if (kind === 'edit') {
@@ -191,6 +202,8 @@ function form(value: unknown): QuestionForm {
     questions: unique(boundedArray(raw.questions, 1, 12).map(question), item => item.id),
     ...(Object.hasOwn(raw, 'intro') ? { intro: questionText(raw.intro, 1024, true) } : {}),
   };
+  const ids = new Set(form.questions.map(field => field.id));
+  if (form.questions.some(field => Object.keys(field.show_if ?? {}).some(id => !ids.has(id)))) invalid();
   if (encoder.encode(JSON.stringify(form)).length > FORM_BYTES) invalid();
   return form;
 }
@@ -224,13 +237,34 @@ export function initialQuestionAnswers(form?: QuestionForm): QuestionAnswers {
   return draft;
 }
 
+export function visibleQuestions(form: QuestionForm, answers: QuestionAnswers): Question[] {
+  const visible: Question[] = [];
+  const seen = new Map<string, string | string[]>();
+  for (const field of form.questions) {
+    const matches = Object.entries(field.show_if ?? {}).every(([id, candidates]) => {
+      const given = seen.get(id);
+      return candidates.some(candidate => Array.isArray(given) ? given.includes(candidate) : given === candidate);
+    });
+    if (!matches) continue;
+    visible.push(field);
+    if (!Object.hasOwn(answers, field.id)) continue;
+    const answer = answers[field.id];
+    if (typeof answer === 'string' && (field.type !== 'text' || answer !== '' || field.required)) {
+      seen.set(field.id, field.type === 'edit' ? answer.replace(/\p{White_Space}+$/u, '') : answer);
+    } else if (Array.isArray(answer)) {
+      seen.set(field.id, answer);
+    }
+  }
+  return visible;
+}
+
 export function questionResponse(item: PendingQuestion, answers?: QuestionAnswers): QuestionResponse {
   const base = { id: item.question.id, run_id: item.question.origin.run_id };
   if (answers === undefined) return { ...base, action: 'cancel' };
   const fields = new Set(item.form.questions.map(field => field.id));
   if (Object.keys(answers).some(id => !fields.has(id))) invalid();
   const checked: QuestionAnswers = Object.create(null);
-  for (const field of item.form.questions) {
+  for (const field of visibleQuestions(item.form, answers)) {
     if (!Object.hasOwn(answers, field.id)) {
       if (field.required || field.type === 'edit' || field.type === 'rank' || field.type === 'table') invalid();
       continue;

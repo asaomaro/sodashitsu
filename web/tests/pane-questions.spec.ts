@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
@@ -114,6 +115,108 @@ test('an existing dialog stays, closing leaves the question pending, and explici
   await dialog.getByRole('button', { name: '質問を取り消す' }).click();
   await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
   await expect(dialog).not.toBeVisible();
+});
+
+test('conditional draft, focus and server rejection are observed through the actual CLI and browser', async ({ page, soda }) => {
+  const fields = [
+    { id: 'early', type: 'text', label: '後続ID', required: true, show_if: { mode: 'api' } },
+    { id: 'mode', type: 'single', label: '方式', required: true,
+      options: [{ value: 'api', label: 'API' }, { value: 'file', label: 'File' }] },
+    { id: 'tags', type: 'multi', label: '区分', required: true,
+      options: [{ value: 'code', label: 'コード' }, { value: 'docs', label: '文書' }] },
+    { id: 'detail', type: 'edit', label: '詳細', required: true, text: '初期値', show_if: { mode: 'api', tags: ['code', 'docs'] } },
+    { id: 'follow', type: 'text', label: '追加メモ', required: true, show_if: { detail: '続ける' } },
+  ];
+  for (const show_if of [{ unknown: 'api' }, { mode: 1 }]) {
+    const result = spawnSync(sodactl, ['ask'], {
+      input: JSON.stringify({ title: 'invalid', questions: [{ ...fields[0], show_if }, fields[1]] }),
+      encoding: 'utf8',
+      timeout: 3000,
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('invalid pane question definition');
+  }
+
+  let invalidAnswer: 'omitRequired' | 'addHidden' | null = null;
+  const originalAnswers: unknown[] = [];
+  const wire = frames(page);
+  await page.routeWebSocket('**/api/v1/ws', socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(message => {
+      if (invalidAnswer && typeof message === 'string') {
+        const frame = JSON.parse(message);
+        if (frame.method === 'question_respond') {
+          originalAnswers.push(structuredClone(frame.params.answers));
+          if (invalidAnswer === 'addHidden') frame.params.answers.detail = 'hidden answer';
+          else delete frame.params.answers.detail;
+          invalidAnswer = null;
+          server.send(JSON.stringify(frame));
+          return;
+        }
+      }
+      server.send(message);
+    });
+    server.onMessage(message => socket.send(message));
+  });
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const run = await launch(page, soda, '条件付き質問', 25000, false, fields);
+  const dialog = questionDialog(page);
+  const heading = dialog.getByRole('heading', { name: 'ペインからの質問' });
+  const mode = dialog.getByRole('combobox', { name: '方式' });
+  const detail = dialog.getByRole('textbox', { name: '詳細' });
+  const follow = dialog.getByRole('textbox', { name: '追加メモ' });
+  const answer = dialog.getByRole('button', { name: '回答を送る' });
+  await expect(heading).toBeFocused();
+  await mode.selectOption('api');
+  await expect(detail).toHaveCount(0);
+  await dialog.getByLabel('文書').check();
+  await expect(dialog.getByRole('textbox', { name: '後続ID' })).toHaveCount(0);
+  await expect(detail).toHaveValue('初期値');
+  await detail.fill('続ける\n');
+  await expect(follow).toBeVisible();
+  await follow.fill('下書き');
+  await mode.evaluate(element => {
+    const control = element as HTMLSelectElement;
+    control.value = 'file';
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(heading).toBeFocused();
+  await expect(follow).toHaveCount(0);
+  await mode.selectOption('api');
+  await expect(follow).toHaveValue('下書き');
+  await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(await run.result()).toBeNull();
+  await page.getByRole('button', { name: '質問 (1)', exact: true }).click();
+  await mode.selectOption('api');
+  await dialog.getByLabel('文書').check();
+  await expect(detail).toHaveValue('初期値');
+  await expect(follow).toHaveCount(0);
+  invalidAnswer = 'omitRequired';
+  await answer.click();
+  await expect(dialog.getByRole('alert')).toContainText('必須の回答');
+  expect(originalAnswers[0]).toEqual({ mode: 'api', tags: ['docs'], detail: '初期値' });
+  expect(await run.result()).toBeNull();
+  await detail.fill('破棄する下書き');
+  await mode.selectOption('file');
+  invalidAnswer = 'addHidden';
+  await answer.click();
+  await expect(dialog.getByRole('alert')).toContainText('必須の回答');
+  expect(originalAnswers[1]).toEqual({ mode: 'file', tags: ['docs'] });
+  const rejected = wire.sent.filter(frame => frame.method === 'question_respond');
+  expect(rejected).toHaveLength(2);
+  for (const frame of rejected) {
+    expect(wire.received).toContainEqual(expect.objectContaining({
+      id: frame.id, error: expect.objectContaining({ code: 'invalid_request' }),
+    }));
+  }
+  expect(await run.result()).toBeNull();
+  await answer.click();
+  await expect.poll(run.result).toEqual({ status: 'answered', answers: { mode: 'file', tags: ['docs'] } });
+  await expect(page.getByRole('button', { name: '＋ 新規作成', exact: true })).toBeFocused();
+  expect(wire.bytes().toString('utf8')).not.toContain('破棄する下書き');
 });
 
 test('actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices', async ({ page, context, soda }) => {

@@ -18,6 +18,81 @@ fn parse(value: &Value) -> Result<Form> {
     Form::parse(&serde_json::to_vec(value).unwrap())
 }
 
+const CONDITIONS_FIXTURE: &str = include_str!("../../../../fixtures/questions/conditions.json");
+
+#[test]
+fn conditions_follow_the_definition_order_and_only_use_accepted_answers() {
+    let cases: Value = serde_json::from_str(CONDITIONS_FIXTURE).unwrap();
+    let form = parse(&cases["form"]).unwrap();
+    for case in cases["cases"].as_array().unwrap() {
+        let outcome = form.answer_outcome(case["answers"].clone()).unwrap();
+        form.check_outcome(&outcome).unwrap();
+        let encoded = outcome.encode().unwrap();
+        let result: Value = serde_json::from_slice(&encoded).unwrap();
+        let mut expected = case["answers"].clone();
+        if let Some(detail) = expected.get_mut("detail") {
+            *detail = json!(detail.as_str().unwrap().trim_end());
+        }
+        assert_eq!(result["answers"], expected, "{}", case["name"]);
+        for question in form.0.questions.iter().filter(|question| {
+            !case["visible"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|id| id == &question.id)
+        }) {
+            let mut hidden = case["answers"].clone();
+            let value = case["draft"]
+                .get(&question.id)
+                .cloned()
+                .unwrap_or(json!("stale"));
+            hidden[&question.id] = value;
+            assert!(matches!(form.answer_outcome(hidden), Err(Error::Invalid)));
+        }
+        if let Outcome::Answered { edited, .. } = outcome {
+            assert_eq!(json!(edited), case["edited"]);
+        }
+        if let Some(id) = case["emptyOptionalText"].as_str() {
+            let mut explicit = case["answers"].clone();
+            explicit[id] = json!("");
+            assert!(form.answer_outcome(explicit.clone()).is_ok());
+            explicit["tag_follow"] = json!("must still be hidden");
+            assert!(matches!(form.answer_outcome(explicit), Err(Error::Invalid)));
+        }
+    }
+
+    let mut missing = cases["cases"][1]["answers"].clone();
+    missing.as_object_mut().unwrap().remove("follow");
+    assert!(matches!(form.answer_outcome(missing), Err(Error::Invalid)));
+}
+
+#[test]
+fn conditions_normalize_string_candidates_and_reject_invalid_types_and_ids() {
+    let mut raw = fixture();
+    raw["questions"][2]["show_if"] = json!({"mode":"fast"});
+    let canonical = serde_json::to_value(parse(&raw).unwrap()).unwrap();
+    assert_eq!(
+        canonical["questions"][2]["show_if"],
+        json!({"mode":["fast"]})
+    );
+    for invalid in [
+        Value::Null,
+        json!(["mode"]),
+        json!({"unknown":"fast"}),
+        json!({"mode":null}),
+        json!({"mode":42}),
+        json!({"mode":[]}),
+        json!({"mode":["fast", 42]}),
+    ] {
+        raw["questions"][2]["show_if"] = invalid;
+        assert!(
+            matches!(parse(&raw), Err(Error::Invalid)),
+            "{}",
+            raw["questions"][2]["show_if"]
+        );
+    }
+}
+
 #[test]
 fn parses_three_kinds_and_preserves_valid_answers_through_cli_result() {
     let form = parse(&fixture()).unwrap();

@@ -92,6 +92,32 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
+type Conditions = BTreeMap<String, Vec<String>>;
+
+fn conditions<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Conditions>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Candidates {
+        One(String),
+        Many(Vec<String>),
+    }
+
+    let raw = BTreeMap::<String, Candidates>::deserialize(d)?;
+    Ok(Some(
+        raw.into_iter()
+            .map(|(id, values)| {
+                let values = match values {
+                    Candidates::One(value) => vec![value],
+                    Candidates::Many(values) => values,
+                };
+                (id, values)
+            })
+            .collect(),
+    ))
+}
+
 #[derive(Serialize)]
 #[serde(transparent)]
 pub struct Form(RawForm);
@@ -165,6 +191,12 @@ struct Question {
         skip_serializing_if = "Option::is_none"
     )]
     pick_label: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "conditions",
+        skip_serializing_if = "Option::is_none"
+    )]
+    show_if: Option<Conditions>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -350,6 +382,28 @@ impl Question {
             _ => false,
         }
     }
+
+    fn visible(&self, seen: &BTreeMap<&str, (Kind, &Answer)>) -> bool {
+        self.show_if.as_ref().is_none_or(|conditions| {
+            conditions
+                .iter()
+                .all(|(id, candidates)| match seen.get(id.as_str()) {
+                    Some((Kind::Text, Answer::Text(value))) if value.is_empty() => false,
+                    Some((kind, Answer::Text(value))) => {
+                        let value = if *kind == Kind::Edit {
+                            value.trim_end()
+                        } else {
+                            value
+                        };
+                        candidates.iter().any(|candidate| candidate == value)
+                    }
+                    Some((_, Answer::List(values))) => candidates
+                        .iter()
+                        .any(|candidate| values.contains(candidate)),
+                    _ => false,
+                })
+        })
+    }
 }
 
 impl Form {
@@ -379,6 +433,15 @@ impl Form {
         {
             return Err(Error::Invalid);
         }
+        if questions.iter().any(|question| {
+            question.show_if.as_ref().is_some_and(|conditions| {
+                conditions
+                    .iter()
+                    .any(|(id, candidates)| !ids.contains(id.as_str()) || candidates.is_empty())
+            })
+        }) {
+            return Err(Error::Invalid);
+        }
         encode(self, FORM_BYTES)?;
         Ok(())
     }
@@ -399,12 +462,24 @@ impl Form {
     pub fn check_answers(&self, answers: &Answers) -> Result<()> {
         let questions = &self.0.questions;
         let expected = |id: &str| questions.iter().any(|question| question.id == id);
-        if answers.0.keys().any(|id| !expected(id))
-            || questions
-                .iter()
-                .any(|question| !question.accepts(answers.0.get(&question.id)))
-        {
+        if answers.0.keys().any(|id| !expected(id)) {
             return Err(Error::Invalid);
+        }
+        let mut seen = BTreeMap::new();
+        for question in questions {
+            let answer = answers.0.get(&question.id);
+            if !question.visible(&seen) {
+                if answer.is_some() {
+                    return Err(Error::Invalid);
+                }
+                continue;
+            }
+            if !question.accepts(answer) {
+                return Err(Error::Invalid);
+            }
+            if let Some(answer) = answer {
+                seen.insert(question.id.as_str(), (question.kind, answer));
+            }
         }
         answers.check_size()
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { ProtocolError } from '../src/protocol';
-import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionRead, questionResponse, type QuestionAnswers } from '../src/pane-questions';
+import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionRead, questionResponse, visibleQuestions, type QuestionAnswers } from '../src/pane-questions';
 
 const id = (n: number) => `a1c21809-325a-4190-8012-${String(n).padStart(12, '0')}`;
 const origin = {
@@ -18,6 +19,35 @@ const open = (questions: unknown[] = fields, reply: unknown = entry) =>
   questionRead({ question: reply, form: { title: '判断', intro: '一行目\n二行目', questions } }, entry);
 
 describe('pane questions wire', () => {
+  it('uses only visible earlier answers and shares conditional cases with Rust', () => {
+    const fixture: {
+      form: unknown;
+      cases: { name: string; draft: QuestionAnswers; answers: QuestionAnswers; visible: string[]; emptyOptionalText?: string }[];
+    } = JSON.parse(readFileSync(new URL('../../fixtures/questions/conditions.json', import.meta.url), 'utf8'));
+    const pending = questionRead({ question: entry, form: fixture.form }, entry);
+    for (const item of fixture.cases) {
+      expect(visibleQuestions(pending.form, item.draft).map(field => field.id), item.name).toEqual(item.visible);
+      expect(questionResponse(pending, item.draft), item.name).toEqual({
+        id: entry.id, run_id: origin.run_id, action: 'answer', answers: item.answers,
+      });
+      if (item.emptyOptionalText) {
+        const omitted = { ...item.draft };
+        delete omitted[item.emptyOptionalText];
+        expect(visibleQuestions(pending.form, omitted).map(field => field.id)).toEqual(item.visible);
+        expect(questionResponse(pending, omitted)).toEqual(questionResponse(pending, item.draft));
+      }
+    }
+    const { follow: _follow, ...missing } = fixture.cases[1]!.draft;
+    expect(() => questionResponse(pending, missing)).toThrow(ProtocolError);
+  });
+
+  it('accepts only canonical condition candidates and known dependency IDs from the server', () => {
+    for (const show_if of [null, ['say'], { say: 'x' }, { say: [] }, { say: [1] }, { unknown: ['x'] }]) {
+      expect(() => open([fields[0], { ...fields[1], show_if }])).toThrow(ProtocolError);
+    }
+    expect(open([{ ...fields[0], show_if: { choose: ['a'] } }, fields[1]])).toBeDefined();
+  });
+
   it('parses bounded rows and literal text, and correlates the current question and source IDs', () => {
     expect(questionList({ questions: [entry] })).toEqual([entry]);
     expect(open().form.questions[1]).toMatchObject({ options });

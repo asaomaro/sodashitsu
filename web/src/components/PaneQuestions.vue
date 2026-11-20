@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
-  initialQuestionAnswers, type Question, type QuestionAnswer, type QuestionAnswers,
+  initialQuestionAnswers, visibleQuestions, type Question, type QuestionAnswer, type QuestionAnswers,
   type QuestionOrigin, type TableAnswer,
 } from '../pane-questions';
 import type { QuestionView } from '../question-screen';
@@ -20,6 +20,7 @@ const heading = ref<HTMLElement>();
 const composing = ref(false);
 const draft = shallowRef<QuestionAnswers>(Object.create(null));
 const record = computed(() => props.view.form);
+const fields = computed(() => record.value ? visibleQuestions(record.value.form, draft.value) : []);
 const dragging = shallowRef<{ field: string; item: string }>();
 let opener: HTMLElement | null = null;
 
@@ -152,6 +153,15 @@ watch(record, value => {
   dragging.value = undefined;
 });
 
+watch(fields, visible => {
+  const active = document.activeElement?.closest<HTMLElement>('[data-question-field]');
+  if (active && dialog.value?.contains(active) && !visible.some(field => field.id === active.dataset.questionField)) {
+    composing.value = false;
+    heading.value?.focus();
+  }
+  if (dragging.value && !visible.some(field => field.id === dragging.value?.field)) dragging.value = undefined;
+});
+
 watch(() => props.open, async (open) => {
   await nextTick();
   const element = dialog.value;
@@ -199,7 +209,7 @@ onBeforeUnmount(() => dialog.value?.close());
     <p v-else-if="view.selected" role="status">質問を読み込んでいます。</p>
     <p v-if="message && open" class="error" role="alert">{{ message }}</p>
     <div v-if="record" class="pane-question-fields" :aria-busy="view.busy" @compositionstart="composing = true" @compositionend="composing = false">
-      <fieldset v-for="(field, index) in record.form.questions" :key="field.id" :disabled="view.busy">
+      <fieldset v-for="(field, index) in fields" :key="field.id" :data-question-field="field.id" :disabled="view.busy">
         <legend>{{ field.label }} <small v-if="field.required">必須</small></legend>
         <p v-if="field.help" :id="`pane-question-help-${index}`" class="pane-question-description">{{ field.help }}</p>
         <textarea

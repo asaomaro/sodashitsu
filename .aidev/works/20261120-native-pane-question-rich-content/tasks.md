@@ -14,7 +14,7 @@
 
 ## タスク
 
-- [ ] T1: 定義順の条件評価と下書き・フォーカスを、現行フォームのRust検証・結果とVueに組み込む。
+- [x] T1: 定義順の条件評価と下書き・フォーカスを、現行フォームのRust検証・結果とVueに組み込む。
       対象: `crates/protocol/src/pane_question.rs` Form::check_answers、`web/src/pane-questions.ts` questionResponse、`web/src/components/PaneQuestions.vue` draft / 調査「条件表示と回答」
       依存: なし
       AC: AC1, AC-I1, AC-I2, AC-I4

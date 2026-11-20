@@ -1,0 +1,42 @@
+{
+  "form": {
+    "title": "条件付き質問",
+    "questions": [
+      {"id":"early","label":"後続ID条件","type":"text","required":true,"show_if":{"mode":["api"]}},
+      {"id":"mode","label":"方式","type":"single","required":true,"options":[{"value":"api","label":"API"},{"value":"file","label":"File"}]},
+      {"id":"__proto__","label":"区分","type":"multi","required":true,"options":[{"value":"docs","label":"文書"},{"value":"code","label":"コード"},{"value":"other","label":"その他"}]},
+      {"id":"detail","label":"詳細","type":"edit","required":true,"show_if":{"mode":["api"],"__proto__":["code","docs"]}},
+      {"id":"follow","label":"確認メモ","type":"text","required":true,"show_if":{"detail":["  next"]}},
+      {"id":"order","label":"順番","type":"rank","required":true,"options":[{"value":"code","label":"コード"},{"value":"docs","label":"文書"}]},
+      {"id":"matrix","label":"表","type":"table","required":true,"rows":[{"value":"first","label":"先頭"}],"options":[{"value":"code","label":"コード"}]},
+      {"id":"rank_follow","label":"順番の補足","type":"text","required":false,"show_if":{"order":["docs"]}},
+      {"id":"table_follow","label":"表の補足","type":"text","required":true,"show_if":{"matrix":["code"]}},
+      {"id":"tag","label":"印","type":"text","required":false},
+      {"id":"tag_follow","label":"印の補足","type":"text","required":true,"show_if":{"tag":[" exact ",""]}}
+    ]
+  },
+  "cases": [
+    {
+      "name":"hidden answers and an empty optional text cannot satisfy further conditions",
+      "draft":{"mode":"file","__proto__":["docs"],"detail":"  next\n","follow":"stale","order":["code","docs"],"matrix":{"first":"code"},"tag":""},
+      "answers":{"mode":"file","__proto__":["docs"],"order":["code","docs"],"matrix":{"first":"code"}},
+      "visible":["mode","__proto__","order","matrix","rank_follow","tag"],
+      "edited":[],
+      "emptyOptionalText":"tag"
+    },
+    {
+      "name":"both dependencies and one candidate in the list reveal the chain",
+      "draft":{"mode":"api","__proto__":["other","code"],"detail":"  next\n","follow":"done","order":["docs","code"],"matrix":{"first":"code"},"tag":" exact ","tag_follow":"value"},
+      "answers":{"mode":"api","__proto__":["other","code"],"detail":"  next\n","follow":"done","order":["docs","code"],"matrix":{"first":"code"},"tag":" exact ","tag_follow":"value"},
+      "visible":["mode","__proto__","detail","follow","order","matrix","rank_follow","tag","tag_follow"],
+      "edited":["detail"]
+    },
+    {
+      "name":"a nonmatching choice prevents a hidden edit and required descendant",
+      "draft":{"mode":"api","__proto__":["other"],"detail":"  next","follow":"hidden","order":["docs","code"],"matrix":{"first":"code"},"tag":"exact","tag_follow":"hidden"},
+      "answers":{"mode":"api","__proto__":["other"],"order":["docs","code"],"matrix":{"first":"code"},"tag":"exact"},
+      "visible":["mode","__proto__","order","matrix","rank_follow","tag"],
+      "edited":[]
+    }
+  ]
+}
