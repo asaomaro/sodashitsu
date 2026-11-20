@@ -1,6 +1,6 @@
 # タスク — 担当MCPの版付き編集
 
-- [ ] T1: 読取り・照会と保存結果の公開を現在の担当認可に同期する。
+- [x] T1: 読取り・照会と保存結果の公開を現在の担当認可に同期する。
   依存: なし
   AC: AC2, AC4
   対象: crates/server/src/runtime/pane_invocation/project_read.rs と既存の実ペイン競合試験。

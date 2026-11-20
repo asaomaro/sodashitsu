@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use sodashitsu_tasks::{Id, extension_operator::State, machine_launch::PATH, operator::Activation};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::atomic::Ordering};
 
+mod operator_edit_publication;
 mod operator_exec;
 mod operator_file_publication;
 mod operator_git_publication;

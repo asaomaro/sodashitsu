@@ -99,16 +99,13 @@ pub(super) async fn serve(
         Ok(ProjectQuery::Exec(request)) => Some(request.clone()),
         _ => None,
     };
-    let observation = matches!(
-        &incoming,
-        Ok(ProjectQuery::Observe(_)
-            | ProjectQuery::GitHistory
-            | ProjectQuery::GitStatus
-            | ProjectQuery::GitCommitDiff(_)
-            | ProjectQuery::GitWorktreeDiff(_))
-    );
+    let revocation_reply = match &incoming {
+        Ok(ProjectQuery::Edit(pane_edit::Request::Save { .. })) => Some(Failure::OutcomeUnknown),
+        Ok(ProjectQuery::Exec(_)) | Err(_) => None,
+        Ok(_) => Some(Failure::StalePane),
+    };
     let reply = match incoming {
-        Err(reason) => Err(reason),
+        Err(reason) => Err(reason.into()),
         Ok(input) => {
             let mutates = input.changes_state();
             let (relay_deadline, observer_deadline) = if mutates {
@@ -123,10 +120,10 @@ pub(super) async fn serve(
             tokio::select! { biased;
                 _ = shutdown.wait_for(|status| *status != Status::Running) => return,
                 // A mutating relay reports whether the physical write began.
-                _ = access.ended(), if !mutates => Err(Failure::StalePane),
+                _ = access.ended(), if !mutates => Err(Failure::StalePane.into()),
                 _ = reader.read_u8() => return,
                 result = tokio::time::timeout_at(observer_deadline, exchange) => {
-                    result.unwrap_or_else(|_| Err(unconfirmed(mutates, Failure::Unavailable)))
+                    result.unwrap_or_else(|_| Err(unconfirmed(mutates, Failure::Unavailable).into()))
                 },
             }
         }
@@ -134,19 +131,21 @@ pub(super) async fn serve(
     let send = async {
         let bytes = match reply {
             Ok(bytes) => bytes,
-            Err(reason) if observation => rejection(None, reason),
-            Err(reason) => {
+            Err(ExchangeFailure::Other(reason)) if revocation_reply.is_some() => {
+                rejection(None, reason)
+            }
+            // A locally proven unsent save cannot carry a B result.
+            Err(ExchangeFailure::UnsentSave(reason) | ExchangeFailure::Other(reason)) => {
                 let _ = outbound
                     .write_all(&rejection(exec_request.as_ref(), reason))
                     .await;
                 return;
             }
         };
-        let suppressed = if exec_request.is_some() {
-            Some(Failure::OutcomeUnknown)
-        } else {
-            observation.then_some(Failure::StalePane)
-        };
+        let suppressed = exec_request
+            .as_ref()
+            .map(|_| Failure::OutcomeUnknown)
+            .or(revocation_reply);
         let mut remaining = bytes.as_slice();
         tokio::select! { biased;
             _ = access.ended() => {}
@@ -159,7 +158,8 @@ pub(super) async fn serve(
         }
         if remaining.len() == bytes.len()
             && let Some(reason) = suppressed
-            && (!observation || (access.authorize().is_err() && Instant::now() < exchange_deadline))
+            && (revocation_reply.is_none()
+                || (access.authorize().is_err() && Instant::now() < exchange_deadline))
         {
             let _ = outbound
                 .write_all(&rejection(exec_request.as_ref(), reason))
@@ -252,13 +252,24 @@ impl ProjectOperation {
     }
 }
 
+enum ExchangeFailure {
+    UnsentSave(Failure),
+    Other(Failure),
+}
+
+impl From<Failure> for ExchangeFailure {
+    fn from(reason: Failure) -> Self {
+        Self::Other(reason)
+    }
+}
+
 async fn execute(
     shared: &Shared,
     access: &Access,
     input: ProjectQuery,
     deadline: Instant,
     mutates: bool,
-) -> std::result::Result<Vec<u8>, Failure> {
+) -> std::result::Result<Vec<u8>, ExchangeFailure> {
     let broker = &shared.operator_requests;
     let outcome_sensitive = mutates || matches!(&input, ProjectQuery::Exec(_));
     let bytes = match input {
@@ -323,11 +334,16 @@ async fn execute(
                     .edit(broker, &request, deadline)
                     .await
                     .map_err(|error| match error {
-                        OperatorFailure::Before(error) => failure(error),
-                        OperatorFailure::Refused(Error::NotFound) => Failure::NotFound,
-                        OperatorFailure::Refused(Error::Conflict) => Failure::Conflict,
-                        OperatorFailure::Refused(error) => failure(error),
-                        OperatorFailure::Unconfirmed => unconfirmed(mutates, Failure::Unavailable),
+                        OperatorFailure::Before(error) if mutates => {
+                            ExchangeFailure::UnsentSave(failure(error))
+                        }
+                        OperatorFailure::Before(error) => failure(error).into(),
+                        OperatorFailure::Refused(Error::NotFound) => Failure::NotFound.into(),
+                        OperatorFailure::Refused(Error::Conflict) => Failure::Conflict.into(),
+                        OperatorFailure::Refused(error) => failure(error).into(),
+                        OperatorFailure::Unconfirmed => {
+                            unconfirmed(mutates, Failure::Unavailable).into()
+                        }
                     })?;
             let reply = match reply {
                 project_edit::Reply::Read {
@@ -349,8 +365,8 @@ async fn execute(
         ProjectQuery::Exec(request) => {
             let reply = match access.exec(broker, &request, deadline).await {
                 Ok(reply) => pane_exec::Reply::State(reply.result),
-                Err(OperatorFailure::Before(error)) => return Err(failure(error)),
-                Err(OperatorFailure::Unconfirmed) => return Err(Failure::OutcomeUnknown),
+                Err(OperatorFailure::Before(error)) => return Err(failure(error).into()),
+                Err(OperatorFailure::Unconfirmed) => return Err(Failure::OutcomeUnknown.into()),
                 Err(OperatorFailure::Refused(error)) => {
                     let reason = match error {
                         Error::NotFound => Failure::NotFound,

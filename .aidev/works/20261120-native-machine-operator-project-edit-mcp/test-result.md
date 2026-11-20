@@ -1,0 +1,95 @@
+# 検証記録 — 担当MCPの版付き編集
+
+## T1 負例
+
+公開ガードを編集に適用する前の実装では、新規の公開競合試験4件が失敗した。復元後に cmp で一致を確認した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 58.53s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/693ceeb5c4ef5d85/out/sodashitsu_server-693ceeb5c4ef5d85)
+
+running 4 tests
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_read_after_held_login_revocation ... FAILED
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_status_after_held_login_revocation ... FAILED
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_closes_partial_save_after_held_login_revocation ... FAILED
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_reports_unknown_save_after_held_login_revocation ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_read_after_held_login_revocation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_read_after_held_login_revocation' (2193173) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_file_publication.rs:124:35:
+project response reached the pane before revocation: (Running(Target { pane_id: f320c80c-1d2b-444f-a9a6-0870e144e9be, run_id: 3bd6d287-394d-4aa2-bc27-4b273b2bfcd4 }), [123, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 100, 111, 99, 117, 109, 101, 110, 116, 95, 105, 100, 34, 58, 34, 102, 52, 98, 101, 54, 53, 53, 49, 45, 55, 52, 52, 98, 45, 52, 97, 57, 97, 45, 97, 50, 100, 97, 45, 50, 51, 56, 101, 51, 55, 97, 52, 100, 49, 100, 51, 34, 44, 34, 102, 105, 108, 101, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 57, 50, 52, 50, 50, 54, 99, 49, 99, 53, 55, 50, 97, 102, 101, 57, 51, 98, 57, 50, 100, 50, 100, 55, 50, 51, 48, 99, 97, 100, 99, 54, 98, 48, 51, 49, 100, 52, 50, 99, 51, 55, 50, 56, 55, 98, 48, 98, 53, 54, 48, 57, 97, 55, 53, 97, 48, 54, 99, 57, 99, 101, 53, 54, 34, 44, 34, 112, 97, 116, 104, 34, 58, 34, 116, 97, 115, 107, 46, 109, 100, 34, 44, 34, 116, 101, 120, 116, 34, 58, 34, 66, 45, 111, 110, 108, 121, 32, 101, 100, 105, 116, 97, 98, 108, 101, 32, 116, 101, 120, 116, 34, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 49, 125, 10])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_status_after_held_login_revocation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_status_after_held_login_revocation' (2193174) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_file_publication.rs:124:35:
+project response reached the pane before revocation: (Running(Target { pane_id: 4060f5ab-3604-4ca2-8828-e04a6305bd41, run_id: 26788721-7f21-4c17-9e2b-451968e985d1 }), [123, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 99, 108, 101, 97, 110, 117, 112, 95, 105, 110, 99, 111, 109, 112, 108, 101, 116, 101, 34, 58, 102, 97, 108, 115, 101, 44, 34, 100, 111, 99, 117, 109, 101, 110, 116, 95, 105, 100, 34, 58, 34, 54, 56, 54, 99, 49, 55, 57, 53, 45, 100, 50, 98, 49, 45, 52, 102, 52, 55, 45, 97, 51, 54, 101, 45, 51, 100, 102, 101, 56, 54, 57, 100, 102, 57, 56, 57, 34, 44, 34, 101, 102, 102, 101, 99, 116, 34, 58, 34, 110, 111, 110, 101, 34, 44, 34, 101, 114, 114, 111, 114, 34, 58, 110, 117, 108, 108, 44, 34, 112, 97, 116, 104, 34, 58, 34, 116, 97, 115, 107, 46, 109, 100, 34, 44, 34, 115, 116, 97, 116, 101, 34, 58, 34, 105, 100, 108, 101, 34, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 110, 117, 108, 108, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 49, 125, 10])
+
+---- runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_closes_partial_save_after_held_login_revocation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_closes_partial_save_after_held_login_revocation' (2193171) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_file_publication.rs:124:35:
+project response reached the pane before revocation: (Running(Target { pane_id: 4905b754-f8e2-4598-b7e4-1fd1c51cf000, run_id: 3c423f4a-6bd0-45be-98c8-060a235748e1 }), [123, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 99, 108, 101, 97, 110, 117, 112, 95, 105, 110, 99, 111, 109, 112, 108, 101, 116, 101, 34, 58, 102, 97, 108, 115, 101, 44, 34, 100, 111, 99, 117, 109, 101, 110, 116, 95, 105, 100, 34, 58, 34, 48, 102, 102, 48, 52, 57, 53, 101, 45, 48, 52, 56, 55, 45, 52, 49, 57, 102, 45, 56, 54, 97, 50, 45, 102, 50, 102, 56, 101, 49, 100, 51, 50, 102, 55, 50, 34, 44, 34, 101, 102, 102, 101, 99, 116, 34, 58, 34, 110, 111, 110, 101, 34, 44, 34, 101, 114, 114, 111, 114, 34, 58, 110, 117, 108, 108, 44, 34, 112, 97, 116, 104, 34, 58, 34, 116, 97, 115, 107, 46, 109, 100, 34, 44, 34, 115, 116, 97, 116, 101, 34, 58, 34, 113, 117, 101, 117, 101, 100, 34, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 110, 117, 108, 108, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 49, 125, 10])
+
+---- runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_reports_unknown_save_after_held_login_revocation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_reports_unknown_save_after_held_login_revocation' (2193172) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_file_publication.rs:124:35:
+project response reached the pane before revocation: (Running(Target { pane_id: 43bc127f-cf10-432e-b048-c7c6fe29106e, run_id: 658f643b-e362-4e41-9dd5-d7417b156397 }), [123, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 99, 108, 101, 97, 110, 117, 112, 95, 105, 110, 99, 111, 109, 112, 108, 101, 116, 101, 34, 58, 102, 97, 108, 115, 101, 44, 34, 100, 111, 99, 117, 109, 101, 110, 116, 95, 105, 100, 34, 58, 34, 52, 48, 97, 48, 51, 48, 55, 102, 45, 52, 54, 57, 98, 45, 52, 55, 52, 97, 45, 57, 98, 49, 55, 45, 98, 99, 98, 100, 101, 49, 100, 102, 54, 97, 49, 52, 34, 44, 34, 101, 102, 102, 101, 99, 116, 34, 58, 34, 110, 111, 110, 101, 34, 44, 34, 101, 114, 114, 111, 114, 34, 58, 110, 117, 108, 108, 44, 34, 112, 97, 116, 104, 34, 58, 34, 116, 97, 115, 107, 46, 109, 100, 34, 44, 34, 115, 116, 97, 116, 101, 34, 58, 34, 113, 117, 101, 117, 101, 100, 34, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 110, 117, 108, 108, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 49, 125, 10])
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_closes_partial_save_after_held_login_revocation
+    runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_reports_unknown_save_after_held_login_revocation
+    runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_read_after_held_login_revocation
+    runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_suppresses_status_after_held_login_revocation
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 847 filtered out; finished in 0.27s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+保存がBに未送信という出所だけを落とすと、未送信試験が結果不明を受け取って失敗した。復元後に cmp で一致を確認した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: variant `UnsentSave` is never constructed
+   --> crates/server/src/runtime/pane_invocation/project_read.rs:256:5
+    |
+255 | enum ExchangeFailure {
+    |      --------------- variant in this enum
+256 |     UnsentSave(Failure),
+    |     ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.37s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/693ceeb5c4ef5d85/out/sodashitsu_server-693ceeb5c4ef5d85)
+
+running 1 test
+test runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_retains_known_unsent_save_after_held_login_revocation ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_retains_known_unsent_save_after_held_login_revocation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_retains_known_unsent_save_after_held_login_revocation' (2200205) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_edit_publication.rs:119:9:
+assertion `left == right` failed
+  left: Some(Rejected(OutcomeUnknown))
+ right: Some(Rejected(Unauthorized))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::operator_edit_publication::edit_publication_retains_known_unsent_save_after_held_login_revocation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 851 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## T1 正例
+
+編集・観測・実行を含む machine_launch の24件が成功した。実 sodactl が必要な既存2件は別の配布ビルドで実行する。
