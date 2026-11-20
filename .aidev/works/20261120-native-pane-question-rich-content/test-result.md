@@ -230,3 +230,45 @@ Error: element(s) not found
 | AC-I3 | Tab、Space、左右・Home・End、成果物内のEscと親フォームへのキー移動を実入力した。音声の再生位置と停止、タブ選択と復帰を確認した。 |
 | AC-I4 | 最初の見出し、条件で消えた欄のフォーカス、成果物タブと質問を閉じた後の端末フォーカスを確認した。 |
 | AC-I5 | フォームと成果物のキー・ホイール操作が端末へ流れず、767px幅で成果物を操作して回答できることを確認した。 |
+
+## 配布候補で実行したもの
+
+- `63b636d4` の別作業ツリーで `aidev smoke` の8コマンドが成功した。Rustプロトコル68件、サーバー単体919件と統合7件、Vue単体540件、ローカルChromium 16件と実SSHのChromium 1件が通過した。Vueの配布JS/CSSは再ビルド後も追跡ファイルと一致した。
+- `cargo test --offline --locked -p sodactl` の98件と `cargo fmt -- --check` が成功した。
+- `7a5ef082` の別作業ツリーで、追試した767px幅、フォームと成果物のホイール、キーボードからの実回答が成功した。`63b636d4` とRustソース・ロック・Vueソース・配布資産が同一であることをGit差分で確認した。
+
+## 失敗の証跡
+
+配布候補の試験では失敗が発生していない。修正前の失敗は上の各タスクの負対照に記録した。
+
+## 起動確認（smoke）
+
+既存の `--pane-questions-web` が同じ `sodactl ask` とローカルChromiumを起動する。今回の起動確認はこのコマンドと実SSH経路を隔離先の同じ配布候補で実行した。以下は生出力の実行行と結果。
+
+```text
+smoke: 20261120-native-pane-question-rich-content
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && pnpm --dir web build
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && pnpm --dir web test
+ Test Files  36 passed (36)
+      Tests  540 passed (540)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-protocol --features json
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib --test runtime -- --test-threads=4
+test result: ok. 919 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 213.77s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo build --release --offline --locked -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_SERVER_BIN=/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/soda SODA_TEST_SODACTL_BIN=/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/sodactl pnpm --dir web exec playwright test --config playwright.pane-questions.config.ts
+  16 passed (40.6s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && SODA_SERVER_BIN=/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/soda SODA_TEST_SODACTL_BIN=/tmp/soda-native-live-external-omw5fkrr/worktree/target/release/sodactl pnpm --dir web exec playwright test --config playwright.machine.config.ts machine-pane-questions.spec.ts
+  1 passed (42.2s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && git diff --exit-code -- web/dist/assets
+smoke: pass (exit 0, 8 本)
+```
+
+## 未検証の穴
+
+- サーバー単体の8件は既存の除外。開発用SDK・Nodeおよび別の作業先のCLI公開を対象とする。
+- ブラウザーの受け入れはLinuxのChromiumで行い、実試聴にはWAVを使った。ほかの対応音声形式はサーバーの形式検査を実行した。

@@ -101,13 +101,13 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T5 | 2 | 0 | 0 | 0 | 2 |
 | T6 | 2 | 0 | 0 | 0 | 2 |
 | T7 | 16 | 0 | 0 | 1 | 17 |
-| T8 | 11 | 0 | 0 | 9 | 20 |
+| T8 | 14 | 0 | 0 | 6 | 20 |
 | T9 | 0 | 1 | 0 | 3 | 4 |
 | T10 | 0 | 0 | 0 | 4 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 0 | 0 | 3 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 40 | 4 | 0 | 23 | 67 |
+| 合計 | 43 | 4 | 0 | 20 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -191,7 +191,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.09 | システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り | 受入済 | [検証](../20261118-native-machine-connections/test-result.md) |
 | T8.10 | 実PTY内のCLI認証と現行runの紐付け | 受入済 | [検証](../20261118-native-pane-invocation/test-result.md) |
 | T8.11 | ローカルの基本質問と文面編集・並べ替え・表の行別選択 | 受入済 | [検証1](../20261119-native-pane-questions/test-result.md) [検証2](../20261119-native-pane-questions-web/test-result.md) [検証3](../20261119-native-pane-question-structured/test-result.md) |
-| T8.12 | 質問の画像・音・コード・成果物と条件分岐 | 未受入 | 表示データの制限、条件付き項目の回答と実際の描画を確認する。遠隔経路はT8.20。 |
+| T8.12 | 質問の画像・音・コード・成果物と条件分岐 | 受入済 | 条件付き回答、添付・成果物の描画と隔離、実SSHでの配信と再接続、全終了経路での容量回収を確認した。 [検証](../20261120-native-pane-question-rich-content/test-result.md) |
 | T8.13 | ローカルVue端末へのクリップボード画像の受け渡し | 受入済 | [検証](../20261119-native-terminal-clipboard-image/test-result.md) |
 | T8.14 | 予約の計算・保存と実行管理 | 受入済 | 現行のREST・WebSocket、コマンドの実行・回収、Claude CodeとCodexへの指示、実行履歴と復元を確認した。CLI・VueはT9・T13、端末別リマインダーはT10.01。 [コア](../20261119-native-schedule-core/test-result.md) [コマンド実行](../20261120-native-schedule-command-runtime/test-result.md) [エージェント指示](../20261120-native-schedule-agent-runtime/test-result.md) |
 | T8.15 | 遠隔Webプレビュー | 未受入 | ヘルパー・権限・接続とプレビューURLの寿命を実機で確認する。 |
@@ -394,3 +394,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T8.19のペイン表示を受け入れた。** 実CLIの作成と操作待機、画面の再接続、同名の作者境界、表示版、スクリプト許可、元runの終端を配布版で確認した。受入済みは41/67項目（61.2%）。 [検証](../20261120-native-pane-display/test-result.md)
 
 **T8.20のSSH経由の質問と回答を受け入れた。** AとBの質問を分離し、約30KiBの回答、上限超過、元の保留の復元、資格失効、確定結果の一回性を確認した。受入済みは42/67項目（62.7%）。 [検証](../20261120-native-remote-pane-questions/test-result.md)
+
+**T8.12の条件・添付・成果物付き質問を受け入れた。** 固定TypeScript版の条件評価と表示の扱いを参照し、実CLI、ローカルと実SSHのChromium、配布版Rustで検証した。受入済みは43/67項目（64.2%）。 [検証](../20261120-native-pane-question-rich-content/test-result.md)
