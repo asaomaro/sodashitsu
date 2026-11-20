@@ -442,3 +442,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 871 filtered out
 RustとNode.jsの両SDKで新規保存と版付き更新を競合させた。保持リースの間、一件の書き込みだけを始めたときは読み取りにBがHTTP 200を返した。二つの保存を送った後は同じ読み取りにHTTP 503を返した。リース解放後はHTTP 200と同じ本文・版を返した。読み取りは別の実OpenSSH接続で現行の独立した担当として認可した。Aの転送枠とBの書き込み本文枠を使わず、Bで共用する二枠の占有を観測する。両SDKで各2件確認した。保存は各組で一方が成功し、もう一方は版競合になった。
 
 負対照では、隔離した試験コピーで第二の保存を開始せず、同じ枠の観測を試した。第一の保存を保持していてもHTTP 200が続き、HTTP 503を待つ検査で期限になった。プロダクトと正試験のソースは変更していない。
+
+## 配布前の実行確認 R4
+
+外部worktreeのコミット `80dda47` と専用HOMEで、実OpenSSHのメモ1系統が通過した。R3以降にプロダクトソースと依存の差分がないことを照合し、その配布用バイナリを使った。四つの競合すべてで別の現行担当からBの200・503・200を観測した。単一コマンド時のaidev出力を集計側で再照合し、通常設定52本と外部worktreeの追跡ファイルを確認した。 [集計](external-machine-operator-project-memory-mcp-r4.json) [生出力](external-machine-operator-project-memory-mcp-r4.log)

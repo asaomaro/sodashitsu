@@ -100,14 +100,14 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T4 | 2 | 0 | 0 | 0 | 2 |
 | T5 | 2 | 0 | 0 | 0 | 2 |
 | T6 | 2 | 0 | 0 | 0 | 2 |
-| T7 | 14 | 1 | 1 | 1 | 17 |
+| T7 | 15 | 1 | 0 | 1 | 17 |
 | T8 | 10 | 1 | 0 | 9 | 20 |
 | T9 | 0 | 1 | 0 | 3 | 4 |
 | T10 | 0 | 0 | 0 | 4 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 0 | 0 | 3 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 37 | 6 | 1 | 23 | 67 |
+| 合計 | 38 | 6 | 0 | 23 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -169,7 +169,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T7.09 | 固定PJの非対話コマンドの開始・照会・停止 | 受入済 | [検証1](../20261120-native-machine-operator-project-exec-a/test-result.md) [検証2](../20261120-native-machine-operator-project-exec-mcp/test-result.md) |
 | T7.10 | Codex・Claude Codeに同梱MCPを自動登録 | 受入済 | [検証](../20261120-native-machine-operator-engine-mcp/test-result.md) |
 | T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 受入済 | [検証](../20261120-native-machine-operator-project-skill-mcp/test-result.md) |
-| T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 実装中 | 保存基盤とB側専用入口はローカルコミット済み。A側の物理送信境界の再検証、MCP、両SDKの実OpenSSH結合、最終レビューが残る。 [作業計画](../20261120-native-machine-operator-project-memory-mcp/tasks.md) |
+| T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 受入済 | 両SDKの4実PTYと実OpenSSHで共有・版競合・領域差し替え・返信喪失・失効を確認した。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md) |
 | T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 部分受入 | 待機検出とPTY書込みは受入済み。両実エンジンが入力として受領したことを長時間待機も含めて検証する。 [検証1](../20261119-native-agent-input-readiness/test-result.md) [検証2](../20261119-native-machine-operator-prompt-input/test-result.md) |
 | T7.14 | 拡張と専用デスクトップの接続 | 未受入 | 表示・通知等をT10の実デスクトップに結線し、認可・切断・終了を確認する。 |
 | T7.15 | プラグインアプリの画面・操作とplugin CLI | 受入済 | T8のpluginCLIに対応。操作の一覧・実行・結果照会まで。[検証](../20261116-native-plugin-applications/test-result.md) |
@@ -376,3 +376,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、担当MCPの固定Bに既存ファイルの版付き編集を追加した。** CLIと同じ票、版、同時処理枠を使う。Rust・Node.js両SDKの4実PTYで512 KiBの保存と再読取り、1バイト超過、Aの二つの同名ファイル、別担当・通常ペイン・旧実PTYを確認した。Bが保存した後の応答喪失では同じ票で結果を照会でき、自動再送と追加の保存効果はなかった。配布用96fee69でRust125件・Node.js SDK14件・実OpenSSH3シナリオ・実エンジン2件、最終の68965efで入力終端のRust20件と実stdio6ケースが通過。独立最終R3の残指摘は0件。規約・スキル、作業メモ、実エンジン入力とデスクトップ連携を続ける。 [検証記録](../20261120-native-machine-operator-project-edit-mcp/test-result.md)
 
 **T7で、CLIと担当MCPから固定Bの規約・スキル・付属資料を参照できるようにした。** 両SDKと実OpenSSHの4実PTYで、Aのルートとcwd、Bの親・隣接・HOMEに異なる規約やスキルを置き、固定Bの本文と版を両入口で照合した。Aは同じ担当の一覧と読取りを公開完了まで順序付け、Bはエンコード後の最終認可とI/Oの確認でカタログを更新する。配布用 `deb1065` はRust284件・Node.js SDK14件・実OpenSSH4シナリオ・実エンジンのツール検出2件、修正 `a7fb4cd` はRust38件・実OpenSSHと4実PTYが通過。最終独立再レビューの残指摘は0件。作業メモ、実エンジンの対話入力、デスクトップ連携を続ける。 [検証記録](../20261120-native-machine-operator-project-skill-mcp/test-result.md)
+
+**T7で、担当MCPから固定Bの作業メモを受け入れた。** 接続先の元ペインで保存領域を固定し、通常の作業メモと同じ版・サイズ・保存処理を使う。両SDKの実OpenSSHで新規保存と更新の競合を発生させ、別接続の読み取りでBの物理I/O二枠が同時に占有されたことを確認した。領域の差し替えとリンクを拒否し、返信が失われたときは再送せずに読み戻す。メモの受入で詳細67件のうち38件が受入済み。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md)

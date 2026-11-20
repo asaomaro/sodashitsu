@@ -1,0 +1,35 @@
+{
+  "product_head": "80dda47ad629c144b6b4194f683a729896813838",
+  "binaries_from_unchanged_product_head": "ec59a8ecfbbfee043e25bd92bb1ab5250908d67a",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "log_sha256": "4b28b77c36625781b0c49ccda76950572800d024c6a6f19ddb1b53903413e8fe",
+  "result": {
+    "actual_open_ssh_project_memory_mcp": true,
+    "sdk_ptys": [
+      "rust",
+      "node",
+      "rust",
+      "node"
+    ],
+    "shared_origins": 2,
+    "escaped_bytes": 262144,
+    "revoked_same_live_ptys": 4,
+    "symbolic_link_reads_and_writes_denied": 2,
+    "competing_create_or_update": 4,
+    "both_competitors_physically_pending": 4,
+    "b_io_probe_statuses": [
+      200,
+      503,
+      200
+    ],
+    "physical_area_substitutions": 2,
+    "lost_ssh_replies_read_back_once": 2,
+    "known_unsent_ssh_request": 1,
+    "logout_during_local_publication_after_ssh": 1
+  }
+}
