@@ -263,3 +263,32 @@ fn largest_tool_output_can_be_wrapped_in_one_json_rpc_frame() {
         json!({"exec_id":EXEC_ID,"result":expected})
     );
 }
+
+#[test]
+fn malformed_envelope_preserves_only_a_readable_id_and_does_not_dispatch() {
+    let mut extra = tool_call(
+        42,
+        "remote_work",
+        json!({"operation":"exec","action":"cancel","exec_id":EXEC_ID}),
+    );
+    extra["unsupported"] = json!(true);
+    let replies = tool_exchange(
+        vec![
+            initialize(json!("init"), PROTOCOL),
+            notice("notifications/initialized"),
+            json!({"jsonrpc":"2.0","id":"bad-method","method":42}),
+            extra,
+            json!({"jsonrpc":"2.0","id":true,"method":"ping"}),
+            request(json!("next"), "ping"),
+        ],
+        |_| panic!("invalid envelope called the execution transport"),
+    );
+    for (reply, id) in replies[1..4]
+        .iter()
+        .zip([json!("bad-method"), json!(42), Value::Null])
+    {
+        assert_eq!(reply["id"], id);
+        assert_eq!(reply["error"]["code"], -32600);
+    }
+    assert_eq!(replies[4], json!({"jsonrpc":"2.0","id":"next","result":{}}));
+}

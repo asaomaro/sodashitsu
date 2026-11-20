@@ -1,0 +1,8 @@
+smoke: 20261120-native-machine-operator-project-exec-mcp
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-protocol --features json --test native_json
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+smoke: pass (exit 0)

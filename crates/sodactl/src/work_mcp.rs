@@ -40,23 +40,23 @@ struct Request {
 }
 
 impl Request {
-    fn parse(value: Value) -> Result<Self, Fault> {
+    fn parse(value: Value) -> Result<Self, Option<Value>> {
         let Value::Object(mut value) = value else {
-            return Err(INVALID_REQUEST);
-        };
-        if value.remove("jsonrpc").as_ref().and_then(Value::as_str) != Some("2.0") {
-            return Err(INVALID_REQUEST);
-        }
-        let Some(Value::String(method)) = value.remove("method") else {
-            return Err(INVALID_REQUEST);
+            return Err(None);
         };
         let id = value.remove("id");
         if id.as_ref().is_some_and(|id| !valid_id(id)) {
-            return Err(INVALID_REQUEST);
+            return Err(None);
         }
+        if value.remove("jsonrpc").as_ref().and_then(Value::as_str) != Some("2.0") {
+            return Err(id);
+        }
+        let Some(Value::String(method)) = value.remove("method") else {
+            return Err(id);
+        };
         let params = value.remove("params");
         if method.is_empty() || !value.is_empty() {
-            return Err(INVALID_REQUEST);
+            return Err(id);
         }
         Ok(Self { id, method, params })
     }
@@ -96,7 +96,7 @@ impl Session {
             Err(_) => return Some(Fault(-32700, "Parse error").reply(Value::Null)),
             Ok(value) => match Request::parse(value) {
                 Ok(request) => request,
-                Err(fault) => return Some(fault.reply(Value::Null)),
+                Err(id) => return Some(INVALID_REQUEST.reply(id.unwrap_or(Value::Null))),
             },
         };
         let Some(id) = request.id else {
