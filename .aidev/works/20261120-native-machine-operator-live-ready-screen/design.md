@@ -1,0 +1,7 @@
+# 設計 · 実行中の端末が表示する空の入力欄
+
+- AC1: 現行の `POST /api/v1/agents/observe` に操作元Aの通常ログインと起動結果のworkspace・pane・runを渡す。RustとNode.jsの各SDKでClaude CodeとCodexを一度ずつ起動し、最初のモデル入力が到達して端末が安定した後、観測応答のworkspace_id・pane_id・run_idを要求と照合し、各エンジンに対してagent.kind、agent.state=idle、agent.evidence=screen_idleを確かめる。画面専用の試験は待機フックを使わず、通常の報告APIのstatus=unreportedを同じ対象で確認する。 [通常の観測](../../../crates/server/src/runtime/http/agents.rs) [実エンジンの治具](../../../scripts/smoke_machine_operator_real_input.py)
+- AC2: 枠、候補の座標、前面、表示世代に関する既存の採取条件を使う。Claude Codeは同じカーソル座標と二本の罫線、記号直後のU+00A0一セル、実測した自動モードのフッターを照合する。Codexは `› Ask Codex to do anything` の入力欄、カーソル列2から行末までの非空白セルがすべてdimであること、下の二つの非空行を照合する。一行目はASCIIのモデル名・既知の設定段階・絶対または~/の作業先。二行目はショートカット行、または同じ行の末尾に `⚠ <数字> warning(s) · f2 to view` を伴う形。旧形式の入口は本文が空の短い「›」に限定する。プレーンな同一文字、異なる座標やフッター、作業中と入力待ちの衝突、認証や許可待ちではIdleにしない。実VTで認証と許可待ちの画面を、既存の観測回帰で前面取得の失敗を検証する。実結合では現行runに手入力したドラフトの画面を確認してから、同じエンジンが画面由来のIdleを返さなくなることを観測する。 [既存の検出](../../../crates/agent-observation/src/detect.rs) [装飾の取得](../../../crates/terminal/src/view.rs) [現在の実画面](research.md)
+- AC3: 一時的な画面にカーソル行の装飾に関する真偽値一つを加える。採取の既存上限、UUID、通常ログイン、現在の画面世代と前面の再照合を維持する。両エンジンの試験は専用HOMEとループバックを使用し、既存の実入力試験は元のフック設定で再確認する。追加入力の可否は既存の公式報告、現行runと認可で決める。 [現在の採用](../../../crates/server/src/runtime/panes/owner/observation.rs) [現在の追加入力](../../../crates/server/src/runtime/panes/prompt_input.rs)
+
+既存の短い入力欄とショートカット行も判定する。どちらの画面でもいずれかの必要条件が欠けた場合は、それだけでIdleを返さない。Codexの装飾を外した負対照で、表示される文字が同じでも結果が変わることを検証する。
