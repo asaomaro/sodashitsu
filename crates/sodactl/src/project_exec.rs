@@ -106,6 +106,9 @@ pub(super) fn run(args: &[OsString]) -> Result<ExitCode, Failure> {
 }
 
 #[cfg(target_os = "linux")]
+pub(super) use linux::receipt;
+
+#[cfg(target_os = "linux")]
 mod linux {
     use super::*;
     use crate::{
@@ -145,6 +148,11 @@ mod linux {
     }
 
     impl Client {
+        fn current() -> Option<Self> {
+            let (address, header) = scope()?;
+            Some(Self { address, header })
+        }
+
         async fn attempt(&self, request: wire::Request, deadline: Instant) -> Attempt {
             let Some(body) = request.encode() else {
                 return Attempt::Refused(Rejection::InvalidRequest);
@@ -184,6 +192,10 @@ mod linux {
     }
 
     impl Report {
+        fn document(self, id: Id) -> Value {
+            json!({"exec_id":id,"result":self.result})
+        }
+
         fn state(state: wire::State, following_start: bool) -> Self {
             let code = if following_start {
                 match state {
@@ -219,6 +231,25 @@ mod linux {
                 result: json!({"status":"outcome_unknown"}),
             }
         }
+    }
+
+    async fn receipt_report(request: wire::Request, deadline: Instant) -> Report {
+        let kind = request.operation.kind();
+        let Some(client) = Client::current() else {
+            return Report::refused(Rejection::Unauthorized, kind);
+        };
+        match client.attempt(request, deadline).await {
+            Attempt::State(state) => Report::state(state, false),
+            Attempt::Refused(reason) => Report::refused(reason, kind),
+            Attempt::Unknown => Report::unknown(),
+        }
+    }
+
+    pub(crate) async fn receipt(request: wire::Request) -> (Value, bool) {
+        let id = request.exec_id;
+        let report = receipt_report(request, Instant::now() + project_read::EXCHANGE_TIMEOUT).await;
+        let failed = report.code != 0;
+        (report.document(id), failed)
     }
 
     struct Wait<'a, S> {
@@ -313,18 +344,16 @@ mod linux {
 
     pub(super) fn run(request: wire::Request) -> Result<ExitCode, Failure> {
         let id = request.exec_id;
-        let kind = request.operation.kind();
         let started_at = Instant::now();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(Failure::io)?;
         let report = runtime.block_on(async {
-            let Some((address, header)) = scope() else {
-                return Ok(Report::refused(Rejection::Unauthorized, kind));
-            };
-            let client = Client { address, header };
             if let wire::Operation::Start { timeout, .. } = request.operation {
+                let Some(client) = Client::current() else {
+                    return Ok(Report::refused(Rejection::Unauthorized, wire::Kind::Start));
+                };
                 let mut interrupt = signal(SignalKind::interrupt()).map_err(Failure::io)?;
                 let signal = async {
                     interrupt.recv().await;
@@ -338,22 +367,13 @@ mod linux {
                 )
                 .await);
             }
-            Ok(
-                match client
-                    .attempt(request, started_at + project_read::EXCHANGE_TIMEOUT)
-                    .await
-                {
-                    Attempt::State(state) => Report::state(state, false),
-                    Attempt::Refused(reason) => Report::refused(reason, kind),
-                    Attempt::Unknown => Report::unknown(),
-                },
-            )
+            Ok(receipt_report(request, started_at + project_read::EXCHANGE_TIMEOUT).await)
         })?;
         let mut stdout = io::stdout().lock();
-        writeln!(stdout, "{}", json!({"exec_id":id,"result":report.result}))
-            .map_err(Failure::io)?;
+        let code = report.code;
+        writeln!(stdout, "{}", report.document(id)).map_err(Failure::io)?;
         stdout.flush().map_err(Failure::io)?;
-        Ok(ExitCode::from(report.code))
+        Ok(ExitCode::from(code))
     }
 
     #[cfg(test)]

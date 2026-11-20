@@ -1,11 +1,14 @@
-use crate::Failure;
+use crate::{Failure, project_exec};
 use serde_json::{Value, json};
 use sodashitsu_extension_host::lines::{LineItem, LineReader};
 use sodashitsu_protocol::json::{self as document, Limits};
+use sodashitsu_workspace_files::pane_exec as wire;
 use std::{
     ffi::OsString,
     io::{self, Read, Write},
 };
+
+mod tool;
 
 const PROTOCOL: &str = "2025-11-25";
 const INPUT_BYTES: usize = 128 * 1024;
@@ -78,7 +81,11 @@ enum Session {
 }
 
 impl Session {
-    fn handle(&mut self, item: LineItem) -> Option<Value> {
+    fn handle(
+        &mut self,
+        item: LineItem,
+        exchange: &mut impl FnMut(wire::Request) -> (Value, bool),
+    ) -> Option<Value> {
         let input = match item {
             LineItem::Line { text, .. } => document::parse(text.as_bytes(), LIMITS),
             LineItem::TooLong { .. } | LineItem::BadUtf8 { .. } => {
@@ -101,16 +108,22 @@ impl Session {
             }
             return None;
         };
-        Some(match self.dispatch(&request.method, request.params) {
-            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
-            Err(fault) => fault.reply(id),
-        })
+        Some(
+            match self.dispatch(&request.method, request.params, exchange) {
+                Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                Err(fault) => fault.reply(id),
+            },
+        )
     }
 
-    fn dispatch(&mut self, method: &str, params: Option<Value>) -> Result<Value, Fault> {
-        let params = params.as_ref();
+    fn dispatch(
+        &mut self,
+        method: &str,
+        params: Option<Value>,
+        exchange: &mut impl FnMut(wire::Request) -> (Value, bool),
+    ) -> Result<Value, Fault> {
         if method == "ping" {
-            return only_metadata(params)
+            return only_metadata(params.as_ref())
                 .then(|| json!({}))
                 .ok_or(INVALID_PARAMS);
         }
@@ -118,7 +131,7 @@ impl Session {
             if *self != Self::New {
                 return Err(INVALID_REQUEST);
             }
-            if !params.is_some_and(initialize_params) {
+            if !params.as_ref().is_some_and(initialize_params) {
                 return Err(INVALID_PARAMS);
             }
             *self = Self::AwaitingNotice;
@@ -132,7 +145,8 @@ impl Session {
             return Err(NOT_INITIALIZED);
         }
         match method {
-            "tools/list" if only_metadata(params) => Ok(json!({"tools":[]})),
+            "tools/list" if only_metadata(params.as_ref()) => Ok(tool::list()),
+            "tools/call" => tool::call(params, exchange),
             "tools/list" => Err(INVALID_PARAMS),
             _ => Err(Fault(-32601, "Method not found")),
         }
@@ -161,7 +175,11 @@ fn initialize_params(params: &Value) -> bool {
         && nonempty(&params["clientInfo"]["version"])
 }
 
-fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
+fn serve(
+    mut input: impl Read,
+    mut output: impl Write,
+    mut exchange: impl FnMut(wire::Request) -> (Value, bool),
+) -> io::Result<()> {
     let mut session = Session::default();
     let mut lines = LineReader::new(INPUT_BYTES).expect("MCP line limit");
     let mut chunk = [0; 4096];
@@ -172,7 +190,7 @@ fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
         }
         lines.push(&chunk[..bytes]);
         while let Some(item) = lines.next_item() {
-            let Some(reply) = session.handle(item) else {
+            let Some(reply) = session.handle(item, &mut exchange) else {
                 continue;
             };
             let response = document::encode(&reply, LIMITS).map_err(io::Error::other)?;
@@ -187,7 +205,14 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     if !args.is_empty() {
         return Err(Failure::input("expected sodactl work mcp"));
     }
-    serve(io::stdin().lock(), io::stdout().lock()).map_err(Failure::io)
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(Failure::io)?;
+    serve(io::stdin().lock(), io::stdout().lock(), |request| {
+        runtime.block_on(project_exec::receipt(request))
+    })
+    .map_err(Failure::io)
 }
 
 #[cfg(test)]

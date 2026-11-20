@@ -17,7 +17,7 @@ fn notice(method: &str) -> Value {
 
 fn responses(input: &[u8]) -> Vec<Value> {
     let mut out = Vec::new();
-    serve(input, &mut out).unwrap();
+    serve(input, &mut out, |_| panic!("unexpected tool call")).unwrap();
     assert!(out.is_empty() || out.ends_with(b"\n"));
     String::from_utf8(out)
         .unwrap()
@@ -117,5 +117,149 @@ fn structural_limits_and_utf8_id_bytes_hold_across_frames() {
     assert_eq!(
         replies[3],
         json!({"jsonrpc":"2.0","id":valid_id,"result":{}})
+    );
+}
+
+const EXEC_ID: &str = "10000000-0000-4000-8000-000000000001";
+
+fn tool_call(id: i64, name: &str, arguments: Value) -> Value {
+    json!({
+        "jsonrpc":"2.0","id":id,"method":"tools/call",
+        "params":{"name":name,"arguments":arguments},
+    })
+}
+
+fn tool_exchange(
+    messages: Vec<Value>,
+    handler: impl FnMut(wire::Request) -> (Value, bool),
+) -> Vec<Value> {
+    let input = messages
+        .into_iter()
+        .map(|message| message.to_string() + "\n")
+        .collect::<String>();
+    let mut out = Vec::new();
+    serve(input.as_bytes(), &mut out, handler).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.ends_with('\n'));
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn tool_value(reply: &Value) -> Value {
+    assert_eq!(reply["result"]["content"][0]["type"], "text");
+    serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn only_initialized_explicit_tool_calls_can_start_or_cancel() {
+    let start = json!({
+        "operation":"exec","action":"start","exec_id":EXEC_ID,
+        "command":"printf remote","cwd":"test dir","timeout_ms":900,
+    });
+    let mut invalid = start.clone();
+    invalid["machine_id"] = json!("substitute target");
+    let mut invalid_path = start.clone();
+    invalid_path["cwd"] = json!("../other");
+    let mut invalid_id = start.clone();
+    invalid_id["exec_id"] = json!("00000000-0000-0000-0000-000000000000");
+    let mut invalid_deadline = start.clone();
+    invalid_deadline["timeout_ms"] = json!(300_001);
+    let id_only = |action| json!({"operation":"exec","action":action,"exec_id":EXEC_ID});
+
+    let mut kinds = Vec::new();
+    let replies = tool_exchange(
+        vec![
+            tool_call(1, "remote_work", start.clone()),
+            initialize(json!(2), PROTOCOL),
+            notice("notifications/initialized"),
+            request(json!(3), "tools/list"),
+            tool_call(4, "elsewhere", start.clone()),
+            tool_call(5, "remote_work", invalid),
+            tool_call(6, "remote_work", invalid_id),
+            tool_call(7, "remote_work", invalid_path),
+            tool_call(8, "remote_work", invalid_deadline),
+            tool_call(9, "remote_work", start),
+            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}}),
+            tool_call(10, "remote_work", id_only("status")),
+            tool_call(11, "remote_work", id_only("cancel")),
+        ],
+        |command| {
+            assert_eq!(command.exec_id.to_string(), EXEC_ID);
+            assert!(command.expected_input.is_none());
+            let kind = command.operation.kind();
+            if let wire::Operation::Start {
+                command,
+                directory,
+                timeout,
+            } = command.operation
+            {
+                assert_eq!(command.as_str(), "printf remote");
+                assert_eq!(directory.as_str(), "test dir");
+                assert_eq!(timeout.duration().as_millis(), 900);
+            }
+            kinds.push(kind);
+            let result = if kind == wire::Kind::Start {
+                "outcome_unknown"
+            } else {
+                "accepted"
+            };
+            (
+                json!({"exec_id":EXEC_ID,"result":{"status":result}}),
+                kind == wire::Kind::Start,
+            )
+        },
+    );
+    assert_eq!(
+        kinds,
+        [wire::Kind::Start, wire::Kind::Status, wire::Kind::Cancel]
+    );
+    assert_eq!(replies.len(), 11);
+    assert_eq!(replies[0]["error"]["code"], -32000);
+    assert_eq!(replies[2]["result"]["tools"][0]["name"], "remote_work");
+    assert_eq!(replies[3]["error"]["code"], -32602);
+    for reply in &replies[4..8] {
+        assert_eq!(reply["result"]["isError"], true);
+        assert_eq!(tool_value(reply), json!({"error":"invalid_arguments"}));
+    }
+    assert_eq!(replies[8]["id"], 9);
+    assert_eq!(replies[8]["result"]["isError"], true);
+    assert_eq!(
+        tool_value(&replies[8]),
+        json!({"exec_id":EXEC_ID,"result":{"status":"outcome_unknown"}})
+    );
+    assert_eq!(replies[10]["id"], 11);
+    assert_eq!(replies[10]["result"]["isError"], false);
+}
+
+#[test]
+fn largest_tool_output_can_be_wrapped_in_one_json_rpc_frame() {
+    use sodashitsu_protocol::project_exec::{OUTPUT_BYTES, Output};
+    let state = wire::State::Exited {
+        code: 0,
+        output: Output {
+            stdout: "\0".repeat(OUTPUT_BYTES),
+            stderr: "\0".repeat(OUTPUT_BYTES),
+            stdout_truncated: true,
+            stderr_truncated: false,
+        },
+    };
+    let expected = state.to_value().unwrap();
+    let replies = tool_exchange(
+        vec![
+            initialize(json!(1), PROTOCOL),
+            notice("notifications/initialized"),
+            tool_call(
+                2,
+                "remote_work",
+                json!({"operation":"exec","action":"status","exec_id":EXEC_ID}),
+            ),
+        ],
+        |_| (json!({"exec_id":EXEC_ID,"result":expected}), false),
+    );
+    assert_eq!(replies.len(), 2);
+    assert_eq!(
+        tool_value(&replies[1]),
+        json!({"exec_id":EXEC_ID,"result":expected})
     );
 }

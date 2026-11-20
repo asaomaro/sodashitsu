@@ -6,7 +6,7 @@
   対象: crates/sodactl/src/{work_mcp,main}.rs
   点検: 一行・ID・サイズ・初期化順、エラーのstdout、通知。
   検証: 名前とバージョン、ping、通知応答なし、過大行と重複キー、異なるJSON-RPC IDを相関する。
-- [ ] T2: remote_workの実行を既存ペイン経路へ結線する。
+- [x] T2: remote_workの実行を既存ペイン経路へ結線する。
   依存: T1
   AC: AC2, AC3
   対象: crates/sodactl/src/{project_exec,project_transport,work_mcp,main}.rs、docs/operator-requests.md
