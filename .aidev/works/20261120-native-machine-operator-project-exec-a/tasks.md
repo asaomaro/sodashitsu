@@ -18,7 +18,7 @@
   対象: crates/sodactl/src と docs/operator-requests.md。
   点検: 引数、開始IDの一貫性、短時間照会、停止、結果JSON、終了コード。
   検証: CWD相対、範囲外の指定、stdin無し、明示停止、期限、終了値、結果不明のIDと状態照会、再送なし。開始応答を待っている時点のCtrl+C、通常の待機期限と停止観測期限、未送信と不明の終了コードを確認する。一時的な照会の混雑から同じIDで回復し、開始や停止を再送しないこと、期限まで受付済みなら同じID付きの結果不明で終わることを確認する。
-- [ ] T4: 実OpenSSHと4つの実PTYでAのCLIからBの実行を確認する。
+- [x] T4: 実OpenSSHと4つの実PTYでAのCLIからBの実行を確認する。
   依存: T3
   AC: AC1, AC2, AC3, AC4
   対象: scripts/smoke_machine_operator_project_exec_a.py。
