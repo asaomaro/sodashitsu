@@ -67,7 +67,7 @@ from uuid import UUID
 
 assert os.isatty(0) and os.isatty(1)
 if SCREEN_ONLY:
-    # Keep these test processes within the existing 64-thread observation budget.
+    # Keep these test processes within the observation thread budget on high-core hosts.
     os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:4])
 pane = str(UUID(os.environ["SODA_PANE_ID"]))
 home = Path(FIXTURE_HOME) / pane
@@ -303,7 +303,7 @@ def require_no_model_input(hits, reason, seconds=2):
     raise AssertionError(reason)
 
 
-def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only, deferred, codex_stop):
+def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only, deferred, codex_stop, scenario=None):
     started = monotonic()
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
@@ -346,6 +346,9 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             assert observed[pane] == start["registration"], "initial guide must name the configured MCP"
             print(json.dumps({"engine": engine, "sdk": sdk, "actual_initial_model_input": True}))
         assert len(set(observed.values())) == len(locations)
+        if scenario is not None:
+            scenario(engine, hits, aurl, atoken, owner, root, locations)
+            return
         if screen_only:
             observe_screens(engine, aurl, owner, screen, locations)
             require_no_model_input(hits, "a draft was submitted to the model")
@@ -464,7 +467,7 @@ def latest_user_text(request):
     return ""
 
 
-def run(engine, binary, arguments, *, screen_only, deferred, codex_stop):
+def run(engine, binary, arguments, *, screen_only, deferred, codex_stop, scenario=None):
     hits = Queue()
     class Endpoint(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -493,7 +496,8 @@ def run(engine, binary, arguments, *, screen_only, deferred, codex_stop):
         worker.start()
         try:
             host = f"http://127.0.0.1:{endpoint.server_port}"
-            run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred, codex_stop=codex_stop),
+            run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred,
+                                codex_stop=codex_stop, scenario=scenario),
                         arguments=arguments,
                         install=partial(install, engine, binary, host, screen_only=screen_only, codex_stop=codex_stop),
                         engine=engine)

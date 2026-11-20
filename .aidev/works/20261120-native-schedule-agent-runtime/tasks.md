@@ -30,8 +30,8 @@
   AC: AC2, AC3
   点検: 物理観測の負荷上限と既存の安全境界を独立点検する。
   検証: Linuxの隔離PTYで96スレッドを観測し、従来64件でLimitになった生出力を残す。129スレッドは引き続き拒否し、同じ観測・前面・期限を使う。
-- [ ] T6: 両エンジンの隔離Linux配布動作を受け入れる。
-  対象: scripts/{smoke,smoke_schedule_agent_runtime.py,smoke_machine_operator_real_input.py}、docs/schedules.md、.aidev/config.yml、親台帳
+- [x] T6: 両エンジンの隔離Linux配布動作を受け入れる。
+  対象: scripts/{smoke,smoke_schedule_agent_runtime.py,smoke_machine_operator_real_input.py}、docs/schedules.md、親台帳
   依存: T1, T2, T3, T4, T5
   AC: AC1, AC2, AC3
   点検: 全体点検で確認する。

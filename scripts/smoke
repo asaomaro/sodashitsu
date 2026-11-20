@@ -149,11 +149,12 @@ case "${1:-}" in
     python3 scripts/smoke_machine_ssh.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
-  --machine-operator-real-input|--machine-operator-ready-screen|--machine-operator-deferred-claude|--machine-operator-codex-stop)
+  --machine-operator-real-input|--machine-operator-ready-screen|--machine-operator-deferred-claude|--machine-operator-codex-stop|--schedule-agent-runtime)
     case "$1" in
       --machine-operator-ready-screen) soda_input_mode=--observe-screen ;;
       --machine-operator-deferred-claude) soda_input_mode=--deferred-claude ;;
       --machine-operator-codex-stop) soda_input_mode=--codex-stop ;;
+      --schedule-agent-runtime) soda_input_mode=--schedule-agent-runtime ;;
       *) soda_input_mode= ;;
     esac
     soda_node=${SODA_TEST_NODE:-$(command -v node || true)}
@@ -171,6 +172,17 @@ case "${1:-}" in
     done
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example operator_request
+    if [ "$soda_input_mode" = --schedule-agent-runtime ]; then
+      "$soda_cargo" test --release --locked --quiet -p sodashitsu-schedules
+      "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib schedule -- --test-threads=4
+      python3 scripts/smoke_schedule_agent_runtime.py --recovery "$soda_target/release/soda" "$soda_target/release/sodactl"
+      for soda_engine in codex claude; do
+        case "$soda_engine" in codex) soda_cli=$soda_codex ;; claude) soda_cli=$soda_claude ;; esac
+        python3 scripts/smoke_schedule_agent_runtime.py "$soda_engine" "$soda_cli" \
+          "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
+      done
+      exit 0
+    fi
     set --
     if [ -n "$soda_input_mode" ]; then set -- "$soda_input_mode"; fi
     if [ "$soda_input_mode" != --deferred-claude ]; then
@@ -448,5 +460,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

@@ -75,3 +75,25 @@ thread 'linux::observation::tests::observation_covers_a_current_threaded_agent_g
 called `Result::unwrap()` on an `Err` value: Limit
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.03s
 ```
+
+## T6 · 隔離したLinux配布版
+
+変更後の配布版を別worktreeから起動し、24 CPUの通常割当で両エンジンを検証した。専用HOMEとループバックのモデルを使用した。実Claude Codeと実Codexそれぞれで、Rust SDK入口から起動したペインの手動を1件、Node SDK入口から起動したペインの自動間隔を1件実行した。元のCookieは自動時刻の前に失効させ、新しい通常ログインで履歴を確認した。四件とも公式会話、ペインのrun、予約実行IDを照合し、予定のUTF-8本文だけが各モデルへ一回届いた。間隔の次回は設定時刻からの分間隔に従って残った。
+
+隔離PTYで停止の前に本文を受領し、停止でEnterが送られず配送不明となった。停止前の実行中チェックポイントを別サーバーの再起動に渡すと旧IDは中断となった。新しい同じペインのrunは自動時刻まではゼロバイトで、自動時刻に異なる予約実行IDの本文とEnterを一度だけ受領した。
+
+`./scripts/smoke --schedule-agent-runtime` は実CLIを使う検証として明示的に実行する。通常の `--schedule-runtime` でも予約・下位の実PTY試験を実行できる。
+
+```json
+{"restored_without_replay": "f3d14f76-c5f7-43e2-aa10-f24463015760", "next_schedule_delivery": "10a88cd0-38fc-421a-9edc-9e92cafc2dfd"}
+```
+
+```json
+{"engine": "codex", "sdk": "rust", "schedule_run_id": "554c2d27-2beb-4138-b966-70418d007852", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "codex", "sdk": "node", "schedule_run_id": "bd11fa50-e9cb-4443-b71a-a66862be70f1", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+```
+
+```json
+{"engine": "claude", "sdk": "rust", "schedule_run_id": "e045d987-93bb-42b2-8365-79f34d50817b", "action": "manual", "original_pane_run": true, "exact_model_input_once": true}
+{"engine": "claude", "sdk": "node", "schedule_run_id": "52526cc4-eec5-4bbc-a2c9-8c436020b5cc", "action": "auto-after-logout", "original_pane_run": true, "exact_model_input_once": true}
+```
