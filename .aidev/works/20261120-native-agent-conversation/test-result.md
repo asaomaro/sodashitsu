@@ -88,3 +88,17 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 933 filtered out
 - SSHスコープの回帰試験は62件成功、既存6件は対象外のためignored。接続先の検証済みFDを開いた後の取消と枠の回収、新しい接続での再受付、A側の送信直前の遮断を観測した。
 - Bに直接つないだ運搬を使う試験は1件成功した。符号化後にBの物理接続を失効させ、Bの同期受付が本文を渡さず `authentication_required` を返すことを観測した。
 - 実OpenSSH経由で、隔離A・Bに同じ会話IDを置いても異なる本文を取得した。AでBの識別子を指定した要求は拒否された。Bへの返信がSSHの中継に入った所で切断すると旧WSは本文なしで閉じ、再接続後のBのWSでBの本文を取得した。
+
+## 全体点検の負対照
+
+通常WebSocketで符号化済みの返信を止め、同じrunで会話の開始報告を切り替えた。旧会話の終端を待っている処理を残し、旧世代の参照が生きた状態で同期受付そのものを検査した。同期受付から世代の開閉確認だけを外した試験の出力を示す。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib current_conversation_socket_checks_the_report_at_final_transport_acceptance
+assertion `left == right` failed
+  left: Null
+ right: Object {"code": String("agent_changed")}
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 934 filtered out; finished in 0.05s
+```
+
+世代の確認を戻すと、会話切替とrun停止で送信を止める実WSの検証が2件とも成功した。旧要求は `agent_changed` を返し、新しい要求で現在の会話を取得した。

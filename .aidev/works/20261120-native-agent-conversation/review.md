@@ -23,3 +23,5 @@
 - T3 R2 · 指摘0件。
 - T4 R1 [should] Bの本文を符号化した直後に物理接続だけ失効させ、A側の遮断と独立に、Bの同期送信が旧本文を受理しないことを観測する。 [conv:regression-negative-control]
 - T4 R2 · 指摘0件。
+- cross R1 [should] 同じrunにおける会話の切替が符号化後の同期受付でも旧本文を止めることを、run停止や記録読取り中の失効から独立に確認する。 [conv:regression-negative-control]
+- cross R2 · 指摘0件。

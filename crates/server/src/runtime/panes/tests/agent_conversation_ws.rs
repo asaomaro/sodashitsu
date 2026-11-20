@@ -144,6 +144,36 @@ async fn current_conversation_socket_keeps_input_live_and_shares_capacity_until_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_socket_checks_the_report_at_final_transport_acceptance() {
+    let f = fixture().await;
+    report(&f, A_SESSION).await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let shared = &f.server.shared;
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let target = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
+    let scope = shared
+        .panes
+        .binding_scope(shared.agents.bind(caller, target).unwrap())
+        .await
+        .unwrap();
+    // Keep a real waiter on the old generation alive without polling it after
+    // retirement. A failed weak upgrade cannot hide a missing open-state check.
+    let mut retired = Box::pin(scope.report_ended());
+    assert!(futures_util::poll!(&mut retired).is_pending());
+
+    let gate = shared.agent_usage.publication_fixture();
+    let id = screen.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    report(&f, B_SESSION).await;
+    gate.resume.notify_one();
+    rejected(screen.reply(id).await, "agent_changed");
+    timeout(QUICK, retired).await.unwrap();
+    page(&mut screen, &f, B_SESSION, "新しい会話").await;
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn current_conversation_socket_checks_the_run_at_the_final_transport_acceptance() {
     let mut f = fixture().await;
     report(&f, A_SESSION).await;
