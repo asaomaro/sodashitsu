@@ -66,6 +66,7 @@ def git_mcp_queries(commit_id):
         "history": {"action": "history"},
         "staged": {"action": "diff", "staged": True},
         "unstaged": {"action": "diff", "path": PATH},
+        "unstaged_all": {"action": "diff"},
         "show": {"action": "show", "commit_id": commit_id},
     }
 
@@ -73,6 +74,7 @@ def git_mcp_queries(commit_id):
 def assert_git_mcp_denied(observed):
     expected = {"status": "ProjectGitStatusError", "history": "ProjectGitHistoryError",
                 "staged": "ProjectGitDiffError", "unstaged": "ProjectGitDiffError",
+                "unstaged_all": "ProjectGitDiffError",
                 "show": "ProjectGitCommitDiffError"}
     assert set(observed) == set(expected)
     for label, name in expected.items():
@@ -359,7 +361,10 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         assert status_code == 200
         expected_status = {key: ordinary_status[key] for key in ("status", "files")}
         normal_worktree = {}
-        for label, mode, path in (("staged", "staged", None), ("unstaged", "unstaged", PATH)):
+        for label, mode, path in (
+            ("staged", "staged", None), ("unstaged", "unstaged", PATH),
+            ("unstaged_all", "unstaged", None),
+        ):
             status_code, _, ordinary = ssh.http(
                 burl, "POST", "/api/v1/files/git-worktree-diff",
                 {"workspace_id": workspace, "mode": mode, "path": path}, bowner,
@@ -448,6 +453,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert unstaged["mode"] == "unstaged" and unstaged["path"] == PATH
             assert unstaged["status"] == "diff" and "接続先の内容" in unstaged["patch"]
             all_unstaged = output(calls["git_unstaged_all"])
+            assert all_unstaged == normal_worktree["unstaged_all"]
             assert all_unstaged["mode"] == "unstaged" and all_unstaged["path"] is None
             assert all_unstaged["status"] == "diff" and "接続先の内容" in all_unstaged["patch"]
             assert "changed outside the project" not in all_unstaged["patch"]
@@ -465,7 +471,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             observed = calls["git_mcp"]
             for label, value in {
                 "status": status, "history": expected_history, "staged": staged,
-                "unstaged": unstaged, "show": normal_patches[None],
+                "unstaged": unstaged, "unstaged_all": all_unstaged, "show": normal_patches[None],
             }.items():
                 assert observed[label] == [False, value], label
             assert calls["nested_commit"] != calls["a_commit"]
