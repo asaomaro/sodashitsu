@@ -29,11 +29,12 @@ async function consumeEvents() {
   }
 }
 
-async function promptCommand(text) {
+async function fixtureCommand(text) {
   const {action, ...params} = JSON.parse(text);
-  const call = action === 'prompt' ? taskOperatorPrompt
+  const call = action === 'request' ? taskOperatorRequest
+    : action === 'prompt' ? taskOperatorPrompt
     : action === 'prompt_status' ? taskOperatorPromptStatus : null;
-  if (call === null) throw new Error('Unknown prompt command');
+  if (call === null) throw new Error('Unknown fixture command');
   try { return await call(session, params); }
   catch (error) {
     if (error.service === undefined) throw error;
@@ -56,7 +57,7 @@ async function reportStatus(requests) {
     if (length > 8192) throw new Error('Command file exceeds limit');
     const selected = bytes.toString('utf8', 0, length);
     if (selected.startsWith('{')) {
-      publish(status, [await promptCommand(selected)]);
+      publish(status, [await fixtureCommand(selected)]);
       continue;
     }
     const queries = length === 0 ? requests : [{request_id: selected}];

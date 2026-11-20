@@ -23,26 +23,28 @@ fn publish(path: &Path, rows: &[Value]) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
-async fn prompt_command(client: &Client, json: &str) -> Result<Value, Box<dyn std::error::Error>> {
+async fn fixture_command(client: &Client, json: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let mut input: Value = serde_json::from_str(json)?;
     let fields = input.as_object_mut().ok_or("expected command object")?;
     let action = fields.remove("action").ok_or("missing command action")?;
     let options = CallOptions::default();
     let result = match action.as_str() {
-        Some("prompt") => {
-            client
-                .task_operator_prompt(&OperatorPrompt::from_value(input)?, options)
-                .await
-        }
-        Some("prompt_status") => {
-            client
-                .task_operator_prompt_status(&OperatorPromptRef::from_value(input)?, options)
-                .await
-        }
-        _ => return Err("unknown prompt command".into()),
+        Some("request") => client
+            .task_operator_request(&OperatorRequest::from_value(input)?, options)
+            .await
+            .map(|receipt| receipt.to_value()),
+        Some("prompt") => client
+            .task_operator_prompt(&OperatorPrompt::from_value(input)?, options)
+            .await
+            .map(|receipt| receipt.to_value()),
+        Some("prompt_status") => client
+            .task_operator_prompt_status(&OperatorPromptRef::from_value(input)?, options)
+            .await
+            .map(|receipt| receipt.to_value()),
+        _ => return Err("unknown fixture command".into()),
     };
     match result {
-        Ok(receipt) => Ok(receipt.to_value()),
+        Ok(receipt) => Ok(receipt),
         Err(error) => match error.service() {
             Some(report) => Ok(serde_json::json!({"error": report.code()})),
             None => Err(error.into()),
@@ -141,7 +143,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         return Err("command file exceeds limit".into());
                     }
                     if selected.starts_with('{') {
-                        publish(status, &[prompt_command(&client, &selected).await?])?;
+                        publish(status, &[fixture_command(&client, &selected).await?])?;
                         continue;
                     }
                     let explicit = if selected.is_empty() {

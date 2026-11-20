@@ -1,11 +1,14 @@
-use super::{operator_file_publication::during_publication, *};
+use super::{
+    operator_file_publication::{assert_tool_error, during_publication, mcp_tool},
+    *,
+};
 use sodashitsu_protocol::{
     pane_invocation::{Failure, Reply, Target},
     work_memory::{Action, ContentVersion, Name, Reply as MemoReply, Text},
 };
 use sodashitsu_tasks::machine_operator::project_memory as wire;
 use sodashitsu_workspace_files::Version;
-use std::os::unix::fs::MetadataExt;
+use std::{os::unix::fs::MetadataExt, path::PathBuf};
 
 const NOTE: &str = "work.md";
 const OLD: &str = "B-only initial memo";
@@ -15,7 +18,17 @@ enum Boundary {
     BeforeSend,
     EpochAfterDataCheck,
     LostReply,
-    Revoked { write: bool, partial: bool },
+    Revoked {
+        write: bool,
+        partial: bool,
+    },
+    McpBeforeSend(PathBuf),
+    McpLostReply(PathBuf),
+    McpRevoked {
+        binary: PathBuf,
+        write: bool,
+        partial: bool,
+    },
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -39,6 +52,23 @@ async fn memory_publication_reads_one_committed_write_after_losing_the_reply() {
 async fn memory_publication_stops_reads_and_writes_at_each_logout_boundary() {
     for (write, partial) in [(false, false), (false, true), (true, false), (true, true)] {
         check_memory(Boundary::Revoked { write, partial }).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the built sodactl executable in SODA_TEST_SODACTL_BIN"]
+async fn memory_publication_mcp_keeps_rpc_ids_when_a_write_is_unsent_or_loses_a_reply() {
+    let binary = PathBuf::from(std::env::var_os("SODA_TEST_SODACTL_BIN").expect("sodactl path"));
+    assert!(binary.is_absolute());
+    check_memory(Boundary::McpBeforeSend(binary.clone())).await;
+    check_memory(Boundary::McpLostReply(binary.clone())).await;
+    for (write, partial) in [(false, false), (false, true), (true, false), (true, true)] {
+        check_memory(Boundary::McpRevoked {
+            binary: binary.clone(),
+            write,
+            partial,
+        })
+        .await;
     }
 }
 
@@ -128,6 +158,11 @@ async fn check_memory(boundary: Boundary) {
         Ok(Err(wire::Failure::Conflict))
     ));
     assert_eq!(fs::metadata(&file).unwrap().ino(), creation_inode);
+    let mcp_write = json!({
+        "operation": "memory", "action": "write", "name": NOTE,
+        "content": NEW, "version": content_version.as_str(),
+    });
+    let mcp_read = json!({"operation":"memory","action":"read","name":NOTE});
     let update = write(NEW, Some(content_version));
     let read = Action::Read { name: note() };
     let logout = || async {
@@ -214,6 +249,76 @@ async fn check_memory(boundary: Boundary) {
                     && content_version.as_str() == Version::of(NEW.as_bytes()).as_str()
             ));
             assert_eq!(fs::metadata(&file).unwrap().ino(), replaced);
+        }
+        Boundary::McpBeforeSend(binary) => {
+            let (entered, resume) = services.relay.pause_next_before_send();
+            let pending = mcp_tool(&binary, &reporter, "memo-before-send", mcp_write);
+            tokio::pin!(pending);
+            tokio::select! {
+                result = &mut pending => panic!("memo returned before it was sent: {result:?}"),
+                ready = tokio::time::timeout(WAIT, entered) => ready.unwrap().unwrap(),
+            }
+            logout().await;
+            let result = pending.await;
+            let _ = resume.send(());
+            assert_tool_error(&result, "ProjectMemoryError", "unauthorized");
+            assert_eq!(fs::read(&file).unwrap(), OLD.as_bytes());
+            assert_eq!(fs::metadata(&file).unwrap().ino(), creation_inode);
+        }
+        Boundary::McpLostReply(binary) => {
+            let tasks = b.server.shared.extensions.tasks().unwrap();
+            let (entered, resume) = tasks.pause_next_memory_reply_after_encoding();
+            let pending = mcp_tool(&binary, &reporter, "memo-lost-reply", mcp_write);
+            tokio::pin!(pending);
+            tokio::select! {
+                result = &mut pending => panic!("memo returned before B committed: {result:?}"),
+                ready = tokio::time::timeout(WAIT, entered) => ready.unwrap().unwrap(),
+            }
+            assert_eq!(fs::read(&file).unwrap(), NEW.as_bytes());
+            let inode = fs::metadata(&file).unwrap().ino();
+            let result = pending.await;
+            let _ = resume.send(());
+            assert_tool_error(&result, "ProjectMemoryError", "outcome_unknown");
+            assert!(pin.check_held(&caller).is_ok());
+            let readback = mcp_tool(&binary, &reporter, "memo-lost-readback", mcp_read).await;
+            assert_eq!(readback["result"]["isError"], false);
+            let decoded: Value =
+                serde_json::from_str(readback["result"]["content"][0]["text"].as_str().unwrap())
+                    .unwrap();
+            assert_eq!(
+                decoded,
+                json!({
+                    "name":NOTE, "text":NEW, "content_version":Version::of(NEW.as_bytes()).as_str(),
+                })
+            );
+            assert_eq!(fs::metadata(&file).unwrap().ino(), inode);
+        }
+        Boundary::McpRevoked {
+            binary,
+            write,
+            partial,
+        } => {
+            let action = if write { mcp_write } else { mcp_read };
+            let result = during_publication(
+                &a,
+                partial,
+                mcp_tool(&binary, &reporter, "memo-revoked", action),
+                async {
+                    if write {
+                        assert_eq!(fs::read(&file).unwrap(), NEW.as_bytes());
+                    }
+                    logout().await;
+                },
+            )
+            .await;
+            let reason = if write {
+                "outcome_unknown"
+            } else if partial {
+                "project memory reply is invalid"
+            } else {
+                "stale_pane"
+            };
+            assert_tool_error(&result, "ProjectMemoryError", reason);
         }
         Boundary::Revoked { write, partial } => {
             let action = if write { &update } else { &read };

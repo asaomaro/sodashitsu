@@ -1,6 +1,7 @@
 use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
-use sodashitsu_tasks::machine_operator::project_skill;
+use sodashitsu_protocol::work_memory::Action as MemoryAction;
+use sodashitsu_tasks::machine_operator::{project_memory, project_skill};
 use sodashitsu_workspace_files::{
     FilePath, GitDiffMode, GitObjectId, Id, RelativePath, SearchMode, Text, Version, limits,
     operator_search::Filter, pane_edit, pane_git_commit_diff, pane_git_history, pane_git_status,
@@ -9,7 +10,7 @@ use sodashitsu_workspace_files::{
 use std::{ffi::OsString, io::Read};
 
 #[cfg(target_os = "linux")]
-pub(super) use linux::{observe_edit, observe_files, observe_git, observe_skill};
+pub(super) use linux::{observe_edit, observe_files, observe_git, observe_memory, observe_skill};
 
 mod skill;
 
@@ -34,6 +35,7 @@ enum Query<'a> {
     Search(Filter),
     Edit(pane_edit::Request),
     Skill(project_skill::Operation),
+    Memory(MemoryAction),
     GitHistory,
     GitStatus,
     GitCommitDiff(pane_git_commit_diff::Selection),
@@ -278,6 +280,7 @@ impl<'a> Query<'a> {
             Self::Search(filter) => pane_search::encode_request(filter),
             Self::Edit(request) => request.encode(),
             Self::Skill(operation) => project_skill::pane::encode_request(operation).ok(),
+            Self::Memory(action) => project_memory::pane::encode_request(action).ok(),
             Self::GitHistory => Some(pane_git_history::REQUEST.to_vec()),
             Self::GitStatus => Some(pane_git_status::REQUEST.to_vec()),
             Self::GitCommitDiff(selection) => selection.encode_request(),
@@ -295,6 +298,7 @@ impl<'a> Query<'a> {
             Self::GitCommitDiff(_) => Operation::ProjectGitCommitDiff,
             Self::GitWorktreeDiff(_) => Operation::ProjectGitWorktreeDiff,
             Self::Skill(_) => Operation::ProjectSkill,
+            Self::Memory(action) => project_memory::Kind::for_action(action).pane_operation(),
             Self::Edit(request) => match request.kind() {
                 pane_edit::Kind::Read => Operation::ProjectEditRead,
                 pane_edit::Kind::Save => Operation::ProjectEditSave,
@@ -312,12 +316,13 @@ impl<'a> Query<'a> {
             Self::GitWorktreeDiff(_) => pane_git_worktree_diff::REPLY_LINE_BYTES,
             Self::Edit(request) => request.kind().reply_line_bytes(),
             Self::Skill(_) => project_skill::pane::REPLY_LINE_BYTES,
+            Self::Memory(_) => project_memory::pane::REPLY_LINE_BYTES,
             _ => project_read::REPLY_LINE_BYTES,
         }
     }
 
-    fn output(&self, line: &[u8]) -> Option<serde_json::Value> {
-        match self {
+    fn output(&self, line: &[u8]) -> Option<Result<serde_json::Value, &'static str>> {
+        let result = match self {
             Self::Read(path) => {
                 let text = project_read::parse_reply(path, line)?;
                 Some(serde_json::json!({"path":path,"text":text}))
@@ -345,6 +350,17 @@ impl<'a> Query<'a> {
                     .ok()?
                     .to_value(),
             ),
+            Self::Memory(action) => {
+                return Some(
+                    match project_memory::pane::parse_reply(action, line).ok()? {
+                        Ok(reply) => {
+                            let (_, fields) = reply.to_fields().ok()?;
+                            Ok(serde_json::Value::Object(fields))
+                        }
+                        Err(reason) => Err(reason.code()),
+                    },
+                );
+            }
             Self::Edit(request) => match pane_edit::Reply::parse_for(request, line)? {
                 pane_edit::Reply::Read {
                     path,
@@ -356,11 +372,15 @@ impl<'a> Query<'a> {
                 ),
                 pane_edit::Reply::Status(status) => serde_json::to_value(status).ok(),
             },
-        }
+        };
+        result.map(Ok)
     }
 
     fn saves(&self) -> bool {
-        matches!(self, Self::Edit(pane_edit::Request::Save { .. }))
+        matches!(
+            self,
+            Self::Edit(pane_edit::Request::Save { .. }) | Self::Memory(MemoryAction::Write { .. })
+        )
     }
 }
 
@@ -380,6 +400,7 @@ impl Query<'_> {
             name: match self {
                 Self::Edit(_) => "ProjectEditError",
                 Self::Skill(_) => "ProjectSkillError",
+                Self::Memory(_) => "ProjectMemoryError",
                 Self::GitHistory => "ProjectGitHistoryError",
                 Self::GitStatus => "ProjectGitStatusError",
                 Self::GitCommitDiff(_) => "ProjectGitCommitDiffError",
@@ -395,7 +416,8 @@ impl Query<'_> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{
-        Failure, FileObservation, GitObservation, Query, pane_edit, project_read, project_skill,
+        Failure, FileObservation, GitObservation, MemoryAction, Query, pane_edit, project_read,
+        project_skill,
     };
     use crate::{pane_invocation::linux::scope, project_transport};
     use serde_json::Value;
@@ -422,6 +444,10 @@ mod linux {
             FileObservation::Search(filter) => Query::Search(filter),
         };
         observe(query).await
+    }
+
+    pub(crate) async fn observe_memory(action: MemoryAction) -> Result<Value, Failure> {
+        observe(Query::Memory(action)).await
     }
 
     pub(crate) async fn observe_skill(
@@ -493,7 +519,14 @@ mod linux {
         }
         query
             .output(&bytes)
-            .ok_or_else(|| after_send("project file reply is invalid"))
+            .ok_or_else(|| {
+                after_send(if matches!(query, Query::Memory(_)) {
+                    "project memory reply is invalid"
+                } else {
+                    "project file reply is invalid"
+                })
+            })?
+            .map_err(|reason| query.error(reason))
     }
 
     #[cfg(test)]
@@ -583,7 +616,7 @@ mod tests {
         assert!(!query.saves());
         let changes = Changes::parse(b" M notes.md\0", None).unwrap();
         let line = pane_git_status::encode_reply(&changes).unwrap();
-        assert_eq!(query.output(&line), Some(changes.to_value()));
+        assert_eq!(query.output(&line), Some(Ok(changes.to_value())));
         assert_eq!(query.output(b"{}\n"), None);
 
         for args in [
@@ -624,7 +657,7 @@ mod tests {
             History::from_value(&complete).unwrap(),
         ] {
             let line = pane_git_history::encode_reply(&history).unwrap();
-            assert_eq!(query.output(&line), Some(history.to_value()));
+            assert_eq!(query.output(&line), Some(Ok(history.to_value())));
         }
         assert_eq!(query.output(b"{}\n"), None);
         let error = query.error("invalid response");
@@ -659,7 +692,7 @@ mod tests {
             let result = selection
                 .encode_reply(&WorktreeDiff::NotRepository)
                 .unwrap();
-            let output = query.output(&result).unwrap();
+            let output = query.output(&result).unwrap().unwrap();
             assert_eq!(output["status"], "not_repository");
             assert_eq!(output["patch"], "");
             assert_eq!(output["mode"], mode);
@@ -707,9 +740,9 @@ mod tests {
             let reply = selection.encode_reply(&CommitDiff::CommitNotFound).unwrap();
             assert_eq!(
                 query.output(&reply),
-                Some(serde_json::json!({
+                Some(Ok(serde_json::json!({
                     "status":"commit_not_found","patch":"","commit_id":oid,"path":path,
-                }))
+                })))
             );
             assert_eq!(query.output(b"{}\n"), None);
             let error = query.error("invalid response");

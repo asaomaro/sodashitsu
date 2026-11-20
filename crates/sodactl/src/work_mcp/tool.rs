@@ -8,6 +8,7 @@ use sodashitsu_workspace_files::{Id, RelativePath, limits, pane_edit, pane_exec 
 mod edit;
 mod file;
 mod git;
+mod memory;
 mod skill;
 
 pub(super) enum Input {
@@ -15,6 +16,7 @@ pub(super) enum Input {
     Exec(wire::Request),
     File(FileObservation),
     Git(GitObservation),
+    Memory(sodashitsu_protocol::work_memory::Action),
     Skill(project_skill::Operation),
 }
 
@@ -27,16 +29,16 @@ pub(super) fn list() -> Value {
     json!({
         "tools":[{
             "name":NAME,
-            "description":"Read project rules and skills, read, search or edit files, inspect Git, and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
+            "description":"Read project rules and skills, manage work memos, read, search or edit files, inspect Git, and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
             "inputSchema":{
                 "type":"object",
                 "required":["operation","action"],
                 "additionalProperties":false,
                 "properties":{
-                    "operation":{"type":"string","enum":["exec","file","git","edit","skill"]},
+                    "operation":{"type":"string","enum":["exec","file","git","edit","skill","memory"]},
                     "action":{
-                        "type":"string","enum":["start","status","cancel","read","list","search","history","diff","show","save"],
-                        "description":"For exec use start, status or cancel. For file use read, list or search. For git use status, history, diff or show. For skill use list or read. For edit use read, save or status. If a save receipt is lost, check status with the same document ID. Include only fields for the selected action.",
+                        "type":"string","enum":["start","status","cancel","read","list","search","history","diff","show","save","write"],
+                        "description":"For exec use start, status or cancel. For file use read, list or search. For git use status, history, diff or show. For skill use list or read. For memory use list, read or write. For edit use read, save or status. If a save receipt is lost, check status with the same document ID. Include only fields for the selected action.",
                     },
                     "exec_id":{
                         "type":"string","format":"uuid",
@@ -65,11 +67,19 @@ pub(super) fn list() -> Value {
                     },
                     "version":{
                         "type":"string","pattern":"^[0-9a-f]{64}$",
-                        "description":"Required for edit save. Use the SHA-256 version returned by edit read.",
+                        "description":"For edit save, use the SHA-256 version returned by edit read. For memory write, use the content_version returned by memory read for an update and omit version for creation.",
                     },
                     "text":{
                         "type":"string","maxLength":limits::TEXT_BYTES,
                         "description":"Required for edit save. Complete UTF-8 replacement content, up to 512 KiB in bytes, no NUL. Empty text is allowed.",
+                    },
+                    "name":{
+                        "type":"string",
+                        "description":"For memory read and write, the filename of a note in the originating B pane.",
+                    },
+                    "content":{
+                        "type":"string",
+                        "description":"For memory write, UTF-8 memo text up to 256 KiB.",
                     },
                     "kind":{
                         "type":"string","enum":["codex","claude"],
@@ -177,15 +187,21 @@ fn operation(value: Value) -> Option<Input> {
         "exec" => execution(arguments).map(Input::Exec),
         "file" => file::parse(arguments).map(Input::File),
         "git" => git::parse(arguments).map(Input::Git),
+        "memory" => memory::parse(arguments).map(Input::Memory),
         "skill" => skill::parse(arguments).map(Input::Skill),
         _ => None,
     }
 }
 
-pub(super) fn is_edit_save(params: &Value) -> bool {
-    params["name"].as_str() == Some(NAME)
-        && params["arguments"]["operation"].as_str() == Some("edit")
-        && params["arguments"]["action"].as_str() == Some("save")
+pub(super) fn is_large_write(params: &Value) -> bool {
+    if params["name"].as_str() != Some(NAME) {
+        return false;
+    }
+    let args = &params["arguments"];
+    matches!(
+        (args["operation"].as_str(), args["action"].as_str()),
+        (Some("edit"), Some("save")) | (Some("memory"), Some("write"))
+    )
 }
 
 pub(super) fn call(

@@ -112,6 +112,21 @@ pub enum Failure {
     OutcomeUnknown,
 }
 
+impl Failure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::Conflict => "conflict",
+            Self::ResourceLimit => "resource_limit",
+            Self::InvalidRequest => "invalid_request",
+            Self::Unauthorized => "unauthorized",
+            Self::Busy => "busy",
+            Self::Unavailable => "unavailable",
+            Self::OutcomeUnknown => "outcome_unknown",
+        }
+    }
+}
+
 pub type ResultBody = std::result::Result<memo::Reply, Failure>;
 
 pub fn encode_reply(request: &Request, outcome: &ResultBody) -> Result<String> {

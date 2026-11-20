@@ -108,7 +108,7 @@ impl Session {
         if large
             && !(request.id.is_some()
                 && request.method == "tools/call"
-                && request.params.as_ref().is_some_and(tool::is_edit_save))
+                && request.params.as_ref().is_some_and(tool::is_large_write))
         {
             return Some(INVALID_FRAME.reply(Value::Null));
         }
@@ -237,6 +237,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 tool::Input::Exec(request) => return project_exec::receipt(request).await,
                 tool::Input::File(query) => project_read::observe_files(query).await,
                 tool::Input::Git(query) => project_read::observe_git(query).await,
+                tool::Input::Memory(query) => project_read::observe_memory(query).await,
                 tool::Input::Skill(query) => project_read::observe_skill(query).await,
             };
             match output {

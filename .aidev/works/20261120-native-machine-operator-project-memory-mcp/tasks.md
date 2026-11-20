@@ -18,7 +18,7 @@
   対象: crates/server/src/runtime/{machines/proxy,operator_requests,pane_invocation} とUnixの型。
   点検: 要求と応答の相関、送信済みの判定、公開の完全性、既存プロジェクト操作との枠。
   検証: A/Bの相関ID、選んだ名前と版、書き込みの未送信・確定済みの結果喪失を別の実経路で検証する。未送信時のBの本文と版、結果喪失時の実B確定回数と同じ担当での読み直しを確かめる。相関するBの確定拒否は型付きの理由とBの無変更で確認する。実ソケットでは公開前のログアウトで読み取りをstale_pane、Bへ送った未確認の保存をoutcome_unknownにする。部分公開では先頭1バイトの後にログアウトさせ、残りと後続フレームを受け取らずEOFになることを確認する。
-- [ ] T4: 同梱MCPと両SDKの実OpenSSH検証を結線する。
+- [x] T4: 同梱MCPと両SDKの実OpenSSH検証を結線する。
   依存: T3
   AC: AC1, AC2, AC3, AC4
   対象: crates/sodactl/src/{project_read,work_mcp}、scriptsの実OpenSSH治具、docs/operator-requests.md。
