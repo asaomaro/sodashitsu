@@ -1,16 +1,20 @@
 //! Correlated private documents for an already authorized operator project.
 use super::{Claim, REQUEST_BYTES, encode, parse, project_edit::Scope};
 use crate::{Error, Id, Result, codec};
-use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sodashitsu_protocol::project_exec::{self as common, START_BYTES};
 use sodashitsu_workspace_files::{self as files, RelativePath};
-use std::{fmt, time::Duration};
 
-pub const COMMAND_BYTES: usize = 16 * 1024;
-pub const OUTPUT_BYTES: usize = 64 * 1024;
-pub const MAX_TIMEOUT: Duration = Duration::from_secs(300);
-pub const REPLY_BYTES: usize = 800 * 1024;
-const START_BYTES: usize = 112 * 1024;
+pub use common::{
+    COMMAND_BYTES, CommandText, MAX_TIMEOUT, OUTPUT_BYTES, Output, REPLY_BYTES, State, Timeout,
+};
+
+fn value_error(error: common::Error) -> Error {
+    match error {
+        common::Error::Invalid => Error::Invalid,
+        common::Error::Limit => Error::Limit,
+    }
+}
 
 const START_PATH: &str = "/api/v1/internal/work/operator-project-exec/start";
 const STATUS_PATH: &str = "/api/v1/internal/work/operator-project-exec/status";
@@ -68,48 +72,6 @@ impl Kind {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct CommandText(Box<str>);
-
-impl CommandText {
-    pub fn new(text: Box<str>) -> Result<Self> {
-        if text.len() > COMMAND_BYTES {
-            return Err(Error::Limit);
-        }
-        if text.trim().is_empty() || text.contains('\0') {
-            return Err(Error::Invalid);
-        }
-        Ok(Self(text))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for CommandText {
-    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        output.write_str("CommandText([redacted])")
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Timeout(Duration);
-
-impl Timeout {
-    pub fn from_millis(milliseconds: u64) -> Result<Self> {
-        let value = Duration::from_millis(milliseconds);
-        if value.is_zero() || value > MAX_TIMEOUT {
-            return Err(Error::Invalid);
-        }
-        Ok(Self(value))
-    }
-
-    pub fn duration(self) -> Duration {
-        self.0
-    }
-}
-
 pub enum Operation {
     Start {
         command: CommandText,
@@ -156,11 +118,12 @@ impl Request {
                             _ => Error::Invalid,
                         })?;
                     Operation::Start {
-                        command: CommandText::new(command.into_boxed_str())?,
+                        command: CommandText::new(command.into_boxed_str()).map_err(value_error)?,
                         directory,
                         timeout: Timeout::from_millis(
                             value["timeout_ms"].as_u64().ok_or(Error::Invalid)?,
-                        )?,
+                        )
+                        .map_err(value_error)?,
                     }
                 }
                 Kind::Status => Operation::Status,
@@ -192,70 +155,6 @@ impl Request {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Output {
-    pub stdout: String,
-    pub stderr: String,
-    pub stdout_truncated: bool,
-    pub stderr_truncated: bool,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-pub enum State {
-    Accepted,
-    Exited { code: u8, output: Output },
-    Signalled { signal: u8, output: Output },
-    Cancelled { output: Output },
-    TimedOut { output: Output },
-    StartFailed,
-    CaptureFailed,
-    CleanupFailed,
-    ResultExpired,
-}
-
-impl State {
-    fn fields(&self) -> usize {
-        match self {
-            Self::Exited { .. } | Self::Signalled { .. } => 3,
-            Self::Cancelled { .. } | Self::TimedOut { .. } => 2,
-            _ => 1,
-        }
-    }
-
-    fn validate(&self) -> Result<()> {
-        let output = match self {
-            Self::Signalled { signal, .. } if !(1..=64).contains(signal) => {
-                return Err(Error::Invalid);
-            }
-            Self::Exited { output, .. }
-            | Self::Signalled { output, .. }
-            | Self::Cancelled { output }
-            | Self::TimedOut { output } => output,
-            _ => return Ok(()),
-        };
-        for text in [&output.stdout, &output.stderr] {
-            // A replacement character can come from one invalid source byte.
-            // All other characters require their full UTF-8 width.
-            let source_minimum: usize = text
-                .chars()
-                .map(|ch| {
-                    if ch == char::REPLACEMENT_CHARACTER {
-                        1
-                    } else {
-                        ch.len_utf8()
-                    }
-                })
-                .sum();
-            if source_minimum > OUTPUT_BYTES {
-                return Err(Error::Limit);
-            }
-        }
-        Ok(())
-    }
-}
-
 pub struct Reply {
     pub scope: Scope,
     pub exec_id: Id,
@@ -267,19 +166,14 @@ impl Reply {
         self.check_for(request)?;
         let mut value = self.scope.value();
         value["exec_id"] = json!(self.exec_id);
-        value["result"] = serde_json::to_value(&self.result).map_err(|_| Error::Invalid)?;
+        value["result"] = self.result.to_value().map_err(value_error)?;
         encode(&value, REPLY_BYTES)
     }
 
     pub fn parse_for(request: &Request, bytes: &[u8]) -> Result<Self> {
         let mut value = parse(bytes, REPLY_BYTES)?;
         codec::bounded_keys(&value, REPLY_FIELDS, REPLY_BYTES)?;
-        let result = value["result"].take();
-        let fields = result.as_object().ok_or(Error::Invalid)?.len();
-        let result: State = serde_json::from_value(result).map_err(|_| Error::Invalid)?;
-        if fields != result.fields() {
-            return Err(Error::Invalid);
-        }
+        let result = State::from_value(value["result"].take()).map_err(value_error)?;
         let reply = Self {
             scope: Scope::parse(&value)?,
             exec_id: codec::id(&value["exec_id"])?,
@@ -293,7 +187,7 @@ impl Reply {
         if self.scope != request.scope || self.exec_id != request.exec_id {
             return Err(Error::Invalid);
         }
-        self.result.validate()
+        Ok(())
     }
 }
 

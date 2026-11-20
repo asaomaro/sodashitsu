@@ -91,6 +91,9 @@ pub enum Operation {
     ProjectEditRead,
     ProjectEditSave,
     ProjectEditStatus,
+    ProjectExecStart,
+    ProjectExecStatus,
+    ProjectExecCancel,
     ProjectGitStatus,
     ProjectGitHistory,
     ProjectGitWorktreeDiff,
@@ -107,6 +110,9 @@ impl Operation {
                 | Self::ProjectEditRead
                 | Self::ProjectEditSave
                 | Self::ProjectEditStatus
+                | Self::ProjectExecStart
+                | Self::ProjectExecStatus
+                | Self::ProjectExecCancel
                 | Self::ProjectGitStatus
                 | Self::ProjectGitHistory
                 | Self::ProjectGitCommitDiff
@@ -136,6 +142,9 @@ impl Request {
             "operator_project_edit_read" if fields.len() == 5 => Operation::ProjectEditRead,
             "operator_project_edit_save" if fields.len() == 5 => Operation::ProjectEditSave,
             "operator_project_edit_status" if fields.len() == 5 => Operation::ProjectEditStatus,
+            "operator_project_exec_start" if fields.len() == 5 => Operation::ProjectExecStart,
+            "operator_project_exec_status" if fields.len() == 5 => Operation::ProjectExecStatus,
+            "operator_project_exec_cancel" if fields.len() == 5 => Operation::ProjectExecCancel,
             "operator_project_git_status" if fields.len() == 5 => Operation::ProjectGitStatus,
             "operator_project_git_history" if fields.len() == 5 => Operation::ProjectGitHistory,
             "operator_project_git_commit_diff" if fields.len() == 5 => {
@@ -167,6 +176,9 @@ impl Request {
             Operation::ProjectEditRead => "operator_project_edit_read",
             Operation::ProjectEditSave => "operator_project_edit_save",
             Operation::ProjectEditStatus => "operator_project_edit_status",
+            Operation::ProjectExecStart => "operator_project_exec_start",
+            Operation::ProjectExecStatus => "operator_project_exec_status",
+            Operation::ProjectExecCancel => "operator_project_exec_cancel",
             Operation::ProjectGitStatus => "operator_project_git_status",
             Operation::ProjectGitHistory => "operator_project_git_history",
             Operation::ProjectGitWorktreeDiff => "operator_project_git_worktree_diff",
@@ -209,7 +221,7 @@ impl Failure {
         }
     }
 
-    fn parse(code: &str) -> Option<Self> {
+    pub fn from_code(code: &str) -> Option<Self> {
         Some(match code {
             "invalid_request" => Self::InvalidRequest,
             "unauthorized" => Self::Unauthorized,
@@ -254,7 +266,7 @@ impl Reply {
         if error.len() != 1 {
             return None;
         }
-        Some(Self::Rejected(Failure::parse(
+        Some(Self::Rejected(Failure::from_code(
             error.get("code")?.as_str()?,
         )?))
     }
@@ -360,6 +372,9 @@ mod tests {
             Operation::ProjectEditRead,
             Operation::ProjectEditSave,
             Operation::ProjectEditStatus,
+            Operation::ProjectExecStart,
+            Operation::ProjectExecStatus,
+            Operation::ProjectExecCancel,
             Operation::ProjectGitStatus,
             Operation::ProjectGitHistory,
             Operation::ProjectGitWorktreeDiff,

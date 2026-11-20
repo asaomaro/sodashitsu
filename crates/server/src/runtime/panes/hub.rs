@@ -808,6 +808,9 @@ impl State {
             | pane_invocation::Operation::ProjectEditRead
             | pane_invocation::Operation::ProjectEditSave
             | pane_invocation::Operation::ProjectEditStatus
+            | pane_invocation::Operation::ProjectExecStart
+            | pane_invocation::Operation::ProjectExecStatus
+            | pane_invocation::Operation::ProjectExecCancel
             | pane_invocation::Operation::ProjectGitHistory
             | pane_invocation::Operation::ProjectGitCommitDiff
             | pane_invocation::Operation::ProjectGitStatus

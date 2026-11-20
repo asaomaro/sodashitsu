@@ -1,6 +1,6 @@
 # タスク — 担当ペインから接続先で非対話コマンドを実行する
 
-- [ ] T1: Aのペイン専用1行の開始・照会・停止と応答を定義する。
+- [x] T1: Aのペイン専用1行の開始・照会・停止と応答を定義する。
   依存: なし
   AC: AC1, AC2, AC3
   対象: crates/protocol/src/pane_invocation.rs と共通の実行値、crates/workspace-files/src/pane_exec.rs、B文書型。

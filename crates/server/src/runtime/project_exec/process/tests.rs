@@ -4,7 +4,7 @@ use sodashitsu_persist::{
     file::{DirectoryPolicy, ParentDir},
     operation::OperationPool,
 };
-use sodashitsu_tasks::{Error as WireError, machine_operator::project_exec::COMMAND_BYTES};
+use sodashitsu_protocol::project_exec::{COMMAND_BYTES, Error as WireError};
 use std::{fs, path::PathBuf};
 use tokio::sync::oneshot;
 
