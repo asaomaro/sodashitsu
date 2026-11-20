@@ -165,6 +165,9 @@ impl Pin {
     pub fn connection(&self) -> Uuid {
         self.link.info().connection
     }
+    pub fn expires_at(&self) -> Instant {
+        self.expires
+    }
     pub fn changed(&self) -> watch::Receiver<Phase> {
         self.entry.phase.subscribe()
     }

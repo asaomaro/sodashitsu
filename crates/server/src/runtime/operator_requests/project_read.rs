@@ -294,11 +294,12 @@ impl Access {
 
     pub(in crate::runtime) fn publish_exec<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         let registration = &self.scope.registration;
+        let expires = registration.pin.expires_at().min(self.scope.expires.into());
         registration
             .pin
             .with_held_connection(&registration.caller, || {
                 // The physical mux also takes the run gate after its own lock.
-                self.while_run_open(|| (Instant::now() < self.scope.expires).then(write))
+                self.while_run_open(|| (tokio::time::Instant::now() < expires).then(write))
                     .flatten()
             })
     }

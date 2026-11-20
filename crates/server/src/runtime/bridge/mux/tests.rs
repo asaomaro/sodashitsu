@@ -974,6 +974,7 @@ enum WriteRevocation {
     Abort,
     RunAfterCheck,
     AuthorityAfterCheck,
+    DeadlineDuringAuthorization,
 }
 
 async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation) {
@@ -986,6 +987,7 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
     let run_gate = matches!(revocation, WriteRevocation::RunAfterCheck)
         .then(|| Arc::new(crate::runtime::lifecycle::RunSendGate::default()));
     let authority = matches!(revocation, WriteRevocation::AuthorityAfterCheck);
+    let expires = matches!(revocation, WriteRevocation::DeadlineDuringAuthorization);
     let live_authority = Arc::new(std::sync::Mutex::new(true));
     let fence = Arc::new(SendFence {
         check: Box::new({
@@ -1005,12 +1007,24 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
             }
         }),
         run_gate,
-        physical_write: authority.then(|| PhysicalWrite {
-            deadline: Instant::now() + Duration::from_secs(3),
-            authorize: Box::new(move |write| {
-                let current = live_authority.lock().unwrap();
-                (*current).then(write)
-            }),
+        physical_write: (authority || expires).then(|| {
+            let deadline = Instant::now()
+                + if expires {
+                    Duration::from_millis(40)
+                } else {
+                    Duration::from_secs(3)
+                };
+            PhysicalWrite {
+                deadline,
+                authorize: Box::new(move |write| {
+                    let current = live_authority.lock().unwrap();
+                    if expires {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        std::thread::sleep(remaining + Duration::from_millis(1));
+                    }
+                    (*current).then(write)
+                }),
+            }
         }),
     });
     pending.install_send_fence(&fence).unwrap();
@@ -1021,7 +1035,9 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
     match revocation {
         WriteRevocation::Fence => current.store(false, Ordering::Release),
         WriteRevocation::Abort => pending.abort_unsent(),
-        WriteRevocation::RunAfterCheck | WriteRevocation::AuthorityAfterCheck => {}
+        WriteRevocation::RunAfterCheck
+        | WriteRevocation::AuthorityAfterCheck
+        | WriteRevocation::DeadlineDuringAuthorization => {}
     }
     independent.write_all(b"independent").await.unwrap();
     let mut bytes = [0u8; 32];
@@ -1065,4 +1081,9 @@ async fn run_revocation_between_authorization_and_physical_poll_discards_the_uns
 #[tokio::test]
 async fn authority_revocation_after_check_cannot_reach_the_physical_poll() {
     cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::AuthorityAfterCheck).await;
+}
+
+#[tokio::test]
+async fn physical_poll_checks_deadline_after_acquiring_authority() {
+    cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::DeadlineDuringAuthorization).await;
 }

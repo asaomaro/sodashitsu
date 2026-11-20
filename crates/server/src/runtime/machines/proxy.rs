@@ -414,7 +414,7 @@ async fn forward(
             let scope = scope.clone();
             let caller = caller.clone();
             super::super::bridge::mux::PhysicalWrite {
-                deadline,
+                deadline: deadline.min(scope.expires_at()),
                 authorize: Box::new(move |poll| {
                     let stop = owner.stop.borrow();
                     if *stop {
