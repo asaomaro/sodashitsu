@@ -1,0 +1,204 @@
+{
+  "product_head": "87b646359bb2936c718c67bb0e7e43a8ed7561bc",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 120,
+  "rust_groups": [
+    45,
+    5,
+    4,
+    3,
+    6,
+    11,
+    12,
+    5,
+    24,
+    1,
+    4
+  ],
+  "node": 14,
+  "git_mcp": [
+    {
+      "actual_open_ssh_project_read": true,
+      "actual_open_ssh_project_edit_a": true,
+      "sdk_runs": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "actual_open_ssh_project_git_status_a": true,
+      "git_status_runs": 4,
+      "git_status_differs_from_local": true,
+      "git_status_excludes_adjacent_changes": true,
+      "git_status_shares_capacity": true,
+      "git_status_refuses_closed_scopes": true,
+      "git_status_refuses_normal_pane": true,
+      "actual_open_ssh_project_git_worktree_diff_a": true,
+      "git_worktree_diff_cli_cases": 24,
+      "git_worktree_diff_cli_option_path": true,
+      "actual_open_ssh_project_git_history_a": true,
+      "git_history_cli_cases": 8,
+      "git_history_distinct_from_a": true,
+      "git_history_excludes_adjacent_commits": true,
+      "git_history_cwd_independent": true,
+      "git_history_refuses_closed_and_normal": true,
+      "actual_open_ssh_project_git_commit_diff_a": true,
+      "git_commit_diff_cli_cases": 16,
+      "git_commit_diff_unknown_outside_and_a_equal": true,
+      "git_commit_diff_cwd_independent": true,
+      "git_commit_diff_refuses_closed_and_normal": true,
+      "actual_open_ssh_project_git_mcp": true,
+      "git_mcp_pty_cases": 4,
+      "git_mcp_normal_and_revoked_same_process_denied": true,
+      "git_worktree_diff_refuses_closed_and_normal": true,
+      "git_worktree_diff_distinct_from_a": true,
+      "git_worktree_diff_cwd_independent": true,
+      "utf8_bytes": 65536,
+      "directory_listings": 8,
+      "searches": 8,
+      "actual_open_ssh_project_edit_mcp": true,
+      "edit_mcp_pty_cases": 4,
+      "edit_mcp_other_owner_denied": true,
+      "edit_mcp_normal_and_revoked_same_process_denied": true,
+      "edit_mcp_fully_escaped_bytes": 524288,
+      "edit_mcp_one_byte_over_rejected": true,
+      "edited_runs": 4,
+      "edit_bytes": 524288,
+      "stale_effect_none": true,
+      "same_edit_path_remains_local": true,
+      "edit_shares_capacity": true,
+      "partial_searches": 4,
+      "same_path_remains_local": true,
+      "searches_share_capacity": true,
+      "read_and_list_share_capacity": true,
+      "stopped_pane_denied": true,
+      "closed_app_denied": true,
+      "closed_app_edit_denied": true,
+      "physical_replacement_denied": true,
+      "disconnected_denied": true
+    }
+  ],
+  "edit_mcp": [
+    {
+      "actual_open_ssh_project_read": true,
+      "actual_open_ssh_project_edit_a": true,
+      "sdk_runs": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "actual_open_ssh_project_git_status_a": true,
+      "git_status_runs": 4,
+      "git_status_differs_from_local": true,
+      "git_status_excludes_adjacent_changes": true,
+      "git_status_shares_capacity": true,
+      "git_status_refuses_closed_scopes": true,
+      "git_status_refuses_normal_pane": true,
+      "actual_open_ssh_project_git_worktree_diff_a": true,
+      "git_worktree_diff_cli_cases": 24,
+      "git_worktree_diff_cli_option_path": true,
+      "actual_open_ssh_project_git_history_a": true,
+      "git_history_cli_cases": 8,
+      "git_history_distinct_from_a": true,
+      "git_history_excludes_adjacent_commits": true,
+      "git_history_cwd_independent": true,
+      "git_history_refuses_closed_and_normal": true,
+      "actual_open_ssh_project_git_commit_diff_a": true,
+      "git_commit_diff_cli_cases": 16,
+      "git_commit_diff_unknown_outside_and_a_equal": true,
+      "git_commit_diff_cwd_independent": true,
+      "git_commit_diff_refuses_closed_and_normal": true,
+      "actual_open_ssh_project_git_mcp": true,
+      "git_mcp_pty_cases": 4,
+      "git_mcp_normal_and_revoked_same_process_denied": true,
+      "git_worktree_diff_refuses_closed_and_normal": true,
+      "git_worktree_diff_distinct_from_a": true,
+      "git_worktree_diff_cwd_independent": true,
+      "utf8_bytes": 65536,
+      "directory_listings": 8,
+      "searches": 8,
+      "actual_open_ssh_project_edit_mcp": true,
+      "edit_mcp_pty_cases": 4,
+      "edit_mcp_other_owner_denied": true,
+      "edit_mcp_normal_and_revoked_same_process_denied": true,
+      "edit_mcp_fully_escaped_bytes": 524288,
+      "edit_mcp_one_byte_over_rejected": true,
+      "edited_runs": 4,
+      "edit_bytes": 524288,
+      "stale_effect_none": true,
+      "same_edit_path_remains_local": true,
+      "edit_shares_capacity": true,
+      "partial_searches": 4,
+      "same_path_remains_local": true,
+      "searches_share_capacity": true,
+      "read_and_list_share_capacity": true,
+      "stopped_pane_denied": true,
+      "closed_app_denied": true,
+      "closed_app_edit_denied": true,
+      "physical_replacement_denied": true,
+      "disconnected_denied": true
+    }
+  ],
+  "prior_mcp": [
+    {
+      "actual_open_ssh_project_exec_mcp": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "ordinary_pane_denied": true,
+      "different_operator_cannot_observe_or_stop": 2,
+      "lost_stdout_and_eof_keep_one_live_job": 2,
+      "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2,
+      "disconnect_reaps_before_deadline_and_old_pty_denies": 2,
+      "file_observations_match_cli_and_exclude_other_roots": 2,
+      "ordinary_and_revoked_panes_refuse_file_output": true
+    }
+  ],
+  "matrix": [
+    {
+      "actual_open_ssh_operator_engine_mcp": true,
+      "engine_sdk_ptys": [
+        [
+          "codex",
+          "rust"
+        ],
+        [
+          "codex",
+          "node"
+        ],
+        [
+          "claude",
+          "rust"
+        ],
+        [
+          "claude",
+          "node"
+        ]
+      ],
+      "ordinary_panes_denied": 2,
+      "revoked_live_ptys_denied": 4,
+      "one_b_effect_per_pty": 4,
+      "real_engine_equipment_skipped": []
+    }
+  ],
+  "engines": [
+    {
+      "actual_engine_remote_work": "codex",
+      "same_tool_in_other_server": true
+    },
+    {
+      "actual_engine_remote_work": "claude",
+      "same_tool_in_other_server": true
+    }
+  ],
+  "log_sha256": "9be8788dc1bad2ac6b6f78b8f4b3d7da44f1b6fe0e5269607fa342b0274e60e2"
+}

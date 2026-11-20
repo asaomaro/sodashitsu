@@ -33,6 +33,7 @@ struct Segment {
 #[derive(Debug)]
 pub struct LineReader {
     max_bytes: usize,
+    max_blank_bytes: usize,
     segments: VecDeque<Segment>,
     tail: Vec<u8>,
     discarding: bool,
@@ -44,11 +45,19 @@ impl Default for LineReader {
 }
 impl LineReader {
     pub fn new(max_bytes: usize) -> Result<Self, LineError> {
-        if !(1..=DEFAULT_LINE_MAX_BYTES).contains(&max_bytes) {
+        Self::with_blank_limit(max_bytes, max_bytes)
+    }
+
+    /// Set a smaller limit for whitespace-only lines before ignoring them.
+    pub fn with_blank_limit(max_bytes: usize, max_blank_bytes: usize) -> Result<Self, LineError> {
+        if !(1..=DEFAULT_LINE_MAX_BYTES).contains(&max_bytes)
+            || !(1..=max_bytes).contains(&max_blank_bytes)
+        {
             return Err(LineError::InvalidLimit);
         }
         Ok(Self {
             max_bytes,
+            max_blank_bytes,
             segments: VecDeque::new(),
             tail: Vec::new(),
             discarding: false,
@@ -116,6 +125,11 @@ impl LineReader {
             }
             let bytes = line.len();
             if line.iter().all(|b| matches!(b, b' ' | b'\t' | b'\r')) {
+                if bytes > self.max_blank_bytes {
+                    return Some(LineItem::TooLong {
+                        bytes: self.max_blank_bytes + 1,
+                    });
+                }
                 continue;
             }
             line.shrink_to_fit();

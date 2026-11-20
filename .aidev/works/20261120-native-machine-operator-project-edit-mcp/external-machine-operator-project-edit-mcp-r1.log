@@ -1,0 +1,86 @@
+smoke: 20261120-native-machine-operator-project-edit-mcp
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodactl && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::machines::scope::tests::machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::pane_invocation && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs
+
+running 45 tests
+.............................................
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 28 tests
+.........ii.......i...i.....
+test result: ok. 24 passed; 0 failed; 4 ignored; 0 measured; 826 filtered out; finished in 28.03s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 853 filtered out; finished in 0.00s
+
+✔ task helpers use exact five current methods and immutable results (10.935308ms)
+✔ prepare uses a bounded snapshot while caller changes its input (1.303566ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (4.152476ms)
+✔ prepare rejects mismatched selected kind and task file replies (1.754663ms)
+✔ known ID helpers reject a valid status belonging to another task (2.215757ms)
+✔ status boundary enforces current nullability states cancel and save effects (5.157917ms)
+✔ kinds accepts only the fixed ordered boolean entries (1.241098ms)
+✔ unadvertised task method is rejected before transport (1.297454ms)
+✔ accepted escaped path fits the larger status envelope (5.03673ms)
+✔ sent timeout and abort remain unknown without automatic start replay (184.314704ms)
+✔ host business error passes through with redacted diagnostics and no retry (3.618925ms)
+✔ operator methods check capabilities and correlate the same application and request (15.6782ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (7.608416ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (13.064719ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 326.313345
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && SODA_TEST_SODACTL_BIN="$CARGO_TARGET_DIR/release/sodactl" cargo test --release --locked --quiet -p sodashitsu-server --lib publication_mcp_ -- --ignored --test-threads=2 && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_read.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec_mcp.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_engine_mcp.py --require-engines "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl"
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 850 filtered out; finished in 19.03s
+
+{"actual_open_ssh_project_read": true, "actual_open_ssh_project_edit_a": true, "sdk_runs": ["rust", "node", "rust", "node"], "actual_open_ssh_project_git_status_a": true, "git_status_runs": 4, "git_status_differs_from_local": true, "git_status_excludes_adjacent_changes": true, "git_status_shares_capacity": true, "git_status_refuses_closed_scopes": true, "git_status_refuses_normal_pane": true, "actual_open_ssh_project_git_worktree_diff_a": true, "git_worktree_diff_cli_cases": 24, "git_worktree_diff_cli_option_path": true, "actual_open_ssh_project_git_history_a": true, "git_history_cli_cases": 8, "git_history_distinct_from_a": true, "git_history_excludes_adjacent_commits": true, "git_history_cwd_independent": true, "git_history_refuses_closed_and_normal": true, "actual_open_ssh_project_git_commit_diff_a": true, "git_commit_diff_cli_cases": 16, "git_commit_diff_unknown_outside_and_a_equal": true, "git_commit_diff_cwd_independent": true, "git_commit_diff_refuses_closed_and_normal": true, "actual_open_ssh_project_git_mcp": true, "git_mcp_pty_cases": 4, "git_mcp_normal_and_revoked_same_process_denied": true, "git_worktree_diff_refuses_closed_and_normal": true, "git_worktree_diff_distinct_from_a": true, "git_worktree_diff_cwd_independent": true, "utf8_bytes": 65536, "directory_listings": 8, "searches": 8, "actual_open_ssh_project_edit_mcp": true, "edit_mcp_pty_cases": 4, "edit_mcp_other_owner_denied": true, "edit_mcp_normal_and_revoked_same_process_denied": true, "edit_mcp_fully_escaped_bytes": 524288, "edit_mcp_one_byte_over_rejected": true, "edited_runs": 4, "edit_bytes": 524288, "stale_effect_none": true, "same_edit_path_remains_local": true, "edit_shares_capacity": true, "partial_searches": 4, "same_path_remains_local": true, "searches_share_capacity": true, "read_and_list_share_capacity": true, "stopped_pane_denied": true, "closed_app_denied": true, "closed_app_edit_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+{"actual_open_ssh_project_exec_mcp": true, "sdk_ptys": ["rust", "node", "rust", "node"], "ordinary_pane_denied": true, "different_operator_cannot_observe_or_stop": 2, "lost_stdout_and_eof_keep_one_live_job": 2, "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2, "disconnect_reaps_before_deadline_and_old_pty_denies": 2, "file_observations_match_cli_and_exclude_other_roots": 2, "ordinary_and_revoked_panes_refuse_file_output": true}
+{"actual_engine_remote_work": "codex", "same_tool_in_other_server": true}
+{"actual_engine_remote_work": "claude", "same_tool_in_other_server": true}
+{"actual_open_ssh_operator_engine_mcp": true, "engine_sdk_ptys": [["codex", "rust"], ["codex", "node"], ["claude", "rust"], ["claude", "node"]], "ordinary_panes_denied": 2, "revoked_live_ptys_denied": 4, "one_b_effect_per_pty": 4, "real_engine_equipment_skipped": []}
+smoke: pass (exit 0, 2 本)

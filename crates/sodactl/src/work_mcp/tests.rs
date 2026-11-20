@@ -128,7 +128,11 @@ fn tools_list_exposes_one_object_usable_by_both_engines() {
 
 #[test]
 fn malformed_frames_are_bounded_and_cannot_turn_into_requests() {
-    let mut input = vec![b' '; SAVE_INPUT_BYTES + 1];
+    let mut input = vec![b' '; INPUT_BYTES];
+    input.extend_from_slice(b"\r\n");
+    input.extend(std::iter::repeat_n(b' ', INPUT_BYTES + 1));
+    input.extend_from_slice(b"\r\n");
+    input.extend(std::iter::repeat_n(b' ', SAVE_INPUT_BYTES + 1));
     input.push(b'\n');
     input.extend_from_slice(b"\xff\n");
     input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"id\":2,\"method\":\"ping\"}\n");
@@ -137,16 +141,16 @@ fn malformed_frames_are_bounded_and_cannot_turn_into_requests() {
     input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":\"good\",\"method\":\"ping\"}\n");
     input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":\"partial\",\"method\":\"ping\"}");
     let replies = responses(&input);
-    assert_eq!(replies.len(), 6);
-    for (reply, expected) in replies[..5]
+    assert_eq!(replies.len(), 7);
+    for (reply, expected) in replies[..6]
         .iter()
-        .zip([-32700, -32700, -32700, -32600, -32602])
+        .zip([-32700, -32700, -32700, -32700, -32600, -32602])
     {
         assert_eq!(reply["error"]["code"], expected);
     }
-    assert!(replies[..4].iter().all(|reply| reply["id"].is_null()));
-    assert_eq!(replies[4]["id"], 1);
-    assert_eq!(replies[5], json!({"jsonrpc":"2.0","id":"good","result":{}}));
+    assert!(replies[..5].iter().all(|reply| reply["id"].is_null()));
+    assert_eq!(replies[5]["id"], 1);
+    assert_eq!(replies[6], json!({"jsonrpc":"2.0","id":"good","result":{}}));
 }
 
 #[test]

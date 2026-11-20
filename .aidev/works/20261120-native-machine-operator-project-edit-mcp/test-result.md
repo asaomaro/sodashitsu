@@ -128,3 +128,49 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ## T3 開発ビルド
 
 本物の sodactl stdioで、応答前の認可失効・部分応答、Bの確定後にだけ保存応答を止める試験、同じ票の照会、再送の検知器、CLIとの保存枠競合、管理用ファイルの拒否を含む2件が通過。両SDKのOpenSSH結合で4実PTYが全バイトエスケープの524288バイトを保存して読み直した。1バイト超過、版違い、別担当、通常、旧実PTY経路を拒否し、Aのルート・実cwdとBの固定外への副作用がなかった。開発ビルドでは実SSH待機が8秒を超えたため、外部治具の待機を35秒に伸ばし、各交換の製品期限を保った。
+
+## 配布用の外部検証
+
+コミット 87b646359bb2936c718c67bb0e7e43a8ed7561bc から私用のHOMEとTMPDIRを分離した外部worktreeでreleaseを作った。Rust120件、Node.js SDK14件、実OpenSSH3シナリオと実Codex・Claude Codeのツール検出が通過した。外部worktreeの追跡対象に変更はなく、aidevのsmoke設定52件も実行前のSHA-256に戻った。 [生ログ](external-machine-operator-project-edit-mcp-r1.log) [実行証跡](external-machine-operator-project-edit-mcp-r1.json)
+
+| 条件 | 観測結果 |
+| --- | --- |
+| AC1 | 固定Bの512 KiBの本文を保存・再読取りし、版と編集票の成功結果をCLIと照合。管理用の読取りは票がnullで、保存は拒否。 |
+| AC2 | 失効した読取り・照会をstale_paneに、Bで受付済みの保存の公開競合をoutcome_unknownに分類。部分応答は追記せず閉じ、実stdioが元IDでBのデータを含まない失敗を返した。物理送信前の失効とBが実際に保存した後も別々に確認。 |
+| AC3 | 512 KiB全バイトがエスケープされた要求と応答を両層で往復し、1バイト超過の前後で版が変わらず、非保存は128 KiBを超えると実行されなかった。応答だけの喪失後、現在の担当で同じ票を照会してsavedを得た。再送検知器には次のSaveが到達せず、Bの効果は一回。 |
+| AC4 | Rust・Node.jsの4実PTYとOpenSSHで、固定B、Aのルートと実cwd、通常・別担当・切断後の同じ実PTYを照合。実CLIがBの書き込み枠を保留した間にMCPの保存がbusyとなり、確定した本文は一件、競合した票はidleのまま。 |
+
+## 最終R1差し戻しの検証
+
+空白の無視を従来の境界に戻し、128 KiBと1バイト超過のCRLF、最大フレーム超過、直後の正常なフレームを実リーダーで検証した。従来の誤った空白境界へ戻すと次の負例が再現し、修正に復元後cmpで確認した。
+
+```text
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.42s
+     Running unittests src/main.rs (target/debug/build/sodactl/db36430f9b56021c/out/sodactl-db36430f9b56021c)
+
+running 1 test
+test work_mcp::tests::malformed_frames_are_bounded_and_cannot_turn_into_requests ... FAILED
+
+failures:
+
+---- work_mcp::tests::malformed_frames_are_bounded_and_cannot_turn_into_requests stdout ----
+
+thread 'work_mcp::tests::malformed_frames_are_bounded_and_cannot_turn_into_requests' (2274978) panicked at crates/sodactl/src/work_mcp/tests.rs:144:5:
+assertion `left == right` failed
+  left: 6
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    work_mcp::tests::malformed_frames_are_bounded_and_cannot_turn_into_requests
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+開発ビルドで共通リーダー5件、MCP14件、実stdio4件に成功。実stdioではログアウトのほか、B側回線の物理回収とAのrun停止が、公開前・一部公開後の読取り/保存を止めることを確認した。試験は確定したBの本文を観測してから認可を失わせた。

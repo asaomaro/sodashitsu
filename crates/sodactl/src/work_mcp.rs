@@ -194,7 +194,8 @@ fn serve(
     mut exchange: impl FnMut(tool::Input) -> (Value, bool),
 ) -> io::Result<()> {
     let mut session = Session::default();
-    let mut lines = LineReader::new(SAVE_INPUT_BYTES).expect("MCP line limit");
+    let mut lines =
+        LineReader::with_blank_limit(SAVE_INPUT_BYTES, INPUT_BYTES).expect("MCP line limits");
     let mut chunk = [0; 4096];
     loop {
         let bytes = input.read(&mut chunk)?;

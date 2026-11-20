@@ -114,6 +114,25 @@ pub(super) async fn after_revocation<T: std::fmt::Debug>(
     partial: bool,
     response: impl Future<Output = T>,
 ) -> T {
+    during_publication(a, partial, response, async {
+        auth_command(
+            &a.server.shared.auth,
+            Command::Logout {
+                session_id: caller.session(),
+            },
+        )
+        .await
+        .unwrap();
+    })
+    .await
+}
+
+pub(super) async fn during_publication<T: std::fmt::Debug>(
+    a: &AgentHttpFixture,
+    partial: bool,
+    response: impl Future<Output = T>,
+    revoke: impl Future<Output = ()>,
+) -> T {
     let (entered, release) = a
         .server
         .shared
@@ -124,15 +143,8 @@ pub(super) async fn after_revocation<T: std::fmt::Debug>(
         result = &mut response => panic!("project response reached the pane before revocation: {result:?}"),
         pause = tokio::time::timeout(WAIT, entered) => pause.unwrap().unwrap(),
     }
-    auth_command(
-        &a.server.shared.auth,
-        Command::Logout {
-            session_id: caller.session(),
-        },
-    )
-    .await
-    .unwrap();
-    release.send(()).unwrap();
+    revoke.await;
+    let _ = release.send(());
     response.await
 }
 
