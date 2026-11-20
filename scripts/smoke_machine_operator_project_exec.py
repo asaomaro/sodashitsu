@@ -121,23 +121,42 @@ def one_execution(bridge, realm, foreign, scope, project, sdk):
     }
 
 
-def process_jobs(bridge, realm, scope, project):
+def deadline_execution(bridge, realm, scope, project, sdk):
+    directory = f"deadline-{sdk}"
+    cwd = project / directory
+    cwd.mkdir()
+    job = new_job(scope)
+    script = ("printf started; printf error >&2; printf '%s' \"$$\" > pid; "
+              "/bin/sleep 10; /usr/bin/touch leaked")
+    assert call(bridge, realm, "start", proposal(job, script, directory=directory,
+                                                 timeout_ms=1500)) == {"status": "accepted"}
+    done = terminal(bridge, realm, job)
+    assert done == {
+        "status": "timed_out",
+        "output": {"stdout": "started", "stderr": "error",
+                   "stdout_truncated": False, "stderr_truncated": False},
+    }, done
+    assert gone(int((cwd / "pid").read_text())) and not (cwd / "leaked").exists()
+
+
+def process_jobs(bridge, realm, scopes, project):
     script = ("printf started; printf error >&2; printf '%s' \"$$\" > pid; "
               "/usr/bin/touch ready; /bin/sleep 12; /usr/bin/touch leaked")
     records = []
-    for name in ("cancel-a", "cancel-b", "disconnect"):
+    for name, sdk in (("cancel-a", "rust"), ("cancel-b", "node"),
+                      ("disconnect-rust", "rust"), ("disconnect-node", "node")):
         cwd = project / name
         cwd.mkdir()
-        job = new_job(scope)
+        job = new_job(scopes[sdk])
         records.append((job, proposal(job, script, directory=name, timeout_ms=10000), cwd))
     for _, start, cwd in records[:2]:
         assert call(bridge, realm, "start", start) == {"status": "accepted"}
         ssh.until(lambda: (cwd / "ready").is_file())
-    a, b, held = records
+    a, b, *held = records
     a_pid = int((a[2] / "pid").read_text())
     b_pid = int((b[2] / "pid").read_text())
     assert not gone(a_pid) and not gone(b_pid)
-    call(bridge, realm, "start", held[1], 429)
+    call(bridge, realm, "start", held[0][1], 429)
     assert call(bridge, realm, "status", a[0]) == {"status": "accepted"}
     for entry, pid in ((a, a_pid), (b, b_pid)):
         call(bridge, realm, "cancel", entry[0])
@@ -148,11 +167,14 @@ def process_jobs(bridge, realm, scope, project):
                        "stdout_truncated": False, "stderr_truncated": False},
         }, done
         assert gone(pid) and not (entry[2] / "leaked").exists()
-    assert call(bridge, realm, "start", held[1]) == {"status": "accepted"}
-    ssh.until(lambda: (held[2] / "ready").is_file())
-    pid = int((held[2] / "pid").read_text())
-    assert not gone(pid)
-    return held[0], held[1], held[2], pid
+    running = []
+    for job, start, cwd in held:
+        assert call(bridge, realm, "start", start) == {"status": "accepted"}
+        ssh.until(lambda: (cwd / "ready").is_file())
+        pid = int((cwd / "pid").read_text())
+        assert not gone(pid)
+        running.append((job, start, cwd, pid))
+    return running
 
 
 def main():
@@ -184,14 +206,17 @@ def main():
                         scope = launch(bridge, realm, workspace, row)
                         scopes[sdk] = scope
                         one_execution(bridge, realm, foreign, scope, project, sdk)
-                    job, start, directory, pid = process_jobs(bridge, realm, scopes["rust"], project)
-                ssh.until(lambda: gone(pid))
-                assert not (directory / "leaked").exists()
+                        deadline_execution(bridge, realm, scope, project, sdk)
+                    running = process_jobs(bridge, realm, scopes, project)
+                for _, _, directory, pid in running:
+                    ssh.until(lambda: gone(pid))
+                    assert not (directory / "leaked").exists()
                 with raw_link(peer, env, root) as new_link:
                     new_realm = new_link.realm()["realm_id"]
-                    call(new_link, new_realm, "status", job, 404)
-                    call(new_link, new_realm, "start", start, 404)
-                    call(new_link, new_realm, "cancel", job, 404)
+                    for job, start, _, _ in running:
+                        call(new_link, new_realm, "status", job, 404)
+                        call(new_link, new_realm, "start", start, 404)
+                        call(new_link, new_realm, "cancel", job, 404)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors and peer.executions == 2
             finally:
@@ -204,6 +229,8 @@ def main():
         "lost_http_response_recovers_once": True,
         "fixed_cwd_and_both_streams": True,
         "per_stream_limit": OUTPUT_BYTES,
+        "deadline_reaped_after_wire_submission": 2,
+        "retired_circuit_reaped_pids": 2,
         "two_live_slots_cancel_and_reuse": True,
         "link_disconnect_reaps_and_denies_old_scope": True,
         "foreign_actor_generic_and_public_routes_denied": True,
