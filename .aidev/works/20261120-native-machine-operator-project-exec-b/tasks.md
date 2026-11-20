@@ -18,7 +18,7 @@
   対象: `runtime/bridge/dispatch.rs` と `runtime/bridge/dispatch/operator.rs`。
   点検: 認可の再照合と方法・経路の専用性、要求の期限・上限、応答の公開前確認。
   検証: 端末Actorの失効、別の種類のチャネル、一般HTTP、別run、scope不一致、専用経路での誤ったHTTPメソッド、開始・照会・停止の異常JSONと本文上限、受付後の個別チャネル消失。
-- [ ] T4: 実OpenSSHの専用チャネルとBの実シェルで開始・照会・停止を確認する。
+- [x] T4: 実OpenSSHの専用チャネルとBの実シェルで開始・照会・停止を確認する。
   依存: T3
   AC: AC1, AC2, AC3, AC4
   対象: `scripts/smoke_machine_operator_project_exec.py`。
