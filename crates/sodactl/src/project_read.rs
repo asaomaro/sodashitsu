@@ -2,7 +2,7 @@ use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
 use sodashitsu_workspace_files::{
     Id, RelativePath, SearchMode, Text, Version, limits, operator_search::Filter, pane_edit,
-    pane_listing, pane_search,
+    pane_git_status, pane_listing, pane_search,
 };
 use std::{ffi::OsString, io::Read};
 
@@ -11,11 +11,16 @@ enum Query<'a> {
     List(RelativePath),
     Search(Filter),
     Edit(pane_edit::Request),
+    GitStatus,
 }
 
 impl<'a> Query<'a> {
     fn parse(args: &'a [OsString], stdin: impl Read) -> Result<Self, Failure> {
         match args {
+            [git, status] if git == "git" && status == "status" => Ok(Self::GitStatus),
+            [git, ..] if git == "git" => Err(Failure::input(
+                "expected sodactl work git status with no arguments",
+            )),
             [file, search, rest @ ..] if file == "file" && search == "search" => {
                 Self::search(rest).map(Self::Search)
             }
@@ -174,6 +179,7 @@ impl<'a> Query<'a> {
             Self::List(path) => pane_listing::encode_request(path),
             Self::Search(filter) => pane_search::encode_request(filter),
             Self::Edit(request) => request.encode(),
+            Self::GitStatus => Some(pane_git_status::REQUEST.to_vec()),
         }
     }
 
@@ -182,6 +188,7 @@ impl<'a> Query<'a> {
             Self::Read(_) => Operation::ProjectRead,
             Self::List(_) => Operation::ProjectList,
             Self::Search(_) => Operation::ProjectSearch,
+            Self::GitStatus => Operation::ProjectGitStatus,
             Self::Edit(request) => match request.kind() {
                 pane_edit::Kind::Read => Operation::ProjectEditRead,
                 pane_edit::Kind::Save => Operation::ProjectEditSave,
@@ -193,6 +200,7 @@ impl<'a> Query<'a> {
     fn reply_bytes(&self) -> usize {
         match self {
             Self::Search(_) => pane_search::REPLY_LINE_BYTES,
+            Self::GitStatus => pane_git_status::REPLY_LINE_BYTES,
             Self::Edit(request) => request.kind().reply_line_bytes(),
             _ => project_read::REPLY_LINE_BYTES,
         }
@@ -208,6 +216,7 @@ impl<'a> Query<'a> {
             Self::Search(filter) => {
                 serde_json::to_value(pane_search::parse_reply(filter, line)?).ok()
             }
+            Self::GitStatus => Some(pane_git_status::parse_reply(line)?.to_value()),
             Self::Edit(request) => match pane_edit::Reply::parse_for(request, line)? {
                 pane_edit::Reply::Read {
                     path,
@@ -240,10 +249,10 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
 impl Query<'_> {
     fn error(&self, message: &'static str) -> Failure {
         Failure {
-            name: if matches!(self, Self::Edit(_)) {
-                "ProjectEditError"
-            } else {
-                "ProjectReadError"
+            name: match self {
+                Self::Edit(_) => "ProjectEditError",
+                Self::GitStatus => "ProjectGitStatusError",
+                _ => "ProjectReadError",
             },
             message: message.into(),
             code: 1,
@@ -350,4 +359,39 @@ mod linux {
 
     #[cfg(test)]
     mod tests;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sodashitsu_workspace_files::git_worktree::Changes;
+
+    #[test]
+    fn git_status_uses_the_fixed_query_and_one_validated_json_result() {
+        struct UnusedStdin;
+        impl Read for UnusedStdin {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                panic!("git status must not read stdin")
+            }
+        }
+
+        let args = ["git", "status"].map(OsString::from);
+        let query = Query::parse(&args, UnusedStdin).ok().unwrap();
+        assert!(matches!(query.operation(), Operation::ProjectGitStatus));
+        assert_eq!(query.encode().as_deref(), Some(pane_git_status::REQUEST));
+        assert!(!query.saves());
+        let changes = Changes::parse(b" M notes.md\0", None).unwrap();
+        let line = pane_git_status::encode_reply(&changes).unwrap();
+        assert_eq!(query.output(&line), Some(changes.to_value()));
+        assert_eq!(query.output(b"{}\n"), None);
+
+        for args in [
+            ["git", "status", "--help"],
+            ["git", "status", "src"],
+            ["git", "diff", "--cached"],
+        ] {
+            let args = args.map(OsString::from);
+            assert_eq!(Query::parse(&args, UnusedStdin).err().unwrap().code, 2);
+        }
+    }
 }
