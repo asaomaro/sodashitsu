@@ -1,0 +1,20 @@
+# 独立点検
+
+- requirements R1 [should] 検索の対象欄、TypeScriptの固定入力、既定件数と最大件数を明記した。 [conv:-]
+- requirements R1 [should] 一覧を再取得する期限、上限、FDを開く前の置換とその観測を明記した。 [conv:-]
+- requirements R1 [should] 起動の拒否・取消・失敗と応答喪失を分け、実ペインと作業先で照合する。 [conv:-]
+- requirements R1 [should] A/Bの見出し・作業先、実B識別子の別スコープからの拒否と、その間の公開・起動確定の時点を明記した。 [conv:-]
+- requirements R2 [nit] 一覧と起動の失効を別々の試験にする。 [conv:-]
+- design R1 [must] 構造保存と起動許可の確定を別時点にし、同期受付と実spawn、保存済みペインの停止を明記した。 [conv:-]
+- design R1 [should] 応答喪失後は構造とrunから確認し、同じ引数の再送は別操作であることを明記した。 [conv:-]
+- design R1 [should] セッションの全体300件、キャッシュの並行処理、接続と各共有枠、期限を明記した。 [conv:-]
+- design R1 [should] 認証と物理接続の失効、期限、容量の各結果と参照先を明記した。 [conv:-]
+- design R2 · 指摘0件。
+- architecture R1 [should] 通常ログインとBのTerminalClientの往路、Bの同期受付とAの下流送信を図に置いた。 [conv:-]
+- architecture R1 [should] 構造保存、実記録・PJの再確認、同期確定、実PTYと取り消し後の状態を図示した。 [conv:-]
+- architecture R1 [should] WSごとの保留と、一覧・起動の全体枠や期限、実処理を回収する時点を記載した。 [conv:-]
+- architecture R2 · 指摘0件。
+- tasks R1 [should] 一覧・再開の接続共通枠、担当起動との枠の共有と実回収をT4で観測する。 [conv:-]
+- tasks R1 [should] 構造保存後・起動確定前の二種類の差し替えで実runと元ペインを観測する。 [conv:-]
+- tasks R1 [should] Bの送信・起動確定とAの復路を別々に止め、古いスコープを再利用する。 [conv:-]
+- tasks R2 · 指摘0件。
