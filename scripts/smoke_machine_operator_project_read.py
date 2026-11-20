@@ -1,4 +1,4 @@
-"""Read, edit, list, and search B's project from real A PTYs with the shipped CLI."""
+"""Use the shipped file and Git commands for B's project from real A PTYs."""
 from contextlib import contextmanager
 import hashlib
 import json
@@ -14,6 +14,7 @@ import uuid
 from native_ws import WebSocket
 import smoke_machine_ssh as ssh
 from smoke_machine_operator import LAUNCH, extension_query, login, seed
+from smoke_machine_operator_project_git_status import git
 
 
 PANE_VARIABLES = ("SODA_PANE_ID", "SODA_PANE_RUN_ID", "SODA_PANE_CAPABILITY", "SODA_PANE_SOCKET")
@@ -49,12 +50,19 @@ pathlib.Path('docs').mkdir(exist_ok=True)
 pathlib.Path('docs/only-in-a.txt').write_text('Needle [literal] on A')
 pathlib.Path('docs/only-in-b.txt').write_text('Needle [literal] on A at the same path')
 
-def call(*arguments, source=None):
-    command = subprocess.run([{sodactl!r}, 'work', 'file', *arguments],
+def work_call(*arguments, source=None):
+    command = subprocess.run([{sodactl!r}, 'work', *arguments],
                              input=source, capture_output=True, encoding='utf-8', timeout=14)
     return {{'code': command.returncode, 'stdout': command.stdout, 'stderr': command.stderr}}
 
-evidence = {{'read': call('read', '--path', {PATH!r}),
+def call(*arguments, source=None):
+    return work_call('file', *arguments, source=source)
+
+subprocess.run(['/usr/bin/git', 'init', '-q', '-b', 'main'], check=True, capture_output=True)
+a_git = subprocess.check_output(['/usr/bin/git', 'status', '--porcelain', '--', 'only-in-a.txt'],
+                                text=True).strip()
+evidence = {{'git': work_call('git', 'status'), 'a_git': a_git,
+             'read': call('read', '--path', {PATH!r}),
              'root': call('list'),
              'docs': call('list', '--path', 'docs'),
              'names': call('search', '--query', 'ONLY-IN-B', '--mode', 'name', '--path', 'docs'),
@@ -104,6 +112,11 @@ def cli_search(sodactl, env, *args):
                           env=env, capture_output=True, text=True, timeout=14)
 
 
+def cli_git_status(sodactl, env, *args):
+    return subprocess.run([sodactl, "work", "git", "status", *args],
+                          env=env, capture_output=True, encoding="utf-8", timeout=14)
+
+
 def edit_cli(sodactl, env, *args, source=None):
     return subprocess.run([sodactl, "work", "file", *args], env=env, input=source,
                           capture_output=True, encoding="utf-8", timeout=14)
@@ -149,9 +162,35 @@ def raw_request(env, body, code, operation="operator_project_read"):
             assert json.loads(reply) == {"version": 1, "error": {"code": code}}
 
 
+def check_normal_pane(aurl, owner, root, sodactl):
+    local = root / "local-pipe"
+    local.mkdir(mode=0o700)
+    result = local / "git-status.json"
+    shell = local / "normal-shell"
+    shell.write_text(f"""#!/usr/bin/python3
+import json, os, pathlib, subprocess
+assert os.isatty(0) and os.isatty(1)
+result = subprocess.run([{sodactl!r}, 'work', 'git', 'status'], capture_output=True, text=True)
+record = pathlib.Path({str(result)!r})
+pending = record.with_suffix('.tmp')
+pending.write_text(json.dumps({{'code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}}))
+pending.replace(record)
+os.execv('/bin/cat', ['/bin/cat'])
+""")
+    shell.chmod(0o700)
+    status, _, _ = ssh.http(aurl, "POST", "/api/v1/workspaces",
+                            {"cwd": str(local), "shell": str(shell)}, owner)
+    assert status == 201
+    ssh.until(result.is_file)
+    evidence = json.loads(result.read_text())
+    assert evidence["code"] == 1 and not evidence["stdout"]
+    assert json.loads(evidence["stderr"])["error"]["message"] == "stale_pane"
+
+
 def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project, root, sodactl):
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    check_normal_pane(aurl, owner, root, sodactl)
     bowner = login(burl, btoken)
     screen = WebSocket(aurl, owner.split("=", 1)[1])
     remote_screen = WebSocket(burl, bowner.split("=", 1)[1])
@@ -200,6 +239,13 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             ssh.until(result.is_file)
             assert (work / PATH).read_text() == "operation-side contents"
             calls = json.loads(result.read_text())
+            assert calls["a_git"] == "?? only-in-a.txt"
+            status = output(calls["git"])
+            assert status["status"] == "changes"
+            assert len(status["files"]) == 3, status
+            assert {item["path"]: item["status"] for item in status["files"]} == {
+                PATH: " M", "task.md": "M ", "only-in-b.txt": "??",
+            }, status
             assert output(calls["read"]) == {"path": PATH, "text": BODY}
             root_listing = output(calls["root"])
             assert root_listing["path"] == "" and not root_listing["limited"]
@@ -243,6 +289,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
 
         row, location, env = runs[0]
         with raw_handshake(env, "operator_project_read"), raw_handshake(env, "operator_project_list"):
+            result = cli_git_status(sodactl, env)
+            denied(result, 1)
+            assert json.loads(result.stderr)["error"]["message"] == "busy"
             result = cli_list(sodactl, env)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
@@ -252,6 +301,11 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             result = edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
+        denied(cli_git_status(sodactl, {}), 1)
+        denied(cli_git_status(sodactl, env, "--path", "docs"), 2)
+        denied(cli_git_status(sodactl, dict(env, SODA_PANE_RUN_ID=str(uuid.uuid4()))), 1)
+        raw_request(env, b'{"version":1,"path":"."}\n', "invalid_request",
+                    "operator_project_git_status")
         denied(cli_search(sodactl, {}, "--query", "needle"), 1)
         denied(cli_search(sodactl, env, "--path", "docs"), 2)
         denied(cli_search(sodactl, env, "--query", "needle", "--query", "other"), 2)
@@ -279,6 +333,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         status, _, _ = ssh.http(aurl, "POST", f'/api/v1/panes/{location["pane_id"]}/stop',
                                 cookie=owner, extra_headers={**headers, "Soda-Run-Id": location["run_id"]})
         assert status == 200
+        denied(cli_git_status(sodactl, env), 1)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
@@ -302,6 +357,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             return result["status"] == "succeeded" and result["effect"] == "applied"
 
         ssh.until(closed)
+        denied(cli_git_status(sodactl, env), 1)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
@@ -313,6 +369,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         try:
             project.mkdir(mode=0o700)
             (project / PATH).write_text("replacement contents")
+            denied(cli_git_status(sodactl, env), 1)
             denied(cli_search(sodactl, env, "--query", "needle"), 1)
             denied(cli_list(sodactl, env), 1)
             denied(cli(sodactl, env, PATH), 1)
@@ -362,6 +419,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         ssh.until(disconnected, 18)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
+        denied(cli_git_status(sodactl, env), 1)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
@@ -377,16 +435,28 @@ def main():
     with tempfile.TemporaryDirectory(prefix="soda-ssh-project-read-") as temporary:
         root = Path(temporary)
         env = {"HOME": str(root), "TMPDIR": str(root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
-        project = root / "project"
-        project.mkdir(mode=0o700)
+        repository = root / "repository"
+        project = repository / "project"
+        project.mkdir(mode=0o700, parents=True)
         (project / "task.md").write_text("initial fixture request\n")
-        (project / PATH).write_text(BODY)
+        (project / PATH).write_text("Git baseline for the working tree\n")
+        (project / EDIT_PATH).write_text(edit_text(EDIT_START))
         (project / "only-in-b.txt").touch()
         (project / "docs").mkdir()
         (project / "docs/only-in-b.txt").write_text(
             "first line\nNeedle [literal] on B\n" + "partial marker\n" * 101
         )
         (project / "docs/skip-link").symlink_to("only-in-b.txt")
+        outside = repository / "outside.txt"
+        outside.write_text("unchanged baseline")
+        git(repository, env, "init", "-q", "-b", "main")
+        git(repository, env, "add", "--", "project/task.md", "project/" + PATH,
+            "project/" + EDIT_PATH, "project/docs", outside.name)
+        git(repository, env, "commit", "-qm", "Initial fixture")
+        (project / "task.md").write_text("fixture request with a staged change\n")
+        git(repository, env, "add", "--", "project/task.md")
+        (project / PATH).write_text(BODY)
+        outside.write_text("changed outside the project")
         bstate = root / "B"
         workspace, receipts, btoken = seed(bstate, env, root, project, rust, node, observe=True)
         with ssh.server(bstate, env, root) as (b, burl, restart_token):
@@ -415,6 +485,10 @@ def main():
             assert b.wait(timeout=15) == 0 and b.stderr.read() == b""
     print(json.dumps({"actual_open_ssh_project_read": True, "actual_open_ssh_project_edit_a": True,
                       "sdk_runs": ["rust", "node", "rust", "node"],
+                      "actual_open_ssh_project_git_status_a": True, "git_status_runs": 4,
+                      "git_status_differs_from_local": True, "git_status_excludes_adjacent_changes": True,
+                      "git_status_shares_capacity": True, "git_status_refuses_closed_scopes": True,
+                      "git_status_refuses_normal_pane": True,
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
                       "edited_runs": 4, "edit_bytes": EDIT_LIMIT, "stale_effect_none": True,
                       "same_edit_path_remains_local": True, "edit_shares_capacity": True,

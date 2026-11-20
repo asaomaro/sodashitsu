@@ -18,7 +18,7 @@
   AC: AC1, AC2, AC3
   点検: コマンドとデータの境界、既存CLI用の失敗・出力。
   検証: CLIの引数、JSON、読めない場合の終了コード。
-- [ ] T4: 実A/B・OpenSSH・SDK・PTY・CLIを確認する。
+- [x] T4: 実A/B・OpenSSH・SDK・PTY・CLIを確認する。
   対象: 実プロセス結合試験、BのGit状態、Aの別状態、ペインと回線の停止。
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4
