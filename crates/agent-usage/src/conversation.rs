@@ -1,0 +1,186 @@
+//! Extract one page of Claude or Codex conversation from a bounded record snapshot.
+use crate::parse_line;
+use serde_json::Value;
+use sodashitsu_protocol::{
+    agent_conversation::{MESSAGE_BYTES, MESSAGE_COUNT, Message, Role},
+    agent_report::{Engine, SessionId},
+};
+
+const WINDOW: u64 = 1024 * 1024;
+const SCAN_BYTES: u64 = 16 * WINDOW;
+const TEXT_UNITS: usize = 8192;
+const TIMESTAMP_BYTES: usize = 64;
+
+const GENERATED_USER_PREFIXES: [&str; 4] = [
+    "<environment_context>",
+    "<permissions instructions>",
+    "<turn_aborted>",
+    "<local-command-caveat>",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PageContent {
+    pub messages: Vec<Message>,
+    pub end: u64,
+    pub more: bool,
+    pub partial: bool,
+}
+
+fn text_at_limit(text: &str) -> (&str, bool) {
+    let mut units = 0;
+    for (index, ch) in text.char_indices() {
+        units += ch.len_utf16();
+        if units > TEXT_UNITS {
+            return (&text[..index], true);
+        }
+    }
+    (text, false)
+}
+
+fn metadata_marker(value: &Value) -> bool {
+    // The source implementation tests this marker with JavaScript truthiness.
+    match value {
+        Value::Null => false,
+        Value::Bool(enabled) => *enabled,
+        Value::Number(number) => number.as_f64().is_some_and(|value| value != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+fn record(
+    value: &Value,
+    engine: Engine,
+    session: &SessionId,
+    position: u64,
+) -> Option<(Message, bool)> {
+    if metadata_marker(&value["isMeta"]) {
+        return None;
+    }
+    let payload = match engine {
+        Engine::Claude => &value["message"],
+        Engine::Codex if value["type"] == "response_item" => &value["payload"],
+        Engine::Codex => return None,
+    };
+    let role = match payload["role"].as_str()? {
+        "user" => Role::User,
+        "assistant" => Role::Assistant,
+        _ => return None,
+    };
+    let blocks;
+    let text = match &payload["content"] {
+        Value::String(text) => text.as_str(),
+        Value::Array(items) => {
+            blocks = items
+                .iter()
+                .filter(|item| {
+                    matches!(
+                        item["type"].as_str(),
+                        Some("text" | "input_text" | "output_text")
+                    )
+                })
+                .map(|item| item["text"].as_str().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("\n");
+            &blocks
+        }
+        _ => return None,
+    };
+    let trimmed = text.trim_start_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}');
+    if trimmed.is_empty()
+        || (role == Role::User
+            && GENERATED_USER_PREFIXES
+                .iter()
+                .any(|prefix| trimmed.starts_with(prefix)))
+    {
+        return None;
+    }
+    let (text, shortened) = text_at_limit(text);
+    let at = value["timestamp"]
+        .as_str()
+        .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned());
+    Some((
+        Message {
+            id: format!("{}:{}:{position}", engine.as_str(), session.as_str()),
+            role,
+            text: text.to_owned(),
+            at,
+        },
+        shortened,
+    ))
+}
+
+fn unfinished_at_eof(window_end: u64, size: u64, remaining: &[u8]) -> bool {
+    window_end == size && !remaining.is_empty() && !remaining.contains(&b'\n')
+}
+
+/// Read a page from an immutable view of a record. The caller verifies the
+/// cursor boundary and supplies checked, exact-length reads from the same FD.
+pub fn page<E>(
+    engine: Engine,
+    session: &SessionId,
+    size: u64,
+    offset: u64,
+    mut read_exact: impl FnMut(u64, usize) -> Result<Vec<u8>, E>,
+) -> Result<PageContent, E> {
+    let bytes = read_exact(offset, size.saturating_sub(offset).min(WINDOW) as usize)?;
+    let mut result = PageContent {
+        messages: Vec::new(),
+        end: offset,
+        more: false,
+        partial: false,
+    };
+    let mut encoded = 0;
+    for raw in bytes.split_inclusive(|byte| *byte == b'\n') {
+        let Some(line) = raw.strip_suffix(b"\n") else {
+            break;
+        };
+        if let Some(value) = parse_line(line) {
+            if let Some((message, shortened)) = record(&value, engine, session, result.end) {
+                let additional = message.encoded_bytes() + usize::from(!result.messages.is_empty());
+                if encoded + additional > MESSAGE_BYTES {
+                    break;
+                }
+                encoded += additional;
+                result.messages.push(message);
+                result.partial |= shortened;
+            }
+        } else {
+            result.partial = true;
+        }
+        result.end += raw.len() as u64;
+        if result.messages.len() == MESSAGE_COUNT {
+            break;
+        }
+    }
+
+    let window_end = offset + bytes.len() as u64;
+    if result.end == offset && window_end < size {
+        // The first record extends beyond a whole window. Scan for its
+        // newline using one window of memory and a fixed total I/O budget.
+        let limit = size.min(offset + SCAN_BYTES);
+        let mut cursor = window_end;
+        drop(bytes);
+        result.partial = true;
+        while cursor < limit {
+            let part = read_exact(cursor, (limit - cursor).min(WINDOW) as usize)?;
+            if let Some(index) = part.iter().position(|byte| *byte == b'\n') {
+                result.end = cursor + index as u64 + 1;
+                result.more = result.end < size
+                    && !unfinished_at_eof(cursor + part.len() as u64, size, &part[index + 1..]);
+                break;
+            }
+            cursor += part.len() as u64;
+        }
+        return Ok(result);
+    }
+
+    let remaining = &bytes[(result.end - offset) as usize..];
+    let unfinished = unfinished_at_eof(window_end, size, remaining);
+    result.partial |= unfinished;
+    result.more = result.end < size && !unfinished;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests;

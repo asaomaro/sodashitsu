@@ -6,7 +6,7 @@
 
 ## タスク
 
-- [ ] T1: 会話ページの要求と返信、安定したバイト位置、Claude/Codexの本文抽出を追加する。
+- [x] T1: 会話ページの要求と返信、安定したバイト位置、Claude/Codexの本文抽出を追加する。
       対象: `crates/protocol/src/agent_report.rs` の `Engine` / `SessionId`、新しい会話プロトコルと `crates/agent-usage/src` のページ抽出。 [固定版の抽出・105件・過大行の参照](research.md#判明した事実)
       依存: なし
       AC: AC1, AC2

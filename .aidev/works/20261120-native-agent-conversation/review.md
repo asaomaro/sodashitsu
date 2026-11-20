@@ -8,3 +8,10 @@
 - architecture R2 · 指摘0件。
 - tasks R1 · 模擬バイトのページ位置と実FDでのカーソルを分けた。生WSの固定エラー・本文の不在・回収後の再受付と、現在のBの対象を別のAや失効済みスコープで使う条件を明記した。
 - tasks R2 · 指摘0件。
+
+## タスク点検ログ
+
+- T1 R1 [should] 過大行を飛ばした先が未完行だけでEOFを観測済みの場合は、通常経路と同じ位置・継続の扱いにする。 [conv:regression-negative-control]
+- T1 R1 [should] 固定TypeScript版と同じ判定でメタの印を除外する。文字列のマーカーを持つレコードで再現した。 [conv:regression-negative-control]
+- T1 R1 [nit] カーソルの省略と明示nullを区別し、nullを拒否する。 [conv:regression-negative-control]
+- T1 R2 · 指摘0件。

@@ -167,6 +167,8 @@ pub fn encode_snapshot_frame(
 }
 
 #[cfg(feature = "json")]
+pub mod agent_conversation;
+#[cfg(feature = "json")]
 pub mod agent_report;
 #[cfg(feature = "json")]
 pub mod agent_usage;

@@ -1,6 +1,7 @@
-//! Bounded, read-only usage statistics from current agent records.
+//! Bounded, read-only usage statistics and conversation text from agent records.
 mod claude;
 mod codex;
+pub mod conversation;
 #[cfg(target_os = "linux")]
 mod source;
 pub use claude::Claude;
