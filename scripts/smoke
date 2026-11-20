@@ -155,6 +155,8 @@ case "${1:-}" in
     python3 scripts/smoke_machine_operator_project_read.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
     python3 scripts/smoke_machine_operator_project_edit.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node"
     python3 scripts/smoke_machine_operator_project_git_status.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node"
+    python3 scripts/smoke_machine_operator_project_exec.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node"
+    python3 scripts/smoke_machine_operator_project_exec_a.py "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
     python3 scripts/smoke_machine_bridge.py "$soda_target/release/soda"
     python3 scripts/smoke_machine_ssh.py "$soda_target/release/soda"
     exit 0
