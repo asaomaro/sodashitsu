@@ -23,3 +23,7 @@
 
 - T1 R1 [should] 同じ検証済みの会話ID型を一覧の行と再開の入力に使い、フラグと同じ形の識別子を作れないようにした。 [conv:regression-negative-control]
 - T1 R2 · 指摘0件。
+- T2 R1 [should] 同じCodex会話の候補が複数ある場合に、一覧と再開で候補の更新順と先頭IDの照合を共有した。 [conv:regression-negative-control]
+- T2 R1 [should] メタデータの確認後に消えた会話を一覧から外し、他の行を返しつつ partial を立てる。 [conv:regression-negative-control]
+- T2 R1 [should] Codexの日付階層は次の子ディレクトリーを開く時点にも探索の期限を確認する。 [conv:regression-negative-control]
+- T2 R2 [should] 上限内で探索した候補を一覧・再開で揃えてから、再開対象の種類とIDを絞る。上限外に新しい重複を置いた実ファイルで照合した。 [conv:regression-negative-control]

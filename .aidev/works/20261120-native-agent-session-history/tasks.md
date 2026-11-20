@@ -11,7 +11,7 @@ TypeScriptの一覧・見出し・再開引数を現行Rustの記録とPTYに結
       依存: なし
       AC: AC1
       点検: プロトコルと抽出を独立確認。「動画を作る」「/WORK/TEST」、種類、二番目の発言、空白、Unicode境界、Codexのsession_meta、ID代替を照合する。201件の既定100と指定200、JSONの予算で区切る場合のpartial、任意パスや不正引数の拒否も確認する。
-- [ ] T2: Claude/Codexの既存探索で履歴の候補を走査し、再開と同じ実ファイル検証を行う。
+- [x] T2: Claude/Codexの既存探索で履歴の候補を走査し、再開と同じ実ファイル検証を行う。
       対象: `crates/agent-usage/src/source.rs::Search`、`Record`、`source/claude.rs::latest`、`source/codex.rs::visit` と `read_candidate`。
       依存: T1
       AC: AC1, AC2

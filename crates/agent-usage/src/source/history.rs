@@ -1,0 +1,263 @@
+//! Discover history using the same verified directories and files as live reads.
+use super::{Metadata, ParentDir, Record, Search, Sources, claude, codex, record_metadata};
+use crate::{codex_session_matches, history};
+use sodashitsu_persist::{Error, Kind, Result, Stage, file::Identity, operation::Context};
+use sodashitsu_protocol::{
+    agent_history::{Catalogue, ResumeSessionId, Session},
+    agent_report::Engine,
+};
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const CANDIDATES_PER_ENGINE: usize = 1000;
+const HEADERS: usize = 300;
+const SCAN_TIME: Duration = Duration::from_secs(3);
+
+fn history_search() -> Search {
+    Search {
+        cutoff: Some(Instant::now() + SCAN_TIME),
+        ..Search::default()
+    }
+}
+
+struct Candidate {
+    parent: PathBuf,
+    directory: Identity,
+    name: OsString,
+    metadata: Metadata,
+    engine: Engine,
+    id: ResumeSessionId,
+}
+
+/// Evidence for the selected file, compared again before a resume is admitted.
+#[derive(PartialEq, Eq)]
+pub struct ResumeRecord {
+    parent: PathBuf,
+    directory: Identity,
+    name: OsString,
+    metadata: Metadata,
+}
+
+impl Sources {
+    pub fn catalogue(&self, context: &Context) -> Result<Catalogue> {
+        context.ensure_live()?;
+        let mut search = history_search();
+        let mut candidates = self.history_candidates(context, &mut search)?;
+        // The soft enumeration cutoff still leaves the parent operation's
+        // remaining time to read the latest available headers.
+        search.cutoff = None;
+        candidates.sort_unstable_by(Candidate::recent_first);
+        search.partial |= candidates.len() > HEADERS;
+        let mut listed = BTreeSet::new();
+        let mut sessions = Vec::new();
+        for file in candidates.into_iter().take(HEADERS) {
+            context.ensure_live()?;
+            let key = (file.engine.as_str(), file.id.as_str().to_owned());
+            if !listed.contains(&key)
+                && let Some(session) = file.row(context, &mut search)?
+            {
+                listed.insert(key);
+                sessions.push(session);
+            }
+        }
+        context.ensure_live()?;
+        Ok(Catalogue {
+            sessions,
+            partial: search.partial,
+        })
+    }
+
+    fn history_candidates(&self, context: &Context, search: &mut Search) -> Result<Vec<Candidate>> {
+        let mut candidates = self.candidates_for(context, search, Engine::Claude)?;
+        candidates.extend(self.candidates_for(context, search, Engine::Codex)?);
+        Ok(candidates)
+    }
+
+    fn candidates_for(
+        &self,
+        context: &Context,
+        search: &mut Search,
+        engine: Engine,
+    ) -> Result<Vec<Candidate>> {
+        let mut candidates = Vec::new();
+        match engine {
+            Engine::Claude => {
+                claude::projects(context, search, &self.claude, |search, project| {
+                    let names = search.names(context, &project)?;
+                    collect(context, search, &project, &names, engine, &mut candidates)
+                })?;
+            }
+            Engine::Codex => {
+                codex::days(
+                    context,
+                    search,
+                    self.codex.as_deref(),
+                    |search, day, names| {
+                        collect(context, search, day, names, engine, &mut candidates)
+                            .map(|stop| stop.then_some(()))
+                    },
+                )?;
+            }
+        }
+        Ok(candidates)
+    }
+
+    pub fn resume_record(
+        &self,
+        context: &Context,
+        engine: Engine,
+        id: &ResumeSessionId,
+    ) -> Result<Option<ResumeRecord>> {
+        context.ensure_live()?;
+        let mut search = history_search();
+        let mut candidates = self.history_candidates(context, &mut search)?;
+        candidates.retain(|candidate| candidate.engine == engine && candidate.id == *id);
+        search.cutoff = None;
+        candidates.sort_unstable_by(Candidate::recent_first);
+        let bytes = match engine {
+            Engine::Claude => 0,
+            Engine::Codex => codex::HEADER_BYTES as usize,
+        };
+        for candidate in candidates.into_iter().take(HEADERS) {
+            if candidate
+                .verified_prefix(context, &mut search, bytes)?
+                .is_some()
+            {
+                return Ok(Some(ResumeRecord {
+                    parent: candidate.parent,
+                    directory: candidate.directory,
+                    name: candidate.name,
+                    metadata: candidate.metadata,
+                }));
+            }
+        }
+        context.ensure_live()?;
+        if search.changed {
+            return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+        }
+        Ok(None)
+    }
+}
+
+fn collect(
+    context: &Context,
+    search: &mut Search,
+    parent: &ParentDir<'_>,
+    names: &[OsString],
+    engine: Engine,
+    candidates: &mut Vec<Candidate>,
+) -> Result<bool> {
+    for name in names.iter().rev() {
+        if !search.within_cutoff() {
+            return Ok(true);
+        }
+        let id = match engine {
+            Engine::Claude => name
+                .to_str()
+                .and_then(|name| name.strip_suffix(".jsonl").and_then(ResumeSessionId::parse)),
+            Engine::Codex => codex::history_id(name),
+        };
+        let Some(id) = id else {
+            continue;
+        };
+        let Some(metadata) = record_metadata(context, search, parent, Path::new(name))? else {
+            continue;
+        };
+        if candidates.len() == CANDIDATES_PER_ENGINE {
+            search.partial = true;
+            return Ok(true);
+        }
+        candidates.push(Candidate {
+            parent: parent.path().to_owned(),
+            directory: parent.identity(),
+            name: name.clone(),
+            metadata,
+            engine,
+            id,
+        });
+    }
+    Ok(false)
+}
+
+impl Candidate {
+    fn recent_first(a: &Self, b: &Self) -> std::cmp::Ordering {
+        b.metadata
+            .mtime
+            .cmp(&a.metadata.mtime)
+            .then_with(|| a.engine.as_str().cmp(b.engine.as_str()))
+            .then_with(|| a.id.as_str().cmp(b.id.as_str()))
+            .then_with(|| a.parent.cmp(&b.parent))
+            .then_with(|| a.name.cmp(&b.name))
+    }
+
+    fn verified_prefix(
+        &self,
+        context: &Context,
+        search: &mut Search,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>> {
+        // Reopen the traversed directory and check that it still denotes the
+        // enumerated records before using the candidate metadata.
+        let parent = search.available(ParentDir::open_exact(context, &self.parent))?;
+        let Some(parent) = parent.filter(|parent| parent.identity() == self.directory) else {
+            search.partial = true;
+            search.changed = true;
+            return Ok(None);
+        };
+        let file = Record::open(
+            context,
+            search,
+            &parent,
+            Path::new(&self.name),
+            self.metadata,
+        );
+        let Some(file) = search.available(file)?.flatten() else {
+            search.partial = true;
+            return Ok(None);
+        };
+        let count = self.metadata.len.min(limit as u64) as usize;
+        let Some(prefix) = search.available(file.file.read_window_stable(context, 0, count))?
+        else {
+            search.partial = true;
+            return Ok(None);
+        };
+        if self.engine == Engine::Codex {
+            let header = &prefix[..prefix.len().min(codex::HEADER_BYTES as usize)];
+            if !codex_session_matches(header, self.id.as_str()) {
+                search.partial = true;
+                return Ok(None);
+            }
+        }
+        if !file.still_named(context, search)? {
+            search.changed = true;
+            return Ok(None);
+        }
+        context.ensure_live()?;
+        Ok(Some(prefix))
+    }
+
+    fn row(self, context: &Context, search: &mut Search) -> Result<Option<Session>> {
+        let Some(prefix) = self.verified_prefix(context, search, history::HEADER_BYTES)? else {
+            return Ok(None);
+        };
+        let head = history::header(self.engine, self.id.as_session_id(), &prefix);
+        let (seconds, nanos) = self.metadata.mtime;
+        let updated_at = seconds
+            .saturating_mul(1000)
+            .saturating_add(nanos / 1_000_000);
+        Ok(Some(Session {
+            engine: self.engine,
+            session_id: self.id,
+            title: head.title,
+            cwd: head.cwd,
+            updated_at,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests;

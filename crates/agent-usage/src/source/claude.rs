@@ -15,26 +15,47 @@ pub(super) fn latest<'op>(
     filename: &Path,
 ) -> Result<Option<(ParentDir<'op>, Metadata)>> {
     let mut best: Option<(ParentDir<'op>, Metadata)> = None;
+    projects(context, search, roots, |search, parent| {
+        let Some(metadata) = record_metadata(context, search, &parent, filename)? else {
+            return Ok(false);
+        };
+        if best
+            .as_ref()
+            .is_none_or(|(_, old)| metadata.mtime > old.mtime)
+        {
+            best = Some((parent, metadata));
+        }
+        Ok(false)
+    })?;
+    Ok(best)
+}
+
+pub(super) fn projects<'op>(
+    context: &'op Context,
+    search: &mut Search,
+    roots: &[PathBuf],
+    mut visit: impl FnMut(&mut Search, ParentDir<'op>) -> Result<bool>,
+) -> Result<()> {
     for path in roots {
+        if !search.within_cutoff() {
+            break;
+        }
         let Some(root) = search.root(context, path)? else {
             continue;
         };
         for project in search.names(context, &root)? {
+            if !search.within_cutoff() {
+                return Ok(());
+            }
             let Some(parent) = search.child(context, &root, Path::new(&project))? else {
                 continue;
             };
-            let Some(metadata) = record_metadata(context, search, &parent, filename)? else {
-                continue;
-            };
-            if best
-                .as_ref()
-                .is_none_or(|(_, old)| metadata.mtime > old.mtime)
-            {
-                best = Some((parent, metadata));
+            if visit(search, parent)? {
+                return Ok(());
             }
         }
     }
-    Ok(best)
+    Ok(())
 }
 
 fn prefix(

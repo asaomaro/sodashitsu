@@ -1,0 +1,246 @@
+use super::*;
+use crate::source::tests::{Temporary, run};
+use serde_json::json;
+use std::{
+    fs::{self, FileTimes},
+    os::unix::fs::symlink,
+    time::UNIX_EPOCH,
+};
+
+const CODEX_ID: &str = "11111111-1111-4111-8111-111111111111";
+
+fn claude(home: &Temporary, project: &str, name: &str, title: &str, modified: u64) -> PathBuf {
+    let parent = home.0.join(".claude/projects").join(project);
+    fs::create_dir_all(&parent).unwrap();
+    let path = parent.join(format!("{name}.jsonl"));
+    let row = json!({"cwd":"/work/test","message":{"role":"user","content":title}});
+    fs::write(&path, format!("{row}\n")).unwrap();
+    set_modified(&path, modified);
+    path
+}
+
+fn codex(home: &Temporary, day: &str, id: &str, head: &str, title: &str, modified: u64) -> PathBuf {
+    let parent = home.0.join(".codex/sessions/2026/11").join(day);
+    fs::create_dir_all(&parent).unwrap();
+    let path = parent.join(format!("rollout-2026-11-{day}T00-00-00-{id}.jsonl"));
+    let first = json!({"type":"session_meta","payload":{"id":head,"cwd":"/work/codex"}});
+    let row = json!({"type":"response_item","payload":{"role":"user","content":title}});
+    fs::write(&path, format!("{first}\n{row}\n")).unwrap();
+    set_modified(&path, modified);
+    path
+}
+
+fn set_modified(path: &Path, modified: u64) {
+    fs::File::open(path)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(modified)))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn catalogue_reads_verified_recent_records_and_skips_duplicates_and_links() {
+    let home = Temporary::new();
+    let current = claude(&home, "recent", "session-1", "動画を作る", 200);
+    claude(&home, "older", "session-1", "古い会話", 100);
+    claude(&home, "recent", "session-3", "別の会話", 40);
+    claude(&home, "recent", "--help", "引数ではない", 300);
+    let outside = home.0.join("outside.jsonl");
+    fs::copy(&current, &outside).unwrap();
+    symlink(&outside, current.with_file_name("linked.jsonl")).unwrap();
+    fs::hard_link(&outside, current.with_file_name("hardlink.jsonl")).unwrap();
+    codex(&home, "20", CODEX_ID, "another-id", "無関係な記録", 210);
+    codex(&home, "19", CODEX_ID, CODEX_ID, "Codex の記録", 145);
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let catalogue = sources.catalogue(context)?;
+        let summaries: Vec<_> = catalogue
+            .sessions
+            .iter()
+            .map(|row| (row.engine, row.title.as_str(), row.updated_at))
+            .collect();
+        assert_eq!(
+            summaries,
+            [
+                (Engine::Claude, "動画を作る", 200_000),
+                (Engine::Codex, "Codex の記録", 145_000),
+                (Engine::Claude, "別の会話", 40_000),
+            ]
+        );
+        assert!(catalogue.partial);
+        let found = |engine, id| {
+            sources.resume_record(context, engine, &ResumeSessionId::parse(id).unwrap())
+        };
+        assert!(found(Engine::Claude, "session-1")?.is_some());
+        assert!(
+            found(Engine::Codex, CODEX_ID)?
+                .unwrap()
+                .parent
+                .ends_with("19")
+        );
+        for id in ["linked", "hardlink"] {
+            assert!(found(Engine::Claude, id)?.is_none());
+        }
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn catalogue_reads_at_most_the_latest_three_hundred_headers() {
+    let home = Temporary::new();
+    for index in 1..=305 {
+        claude(
+            &home,
+            "many",
+            &format!("session-{index}"),
+            "同じ見出し",
+            index,
+        );
+    }
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let result = sources.catalogue(context)?;
+        assert_eq!(result.sessions.len(), HEADERS);
+        assert_eq!(result.sessions[0].session_id.as_str(), "session-305");
+        assert_eq!(
+            result.sessions.last().unwrap().session_id.as_str(),
+            "session-6"
+        );
+        assert!(result.partial);
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn catalogue_and_resume_evidence_refuse_a_replaced_selected_name() {
+    let home = Temporary::new();
+    let current = claude(&home, "project", "session-1", "old", 100);
+    let retired = home.0.join("retired.jsonl");
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let mut search = Search::default();
+        let mut candidates = sources.history_candidates(context, &mut search)?;
+        assert_eq!(candidates.len(), 1);
+        let id = ResumeSessionId::parse("session-1").unwrap();
+        let old = sources
+            .resume_record(context, Engine::Claude, &id)?
+            .unwrap();
+        fs::rename(&current, retired).unwrap();
+        fs::write(
+            &current,
+            b"{\"message\":{\"role\":\"user\",\"content\":\"other\"}}\n",
+        )
+        .unwrap();
+        assert!(
+            candidates
+                .pop()
+                .unwrap()
+                .row(context, &mut search)?
+                .is_none()
+        );
+        assert!(search.partial);
+        let new = sources
+            .resume_record(context, Engine::Claude, &id)?
+            .unwrap();
+        assert!(old != new);
+        assert_eq!(sources.catalogue(context)?.sessions[0].title, "other");
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn codex_list_and_resume_choose_the_same_copy_when_mtime_disagrees_with_day_order() {
+    let home = Temporary::new();
+    codex(&home, "20", CODEX_ID, CODEX_ID, "日付の新しい方", 100);
+    codex(&home, "19", CODEX_ID, CODEX_ID, "更新した方", 200);
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let listed = sources.catalogue(context)?.sessions;
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "更新した方");
+        let proof = sources
+            .resume_record(context, Engine::Codex, &listed[0].session_id)?
+            .unwrap();
+        assert!(proof.parent.ends_with("19"));
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn vanished_catalogue_candidate_marks_partial_and_retains_other_rows() {
+    let home = Temporary::new();
+    let vanished = claude(&home, "project", "gone", "消えた会話", 200);
+    claude(&home, "project", "remaining", "残る会話", 100);
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let mut search = Search::default();
+        let candidates = sources.history_candidates(context, &mut search)?;
+        assert_eq!(candidates.len(), 2);
+        fs::remove_file(vanished).unwrap();
+        let mut rows = Vec::new();
+        for candidate in candidates {
+            if let Some(row) = candidate.row(context, &mut search)? {
+                rows.push(row);
+            }
+        }
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "残る会話");
+        assert!(search.partial);
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn codex_walk_stops_opening_siblings_at_the_soft_cutoff() {
+    let home = Temporary::new();
+    for day in ["20", "19", "18"] {
+        codex(&home, day, CODEX_ID, CODEX_ID, "記録", 100);
+    }
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let mut search = Search::default();
+        let mut visited = None;
+        codex::days(
+            context,
+            &mut search,
+            sources.codex.as_deref(),
+            |search, _, _| {
+                assert!(visited.replace(search.visited).is_none());
+                search.cutoff = Some(Instant::now());
+                Ok(None::<()>)
+            },
+        )?;
+        assert_eq!(Some(search.visited), visited);
+        assert!(search.partial);
+        context.ensure_live()?;
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn resume_uses_the_same_bounded_candidates_as_a_partial_catalogue() {
+    let home = Temporary::new();
+    codex(&home, "20", CODEX_ID, CODEX_ID, "一覧に載るコピー", 200);
+    for index in 0..CANDIDATES_PER_ENGINE - 1 {
+        let id = format!("00000000-0000-4000-8000-{index:012x}");
+        codex(&home, "20", &id, &id, "同時に探索する記録", 100);
+    }
+    codex(&home, "19", CODEX_ID, CODEX_ID, "上限外のコピー", 350);
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let catalogue = sources.catalogue(context)?;
+        assert!(catalogue.partial);
+        assert_eq!(catalogue.sessions[0].title, "一覧に載るコピー");
+        let proof = sources
+            .resume_record(context, Engine::Codex, &catalogue.sessions[0].session_id)?
+            .unwrap();
+        assert!(proof.parent.ends_with("20"));
+        Ok(())
+    })
+    .await;
+}

@@ -1,10 +1,16 @@
 use super::{ParentDir, Record, Search, record_metadata, unavailable};
 use crate::{codex_session_matches, parse_codex};
 use sodashitsu_persist::{Result, operation::Context};
-use sodashitsu_protocol::agent_usage::{Reading, State};
-use std::{ffi::OsStr, path::Path};
+use sodashitsu_protocol::{
+    agent_history::ResumeSessionId,
+    agent_usage::{Reading, State},
+};
+use std::{
+    ffi::{OsStr, OsString},
+    path::Path,
+};
 
-const HEADER_BYTES: u64 = 64 * 1024;
+pub(super) const HEADER_BYTES: u64 = 64 * 1024;
 const TAIL_BYTES: u64 = 2 * 1024 * 1024;
 
 fn uuid_name(session: &str) -> bool {
@@ -29,6 +35,16 @@ fn date_component(name: &OsStr, depth: usize) -> bool {
 fn candidate_name(name: &OsStr, suffix: &str) -> bool {
     name.to_str()
         .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(suffix))
+}
+
+pub(super) fn history_id(name: &OsStr) -> Option<ResumeSessionId> {
+    let stem = name.to_str()?.strip_suffix(".jsonl")?;
+    let split = stem.len().checked_sub(36)?;
+    let id = stem.get(split..)?;
+    if !stem.starts_with("rollout-") || !stem.get(..split)?.ends_with('-') || !uuid_name(id) {
+        return None;
+    }
+    ResumeSessionId::parse(id)
 }
 
 fn read_candidate<T>(
@@ -83,41 +99,50 @@ fn read_usage(
     Ok(Some(parse_codex(&tail[newline + 1..], false)))
 }
 
-fn scan<T>(
+fn walk_days<T>(
     context: &Context,
     search: &mut Search,
     dir: &ParentDir<'_>,
     depth: usize,
-    suffix: &str,
-    session: &str,
-    read: &mut impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+    visit: &mut impl FnMut(&mut Search, &ParentDir<'_>, &[OsString]) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
+    if !search.within_cutoff() {
+        return Ok(None);
+    }
     let names = search.names(context, dir)?;
     if depth == 3 {
-        for name in names
-            .iter()
-            .rev()
-            .filter(|name| candidate_name(name, suffix))
-        {
-            if let Some(result) =
-                read_candidate(context, search, dir, Path::new(name), session, read)?
-            {
-                return Ok(Some(result));
-            }
-        }
-        return Ok(None);
+        return visit(search, dir, &names);
     }
     for name in names
         .iter()
         .rev()
         .filter(|name| date_component(name, depth))
     {
+        if !search.within_cutoff() {
+            break;
+        }
         if let Some(child) = search.child(context, dir, Path::new(name))?
-            && let Some(result) = scan(context, search, &child, depth + 1, suffix, session, read)?
+            && let Some(result) = walk_days(context, search, &child, depth + 1, visit)?
         {
             child.verify_current(context)?;
             return Ok(Some(result));
         }
+    }
+    Ok(None)
+}
+
+pub(super) fn days<T>(
+    context: &Context,
+    search: &mut Search,
+    root: Option<&Path>,
+    mut visit: impl FnMut(&mut Search, &ParentDir<'_>, &[OsString]) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    if let Some(root) = root
+        && let Some(root) = search.root(context, root)?
+        && let Some(found) = walk_days(context, search, &root, 0, &mut visit)?
+    {
+        root.verify_current(context)?;
+        return Ok(Some(found));
     }
     Ok(None)
 }
@@ -141,15 +166,22 @@ pub(super) fn visit<T>(
     session: &str,
     mut read: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
-    if let Some(root) = root
-        && uuid_name(session)
-        && let Some(root) = search.root(context, root)?
-    {
-        let suffix = format!("-{session}.jsonl");
-        if let Some(result) = scan(context, search, &root, 0, &suffix, session, &mut read)? {
-            root.verify_current(context)?;
-            return Ok(Some(result));
-        }
+    if !uuid_name(session) {
+        return Ok(None);
     }
-    Ok(None)
+    let suffix = format!("-{session}.jsonl");
+    days(context, search, root, |search, day, names| {
+        for name in names
+            .iter()
+            .rev()
+            .filter(|name| candidate_name(name, &suffix))
+        {
+            if let Some(result) =
+                read_candidate(context, search, day, Path::new(name), session, &mut read)?
+            {
+                return Ok(Some(result));
+            }
+        }
+        Ok(None)
+    })
 }

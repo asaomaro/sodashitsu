@@ -2,6 +2,9 @@
 mod claude;
 mod codex;
 mod conversation;
+mod history;
+
+pub use history::ResumeRecord;
 
 use crate::READ_BYTES;
 use sodashitsu_persist::{
@@ -109,9 +112,18 @@ struct Search {
     bytes: usize,
     partial: bool,
     changed: bool,
+    cutoff: Option<Instant>,
 }
 
 impl Search {
+    fn within_cutoff(&mut self) -> bool {
+        if self.cutoff.is_some_and(|cutoff| Instant::now() >= cutoff) {
+            self.partial = true;
+            return false;
+        }
+        true
+    }
+
     fn directory(&mut self) -> bool {
         if self.visited < DIRECTORIES {
             self.visited += 1;
@@ -160,7 +172,10 @@ impl Search {
             self.partial = true;
             return Ok(Vec::new());
         }
-        let deadline: Instant = context.deadline();
+        let deadline = self
+            .cutoff
+            .unwrap_or_else(|| context.deadline())
+            .min(context.deadline());
         let Some(mut entries) = self.available(dir.names(context, limit, 1024 * 1024, deadline))?
         else {
             return Ok(Vec::new());
