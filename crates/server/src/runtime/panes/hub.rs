@@ -6,6 +6,8 @@ use super::{
     snapshot::{self, ExitInfo, PaneInfo, TextSnapshot},
     valid_path,
 };
+#[cfg(target_os = "linux")]
+use crate::runtime::lifecycle::RunSendGate;
 use crate::{
     auth::AuthService,
     runtime::{
@@ -62,7 +64,7 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
-    report_generation: Option<Arc<()>>,
+    report_generation: Option<Arc<RunSendGate>>,
     #[cfg(target_os = "linux")]
     prompt_session_changed: bool,
     #[cfg(target_os = "linux")]
@@ -129,9 +131,16 @@ impl Slot {
     }
 
     #[cfg(target_os = "linux")]
+    fn revoke_report(&mut self) {
+        if let Some(generation) = self.report_generation.take() {
+            generation.close();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn clear_report(&mut self) {
         self.revoke_prompt();
-        self.report_generation.take();
+        self.revoke_report();
         self.prompt_session_changed = false;
         self.report = agent_report::Reports::default();
     }
@@ -766,6 +775,12 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::PromptWrite(job) => self.prompt_write(job),
             #[cfg(target_os = "linux")]
+            Job::ScheduledPromptTarget(pane, reply) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.scheduled_prompt_target(pane));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::CurrentInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -825,7 +840,7 @@ impl State {
                 let replaces_session = changes_parent
                     && !matches!(slot.report.parent(), agent_report::State::Unreported);
                 if changes_parent {
-                    slot.report_generation.take();
+                    slot.revoke_report();
                 }
                 let revokes_prompt = changes_parent
                     || matches!(
@@ -962,7 +977,7 @@ impl State {
                 ReportKind::Subagents => ReportSnapshot::Subagents(slot.report.children()),
                 ReportKind::WorkBinding => {
                     let run = slot.handle.as_ref().ok_or(Failure::Changed)?.binding_run();
-                    let generation = slot.report_generation.get_or_insert_with(|| Arc::new(()));
+                    let generation = slot.report_generation.get_or_insert_with(Arc::default);
                     ReportSnapshot::WorkBinding(BindingScope::new(
                         job.target.clone(),
                         run,

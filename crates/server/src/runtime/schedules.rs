@@ -11,7 +11,7 @@ mod owner;
 mod store;
 
 use owner::Owner;
-pub(super) use store::Store;
+pub(super) use store::{CommittedAgent, Store};
 const QUEUE_LENGTH: usize = 8;
 
 #[derive(Clone)]

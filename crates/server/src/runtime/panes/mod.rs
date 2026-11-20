@@ -8,7 +8,9 @@ mod owner;
 mod question;
 pub(crate) mod render;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use hub::prompt_input::{PromptActor, PromptReadiness, PromptScope};
+pub(in crate::runtime) use hub::prompt_input::{
+    PromptActor, PromptReadiness, PromptScope, ScheduledTarget,
+};
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use question::{QuestionAuthor, QuestionOrigin};
 mod snapshot;
@@ -129,6 +131,8 @@ enum Job {
     PromptRead(hub::prompt_input::Read),
     #[cfg(target_os = "linux")]
     PromptWrite(hub::prompt_input::Write),
+    #[cfg(target_os = "linux")]
+    ScheduledPromptTarget(Uuid, oneshot::Sender<Result<ScheduledTarget>>),
     #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,

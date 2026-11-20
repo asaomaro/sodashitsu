@@ -23,3 +23,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out
 physical delay: 1.203115ms
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out
 ```
+
+## T3 · 公式会話、実PTY、保存済みの送信権限
+
+実際の公式報告ソケットと前面プロセスを使った実PTY試験が成功した。保護画面、貼り付けモード無しの改行とタブ、別runの観測、通常RESTの報告読み取り、既存の観測2枠が使用中の場合を各経路で拒否した。会話変更で旧予約の待機を終了し、次の予約は新会話を選んだ。本文を受領した後のContinuedはEnterを止め、同じ予約の権限では後の待機世代にも書けなかった。
+
+会話世代の終了通知だけを外すと会話更新後の1秒待機がElapsedとなった。一度だけ使う判定を外すと後の世代への同じ権限の二度目の入力受付に成功し、拒否の検査が失敗した。どちらの負対照も復元した。関連する既存のwork bindingの3件、実Codexの空欄と本文後の失効、および遠隔の追加入力が成功した。

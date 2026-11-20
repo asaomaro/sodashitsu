@@ -1,5 +1,5 @@
 use crate::runtime::{Error, Result, storage::StateFiles};
-use sodashitsu_schedules::{Document, UtcMillis};
+use sodashitsu_schedules::{Action, Document, Id, Run, Started, UtcMillis};
 use std::sync::Arc;
 use tokio::sync::watch;
 
@@ -7,6 +7,22 @@ use tokio::sync::watch;
 pub(in crate::runtime) struct Store {
     files: Arc<StateFiles>,
     current: watch::Sender<Arc<Document>>,
+}
+
+/// Created only after the allocation of this exact agent run is saved.
+pub(in crate::runtime) struct CommittedAgent {
+    run: Arc<Run>,
+    pane: Id,
+}
+
+impl CommittedAgent {
+    pub(in crate::runtime) fn pane(&self) -> Id {
+        self.pane
+    }
+
+    pub(in crate::runtime) fn text(&self) -> &str {
+        self.run.draft().action().input()
+    }
 }
 
 impl Store {
@@ -20,7 +36,7 @@ impl Store {
         Ok(Self { files, current })
     }
 
-    pub(super) fn snapshot(&self) -> Arc<Document> {
+    pub(in crate::runtime) fn snapshot(&self) -> Arc<Document> {
         self.current.borrow().clone()
     }
 
@@ -33,6 +49,19 @@ impl Store {
         self.files.save_schedules(document.clone()).await?;
         self.current.send_replace(document);
         Ok(())
+    }
+
+    pub(in crate::runtime) async fn publish_agent(
+        &mut self,
+        started: Started,
+    ) -> Result<CommittedAgent> {
+        let (document, run) = started.into_parts();
+        let Action::Agent { pane_id, .. } = run.draft().action() else {
+            return Err(Error::InvalidInput);
+        };
+        let pane = *pane_id;
+        self.publish(document).await?;
+        Ok(CommittedAgent { run, pane })
     }
 }
 

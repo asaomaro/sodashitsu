@@ -617,12 +617,25 @@ impl PromptVerification {
                 {
                     return Err(Error::Conflict);
                 }
+                let scheduled = input.scope.scheduled_text();
+                let maximum = if scheduled.is_some() {
+                    sodashitsu_schedules::MAX_ACTION_BYTES
+                } else {
+                    8192
+                };
                 let text = input
                     .bytes
                     .strip_suffix(PROMPT_ENTER)
-                    .filter(|text| !text.is_empty() && text.len() <= 8192)
+                    .filter(|text| !text.is_empty() && text.len() <= maximum)
                     .ok_or(Error::InvalidInput)?;
-                let body = if terminal.view().bracketed_paste() {
+                let bracketed = terminal.view().bracketed_paste();
+                if let Some(scheduled) = scheduled
+                    && (text != scheduled.as_bytes()
+                        || (!bracketed && text.iter().any(|b| matches!(b, b'\r' | b'\n' | b'\t'))))
+                {
+                    return Err(Error::InvalidInput);
+                }
+                let body = if bracketed {
                     &[PASTE_BEGIN, text, PASTE_END].concat()[..]
                 } else {
                     text

@@ -13,6 +13,8 @@ use tokio::{
 };
 mod project_read;
 mod question;
+#[cfg(test)]
+pub(in crate::runtime) mod test_reporter;
 
 const CONNECTIONS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(2);

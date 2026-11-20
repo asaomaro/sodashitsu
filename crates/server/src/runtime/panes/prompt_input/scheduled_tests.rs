@@ -1,0 +1,327 @@
+use super::*;
+use crate::runtime::{
+    agents,
+    http::AgentHttpFixture,
+    pane_invocation::test_reporter::{PromptReporter, prompt_reporter},
+    panes::ReportKind,
+    schedules::Store,
+};
+use serde_json::{Value, json};
+use sodashitsu_protocol::agent_report::{CodexTurnActivity, Event, Source as EventSource, TurnId};
+use sodashitsu_pty::InputWrite;
+use sodashitsu_schedules::{Action, Draft, Id as ScheduleId, StartMode, Trigger, UtcMillis};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
+
+const WAIT: Duration = Duration::from_secs(7);
+
+struct Fixture {
+    http: AgentHttpFixture,
+    workspace: Uuid,
+    pane: Uuid,
+    run: Uuid,
+    directory: PathBuf,
+    reporter: PromptReporter,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let http = AgentHttpFixture::new().await;
+        let directory = http.root.join("scheduled-pane");
+        fs::create_dir(&directory).unwrap();
+        let program = directory.join("codex");
+        fs::copy("/usr/bin/python3", &program).unwrap();
+        let driver = directory.join("probe.py");
+        fs::write(&driver, include_str!("scheduled_fixture.py")).unwrap();
+        let shell = directory.join("enter");
+        fs::write(
+            &shell,
+            format!(
+                "#!/bin/sh\nexec '{}' '{}'\n",
+                program.display(),
+                driver.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = http.server.url();
+        let response = http
+            .client
+            .post(format!("{base}/api/v1/workspaces"))
+            .header("cookie", &http.cookie)
+            .json(&json!({"cwd":directory, "shell":shell}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 201);
+        let value: Value = response.json().await.unwrap();
+        let identifier = |name: &str| Uuid::parse_str(value[name].as_str().unwrap()).unwrap();
+        let workspace = identifier("workspace_id");
+        let pane = identifier("pane_id");
+        let status = http
+            .client
+            .get(format!("{base}/api/v1/panes/{pane}/status"))
+            .header("cookie", &http.cookie)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        let run = Uuid::parse_str(status["run_id"].as_str().unwrap()).unwrap();
+        let reporter = prompt_reporter(&http, pane, run).await;
+        let fixture = Self {
+            http,
+            workspace,
+            pane,
+            run,
+            directory,
+            reporter,
+        };
+        until(|| fixture.directory.join("received").exists()).await;
+        fixture
+    }
+
+    fn panes(&self) -> &Hub {
+        &self.http.server.shared.panes
+    }
+
+    async fn report(&self, session: &SessionId, turn: &str, activity: CodexTurnActivity) {
+        self.reporter
+            .send(Event::CodexTurn {
+                session: session.clone(),
+                turn: TurnId::parse(turn).unwrap(),
+                activity,
+            })
+            .await;
+    }
+
+    async fn waiting(&self, session: &SessionId, turn: &str, start: bool) {
+        if start {
+            self.reporter
+                .send(Event::Start {
+                    engine: Engine::Codex,
+                    session: session.clone(),
+                    source: EventSource::Startup,
+                })
+                .await;
+        }
+        self.report(session, turn, CodexTurnActivity::Submitted)
+            .await;
+        self.report(session, turn, CodexTurnActivity::Stopped).await;
+    }
+
+    async fn scope(&self, store: &mut Store, text: &str) -> Arc<PromptScope> {
+        let target = self
+            .panes()
+            .scheduled_prompt_target(self.pane, Instant::now() + WAIT)
+            .await
+            .unwrap();
+        let clock = UtcMillis::new(1000).unwrap();
+        let job = ScheduleId::new(Uuid::new_v4()).unwrap();
+        let run = ScheduleId::new(Uuid::new_v4()).unwrap();
+        let draft = Draft::new(
+            "schedule".into(),
+            false,
+            Trigger::Once { at_ms: clock },
+            Action::Agent {
+                pane_id: ScheduleId::new(self.pane).unwrap(),
+                text: text.to_owned(),
+            },
+            10,
+        )
+        .unwrap();
+        let added = store.snapshot().insert(job, draft, clock).unwrap();
+        let started = added
+            .start(job, run, StartMode::Manual, clock)
+            .unwrap()
+            .unwrap();
+        let committed = store.publish_agent(started).await.unwrap();
+        PromptScope::scheduled(target, committed, Instant::now() + WAIT).unwrap()
+    }
+
+    async fn observed(&self, scope: &Arc<PromptScope>) -> super::super::PromptActor {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                if let Some(actor) = scope.observe_idle(self.panes()).await {
+                    break actor;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    fn received(&self) -> Vec<u8> {
+        fs::read(self.directory.join("received")).unwrap()
+    }
+}
+
+async fn until(mut condition: impl FnMut() -> bool) {
+    tokio::time::timeout(WAIT, async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn scheduled_current_agent_scope_requires_the_original_run_and_empty_foreground() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.http.server.shared;
+    let mut store = Store::load(shared.files.clone(), UtcMillis::new(1000).unwrap())
+        .await
+        .unwrap();
+    assert!(matches!(
+        fixture
+            .panes()
+            .scheduled_prompt_target(fixture.pane, Instant::now() + WAIT)
+            .await,
+        Err(Error::Conflict)
+    ));
+    let session = SessionId::parse("schedule-session").unwrap();
+    fixture.waiting(&session, "schedule-initial", true).await;
+    let blocked = fixture.scope(&mut store, "existing scene").await;
+    assert!(blocked.observe_idle(fixture.panes()).await.is_none());
+    assert!(fixture.received().is_empty());
+
+    let request = Request::new(fixture.workspace, fixture.pane, fixture.run).unwrap();
+    let context = fixture.panes().agent_context();
+    let target = context.bind_scheduled(blocked.clone(), request).unwrap();
+    assert!(!target.is_local_session());
+    assert!(matches!(
+        fixture
+            .panes()
+            .read_agent_report(target, ReportKind::Parent)
+            .await,
+        Err(agents::Failure::Unauthorized)
+    ));
+    let wrong = Request::new(fixture.workspace, fixture.pane, Uuid::new_v4()).unwrap();
+    assert!(matches!(
+        context.bind_scheduled(blocked.clone(), wrong),
+        Err(agents::Failure::Unauthorized)
+    ));
+    let current = fixture.panes().prompt_agent(blocked.clone()).await.unwrap();
+    let generation = current.candidate.unwrap();
+    assert!(matches!(
+        fixture
+            .panes()
+            .submit_scheduled_prompt(
+                blocked.clone(),
+                PromptReadiness {
+                    generation,
+                    observed: None
+                }
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(fixture.received().is_empty());
+
+    let ended = tokio::spawn({
+        let blocked = blocked.clone();
+        async move { blocked.scheduled_ended().await }
+    });
+    tokio::task::yield_now().await;
+    assert!(!ended.is_finished());
+    let later = SessionId::parse("schedule-later-session").unwrap();
+    fixture.waiting(&later, "schedule-later", true).await;
+    tokio::time::timeout(Duration::from_secs(1), ended)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(blocked.with_current(|| ()).is_none());
+    assert!(matches!(
+        fixture.panes().prompt_agent(blocked).await,
+        Err(Error::Closed | Error::Conflict)
+    ));
+    let plain = fixture.scope(&mut store, "line one\nline two\tend").await;
+    fs::write(fixture.directory.join("show-composer"), "").unwrap();
+    let browser = context.caller(fixture.http.secret()).unwrap();
+    let one = context
+        .admit(context.bind(browser.clone(), request).unwrap())
+        .unwrap();
+    let two = context
+        .admit(context.bind(browser, request).unwrap())
+        .unwrap();
+    let reads = context.physical_reads_for_test();
+    assert!(plain.observe_idle(fixture.panes()).await.is_none());
+    assert_eq!(context.physical_reads_for_test(), reads);
+    drop((one, two));
+    let actor = fixture.observed(&plain).await;
+    let current = fixture.panes().prompt_agent(plain.clone()).await.unwrap();
+    assert!(current.session.as_ref() == Some(&later));
+    assert!(matches!(
+        fixture
+            .panes()
+            .submit_scheduled_prompt(
+                plain,
+                PromptReadiness {
+                    generation: current.candidate.unwrap(),
+                    observed: Some(actor),
+                }
+            )
+            .await,
+        Err(Error::InvalidInput)
+    ));
+    assert!(fixture.received().is_empty());
+
+    fixture.waiting(&later, "schedule-body", false).await;
+    let partial = fixture
+        .scope(&mut store, "this is the persisted scheduled message")
+        .await;
+    let actor = fixture.observed(&partial).await;
+    let current = fixture.panes().prompt_agent(partial.clone()).await.unwrap();
+    let pending = fixture
+        .panes()
+        .submit_scheduled_prompt(
+            partial.clone(),
+            PromptReadiness {
+                generation: current.candidate.unwrap(),
+                observed: Some(actor),
+            },
+        )
+        .await
+        .unwrap();
+    let body = partial.scheduled_text().unwrap().as_bytes();
+    until(|| fixture.received().len() >= body.len()).await;
+    fixture
+        .report(&later, "schedule-body", CodexTurnActivity::Continued)
+        .await;
+    assert_eq!(
+        tokio::time::timeout(WAIT, pending.wait()).await.unwrap(),
+        InputWrite::Partial(body.len())
+    );
+    assert_eq!(fixture.received(), body);
+    fixture.waiting(&later, "schedule-retry", false).await;
+    let next = fixture
+        .panes()
+        .prompt_agent(partial.clone())
+        .await
+        .unwrap()
+        .candidate
+        .unwrap();
+    let proof = fixture.observed(&partial).await;
+    assert!(matches!(
+        fixture
+            .panes()
+            .submit_scheduled_prompt(
+                partial.clone(),
+                PromptReadiness {
+                    generation: next,
+                    observed: Some(proof),
+                }
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(fixture.received(), body);
+    partial.revoke_scheduled();
+    tokio::time::timeout(WAIT, partial.scheduled_ended())
+        .await
+        .unwrap();
+    assert!(partial.with_current(|| ()).is_none());
+    fixture.http.finish().await;
+}

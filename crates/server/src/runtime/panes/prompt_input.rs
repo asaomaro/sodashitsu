@@ -6,6 +6,7 @@ use crate::runtime::{
     lifecycle::Clients,
     machines::scope::Pin,
     panes::{BindingRun, Hub, queue_error},
+    schedules::CommittedAgent,
 };
 use sodashitsu_agent_observation::{Evidence, Kind, Request};
 use sodashitsu_protocol::agent_report::{Engine, SessionId, State as Report, WaitingGeneration};
@@ -19,6 +20,10 @@ use std::{
 use tokio::{sync::oneshot, time::timeout_at};
 use uuid::Uuid;
 
+#[path = "prompt_input/scheduled.rs"]
+mod scheduled;
+pub(in crate::runtime) use scheduled::ScheduledTarget;
+
 const READ_TIME: Duration = Duration::from_secs(2);
 const WRITE_TIME: Duration = Duration::from_millis(2250);
 
@@ -28,11 +33,15 @@ type BeforePtyWrite = Box<dyn FnOnce() + Send>;
 pub(in crate::runtime) struct PromptScope {
     location: Location,
     engine: Engine,
-    caller: CallerGrant,
-    pin: Pin,
+    authority: Authority,
     deadline: Instant,
     #[cfg(test)]
     before_pty_write: std::sync::Mutex<Option<BeforePtyWrite>>,
+}
+
+enum Authority {
+    Machine { caller: CallerGrant, pin: Pin },
+    Scheduled(scheduled::Authority),
 }
 
 impl PromptScope {
@@ -49,8 +58,24 @@ impl PromptScope {
         Some(Arc::new(Self {
             location,
             engine,
-            caller,
-            pin,
+            authority: Authority::Machine { caller, pin },
+            deadline,
+            #[cfg(test)]
+            before_pty_write: std::sync::Mutex::new(None),
+        }))
+    }
+
+    pub(in crate::runtime) fn scheduled(
+        target: ScheduledTarget,
+        stored: CommittedAgent,
+        deadline: Instant,
+    ) -> Result<Arc<Self>> {
+        let location = target.location;
+        let engine = target.engine;
+        Ok(Arc::new(Self {
+            location,
+            engine,
+            authority: Authority::Scheduled(scheduled::Authority::new(target, stored)?),
             deadline,
             #[cfg(test)]
             before_pty_write: std::sync::Mutex::new(None),
@@ -58,23 +83,71 @@ impl PromptScope {
     }
 
     pub(in crate::runtime) fn check(&self) -> Result<()> {
-        self.pin.check_held(&self.caller)
+        match &self.authority {
+            Authority::Machine { caller, pin } => pin.check_held(caller),
+            Authority::Scheduled(authority) => authority.check(),
+        }
     }
 
     pub(in crate::runtime) fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         if Instant::now() >= self.deadline {
             return None;
         }
-        self.pin.with_held_connection(&self.caller, || {
+        let write = || {
             #[cfg(test)]
-            {
-                let before = self.before_pty_write.lock().ok()?.take();
-                if let Some(before) = before {
-                    before();
-                }
+            if let Some(before) = self.before_pty_write.lock().ok()?.take() {
+                before();
             }
-            Some(write())
-        })
+            (Instant::now() < self.deadline).then(write)
+        };
+        match &self.authority {
+            Authority::Machine { caller, pin } => pin.with_held_connection(caller, write),
+            Authority::Scheduled(authority) => authority.with_current(write),
+        }
+    }
+
+    pub(in crate::runtime::panes) fn scheduled_text(&self) -> Option<&str> {
+        match &self.authority {
+            Authority::Scheduled(authority) => Some(authority.text()),
+            Authority::Machine { .. } => None,
+        }
+    }
+
+    pub(super) fn scheduled_session(&self) -> Option<&SessionId> {
+        match &self.authority {
+            Authority::Scheduled(authority) => Some(authority.session()),
+            Authority::Machine { .. } => None,
+        }
+    }
+
+    pub(in crate::runtime) fn allows_scheduled_observation(
+        &self,
+        clients: &Arc<Clients>,
+        request: Request,
+        epoch: u64,
+    ) -> bool {
+        Instant::now() < self.deadline
+            && matches!(&self.authority, Authority::Scheduled(value)
+                if value.allows_observation(clients, request, epoch))
+    }
+
+    fn claim_input(&self) -> bool {
+        match &self.authority {
+            Authority::Machine { .. } => true,
+            Authority::Scheduled(authority) => authority.claim(),
+        }
+    }
+
+    pub(in crate::runtime) fn revoke_scheduled(&self) {
+        if let Authority::Scheduled(authority) = &self.authority {
+            authority.revoke();
+        }
+    }
+
+    pub(in crate::runtime) async fn scheduled_ended(&self) {
+        if let Authority::Scheduled(authority) = &self.authority {
+            authority.ended().await;
+        }
     }
 
     #[cfg(test)]
@@ -86,7 +159,10 @@ impl PromptScope {
         Instant::now() < self.deadline && self.check().is_ok()
     }
 
-    pub(in crate::runtime) async fn observe_idle(&self, hub: &Hub) -> Option<PromptActor> {
+    pub(in crate::runtime) async fn observe_idle(
+        self: &Arc<Self>,
+        hub: &Hub,
+    ) -> Option<PromptActor> {
         if !self.eligible() {
             return None;
         }
@@ -101,7 +177,11 @@ impl PromptScope {
         )
         .ok()?;
         let context = hub.agent_context();
-        let target = context.bind_held(self.caller.clone(), request).ok()?;
+        let target = match &self.authority {
+            Authority::Machine { caller, .. } => context.bind_held(caller.clone(), request),
+            Authority::Scheduled(_) => context.bind_scheduled(self.clone(), request),
+        }
+        .ok()?;
         let admission = context.admit(target).ok()?;
         let agent = hub.observe_agent(admission).await.ok()?.agent()?;
         (agent.kind() == kind && agent.evidence() == Evidence::ScreenIdle && self.eligible()).then(
@@ -114,7 +194,10 @@ impl PromptScope {
     }
 
     fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
-        self.caller.belongs_to(clients)
+        match &self.authority {
+            Authority::Machine { caller, .. } => caller.belongs_to(clients),
+            Authority::Scheduled(authority) => authority.belongs_to(clients),
+        }
     }
 }
 
@@ -208,7 +291,13 @@ impl State {
         }
         scope.check()?;
         let slot = self.operator_location_slot(scope.location)?;
-        if slot.prompt_session_changed {
+        if let Some(expected) = scope.scheduled_session() {
+            if !matches!(slot.report.parent(), Report::Reported { engine, session, .. }
+                if *engine == scope.engine && session == expected)
+            {
+                return Err(Error::Conflict);
+            }
+        } else if slot.prompt_session_changed {
             return Err(Error::Conflict);
         }
         Ok(slot)
@@ -259,6 +348,9 @@ impl State {
 
     fn prompt_admission(&mut self, job: &Write) -> Result<(&Handle, Instant, Arc<InputGate>)> {
         let slot = self.prompt_slot(&job.scope)?;
+        if job.scope.scheduled_session().is_some() && job.readiness.observed.is_none() {
+            return Err(Error::Conflict);
+        }
         if !matches!(slot.report.parent(), Report::Reported { engine, session, .. }
             if *engine == job.scope.engine && session == &job.session)
         {
@@ -276,7 +368,10 @@ impl State {
                 .input_waiting(Instant::now())
                 .ok_or(Error::Conflict)?,
         };
-        if generation != job.readiness.generation || job.reply.is_closed() {
+        if generation != job.readiness.generation
+            || job.reply.is_closed()
+            || !job.scope.claim_input()
+        {
             return Err(Error::Conflict);
         }
         slot.revoke_prompt();

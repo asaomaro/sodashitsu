@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(target_os = "linux")]
+use crate::runtime::panes::PromptScope;
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -19,6 +21,16 @@ pub(in crate::runtime) struct Context {
     source: Source,
     pub(super) resources: Arc<Resources>,
 }
+#[derive(Clone)]
+enum TargetAuthority {
+    Session {
+        caller: CallerGrant,
+        held: bool,
+    },
+    #[cfg(target_os = "linux")]
+    Scheduled(Arc<PromptScope>),
+}
+
 impl Context {
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) fn physical_reads_for_test(&self) -> usize {
@@ -88,7 +100,13 @@ impl Context {
         caller: CallerGrant,
         request: Request,
     ) -> Result<Target> {
-        self.bind_with(caller, request, false)
+        self.bind_with(
+            TargetAuthority::Session {
+                caller,
+                held: false,
+            },
+            request,
+        )
     }
 
     #[cfg(target_os = "linux")]
@@ -97,16 +115,22 @@ impl Context {
         caller: CallerGrant,
         request: Request,
     ) -> Result<Target> {
-        self.bind_with(caller, request, true)
+        self.bind_with(TargetAuthority::Session { caller, held: true }, request)
     }
 
-    fn bind_with(
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_scheduled(
         self: &Arc<Self>,
-        caller: CallerGrant,
+        scope: Arc<PromptScope>,
         request: Request,
-        held: bool,
     ) -> Result<Target> {
-        self.check(&caller, held)?;
+        self.bind_with(TargetAuthority::Scheduled(scope), request)
+    }
+
+    fn bind_with(self: &Arc<Self>, authority: TargetAuthority, request: Request) -> Result<Target> {
+        if let TargetAuthority::Session { caller, held } = &authority {
+            self.check(caller, *held)?;
+        }
         let (document, epoch) = self
             .source
             .workspace_version(request.workspace_id())
@@ -114,9 +138,8 @@ impl Context {
         let content = pane(&document, request)?.clone();
         let target = Target {
             context: self.clone(),
-            caller,
+            authority,
             request,
-            held,
             epoch,
             content,
         };
@@ -135,16 +158,16 @@ impl Context {
 #[derive(Clone)]
 pub(in crate::runtime) struct Target {
     context: Arc<Context>,
-    caller: CallerGrant,
+    authority: TargetAuthority,
     request: Request,
-    held: bool,
     epoch: u64,
     content: PaneContent,
 }
 impl Target {
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn is_local_session(&self) -> bool {
-        !self.caller.session().is_bridge()
+        matches!(&self.authority, TargetAuthority::Session { caller, .. }
+            if !caller.session().is_bridge())
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -156,7 +179,10 @@ impl Target {
     }
     #[cfg(target_os = "linux")]
     pub(super) fn for_input(&self) -> bool {
-        self.held
+        match &self.authority {
+            TargetAuthority::Session { held, .. } => *held,
+            TargetAuthority::Scheduled(_) => true,
+        }
     }
 
     pub(in crate::runtime) fn request(&self) -> Request {
@@ -184,7 +210,14 @@ impl Target {
         &self,
         operation: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        self.context.check(&self.caller, self.held)?;
+        #[cfg(target_os = "linux")]
+        if matches!(self.authority, TargetAuthority::Scheduled(_))
+            && (self.context.resources.stopping()
+                || self.context.clients.status() != Status::Running)
+        {
+            return Err(Failure::Cancelled);
+        }
+        self.check_authority()?;
         let (document, epoch) = self
             .context
             .source
@@ -197,10 +230,25 @@ impl Target {
         self.context
             .source
             .with_current(&document, || {
-                self.context.check(&self.caller, self.held)?;
+                self.check_authority()?;
                 operation()
             })
             .map_err(runtime)?
+    }
+
+    fn check_authority(&self) -> Result<()> {
+        match &self.authority {
+            TargetAuthority::Session { caller, held } => self.context.check(caller, *held),
+            #[cfg(target_os = "linux")]
+            TargetAuthority::Scheduled(scope) => {
+                // Snapshot checks may already hold Source. The scheduling
+                // proof checks only its own gates here.
+                scope
+                    .allows_scheduled_observation(&self.context.clients, self.request, self.epoch)
+                    .then_some(())
+                    .ok_or(Failure::Unauthorized)
+            }
+        }
     }
 }
 fn pane(document: &SessionDocument, request: Request) -> Result<&PaneContent> {

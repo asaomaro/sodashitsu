@@ -12,8 +12,8 @@
   AC: AC1, AC2
   点検: 入力上限と順序、通常の入力上限の回帰を独立点検する。
   検証: 16KiBちょうどのUTF-8、両マーカー、1秒後のEnterを実PTYの受信から比較する。認可の失効で初回ゼロバイト・本文後はEnterなし、通常入力8KiB+1拒否を確認する。
-- [ ] T3: 現行エージェントと物理PTYにローカル実行の権限を結び付ける。
-  対象: crates/server/src/runtime/{lifecycle.rs,agents/binding.rs,panes/{mod,hub,prompt_input}.rs}
+- [x] T3: 現行エージェントと物理PTYにローカル実行の権限を結び付ける。
+  対象: crates/server/src/runtime/{agents/binding.rs,panes/{mod,hub,owner,prompt_input,work_binding}.rs,panes/prompt_input/,schedules/store.rs,pane_invocation/test_reporter.rs}
   依存: T2
   AC: AC2, AC3
   点検: 物理確認、ローカルの持続権限と既存の遠隔認可を独立点検する。
