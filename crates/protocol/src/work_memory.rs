@@ -103,6 +103,66 @@ pub enum Action {
     },
 }
 
+impl Action {
+    pub fn parse_fields(mut fields: Map<String, Value>) -> Result<Self, Error> {
+        let action = match string(fields.remove("action"))?.as_str() {
+            "list" => Self::List,
+            "read" => Self::Read {
+                name: name(&mut fields)?,
+            },
+            "write" => Self::Write {
+                name: name(&mut fields)?,
+                expected_version: match fields.remove("expected_version") {
+                    Some(Value::Null) => None,
+                    field => Some(ContentVersion::new(string(field)?)?),
+                },
+                text: Text::new(string(fields.remove("text"))?)?,
+            },
+            _ => return Err(Error::Invalid),
+        };
+        if !fields.is_empty() {
+            return Err(Error::Invalid);
+        }
+        Ok(action)
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Read { .. } => "read",
+            Self::Write { .. } => "write",
+        }
+    }
+
+    pub fn selected_name(&self) -> Option<&Name> {
+        match self {
+            Self::List => None,
+            Self::Read { name } | Self::Write { name, .. } => Some(name),
+        }
+    }
+
+    pub fn to_fields(&self) -> Map<String, Value> {
+        let mut fields = Map::new();
+        fields.insert("action".into(), value!(self.name()));
+        if let Some(name) = self.selected_name() {
+            fields.insert("name".into(), value!(name.as_str()));
+        }
+        if let Self::Write {
+            expected_version,
+            text,
+            ..
+        } = self
+        {
+            fields.insert(
+                "expected_version".into(),
+                value!(expected_version.as_ref().map(ContentVersion::as_str)),
+            );
+            fields.insert("text".into(), value!(text.as_str()));
+        }
+        fields
+    }
+}
+
 pub struct Request {
     scope: Scope,
     binding_revision: Uuid,
@@ -146,24 +206,7 @@ impl Request {
             run_id: id(&mut fields, "run_id")?,
         };
         let binding_revision = id(&mut fields, "binding_revision")?;
-        let action = match string(fields.remove("action"))?.as_str() {
-            "list" => Action::List,
-            "read" => Action::Read {
-                name: name(&mut fields)?,
-            },
-            "write" => Action::Write {
-                name: name(&mut fields)?,
-                expected_version: match fields.remove("expected_version") {
-                    Some(Value::Null) => None,
-                    field => Some(ContentVersion::new(string(field)?)?),
-                },
-                text: Text::new(string(fields.remove("text"))?)?,
-            },
-            _ => return Err(Error::Invalid),
-        };
-        if !fields.is_empty() {
-            return Err(Error::Invalid);
-        }
+        let action = Action::parse_fields(fields)?;
         Ok(Self {
             scope,
             binding_revision,
@@ -194,9 +237,15 @@ impl Reply {
         if binding_revision.is_nil() {
             return Err(Error::Invalid);
         }
-        let mut fields = Map::new();
+        let (action, mut fields) = self.to_fields()?;
         fields.insert("version".into(), value!(1));
         fields.insert("binding_revision".into(), value!(binding_revision));
+        fields.insert("action".into(), value!(action));
+        json::encode(&Value::Object(fields), LIMITS).map_err(wire_error)
+    }
+
+    pub fn to_fields(&self) -> Result<(&'static str, Map<String, Value>), Error> {
+        let mut fields = Map::new();
         let action = match self {
             Self::Listed(entries) => {
                 if entries.len() > FILE_COUNT {
@@ -207,12 +256,7 @@ impl Reply {
                 }
                 fields.insert(
                     "entries".into(),
-                    Value::Array(
-                        entries
-                            .into_iter()
-                            .map(|name| Value::String(name.0))
-                            .collect(),
-                    ),
+                    Value::Array(entries.iter().map(|name| value!(name.as_str())).collect()),
                 );
                 "list"
             }
@@ -221,22 +265,72 @@ impl Reply {
                 text,
                 content_version,
             } => {
-                fields.insert("name".into(), Value::String(name.0));
-                fields.insert("text".into(), Value::String(text.0));
-                fields.insert("content_version".into(), Value::String(content_version.0));
+                fields.insert("name".into(), value!(name.as_str()));
+                fields.insert("text".into(), value!(text.as_str()));
+                fields.insert("content_version".into(), value!(content_version.as_str()));
                 "read"
             }
             Self::Written {
                 name,
                 content_version,
             } => {
-                fields.insert("name".into(), Value::String(name.0));
-                fields.insert("content_version".into(), Value::String(content_version.0));
+                fields.insert("name".into(), value!(name.as_str()));
+                fields.insert("content_version".into(), value!(content_version.as_str()));
                 "write"
             }
         };
-        fields.insert("action".into(), Value::String(action.into()));
-        json::encode(&Value::Object(fields), LIMITS).map_err(wire_error)
+        Ok((action, fields))
+    }
+
+    pub fn parse_fields(action: &Action, mut fields: Map<String, Value>) -> Result<Self, Error> {
+        let reply = match action {
+            Action::List => {
+                let Some(Value::Array(values)) = fields.remove("entries") else {
+                    return Err(Error::Invalid);
+                };
+                if values.len() > FILE_COUNT {
+                    return Err(Error::Limit);
+                }
+                let mut entries = Vec::with_capacity(values.len());
+                for value in values {
+                    entries.push(Name::new(string(Some(value))?)?);
+                }
+                if !entries.windows(2).all(|pair| pair[0] < pair[1]) {
+                    return Err(Error::Invalid);
+                }
+                Self::Listed(entries)
+            }
+            Action::Read { name: selected } => {
+                let name = name(&mut fields)?;
+                if &name != selected {
+                    return Err(Error::Invalid);
+                }
+                let text = Text::new(string(fields.remove("text"))?)?;
+                let content_version =
+                    ContentVersion::new(string(fields.remove("content_version"))?)?;
+                Self::Read {
+                    name,
+                    text,
+                    content_version,
+                }
+            }
+            Action::Write { name: selected, .. } => {
+                let name = name(&mut fields)?;
+                if &name != selected {
+                    return Err(Error::Invalid);
+                }
+                let content_version =
+                    ContentVersion::new(string(fields.remove("content_version"))?)?;
+                Self::Written {
+                    name,
+                    content_version,
+                }
+            }
+        };
+        if !fields.is_empty() {
+            return Err(Error::Invalid);
+        }
+        Ok(reply)
     }
 }
 

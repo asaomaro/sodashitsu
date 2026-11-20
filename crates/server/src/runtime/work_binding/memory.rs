@@ -2,6 +2,7 @@
 mod directory;
 
 use super::{Error, Job, Result, storage, transaction::Completion};
+pub(in crate::runtime) use directory::AreaWitness;
 use directory::{Area, validate_file};
 use sodashitsu_persist::{
     self as persist, Kind, Stage,
@@ -52,6 +53,7 @@ impl Memo {
 }
 
 #[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::runtime) enum WriteStage {
     BeforeCommitValidation,
     AuthorizedBeforePlacement,
@@ -213,6 +215,16 @@ impl Access<'_, '_> {
     }
 }
 
+pub(in crate::runtime) struct Observation {
+    pub reply: Reply,
+    pub area: Option<AreaWitness>,
+}
+
+pub(in crate::runtime) enum Publication {
+    Immediate,
+    Deferred,
+}
+
 pub(in crate::runtime) fn operate<'op>(
     context: &'op Context,
     root: ParentDir<'op>,
@@ -220,8 +232,9 @@ pub(in crate::runtime) fn operate<'op>(
     deadline: Instant,
     action: &Action,
     authorize: &dyn Fn() -> Result<()>,
+    publication: Publication,
     #[cfg(test)] pause: Option<&dyn Fn(WriteStage)>,
-) -> Result<Reply> {
+) -> Result<Observation> {
     let create = matches!(
         action,
         Action::Write {
@@ -258,7 +271,13 @@ pub(in crate::runtime) fn operate<'op>(
         } => access.write(pane, name, expected_version.as_ref(), text),
     };
     access.verify()?;
-    reply
+    Ok(Observation {
+        reply: reply?,
+        area: match publication {
+            Publication::Immediate => None,
+            Publication::Deferred => Some(access.area.witness()?),
+        },
+    })
 }
 
 pub(super) fn perform(
@@ -290,8 +309,9 @@ pub(super) fn perform(
         job.deadline,
         action,
         &authorize,
+        Publication::Immediate,
         #[cfg(test)]
         Some(&pause),
     )?;
-    Ok(Completion::memory(reply, project))
+    Ok(Completion::memory(reply.reply, project))
 }

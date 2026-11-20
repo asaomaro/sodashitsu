@@ -34,17 +34,26 @@ impl Fixture {
 
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn with_operator_requests() -> (Self, Vec<serde_json::Value>) {
-        Self::operator_requests("codex").await
+        Self::operator_requests("codex", false).await
     }
 
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn with_prompt_requests() -> (Self, Vec<serde_json::Value>) {
-        Self::operator_requests("claude").await
+        Self::operator_requests("claude", false).await
     }
 
     #[cfg(target_os = "linux")]
-    async fn operator_requests(engine: &str) -> (Self, Vec<serde_json::Value>) {
-        let fixture = Self::build(Some("project"), Some(engine)).await;
+    pub(in crate::runtime) async fn with_shared_origin_operator_requests()
+    -> (Self, Vec<serde_json::Value>) {
+        Self::operator_requests("codex", true).await
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn operator_requests(
+        engine: &str,
+        shared_origin: bool,
+    ) -> (Self, Vec<serde_json::Value>) {
+        let fixture = Self::build(Some("project"), Some((engine, shared_origin))).await;
         let ready = fixture.root.join("requests.json");
         let requests = tokio::time::timeout(Duration::from_secs(6), async {
             loop {
@@ -62,7 +71,35 @@ impl Fixture {
         (fixture, requests)
     }
 
-    async fn build(project: Option<&str>, operator_engine: Option<&str>) -> Self {
+    pub(in crate::runtime) async fn call_operator_fixture(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+        wait: Duration,
+    ) -> serde_json::Value {
+        let request = self.root.join("prompt.new");
+        let response = self.root.join("prompt-response.json");
+        fs::write(
+            &request,
+            json!({"method":method, "params":params}).to_string(),
+        )
+        .unwrap();
+        fs::rename(request, self.root.join("prompt.request")).unwrap();
+        let value = tokio::time::timeout(wait, async {
+            loop {
+                if let Ok(value) = fs::read(&response) {
+                    break serde_json::from_slice(&value).unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        fs::remove_file(response).unwrap();
+        value
+    }
+
+    async fn build(project: Option<&str>, operator_engine: Option<(&str, bool)>) -> Self {
         let root = std::env::temp_dir().join(format!("soda-agent-http-{}", new_id().unwrap()));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let state = root.join("state");
@@ -82,7 +119,7 @@ impl Fixture {
         snapshot.workspaces.push(w);
         let file = state.join("session.json");
         let mut document = SessionDocument::new(snapshot).unwrap();
-        if let Some(engine) = operator_engine {
+        if let Some((engine, shared_origin)) = operator_engine {
             let script = root.join("operator-fixture.py");
             fs::write(
                 &script,
@@ -94,10 +131,22 @@ impl Fixture {
                 "original operator instruction",
             )
             .unwrap();
+            if shared_origin {
+                fs::write(
+                    std::path::Path::new(cwd).join("task-followup.md"),
+                    "second request from the same pane",
+                )
+                .unwrap();
+            }
+            let mode = if shared_origin {
+                "shared-origin"
+            } else {
+                "ordinary"
+            };
             let registration = state.join("extensions.json");
             fs::write(&registration, json!({"schema_version":1,"extensions":[{
                 "id":"fixture", "allow":["agent-start"],
-                "execution":{"kind":"native","program":"/usr/bin/python3","args":[script,engine]},
+                "execution":{"kind":"native","program":"/usr/bin/python3","args":[script,engine,mode]},
                 "main_view":{"title":"Operator fixture","display":"main","requires_project":true},
             }]}).to_string()).unwrap();
             fs::set_permissions(&registration, fs::Permissions::from_mode(0o600)).unwrap();

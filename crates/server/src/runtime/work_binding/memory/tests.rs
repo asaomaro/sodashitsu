@@ -491,7 +491,7 @@ async fn work_memory_does_not_prepare_in_a_symlinked_stage_and_keeps_reads_avail
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn work_memory_file_lease_orders_independent_owners_before_version_check() {
-    use crate::runtime::work_binding::memory::{self, WriteStage};
+    use crate::runtime::work_binding::memory::{self, Publication, WriteStage};
     use sodashitsu_persist::{
         TargetEffect,
         operation::{CancelDecision, OperationPool, Outcome},
@@ -553,6 +553,7 @@ async fn work_memory_file_lease_orders_independent_owners_before_version_check()
                 context.deadline(),
                 &first_input,
                 &authorize,
+                Publication::Immediate,
                 Some(&pause),
             ))
         })
@@ -579,6 +580,7 @@ async fn work_memory_file_lease_orders_independent_owners_before_version_check()
                 context.deadline(),
                 &input,
                 &|| Ok(()),
+                Publication::Immediate,
                 None,
             ))
         })

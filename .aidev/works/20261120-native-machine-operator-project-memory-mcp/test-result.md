@@ -156,3 +156,110 @@ error: test failed, to rerun pass `-p sodashitsu-persist --lib`
 ## T1 の復元後の結果
 
 `cargo test --offline --locked -p sodashitsu-persist --features io --lib lock::linux::tests::` は4件、同crateの `--test locks` は9件、`cargo test --offline --locked -p sodashitsu-server --lib work_memory` は13件すべて成功。フォーマットと差分検査も成功。
+
+## T2 — Bの同じ依頼元ペインと専用HTTP
+
+二つの有効な担当を同じBの元アプリペインから順に起動し、第三の担当を別のBの元ペインから起動した。専用HTTPで通常ペインの対象外、誤ったrunの拒否、同じ名前の作成と同版の競合を確認した。異なる元ペインの同名メモは分離された。512 KiBのファイル編集と大きい本文の受信枠を共有し、専用のメモ本文は256 KiBまで全体をエスケープして読み書きできる。1バイト超過は拒否され、二つの異なる名前で同時作成しても199件から200件に留まった。
+
+メモ領域を配置前、読み取りのエンコード後、書き込みのエンコード後に各々差し替えた。旧内容または成功結果なしの409を実HTTPで受け取り、元と差し替え先のディスクを照合した。Bのプロジェクト自体が差し替わった場合にも同じ公開制御を確認した。配置後にメモ保存の実HTTPを切断し、別の実ファイル観測と併せて二枠を占有する間は503となり、物理終了後は保持した本文と版を読み戻した。
+
+一覧の応答は0件、1件、200件を私用の応答上限へ収めた。要求用JSON上限、Bのルート最終確認、メモ領域の最終確認を各々戻した負対照が失敗し、各ソースを `cmp` で復元した。
+
+```text
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.37s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-tasks/fbfa59bc168f9562/out/sodashitsu_tasks-fbfa59bc168f9562)
+
+running 1 test
+test machine_operator::project_memory::tests::project_memory_lists_the_full_ordered_capacity_in_one_reply ... FAILED
+
+failures:
+
+---- machine_operator::project_memory::tests::project_memory_lists_the_full_ordered_capacity_in_one_reply stdout ----
+
+thread 'machine_operator::project_memory::tests::project_memory_lists_the_full_ordered_capacity_in_one_reply' (2750977) panicked at crates/tasks/src/machine_operator/project_memory/tests.rs:147:37:
+could not encode 1 entries: Limit
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    machine_operator::project_memory::tests::project_memory_lists_the_full_ordered_capacity_in_one_reply
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-tasks --lib`
+```
+
+```text
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 55.94s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 1 test
+test runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas stdout ----
+
+thread 'runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas' (2754001) panicked at crates/server/src/runtime/bridge/service_tests/operator_memory.rs:415:5:
+assertion failed: rejected.starts_with(b"HTTP/1.1 409")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 864 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: fields `names` and `parents` are never read
+  --> crates/server/src/runtime/work_binding/memory/directory.rs:26:5
+   |
+25 | pub(in crate::runtime) struct AreaWitness {
+   |                               ----------- fields in this struct
+26 |     names: [PathBuf; DEPTH],
+   |     ^^^^^
+27 |     parents: Vec<(Identity, OwnedFd)>,
+   |     ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `verify` is never used
+  --> crates/server/src/runtime/work_binding/memory/directory.rs:31:31
+   |
+30 | impl AreaWitness {
+   | ---------------- method in this implementation
+31 |     pub(in crate::runtime) fn verify(
+   |                               ^^^^^^
+
+warning: `sodashitsu-server` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.07s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 1 test
+test runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas stdout ----
+
+thread 'runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas' (2824433) panicked at crates/server/src/runtime/bridge/service_tests/operator_memory.rs:430:9:
+memo area changed before publication
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 865 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+T2の最終確認は、既存メモのプロトコル5件、Bの型3件、実HTTP3件、通常バインド13件が通過した。通常バインドはエンコード後の領域照合用のFDを複製しない。

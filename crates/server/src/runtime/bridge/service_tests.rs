@@ -13,6 +13,7 @@ use tokio::{
 use uuid::Uuid;
 
 mod operator_exec;
+mod operator_memory;
 mod operator_skill;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
@@ -1116,7 +1117,7 @@ async fn operator_project_edit_routes_have_dedicated_roles_and_body_limits() {
     let large_body_slots =
         f.f.server
             .shared
-            .operator_edit_bodies
+            .operator_write_bodies
             .clone()
             .try_acquire_many_owned(2)
             .unwrap();
@@ -1157,7 +1158,7 @@ async fn operator_project_edit_routes_have_dedicated_roles_and_body_limits() {
     .unwrap();
     assert!(response.starts_with(b"HTTP/1.1 408"));
     assert_eq!(
-        f.f.server.shared.operator_edit_bodies.available_permits(),
+        f.f.server.shared.operator_write_bodies.available_permits(),
         2
     );
     drop(slow_body);

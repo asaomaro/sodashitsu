@@ -1,12 +1,13 @@
 use super::{Error, Result, io_error};
 use sodashitsu_persist::{
     Kind,
-    file::{self, FileType, Metadata, ParentDir},
+    file::{self, FileType, Identity, Metadata, ParentDir},
     operation::Context,
 };
 use sodashitsu_protocol::work_memory::{FILE_COUNT, NAME_BYTES, Name, TEXT_BYTES};
 use std::{
     io::ErrorKind,
+    os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -19,6 +20,45 @@ pub(super) struct Area<'op> {
     chain: Vec<ParentDir<'op>>,
     names: [PathBuf; DEPTH],
     uid: u32,
+}
+
+pub(in crate::runtime) struct AreaWitness {
+    names: [PathBuf; DEPTH],
+    parents: Vec<(Identity, OwnedFd)>,
+}
+
+impl AreaWitness {
+    pub(in crate::runtime) fn verify(
+        &self,
+        context: &Context,
+        project: &ParentDir<'_>,
+    ) -> Result<()> {
+        let uid = file::current_uid().map_err(io_error)?;
+        let mut reopened = Vec::with_capacity(self.parents.len());
+        for (index, ((expected, _), name)) in self.parents.iter().zip(self.names.iter()).enumerate()
+        {
+            let parent = reopened.last().unwrap_or(project);
+            let info = metadata(context, parent, name)?.ok_or(Error::Conflict)?;
+            if info.identity != *expected {
+                return Err(Error::Conflict);
+            }
+            validate_dir(info, uid, index)?;
+            let child = ParentDir::open_child(context, parent, name).map_err(io_error)?;
+            if child.identity() != *expected {
+                return Err(Error::Conflict);
+            }
+            reopened.push(child);
+        }
+        for child in &reopened {
+            child.verify_current(context).map_err(io_error)?;
+        }
+        if let Some(name) = self.names.get(reopened.len())
+            && metadata(context, reopened.last().unwrap_or(project), name)?.is_some()
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
 }
 
 fn metadata(context: &Context, parent: &ParentDir<'_>, name: &Path) -> Result<Option<Metadata>> {
@@ -94,6 +134,26 @@ impl<'op> Area<'op> {
         let area = Self { chain, names, uid };
         area.verify(context)?;
         Ok(area)
+    }
+
+    pub(super) fn witness(&self) -> Result<AreaWitness> {
+        let parents = self
+            .chain
+            .iter()
+            .skip(1)
+            .map(|directory| {
+                // Retain the inode until publication so a replacement cannot reuse its identity.
+                let descriptor = directory
+                    .as_fd()
+                    .try_clone_to_owned()
+                    .map_err(|_| Error::Persistence)?;
+                Ok((directory.identity(), descriptor))
+            })
+            .collect::<Result<_>>()?;
+        Ok(AreaWitness {
+            names: self.names.clone(),
+            parents,
+        })
     }
 
     pub(super) fn leaf(&self) -> Option<&ParentDir<'op>> {

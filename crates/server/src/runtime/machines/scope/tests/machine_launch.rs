@@ -1590,26 +1590,7 @@ async fn prompt_reporter_for_pid(pid: u64, pane: Uuid, run: Uuid) -> PromptRepor
 }
 
 async fn prompt_fixture_call(fixture: &AgentHttpFixture, method: &str, params: Value) -> Value {
-    let request = fixture.root.join("prompt.new");
-    let response = fixture.root.join("prompt-response.json");
-    fs::write(
-        &request,
-        json!({"method":method, "params":params}).to_string(),
-    )
-    .unwrap();
-    fs::rename(request, fixture.root.join("prompt.request")).unwrap();
-    let value = tokio::time::timeout(WAIT, async {
-        loop {
-            if let Ok(value) = fs::read(&response) {
-                break serde_json::from_slice(&value).unwrap();
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    fs::remove_file(response).unwrap();
-    value
+    fixture.call_operator_fixture(method, params, WAIT).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

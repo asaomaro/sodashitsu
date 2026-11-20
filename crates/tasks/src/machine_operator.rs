@@ -19,6 +19,7 @@ pub mod project_git_history;
 pub mod project_git_status;
 pub mod project_git_worktree_diff;
 pub mod project_list;
+pub mod project_memory;
 pub mod project_read;
 pub mod project_search;
 pub mod project_skill;

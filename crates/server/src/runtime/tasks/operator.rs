@@ -7,7 +7,7 @@ use sodashitsu_extension_host::{controller::ports::BusinessError, request::Reque
 use sodashitsu_persist::Kind as PersistKind;
 #[cfg(target_os = "linux")]
 use sodashitsu_persist::file::ParentDir;
-use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
+use sodashitsu_persist::operation::{Context, Operation, OperationPool, Outcome};
 use sodashitsu_tasks::extension_operator::{
     CANCEL_METHOD, Create, Failure, REQUEST_METHOD, RequestRef, STATUS_METHOD, State, Summary,
 };
@@ -965,6 +965,22 @@ impl Broker {
         time: Duration,
         work: impl FnOnce(&Context) -> std::result::Result<T, Failure> + Send + 'static,
     ) -> std::result::Result<T, Failure> {
+        let operation = self.start_operator_io(time, move |context| Ok(work(context)))?;
+        match operation.wait().await {
+            Outcome::Finished(value) => value.map_err(|error| match error.kind {
+                PersistKind::Cancelled | PersistKind::TimedOut => Failure::Timeout,
+                _ => Failure::Unavailable,
+            })?,
+            Outcome::CommitInProgress(_) => Err(Failure::Unavailable),
+            // The worker owns the admission slot and state lease through actual I/O.
+            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Timeout),
+        }
+    }
+    fn start_operator_io<T: Send + 'static>(
+        &self,
+        time: Duration,
+        work: impl FnOnce(&Context) -> sodashitsu_persist::Result<T> + Send + 'static,
+    ) -> std::result::Result<Operation<T>, Failure> {
         if time.is_zero() {
             return Err(Failure::Timeout);
         }
@@ -978,23 +994,13 @@ impl Broker {
             return Err(Failure::Unavailable);
         }
         let files = self.files.clone();
-        let operation = io
-            .pool
+        io.pool
             .start(time, move |ctx| {
                 let _slot = slot;
                 let _lease = files;
-                Ok(work(ctx))
+                work(ctx)
             })
-            .map_err(|_| Failure::Unavailable)?;
-        match operation.wait().await {
-            Outcome::Finished(value) => value.map_err(|error| match error.kind {
-                PersistKind::Cancelled | PersistKind::TimedOut => Failure::Timeout,
-                _ => Failure::Unavailable,
-            })?,
-            Outcome::CommitInProgress(_) => Err(Failure::Unavailable),
-            // The worker owns the admission slot and state lease through actual I/O.
-            Outcome::Cancelled(_) | Outcome::TimedOut(_) => Err(Failure::Timeout),
-        }
+            .map_err(|_| Failure::Unavailable)
     }
 
     pub(super) fn retire_operators(&self, run: Option<&str>) {
