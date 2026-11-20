@@ -56,6 +56,7 @@ pub(super) async fn setup() -> (AgentHttpFixture, Broker, Arc<TestClock>, PathBu
         shared.workspace_files.clone(),
         shared.clients.clone(),
         clock.clone(),
+        None,
     );
     (f, broker, clock, path)
 }

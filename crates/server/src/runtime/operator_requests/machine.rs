@@ -10,6 +10,10 @@ use crate::runtime::{
     },
     storage::StateFiles,
 };
+use nix::{
+    fcntl::{AT_FDCWD, AtFlags},
+    unistd::{AccessFlags, faccessat},
+};
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_persist::{
     Kind,
@@ -18,13 +22,14 @@ use sodashitsu_persist::{
 };
 use sodashitsu_protocol::agent_report::Engine;
 use sodashitsu_tasks::{
-    Cancellation, Id, InitialLaunch,
+    Cancellation, Id, InitialLaunch, MachineMcp,
     machine_launch::{Admission, Owner, Receipt, Request, Target, Ticket},
     machine_operator::{self as wire, Instruction},
     operator::{Activation, LaunchFailure},
 };
 use std::{
     ffi::OsStr,
+    fs,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -123,6 +128,7 @@ impl WorkingDirectory {
         instruction: &Instruction,
         search: &OsStr,
         cancel: &Cancellation,
+        mcp: MachineMcp<'_>,
     ) -> Result<InitialLaunch> {
         let initial = InitialLaunch::machine_instruction(
             self.path(),
@@ -130,7 +136,7 @@ impl WorkingDirectory {
             instruction,
             search,
             cancel,
-            None,
+            mcp,
         )
         .map_err(super::launch::preparation_failure)?;
         if !initial.matches_directory(self.identity.device, self.identity.inode) {
@@ -140,6 +146,16 @@ impl WorkingDirectory {
             .require_private_root(&self.state_dir)
             .map_err(super::launch::preparation_failure)
     }
+}
+
+fn check_operator_cli(path: &Path) -> Result<()> {
+    if !path.is_absolute()
+        || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+        || faccessat(AT_FDCWD, path, AccessFlags::X_OK, AtFlags::AT_EACCESS).is_err()
+    {
+        return Err(LaunchFailure::EngineUnavailable);
+    }
+    Ok(())
 }
 
 fn directory_failure(error: sodashitsu_persist::Error) -> LaunchFailure {
@@ -533,6 +549,11 @@ impl Job {
         let work = self.work.clone();
         let files = self.pending.files.clone();
         let search = self.pending.broker.launch_path();
+        let operator_cli = self
+            .pending
+            .broker
+            .operator_cli()
+            .ok_or(LaunchFailure::EngineUnavailable)?;
         if let Some(initial) = existing {
             match self.pending.exchange(&self.remote_check).await {
                 Ok(wire::Reply::Current { .. }) => self.check()?,
@@ -545,6 +566,7 @@ impl Job {
                 .pending
                 .prepare_io(move |context, cancel| {
                     work.check(&files, context)?;
+                    check_operator_cli(&operator_cli)?;
                     initial
                         .revalidate(&search, cancel)
                         .map_err(super::launch::preparation_failure)?;
@@ -562,7 +584,14 @@ impl Job {
         self.pending
             .prepare_io(move |context, cancel| {
                 work.check(&files, context)?;
-                work.launch(engine, &instruction, &search, cancel)
+                check_operator_cli(&operator_cli)?;
+                let registration =
+                    sodashitsu_domain::new_id().map_err(|_| LaunchFailure::Internal)?;
+                let registration =
+                    Id::parse(&registration.to_string()).map_err(|_| LaunchFailure::Internal)?;
+                let mcp = MachineMcp::new(&operator_cli, registration)
+                    .map_err(super::launch::preparation_failure)?;
+                work.launch(engine, &instruction, &search, cancel, mcp)
             })
             .await
     }

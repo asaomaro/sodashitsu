@@ -78,11 +78,22 @@ async fn working_directory_rejects_links_and_never_launches_in_a_replacement() {
             let work = WorkingDirectory::prepare(&owned, context, peer, workspace).unwrap();
             let instruction = Instruction::new("fixed instruction".into()).unwrap();
             let cancel = Cancellation::new(Duration::from_secs(3)).unwrap();
+            let operator_cli = bin.join("sodactl");
+            let registration = || MachineMcp::new(&operator_cli, id()).unwrap();
             let launch = work
-                .launch(Engine::Claude, &instruction, bin.as_os_str(), &cancel)
+                .launch(
+                    Engine::Claude,
+                    &instruction,
+                    bin.as_os_str(),
+                    &cancel,
+                    registration(),
+                )
                 .unwrap();
             assert!(
-                launch.args()[0]
+                launch
+                    .args()
+                    .last()
+                    .unwrap()
                     .to_str()
                     .unwrap()
                     .ends_with("fixed instruction")
@@ -95,7 +106,13 @@ async fn working_directory_rejects_links_and_never_launches_in_a_replacement() {
                 Err(LaunchFailure::ProjectChanged)
             );
             assert!(matches!(
-                work.launch(Engine::Claude, &instruction, bin.as_os_str(), &cancel),
+                work.launch(
+                    Engine::Claude,
+                    &instruction,
+                    bin.as_os_str(),
+                    &cancel,
+                    registration()
+                ),
                 Err(LaunchFailure::ProjectChanged)
             ));
             assert_eq!(

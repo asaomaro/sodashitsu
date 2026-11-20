@@ -221,25 +221,35 @@ async fn failed_machine_start(
 }
 impl Server {
     pub async fn start(config: Config) -> Result<ServerHandle> {
+        Self::start_with_operator_cli(config, None).await
+    }
+
+    /// The installed entry point supplies the paired executable for machine operator runs.
+    pub async fn start_with_operator_cli(
+        config: Config,
+        operator_cli: Option<PathBuf>,
+    ) -> Result<ServerHandle> {
         let sources = sodashitsu_work_inspection::TrustedSources::new(
             std::env::var_os("HOME").map(PathBuf::from),
             std::env::var_os("CODEX_HOME").map(PathBuf::from),
             std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
             Some(PathBuf::from("/etc/codex/skills")),
         );
-        Self::start_with_work_sources(config, sources).await
-    }
-    async fn start_with_work_sources(
-        config: Config,
-        sources: sodashitsu_work_inspection::TrustedSources,
-    ) -> Result<ServerHandle> {
         Self::start_owned(
             config,
             sources,
+            operator_cli,
             #[cfg(test)]
             None,
         )
         .await
+    }
+    #[cfg(test)]
+    async fn start_with_work_sources(
+        config: Config,
+        sources: sodashitsu_work_inspection::TrustedSources,
+    ) -> Result<ServerHandle> {
+        Self::start_owned(config, sources, None, None).await
     }
     #[cfg(all(test, target_os = "linux"))]
     async fn start_failing_after_bridge(config: Config) -> (Result<ServerHandle>, String) {
@@ -247,6 +257,7 @@ impl Server {
         let result = Self::start_owned(
             config,
             sodashitsu_work_inspection::TrustedSources::new(None, None, None, None),
+            None,
             Some(send),
         )
         .await;
@@ -255,8 +266,11 @@ impl Server {
     async fn start_owned(
         config: Config,
         sources: sodashitsu_work_inspection::TrustedSources,
+        operator_cli: Option<PathBuf>,
         #[cfg(test)] fail_after_bridge: Option<tokio::sync::oneshot::Sender<String>>,
     ) -> Result<ServerHandle> {
+        #[cfg(not(target_os = "linux"))]
+        let _ = operator_cli;
         config.validate()?;
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
@@ -344,6 +358,7 @@ impl Server {
             workspace_files.clone(),
             clients.clone(),
             clock,
+            operator_cli,
         ));
         let shared = Arc::new(Shared {
             agents,

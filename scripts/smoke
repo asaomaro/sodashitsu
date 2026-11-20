@@ -126,7 +126,7 @@ case "${1:-}" in
       pnpm test
       pnpm build
     )
-    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example operator_request
     (
       cd web

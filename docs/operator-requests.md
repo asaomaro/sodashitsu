@@ -210,7 +210,9 @@ sodactl work exec cancel UUID
 
 ### 担当ペインのMCPから実行する
 
-Linuxの担当ペインで、MCPクライアントのstdioサーバーとして `sodactl work mcp` を起動します。公開するツールは `remote_work` です。
+Linuxで別マシンの依頼を引き受けて起動したCodexまたはClaude Codeには、stdioの `remote_work` を自動登録します。操作元Aでは、`soda` と実行可能な同梱の `sodactl` を同じディレクトリに置きます。同梱CLIを使えない場合は、担当の起動を失敗として報告します。
+
+登録名は担当の起動ごとに変わります。ペインから起動したエンジンはMCP子に同じペインの環境を渡し、通常のエンジン設定とツール権限が適用されます。別のstdioクライアントを使う場合は、同じ担当ペインの環境で `sodactl work mcp` を起動できます。
 
 ```json
 {

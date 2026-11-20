@@ -165,8 +165,11 @@ pub(super) struct Broker {
     project_reads: Mutex<std::collections::HashMap<Uuid, Arc<project_read::Scope>>>,
     project_read_slots: Arc<Semaphore>,
     search_path: OsString,
+    operator_cli: Option<PathBuf>,
     #[cfg(test)]
     test_launch_path: Mutex<Option<OsString>>,
+    #[cfg(test)]
+    test_operator_cli: Mutex<Option<PathBuf>>,
     #[cfg(test)]
     test_project: Mutex<Option<Arc<ProjectGate>>>,
     #[cfg(test)]
@@ -231,11 +234,25 @@ impl Broker {
         *self.test_launch_path.lock().unwrap() = Some(path);
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn set_operator_cli_for_test(&self, path: PathBuf) {
+        *self.test_operator_cli.lock().unwrap() = Some(path);
+    }
+
+    fn operator_cli(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(path) = self.test_operator_cli.lock().unwrap().clone() {
+            return Some(path);
+        }
+        self.operator_cli.clone()
+    }
+
     pub(super) fn new(
         panes: Arc<Hub>,
         files: Arc<files::Broker>,
         clients: Arc<Clients>,
         clock: Arc<dyn Clock>,
+        operator_cli: Option<PathBuf>,
     ) -> Self {
         let source = panes.source();
         Self {
@@ -256,8 +273,11 @@ impl Broker {
             project_reads: Mutex::default(),
             project_read_slots: Arc::new(Semaphore::new(project_read::ACTIVE_READS)),
             search_path: std::env::var_os("PATH").unwrap_or_default(),
+            operator_cli,
             #[cfg(test)]
             test_launch_path: Mutex::new(None),
+            #[cfg(test)]
+            test_operator_cli: Mutex::new(None),
             #[cfg(test)]
             test_project: Mutex::new(None),
             #[cfg(test)]

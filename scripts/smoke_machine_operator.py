@@ -149,7 +149,7 @@ def install_engine(root, observe_input=False):
 import hashlib, json, os, sys
 with open('engine-starts', 'a') as marker:
     marker.write(json.dumps({'argv': len(sys.argv) - 1,
-                             'instruction': hashlib.sha256(sys.argv[1].split('\\n\\n', 1)[1].encode()).hexdigest(),
+                             'instruction': hashlib.sha256(sys.argv[-1].split('\\n\\n', 1)[1].encode()).hexdigest(),
                              'terminal': os.isatty(0) and os.isatty(1),
                              'pane': os.environ['SODA_PANE_ID'],
                              'run': os.environ['SODA_PANE_RUN_ID']}) + '\\n')
@@ -213,7 +213,7 @@ def launch_rows(url, cookie, selection, rows, missing, marker, instruction, stat
             code, _, running = ssh.http(url, 'GET', pane + '/status', cookie=cookie)
             assert code == 200 and running['run_id'] == location['run_id']
             ssh.until(lambda: len(starts()) >= len(locations))
-            assert starts()[-1] == {'argv': 1, 'instruction': expected, 'terminal': True,
+            assert starts()[-1] == {'argv': 5, 'instruction': expected, 'terminal': True,
                                    'pane': location['pane_id'], 'run': location['run_id']}
             assert queued(index, row)['state'] == 'queued'
             assert trace.operator_channels_opened == opened + 3

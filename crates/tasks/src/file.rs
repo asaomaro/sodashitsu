@@ -310,20 +310,13 @@ mod linux {
             instruction: &crate::machine_operator::Instruction,
             search_path: &OsStr,
             cancel: &Cancellation,
-            mcp: Option<MachineMcp<'_>>,
+            mcp: MachineMcp<'_>,
         ) -> Result<Self> {
-            const PREFIX: &str = "You are on the operator machine. The work project is on the connected machine. Follow this checked initial instruction.\n\n";
-            const TOOL_PREFIX: &str = "You are on the operator machine. Use the remote_work MCP tool for file access and command execution in the fixed connected project. Follow this checked initial instruction.\n\n";
-            debug_assert!(TOOL_PREFIX.len() <= limits::PROMPT_PREFIX_BYTES);
+            const PREFIX: &str = "You are on the operator machine. Use the remote_work MCP tool for file access and command execution in the fixed connected project. Follow this checked initial instruction.\n\n";
+            debug_assert!(PREFIX.len() <= limits::PROMPT_PREFIX_BYTES);
             let mut launch = Self::interactive(root, engine, search_path, cancel)?;
-            let prefix = match mcp {
-                Some(registration) => {
-                    launch.args = registration.arguments(engine);
-                    TOOL_PREFIX
-                }
-                None => PREFIX,
-            };
-            let mut prompt = OsString::from(prefix);
+            launch.args = mcp.arguments(engine);
+            let mut prompt = OsString::from(PREFIX);
             prompt.push(instruction.as_str());
             launch.args.push(prompt);
             Ok(launch)

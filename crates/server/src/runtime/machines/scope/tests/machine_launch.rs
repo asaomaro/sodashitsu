@@ -28,6 +28,18 @@ fn install_engine(a: &AgentHttpFixture) {
         .shared
         .operator_requests
         .set_launch_path_for_test(dir.into_os_string());
+    install_operator_cli(a);
+}
+
+fn install_operator_cli(a: &AgentHttpFixture) {
+    let installed = a.root.join("installed");
+    fs::create_dir(&installed).unwrap();
+    let companion = installed.join("sodactl");
+    fs::copy("/bin/true", &companion).unwrap();
+    a.server
+        .shared
+        .operator_requests
+        .set_operator_cli_for_test(companion);
 }
 
 async fn post(a: &AgentHttpFixture, screen: Uuid, body: &Value, expected: StatusCode) -> Value {
@@ -359,9 +371,12 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         );
     }
     let args = engine["argv"].as_array().unwrap();
-    assert_eq!(args.len(), 1);
+    assert_eq!(args.len(), 5);
+    assert_eq!(args[0], "--no-daemon");
+    assert_eq!(args[1], "-c");
+    assert_eq!(args[3], "--");
     assert!(
-        args[0]
+        args[4]
             .as_str()
             .unwrap()
             .ends_with("original operator instruction")
@@ -667,6 +682,105 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
     assert!(broker.read_operator_project(target, path()).await.is_err());
     a.finish().await;
     b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machine_launch_refuses_unusable_companion_with_path_and_cwd_decoys() {
+    use std::os::unix::fs::{DirBuilderExt, symlink};
+
+    for condition in ["missing", "symlink", "non-executable"] {
+        let a = AgentHttpFixture::new().await;
+        let (b, requests) = AgentHttpFixture::with_operator_requests().await;
+        install_engine(&a);
+        let installed = a.root.join("installed/sodactl");
+        let path_decoy = a.root.join("bin/sodactl");
+        let decoy_record = a.root.join("decoy-started");
+        let body = format!("#!/bin/sh\n: > '{}'\n", decoy_record.display());
+        fs::write(&path_decoy, &body).unwrap();
+        fs::set_permissions(&path_decoy, fs::Permissions::from_mode(0o700)).unwrap();
+        match condition {
+            "missing" => fs::remove_file(&installed).unwrap(),
+            "symlink" => {
+                fs::remove_file(&installed).unwrap();
+                symlink(&path_decoy, &installed).unwrap();
+            }
+            "non-executable" => {
+                fs::set_permissions(&installed, fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let caller = caller(&a);
+        let (mut socket, grant) = screen(&a, &caller).await;
+        let (link, mut owner) = attach(&b).await;
+        let services = a.server.shared.machines.get().unwrap();
+        let pin = services
+            .scopes
+            .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+            .await
+            .unwrap();
+        let cwd = a
+            .config
+            .state_dir
+            .join("machine-work")
+            .join(pin.peer().to_string())
+            .join(b.workspace.to_string());
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&cwd)
+            .unwrap();
+        fs::copy(&path_decoy, cwd.join("sodactl")).unwrap();
+        let request_id = &requests[0]["request_id"];
+        let (_, reported, finish) = b
+            .server
+            .shared
+            .extensions
+            .tasks()
+            .unwrap()
+            .pause_machine_result_response(Id::parse(request_id.as_str().unwrap()).unwrap());
+        let operation = launch(&pin, b.workspace, request_id);
+        post(&a, grant.id(), &operation, StatusCode::ACCEPTED).await;
+        let result = outcome(&a, grant.id(), &operation).await;
+        assert_eq!(
+            result["failure"], "engine_unavailable",
+            "{condition}: {result}"
+        );
+        assert_eq!(
+            tokio::time::timeout(WAIT, reported).await.unwrap().unwrap(),
+            Activation::Failed(sodashitsu_tasks::operator::LaunchFailure::EngineUnavailable),
+            "{condition}",
+        );
+        finish.send(()).unwrap();
+        assert!(
+            !cwd.join("launches").exists() && !decoy_record.exists(),
+            "{condition}"
+        );
+        let created = a
+            .client
+            .post(format!("{}/api/v1/workspaces", a.server.url()))
+            .header("cookie", &a.cookie)
+            .json(&json!({"cwd": a.root, "shell": "/bin/cat"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let created: Value = created.json().await.unwrap();
+        let pane = Uuid::parse_str(created["pane_id"].as_str().unwrap()).unwrap();
+        assert_ne!(pane, a.pane);
+        let ordinary = a
+            .server
+            .shared
+            .panes
+            .call(a.secret(), crate::runtime::panes::Operation::Status(pane))
+            .await
+            .unwrap();
+        assert_eq!(ordinary["status"], "running");
+        link.stop();
+        assert!(owner.wait().await.complete);
+        socket.close(None).await.unwrap();
+        a.finish().await;
+        b.finish().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1525,6 +1639,7 @@ with open('followup-input', 'ab', buffering=0) as received:
         .shared
         .operator_requests
         .set_launch_path_for_test(bin.into_os_string());
+    install_operator_cli(&a);
     let caller = caller(&a);
     let (_screen, grant) = screen(&a, &caller).await;
     let (link, mut peer) = attach(&b).await;

@@ -48,7 +48,7 @@ fn cancel() -> Cancellation {
 
 #[test]
 fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory() {
-    use crate::machine_operator::Instruction;
+    use crate::{Id, machine_operator::Instruction};
     use sodashitsu_protocol::agent_report::Engine;
 
     let fixture = Fixture::new();
@@ -57,6 +57,8 @@ fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory(
         "x".repeat(limits::FILE_BYTES - "$(inert) 日本語".len())
     );
     let instruction = Instruction::new(snapshot.clone().into_boxed_str()).unwrap();
+    let command = fixture.0.join("sodactl");
+    let registration = Id::parse("11223344-5566-4778-8899-aabbccddeeff").unwrap();
     for engine in [Engine::Claude, Engine::Codex] {
         let initial = InitialLaunch::machine_instruction(
             &fixture.0,
@@ -64,12 +66,20 @@ fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory(
             &instruction,
             &fixture.path(),
             &cancel(),
-            None,
+            MachineMcp::new(&command, registration).unwrap(),
         )
         .unwrap();
         assert_eq!(initial.program().file_name().unwrap(), engine.as_str());
-        assert_eq!(initial.args().len(), 1);
-        assert!(initial.args()[0].to_str().unwrap().ends_with(&snapshot));
+        assert_eq!(initial.args()[initial.args().len() - 2], "--");
+        assert!(
+            initial
+                .args()
+                .last()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .ends_with(&snapshot)
+        );
         let directory = fs::metadata(&fixture.0).unwrap();
         assert!(initial.matches_directory(directory.dev(), directory.ino()));
         initial.verify_before_spawn().unwrap();
@@ -82,7 +92,7 @@ fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory(
             &instruction,
             &fixture.path(),
             &cancel(),
-            None,
+            MachineMcp::new(&command, registration).unwrap(),
         ),
         Err(Error::Unavailable)
     ));
@@ -111,7 +121,7 @@ fn remote_work_registration_keeps_engine_configuration_and_instruction_separate(
             &instruction,
             &fixture.path(),
             &cancel(),
-            Some(mcp),
+            mcp,
         )
         .unwrap();
         let args = launch

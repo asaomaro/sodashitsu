@@ -12,7 +12,7 @@
   対象: crates/tasks/src/file.rs とそのテスト、必要時同ディレクトリの小モジュール。
   点検: 名前の一意性、TOMLとJSONの引用、四つの環境変数名だけが出ること、固定コマンド、初期指示の順序、通常起動。
   検証: Codexの -c TOML とClaudeの --mcp-config JSONから、空白・引用符・バックスラッシュ・日本語を含む同じ絶対パス、固定の work / mcp、四つの変数名だけの一覧または展開参照を復元する。非UTF-8・制御文字・${ を含むパスを拒否する。末尾の区切り -- 後の一引数で固定文・空行・元の本文を観測し、先頭が -- の本文も設定の追加引数にならないことを確認する。通常の起動にMCPを足さない。
-- [ ] T3: Aの配布バイナリから専用の担当起動に同梱CLIを渡す。
+- [x] T3: Aの配布バイナリから専用の担当起動に同梱CLIを渡す。
   依存: T2
   AC: AC1, AC2, AC3
   対象: crates/server/src/bin/soda.rs、runtime/mod.rs、runtime/operator_requests、docs/operator-requests.md。

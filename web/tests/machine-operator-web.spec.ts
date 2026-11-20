@@ -221,7 +221,7 @@ test('Chromium approves an SDK request on this PC once and opens the reported lo
       try { return (await readFile(ready.marker, 'utf8')).trim().split('\n').map(line => JSON.parse(line)); }
       catch { return []; }
     }).toEqual([priorLocation, location].map(expected =>
-      expect.objectContaining({ pane: expected.pane_id, run: expected.run_id, argv: 1, terminal: true })));
+      expect.objectContaining({ pane: expected.pane_id, run: expected.run_id, argv: 5, terminal: true })));
 
     // Give A a different saved focus before reopening the browser view. The visible
     // selected pane must come from the approved receipt, not A's default focus.

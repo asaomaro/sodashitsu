@@ -119,7 +119,11 @@ async fn run(action: Action) -> Result<(), Error> {
             result = sodashitsu_server::runtime::bridge_stdio() => result,
         },
         Action::Serve(config) => {
-            let mut server = Server::start(config).await?;
+            let operator_cli = std::env::current_exe()
+                .ok()
+                .filter(|path| path.is_absolute())
+                .map(|path| path.with_file_name("sodactl"));
+            let mut server = Server::start_with_operator_cli(config, operator_cli).await?;
             tokio::select! { biased;
                 _=signals.wait()=>{server.shutdown().await?;},
                 result=async {
