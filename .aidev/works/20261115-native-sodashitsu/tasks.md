@@ -54,7 +54,8 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       進捗: native-extension-runtimeの4542f19/4f483ab/95bb45cで実サーバ起動/終了所有・read-only pane・認証付き一覧/log/reload/restartを接続。92server+27browser・committed外部18smoke・fresh final R1ゼロで当該slice完了。続くnative-extension-controls（bd373d1）で実画面grant/結果追跡とVueの有効/無効・承認/拒否/取り消しを接続。104server/108frontend/40browser・外部18smoke・fresh final R1ゼロで当該slice完了。native-extension-registration-editの0fb618b〜8beff22で保存producerと認証APIを結線。子の保存122/core-server198、親の68結合検証（既存Vue40含む）・全18smoke・fresh final指摘0件でbackend slice完了。native-extension-editorの1c15e41/a479d6d/2da0234で登録編集Vueも接続。120frontend/57browser・committed外部18smoke・fresh final R1指摘0件。native-extension-sdkの7f8c73d/75f348b/f0951a5/04d1f62とeec427cでRust SDK・実stdio・実observerを接続。126unique試験、外部全19smoke（修正後はSDKのみ再実行）、fresh final R2指摘0件でRust SDK slice完了。native-node-extension-sdkのf37102b/e6b3729/1f91272/e920eefでNode SDK・実stdio/型/observer・Rust SDK併存も接続。Node24/26と実server、153unique試験・外部20smoke・fresh final R1指摘0件で当該slice完了。current package/配布・業務service routingは未完了としてこのtaskに残す。native-extension-package-formatの567c894/b09b8de/034a531/d6a1e35でcurrent manifest/binary container・非実行pack/inspectも接続。206unique試験・committed外部21smoke・fresh final R1指摘0件で当該slice完了。native-extension-package-install/01-installの504bd5e/6ca6f41/b72ba78/e186548と9518262修正で、current管理参照・別台帳を作らない無効install/list/update・内容検証core・CLI/DTOを接続。175unique scoped（新browser1含む）・committed外部package smoke GO・fresh final修正再review R2指摘0件でproducer完了。02-runtime（501103f/1d954e6/8da9f1a）の管理CLIと実server verifierも完了。native-extension-package-install家族は実Rust/Node/current WS grantの親結合2件・served Vue58・独立targetのcommitted外部69ec893全21smoke GO・fresh final R1指摘0件で受入。証拠は同work/test-result.md。業務service routingとT7以降の残機能は未完了のまま継続する。
 - [ ] T8: workspace/agent/連携サービスを機能別workで実装する（N5）
       対象: workspace tree/search/editor/Git、agent hooks/fork/subagents/usage/conversation/graph、ask/display/pluginCLI/work、schedules/machines/remote preview/desktop等
-      依存: T5, T6, T7（共通PJサービスのproducerはT7 operator/desktopの前提として先行可。T8の完了判定はT7完了後）
+      依存: T5, T6, T7
+      実装順: 作業先などT7の担当起動・デスクトップ連携に必要な共通サービスは先行する。T8の受け入れ判定はT7の完了後に行う。
       AC: AC1, AC2, AC3, AC4, AC8, AC9, AC11, AC15, AC16, AC17
       点検: 各機能の所有/権限/保存/イベントと必要な最小UI導線。全Vue完成はT13で判定。API総数や旧response文字列一致ではなく通常機能を検証
       進捗: 20261117-native-workspace-filesで共通localPJの一覧/名前・本文検索/閲覧/編集/一回保存と最小Vueを親受入（813unique/113logicalnegative、committed92d907d外部files/production起動、freshfinal0）。続く20261117-native-work-inspectionでactual session/PJ/opaque catalogue/有限IO/strict2HTTP/候補参照Vueを親受入（子既存回帰含む845unique/72policies81variants、committed189732d外部176unique+binary、全子/親cross/freshfinal0）。global readのPJ物理差替えとmissing engine/priority後出現も実API/served Vueで拒否・manual refreshを確認。T8全体と残work binding/メモ/会話転送、Git/agent/ask/schedules/machines/remoteは未完了のまま。
@@ -84,6 +85,165 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
       依存: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T13
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC16, AC17
       点検: leaf証跡/未検証穴/producer-consumer全体整合、外部smoke/必要E2E、最後にlocal履歴をそのままpush
+
+## 機能単位の進捗
+
+2026-11-20 JST に棚卸し。行IDは機能と受け入れを追跡する単位。親タスクのチェックは、その領域の受け入れが揃った時点で更新する。個別aidev workが複数ある場合も、同じ利用機能と入口は一行で数える。別の入口・範囲を追う行は対象を明記する。行の件数は規模や残工数に比例しない。
+
+受入済は、掲載した範囲で実装・必要な結合検証・独立レビューが完了した状態。部分受入は一部がその条件を満たした状態。実装中は現在の作業。未受入は下表の完了条件に対する証跡が揃っていない状態。OSや入口を限定した検証はその範囲で扱う。
+
+| 親タスク | 受入済 | 部分受入 | 実装中 | 未受入 | 計 |
+|---|---:|---:|---:|---:|---:|
+| T1 | 2 | 0 | 0 | 0 | 2 |
+| T2 | 3 | 0 | 0 | 0 | 3 |
+| T3 | 2 | 0 | 0 | 0 | 2 |
+| T4 | 2 | 0 | 0 | 0 | 2 |
+| T5 | 2 | 0 | 0 | 0 | 2 |
+| T6 | 2 | 0 | 0 | 0 | 2 |
+| T7 | 14 | 1 | 1 | 1 | 17 |
+| T8 | 10 | 1 | 0 | 9 | 20 |
+| T9 | 0 | 1 | 0 | 3 | 4 |
+| T10 | 0 | 0 | 0 | 4 | 4 |
+| T13 | 0 | 3 | 0 | 1 | 4 |
+| T11 | 0 | 0 | 0 | 3 | 3 |
+| T12 | 0 | 0 | 0 | 2 | 2 |
+| 合計 | 37 | 6 | 1 | 23 | 67 |
+
+新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
+
+### T1
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T1.01 | 現行の状態保存とUUID・再読込み | 受入済 | [検証](../20261115-native-session-domain/test-result.md) |
+| T1.02 | 認証とセッションの失効、旧状態・認証の廃止 | 受入済 | [検証](../20261115-native-state-auth/test-result.md) |
+
+### T2
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T2.01 | 端末バイナリフレーム | 受入済 | [検証](../20261115-native-terminal-frames/test-result.md) |
+| T2.02 | UTF-8・NDJSON、制限と子プロセスとの通信 | 受入済 | [検証1](../20261115-native-extension-streams/test-result.md) [検証2](../20261115-native-extension-rpc/test-result.md) |
+| T2.03 | 現行JSON・拡張登録・承認、旧登録処理の撤去 | 受入済 | [検証1](../20261115-native-extension-registration/test-result.md) [検証2](../20261115-native-extension-host-wiring/test-result.md) [検証3](../20261115-native-extension-legacy-removal/test-result.md) |
+
+### T3
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T3.01 | 通常のVT・Unicode幅・端末応答、compact cell | 受入済 | [検証1](../20261115-native-terminal-width/test-result.md) [検証2](../20261115-native-terminal-engine/test-result.md) |
+| T3.02 | 旧互換テスト基盤の撤去と現行計測経路 | 受入済 | [検証](../20261115-native-artifact-cleanup/test-result.md) |
+
+### T4
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T4.01 | 新規状態からのサーバー起動、HTTP/WS、起動CLI | 受入済 | [検証](../20261115-native-server-startup/test-result.md) |
+| T4.02 | TLSとホスト・オリジン検査 | 受入済 | [検証](../20261115-native-server-tls/test-result.md) |
+
+### T5
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T5.01 | 実PTY、キー・resize・応答、終了・回収 | 受入済 | [検証1](../20261115-native-terminal-stream/test-result.md) [検証2](../20261115-native-server-pty/test-result.md) |
+| T5.02 | スナップショット・再接続・現行状態の通常再起動 | 受入済 | [検証](../20261115-native-live-terminal/test-result.md) |
+
+### T6
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T6.01 | Vueの認証・現行API、端末表示・入力 | 受入済 | [検証](../20261115-native-web-shell/test-result.md) |
+| T6.02 | タブとペインの構造操作・比率・拡大・同時表示 | 受入済 | [検証1](../20261115-native-web-workspace-controls/test-result.md) [検証2](../20261115-native-web-multipane/test-result.md) |
+
+### T7
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T7.01 | 拡張起動・停止・ログ・承認画面・登録編集 | 受入済 | [検証1](../20261115-native-extension-runtime/test-result.md) [検証2](../20261115-native-extension-controls/test-result.md) [検証3](../20261115-native-extension-editor/test-result.md) |
+| T7.02 | Rust SDKとJavaScript用Node.js SDK、実stdio | 受入済 | [検証1](../20261116-native-extension-sdk/test-result.md) [検証2](../20261116-native-node-extension-sdk/test-result.md) |
+| T7.03 | 拡張パッケージの作成・導入・検証・有効化・削除 | 受入済 | [検証1](../20261116-native-extension-package-format/test-result.md) [検証2](../20261116-native-extension-package-install/test-result.md) |
+| T7.04 | 拡張SDKの表示面とVue描画・表示設定 | 受入済 | [検証](../20261116-native-extension-display/test-result.md) |
+| T7.05 | 拡張からの担当起動依頼、SSH中継、Vue承認、起動結果 | 受入済 | [検証1](../20261119-native-machine-operator-launch/test-result.md) [検証2](../20261119-native-machine-operator-web/test-result.md) [検証3](../20261119-native-machine-operator-result/test-result.md) |
+| T7.06 | 追加指示の受付・転送・結果、連続投入、PTYの書込み受領 | 受入済 | [検証1](../20261119-native-machine-operator-prompt-completion/test-result.md) [検証2](../20261119-native-machine-operator-sequential-prompts/test-result.md) [検証3](../20261119-native-pty-input-receipt/test-result.md) |
+| T7.07 | 固定PJのファイル参照・一覧・検索・版付き編集 | 受入済 | [検証1](../20261120-native-machine-operator-project-file-mcp/test-result.md) [検証2](../20261120-native-machine-operator-project-edit-mcp/test-result.md) |
+| T7.08 | 固定PJのGit状態・履歴・未コミット差分・コミット差分 | 受入済 | [検証](../20261120-native-machine-operator-project-git-mcp/test-result.md) |
+| T7.09 | 固定PJの非対話コマンドの開始・照会・停止 | 受入済 | [検証1](../20261120-native-machine-operator-project-exec-a/test-result.md) [検証2](../20261120-native-machine-operator-project-exec-mcp/test-result.md) |
+| T7.10 | Codex・Claude Codeに同梱MCPを自動登録 | 受入済 | [検証](../20261120-native-machine-operator-engine-mcp/test-result.md) |
+| T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 受入済 | [検証](../20261120-native-machine-operator-project-skill-mcp/test-result.md) |
+| T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 実装中 | 保存基盤とB側専用入口はローカルコミット済み。A側の物理送信境界の再検証、MCP、両SDKの実OpenSSH結合、最終レビューが残る。 [作業計画](../20261120-native-machine-operator-project-memory-mcp/tasks.md) |
+| T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 部分受入 | 待機検出とPTY書込みは受入済み。両実エンジンが入力として受領したことを長時間待機も含めて検証する。 [検証1](../20261119-native-agent-input-readiness/test-result.md) [検証2](../20261119-native-machine-operator-prompt-input/test-result.md) |
+| T7.14 | 拡張と専用デスクトップの接続 | 未受入 | 表示・通知等をT10の実デスクトップに結線し、認可・切断・終了を確認する。 |
+| T7.15 | プラグインアプリの画面・操作とplugin CLI | 受入済 | T8のpluginCLIに対応。操作の一覧・実行・結果照会まで。[検証](../20261116-native-plugin-applications/test-result.md) |
+| T7.16 | 拡張の成果物登録・取得とVue導線 | 受入済 | [検証](../20261117-native-extension-artifacts/test-result.md) |
+| T7.17 | 拡張タスクの登録・保存・起動とVue導線 | 受入済 | [検証](../20261117-native-extension-tasks/test-result.md) |
+
+### T8
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T8.01 | ワークスペースのファイル一覧・検索・閲覧・編集、最小Vue | 受入済 | [検証](../20261117-native-workspace-files/test-result.md) |
+| T8.02 | 現行の作業先調査と候補選択、作業先の固定・解除 | 受入済 | [検証1](../20261117-native-work-inspection/test-result.md) [検証2](../20261118-native-work-binding/test-result.md) |
+| T8.03 | 通常ログインの作業メモと版付き保存 | 受入済 | [検証](../20261118-native-work-memory/test-result.md) |
+| T8.04 | 通常ログインのGit履歴、状態、未コミット差分、コミット差分 | 受入済 | [検証1](../20261118-native-workspace-git-history/test-result.md) [検証2](../20261118-native-workspace-git-working-tree/test-result.md) [検証3](../20261118-native-workspace-git-commit-diff/test-result.md) |
+| T8.05 | エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告 | 受入済 | [検証1](../20261117-native-agent-observation/test-result.md) [検証2](../20261118-native-agent-reports/test-result.md) [検証3](../20261118-native-subagent-reports/test-result.md) |
+| T8.06 | Claude Code・Codexのペイン別利用状況 | 受入済 | [検証](../20261118-native-agent-usage/test-result.md) |
+| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 未受入 | 転送時の会話とPJの照合、再接続後の履歴の復元を確認する。表示はT9・T13。 |
+| T8.08 | 追加エンジンの検出・会話・利用状況、アカウントの利用枠 | 未受入 | エンジン別の対応機能と取得元を確定し、実入口で確認する。 |
+| T8.09 | システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り | 受入済 | [検証](../20261118-native-machine-connections/test-result.md) |
+| T8.10 | 実PTY内のCLI認証と現行runの紐付け | 受入済 | [検証](../20261118-native-pane-invocation/test-result.md) |
+| T8.11 | ローカルの基本質問と文面編集・並べ替え・表の行別選択 | 受入済 | [検証1](../20261119-native-pane-questions/test-result.md) [検証2](../20261119-native-pane-questions-web/test-result.md) [検証3](../20261119-native-pane-question-structured/test-result.md) |
+| T8.12 | 質問の画像・音・コード・成果物と条件分岐 | 未受入 | 表示データの制限、条件付き項目の回答と実際の描画を確認する。遠隔経路はT8.20。 |
+| T8.13 | ローカルVue端末へのクリップボード画像の受け渡し | 受入済 | [検証](../20261119-native-terminal-clipboard-image/test-result.md) |
+| T8.14 | 予約の計算・保存と実行管理 | 部分受入 | Rustコアは受入済み。サーバーの実行先、認証APIとイベント、停止・復元の実サーバー結合が残る。CLI・VueはT9・T13。 [検証](../20261119-native-schedule-core/test-result.md) |
+| T8.15 | 遠隔Webプレビュー | 未受入 | ヘルパー・権限・接続とプレビューURLの寿命を実機で確認する。 |
+| T8.16 | リモートデスクトップ共有と操作 | 未受入 | 共有・入力・音声・クリップボード・権限・切断を実機で確認する。 |
+| T8.17 | 会話の要約セッションと通知配信 | 未受入 | 要約の結果、配信先と画面切断後の通知の扱いを検証する。 |
+| T8.18 | エージェントのforkと連携グラフ | 未受入 | 元の会話・ペイン・worktreeの範囲、親子関係と別マシンの表示を検証する。 |
+| T8.19 | ペイン内プログラムのdisplay入口 | 未受入 | T7.04の表示基盤に実 `sodactl display` を結線し、発行・更新・終了時の所有を確認する。 |
+| T8.20 | SSH経由の質問と回答 | 未受入 | 現行の遠隔ペインから要求・回答し、切断と失効で残る操作がないことを確認する。 |
+
+### T9
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T9.01 | soda/sodactlの起動・認証と実装済み機能のCLI | 部分受入 | 対応コマンド全体、JSON結果・終了コード・手順を照合する。 [検証1](../20261115-native-server-startup/test-result.md) [検証2](../20261118-native-pane-invocation/test-result.md) [検証3](../20261119-native-pane-questions/test-result.md) [検証4](../20261120-native-machine-operator-project-exec-a/test-result.md) |
+| T9.02 | スタンドアロンTUIの端末描画・キー・IME・ペイン操作・再接続 | 未受入 | 現在のRust APIと実PTYで確認する。 |
+| T9.03 | TUIの画像・ファイル・クリップボード・質問・通知 | 未受入 | 実操作で送受信・フォーカス・終了を確認する。 |
+| T9.04 | 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI | 未受入 | T7/T8の確定経路を結線し、操作一覧と正常・拒否時の結果を検証する。 |
+
+### T10
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T10.01 | 立ち絵・会話・通知・設定のネイティブ表示 | 未受入 | ウィンドウの生成・キー・フォーカス・終了を実機で確認する。 |
+| T10.02 | 操舵室・エージェント端末のWebViewとウィンドウ連携 | 未受入 | Vue、入力・画像ペースト・フォーカス・ウィンドウ解放を確認する。 |
+| T10.03 | 録音・画面取得・素材取り込み・OS読み上げ | 未受入 | 各OSの権限と取得・取消・終了を確認する。 |
+| T10.04 | 既存Python音声合成とRust側の再生・停止 | 未受入 | 実Pythonと接続し、音声出力・取消・子の回収を確認する。 |
+
+### T13
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T13.01 | 端末内画像表示、任意ファイルの受け渡し、SSH先への画像ペースト | 未受入 | 実ブラウザーで残る各経路を確認する。ローカルへの画像ペーストはT8.13。 |
+| T13.02 | 追加質問形式・メディア・成果物と表示パネル・全設定 | 部分受入 | 追加形式と既存設定を揃え、端末・別画面との操作を確認する。 [検証1](../20261119-native-pane-question-structured/test-result.md) [検証2](../20261116-native-extension-display/test-result.md) |
+| T13.03 | ワークスペース・エージェント操作の画面導線、会話・グラフ・利用状況・予約 | 部分受入 | 既存導線に加え、Git全操作、会話関連、予約、プレビュー等を結線する。 [検証1](../20261117-native-workspace-files/test-result.md) [検証2](../20261119-native-machine-operator-web/test-result.md) |
+| T13.04 | モバイル・アクセシビリティ・CLI／デスクトップとの画面連携 | 部分受入 | 全機能の画面に対し、小画面、IME、キーボードと端末へのフォーカス復帰を検証する。 [検証1](../20261115-native-web-shell/test-result.md) [検証2](../20261115-native-web-multipane/test-result.md) |
+
+### T11
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T11.01 | Linux、WSL、Windows、macOSの配布と機能別実機検証 | 未受入 | Linuxの部分試験は各機能に記録済み。OSごとの本体・拡張・デスクトップの配布と実機結果を揃える。 |
+| T11.02 | 同条件のNode版とRust版のPSS・CPU・遅延比較 | 未受入 | AC14の固定条件で1・9・32ペインを各3試行し、全指標の合否を出す。正式削減率は未測定。 |
+| T11.03 | 新規インストール、Rust版の通常更新・再起動・障害復旧 | 未受入 | 配布物から検証し、対応OS・設定・依存を文書化する。 |
+
+### T12
+
+| ID | 機能 | 状態 | 根拠・残る作業 |
+|---|---|---|---|
+| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 未受入 | AC1〜AC17を通して統合試験・外部起動と独立レビューを行う。 |
+| T12.02 | タスク別のローカル履歴を維持して最終push | 未受入 | 全体受入後に実施する。現時点でGitリモートの設定はない。 |
+
+## 受け入れの履歴
 
 T6補足（backend slice当時）: native-workspace-operationsでdomain木編集0ce1cc8、Hub/PTY/保存/認証REST d18d2c3。空間Vueは後続。実HTTP/WS/再起動、91domain/server+browser10の101unique、外部17smoke/fresh finalゼロでbackend slice完了。当時はVue操作が未完了で後続した。現在の基盤T6は受入済み、残UIはT13。
 
