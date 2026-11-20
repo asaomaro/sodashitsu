@@ -14,6 +14,9 @@ pub const FORM_BYTES: usize = 256 * 1024;
 pub const OPEN_LINE_BYTES: usize = FORM_BYTES + 64;
 pub const ANSWER_BYTES: usize = 48 * 1024;
 pub const RESULT_LINE_BYTES: usize = ANSWER_BYTES + 1024;
+pub const MEDIA_CHUNK_BYTES: usize = 512 * 1024;
+pub const MEDIA_FILE_BYTES: usize = 8 * 1024 * 1024;
+pub const MEDIA_COUNT: usize = 32;
 pub const DEFAULT_TIMEOUT_MS: u64 = 540_000;
 const MIN_TIMEOUT_MS: u64 = 100;
 const MAX_TIMEOUT_MS: u64 = 600_000;
@@ -46,6 +49,38 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 type Result<T> = std::result::Result<T, Error>;
+
+pub struct MediaRead {
+    pub question_id: uuid::Uuid,
+    pub run_id: uuid::Uuid,
+    pub media_id: usize,
+    pub offset: usize,
+}
+
+impl MediaRead {
+    pub fn parse(value: Value) -> Result<Self> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            question_id: String,
+            run_id: String,
+            media_id: usize,
+            offset: usize,
+        }
+
+        let raw: Raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
+        if raw.media_id >= MEDIA_COUNT || raw.offset >= MEDIA_FILE_BYTES {
+            return Err(Error::Invalid);
+        }
+        let parse = |id: &str| crate::pane_invocation::parse_id(id).ok_or(Error::Invalid);
+        Ok(Self {
+            question_id: parse(&raw.question_id)?,
+            run_id: parse(&raw.run_id)?,
+            media_id: raw.media_id,
+            offset: raw.offset,
+        })
+    }
+}
 
 fn limits(bytes: usize) -> Limits {
     Limits {
@@ -597,18 +632,16 @@ enum Answer {
     Table(BTreeMap<String, String>),
 }
 
-#[derive(Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Open {
     timeout_ms: u64,
-    form: Form,
+    definition: Definition,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawOpen {
     timeout_ms: u64,
-    form: RawForm,
+    form: Value,
 }
 
 pub fn valid_timeout(millis: u64) -> bool {
@@ -617,22 +650,34 @@ pub fn valid_timeout(millis: u64) -> bool {
 
 impl Open {
     pub fn new(timeout_ms: u64, form: Form) -> Result<Self> {
+        Self::with_definition(timeout_ms, Definition::from_form(form))
+    }
+
+    pub fn with_definition(timeout_ms: u64, definition: Definition) -> Result<Self> {
         valid_timeout(timeout_ms)
-            .then_some(Self { timeout_ms, form })
+            .then_some(Self {
+                timeout_ms,
+                definition,
+            })
             .ok_or(Error::Invalid)
     }
 
     pub fn parse(line: &[u8]) -> Result<Self> {
         let request: RawOpen = decode_line(line, OPEN_LINE_BYTES)?;
-        Self::new(request.timeout_ms, Form::new(request.form)?)
+        Self::with_definition(request.timeout_ms, Definition::from_value(request.form)?)
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        line(self, OPEN_LINE_BYTES)
+        let form = self.definition.source_value()?;
+        line(
+            &serde_json::json!({"timeout_ms": self.timeout_ms, "form": form}),
+            OPEN_LINE_BYTES,
+        )
     }
 
-    pub fn into_parts(self) -> (u64, Form) {
-        (self.timeout_ms, self.form)
+    pub fn into_parts(self) -> (u64, Form, AttachmentSources) {
+        let (form, sources) = self.definition.into_parts();
+        (self.timeout_ms, form, sources)
     }
 }
 

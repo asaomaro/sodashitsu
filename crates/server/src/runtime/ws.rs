@@ -95,6 +95,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     QuestionRead,
     #[cfg(target_os = "linux")]
+    QuestionMediaRead,
+    #[cfg(target_os = "linux")]
     QuestionRespond,
     #[cfg(target_os = "linux")]
     SchedulesSubscribe,

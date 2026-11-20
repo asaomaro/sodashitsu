@@ -80,7 +80,8 @@ impl Definition {
         Self::from_value(json::parse(input, limits(FORM_BYTES)).map_err(boundary)?)
     }
 
-    fn from_value(mut value: Value) -> Result<Self> {
+    pub(super) fn from_value(mut value: Value) -> Result<Self> {
+        super::encode(&value, FORM_BYTES)?;
         let raw = value.as_object_mut().ok_or(Error::Invalid)?;
         let views = raw
             .remove("view")
@@ -142,6 +143,87 @@ impl Definition {
 
     pub fn into_parts(self) -> (Form, AttachmentSources) {
         (self.form, self.sources)
+    }
+
+    pub(super) fn from_form(form: Form) -> Self {
+        Self {
+            form,
+            sources: AttachmentSources::default(),
+        }
+    }
+
+    pub fn has_views(&self) -> bool {
+        !self.sources.views.is_empty()
+    }
+
+    pub fn resolve_paths(&mut self, mut resolve: impl FnMut(&str) -> Result<String>) -> Result<()> {
+        for option in &mut self.sources.choices {
+            for source in [&mut option.image, &mut option.audio].into_iter().flatten() {
+                if let Reference::File(file) = source {
+                    *file = path(resolve(file)?)?;
+                }
+            }
+        }
+        for view in &mut self.sources.views {
+            if let ViewBody::File(file) = &mut view.body {
+                *file = path(resolve(file)?)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn source_value(&self) -> Result<Value> {
+        let mut value = serde_json::to_value(&self.form).map_err(|_| Error::Invalid)?;
+        if self.sources.is_empty() {
+            return Ok(value);
+        }
+        let questions = value["questions"].as_array_mut().ok_or(Error::Invalid)?;
+        for option in &self.sources.choices {
+            let field = questions
+                .iter_mut()
+                .find(|field| field["id"] == option.question)
+                .ok_or(Error::Invalid)?;
+            let choice = field["options"]
+                .as_array_mut()
+                .ok_or(Error::Invalid)?
+                .iter_mut()
+                .find(|choice| choice["value"] == option.choice)
+                .ok_or(Error::Invalid)?;
+            for (key, source) in [("image", &option.image), ("audio", &option.audio)] {
+                if let Some(source) = source {
+                    let value = match source {
+                        Reference::File(value)
+                        | Reference::Data(value)
+                        | Reference::Https(value) => value,
+                    };
+                    choice[key] = Value::String(value.clone());
+                }
+            }
+        }
+        if !self.sources.views.is_empty() {
+            value["view"] = self
+                .sources
+                .views
+                .iter()
+                .map(|view| {
+                    let mut entry = serde_json::Map::new();
+                    let (key, value) = match &view.body {
+                        ViewBody::File(file) => ("file", file),
+                        ViewBody::Text(text) => ("text", text),
+                    };
+                    entry.insert(key.into(), Value::String(value.clone()));
+                    if let Some(title) = &view.title {
+                        entry.insert("title".into(), Value::String(title.clone()));
+                    }
+                    if view.raw {
+                        entry.insert("raw".into(), Value::Bool(true));
+                    }
+                    Value::Object(entry)
+                })
+                .collect();
+        }
+        super::encode(&value, FORM_BYTES)?;
+        Ok(value)
     }
 }
 

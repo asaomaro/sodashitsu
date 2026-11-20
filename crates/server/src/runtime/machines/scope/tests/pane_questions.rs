@@ -4,11 +4,12 @@ use crate::runtime::{
     pane_invocation::{Authenticated, test_reporter::prompt_reporter},
     questions::{Opened, Pending},
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::SinkExt;
 use serde_json::{Value, json};
 use sodashitsu_protocol::{
     pane_invocation::{Capability, Operation, Request},
-    pane_question::{ANSWER_BYTES, Form, Outcome},
+    pane_question::{ANSWER_BYTES, Definition, MEDIA_CHUNK_BYTES, Outcome},
 };
 use std::{
     io,
@@ -113,6 +114,10 @@ async fn directly_to_b(scope: &Pin, caller: &CallerGrant) -> WebSocketStream<Mux
 }
 
 async fn question(b: &AgentHttpFixture) -> Pending {
+    open_question(b, None).await
+}
+
+async fn open_question(b: &AgentHttpFixture, image: Option<&std::path::Path>) -> Pending {
     let scope = prompt_reporter(b, b.pane, b.run).await;
     let request = Request {
         target: scope.target,
@@ -125,18 +130,33 @@ async fn question(b: &AgentHttpFixture) -> Pending {
         .question_author(Authenticated::for_test(request, Instant::now() + WAIT))
         .await
         .unwrap();
-    let form = Form::parse(
-        br#"{"title":"From B","questions":[
+    let mut definition = json!({"title":"From B","questions":[
         {"id":"draft","type":"edit","label":"Draft","required":true},
         {"id":"notes","type":"edit","label":"Notes","required":true}
-    ]}"#,
-    )
-    .unwrap();
-    let Opened::Pending(pending) = shared
-        .questions
-        .open(author, Duration::from_secs(20), form)
+    ]});
+    if let Some(image) = image {
+        definition["questions"].as_array_mut().unwrap().push(json!({
+            "id":"photo","type":"single","label":"Photo","required":false,
+            "options":[{"value":"photo","label":"Photo","image":image}]
+        }));
+    }
+    let (form, sources) = Definition::parse(definition.to_string().as_bytes())
         .unwrap()
-    else {
+        .into_parts();
+    let ends = Instant::now() + Duration::from_secs(20);
+    let (media, _slot) = if sources.is_empty() {
+        (None, None)
+    } else {
+        let slot = Arc::new(shared.questions.reserve_socket(&author).unwrap());
+        let media = shared
+            .questions
+            .media
+            .prepare(sources, ends, slot.clone())
+            .await
+            .unwrap();
+        (Some(media), Some(slot))
+    };
+    let Opened::Pending(pending) = shared.questions.open(author, ends, form, media).unwrap() else {
         panic!("B has a subscribed screen");
     };
     pending
@@ -206,11 +226,34 @@ async fn actual_scoped_pane_questions_use_only_the_answer_budget_on_both_websock
         .unwrap();
     let mut socket = browser(&a, &scope).await;
     assert_eq!(subscribe(&mut socket).await, json!([]));
-    let pending = question(&b).await;
+    let image = b.root.join("image-on-b.png");
+    let mut bytes = vec![14; MEDIA_CHUNK_BYTES + 3];
+    bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    std::fs::write(&image, &bytes).unwrap();
+    let pending = open_question(&b, Some(&image)).await;
     assert_eq!(event(&mut socket).await["event"], "questions_changed");
     send(&mut socket, r#"{"id":2,"method":"question_list"}"#.into()).await;
     let listed = reply(&mut socket, 2).await;
     let current = &listed["result"]["questions"][0];
+    for (index, offset) in [0, MEDIA_CHUNK_BYTES].into_iter().enumerate() {
+        let rpc = 20 + index as u32;
+        send(&mut socket, request(rpc, "question_media_read", json!({
+            "question_id":current["id"], "run_id":current["origin"]["run_id"], "media_id":0,"offset":offset,
+        }))).await;
+        let received = reply(&mut socket, rpc).await;
+        let chunk = &received["result"];
+        assert_eq!(chunk["question_id"], current["id"]);
+        assert_eq!(chunk["run_id"], current["origin"]["run_id"]);
+        assert_eq!(chunk["offset"], offset);
+        assert_eq!(chunk["total"], bytes.len());
+        let decoded = URL_SAFE_NO_PAD
+            .decode(chunk["data_base64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            decoded,
+            bytes[offset..bytes.len().min(offset + MEDIA_CHUNK_BYTES)]
+        );
+    }
 
     let mut invalid = json!({"draft":"操".repeat(8_000),"notes":"舵".repeat(8_000)});
     let remaining = ANSWER_BYTES + 1 - invalid.to_string().len();
@@ -242,13 +285,19 @@ async fn actual_scoped_pane_questions_use_only_the_answer_budget_on_both_websock
         }
     }
 
-    for method in ["pane_input", "state_read"] {
+    for method in ["pane_input", "state_read", "question_media_read"] {
         let mut extra = browser(&a, &scope).await;
         let mut raw = if method == "pane_input" {
             request(
                 99,
                 method,
                 json!({"pane_id":b.pane,"run_id":b.run,"data_base64":"c2hvdWxkLW5ldmVyLWVjaG8K"}),
+            )
+        } else if method == "question_media_read" {
+            request(
+                99,
+                method,
+                json!({"question_id":current["id"],"run_id":b.run,"media_id":0,"offset":0}),
             )
         } else {
             r#"{"id":99,"method":"state_read"}"#.into()

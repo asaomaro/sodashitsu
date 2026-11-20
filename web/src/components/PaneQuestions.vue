@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
-  choiceGroups, initialQuestionAnswers, visibleQuestions, type ChoiceQuestion, type Question, type QuestionAnswer, type QuestionAnswers,
+  choiceGroups, initialQuestionAnswers, visibleQuestions, type ChoiceQuestion, type PendingQuestion, type Question,
+  type QuestionAnswer, type QuestionAnswers, type QuestionChoiceMedia,
   type QuestionOrigin, type TableAnswer,
 } from '../pane-questions';
 import PaneQuestionChoices from './PaneQuestionChoices.vue';
 import type { QuestionView } from '../question-screen';
 import type { UUID } from '../protocol';
 
-const props = defineProps<{ view: QuestionView; open: boolean }>();
+const props = defineProps<{
+  view: QuestionView;
+  open: boolean;
+  loadMedia: (item: PendingQuestion, id: number, signal: AbortSignal) => Promise<Blob>;
+}>();
 const emit = defineEmits<{
   select: [id: UUID];
   respond: [answers?: QuestionAnswers];
@@ -22,6 +27,27 @@ const composing = ref(false);
 const draft = shallowRef<QuestionAnswers>(Object.create(null));
 const record = computed(() => props.view.form);
 const fields = computed(() => record.value ? visibleQuestions(record.value.form, draft.value) : []);
+const sources = computed(() => {
+  const fields = new Map<string, Map<string, QuestionChoiceMedia>>();
+  for (const choice of record.value?.presentation?.choices ?? []) {
+    let options = fields.get(choice.question);
+    if (!options) {
+      options = new Map();
+      fields.set(choice.question, options);
+    }
+    options.set(choice.choice, choice);
+  }
+  return fields;
+});
+const mediaUrls = shallowRef<ReadonlyMap<number, string | null>>(new Map());
+interface MediaLoad {
+  item: PendingQuestion;
+  controller: AbortController;
+  requested: Set<number>;
+  pending: number[];
+  reading: boolean;
+}
+let mediaLoad: MediaLoad | undefined;
 const dragging = shallowRef<{ field: string; item: string }>();
 let opener: HTMLElement | null = null;
 
@@ -72,7 +98,48 @@ function toggle(id: string, option: string, selected: boolean): void {
 }
 
 function hasChoicePresentation(field: ChoiceQuestion): boolean {
-  return field.options.some(option => option.code !== undefined || option.group !== undefined);
+  return sources.value.has(field.id) || field.options.some(option => option.code !== undefined || option.group !== undefined);
+}
+
+function clearMedia(): void {
+  mediaLoad?.controller.abort();
+  mediaLoad = undefined;
+  for (const url of mediaUrls.value.values()) if (url !== null) URL.revokeObjectURL(url);
+  mediaUrls.value = new Map();
+}
+
+function requestMedia(item: PendingQuestion, id: number): void {
+  if (record.value !== item || !props.open) return;
+  if (mediaLoad?.item !== item) {
+    clearMedia();
+    mediaLoad = { item, controller: new AbortController(), requested: new Set(), pending: [], reading: false };
+  }
+  const owner = mediaLoad;
+  if (owner.requested.has(id)) return;
+  owner.requested.add(id);
+  owner.pending.push(id);
+  if (!owner.reading) void drainMedia(owner);
+}
+
+async function drainMedia(owner: MediaLoad): Promise<void> {
+  owner.reading = true;
+  try {
+    while (owner === mediaLoad && owner.pending.length) {
+      const id = owner.pending.shift()!;
+      let blob: Blob | undefined;
+      try {
+        blob = await props.loadMedia(owner.item, id, owner.controller.signal);
+      } catch {
+        if (owner.controller.signal.aborted) return;
+      }
+      if (owner !== mediaLoad || record.value !== owner.item || !props.open) return;
+      const updated = new Map(mediaUrls.value);
+      updated.set(id, blob ? URL.createObjectURL(blob) : null);
+      mediaUrls.value = updated;
+    }
+  } finally {
+    owner.reading = false;
+  }
 }
 
 type RankQuestion = Extract<Question, { type: 'rank' }>;
@@ -153,6 +220,7 @@ function dismiss(): void {
 }
 
 watch(record, value => {
+  clearMedia();
   draft.value = initialQuestionAnswers(value?.form);
   composing.value = false;
   dragging.value = undefined;
@@ -187,7 +255,10 @@ watch(() => props.open, async (open) => {
   }
 }, { flush: 'post' });
 
-onBeforeUnmount(() => dialog.value?.close());
+onBeforeUnmount(() => {
+  clearMedia();
+  dialog.value?.close();
+});
 </script>
 
 <template>
@@ -213,6 +284,9 @@ onBeforeUnmount(() => dialog.value?.close());
     </template>
     <p v-else-if="view.selected" role="status">質問を読み込んでいます。</p>
     <p v-if="message && open" class="error" role="alert">{{ message }}</p>
+    <p v-if="record?.presentation?.warnings" class="pane-question-description" role="status">
+      外部画像を {{ record.presentation.warnings }} 件取得できませんでした。
+    </p>
     <div v-if="record" class="pane-question-fields" :aria-busy="view.busy" @compositionstart="composing = true" @compositionend="composing = false">
       <fieldset v-for="(field, index) in fields" :key="field.id" :data-question-field="field.id" :disabled="view.busy">
         <legend>{{ field.label }} <small v-if="field.required">必須</small></legend>
@@ -235,6 +309,9 @@ onBeforeUnmount(() => dialog.value?.close());
           :field="field"
           :answer="draft[field.id]"
           :description="field.help ? `pane-question-help-${index}` : undefined"
+          :media="sources.get(field.id)"
+          :media-urls="mediaUrls"
+          @request-media="id => requestMedia(record!, id)"
           @pick="value => update(field.id, value)"
           @toggle="(value, selected) => toggle(field.id, value, selected)"
         />

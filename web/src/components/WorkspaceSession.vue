@@ -34,7 +34,7 @@ import { DisplayClient, type DisplayView } from '../display-client';
 import type { DisplayOperationView } from '../display-operations';
 import PaneQuestions from './PaneQuestions.vue';
 import { QuestionScreen, type QuestionView } from '../question-screen';
-import type { QuestionAnswers } from '../pane-questions';
+import type { PendingQuestion, QuestionAnswers } from '../pane-questions';
 
 const props = defineProps<{
   environment?: Environment;
@@ -144,6 +144,8 @@ const client: Client = new Client({
   },
 }, props.environment);
 const questions = questionsSupported ? new QuestionScreen(client, view => { questionView.value = view; }) : null;
+const loadQuestionMedia = (item: PendingQuestion, id: number, signal: AbortSignal) =>
+  questions!.loadMedia(item, id, signal);
 function chooseQuestion(id: UUID): void { questions?.open(id); }
 function answerQuestion(answers?: QuestionAnswers): void {
   if (questionView.value.form) void questions?.respond(questionView.value.form, answers);
@@ -566,7 +568,7 @@ onBeforeUnmount(() => { void retire(); });
         </section>
       </main>
     </div>
-    <PaneQuestions v-if="questions" :view="questionView" :open="questionDialogOpen" @select="chooseQuestion"
+    <PaneQuestions v-if="questions" :view="questionView" :open="questionDialogOpen" :load-media="loadQuestionMedia" @select="chooseQuestion"
       @respond="answerQuestion" @close="questions.close()" @focus-fallback="focusUI" />
     <AgentObservation v-if="agents" :open="agentOpen" :phase="phase" :revision="agentRevision" :owner="agents" @close="agents.close()" />
     <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />

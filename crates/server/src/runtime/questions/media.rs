@@ -12,20 +12,20 @@ use sodashitsu_persist::{
     Kind,
     operation::{Context, OperationPool, Outcome},
 };
-use sodashitsu_protocol::pane_question::{AttachmentSources, Reference, ViewBody};
+use sodashitsu_protocol::pane_question::{
+    AttachmentSources, MEDIA_CHUNK_BYTES, MEDIA_COUNT, Reference, ViewBody,
+};
 use std::{path::Path, sync::Arc};
 use tokio::time::Instant;
 
-const MEDIA_COUNT: usize = 32;
-
 #[derive(Default)]
-pub(super) struct Workers {
+pub(in crate::runtime) struct Workers {
     pool: OperationPool,
     budget: ServerBudget,
     remote: remote::Fetcher,
 }
 
-pub(super) struct Media {
+pub(in crate::runtime) struct Media {
     body: Vec<u8>,
     format: Format,
     _reservation: Reservation,
@@ -38,6 +38,18 @@ impl Media {
             bytes: self.body.len(),
         }
     }
+
+    pub(in crate::runtime) fn total(&self) -> usize {
+        self.body.len()
+    }
+
+    pub(in crate::runtime) fn slice(&self, offset: usize) -> Option<&[u8]> {
+        if offset == 0 && self.body.is_empty() {
+            return Some(&[]);
+        }
+        (offset < self.body.len())
+            .then(|| &self.body[offset..self.body.len().min(offset + MEDIA_CHUNK_BYTES)])
+    }
 }
 
 #[derive(Serialize)]
@@ -47,7 +59,7 @@ struct Metadata {
 }
 
 #[derive(Default, Serialize)]
-pub(super) struct Presentation {
+pub(in crate::runtime) struct Presentation {
     choices: Vec<Choice>,
     views: Vec<View>,
     media: Vec<Metadata>,
@@ -71,7 +83,7 @@ struct View {
 }
 
 #[derive(Default)]
-pub(super) struct Prepared {
+pub(in crate::runtime) struct Prepared {
     presentation: Presentation,
     media: Vec<Arc<Media>>,
 }
@@ -91,10 +103,19 @@ impl Prepared {
         self.media.push(Arc::new(medium));
         id
     }
+
+    pub(super) fn into_parts(self) -> (Arc<Presentation>, Vec<Arc<Media>>) {
+        (Arc::new(self.presentation), self.media)
+    }
 }
 
 impl Workers {
-    pub(super) async fn prepare(
+    #[cfg(test)]
+    pub(in crate::runtime) fn available_bytes(&self) -> usize {
+        self.budget.available()
+    }
+
+    pub(in crate::runtime) async fn prepare(
         &self,
         input: AttachmentSources,
         deadline: Instant,

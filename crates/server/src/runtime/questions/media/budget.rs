@@ -2,7 +2,7 @@ use super::{Error, Result};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-pub(super) const FILE_BYTES: usize = 8 * 1024 * 1024;
+pub(super) use sodashitsu_protocol::pane_question::MEDIA_FILE_BYTES as FILE_BYTES;
 pub(super) const TEXT_BYTES: usize = 2 * 1024 * 1024;
 const QUESTION_BYTES: usize = 24 * 1024 * 1024;
 const SERVER_BYTES: usize = 128 * 1024 * 1024;
@@ -17,6 +17,11 @@ impl Default for ServerBudget {
 }
 
 impl ServerBudget {
+    #[cfg(test)]
+    pub(super) fn available(&self) -> usize {
+        self.0.available_permits()
+    }
+
     pub(super) fn question(&self) -> QuestionBudget {
         QuestionBudget {
             global: self.0.clone(),

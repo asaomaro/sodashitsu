@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ProtocolError } from '../src/protocol';
-import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionRead, questionResponse, visibleQuestions, type QuestionAnswers } from '../src/pane-questions';
+import { initialQuestionAnswers, questionAccepted, questionChanged, questionList, questionMediaChunk, questionRead, questionResponse, visibleQuestions, type QuestionAnswers } from '../src/pane-questions';
 
 const id = (n: number) => `a1c21809-325a-4190-8012-${String(n).padStart(12, '0')}`;
 const origin = {
@@ -19,6 +19,36 @@ const open = (questions: unknown[] = fields, reply: unknown = entry) =>
   questionRead({ question: reply, form: { title: '判断', intro: '一行目\n二行目', questions } }, entry);
 
 describe('pane questions wire', () => {
+  it('strictly correlates every medium and its canonical chunk length and keys', () => {
+    const reply = {
+      question: entry, form: { title: '確認', questions: fields },
+      presentation: {
+        choices: [{ question: 'choose', choice: 'a', image: 0 }],
+        views: [{ title: '空の文面', media: 1 }],
+        media: [{ mime: 'image/png', bytes: 1 }, { mime: 'text/plain; charset=utf-8', bytes: 0 }],
+        warnings: 0,
+      },
+    };
+    const pending = questionRead(reply, entry);
+    const medium = pending.presentation!.media[0]!;
+    const chunk = { question_id: entry.id, run_id: origin.run_id, media_id: 0, offset: 0, total: 1, data_base64: '_w' };
+    expect(questionMediaChunk(chunk, pending, medium, 0)).toEqual(new Uint8Array([255]));
+    const empty = pending.presentation!.media[1]!;
+    expect(questionMediaChunk({ ...chunk, media_id: 1, total: 0, data_base64: '' }, pending, empty, 0)).toHaveLength(0);
+    for (const invalid of [
+      { ...chunk, question_id: id(12) }, { ...chunk, run_id: id(12) }, { ...chunk, media_id: 1 },
+      { ...chunk, offset: 1 }, { ...chunk, total: 2 }, { ...chunk, data_base64: '_' },
+      { ...chunk, data_base64: '_x' }, { ...chunk, data_base64: '/w' }, { ...chunk, data_base64: '_w==' },
+    ]) expect(() => questionMediaChunk(invalid, pending, medium, 0)).toThrow(ProtocolError);
+    for (const invalid of [
+      { ...reply.presentation, media: [{ mime: 'image/png', bytes: 0 }] },
+      { ...reply.presentation, choices: [{ question: 'choose', choice: 'bogus', image: 0 }] },
+      { ...reply.presentation, choices: [{ question: 'choose', choice: 'a', image: 1 }] },
+      { ...reply.presentation, media: [{ mime: 'octet-stream', bytes: 1 }] },
+      { ...reply.presentation, warnings: 31 },
+    ]) expect(() => questionRead({ ...reply, presentation: invalid }, entry)).toThrow(ProtocolError);
+  });
+
   it('uses only visible earlier answers and shares conditional cases with Rust', () => {
     const fixture: {
       form: unknown;

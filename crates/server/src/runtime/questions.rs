@@ -7,11 +7,12 @@ use super::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use sodashitsu_protocol::pane_question::{Cancellation, Form, Outcome, Unavailable};
+use sodashitsu_protocol::pane_question::{Cancellation, Form, MediaRead, Outcome, Unavailable};
+#[cfg(test)]
+use std::time::Duration;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
 };
 use tokio::{
     sync::{oneshot, watch},
@@ -19,8 +20,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
-#[cfg(test)]
-mod media;
+pub(super) mod media;
+use media::{Media, Prepared, Presentation, Workers};
 
 pub(super) const CAPACITY: usize = 8;
 
@@ -29,8 +30,11 @@ pub(super) struct Broker {
     issuer: Arc<agents::Context>,
     records: Mutex<Records>,
     changes: watch::Sender<()>,
+    pub(super) media: Workers,
     #[cfg(test)]
     test_close: Mutex<Option<Arc<CloseGate>>>,
+    #[cfg(test)]
+    test_media_send: Mutex<Option<Arc<CloseGate>>>,
 }
 
 #[derive(Default)]
@@ -43,8 +47,14 @@ struct Records {
 struct Entry {
     author: Arc<QuestionAuthor>,
     form: Arc<Form>,
+    media: Option<PublishedMedia>,
     deadline: Instant,
     answer: oneshot::Sender<Outcome>,
+}
+
+struct PublishedMedia {
+    presentation: Arc<Presentation>,
+    items: Vec<Arc<Media>>,
 }
 
 impl Entry {
@@ -66,6 +76,7 @@ pub(super) struct Summary {
 pub(super) struct Read {
     pub(super) summary: Summary,
     pub(super) form: Arc<Form>,
+    pub(super) presentation: Option<Arc<Presentation>>,
 }
 
 pub(super) enum Opened {
@@ -128,8 +139,11 @@ impl Broker {
             issuer,
             records: Mutex::default(),
             changes,
+            media: Workers::default(),
             #[cfg(test)]
             test_close: Mutex::new(None),
+            #[cfg(test)]
+            test_media_send: Mutex::new(None),
         })
     }
 
@@ -206,19 +220,65 @@ impl Broker {
     pub(super) fn open(
         self: &Arc<Self>,
         author: QuestionAuthor,
-        timeout: Duration,
+        deadline: Instant,
         form: Form,
+        media: Option<Prepared>,
     ) -> Result<Opened> {
-        if !author.is_for(&self.issuer) {
-            return Err(Error::Unauthorized);
-        }
         let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
         let author = Arc::new(author);
         let form = Arc::new(form);
+        let media = media.map(|prepared| {
+            let (presentation, items) = prepared.into_parts();
+            PublishedMedia {
+                presentation,
+                items,
+            }
+        });
         let (send, answer) = oneshot::channel();
         let mut records = self.records()?;
+        if let Some(outcome) = self.check_open(&records, &author)? {
+            return Ok(Opened::Immediate(outcome));
+        }
+        if Instant::now() >= deadline {
+            return Ok(Opened::Immediate(Outcome::Timeout {}));
+        }
+        if records.pending.contains_key(&id) {
+            return Err(Error::Internal);
+        }
+        author
+            .while_current(|| {
+                records.pending.insert(
+                    id,
+                    Entry {
+                        author: author.clone(),
+                        form,
+                        media,
+                        deadline,
+                        answer: send,
+                    },
+                );
+                self.changes.send_replace(());
+            })
+            .ok_or(Error::NotFound)?;
+        Ok(Opened::Pending(Pending {
+            broker: self.clone(),
+            author,
+            id,
+            deadline,
+            answer,
+        }))
+    }
+
+    pub(super) fn preflight(&self, author: &QuestionAuthor) -> Result<Option<Outcome>> {
+        self.check_open(&*self.records()?, author)
+    }
+
+    fn check_open(&self, records: &Records, author: &QuestionAuthor) -> Result<Option<Outcome>> {
+        if !author.is_for(&self.issuer) {
+            return Err(Error::Unauthorized);
+        }
         if self.clients.status() != Status::Running {
-            return Ok(Opened::Immediate(Outcome::Cancelled {
+            return Ok(Some(Outcome::Cancelled {
                 reason: Cancellation::ServerStopping,
             }));
         }
@@ -234,31 +294,11 @@ impl Broker {
             return Err(Error::Busy);
         }
         if !records.screens.values().any(|viewer| viewer.live()) {
-            return Ok(Opened::Immediate(Outcome::Unavailable {
+            return Ok(Some(Outcome::Unavailable {
                 reason: Unavailable::NoScreen,
             }));
         }
-        if records.pending.contains_key(&id) {
-            return Err(Error::Internal);
-        }
-        let deadline = Instant::now() + timeout;
-        records.pending.insert(
-            id,
-            Entry {
-                author: author.clone(),
-                form,
-                deadline,
-                answer: send,
-            },
-        );
-        self.changes.send_replace(());
-        Ok(Opened::Pending(Pending {
-            broker: self.clone(),
-            author,
-            id,
-            deadline,
-            answer,
-        }))
+        Ok(None)
     }
 
     fn settle(&self, records: &mut Records, id: Uuid, outcome: Option<Outcome>) {
@@ -292,6 +332,20 @@ impl Broker {
 
     pub(super) async fn before_screen_close(&self) {
         let gate = self.test_close.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.entered.notify_one();
+            let _ = tokio::time::timeout(Duration::from_secs(3), gate.resume.notified()).await;
+        }
+    }
+
+    pub(super) fn gate_media_send(&self) -> Arc<CloseGate> {
+        let gate = Arc::new(CloseGate::default());
+        *self.test_media_send.lock().unwrap() = Some(gate.clone());
+        gate
+    }
+
+    pub(super) async fn before_media_send(&self) {
+        let gate = self.test_media_send.lock().unwrap().take();
         if let Some(gate) = gate {
             gate.entered.notify_one();
             let _ = tokio::time::timeout(Duration::from_secs(3), gate.resume.notified()).await;
@@ -383,13 +437,27 @@ impl Screen {
                 .get(&id)
                 .filter(|entry| entry.current())
                 .ok_or(Error::NotFound)?;
-            Ok(Read {
-                summary: Summary {
-                    id,
-                    origin: entry.author.origin().clone(),
-                },
-                form: entry.form.clone(),
-            })
+            Ok(read_entry(id, entry))
+        })
+    }
+
+    pub(super) fn read_media(&self, request: &MediaRead) -> Result<(Read, Arc<Media>)> {
+        let records = self.records()?;
+        self.viewer.publish(|| {
+            let entry = records
+                .pending
+                .get(&request.question_id)
+                .filter(|entry| entry.author.origin().run_id == request.run_id && entry.current())
+                .ok_or(Error::NotFound)?;
+            let item = entry
+                .media
+                .as_ref()
+                .and_then(|media| media.items.get(request.media_id))
+                .ok_or(Error::NotFound)?;
+            if item.slice(request.offset).is_none() {
+                return Err(Error::InvalidInput);
+            }
+            Ok((read_entry(request.question_id, entry), item.clone()))
         })
     }
 
@@ -448,6 +516,17 @@ impl Screen {
         let _ = entry.answer.send(outcome);
         self.broker.changes.send_replace(());
         Ok(())
+    }
+}
+
+fn read_entry(id: Uuid, entry: &Entry) -> Read {
+    Read {
+        summary: Summary {
+            id,
+            origin: entry.author.origin().clone(),
+        },
+        form: entry.form.clone(),
+        presentation: entry.media.as_ref().map(|media| media.presentation.clone()),
     }
 }
 

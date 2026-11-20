@@ -111,6 +111,126 @@ async fn another_cookie(f: &AgentHttpFixture) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn media_read_is_current_and_its_references_keep_capacity_until_the_final_drop() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sodashitsu_protocol::pane_question::MEDIA_CHUNK_BYTES;
+
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let mut unrelated = Socket::open(&f, &f.cookie).await;
+    let _ = screen.call("question_subscribe", None).await;
+    let shared = &f.server.shared;
+    let size = MEDIA_CHUNK_BYTES + 3;
+    let path = f.root.join("only-at-source.png");
+    let mut body = vec![17; size];
+    body[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    std::fs::write(&path, &body).unwrap();
+    let definition = json!({
+        "timeout_ms": 10000, "form": {"title": "With image","questions":[
+            {"id":"q","label":"Q","type":"single","required":true,
+             "options":[{"value":"p","label":"P","image":path}]}
+        ]}
+    });
+    let capacity = shared.questions.media.available_bytes();
+    let peer = ask(&f, f.pane, format!("{definition}\n").as_bytes(), true).await;
+    screen.changed().await;
+    let listed = screen.call("question_list", None).await;
+    let question = &listed["result"]["questions"][0];
+    let id = question["id"].clone();
+    let info = screen.call("question_read", Some(json!({"id":id}))).await;
+    assert_eq!(
+        info["result"]["presentation"]["media"],
+        json!([{"mime":"image/png","bytes":size}])
+    );
+    assert!(!info.to_string().contains("only-at-source.png"));
+    assert_eq!(shared.questions.media.available_bytes(), capacity - size);
+
+    let params =
+        |media, offset| json!({"question_id":id,"run_id":f.run,"media_id":media,"offset":offset});
+    for (mut arguments, attribute, replacement, expected) in [
+        (
+            params(0, 0),
+            "run_id",
+            json!(uuid::Uuid::max()),
+            "not_found",
+        ),
+        (
+            params(0, 0),
+            "question_id",
+            json!(uuid::Uuid::max()),
+            "not_found",
+        ),
+        (params(1, 0), "media_id", json!(1), "not_found"),
+        (params(0, size), "offset", json!(size), "invalid_request"),
+    ] {
+        arguments[attribute] = replacement;
+        assert_eq!(
+            screen.call("question_media_read", Some(arguments)).await["error"]["code"],
+            expected
+        );
+    }
+    assert_eq!(
+        unrelated
+            .call("question_media_read", Some(params(0, 0)))
+            .await["error"]["code"],
+        "authentication_required"
+    );
+    for offset in [0, MEDIA_CHUNK_BYTES] {
+        let response = screen
+            .call("question_media_read", Some(params(0, offset)))
+            .await;
+        let result = &response["result"];
+        assert_eq!(result["question_id"], id);
+        assert_eq!(result["run_id"], f.run.to_string());
+        assert_eq!(result["offset"], offset);
+        assert_eq!(result["total"], size);
+        let bytes = URL_SAFE_NO_PAD
+            .decode(result["data_base64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(bytes, body[offset..size.min(offset + MEDIA_CHUNK_BYTES)]);
+    }
+
+    let _ = unrelated.call("question_subscribe", None).await;
+    let gate = shared.questions.gate_media_send();
+    let arguments = params(0, 0);
+    let late = tokio::spawn(async move {
+        let reply = screen.call("question_media_read", Some(arguments)).await;
+        (screen, reply)
+    });
+    tokio::time::timeout(WAIT, gate.entered.notified())
+        .await
+        .unwrap();
+    assert_eq!(
+        unrelated
+            .call(
+                "question_respond",
+                Some(json!({"id":id,"run_id":f.run,"action":"cancel"}))
+            )
+            .await["result"]["accepted"],
+        true
+    );
+    assert_eq!(
+        unrelated
+            .call("question_media_read", Some(params(0, 0)))
+            .await["error"]["code"],
+        "not_found"
+    );
+    assert_eq!(shared.questions.media.available_bytes(), capacity - size);
+    gate.resume.notify_one();
+    let (screen, reply) = late.await.unwrap();
+    assert_eq!(reply["error"]["code"], "not_found");
+    assert!(reply.get("result").is_none());
+    assert_eq!(shared.questions.media.available_bytes(), capacity);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&read(peer).await).unwrap(),
+        json!({"status":"cancelled","reason":"screen_cancelled"})
+    );
+    screen.close().await;
+    unrelated.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_question_websockets_compete_without_leaking_to_unregistered_screens() {
     let f = AgentHttpFixture::new().await;
     let mut a = Socket::open(&f, &f.cookie).await;

@@ -1,8 +1,11 @@
 //! Displays questions only on their registered normal WebSocket connection.
 use super::*;
-use crate::runtime::questions::Screen;
+use crate::runtime::questions::{Read, Screen, media::Media};
 use serde_json::Value;
-use sodashitsu_protocol::{pane_invocation::parse_id, pane_question::ANSWER_BYTES};
+use sodashitsu_protocol::{
+    pane_invocation::parse_id,
+    pane_question::{ANSWER_BYTES, MediaRead},
+};
 use tokio::sync::watch;
 
 pub(super) const RESPOND_BYTES: usize = ANSWER_BYTES + 256;
@@ -19,6 +22,7 @@ pub(super) fn handles(method: &Method) -> bool {
             | Method::QuestionUnsubscribe
             | Method::QuestionList
             | Method::QuestionRead
+            | Method::QuestionMediaRead
             | Method::QuestionRespond
     )
 }
@@ -126,6 +130,52 @@ fn command(
     }
 }
 
+struct PreparedRead {
+    question: Uuid,
+    read: Read,
+    encoded: String,
+    _media: Option<Arc<Media>>,
+}
+
+fn prepared_read(screen: &Screen, request: Request) -> Result<PreparedRead, Error> {
+    let (question, read, result, media) = match request.method {
+        Method::QuestionRead => {
+            let question = read_id(request.params)?;
+            let read = screen.read(question)?;
+            let mut result = json!({"question":read.summary,"form":read.form.as_ref()});
+            if let Some(presentation) = &read.presentation {
+                result["presentation"] =
+                    serde_json::to_value(presentation.as_ref()).map_err(|_| Error::Internal)?;
+            }
+            (question, read, result, None)
+        }
+        Method::QuestionMediaRead => {
+            let body = request.params.ok_or(Error::InvalidInput)?;
+            let body = MediaRead::parse(body).map_err(|_| Error::InvalidInput)?;
+            let (read, media) = screen.read_media(&body)?;
+            let chunk = media.slice(body.offset).ok_or(Error::InvalidInput)?;
+            let result = json!({
+                "question_id": body.question_id,
+                "run_id": body.run_id,
+                "media_id": body.media_id,
+                "offset": body.offset,
+                "total": media.total(),
+                "data_base64": URL_SAFE_NO_PAD.encode(chunk),
+            });
+            (body.question_id, read, result, Some(media))
+        }
+        _ => return Err(Error::InvalidInput),
+    };
+    let encoded = encode(&json!({"id":request.id,"result":result}), FRAME_BYTES)
+        .map_err(|_| Error::ObservationLimit)?;
+    Ok(PreparedRead {
+        question,
+        read,
+        encoded,
+        _media: media,
+    })
+}
+
 pub(super) async fn handle(
     request: Request,
     subscription: &mut Option<Subscription>,
@@ -162,23 +212,21 @@ pub(super) async fn handle(
                 Err(error) => Err(error),
             }
         }
-        Method::QuestionRead => {
-            let prepared = read_id(request.params).and_then(|question| {
+        Method::QuestionRead | Method::QuestionMediaRead => {
+            let prepared = (|| {
                 let screen = require(subscription)?;
-                Ok((screen, question, screen.read(question)?))
-            });
+                Ok((screen, prepared_read(screen, request)?))
+            })();
             match prepared {
-                Ok((screen, question, read)) => {
-                    let encoded = encode(
-                        &json!({"id":id,"result":{
-                            "question":read.summary, "form":read.form.as_ref(),
-                        }}),
-                        FRAME_BYTES,
-                    )?;
+                Ok((screen, prepared)) => {
+                    #[cfg(test)]
+                    if prepared._media.is_some() {
+                        shared.questions.before_media_send().await;
+                    }
                     wait_writer(socket, lease).await?;
-                    match screen.with_current(question, &read, || {
+                    match screen.with_current(prepared.question, &prepared.read, || {
                         Pin::new(&mut *socket)
-                            .start_send(Message::Text(encoded.into()))
+                            .start_send(Message::Text(prepared.encoded.into()))
                             .map_err(|_| Error::Closed)
                     }) {
                         Ok(()) => return flush(socket, lease).await,

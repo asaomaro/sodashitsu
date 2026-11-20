@@ -43,10 +43,14 @@ mod linux {
     use crate::pane_invocation::linux::scope;
     use sodashitsu_protocol::{
         pane_invocation::{Operation, Reply, Request},
-        pane_question::{Definition, FORM_BYTES, Open, Outcome, RESULT_LINE_BYTES},
+        pane_question::{
+            Definition, Error as DefinitionError, FORM_BYTES, Open, Outcome, RESULT_LINE_BYTES,
+        },
     };
     use std::{
+        env,
         io::{self, Read, Write},
+        path::{Path, PathBuf},
         time::Duration,
     };
     use tokio::{
@@ -69,18 +73,20 @@ mod linux {
             .take(FORM_BYTES as u64 + 1)
             .read_to_end(&mut definition)
             .map_err(Failure::io)?;
-        let (form, sources) = Definition::parse(&definition)
-            .map(Definition::into_parts)
+        let mut definition = Definition::parse(&definition)
             .map_err(|_| Failure::input("invalid pane question definition"))?;
-        if !sources.is_empty() {
+        if definition.has_views() {
             return Err(Failure::input("invalid pane question definition"));
         }
-        let open =
-            Open::new(timeout_ms, form).map_err(|_| Failure::input("invalid question timeout"))?;
+        definition
+            .resolve_paths(resolve_file)
+            .map_err(|_| Failure::input("invalid pane question definition"))?;
+        let open = Open::with_definition(timeout_ms, definition)
+            .map_err(|_| Failure::input("invalid question timeout"))?;
         let bytes = open
             .encode()
             .map_err(|_| Failure::input("invalid pane question definition"))?;
-        let (_, form) = open.into_parts();
+        let (_, form, _) = open.into_parts();
         let (address, mut header) =
             scope().ok_or_else(|| network("current pane environment is invalid"))?;
         header.operation = Operation::Ask;
@@ -104,6 +110,31 @@ mod linux {
         let mut stdout = io::stdout().lock();
         stdout.write_all(&result).map_err(Failure::io)?;
         stdout.flush().map_err(Failure::io)
+    }
+
+    fn resolve_file(source: &str) -> Result<String, DefinitionError> {
+        let file = Path::new(source);
+        if file.is_absolute() {
+            return Ok(source.to_owned());
+        }
+        let absolute = if let Some(relative) = source.strip_prefix("~/") {
+            let home = env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|home| home.is_absolute())
+                .ok_or(DefinitionError::Invalid)?;
+            if Path::new(relative).is_absolute() {
+                return Err(DefinitionError::Invalid);
+            }
+            home.join(relative)
+        } else {
+            env::current_dir()
+                .map_err(|_| DefinitionError::Invalid)?
+                .join(file)
+        };
+        absolute
+            .into_os_string()
+            .into_string()
+            .map_err(|_| DefinitionError::Invalid)
     }
 
     async fn exchange(

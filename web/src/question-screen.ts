@@ -1,11 +1,12 @@
 import { OperationError } from './client';
 import { ProtocolError, type UUID } from './protocol';
-import type { PendingQuestion, QuestionAnswers, QuestionSummary } from './pane-questions';
+import { QUESTION_CHUNK_BYTES, type PendingQuestion, type QuestionAnswers, type QuestionSummary } from './pane-questions';
 
 export interface QuestionPort {
   subscribeQuestions(): Promise<QuestionSummary[]>;
   listQuestions(): Promise<QuestionSummary[]>;
   readQuestion(entry: QuestionSummary): Promise<PendingQuestion>;
+  readQuestionMedia(entry: PendingQuestion, media: number, offset: number): Promise<Uint8Array>;
   respondQuestion(entry: PendingQuestion, answers?: QuestionAnswers): Promise<void>;
 }
 
@@ -24,6 +25,15 @@ function errorCode(error: unknown): string {
 
 function expired(code: string): boolean {
   return code === 'not_found' || code === 'run_changed';
+}
+
+function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
 }
 
 export class QuestionScreen {
@@ -192,6 +202,31 @@ export class QuestionScreen {
     if (this.selected === id) this.clearSelection();
     this.feedback = feedback;
     this.publish();
+  }
+
+  async loadMedia(item: PendingQuestion, id: number, signal: AbortSignal): Promise<Blob> {
+    const generation = this.generation;
+    const selection = this.selection;
+    const medium = item.presentation?.media[id];
+    if (!medium) throw new ProtocolError();
+    const current = () => {
+      signal.throwIfAborted();
+      if (this.form !== item || generation !== this.generation || selection !== this.selection) {
+        throw new OperationError('stale_connection');
+      }
+    };
+    current();
+    const bytes = new Uint8Array(medium.bytes);
+    let offset = 0;
+    do {
+      current();
+      const chunk = await cancellable(this.port.readQuestionMedia(item, id, offset), signal);
+      current();
+      if (chunk.length !== Math.min(medium.bytes - offset, QUESTION_CHUNK_BYTES)) throw new ProtocolError();
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    } while (offset < medium.bytes);
+    return new Blob([bytes], { type: medium.mime });
   }
 
   async respond(item: PendingQuestion, answers?: QuestionAnswers): Promise<void> {

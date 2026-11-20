@@ -24,6 +24,7 @@ function fixture() {
     subscribeQuestions: vi.fn<QuestionPort['subscribeQuestions']>().mockResolvedValue([first, second]),
     listQuestions: vi.fn<QuestionPort['listQuestions']>().mockResolvedValue([first, second]),
     readQuestion: vi.fn<QuestionPort['readQuestion']>().mockImplementation(async row => pending(row)),
+    readQuestionMedia: vi.fn<QuestionPort['readQuestionMedia']>().mockResolvedValue(new Uint8Array()),
     respondQuestion: vi.fn<QuestionPort['respondQuestion']>().mockResolvedValue(),
   };
   let last!: QuestionView;
@@ -32,6 +33,37 @@ function fixture() {
 }
 
 describe('question screen ownership', () => {
+  it('assembles only complete, current media and rejects a reply from an old selection', async () => {
+    const f = fixture(), last = deferred<Uint8Array>();
+    const firstOpen = pending(first);
+    firstOpen.presentation = {
+      choices: [], views: [], warnings: 0,
+      media: [{ id: 0, mime: 'image/png', kind: 'image', bytes: 512 * 1024 + 2 }],
+    };
+    f.port.readQuestion.mockResolvedValueOnce(firstOpen);
+    f.port.readQuestionMedia.mockResolvedValueOnce(new Uint8Array(512 * 1024)).mockReturnValueOnce(last.promise);
+    f.screen.start();
+    await flush();
+    f.screen.open(first.id);
+    await flush();
+    const controller = new AbortController();
+    const opened = f.screen.loadMedia(firstOpen, 0, controller.signal);
+    await flush();
+    expect(f.port.readQuestionMedia.mock.calls.map(call => call[2])).toEqual([0, 512 * 1024]);
+    f.screen.close();
+    last.resolve(new Uint8Array([10, 20]));
+    await expect(opened).rejects.toThrow(/stale_connection/);
+    f.port.readQuestion.mockResolvedValueOnce(firstOpen);
+    f.screen.open(first.id);
+    await flush();
+    f.port.readQuestionMedia.mockResolvedValueOnce(new Uint8Array(512 * 1024))
+      .mockResolvedValueOnce(new Uint8Array([10, 20]));
+    const blob = await f.screen.loadMedia(firstOpen, 0, controller.signal);
+    expect(blob.size).toBe(512 * 1024 + 2);
+    expect(blob.type).toBe('image/png');
+    expect(Array.from(new Uint8Array(await blob.slice(-2).arrayBuffer()))).toEqual([10, 20]);
+  });
+
   it('registers only once and consumes a notification received before registration', async () => {
     const f = fixture(), subscribed = deferred<QuestionSummary[]>();
     f.port.subscribeQuestions.mockReturnValueOnce(subscribed.promise);

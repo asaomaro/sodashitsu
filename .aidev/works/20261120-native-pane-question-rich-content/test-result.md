@@ -142,3 +142,45 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 
 - 発信元の媒体試験13件が成功した。隔離した実TLSで検査済みアドレスの引渡し、元ホストのSNIと証明書照合、資格付きヘッダーの不在、リダイレクトでの再解決と拒否を観測した。
 - 実TLSから8MiBちょうど、Content-Lengthでの超過、分割データでの超過を送り、成功と失敗のそれぞれで予約が回収された。受信途中を取り消し、TLSの相手が切断を観測してから同じ容量で予約できることも確認した。
+
+## T5 実CLIと実WSの負対照
+
+相対パスから親成分を取り除く状態では、同じ場所を指す絶対パスと異なる媒体が描画された。
+
+```text
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 7
+    Received: 2
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+
+```
+
+分割フレームの送信直前の `with_current` だけを外すと、閉じた質問の接続に拒否の代わりに分割の成功応答が届いた。
+
+```text
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::pane_question_ws::media_read_is_current_and_its_references_keep_capacity_until_the_final_drop stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::pane_question_ws::media_read_is_current_and_its_references_keep_capacity_until_the_final_drop' (418162) panicked at crates/server/src/runtime/panes/tests/pane_question_ws.rs:221:5:
+assertion `left == right` failed
+  left: Null
+ right: "not_found"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::pane_question_ws::media_read_is_current_and_its_references_keep_capacity_until_the_final_drop
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 925 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## T5 結果
+
+- Rustの質問プロトコル15件、サーバーの質問関連33件、Vueの質問単体17件が成功した。実Unix/WS、A/Bの中継、分割と同じIDへの相関、未登録と質問失効、元runの照合、送信直前の容量保持を観測した。
+- ビルドした実CLI・サーバーとChromiumの12件が成功した。相対ファイル、インラインと横枠の画像、音声の再生と停止、提供元へのブラウザー要求の不在、分割照合、閉じた後の遅延応答でBlob URLを作らないこと、再表示の新しいBlobを確認した。

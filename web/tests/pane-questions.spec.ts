@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { create, frames, input, login, root, state, test, type Harness } from './harness';
@@ -8,6 +8,25 @@ import { create, frames, input, login, root, state, test, type Harness } from '.
 const sodactl = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
 const shell = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 const questionDialog = (page: Page) => page.getByRole('dialog', { name: 'ペインからの質問' });
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGT0AAAAASUVORK5CYII=', 'base64');
+
+function wav(): Buffer {
+  const samples = 8000;
+  const wave = Buffer.alloc(44 + samples, 128);
+  wave.write('RIFF', 0);
+  wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write('WAVEfmt ', 8);
+  wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20);
+  wave.writeUInt16LE(1, 22);
+  wave.writeUInt32LE(samples, 24);
+  wave.writeUInt32LE(samples, 28);
+  wave.writeUInt16LE(1, 32);
+  wave.writeUInt16LE(8, 34);
+  wave.write('data', 36);
+  wave.writeUInt32LE(samples, 40);
+  return wave;
+}
 
 async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false, questions?: unknown[]) {
   const id = randomUUID();
@@ -253,6 +272,143 @@ test('choice groups and code previews preserve literal text and the actual CLI a
   await dialog.getByRole('checkbox', { name: '見本' }).check();
   await dialog.getByRole('button', { name: '回答を送る' }).click();
   await expect.poll(run.result).toEqual({ status: 'answered', answers: { plan: 'diff', snippet: ['sample'] } });
+});
+
+test('actual pane files render inline and beside choices, play audio, and retire their Blob URLs', async ({ page, soda }) => {
+  const wire = frames(page);
+  const urls: string[] = [];
+  page.on('request', request => urls.push(request.url()));
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const large = Buffer.concat([png, Buffer.alloc(512 * 1024)]);
+  await writeFile(join(soda.project, 'from-pane.png'), large);
+  await writeFile(join(soda.project, 'from-pane.wav'), wav());
+  const run = await launch(page, soda, '画像と試聴', 18000, false, [
+    { id: 'main', type: 'single', label: '案', required: true, preview: 'inline', thumb: 112, options: [
+      { value: 'picture', label: '手元の画像', image: './from-pane.png', audio: './from-pane.wav' },
+      { value: 'blocked', label: '外部画像', image: 'https://127.0.0.1/private-preview.png' },
+    ] },
+    { id: 'aside', type: 'multi', label: '別表示', required: false, preview: 'side', options: [
+      { value: 'tiny', label: '同梱の画像', image: `data:image/png;base64,${png.toString('base64')}` },
+    ] },
+  ]);
+  const dialog = questionDialog(page);
+  const inline = dialog.getByRole('img', { name: '手元の画像' });
+  const side = dialog.getByRole('complementary', { name: '選択肢のプレビュー' }).getByRole('img', { name: '同梱の画像' });
+  await expect(dialog.getByRole('status')).toContainText('外部画像を 1 件取得');
+  for (const image of [inline, side]) {
+    await expect(image).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
+  }
+  expect((await inline.boundingBox())?.height).toBe(112);
+  await dialog.getByRole('radio', { name: '手元の画像' }).check();
+  const audio = dialog.locator('audio[aria-label="手元の画像 の音声"]');
+  await expect(audio).toHaveAttribute('src', /^blob:/);
+  await audio.evaluate(element => (element as HTMLAudioElement).play());
+  await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+  await audio.evaluate(element => (element as HTMLAudioElement).pause());
+  expect(await audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+  expect(await run.result()).toBeNull();
+  expect(urls.some(url => url.includes('private-preview.png'))).toBe(false);
+  const observed = wire.sent.filter(frame => frame.method === 'question_media_read')
+    .map(frame => frame.params as { media_id: number; offset: number });
+  expect(observed.filter(frame => frame.media_id === 0).map(frame => frame.offset)).toEqual([0, 512 * 1024]);
+  const detail = wire.received.find(frame => JSON.stringify(frame).includes('画像と試聴'));
+  expect(JSON.stringify(detail)).not.toMatch(/from-pane\.(?:png|wav)|private-preview|data:image/);
+  const blobUrl = (await inline.getAttribute('src'))!;
+  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await expect.poll(run.result).toEqual({ status: 'answered', answers: { main: 'picture' } });
+  await expect(dialog).not.toBeVisible();
+  expect(await page.evaluate(url => new Promise(resolve => {
+    const probe = new Image();
+    probe.addEventListener('load', () => resolve(true), { once: true });
+    probe.addEventListener('error', () => resolve(false), { once: true });
+    probe.src = url;
+  }), blobUrl)).toBe(false);
+});
+
+test('a late final image chunk from a dismissed question cannot publish a Blob', async ({ page, soda }) => {
+  await page.addInitScript(() => {
+    const parent = window as Window & { questionBlobs: number };
+    parent.questionBlobs = 0;
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = value => {
+      if (value instanceof Blob && value.type === 'image/png') parent.questionBlobs++;
+      return make(value);
+    };
+  });
+  const blobCount = () => page.evaluate(() => (window as Window & { questionBlobs: number }).questionBlobs);
+  const pending = { delayed: null as string | null, route: null as WebSocketRoute | null };
+  let hold = true;
+  await page.routeWebSocket('**/api/v1/ws', browser => {
+    const server = browser.connectToServer();
+    pending.route = browser;
+    server.onMessage(message => {
+      if (hold && typeof message === 'string' && JSON.parse(message).result?.offset === 512 * 1024) {
+        pending.delayed = message;
+        return;
+      }
+      browser.send(message);
+    });
+  });
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const image = Buffer.concat([png, Buffer.alloc(512 * 1024)]);
+  await writeFile(join(soda.project, 'slow.png'), image);
+  const run = await launch(page, soda, '分割画像', 18000, false, [
+    { id: 'plan', type: 'multi', label: '案', required: false, options: [{ value: 'slow', label: '遅い画像', image: 'slow.png' }] },
+  ]);
+  const dialog = questionDialog(page);
+  await expect(dialog.getByText('画像を読み込んでいます。')).toBeVisible();
+  await expect.poll(() => pending.delayed !== null).toBe(true);
+  await expect(dialog.getByRole('img')).toHaveCount(0);
+  expect(await blobCount()).toBe(0);
+  await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  hold = false;
+  pending.route!.send(pending.delayed!);
+  const replyId = JSON.parse(pending.delayed!).id;
+  await expect.poll(() => wire.received.some(frame => frame.id === replyId)).toBe(true);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  expect(await blobCount()).toBe(0);
+  await expect(dialog.getByRole('img')).toHaveCount(0);
+  expect(await run.result()).toBeNull();
+  await page.getByRole('button', { name: '質問 (1)', exact: true }).click();
+  const imageNode = dialog.getByRole('img', { name: '遅い画像' });
+  await expect.poll(() => imageNode.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(1);
+  expect(await blobCount()).toBe(1);
+  await dialog.getByRole('button', { name: '質問を取り消す' }).click();
+  await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
+});
+
+test('relative artwork paths retain parent components across symlinks', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const physical = join(soda.project, 'middle');
+  const target = join(physical, 'nested');
+  await mkdir(target, { recursive: true });
+  await symlink(target, join(soda.project, 'link'));
+  const svg = (width: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="1"><rect width="${width}" height="1"/></svg>`;
+  await writeFile(join(soda.project, 'art.svg'), svg(2));
+  await writeFile(join(physical, 'art.svg'), svg(7));
+  const run = await launch(page, soda, 'シンボリックリンク', 12000, false, [
+    { id: 'q', type: 'single', label: '案', required: false, options: [
+      { value: 'relative', label: '相対パス', image: 'link/../art.svg' },
+      { value: 'absolute', label: '絶対パス', image: join(soda.project, 'link') + '/../art.svg' },
+    ] },
+  ]);
+  const dialog = questionDialog(page);
+  for (const name of ['相対パス', '絶対パス']) {
+    const image = dialog.getByRole('img', { name });
+    await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(7);
+  }
+  await dialog.getByRole('button', { name: '質問を取り消す' }).click();
+  await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
 });
 
 test('actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices', async ({ page, context, soda }) => {

@@ -34,7 +34,7 @@
       依存: T3
       AC: AC2, AC4
       点検: 制御したDNS・HTTPSの接続先とヘッダー、公開範囲の否定、受信中止・部分容量の解放と警告。
-- [ ] T5: 現在の質問・画面に限定したWS分割取得を接続し、全照合後の画像・音声の表示を作る。
+- [x] T5: 現在の質問・画面に限定したWS分割取得を接続し、全照合後の画像・音声の表示を作る。
       対象: `crates/protocol/src/pane_question.rs` 分割型、`crates/sodactl/src/pane_question.rs`、`crates/server/src/runtime/pane_invocation/question.rs`、`crates/server/src/runtime/ws/questions.rs` handle、`runtime/questions.rs` Screen::with_current、`runtime/machines/scope/tests/pane_questions.rs`、`web/src/client.ts`、`web/src/question-screen.ts`、`web/src/components/PaneQuestions.vue` / 調査「配信と隔離画面」
       依存: T3, T4
       AC: AC2, AC4, AC-I2, AC-I3, AC-I5

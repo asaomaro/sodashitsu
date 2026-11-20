@@ -20,7 +20,7 @@ import { displayAck, displayCapabilities, displayFrame, displayFrameReply, displ
   type DisplayPreferences, type DisplayTarget } from './displays';
 
 import {
-  questionAccepted, questionChanged, questionList, questionRead, questionResponse,
+  questionAccepted, questionChanged, questionList, questionMediaChunk, questionMediaRequest, questionRead, questionResponse,
   type PendingQuestion, type QuestionAnswers, type QuestionSummary,
 } from './pane-questions';
 import { clipboardImageBytes, clipboardImagePath, clipboardReplyBytes, type ClipboardImageInput } from './clipboard-image';
@@ -797,6 +797,13 @@ export class Client {
 
   async readQuestion(entry: QuestionSummary): Promise<PendingQuestion> {
     return questionRead(await this.questionControl('question_read', { id: entry.id }), entry);
+  }
+
+  async readQuestionMedia(entry: PendingQuestion, media: number, offset: number): Promise<Uint8Array> {
+    const medium = entry.presentation?.media[media];
+    if (!medium) throw new ProtocolError();
+    const result = await this.questionControl('question_media_read', questionMediaRequest(entry, medium, offset));
+    return questionMediaChunk(result, entry, medium, offset);
   }
 
   async respondQuestion(entry: PendingQuestion, answers?: QuestionAnswers): Promise<void> {

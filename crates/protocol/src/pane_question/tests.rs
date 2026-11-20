@@ -214,8 +214,9 @@ fn parses_three_kinds_and_preserves_valid_answers_through_cli_result() {
     assert_eq!(serde_json::to_value(answers).unwrap(), input);
 
     let open = Open::new(100, form).unwrap().encode().unwrap();
-    let (timeout, form) = Open::parse(&open).unwrap().into_parts();
+    let (timeout, form, sources) = Open::parse(&open).unwrap().into_parts();
     assert_eq!(timeout, 100);
+    assert!(sources.is_empty());
     assert_eq!(serde_json::to_value(form).unwrap(), fixture());
 }
 
@@ -371,7 +372,7 @@ fn structured_questions_round_trip_and_validate_order_rows_and_editing() {
     let def = structured();
     let form = parse(&def).unwrap();
     let open = Open::new(100, form).unwrap().encode().unwrap();
-    let (_, form) = Open::parse(&open).unwrap().into_parts();
+    let (_, form, _) = Open::parse(&open).unwrap().into_parts();
     assert_eq!(serde_json::to_value(&form).unwrap(), def);
     let mut expected = structured_answers();
     expected["draft"] = json!("修正文\n末尾");

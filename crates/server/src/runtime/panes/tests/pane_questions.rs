@@ -9,6 +9,7 @@ use crate::runtime::{
 use sodashitsu_domain::new_id;
 use sodashitsu_protocol::pane_question::{Cancellation, Form, Outcome, Unavailable};
 use std::time::Duration;
+use tokio::time::Instant;
 
 const WAIT: Duration = Duration::from_secs(2);
 
@@ -48,7 +49,7 @@ async fn actual_current_pane_question_is_published_and_commits_one_valid_result(
     let f = AgentHttpFixture::new().await;
     let broker = broker(&f);
     assert!(matches!(
-        broker.open(author(&f).await, WAIT, form()),
+        broker.open(author(&f).await, Instant::now() + WAIT, form(), None),
         Ok(Opened::Immediate(Outcome::Unavailable {
             reason: Unavailable::NoScreen
         }))
@@ -56,9 +57,11 @@ async fn actual_current_pane_question_is_published_and_commits_one_valid_result(
     let (lease_1, first) = screen(&f, &broker);
     let (lease_2, second) = screen(&f, &broker);
     let mut changes = first.changes();
-    let question = pending(broker.open(author(&f).await, WAIT, form()));
+    let question = pending(broker.open(author(&f).await, Instant::now() + WAIT, form(), None));
     assert_eq!(
-        broker.open(author(&f).await, WAIT, form()).err(),
+        broker
+            .open(author(&f).await, Instant::now() + WAIT, form(), None)
+            .err(),
         Some(Error::Busy)
     );
     tokio::time::timeout(WAIT, changes.changed())
@@ -120,7 +123,7 @@ async fn actual_question_remains_available_after_screen_reconnect_and_cancelled_
     let f = AgentHttpFixture::new().await;
     let broker = broker(&f);
     let (lease, first) = screen(&f, &broker);
-    let question = pending(broker.open(author(&f).await, WAIT, form()));
+    let question = pending(broker.open(author(&f).await, Instant::now() + WAIT, form(), None));
     let id = first.list().unwrap()[0].id;
     let read = first.read(id).unwrap();
     drop(lease);
@@ -152,18 +155,23 @@ async fn actual_question_releases_its_record_on_drop_timeout_and_pane_stop() {
     let f = AgentHttpFixture::new().await;
     let broker = broker(&f);
     let (lease, screen) = screen(&f, &broker);
-    let opened = pending(broker.open(author(&f).await, WAIT, form()));
+    let opened = pending(broker.open(author(&f).await, Instant::now() + WAIT, form(), None));
     drop(opened);
     assert!(screen.list().unwrap().is_empty());
 
-    let opened = pending(broker.open(author(&f).await, Duration::from_millis(100), form()));
+    let opened = pending(broker.open(
+        author(&f).await,
+        Instant::now() + Duration::from_millis(100),
+        form(),
+        None,
+    ));
     assert!(matches!(
         tokio::time::timeout(WAIT, opened.wait()).await.unwrap(),
         Ok(Outcome::Timeout {})
     ));
     assert!(screen.list().unwrap().is_empty());
 
-    let opened = pending(broker.open(author(&f).await, WAIT, form()));
+    let opened = pending(broker.open(author(&f).await, Instant::now() + WAIT, form(), None));
     let id = screen.list().unwrap()[0].id;
     let shared = &f.server.shared;
     shared
@@ -204,7 +212,9 @@ async fn actual_question_authority_from_another_runtime_is_not_reused() {
         Some(Error::Unauthorized)
     );
     assert_eq!(
-        broker.open(author(&other).await, WAIT, form()).err(),
+        broker
+            .open(author(&other).await, Instant::now() + WAIT, form(), None)
+            .err(),
         Some(Error::Unauthorized)
     );
     drop(foreign);
