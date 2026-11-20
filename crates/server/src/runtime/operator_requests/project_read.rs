@@ -74,6 +74,7 @@ pub(super) struct Scope {
     registration: Registration,
     run: Arc<BindingRun>,
     expires: Instant,
+    skill_publication: Arc<tokio::sync::Semaphore>,
 }
 
 impl Scope {
@@ -138,6 +139,12 @@ pub(in crate::runtime) struct Access {
 }
 
 impl Access {
+    pub(in crate::runtime) fn admit_skill(&self) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        Arc::clone(&self.scope.skill_publication)
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)
+    }
+
     pub(in crate::runtime) async fn exec(
         &self,
         broker: &Broker,
@@ -552,6 +559,7 @@ impl Broker {
             registration,
             run: Arc::new(run),
             expires: Instant::now() + REGISTER_TIME,
+            skill_publication: Arc::new(tokio::sync::Semaphore::new(1)),
         };
         let mut reads = self.project_reads.lock().map_err(|_| Error::Internal)?;
         if self.clients.status() != Status::Running

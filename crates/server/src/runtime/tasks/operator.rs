@@ -52,6 +52,8 @@ enum ProjectName {
 pub(super) struct ProjectIo {
     pool: OperationPool,
     slots: Arc<Semaphore>,
+    #[cfg(target_os = "linux")]
+    skill_publications: Semaphore,
     closing: AtomicBool,
 }
 
@@ -60,6 +62,8 @@ impl ProjectIo {
         Self {
             pool: OperationPool::new(),
             slots: Arc::new(Semaphore::new(PROJECT_IO_SLOTS as usize)),
+            #[cfg(target_os = "linux")]
+            skill_publications: Semaphore::new(PROJECT_IO_SLOTS as usize),
             closing: AtomicBool::new(false),
         }
     }

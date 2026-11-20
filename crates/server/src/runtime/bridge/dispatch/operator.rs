@@ -235,25 +235,10 @@ async fn execute_skill(
         sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
         _ => StatusCode::BAD_REQUEST,
     })?;
-    let deadline = Instant::now() + io_time;
-    let reply = tasks
-        .machine_operator_skill(actor, &request)
-        .await
-        .map_err(status)?;
-    let encoded = reply.encode_for(&request).map_err(|error| match error {
-        sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    })?;
-    #[cfg(test)]
-    tasks.pause_encoded_skill_reply().await;
     tasks
-        .confirm_operator_skill_reply(actor, &request, reply.inspection.catalogue_id(), deadline)
+        .encoded_operator_skill(actor, &request)
         .await
-        .map_err(status)?;
-    if !actor.current() {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    Ok(encoded)
+        .map_err(status)
 }
 
 async fn execute_git_history(

@@ -101,6 +101,35 @@ async fn operator_project_skill_bridge_has_dedicated_scope_and_typed_results() {
         )
     };
     let mut current = catalogue;
+    // Deliberately fill both shared physical slots only after the new list was encoded.
+    let mut stream = connection.open(realm, ChannelKind::OperatorRequests).await;
+    let (encoded, release) = tasks.pause_next_skill_reply_after_encoding();
+    stream.write_all(send(&list).as_bytes()).await.unwrap();
+    stream.shutdown().await.unwrap();
+    let wait = std::time::Duration::from_secs(2);
+    tokio::time::timeout(wait, encoded).await.unwrap().unwrap();
+    let occupied = tasks.hold_operator_project_io_for_test();
+    release.send(()).unwrap();
+    let mut unavailable = Vec::new();
+    tokio::time::timeout(wait, stream.read_to_end(&mut unavailable))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(unavailable.starts_with(b"HTTP/1.1 503"), "{unavailable:?}");
+    drop(occupied);
+    let preserved = request(selected(&current));
+    let observed = connection.operator_http(realm, &send(&preserved)).await;
+    assert!(
+        observed.starts_with(b"HTTP/1.1 200"),
+        "old catalogue after failed publication: {observed:?}"
+    );
+    assert!(matches!(
+        wire::Reply::parse_for(&preserved, successful_http_body(&observed))
+            .unwrap()
+            .inspection,
+        wire::Inspection::Read(data) if data.text().as_str() == body
+    ));
+
     for reading in [false, true] {
         let operation = if reading {
             selected(&current)

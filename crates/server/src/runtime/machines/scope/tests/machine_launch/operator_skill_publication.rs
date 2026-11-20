@@ -1,5 +1,7 @@
 use super::{
-    operator_file_publication::{after_revocation, assert_tool_error, mcp_tool},
+    operator_file_publication::{
+        after_revocation, assert_tool_error, during_publication, mcp_tool,
+    },
     *,
 };
 use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, Target};
@@ -122,6 +124,46 @@ async fn check_skill_publication(partial: bool, sodactl: Option<&Path>) {
             asset,
         )
         .await;
+    }
+
+    if !partial && sodactl.is_none() {
+        for partial in [false, true] {
+            let (ack, raw) = during_publication(
+                &a,
+                partial,
+                reporter.project_exchange(Operation::ProjectSkill, Some(&input)),
+                async {
+                    let (ack, raw) = reporter
+                        .project_exchange(Operation::ProjectSkill, Some(&list_input))
+                        .await;
+                    assert_eq!(
+                        ack,
+                        Reply::Rejected(Failure::Busy),
+                        "new list before old skill response"
+                    );
+                    assert!(raw.is_empty());
+                },
+            )
+            .await;
+            assert_eq!(ack, Reply::Running(target));
+            assert!(matches!(
+                wire::pane::parse_reply(&read, &raw).unwrap(),
+                wire::Inspection::Read(data) if data.text().as_str() == REFERENCE
+            ));
+        }
+        let (ack, raw) = reporter
+            .project_exchange(Operation::ProjectSkill, Some(&list_input))
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert!(matches!(
+            wire::pane::parse_reply(&list, &raw).unwrap(),
+            wire::Inspection::Listed(next) if next.catalogue_id() != catalogue.catalogue_id()
+        ));
+        let (ack, raw) = reporter
+            .project_exchange(Operation::ProjectSkill, Some(&input))
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(Reply::parse(&raw), Some(Reply::Rejected(Failure::NotFound)));
     }
 
     if let Some(binary) = sodactl {

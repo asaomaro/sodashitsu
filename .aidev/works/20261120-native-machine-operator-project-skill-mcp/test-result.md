@@ -240,3 +240,70 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```json
 {"actual_open_ssh_project_skill_mcp": true, "sdk_ptys": ["rust", "node", "rust", "node"], "catalogue_rule_skill_and_asset_match_cli": 4, "escaped_asset_bytes": 524288, "normal_and_foreign_pane_denied": true, "revoked_same_live_pty_and_mcp_process": 4}
 ```
+
+## 受け入れ基準
+
+- AC1 合格。CLIとMCPの両方でCodex・Claudeの一覧を取得し、規約・スキル・付属資料の本文と版を照合した。
+- AC2 合格。Aのルートと実cwd、Bの親・隣接・隔離HOMEの内容を区別した。別担当と通常ペインの専用経路を拒否し、通常の探索では実際に親・HOME・システムの候補を得た。
+- AC3 合格。Bの実体、版、現在のID、相関、期限、件数と容量、I/Oの物理枠を確認した。Aの初回公開前と部分公開後のログアウトで本文を抑えた。MCPの返答は元IDを保持した。
+- AC4 合格。両SDKの4実PTYで固定Bだけを参照し、回線切断後に同じライブのPTYとMCPプロセスから拒否を確認した。本文が全てエスケープされる512 KiBの資料も欠落なく取得できた。
+
+## 起動確認
+
+`deb1065b0f5aa2189e5feffdb69c082dfba63f2b` を別のworktreeと隔離したHOME・TMPDIRでリリースビルドした。Rust284件、Node.js SDK14件、実OpenSSHの4シナリオ、インストール済みのCodexとClaude Codeの連携2件を確認した。Rustの主テストランで除外された実stdio 5件は、同じリリースバイナリを指定して別に実行した。実エンジンは隔離した設定で同梱ツールを発見し、他サーバの同名ツールと区別した。検証worktreeに追跡対象の変更はなく、aidev設定も元の52件とSHA-256に戻した。 [生ログ](external-machine-operator-project-skill-mcp-r1.log) [実行証跡](external-machine-operator-project-skill-mcp-r1.json)
+
+```text
+smoke: pass (exit 0, 2 本)
+```
+
+## 未検証の穴
+
+本作業の担当経路はLinuxで検証した。Windows・macOSの配布と実機受け入れ、および実エンジンの対話入力の端から端の確認は、全体台帳で追跡する。
+
+## 最終R1差し戻しの検証
+
+Aの直列化を外し、Bでエンコードの前にカタログを確定する順序へ戻した。以下は `CARGO_INCREMENTAL=0 cargo test --offline --locked -p sodashitsu-server --lib skill` の生出力。実Aの旧応答が未完の間に次の一覧が受付済みになり、実Bの一覧が503で失敗したあと旧IDも404になった。変更した両ソースを復元し、`cmp` で一致を確認した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 58.59s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 10 tests
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_mcp_preserves_rpc_id_and_withholds_b_content_after_logout ... ignored, requires the built sodactl executable in SODA_TEST_SODACTL_BIN
+test runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent ... ok
+test runtime::work::tests::actual_session_core_catalogue_rule_skill_and_resource_are_readable ... ok
+test runtime::http::work::tests::actual_session_inspects_and_reads_rule_skill_and_literal_resource ... ok
+test runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results ... FAILED
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout ... FAILED
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication ... ok
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_stops_an_incomplete_read_reply_after_logout ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout ... ok
+
+failures:
+
+---- runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results stdout ----
+
+thread 'runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results' (2570690) panicked at crates/server/src/runtime/bridge/service_tests/operator_skill.rs:122:5:
+old catalogue after failed publication: [72, 84, 84, 80, 47, 49, 46, 49, 32, 52, 48, 52, 32, 78, 111, 116, 32, 70, 111, 117, 110, 100, 13, 10, 99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101, 58, 32, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 106, 115, 111, 110, 13, 10, 99, 97, 99, 104, 101, 45, 99, 111, 110, 116, 114, 111, 108, 58, 32, 110, 111, 45, 115, 116, 111, 114, 101, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104, 58, 32, 51, 48, 13, 10, 100, 97, 116, 101, 58, 32, 70, 114, 105, 44, 32, 50, 48, 32, 78, 111, 118, 32, 50, 48, 50, 54, 32, 48, 57, 58, 51, 49, 58, 50, 56, 32, 71, 77, 84, 13, 10, 13, 10, 123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 110, 111, 116, 95, 102, 111, 117, 110, 100, 34, 125, 125]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout' (2570693) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_skill_publication.rs:139:21:
+assertion `left == right` failed: new list before old skill response
+  left: Running(Target { pane_id: 5d3ea996-4aef-47a4-b8d7-8a3575594fe2, run_id: 0923ce6b-ce0d-4806-92ec-a044e78418ed })
+ right: Rejected(Busy)
+
+
+failures:
+    runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results
+    runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout
+
+test result: FAILED. 7 passed; 2 failed; 1 ignored; 0 measured; 852 filtered out; finished in 4.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+復元後の同じテストは9件成功し、実CLIのstdio試験も1件成功した。フォーマットと差分検査は通過した。

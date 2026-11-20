@@ -191,7 +191,7 @@ impl Broker {
     }
 
     #[cfg(test)]
-    pub(in crate::runtime::tasks) fn hold_operator_project_io_for_exec_test(
+    pub(in crate::runtime) fn hold_operator_project_io_for_test(
         &self,
     ) -> tokio::sync::OwnedSemaphorePermit {
         self.operator_io

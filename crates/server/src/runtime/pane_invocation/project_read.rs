@@ -56,19 +56,25 @@ pub(super) async fn serve(
             .validate(&shared.operator_requests)
             .await
             .map_err(failure)?;
+        let skill = if matches!(operation, ProjectOperation::Skill) {
+            Some(access.admit_skill().map_err(failure)?)
+        } else {
+            None
+        };
         outbound
             .write_all(&Reply::Running(target).encode())
             .await
             .map_err(|_| Failure::Unavailable)?;
         drop(initial);
-        Ok(access)
+        Ok((access, skill))
     };
     let access = tokio::select! { biased;
         _ = shutdown.wait_for(|status| *status != Status::Running) => return,
         _ = reader.read_u8() => return,
         result = tokio::time::timeout_at(exchange_deadline, access) => result,
     };
-    let access = match access {
+    // Keep this permit through the last write so a refresh cannot overtake a read.
+    let (access, _skill) = match access {
         Ok(Ok(access)) => access,
         Ok(Err(reason)) => {
             let _ = tokio::time::timeout_at(

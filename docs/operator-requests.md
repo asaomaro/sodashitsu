@@ -282,3 +282,5 @@ sodactl work skill read --catalogue-id CATALOGUE_UUID --item-id ITEM_UUID --path
 例えば `{"operation":"skill","action":"list","kind":"claude"}` で固定BのClaude Code用候補を受け取ります。出所は `project` の階層0です。通常ログインで選べる出所については、利用手順を参照してください。 [規約とスキルの利用手順](work-inspection.md)
 
 読み取りは本文とSHA-256の版を返し、本文や資料はデータとして扱います。一覧はプロジェクトの同じ実体、依頼、担当と回線に結び付きます。新しい一覧を取得すると以前のIDは失効します。期限切れや規約・スキル本体の差し替えでは、現在の担当から一覧を取り直してください。
+
+同じ担当ペインで規約・スキルを並行して取得すると、後の要求は `busy` になります。先の応答を受け取ってから次の一覧や読取りを送ってください。

@@ -293,7 +293,7 @@ async fn operator_project_exec_cancels_live_children_and_drains_on_shutdown() {
     let b_pid = fixture_pid(&project.join("b/pid"));
     assert!(!reaped(a_pid) && !reaped(b_pid));
     assert_eq!(f.broker.operator_exec.active_for_test(), 2);
-    let file_operations = f.broker.hold_operator_project_io_for_exec_test();
+    let file_operations = f.broker.hold_operator_project_io_for_test();
     tokio::time::sleep(Duration::from_millis(1_100)).await;
     assert!(!reaped(a_pid) && !reaped(b_pid));
     assert_eq!(f.broker.operator_exec.active_for_test(), 2);
@@ -417,7 +417,7 @@ async fn operator_project_exec_loses_physical_proof_while_project_io_stays_busy(
         .unwrap();
     wait_until(|| project.join("ready").is_file()).await;
     let pid = fixture_pid(&project.join("pid"));
-    let ordinary_io = f.broker.hold_operator_project_io_for_exec_test();
+    let ordinary_io = f.broker.hold_operator_project_io_for_test();
     fs::rename(&project, &retired).unwrap();
     fs::create_dir(&project).unwrap();
     tokio::time::timeout(Duration::from_secs(9), async {

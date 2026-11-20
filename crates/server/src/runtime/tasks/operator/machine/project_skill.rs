@@ -4,7 +4,9 @@ use sodashitsu_persist::operation::Context;
 use sodashitsu_tasks::machine_operator::project_skill::{Inspection, Operation, Reply, Request};
 use sodashitsu_work_inspection::{self as core, Catalogue, Expiry, Id, limits};
 use sodashitsu_workspace_files::{self as files, ProjectSpec};
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
+#[cfg(test)]
+use std::time::Instant;
 
 pub(in crate::runtime::tasks::operator) struct Entry {
     id: Id,
@@ -18,42 +20,93 @@ impl Entry {
     }
 }
 
+struct Prepared {
+    access: ProjectAccess,
+    reply: Reply,
+    replacement: Option<(Option<Id>, Entry)>,
+}
+
 impl Broker {
-    pub(in crate::runtime) async fn machine_operator_skill(
+    pub(in crate::runtime) async fn encoded_operator_skill(
         self: &Arc<Self>,
         actor: &Actor,
         request: &Request,
-    ) -> Result<Reply> {
+    ) -> Result<String> {
+        // Keep uncommitted catalogues and encoded replies bounded between I/O phases.
+        let _publication = self
+            .operator_io
+            .skill_publications
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        let prepared = self.prepare_operator_skill(actor, request).await?;
+        let encoded = prepared
+            .reply
+            .encode_for(request)
+            .map_err(|error| match error {
+                sodashitsu_tasks::Error::Limit => Error::ResourceLimit,
+                _ => Error::Internal,
+            })?;
+        #[cfg(test)]
+        self.pause_encoded_skill_reply().await;
+        if !actor.current() {
+            return Err(Error::Unauthorized);
+        }
+        self.publish_skill(
+            prepared.access,
+            prepared.reply.inspection.catalogue_id(),
+            prepared.replacement,
+        )
+        .await?;
+        if !actor.current() {
+            return Err(Error::Unauthorized);
+        }
+        Ok(encoded)
+    }
+
+    async fn prepare_operator_skill(
+        self: &Arc<Self>,
+        actor: &Actor,
+        request: &Request,
+    ) -> Result<Prepared> {
         let access = self.skill_access(actor, request)?;
-        let inspection = match &request.operation {
+        let (inspection, replacement) = match &request.operation {
             Operation::List(kind) => {
                 let kind = *kind;
+                let previous = self.with_target(&access.check.target, |records| {
+                    let record = access.current_record(self, records)?;
+                    Ok(record.skill_catalogue.as_ref().map(|entry| entry.id))
+                })?;
                 let cutoff = access.deadline - 2 * SCAN_FINAL_RESERVE;
-                let catalogue = self
-                    .observe_skill_project(&access, move |ctx, project| {
+                let catalogue = Arc::new(
+                    self.observe_skill_project(&access, move |ctx, project| {
                         core::inspect_fixed(ctx, project, kind, cutoff)
                     })
-                    .await?;
+                    .await?,
+                );
                 let id = new_id()?;
                 let workspace = Id::parse(&request.query.workspace_id.to_string())
                     .map_err(|_| Error::Internal)?;
-                let listing = self
-                    .in_project_file_access(
-                        access,
-                        |_, _| Ok(()),
-                        move |broker, access, records, _| {
-                            let (expiry, entry) =
-                                catalogue_entry(broker, access, records, id, Arc::new(catalogue))?;
-                            let listing = entry
-                                .catalogue
-                                .reply(id, workspace, expiry)
-                                .map_err(inspection_error)?;
-                            access.current_record(broker, records)?.skill_catalogue = Some(entry);
-                            Ok(listing)
-                        },
-                    )
-                    .await?;
-                Inspection::Listed(listing)
+                let (expiry, expires) = self.with_target(&access.check.target, |records| {
+                    let now = self.now();
+                    let expires = access
+                        .current_record(self, records)?
+                        .expires
+                        .min(now.saturating_add(limits::TTL_MS));
+                    let utc = self
+                        .clock
+                        .utc_ms()
+                        .saturating_add(expires.saturating_sub(now));
+                    Ok((Expiry::new(utc).map_err(|_| Error::Internal)?, expires))
+                })?;
+                let listing = catalogue
+                    .reply(id, workspace, expiry)
+                    .map_err(inspection_error)?;
+                let entry = Entry {
+                    id,
+                    expires,
+                    catalogue,
+                };
+                (Inspection::Listed(listing), Some((previous, entry)))
             }
             Operation::Read(selection) => {
                 let id = *selection.catalogue_id();
@@ -68,10 +121,32 @@ impl Broker {
                         core::read(ctx, &catalogue, &selection)
                     })
                     .await?;
-                Inspection::Read(read)
+                (Inspection::Read(read), None)
             }
         };
-        Ok(Reply::new(request.query, inspection))
+        Ok(Prepared {
+            access,
+            reply: Reply::new(request.query, inspection),
+            replacement,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime::tasks) async fn machine_operator_skill(
+        self: &Arc<Self>,
+        actor: &Actor,
+        request: &Request,
+    ) -> Result<Reply> {
+        let prepared = self.prepare_operator_skill(actor, request).await?;
+        if prepared.replacement.is_some() {
+            self.publish_skill(
+                prepared.access,
+                prepared.reply.inspection.catalogue_id(),
+                prepared.replacement,
+            )
+            .await?;
+        }
+        Ok(prepared.reply)
     }
 
     #[cfg(test)]
@@ -135,7 +210,7 @@ impl Broker {
     }
 
     #[cfg(test)]
-    pub(in crate::runtime) async fn pause_encoded_skill_reply(&self) {
+    async fn pause_encoded_skill_reply(&self) {
         let pause = self.operator_skill_reply_pause.lock().unwrap().take();
         if let Some(pause) = pause {
             let _ = pause.entered.send(());
@@ -154,7 +229,8 @@ impl Broker {
         )
     }
 
-    pub(in crate::runtime) async fn confirm_operator_skill_reply(
+    #[cfg(test)]
+    pub(in crate::runtime::tasks) async fn confirm_operator_skill_reply(
         self: &Arc<Self>,
         actor: &Actor,
         request: &Request,
@@ -163,31 +239,44 @@ impl Broker {
     ) -> Result<()> {
         let mut access = self.skill_access(actor, request)?;
         access.deadline = access.deadline.min(deadline);
+        self.publish_skill(access, id, None).await
+    }
+
+    async fn publish_skill(
+        self: &Arc<Self>,
+        access: ProjectAccess,
+        id: Id,
+        replacement: Option<(Option<Id>, Entry)>,
+    ) -> Result<()> {
         self.in_project_file_access(
             access,
             |_, _| Ok(()),
             move |broker, access, records, _| {
                 let now = broker.now();
                 let record = access.current_record(broker, records)?;
-                current_catalogue(record, id, now).map(|_| ())
+                let Some((previous, replacement)) = replacement else {
+                    return current_catalogue(record, id, now).map(|_| ());
+                };
+                if record.skill_catalogue.as_ref().map(|entry| entry.id) != previous
+                    || now >= replacement.expires
+                {
+                    return Err(Error::NotFound);
+                }
+                reserve_catalogue(records, access, &replacement, now)?;
+                access.current_record(broker, records)?.skill_catalogue = Some(replacement);
+                Ok(())
             },
         )
         .await
     }
 }
 
-fn catalogue_entry(
-    broker: &Broker,
-    access: &ProjectAccess,
+fn reserve_catalogue(
     records: &mut Records,
-    id: Id,
-    catalogue: Arc<Catalogue>,
-) -> Result<(Expiry, Entry)> {
-    let now = broker.now();
-    let expires = access
-        .current_record(broker, records)?
-        .expires
-        .min(now.saturating_add(limits::TTL_MS));
+    access: &ProjectAccess,
+    replacement: &Entry,
+    now: u64,
+) -> Result<()> {
     for record in records.operators.values_mut() {
         if record
             .skill_catalogue
@@ -203,20 +292,7 @@ fn catalogue_entry(
         .filter(|(id, _)| **id != access.check.id)
         .filter_map(|(_, record)| record.skill_catalogue.as_ref())
         .map(|entry| entry.catalogue.logical_bytes());
-    check_capacity(catalogue.logical_bytes(), retained)?;
-    let utc = broker
-        .clock
-        .utc_ms()
-        .saturating_add(expires.saturating_sub(now));
-    let expiry = Expiry::new(utc).map_err(|_| Error::Internal)?;
-    Ok((
-        expiry,
-        Entry {
-            id,
-            expires,
-            catalogue,
-        },
-    ))
+    check_capacity(replacement.catalogue.logical_bytes(), retained)
 }
 
 fn check_capacity(bytes: usize, retained: impl Iterator<Item = usize>) -> Result<()> {
