@@ -131,7 +131,16 @@ impl Authority {
         let target = &self.target;
         let mut status = target.clients.subscribe();
         let mut changed = target.source.changed();
-        while self.with_current(|| Some(())).is_some() {
+        // The watcher follows committed identity. The write gate also fences
+        // off a transient publication while a physical effect could occur.
+        while self.check().is_ok()
+            && target
+                .source
+                .workspace_version(target.location.workspace.as_uuid())
+                .is_ok_and(|(document, epoch)| {
+                    epoch == target.epoch && contains_location(&document, target.location)
+                })
+        {
             tokio::select! {
                 _ = target.binding.ended() => break,
                 _ = self.live.ended() => break,
@@ -162,7 +171,24 @@ fn contains_location(document: &SessionDocument, location: Location) -> bool {
         })
 }
 
+fn terminal_location(document: &SessionDocument, pane: Uuid) -> Option<(Uuid, Uuid)> {
+    document.snapshot().workspaces.iter().find_map(|workspace| {
+        workspace.tabs.iter().find_map(|tab| {
+            tab.panes
+                .iter()
+                .any(|entry| entry.id == pane && entry.content.terminal().is_some())
+                .then_some((workspace.id, tab.id))
+        })
+    })
+}
+
 impl Hub {
+    pub(in crate::runtime) fn check_schedule_pane(&self, pane: Uuid) -> Result<()> {
+        terminal_location(self.current()?.as_ref(), pane)
+            .map(|_| ())
+            .ok_or(Error::NotFound)
+    }
+
     pub(in crate::runtime) async fn scheduled_prompt_target(
         &self,
         pane: Uuid,
@@ -204,17 +230,7 @@ impl State {
         pane_id: Uuid,
     ) -> Result<ScheduledTarget> {
         let document = self.current()?;
-        let (workspace, tab) = document
-            .snapshot()
-            .workspaces
-            .iter()
-            .flat_map(|workspace| workspace.tabs.iter().map(move |tab| (workspace, tab)))
-            .find(|(_, tab)| {
-                tab.panes
-                    .iter()
-                    .any(|pane| pane.id == pane_id && pane.content.terminal().is_some())
-            })
-            .ok_or(Error::NotFound)?;
+        let (workspace, tab) = terminal_location(&document, pane_id).ok_or(Error::NotFound)?;
         let slot = self.slots.get_mut(&pane_id).ok_or(Error::NotFound)?;
         let run = slot
             .run_id
@@ -228,12 +244,12 @@ impl State {
         };
         let ident = |uuid: Uuid| Id::parse(&uuid.to_string()).map_err(|_| Error::Internal);
         let location = Location {
-            workspace: ident(workspace.id)?,
-            tab: ident(tab.id)?,
+            workspace: ident(workspace)?,
+            tab: ident(tab)?,
             pane: ident(pane_id)?,
             run: ident(run)?,
         };
-        let (_, epoch) = self.source.workspace_version(workspace.id)?;
+        let (_, epoch) = self.source.workspace_version(workspace)?;
         let binding = slot.handle.as_ref().ok_or(Error::Conflict)?.binding_run();
         let report = slot
             .report_generation
@@ -255,3 +271,6 @@ impl State {
 #[cfg(test)]
 #[path = "scheduled_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(in crate::runtime) use tests::Fixture;

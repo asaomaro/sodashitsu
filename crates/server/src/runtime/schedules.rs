@@ -1,4 +1,4 @@
-use crate::runtime::{Error, Result, caller::CallerGrant, lifecycle::Clients, panes::Source};
+use crate::runtime::{Error, Result, caller::CallerGrant, lifecycle::Clients, panes::Hub};
 use sodashitsu_schedules::{Document, Draft, Id, UtcMillis};
 use std::{
     sync::Arc,
@@ -6,6 +6,7 @@ use std::{
 };
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
+mod agent;
 mod command;
 mod owner;
 mod store;
@@ -42,12 +43,12 @@ struct Job {
 impl Broker {
     pub(super) fn prepare(
         store: Store,
-        source: Source,
+        panes: Arc<Hub>,
         clients: Arc<Clients>,
     ) -> Result<(Self, Owner)> {
         let current = store.subscribe();
         let (jobs, receiver) = mpsc::channel(QUEUE_LENGTH);
-        let owner = Owner::new(store, source, clients, receiver)?;
+        let owner = Owner::new(store, panes, clients, receiver)?;
         Ok((
             Self {
                 bodies: Arc::new(Semaphore::new(4)),
@@ -111,3 +112,6 @@ pub(super) fn core_error(error: sodashitsu_schedules::Error) -> Error {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod agent_tests;

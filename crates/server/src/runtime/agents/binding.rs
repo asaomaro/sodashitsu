@@ -211,11 +211,19 @@ impl Target {
         operation: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         #[cfg(target_os = "linux")]
-        if matches!(self.authority, TargetAuthority::Scheduled(_))
-            && (self.context.resources.stopping()
-                || self.context.clients.status() != Status::Running)
-        {
-            return Err(Failure::Cancelled);
+        if matches!(self.authority, TargetAuthority::Scheduled(_)) {
+            if self.context.resources.stopping() {
+                return Err(Failure::Cancelled);
+            }
+            return self
+                .context
+                .source
+                .observe_workspace(self.request.workspace_id(), self.epoch, |document| {
+                    self.check_snapshot(document)?;
+                    self.check_authority()?;
+                    operation()
+                })
+                .map_err(runtime)?;
         }
         self.check_authority()?;
         let (document, epoch) = self

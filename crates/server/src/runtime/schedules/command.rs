@@ -7,7 +7,7 @@ use crate::runtime::{
 use sodashitsu_persist::{
     Error as PersistError, Kind, Stage,
     file::{DirectoryPolicy, Identity, ParentDir},
-    operation::{Cancellation, OperationPool, Outcome},
+    operation::{OperationPool, Outcome},
 };
 use sodashitsu_schedules::{ACTIVE_LIMIT, Action, Completion, Id, Run};
 use std::{
@@ -230,11 +230,6 @@ impl Target {
     pub(super) fn epoch(&self) -> u64 {
         self.location.epoch
     }
-}
-
-pub(super) struct Active {
-    pub(super) job: Id,
-    pub(super) cancellation: Cancellation,
 }
 
 pub(super) fn completed(

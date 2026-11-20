@@ -18,8 +18,8 @@
   AC: AC2, AC3
   点検: 物理確認、ローカルの持続権限と既存の遠隔認可を独立点検する。
   検証: 通常runの公式報告とペインのSourceから現在の会話を取得する。実TTYで保護欄と手入力のようすを変え、前面・画面・run・会話・期限・停止と実書込みを照合する。以前の予約実行IDが別runへ届くことを拒否し、正規の新規割当で同じペインの新会話が選べることを確認する。予約実行からしか得られない権限を別runや通常RESTへ流用できないことを照合する。通常・遠隔観測が既存の物理2枠を使用中は予約も同じ枠に従うことと、既存の遠隔追加入力を確認する。貼り付けモードなしの改行・タブは製品の送信準備で拒否し、PTYのゼロバイトを照合する。
-- [ ] T4: 予約の割当・REST・停止と配送履歴を接続する。
-  対象: crates/server/src/runtime/{mod.rs,schedules.rs,schedules/,http/schedules.rs,http/schedules/}
+- [x] T4: 予約の割当・REST・停止と配送履歴を接続する。
+  対象: crates/server/src/runtime/{mod.rs,schedules.rs,schedules/,panes/{mod,prompt_input,source}.rs,panes/prompt_input/,agents/binding.rs}
   依存: T1, T2, T3
   AC: AC1, AC2, AC3
   点検: 永続化から物理配送までの順序、認可と共有4枠は独立点検する。

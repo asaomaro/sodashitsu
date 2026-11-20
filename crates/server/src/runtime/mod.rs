@@ -349,7 +349,7 @@ impl Server {
         let panes = Arc::new(panes);
         #[cfg(target_os = "linux")]
         let (schedules, scheduler) =
-            schedules::Broker::prepare(schedule_store, panes.source(), clients.clone())?;
+            schedules::Broker::prepare(schedule_store, panes.clone(), clients.clone())?;
         let agents = panes.agent_context();
         #[cfg(target_os = "linux")]
         let clipboard_images = clipboard_images::Broker::new(files.clone(), panes.clone());

@@ -1,45 +1,68 @@
-use super::{Change, Job, Receipt, command, core_error, new_id, now, store::Store};
+use super::{Change, Job, Receipt, agent, command, core_error, new_id, now, store::Store};
 use crate::runtime::{
     Error, Result,
     caller::CallerGrant,
     lifecycle::{Clients, Status},
-    panes::Source,
-    project_exec,
+    panes::{Hub, PromptScope, ScheduledTarget},
 };
-use sodashitsu_schedules::{ACTIVE_LIMIT, Action, Completion, Document, Id, StartMode, UtcMillis};
+use sodashitsu_persist::operation::Cancellation;
+use sodashitsu_schedules::{
+    ACTIVE_LIMIT, Action, Completion, Document, Id, StartMode, Started, UtcMillis,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{sync::mpsc, task::JoinSet};
 
-type Outcome = (
-    Id,
-    std::result::Result<project_exec::Completion, project_exec::Failure>,
-);
+const TARGET_LOOKUP_TIME: Duration = Duration::from_secs(2);
+type Outcome = (Id, Result<Completion>);
+
+struct Active {
+    job: Id,
+    cancellation: Cancel,
+}
+
+enum Cancel {
+    Command(Cancellation),
+    Agent(Arc<PromptScope>),
+}
+
+impl Cancel {
+    fn cancel(&self) {
+        match self {
+            Self::Command(command) => {
+                command.cancel();
+            }
+            Self::Agent(scope) => scope.revoke_scheduled(),
+        }
+    }
+}
 
 pub(in crate::runtime) struct Owner {
     store: Store,
     clients: Arc<Clients>,
     receiver: mpsc::Receiver<Job>,
+    panes: Arc<Hub>,
     commands: command::Commands,
-    active: BTreeMap<Id, command::Active>,
+    active: BTreeMap<Id, Active>,
     children: JoinSet<Outcome>,
 }
 
 impl Owner {
     pub(super) fn new(
         store: Store,
-        source: Source,
+        panes: Arc<Hub>,
         clients: Arc<Clients>,
         receiver: mpsc::Receiver<Job>,
     ) -> Result<Self> {
-        let commands = command::Commands::new(source, clients.clone())?;
+        let commands = command::Commands::new(panes.source(), clients.clone())?;
         Ok(Self {
             store,
             clients,
             receiver,
+            panes,
             commands,
             active: BTreeMap::new(),
             children: JoinSet::new(),
@@ -111,8 +134,7 @@ impl Owner {
         document
             .jobs()
             .filter_map(|job| {
-                if !matches!(job.draft().action(), Action::Command { .. })
-                    || capacity_blocked.contains(&job.id())
+                if capacity_blocked.contains(&job.id())
                     || self.active.values().any(|active| active.job == job.id())
                 {
                     return None;
@@ -130,10 +152,14 @@ impl Owner {
         let clock = now()?;
         let (id, document) = match change {
             Change::Save(id, draft) => {
-                let Action::Command { workspace_id, .. } = draft.action() else {
-                    return Err(Error::InvalidInput);
-                };
-                self.commands.location(*workspace_id)?;
+                match draft.action() {
+                    Action::Command { workspace_id, .. } => {
+                        self.commands.location(*workspace_id)?;
+                    }
+                    Action::Agent { pane_id, .. } => {
+                        self.panes.check_schedule_pane(pane_id.uuid())?;
+                    }
+                }
                 match id {
                     Some(id) => (id, current.update(id, draft, clock)),
                     None => {
@@ -170,53 +196,100 @@ impl Owner {
         else {
             return Ok(None);
         };
-        let (document, run) = started.into_parts();
-        let Action::Command { workspace_id, .. } = run.draft().action() else {
-            return Err(Error::InvalidInput);
+        let draft = current.job(id).ok_or(Error::Internal)?.draft();
+        let receipt = match draft.action() {
+            Action::Command { workspace_id, .. } => {
+                let target = match self.commands.location(*workspace_id) {
+                    Err(error) if mode == StartMode::Manual => return Err(error),
+                    Err(error) => Err(error),
+                    Ok(location) => self.commands.pin(location).await,
+                };
+                self.check_allocation(caller)?;
+                self.start_command(started, target).await?
+            }
+            Action::Agent { pane_id, .. } => {
+                let deadline = Instant::now() + draft.timeout();
+                let lookup_deadline = deadline.min(Instant::now() + TARGET_LOOKUP_TIME);
+                let target = self
+                    .panes
+                    .scheduled_prompt_target(pane_id.uuid(), lookup_deadline)
+                    .await;
+                self.check_allocation(caller)?;
+                self.start_agent(started, target, deadline).await?
+            }
         };
-        let location = self.commands.location(*workspace_id);
-        let target = match location {
-            Err(error) if mode == StartMode::Manual => return Err(error),
-            Err(_) => Err(Error::NotFound),
-            Ok(location) => self.commands.pin(location).await,
-        };
+        Ok(Some(receipt))
+    }
+
+    fn check_allocation(&self, caller: Option<&CallerGrant>) -> Result<()> {
         if self.clients.status() != Status::Running {
             return Err(Error::Closed);
         }
         if caller.is_some_and(|caller| !caller.owner_current()) {
             return Err(Error::Unauthorized);
         }
+        Ok(())
+    }
+
+    async fn start_command(
+        &mut self,
+        started: Started,
+        target: Result<command::Target>,
+    ) -> Result<Receipt> {
+        let (document, run) = started.into_parts();
         let job = run.job_id();
         let id = run.id();
         let revision = document.revision();
         self.store.publish(document).await?;
-
         if self.clients.status() != Status::Running {
-            self.record(id, command::interrupted(String::new(), "サーバーの停止"))
-                .await?;
-        } else {
-            match target {
-                Ok(target) => {
-                    let workspace = target.workspace();
-                    let epoch = target.epoch();
-                    match self.commands.start(run, target) {
-                        Ok(execution) => {
-                            let cancellation = execution.control();
-                            let completion = self.commands.wait(execution, workspace, epoch);
-                            self.children.spawn(async move { (id, completion.await) });
-                            self.active
-                                .insert(id, command::Active { job, cancellation });
-                        }
-                        Err(error) => self.record(id, command::completed(Err(error))?).await?,
-                    }
+            self.record(id, stopped()).await?;
+        } else if let Ok(target) = target {
+            let workspace = target.workspace();
+            let epoch = target.epoch();
+            match self.commands.start(run, target) {
+                Ok(execution) => {
+                    let cancellation = Cancel::Command(execution.control());
+                    let completion = self.commands.wait(execution, workspace, epoch);
+                    self.children
+                        .spawn(async move { (id, command::completed(completion.await)) });
+                    self.active.insert(id, Active { job, cancellation });
                 }
-                Err(_) => {
-                    self.record(id, command::failed("実行する作業先が見つかりません"))
-                        .await?
-                }
+                Err(error) => self.record(id, command::completed(Err(error))?).await?,
             }
+        } else {
+            self.record(id, command::failed("実行する作業先が見つかりません"))
+                .await?;
         }
-        Ok(Some(Receipt { id, revision }))
+        Ok(Receipt { id, revision })
+    }
+
+    async fn start_agent(
+        &mut self,
+        started: Started,
+        target: Result<ScheduledTarget>,
+        deadline: Instant,
+    ) -> Result<Receipt> {
+        let stored = self.store.publish_agent(started).await?;
+        let job = stored.job_id();
+        let id = stored.id();
+        let revision = self.store.snapshot().revision();
+        if self.clients.status() != Status::Running {
+            self.record(id, stopped()).await?;
+        } else if Instant::now() >= deadline {
+            self.record(id, command::interrupted(String::new(), "実行期限"))
+                .await?;
+        } else if let Ok(target) = target {
+            let scope = PromptScope::scheduled(target, stored, deadline)?;
+            let cancellation = Cancel::Agent(scope.clone());
+            let panes = self.panes.clone();
+            self.children
+                .spawn(async move { (id, Ok(agent::run(panes, scope, deadline).await)) });
+            self.active.insert(id, Active { job, cancellation });
+        } else {
+            self.record(id, command::failed("現在のエージェントが見つかりません"))
+                .await?;
+        }
+        Ok(Receipt { id, revision })
     }
 
     async fn record(&mut self, id: Id, result: Completion) -> Result<()> {
@@ -230,7 +303,7 @@ impl Owner {
 
     async fn finished(&mut self, (id, result): Outcome) -> Result<()> {
         self.active.remove(&id).ok_or(Error::Internal)?;
-        self.record(id, command::completed(result)?).await
+        self.record(id, result?).await
     }
 
     async fn drain(&mut self) -> Result<()> {
@@ -245,7 +318,7 @@ impl Owner {
                 continue;
             };
             self.active.remove(&id);
-            match command::completed(result) {
+            match result {
                 Ok(completion) if self.clients.status() != Status::Fault => {
                     if self.record(id, completion).await.is_err() {
                         failed = true;
@@ -261,6 +334,10 @@ impl Owner {
             Ok(())
         }
     }
+}
+
+fn stopped() -> Completion {
+    command::interrupted(String::new(), "サーバーの停止")
 }
 
 async fn wait_for(candidate: Option<(UtcMillis, Id)>, current: UtcMillis) {

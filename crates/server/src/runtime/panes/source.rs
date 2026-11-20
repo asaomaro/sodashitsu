@@ -142,16 +142,38 @@ impl Source {
         scopes: &[(uuid::Uuid, u64)],
         operation: impl FnOnce(&SessionDocument) -> T,
     ) -> Result<T> {
+        self.guard_workspace_epochs(scopes, Error::Conflict, operation)
+    }
+
+    // Readonly schedule observations can begin again after a publication.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn observe_workspace<T>(
+        &self,
+        workspace: uuid::Uuid,
+        epoch: u64,
+        operation: impl FnOnce(&SessionDocument) -> T,
+    ) -> Result<T> {
+        self.guard_workspace_epochs(&[(workspace, epoch)], Error::Busy, operation)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn guard_workspace_epochs<T>(
+        &self,
+        scopes: &[(uuid::Uuid, u64)],
+        publishing: Error,
+        operation: impl FnOnce(&SessionDocument) -> T,
+    ) -> Result<T> {
         let current = self.0.current.read().map_err(|_| Error::Internal)?;
-        if self.0.publishing.load(Ordering::Acquire)
-            || scopes.iter().any(|(id, epoch)| {
-                current
-                    .workspaces
-                    .get(id)
-                    .is_none_or(|version| version.epoch != *epoch)
-            })
-        {
+        if scopes.iter().any(|(id, epoch)| {
+            current
+                .workspaces
+                .get(id)
+                .is_none_or(|version| version.epoch != *epoch)
+        }) {
             return Err(Error::Conflict);
+        }
+        if self.0.publishing.load(Ordering::Acquire) {
+            return Err(publishing);
         }
         Ok(operation(&current.document))
     }

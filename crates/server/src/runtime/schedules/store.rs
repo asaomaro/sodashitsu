@@ -16,6 +16,14 @@ pub(in crate::runtime) struct CommittedAgent {
 }
 
 impl CommittedAgent {
+    pub(super) fn job_id(&self) -> Id {
+        self.run.job_id()
+    }
+
+    pub(super) fn id(&self) -> Id {
+        self.run.id()
+    }
+
     pub(in crate::runtime) fn pane(&self) -> Id {
         self.pane
     }

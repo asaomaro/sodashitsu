@@ -29,3 +29,37 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out
 実際の公式報告ソケットと前面プロセスを使った実PTY試験が成功した。保護画面、貼り付けモード無しの改行とタブ、別runの観測、通常RESTの報告読み取り、既存の観測2枠が使用中の場合を各経路で拒否した。会話変更で旧予約の待機を終了し、次の予約は新会話を選んだ。本文を受領した後のContinuedはEnterを止め、同じ予約の権限では後の待機世代にも書けなかった。
 
 会話世代の終了通知だけを外すと会話更新後の1秒待機がElapsedとなった。一度だけ使う判定を外すと後の世代への同じ権限の二度目の入力受付に成功し、拒否の検査が失敗した。どちらの負対照も復元した。関連する既存のwork bindingの3件、実Codexの空欄と本文後の失効、および遠隔の追加入力が成功した。
+
+```text
+thread 'runtime::panes::hub::prompt_input::scheduled::tests::scheduled_current_agent_scope_requires_the_original_run_and_empty_foreground' (3818422) panicked at crates/server/src/runtime/panes/prompt_input/scheduled_tests.rs:233:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 893 filtered out; finished in 1.08s
+```
+
+```text
+thread 'runtime::panes::hub::prompt_input::scheduled::tests::scheduled_current_agent_scope_requires_the_original_run_and_empty_foreground' (3820120) panicked at crates/server/src/runtime/panes/prompt_input/scheduled_tests.rs:307:5:
+assertion failed: matches!(fixture.panes().submit_scheduled_prompt(partial.clone(),
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 893 filtered out; finished in 3.04s
+```
+
+## T4 · 通常管理、確定保存、共有枠と実端末
+
+`cargo test --offline --locked -p sodashitsu-server --lib schedule -- --test-threads=4` は23件が成功した。通常RESTで存在しないペイン、報告なし、失効Cookie、保存失敗を検証した。保存の開始を止めた状態で一覧のrevisionと履歴が不変、実PTYがゼロバイトとなり、保存の解放後に同じ割当IDで実PTYの本文とEnterを一回観測した。実PTYに16 KiBの多バイト本文と両マーカーとEnterを観測し、+1バイトはHTTP 413、物理観測枠が空かない期限切れは中断・ゼロバイトとなった。三つのコマンドと一つの指示が枠を使う間は五件目がHTTP 409、自動は待機し、枠の解放で進んだ。登録者がログアウトした後の指示を別の実行IDで実PTYに一度送った。公式Continuedの後にEnterを止めた実行は、本文を受け取った同じIDで配送不明となった。
+
+保存前に公開する負対照では、保存が止まっている間に実行中の行が見えた。
+
+```text
+thread 'runtime::schedules::agent_tests::schedule_agent_rest_delivers_only_after_the_run_commit_and_records_partial' (3849500) panicked at crates/server/src/runtime/schedules/agent_tests.rs:116:5:
+assertion `left == right` failed
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 897 filtered out; finished in 0.10s
+```
+
+Sourceの公開中を失効と扱った実装では、公開を保持している間に実行が終了した。修正後は公開中に書かず、同じ対象・同じ予約実行IDで公開後に送信できた。
+
+```text
+thread 'runtime::schedules::agent_tests::schedule_agent_waits_for_an_unrelated_source_publication' (3857220) panicked at crates/server/src/runtime/schedules/agent_tests.rs:344:5:
+assertion `left == right` failed
+  left: String("finished")
+ right: "running"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 898 filtered out; finished in 0.57s
+```

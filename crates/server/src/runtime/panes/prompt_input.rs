@@ -1,7 +1,7 @@
 //! A-local authority and admission for one current agent prompt.
 use super::{Handle, Job, Result, Slot, State, owner::PromptInput};
 use crate::runtime::{
-    Error,
+    Error, agents,
     caller::CallerGrant,
     lifecycle::Clients,
     machines::scope::Pin,
@@ -22,6 +22,8 @@ use uuid::Uuid;
 
 #[path = "prompt_input/scheduled.rs"]
 mod scheduled;
+#[cfg(test)]
+pub(in crate::runtime) use scheduled::Fixture as ScheduledPaneFixture;
 pub(in crate::runtime) use scheduled::ScheduledTarget;
 
 const READ_TIME: Duration = Duration::from_secs(2);
@@ -163,8 +165,15 @@ impl PromptScope {
         self: &Arc<Self>,
         hub: &Hub,
     ) -> Option<PromptActor> {
+        self.observe_idle_result(hub).await.ok().flatten()
+    }
+
+    pub(in crate::runtime) async fn observe_idle_result(
+        self: &Arc<Self>,
+        hub: &Hub,
+    ) -> agents::Result<Option<PromptActor>> {
         if !self.eligible() {
-            return None;
+            return Err(agents::Failure::Changed);
         }
         let kind = match self.engine {
             Engine::Claude => Kind::Claude,
@@ -175,22 +184,22 @@ impl PromptScope {
             self.location.pane.as_uuid(),
             self.location.run.as_uuid(),
         )
-        .ok()?;
+        .map_err(|_| agents::Failure::Internal)?;
         let context = hub.agent_context();
         let target = match &self.authority {
             Authority::Machine { caller, .. } => context.bind_held(caller.clone(), request),
             Authority::Scheduled(_) => context.bind_scheduled(self.clone(), request),
-        }
-        .ok()?;
-        let admission = context.admit(target).ok()?;
-        let agent = hub.observe_agent(admission).await.ok()?.agent()?;
-        (agent.kind() == kind && agent.evidence() == Evidence::ScreenIdle && self.eligible()).then(
-            || PromptActor {
-                id: agent.id(),
-                kind,
-                context,
-            },
-        )
+        }?;
+        let admission = context.admit(target)?;
+        let observation = hub.observe_agent(admission).await?;
+        Ok(observation.agent().and_then(|agent| {
+            (agent.kind() == kind && agent.evidence() == Evidence::ScreenIdle && self.eligible())
+                .then(|| PromptActor {
+                    id: agent.id(),
+                    kind,
+                    context,
+                })
+        }))
     }
 
     fn belongs_to(&self, clients: &Arc<Clients>) -> bool {

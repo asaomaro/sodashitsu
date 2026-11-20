@@ -564,3 +564,6 @@ impl Hub {
         result.map_err(|_| Error::ShutdownIncomplete)?
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::runtime) use hub::prompt_input::ScheduledPaneFixture;

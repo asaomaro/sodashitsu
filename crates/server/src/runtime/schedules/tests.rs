@@ -45,7 +45,7 @@ async fn manual(broker: &Broker, caller: &CallerGrant, job: Id) -> Id {
         .id
 }
 
-async fn until(mut condition: impl FnMut() -> bool) {
+pub(super) async fn until(mut condition: impl FnMut() -> bool) {
     tokio::time::timeout(Duration::from_secs(5), async {
         while !condition() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -62,7 +62,7 @@ fn outcome(row: &Run) -> Option<ResultKind> {
     }
 }
 
-async fn finished(broker: &Broker, id: Id) -> Arc<Document> {
+pub(super) async fn finished(broker: &Broker, id: Id) -> Arc<Document> {
     let mut changes = broker.changes();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

@@ -14,17 +14,17 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(7);
 
-struct Fixture {
-    http: AgentHttpFixture,
-    workspace: Uuid,
-    pane: Uuid,
-    run: Uuid,
+pub(in crate::runtime) struct Fixture {
+    pub(in crate::runtime) http: AgentHttpFixture,
+    pub(in crate::runtime) workspace: Uuid,
+    pub(in crate::runtime) pane: Uuid,
+    pub(in crate::runtime) run: Uuid,
     directory: PathBuf,
     reporter: PromptReporter,
 }
 
 impl Fixture {
-    async fn new() -> Self {
+    pub(in crate::runtime) async fn new() -> Self {
         let http = AgentHttpFixture::new().await;
         let directory = http.root.join("scheduled-pane");
         fs::create_dir(&directory).unwrap();
@@ -85,7 +85,12 @@ impl Fixture {
         &self.http.server.shared.panes
     }
 
-    async fn report(&self, session: &SessionId, turn: &str, activity: CodexTurnActivity) {
+    pub(in crate::runtime) async fn report(
+        &self,
+        session: &SessionId,
+        turn: &str,
+        activity: CodexTurnActivity,
+    ) {
         self.reporter
             .send(Event::CodexTurn {
                 session: session.clone(),
@@ -95,7 +100,7 @@ impl Fixture {
             .await;
     }
 
-    async fn waiting(&self, session: &SessionId, turn: &str, start: bool) {
+    pub(in crate::runtime) async fn waiting(&self, session: &SessionId, turn: &str, start: bool) {
         if start {
             self.reporter
                 .send(Event::Start {
@@ -152,7 +157,56 @@ impl Fixture {
         .unwrap()
     }
 
-    fn received(&self) -> Vec<u8> {
+    pub(in crate::runtime) async fn show_composer(&self) {
+        fs::write(self.directory.join("show-composer"), "").unwrap();
+        self.wait_terminal(|terminal| {
+            terminal["screen"].as_array().is_some_and(|rows| {
+                rows.iter().any(|line| {
+                    line.as_str()
+                        .is_some_and(|line| line.contains("? for shortcuts"))
+                })
+            })
+        })
+        .await;
+    }
+
+    pub(in crate::runtime) async fn enable_bracketed_paste(&self) {
+        fs::write(self.directory.join("enable-bracketed-paste"), "").unwrap();
+        self.wait_terminal(|terminal| terminal["bracketed_paste"] == true)
+            .await;
+    }
+
+    async fn wait_terminal(&self, predicate: impl Fn(&Value) -> bool) {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                let detail: Value = self
+                    .http
+                    .client
+                    .get(format!(
+                        "{}/api/v1/panes/{}",
+                        self.http.server.url(),
+                        self.pane
+                    ))
+                    .header("cookie", &self.http.cookie)
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                if predicate(&detail["terminal"]) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    pub(in crate::runtime) fn received(&self) -> Vec<u8> {
         fs::read(self.directory.join("received")).unwrap()
     }
 }
@@ -238,7 +292,7 @@ async fn scheduled_current_agent_scope_requires_the_original_run_and_empty_foreg
         Err(Error::Closed | Error::Conflict)
     ));
     let plain = fixture.scope(&mut store, "line one\nline two\tend").await;
-    fs::write(fixture.directory.join("show-composer"), "").unwrap();
+    fixture.show_composer().await;
     let browser = context.caller(fixture.http.secret()).unwrap();
     let one = context
         .admit(context.bind(browser.clone(), request).unwrap())
