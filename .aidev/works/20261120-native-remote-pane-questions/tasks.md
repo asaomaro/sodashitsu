@@ -1,7 +1,7 @@
 # タスク · SSH接続先のペイン質問
 
-- [ ] T1: Bの通常質問Brokerに現在のTerminalClient attachの画面を登録する。
-  対象: crates/server/src/runtime/{bridge/realm.rs,bridge/service_tests.rs,lifecycle.rs,ws.rs,ws/questions.rs,questions.rs,panes/question.rs,panes/tests/pane_questions.rs,panes/tests/pane_question_ws.rs}
+- [x] T1: Bの通常質問Brokerに現在のTerminalClient attachの画面を登録する。
+  対象: crates/server/src/runtime/{bridge/realm.rs,bridge/peer.rs,bridge/service_tests.rs,bridge/service_tests/pane_questions.rs,http.rs,lifecycle.rs,ws.rs,ws/questions.rs,questions.rs,panes/question.rs,panes/owner.rs,panes/tests/pane_questions.rs,panes/tests/pane_question_ws.rs}
   依存: なし
   AC: AC1, AC2, AC3
   点検: 通常ログイン・実TerminalClientの別、同じactorとgrantの一致、attach失効と質問の発行・公開・最初の結果。

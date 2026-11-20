@@ -30,7 +30,11 @@ const ORDINARY_INPUT_BYTES: usize = 16 * 1024;
 
 pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
     #[cfg(target_os = "linux")]
-    if _shared.actor.is_none() {
+    if _shared
+        .actor
+        .as_ref()
+        .is_none_or(|actor| actor.role() == sodashitsu_machines::control::Role::TerminalClient)
+    {
         return questions::RESPOND_BYTES;
     }
     ORDINARY_INPUT_BYTES
@@ -714,17 +718,16 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 };
                 #[cfg(target_os = "linux")]
                 if shared.actor.is_some()
-                    && (questions::handles(&request.method)
-                        || matches!(
-                            request.method,
-                            Method::DisplaySubscribe
-                                | Method::DisplayFrame
-                                | Method::DisplayAck
-                                | Method::MachinesSubscribe
-                                | Method::MachinesUnsubscribe
-                                | Method::SchedulesSubscribe
-                                | Method::SchedulesUnsubscribe
-                        ))
+                    && matches!(
+                        request.method,
+                        Method::DisplaySubscribe
+                            | Method::DisplayFrame
+                            | Method::DisplayAck
+                            | Method::MachinesSubscribe
+                            | Method::MachinesUnsubscribe
+                            | Method::SchedulesSubscribe
+                            | Method::SchedulesUnsubscribe
+                    )
                 {
                     code = 1008;
                     break;

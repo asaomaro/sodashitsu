@@ -3,7 +3,7 @@ use super::{
     endpoint::RootSnapshot,
 };
 use std::sync::{
-    Arc, Weak,
+    Arc, Mutex, Weak,
     atomic::{AtomicBool, Ordering},
 };
 use tokio::net::UnixStream;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub(crate) struct VerifiedUnixPeer {
     uid: u32,
     instance: Uuid,
-    live: Weak<AtomicBool>,
+    live: Weak<PeerState>,
 }
 impl VerifiedUnixPeer {
     pub(crate) fn uid(&self) -> u32 {
@@ -26,15 +26,40 @@ impl VerifiedUnixPeer {
     pub(crate) fn current(&self) -> bool {
         self.live
             .upgrade()
-            .is_some_and(|v| v.load(Ordering::Acquire))
+            .is_some_and(|peer| peer.open.load(Ordering::Acquire))
     }
+
+    pub(in crate::runtime) fn with_current<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        let peer = self.live.upgrade()?;
+        let _gate = peer.gate.lock().ok()?;
+        peer.open.load(Ordering::Acquire).then(effect)
+    }
+}
+struct PeerState {
+    // Auth observes this bit while holding its own lock. Only close and
+    // effects that need an ordered commit acquire the peer gate.
+    open: AtomicBool,
+    gate: Mutex<()>,
 }
 /// The real physical owner closes this at admission shutdown and retains it
 /// through actual stream/task drain. Dropping a proof does not keep a peer live.
-pub(super) struct Lifetime(Arc<AtomicBool>);
+pub(super) struct Lifetime(Arc<PeerState>);
 impl Lifetime {
     pub(super) fn close(&self) {
-        self.0.store(false, Ordering::Release);
+        let _gate = self
+            .0
+            .gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.0.open.store(false, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(super) fn try_close_for_test(&self) -> bool {
+        self.0.gate.try_lock().is_ok_and(|_gate| {
+            self.0.open.store(false, Ordering::Release);
+            true
+        })
     }
 }
 impl Drop for Lifetime {
@@ -53,7 +78,10 @@ pub(super) fn authenticate(
     if uid != root.uid || uid != current || instance.is_nil() || attach_instance != instance {
         return Err(Error::Unauthorized);
     }
-    let live = Arc::new(AtomicBool::new(true));
+    let live = Arc::new(PeerState {
+        open: AtomicBool::new(true),
+        gate: Mutex::new(()),
+    });
     Ok((
         VerifiedUnixPeer {
             uid,

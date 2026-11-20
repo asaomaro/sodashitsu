@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod operator_exec;
 mod operator_memory;
 mod operator_skill;
+mod pane_questions;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }
@@ -1011,42 +1012,6 @@ async fn detected_root_mode_identity_and_lock_damage_revoke_existing_ws_grants_n
             "corrupted namespace must not report successful normal shutdown"
         );
     }
-}
-
-#[tokio::test]
-async fn actual_terminal_client_bridge_cannot_register_for_pane_questions() {
-    use futures_util::{SinkExt, StreamExt};
-    use tokio_tungstenite::tungstenite::{
-        Message, client::IntoClientRequest, protocol::frame::coding::CloseCode,
-    };
-    let f = Fixture::new().await;
-    let mut connection = f.connection().await;
-    let realm = connection.realm(Role::TerminalClient).await;
-    let stream = connection.open(realm.realm_id, ChannelKind::Ws).await;
-    let mut request = "ws://machine.invalid/api/v1/ws"
-        .into_client_request()
-        .unwrap();
-    request
-        .headers_mut()
-        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
-    let (mut socket, response) = tokio_tungstenite::client_async(request, stream)
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 101);
-    let welcome = socket.next().await.unwrap().unwrap().into_text().unwrap();
-    let welcome: serde_json::Value = serde_json::from_str(&welcome).unwrap();
-    assert_eq!(welcome["event"], "welcome");
-    socket
-        .send(Message::Text(
-            r#"{"id":1,"method":"question_subscribe"}"#.into(),
-        ))
-        .await
-        .unwrap();
-    let closed = socket.next().await.unwrap().unwrap();
-    assert!(matches!(closed, Message::Close(Some(frame)) if frame.code == CloseCode::Policy));
-    drop(socket);
-    connection.finish().await;
-    f.finish().await;
 }
 
 #[tokio::test]

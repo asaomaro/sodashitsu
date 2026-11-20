@@ -136,9 +136,13 @@ impl BindingRun {
     }
 
     pub(in crate::runtime) fn while_current<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
-        self.send_gate
-            .while_open(|| self.is_live().then(effect))
-            .flatten()
+        let _guard = self.lock_current()?;
+        Some(effect())
+    }
+
+    pub(in crate::runtime) fn lock_current(&self) -> Option<impl Drop + '_> {
+        let guard = self.send_gate.lock_open()?;
+        self.is_live().then_some(guard)
     }
 
     fn is_live(&self) -> bool {

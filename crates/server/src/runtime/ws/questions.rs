@@ -78,23 +78,29 @@ fn require(subscription: &Option<Subscription>) -> Result<&Screen, Error> {
         .ok_or(Error::Unauthorized)
 }
 
+fn subscribe(
+    shared: &Shared,
+    lease: &ClientLease,
+    subscription: &mut Option<Subscription>,
+) -> Result<(), Error> {
+    if subscription.is_none() {
+        let grant = lease.grant(&shared.auth)?;
+        let screen = match &shared.actor {
+            Some(actor) => shared.questions.register_bridged(grant, actor)?,
+            None => shared.questions.register(grant)?,
+        };
+        let changes = screen.changes();
+        *subscription = Some(Subscription { screen, changes });
+    }
+    Ok(())
+}
+
 fn command(
     method: Method,
     params: Option<Value>,
     subscription: &mut Option<Subscription>,
-    shared: &Shared,
-    lease: &ClientLease,
 ) -> Result<Value, Error> {
     match method {
-        Method::QuestionSubscribe if params.is_none() => {
-            if subscription.is_none() {
-                let screen = shared.questions.register(lease.grant(&shared.auth)?)?;
-                let changes = screen.changes();
-                *subscription = Some(Subscription { screen, changes });
-            }
-            list(subscription)
-        }
-        Method::QuestionList if params.is_none() => list(subscription),
         Method::QuestionUnsubscribe if params.is_none() => {
             *subscription = None;
             Ok(json!({"unsubscribed":true}))
@@ -104,7 +110,19 @@ fn command(
             let id = parse_id(&params.id).ok_or(Error::InvalidInput)?;
             let run = parse_id(&params.run_id).ok_or(Error::InvalidInput)?;
             let answers = match (params.action, params.answers) {
-                (AnswerAction::Answer, Some(answers)) => Some(answers),
+                (AnswerAction::Answer, Some(answers)) => {
+                    sodashitsu_protocol::json::validate(
+                        &answers,
+                        sodashitsu_protocol::json::Limits {
+                            input_bytes: ANSWER_BYTES,
+                            output_bytes: ANSWER_BYTES,
+                            max_depth: 8,
+                            max_nodes: 4096,
+                        },
+                    )
+                    .map_err(|_| Error::ObservationLimit)?;
+                    Some(answers)
+                }
                 (AnswerAction::Cancel, None) => None,
                 _ => return Err(Error::InvalidInput),
             };
@@ -113,10 +131,6 @@ fn command(
         }
         _ => Err(Error::InvalidInput),
     }
-}
-
-fn list(subscription: &Option<Subscription>) -> Result<Value, Error> {
-    Ok(json!({"questions":require(subscription)?.list()?}))
 }
 
 pub(super) async fn handle(
@@ -128,6 +142,33 @@ pub(super) async fn handle(
 ) -> Result<(), ()> {
     let id = request.id;
     let result = match request.method {
+        method @ (Method::QuestionSubscribe | Method::QuestionList) if request.params.is_none() => {
+            let prepared = if matches!(method, Method::QuestionSubscribe) {
+                subscribe(shared, lease, subscription)
+            } else {
+                Ok(())
+            };
+            match prepared.and_then(|()| require(subscription)) {
+                Ok(screen) => {
+                    wait_writer(socket, lease).await?;
+                    match screen.with_list(|questions| {
+                        let encoded = encode(
+                            &json!({"id":id,"result":{"questions":questions}}),
+                            FRAME_BYTES,
+                        )
+                        .map_err(|_| Error::ObservationLimit)?;
+                        Pin::new(&mut *socket)
+                            .start_send(Message::Text(encoded.into()))
+                            .map_err(|_| Error::Closed)
+                    }) {
+                        Ok(()) => return flush(socket, lease).await,
+                        Err(Error::Closed) => return Err(()),
+                        Err(error) => Err(error),
+                    }
+                }
+                Err(error) => Err(error),
+            }
+        }
         Method::QuestionRead => {
             let prepared = read_id(request.params).and_then(|question| {
                 let screen = require(subscription)?;
@@ -155,7 +196,7 @@ pub(super) async fn handle(
                 Err(error) => Err(error),
             }
         }
-        other => command(other, request.params, subscription, shared, lease),
+        other => command(other, request.params, subscription),
     };
     let reply = match result {
         Ok(body) => json!({"id":id,"result":body}),

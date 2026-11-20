@@ -40,6 +40,10 @@ impl WeakActor {
         self.0.upgrade().is_some_and(|actor| Actor(actor).current())
     }
 
+    pub(in crate::runtime) fn with_attachment<T>(&self, publish: impl FnOnce() -> T) -> Option<T> {
+        Actor(self.0.upgrade()?).with_attachment(publish)
+    }
+
     pub(in crate::runtime) fn belongs_to(&self, actor: &Actor) -> bool {
         self.0
             .upgrade()
@@ -70,6 +74,20 @@ impl Actor {
             && !*self.0.closed.borrow()
             && self.0.auth.verify_session(Some(&self.0.secret))
     }
+    /// Order one synchronous effect with detaching this physical actor.
+    pub(in crate::runtime) fn with_attachment<T>(&self, publish: impl FnOnce() -> T) -> Option<T> {
+        self.0
+            .peer
+            .with_current(|| {
+                let closed = self.0.closed.borrow();
+                if *closed || self.0.sealed.load(Ordering::Acquire) {
+                    return None;
+                }
+                Some(publish())
+            })
+            .flatten()
+    }
+
     pub(in crate::runtime) fn secret(&self) -> Option<Secret> {
         self.current().then(|| self.0.secret.clone())
     }

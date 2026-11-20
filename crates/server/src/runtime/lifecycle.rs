@@ -29,11 +29,13 @@ impl RunSendGate {
     }
 
     pub(in crate::runtime) fn while_open<T>(&self, poll: impl FnOnce() -> T) -> Option<T> {
-        let closed = self.closed.lock().ok()?;
-        if *closed {
-            return None;
-        }
+        let _guard = self.lock_open()?;
         Some(poll())
+    }
+
+    pub(in crate::runtime) fn lock_open(&self) -> Option<impl Drop + '_> {
+        let closed = self.closed.lock().ok()?;
+        (!*closed).then_some(closed)
     }
 
     #[cfg(test)]
@@ -281,7 +283,11 @@ impl ConnectionGrant {
     }
     #[cfg(target_os = "linux")]
     pub fn is_normal_for(&self, clients: &Arc<Clients>) -> bool {
-        Arc::ptr_eq(&self.clients, clients) && !self.secret.is_bridge()
+        self.belongs_to(clients) && !self.secret.is_bridge()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
+        Arc::ptr_eq(&self.clients, clients)
     }
     pub fn check_session(&self, secret: &Secret) -> Result<()> {
         if verifier(secret) != verifier(&self.secret) {

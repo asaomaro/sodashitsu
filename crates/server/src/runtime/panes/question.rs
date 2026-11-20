@@ -54,6 +54,19 @@ impl QuestionAuthor {
         self.run.is_current()
     }
 
+    pub(in crate::runtime) fn while_current<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        self.run.while_current(effect)
+    }
+
+    pub(in crate::runtime) fn lock_current(&self) -> Option<impl Drop + '_> {
+        self.run.lock_current()
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn run_unlocked_for_test(&self) -> bool {
+        self.run.send_gate.unlocked_for_test()
+    }
+
     pub(in crate::runtime) fn origin(&self) -> &QuestionOrigin {
         &self.origin
     }
