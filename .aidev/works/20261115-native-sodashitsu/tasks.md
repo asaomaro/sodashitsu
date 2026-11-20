@@ -190,3 +190,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、接続先Bの固定プロジェクトの未コミット差分を受け入れた。** 現行端末Actorから、ステージ済み・未ステージの差分と指定ファイルの未追跡本文を読み取れる。固定ルートFDとGitの処理枠を共有する。コミット `7615192` の配布用検証でRust延べ207件、Node.js SDK 14件、実プロセス結合6種、修正後 `3b8b3e1` で実ブリッジ17件と差分経路の実OpenSSH試験が通過した。独立再レビューの残指摘は0件。担当ペインのCLIへの結線を続ける。 [検証記録](../20261120-native-machine-operator-project-git-worktree-diff-b/test-result.md)
 
 **T7で、操作元Aの担当ペインから接続先Bの未コミット差分を取得できるようにした。** `sodactl work git diff` はステージ済み・未ステージの差分と、指定した未追跡テキストを取得する。配布用 `b4cc121` のRust 210件、Node.js SDK 14件、実プロセス結合6種が通過した。修正 `39544ae` でRust 5件、実OpenSSHの4つの実PTYで差分取得24件を確認した。引数がオプションと紛らわしい場合は拒否し、対応するファイル名は明示できる。独立R2は必須・推奨0件。次にBの固定プロジェクトの履歴を進める。 [利用手順](../../../docs/operator-requests.md#接続先の未コミット差分を確認する) [検証記録](../20261120-native-machine-operator-project-git-worktree-diff-a/test-result.md)
+
+**T7で、接続先Bの固定プロジェクトのGit履歴を受け入れた。** 元の依頼に対応する端末Actorから、通常Gitと同じ履歴を固定範囲から最大150件返す。隣接コミットを除き、該当する151件目で打ち切りを示す。リポジトリの実体または不存在と固定PJを公開前に再照合する。配布用 `1379a48` でRust延べ221件、Node.js SDK 14件、実プロセス結合6種が通過した。実OpenSSHを通した両SDKの履歴と通常履歴が一致し、独立最終レビューは指摘0件。次に操作元Aの担当ペインへ結線する。 [検証記録](../20261120-native-machine-operator-project-git-history-b/test-result.md)
