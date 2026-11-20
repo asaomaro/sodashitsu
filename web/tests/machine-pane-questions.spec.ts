@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { binary, input, output, root } from './harness';
+import { binary, input, output, root, tabTo } from './harness';
+import { questionPng, questionWav } from './fixtures/question-media';
 
 interface Ready {
   url: string;
@@ -160,14 +161,15 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
       expect(Buffer.from(await served.arrayBuffer()).equals(saved)).toBe(true);
     }
     const sodactl = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
-    async function launch(target: 'A' | 'B', title: string, timeout = 15_000) {
+    async function launch(target: 'A' | 'B', title: string, timeout = 15_000,
+      questions: unknown[] = fields, view?: unknown) {
       const id = randomUUID();
       const directory = target === 'A' ? fixture.aDirectory : fixture.bDirectory;
       const form = join(directory, id + '.json');
       const result = join(directory, id + '.result');
       const temporary = result + '.tmp';
       const pid = join(directory, id + '.pid');
-      await writeFile(form, JSON.stringify({ title, questions: fields }), { mode: 0o600 });
+      await writeFile(form, JSON.stringify({ title, questions, ...(view === undefined ? {} : { view }) }), { mode: 0o600 });
       await writeFile(join(directory, id + '.sh'), [
         '#!/bin/sh',
         `test -z "\${SODA_TOKEN+x}\${SODA_SESSION+x}" || exit 90`,
@@ -195,6 +197,18 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     const aPage = await aContext.newPage();
     const bPage = await bContext.newPage();
     const aWire = trace(aPage), bWire = trace(bPage);
+    const foreignMediaID = 4_000_000_004;
+    let localServer: WebSocketRoute | undefined;
+    let foreignMediaReply: Packet | undefined;
+    await aPage.routeWebSocket('**/api/v1/ws', socket => {
+      const server = socket.connectToServer();
+      localServer = server;
+      server.onMessage(message => {
+        const value = typeof message === 'string' ? packet(message) : {};
+        if (value.id === foreignMediaID) foreignMediaReply = value;
+        else socket.send(message);
+      });
+    });
     let dropReceipt = false;
     let receiptID: number | undefined;
     let sentAnswer: unknown;
@@ -269,7 +283,18 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect(input(bPage)).toBeFocused();
 
     const aQuestion = await launch('A', 'Aだけの質問');
-    const bQuestion = await launch('B', 'Bだけの質問', 30_000);
+    const image = Buffer.concat([questionPng, Buffer.alloc(512 * 1024)]);
+    await writeFile(join(fixture.bDirectory, 'b-only.png'), image);
+    await writeFile(join(fixture.bDirectory, 'b-only.wav'), questionWav());
+    await writeFile(join(fixture.bDirectory, 'b-only.md'), '# 接続先だけの成果物\n\n`Bの文面`\n');
+    const remoteFields = [
+      ...fields,
+      { id: 'preview', type: 'multi', label: '接続先の確認', required: false, options: [
+        { value: 'b', label: 'Bの画像と音声', image: './b-only.png', audio: './b-only.wav' },
+      ] },
+    ];
+    const remoteView = { file: './b-only.md', title: 'Bの成果物' };
+    const bQuestion = await launch('B', 'Bだけの質問', 30_000, remoteFields, remoteView);
     await aPage.bringToFront();
     await expect(questionHeading(aPage, 'Aだけの質問')).toBeVisible();
     await bPage.bringToFront();
@@ -284,6 +309,32 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     expect(aOrigin.origin.run_id).not.toBe(bOrigin.origin.run_id);
     await expect(questionDialog(aPage).locator('[data-question-origin]')).toContainText(fixture.aPane.slice(0, 8));
     await expect(questionDialog(bPage).locator('[data-question-origin]')).toContainText(fixture.bPane.slice(0, 8));
+    const bImage = questionDialog(bPage).getByRole('img', { name: 'Bの画像と音声' });
+    await expect(bImage).toHaveAttribute('src', /^blob:/);
+    await expect.poll(() => bImage.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(1);
+    const bView = questionDialog(bPage).frameLocator('iframe');
+    await expect(bView.getByRole('heading', { name: '接続先だけの成果物' })).toBeVisible();
+    const bMedia = bWire.replies(true, 'question_media_read')
+      .map(frame => frame.result as { question_id: string; run_id: string; media_id: number; offset: number });
+    expect(bMedia.filter(item => item.media_id === 0).map(item => item.offset)).toEqual([0, 512 * 1024]);
+    expect(new Set(bMedia.map(item => item.media_id)).size).toBe(3);
+    expect(bMedia.every(item => item.question_id === bOrigin.id && item.run_id === bOrigin.origin.run_id)).toBe(true);
+    expect(JSON.stringify(bWire.replies(true, 'question_read'))).not.toMatch(/b-only\.(?:png|wav|md)/);
+    expect(aWire.sent('question_media_read')).toHaveLength(0);
+    localServer!.send(JSON.stringify({ id: foreignMediaID, method: 'question_media_read', params: {
+      question_id: bOrigin.id, run_id: bOrigin.origin.run_id, media_id: 0, offset: 0,
+    } }));
+    await expect.poll(() => foreignMediaReply?.error?.code).toBe('not_found');
+    expect(foreignMediaReply).not.toHaveProperty('result');
+    const clip = questionDialog(bPage).locator('audio[aria-label="Bの画像と音声 の音声"]');
+    await expect(clip).toHaveAttribute('src', /^blob:/);
+    await tabTo(bPage, clip);
+    await bPage.keyboard.press('Space');
+    await expect.poll(() => clip.evaluate(node => (node as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+    expect(await clip.evaluate(node => (node as HTMLAudioElement).paused)).toBe(false);
+    await bPage.keyboard.press('Space');
+    await expect.poll(() => clip.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
+    expect(await bQuestion.result()).toBeNull();
     const aList = listedQuestions(aWire, false), bList = listedQuestions(bWire, true);
     expect(aList).toContainEqual(aOrigin);
     expect(bList).toContainEqual(bOrigin);
@@ -338,12 +389,24 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect(output(bPage)).not.toContainText('操操操操');
     expect(answersFromVue()).toHaveLength(1);
 
-    const pending = await launch('B', 'SSH切断後にも残る', 30_000);
+    const pending = await launch('B', 'SSH切断後にも残る', 30_000, remoteFields, remoteView);
     await expect(questionHeading(bPage, 'SSH切断後にも残る')).toBeVisible();
+    await expect(bImage).toHaveAttribute('src', /^blob:/);
+    const beforeReconnect = (await bImage.getAttribute('src'))!;
     await editor(bPage, '文面').fill('未送信の下書き');
     command({ action: 'disconnect' });
     await expect.poll(() => bWire.registrations(true), { timeout: 20_000 }).toBe(2);
     await expect(editor(bPage, '文面')).toHaveValue('');
+    await expect(bImage).toHaveAttribute('src', /^blob:/);
+    expect(await bImage.getAttribute('src')).not.toBe(beforeReconnect);
+    const priorImageLoads = await bPage.evaluate(url => new Promise(resolve => {
+      const probe = new Image();
+      probe.onload = () => resolve(true);
+      probe.onerror = () => resolve(false);
+      probe.src = url;
+    }), beforeReconnect);
+    expect(priorImageLoads).toBe(false);
+    await expect(bView.getByRole('heading', { name: '接続先だけの成果物' })).toBeVisible();
     expect(await pending.result()).toBeNull();
     await editor(bPage, '文面').fill('復旧後の回答');
     await editor(bPage, '補足').fill('現在の接続');

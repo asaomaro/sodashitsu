@@ -5,30 +5,12 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
-import { create, frames, input, login, root, state, test, type Harness } from './harness';
+import { create, frames, input, login, root, state, tabTo, test, type Harness } from './harness';
+import { questionPng as png, questionWav as wav } from './fixtures/question-media';
 
 const sodactl = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
 const shell = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 const questionDialog = (page: Page) => page.getByRole('dialog', { name: 'ペインからの質問' });
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGT0AAAAASUVORK5CYII=', 'base64');
-
-function wav(): Buffer {
-  const samples = 8000;
-  const wave = Buffer.alloc(44 + samples, 128);
-  wave.write('RIFF', 0);
-  wave.writeUInt32LE(wave.length - 8, 4);
-  wave.write('WAVEfmt ', 8);
-  wave.writeUInt32LE(16, 16);
-  wave.writeUInt16LE(1, 20);
-  wave.writeUInt16LE(1, 22);
-  wave.writeUInt32LE(samples, 24);
-  wave.writeUInt32LE(samples, 28);
-  wave.writeUInt16LE(1, 32);
-  wave.writeUInt16LE(8, 34);
-  wave.write('data', 36);
-  wave.writeUInt32LE(samples, 40);
-  return wave;
-}
 
 async function openProbeServer(observe: (request: IncomingMessage) => void) {
   const server = createServer((request, reply) => {
@@ -320,14 +302,16 @@ test('actual pane files render inline and beside choices, play audio, and retire
     await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
   }
   expect((await inline.boundingBox())?.height).toBe(112);
-  await dialog.getByRole('radio', { name: '手元の画像' }).check();
   const audio = dialog.locator('audio[aria-label="手元の画像 の音声"]');
   await expect(audio).toHaveAttribute('src', /^blob:/);
-  await audio.evaluate(element => (element as HTMLAudioElement).play());
+  await tabTo(page, audio);
+  await page.keyboard.press('Space');
   await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
-  await audio.evaluate(element => (element as HTMLAudioElement).pause());
-  expect(await audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+  expect(await audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(false);
+  await page.keyboard.press('Space');
+  await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
   expect(await run.result()).toBeNull();
+  await dialog.getByRole('radio', { name: '手元の画像' }).check();
   expect(urls.some(url => url.includes('private-preview.png'))).toBe(false);
   const observed = wire.sent.filter(frame => frame.method === 'question_media_read')
     .map(frame => frame.params as { media_id: number; offset: number });

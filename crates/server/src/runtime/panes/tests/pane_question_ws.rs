@@ -231,6 +231,107 @@ async fn media_read_is_current_and_its_references_keep_capacity_until_the_final_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_question_returns_attachment_capacity_for_each_terminal_outcome() {
+    use sodashitsu_protocol::pane_question::MEDIA_FILE_BYTES;
+
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let _ = screen.call("question_subscribe", None).await;
+    let capacity = &f.server.shared.questions.media;
+    let available = capacity.available_bytes();
+    let path = f.root.join("limit.png");
+    let mut image = vec![0; MEDIA_FILE_BYTES];
+    image[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    std::fs::write(&path, image).unwrap();
+
+    for finish in ["answer", "cancel", "timeout", "disconnect", "stop"] {
+        let timeout = if finish == "timeout" { 1500 } else { 10_000 };
+        let definition = json!({"timeout_ms":timeout,"form":{
+            "title":"At the file limit", "questions":[{
+                "id":"q","label":"Q","type":"single","required":true,
+                "options":[{"value":"p","label":"P","image":path}]
+            }]
+        }});
+        let peer = ask(&f, f.pane, format!("{definition}\n").as_bytes(), true).await;
+        let id = tokio::time::timeout(WAIT, async {
+            loop {
+                let list = screen.call("question_list", None).await;
+                if let Some(entry) = list["result"]["questions"].get(0) {
+                    break entry["id"].clone();
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(capacity.available_bytes(), available - MEDIA_FILE_BYTES);
+        let detail = screen.call("question_read", Some(json!({"id":id}))).await;
+        assert_eq!(
+            detail["result"]["presentation"]["media"][0]["bytes"],
+            MEDIA_FILE_BYTES
+        );
+
+        let expected = match finish {
+            "answer" | "cancel" => {
+                let mut input = json!({"id":id,"run_id":f.run,"action":finish});
+                if finish == "answer" {
+                    input["answers"] = json!({"q":"p"});
+                }
+                let reply = screen.call("question_respond", Some(input)).await;
+                assert_eq!(reply["result"]["accepted"], true);
+                if finish == "answer" {
+                    json!({"status":"answered","answers":{"q":"p"}})
+                } else {
+                    json!({"status":"cancelled","reason":"screen_cancelled"})
+                }
+            }
+            "timeout" => json!({"status":"timeout"}),
+            "disconnect" => Value::Null,
+            "stop" => {
+                let reply = f
+                    .client
+                    .post(format!("{}/api/v1/panes/{}/stop", f.server.url(), f.pane))
+                    .header("cookie", &f.cookie)
+                    .header("soda-connection-id", &screen.id)
+                    .header("soda-run-id", f.run.to_string())
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(reply.status(), StatusCode::OK);
+                json!({"status":"cancelled","reason":"pane_ended"})
+            }
+            _ => unreachable!(),
+        };
+        if expected.is_null() {
+            drop(peer);
+        } else {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&read(peer).await).unwrap(),
+                expected
+            );
+        }
+        tokio::time::timeout(WAIT, async {
+            while capacity.available_bytes() != available {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let expired = screen
+            .call(
+                "question_media_read",
+                Some(json!({
+                    "question_id":id,"run_id":f.run,"media_id":0,"offset":0
+                })),
+            )
+            .await;
+        assert_eq!(expired["error"]["code"], "not_found", "{finish}");
+    }
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_question_websockets_compete_without_leaking_to_unregistered_screens() {
     let f = AgentHttpFixture::new().await;
     let mut a = Socket::open(&f, &f.cookie).await;

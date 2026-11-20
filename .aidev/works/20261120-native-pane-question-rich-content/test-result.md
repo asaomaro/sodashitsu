@@ -209,3 +209,10 @@ Error: element(s) not found
 - Vue型検査と配布ビルド、および実CLIとChromiumの16件が成功した。Markdownの文字とMermaidの実SVG、型別タブ、モバイル幅、キーボード、HTMLの枠内実行、WebRTCと外部資源の拒否を確認した。
 - 枠を別の文書に移動すると本文の送信は一回で止まり、親の質問は保留された。同一オリジンの実要求にCookieとRefererは含まれず、別オリジンへの移動は `frame-src` で拒否された。
 - `sha256sum` で同梱したMarkedとMermaidが `SOURCE.json` の記録と一致した。Mermaid配布元の空白も保持する。
+- Rustの配布資産・CSPの試験5件が成功した。
+
+## T7 結果
+
+- 隔離したAと実SSHのBを使うChromium試験が成功した。BにだけあるPNGを2分割で受け取り、WAVとMarkdownを表示し、元のCLIに結果を返した。Aの登録済みWSから同じ質問・run・媒体の組を指定すると `not_found` が返り、本文は返らなかった。実SSH切断後は古いBlobを画像として読み込めず、現在の質問は取得し直した画像とMarkdownを表示した。
+- ローカルとSSHのChromiumでTabで音声コントロールへ移動し、Spaceで再生位置が進み、もう一度押すと停止した。どちらの操作でも質問は保留された。
+- 実Unix・WSの容量試験は、8MiBちょうどの添付を回答、取消、期限、CLI切断、元run停止で閉じた。各終端で同じ量の容量が戻り、以前の質問からの分割読み込みは拒否された。最後の元run停止の前まで同じ上限で再受付を確認した。

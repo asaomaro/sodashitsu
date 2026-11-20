@@ -44,7 +44,7 @@
       依存: T5
       AC: AC3, AC4, AC-I2, AC-I3, AC-I4, AC-I5
       点検: 外部・親・同一サービスへの要求と再ナビゲーション、MarkdownとMermaid、親のTabとフォーカス、767pxの配置。配信・隔離枠を備えたコミットで `view` をCLIとBの両方で有効化する。
-- [ ] T7: 実CLI・ローカルとSSHのChromiumで一連を検証し、現行の使い方を加える。
+- [x] T7: 実CLI・ローカルとSSHのChromiumで一連を検証し、現行の使い方を加える。
       対象: `web/tests/{pane-questions,machine-pane-questions}.spec.ts` と各ファイルの isolate fixture、`web/playwright.{pane-questions,machine}.config.ts`、`docs/sodactl.md` / 調査「配信と隔離画面」
       依存: T1, T2, T3, T4, T5, T6
       AC: AC1, AC2, AC3, AC4, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

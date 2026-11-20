@@ -30,3 +30,6 @@
 - T6 R1 [should] HTML書き込みによる二回目のloadと即時遷移を区別するため、元のポートで新しい照合値の返信を待つ。失効時は枠を閉じ、枠にあったフォーカスをタブへ戻す。 [conv:regression-negative-control]
 - T6 R1 [should] 外部遷移では到達可能な別サービスに向かう要求が `frame-src` で拒否されることと、実HTTPでゼロ件を観測する。同一オリジンへの遷移は実ブラウザーの要求ヘッダーを別途確認する。 [conv:e2e-observe-browser]
 - T6 R2 · 指摘0件。
+- cross R1 [should] 登録済みのAからBの質問・run・媒体IDを指定して拒否を観測する。実SSHの切断で以前のBlob URLが使えなくなり、再接続後の表示は新しい取得に基づくことを確認する。 [conv:e2e-observe-browser]
+- cross R1 [should] 音声はTabとSpaceの実キー入力から操作し、再生位置と一時停止、CLIの保留を観測する。 [conv:e2e-observe-browser]
+- cross R2 · 指摘0件。
