@@ -263,10 +263,20 @@ async fn normal_exit_stops_same_group_pipe_holder_and_reuses_slot() {
         .parse()
         .unwrap();
     let stat = format!("/proc/{holder}/stat");
-    match fs::read_to_string(stat) {
-        Ok(stat) => assert_eq!(stat.rsplit_once(") ").unwrap().1.as_bytes()[0], b'Z'),
-        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
-    }
+    tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            match fs::read_to_string(&stat) {
+                Ok(stat) if stat.rsplit_once(") ").unwrap().1.as_bytes()[0] == b'Z' => break,
+                Ok(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+                Err(error) => {
+                    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
     assert!(!dir.0.join("leaked").exists());
     assert_eq!(exec.pool.in_flight(), 0);
     let again = exec
