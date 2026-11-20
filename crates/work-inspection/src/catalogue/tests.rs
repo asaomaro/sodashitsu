@@ -709,3 +709,134 @@ async fn long_ancestor_roots_reserve_rule_guards_and_return_finite_partial() {
     }
     assert!(partial);
 }
+
+#[tokio::test]
+async fn fixed_project_excludes_parent_and_configured_sources_without_changing_normal_discovery() {
+    let t = Temp::new();
+    t.skill("pj/scope/.agents/skills/shared/SKILL.md", "same");
+    t.skill("pj/.agents/skills/parent/SKILL.md", "same");
+    t.skill("home/.agents/skills/home/SKILL.md", "same");
+    t.skill("admin/system/SKILL.md", "same");
+    t.skill("pj/scope/.claude/skills/own/SKILL.md", "claude-only");
+    t.skill("pj/.claude/skills/parent/SKILL.md", "claude-only");
+    t.skill("pj/adjacent/.agents/skills/adjacent/SKILL.md", "same");
+    t.write("pj/AGENTS.md", "parent rule");
+    t.write("pj/scope/AGENTS.md", "fixed rule");
+    t.write(
+        "pj/scope/.agents/skills/shared/references/example.md",
+        "fixed resource",
+    );
+    let fixed = t.pj().join("scope");
+    t.write("pj/scope/CLAUDE.md", "fixed claude rule");
+    symlink(
+        t.0.join("home/.agents/skills/home/SKILL.md"),
+        fixed.join(".agents/skills/shared/references/escape.md"),
+    )
+    .unwrap();
+    symlink(
+        t.0.join("home/.agents/skills/home"),
+        fixed.join(".agents/skills/shared/references/alias"),
+    )
+    .unwrap();
+    let config = TrustedSources::new(Some(t.0.join("home")), None, None, Some(t.0.join("admin")));
+    run(move |ctx| {
+        let p = sodashitsu_workspace_files::project(ctx, &fixed)?;
+        let ordinary = inspect(ctx, p.clone(), Kind::Codex, &config, cutoff())?;
+        let normal = reply(&ordinary);
+        assert_eq!(normal.skills().len(), 4);
+        assert!(
+            normal
+                .skills()
+                .iter()
+                .any(|item| item.source().role() == &Role::Admin)
+        );
+        assert_eq!(normal.rules().len(), 2);
+
+        let catalogue = inspect_fixed(ctx, p.clone(), Kind::Codex, cutoff())?;
+        let found = reply(&catalogue);
+        let [skill] = found.skills().as_slice() else {
+            panic!("fixed project has exactly one skill");
+        };
+        assert_eq!(skill.path().as_str(), "shared/SKILL.md");
+        assert_eq!(*skill.source().role(), Role::Project);
+        assert_eq!(*skill.source().ancestor(), Some(0));
+        let [rule] = found.rules().as_slice() else {
+            panic!("fixed project has exactly one rule");
+        };
+        assert_eq!(rule.path().as_str(), "AGENTS.md");
+        let read_entry =
+            |candidate_id| crate::ReadRequest::new(*found.catalogue_id(), candidate_id, None);
+        let rules = crate::read(ctx, &catalogue, &read_entry(*rule.id())?)?;
+        assert_eq!(rules.text().as_str(), "fixed rule");
+        let selected = read_entry(*skill.id())?;
+        let main = crate::read(ctx, &catalogue, &selected)?;
+        assert_eq!(
+            main.text().as_str(),
+            "---\nname: same\ndescription: test\n---\nBody\n"
+        );
+        let resource = crate::ReadRequest::new(
+            *found.catalogue_id(),
+            *skill.id(),
+            Some(FilePath::parse("references/example.md")?),
+        )?;
+        let resource = crate::read(ctx, &catalogue, &resource)?;
+        assert_eq!(resource.text().as_str(), "fixed resource");
+        for path in ["references/escape.md", "references/alias/SKILL.md"] {
+            let linked = crate::ReadRequest::new(
+                *found.catalogue_id(),
+                *skill.id(),
+                Some(FilePath::parse(path)?),
+            )?;
+            assert!(crate::read(ctx, &catalogue, &linked).is_err());
+        }
+
+        let source = fixed.join(".agents/skills/shared");
+        let original = fixed.join("original-skill");
+        let replacement = fixed.join("replacement-skill");
+        fs::rename(&source, &original).unwrap();
+        fs::create_dir(&source).unwrap();
+        fs::write(
+            source.join("SKILL.md"),
+            "---\nname: same\ndescription: test\n---\nReplacement\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            crate::read(ctx, &catalogue, &selected),
+            Err(Error::Changed)
+        ));
+        fs::rename(&source, &replacement).unwrap();
+        fs::rename(&original, &source).unwrap();
+        let refreshed = inspect_fixed(ctx, p.clone(), Kind::Codex, cutoff())?;
+        let recap = reply(&refreshed);
+        let current =
+            crate::ReadRequest::new(*recap.catalogue_id(), *recap.skills()[0].id(), None)?;
+        assert_eq!(crate::read(ctx, &refreshed, &current)?.text(), main.text());
+
+        let claude = inspect_fixed(ctx, p, Kind::Claude, cutoff())?;
+        let found = reply(&claude);
+        let [skill] = found.skills().as_slice() else {
+            panic!("one Claude skill")
+        };
+        assert_eq!(skill.path().as_str(), "own/SKILL.md");
+        let [rule] = found.rules().as_slice() else {
+            panic!("one Claude rule")
+        };
+        assert_eq!(rule.path().as_str(), "CLAUDE.md");
+        let query = |item| crate::ReadRequest::new(*found.catalogue_id(), item, None);
+        assert_eq!(
+            crate::read(ctx, &claude, &query(*rule.id())?)?
+                .text()
+                .as_str(),
+            "fixed claude rule"
+        );
+        assert_eq!(
+            crate::read(ctx, &claude, &query(*skill.id())?)?
+                .text()
+                .as_str(),
+            "---\nname: claude-only\ndescription: test\n---\nBody\n",
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

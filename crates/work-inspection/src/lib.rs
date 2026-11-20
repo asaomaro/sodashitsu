@@ -7,7 +7,7 @@ pub mod limits;
 pub mod metadata;
 mod read;
 mod sources;
-pub use catalogue::{Catalogue, inspect};
+pub use catalogue::{Catalogue, inspect, inspect_fixed};
 pub use contract::*;
 pub use read::read;
 pub use sodashitsu_workspace_files::{Error, Expiry, FilePath, Id, Result, Text, Version};

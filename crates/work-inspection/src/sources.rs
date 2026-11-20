@@ -177,6 +177,30 @@ fn configured(
     }
     Ok(())
 }
+fn project_plan(project: ProjectSpec, ancestor: u32, kind: Kind) -> Result<Plan> {
+    let skills = match kind {
+        Kind::Codex => ".agents/skills",
+        Kind::Claude => ".claude/skills",
+    };
+    plan(
+        project,
+        Source::new(Role::Project, Some(ancestor))?,
+        skills,
+        "",
+        true,
+        kind,
+    )
+}
+
+pub(crate) fn fixed_project(project: &ProjectSpec, kind: Kind) -> Result<Plans> {
+    Ok(Plans {
+        plans: vec![project_plan(project.clone(), 0, kind)?],
+        diagnostics: vec![],
+        boundary: vec![],
+        absent: vec![],
+    })
+}
+
 pub(crate) fn discover(
     ctx: &Context,
     pj: &ProjectSpec,
@@ -244,17 +268,7 @@ pub(crate) fn discover(
             .push((DiagnosticCode::InvalidSource, config.invalid));
     }
     for (level, p) in ancestors.into_iter().enumerate() {
-        out.plans.push(plan(
-            p,
-            Source::new(Role::Project, Some(level as u32))?,
-            match kind {
-                Kind::Codex => ".agents/skills",
-                Kind::Claude => ".claude/skills",
-            },
-            "",
-            true,
-            kind,
-        )?);
+        out.plans.push(project_plan(p, level as u32, kind)?);
     }
     if kind == Kind::Codex {
         if let Some(home) = &config.home {

@@ -1,6 +1,6 @@
 # タスク — 担当から固定Bの規約・スキルを読む
 
-- [ ] T1: 固定範囲だけを使う既存スキャナと読み取りの入口を作る。
+- [x] T1: 固定範囲だけを使う既存スキャナと読み取りの入口を作る。
   依存: なし
   AC: AC1, AC2, AC3
   対象: crates/work-inspection/src/{sources,catalogue,read} と既存試験。

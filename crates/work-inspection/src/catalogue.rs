@@ -450,6 +450,27 @@ pub fn inspect(
     cutoff: Instant,
 ) -> Result<Catalogue> {
     let plans = sources::discover(ctx, &project, kind, config)?;
+    inspect_plans(ctx, project, kind, plans, cutoff)
+}
+
+/// Inspect candidates only inside the already chosen project root.
+pub fn inspect_fixed(
+    ctx: &Context,
+    project: ProjectSpec,
+    kind: Kind,
+    cutoff: Instant,
+) -> Result<Catalogue> {
+    let plans = sources::fixed_project(&project, kind)?;
+    inspect_plans(ctx, project, kind, plans, cutoff)
+}
+
+fn inspect_plans(
+    ctx: &Context,
+    project: ProjectSpec,
+    kind: Kind,
+    plans: sources::Plans,
+    cutoff: Instant,
+) -> Result<Catalogue> {
     let mut scan = Scan {
         ctx,
         cutoff,
