@@ -142,16 +142,18 @@ case "${1:-}" in
     python3 scripts/smoke_machine_ssh.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
-  --machine-operator-real-input|--machine-operator-ready-screen|--machine-operator-deferred-claude)
+  --machine-operator-real-input|--machine-operator-ready-screen|--machine-operator-deferred-claude|--machine-operator-codex-stop)
     case "$1" in
       --machine-operator-ready-screen) soda_input_mode=--observe-screen ;;
       --machine-operator-deferred-claude) soda_input_mode=--deferred-claude ;;
+      --machine-operator-codex-stop) soda_input_mode=--codex-stop ;;
       *) soda_input_mode= ;;
     esac
     soda_node=${SODA_TEST_NODE:-$(command -v node || true)}
     soda_claude=${SODA_TEST_CLAUDE:-$(command -v claude || true)}
     soda_codex=${SODA_TEST_CODEX:-$(command -v codex || true)}
-    set -- "$soda_node" "$soda_claude"
+    set -- "$soda_node"
+    if [ "$soda_input_mode" != --codex-stop ]; then set -- "$@" "$soda_claude"; fi
     if [ "$soda_input_mode" != --deferred-claude ]; then set -- "$@" "$soda_codex"; fi
     for soda_executable in "$@"; do
       case "$soda_executable" in
@@ -168,8 +170,10 @@ case "${1:-}" in
       python3 scripts/smoke_machine_operator_real_input.py "$@" codex "$soda_codex" \
         "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
     fi
-    python3 scripts/smoke_machine_operator_real_input.py "$@" claude "$soda_claude" \
-      "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
+    if [ "$soda_input_mode" != --codex-stop ]; then
+      python3 scripts/smoke_machine_operator_real_input.py "$@" claude "$soda_claude" \
+        "$soda_target/release/soda" "$soda_target/release/examples/operator_request" "$soda_node" "$soda_target/release/sodactl"
+    fi
     exit 0
     ;;
   --machine-operator)
@@ -437,5 +441,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

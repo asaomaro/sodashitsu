@@ -22,6 +22,7 @@ NOTICE = "and carry out the additional instruction."
 REGISTRATION = re.compile(r"remote_work from MCP server (sodashitsu_remote_[0-9a-f]{24})\b")
 READY = "SODA_LOCAL_FIXTURE_RESPONSE"
 DEFERRED_WAIT = 17
+CODEX_STOP_WAIT = 2
 
 
 def stream(request, engine):
@@ -56,7 +57,9 @@ WRAPPER = r'''
 import json
 import os
 from pathlib import Path
+import select
 import shlex
+import subprocess
 import sys
 import tomllib
 from uuid import UUID
@@ -87,6 +90,67 @@ if ENGINE == "codex":
         f'base_url = "{url}/v1"\nwire_api = "responses"\nenv_key = "SODA_FIXTURE_MODEL_TOKEN"\n'
         f'[projects.{json.dumps(cwd)}]\ntrust_level = "trusted"\n'
     )
+    if CODEX_STOP:
+        runner = home / "codex-report"
+        log = home / "hooks.ndjson"
+        runner.write_text("#!/usr/bin/python3\n" + f"SODACTL = {SODACTL!r}\nLOG = {str(log)!r}\n" + """
+import json, subprocess, sys
+payload = sys.stdin.buffer.read(128 * 1024 + 1)
+event = json.loads(payload)
+subprocess.run([SODACTL, "agent", "report-hook", "--engine", "codex"],
+               input=payload, stdout=subprocess.DEVNULL, check=True, timeout=2)
+fields = {name: event[name] for name in ("hook_event_name", "session_id", "turn_id", "stop_hook_active")
+          if name in event}
+if event["hook_event_name"] == "Stop":
+    fields["stdout"] = "{}"
+    print(fields["stdout"])
+with open(LOG, "a") as log:
+    log.write(json.dumps(fields) + "\\n")
+""")
+        runner.chmod(0o700)
+        hooks = data / "hooks.json"
+        command = str(runner)
+        events = ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")
+        hooks.write_text(json.dumps({"hooks": {
+            event: [{"hooks": [{"type":"command", "command":command}]}] for event in events
+        }}))
+
+        def configured_hooks():
+            with subprocess.Popen([BINARY, "app-server"], env=env, cwd=cwd,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+                def exchange(method, params=None, request_id=None):
+                    request = {"method": method}
+                    if params is not None:
+                        request["params"] = params
+                    if request_id is not None:
+                        request["id"] = request_id
+                    proc.stdin.write((json.dumps(request) + "\n").encode())
+                    proc.stdin.flush()
+                    if request_id is None:
+                        return
+                    while select.select([proc.stdout], [], [], 5)[0]:
+                        response = json.loads(proc.stdout.readline())
+                        if response.get("id") == request_id:
+                            return response["result"]
+                    raise TimeoutError(method)
+                try:
+                    exchange("initialize", {"clientInfo":{"name":"sodashitsu-private-smoke","version":"1.0.0"}}, 0)
+                    exchange("initialized")
+                    return exchange("hooks/list", {"cwds":[cwd]}, 1)["data"][0]["hooks"]
+                finally:
+                    proc.terminate()
+
+        entries = configured_hooks()
+        assert len(entries) == len(events)
+        assert all(item["sourcePath"] == str(hooks) and item["command"] == command
+                   and item["trustStatus"] == "untrusted" for item in entries)
+        with (data / "config.toml").open("a") as config:
+            for item in entries:
+                config.write(f'\n[hooks.state.{json.dumps(item["key"])}]\n'
+                             f'trusted_hash = {json.dumps(item["currentHash"])}\n')
+        trusted = configured_hooks()
+        assert len(trusted) == len(entries) and all(item["trustStatus"] == "trusted" for item in trusted)
+        (home / "hook-version").write_text(subprocess.check_output([BINARY, "--version"], env=env, text=True).strip())
 else:
     servers = json.loads(options[options.index("--mcp-config") + 1])["mcpServers"]
     env.update(ANTHROPIC_BASE_URL=url, ANTHROPIC_API_KEY="isolated",
@@ -123,12 +187,12 @@ os.execve(BINARY, [BINARY, *options], env)
 '''
 
 
-def install(engine, binary, model, root, sodactl, *, screen_only):
+def install(engine, binary, model, root, sodactl, *, screen_only, codex_stop):
     home = root / "isolated-model-input"
     home.mkdir(mode=0o700)
     engine_path = root / "bin" / engine
     bindings = dict(ENGINE=engine, BINARY=binary, MODEL=model, FIXTURE_HOME=str(home),
-                    SODACTL=sodactl, SCREEN_ONLY=screen_only)
+                    SODACTL=sodactl, SCREEN_ONLY=screen_only, CODEX_STOP=codex_stop)
     engine_path.write_text("#!/usr/bin/python3\n" + "".join(
         f"{key} = {value!r}\n" for key, value in bindings.items()) + WRAPPER)
     engine_path.chmod(0o700)
@@ -141,29 +205,42 @@ def terminal_has(aurl, owner, location, text):
     return any(text in line for line in detail["terminal"]["screen"])
 
 
-def idle_notifications(path):
+def hook_events(path):
     if not path.exists():
         return []
     # The last write can still be in progress while the engine is running.
-    contents = path.read_text().split("\n")[:-1]
-    return [event for line in contents if line
-            if (event := json.loads(line)).get("notification_type") == "idle_prompt"]
+    return [json.loads(line) for line in path.read_text().split("\n")[:-1] if line]
 
 
-def wait_for_deferred_input(aurl, owner, root, locations):
+def official_waits(path, engine):
+    entries = hook_events(path)
+    if engine == "claude":
+        return [entry for entry in entries if entry.get("notification_type") == "idle_prompt"]
+    return [entry for entry in entries if entry["hook_event_name"] == "Stop"
+            and entry.get("stop_hook_active") is False]
+
+
+def wait_for_official_input(engine, aurl, owner, root, locations):
     notified = {}
     for _, location in locations:
         ssh.until(lambda: terminal_has(aurl, owner, location, READY), 8)
-    for _, location in locations:
+    for sdk, location in locations:
         pane = location["pane_id"]
-        path = root / "isolated-model-input" / pane / "hooks.ndjson"
-        ssh.until(lambda: idle_notifications(path), 76)
-        event, = idle_notifications(path)
-        assert event["hook_event_name"] == "Notification" and event["session_id"]
+        folder = root / "isolated-model-input" / pane
+        path = folder / "hooks.ndjson"
+        ssh.until(lambda: official_waits(path, engine), 76 if engine == "claude" else 12)
+        event, = official_waits(path, engine)
+        assert event["session_id"]
+        if engine == "codex":
+            submission, = [item for item in hook_events(path) if item["hook_event_name"] == "UserPromptSubmit"]
+            assert event["turn_id"] == submission["turn_id"] and event["session_id"] == submission["session_id"]
+            assert event["stdout"] == "{}"
+            print(json.dumps({"sdk": sdk, "codex": (folder / "hook-version").read_text(),
+                              "matching_official_turn": True, "trusted_stop_stdout": {}}), flush=True)
         notified[pane] = (monotonic(), event["session_id"])
-    sleep(max(0, max(seen for seen, _ in notified.values()) + DEFERRED_WAIT - monotonic()))
+    wait = DEFERRED_WAIT if engine == "claude" else CODEX_STOP_WAIT
+    sleep(max(0, max(seen for seen, _ in notified.values()) + wait - monotonic()))
     return notified
-
 
 def observe_screens(engine, aurl, owner, screen, locations):
     def current_state(payload, idle):
@@ -206,7 +283,7 @@ def require_no_model_input(hits, reason, seconds=2):
     raise AssertionError(reason)
 
 
-def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only, deferred):
+def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only, deferred, codex_stop):
     started = monotonic()
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
@@ -253,9 +330,10 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             observe_screens(engine, aurl, owner, screen, locations)
             require_no_model_input(hits, "a draft was submitted to the model")
             return
-        if engine != "claude":
+        if engine != "claude" and not codex_stop:
             return
-        notified = wait_for_deferred_input(aurl, owner, root, locations) if deferred else {}
+        wait = DEFERRED_WAIT if deferred else CODEX_STOP_WAIT if codex_stop else 0
+        notified = wait_for_official_input(engine, aurl, owner, root, locations) if wait else {}
         queued = {}
         for sdk, location in locations:
             row = rows[sdk][0]
@@ -264,10 +342,10 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             text = "The private follow-up for " + sdk + "\n"
             (cwd.parent / filename).write_text(text)
             target = {key: row[key] for key in ("pane_id", "instance_id", "request_id")}
-            if deferred:
+            if wait:
                 seen, _ = notified[location["pane_id"]]
                 delay = monotonic() - seen
-                assert delay >= DEFERRED_WAIT and monotonic() - started < 600
+                assert delay >= wait and monotonic() - started < 600
                 print(json.dumps({"sdk": sdk, "official_idle_wait_seconds": round(delay, 3)}), flush=True)
             reply, = extension_query(root, sdk, json.dumps(dict(target, action="prompt", task_file=filename)))
             assert reply["state"] == "queued", reply
@@ -275,14 +353,14 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
         delivered = set()
         while set(queued) != delivered:
             try:
-                pane, model_input = hits.get(timeout=12 if deferred else 79)
+                pane, model_input = hits.get(timeout=12 if wait else 79)
             except Empty:
                 for expected_pane, (sdk, _filename, instruction, _body, target) in queued.items():
                     receipt, = extension_query(root, sdk, json.dumps(dict(
                         target, action="prompt_status", instruction_id=instruction,
                     )))
                     log = root / "isolated-model-input" / expected_pane / "hooks.ndjson"
-                    messages = [json.loads(line)["hook_event_name"] for line in log.read_text().splitlines() if line] if log.exists() else []
+                    messages = [event["hook_event_name"] for event in hook_events(log)]
                     print(json.dumps({"sdk": sdk, "followup_state": receipt, "hook_events": messages}), flush=True)
                 raise
             assert pane in queued and NOTICE in model_input, "unexpected user input after startup"
@@ -294,17 +372,17 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             saved = astate / "machine-work" / peer.instance / workspace / name
             assert saved.read_text() == body
             hook_path = root / "isolated-model-input" / pane / "hooks.ndjson"
-            events = [json.loads(line) for line in hook_path.read_text().splitlines() if line]
+            events = hook_events(hook_path)
+            wait_event = "Stop" if codex_stop else "Notification"
             wait_and_submit = [
                 event["hook_event_name"] for event in events
                 if event["hook_event_name"] in ("SessionStart", "UserPromptSubmit")
-                or (event["hook_event_name"] == "Notification"
-                    and event.get("notification_type") == "idle_prompt")
+                or event in official_waits(hook_path, engine)
             ]
             assert wait_and_submit[:4] == [
-                "SessionStart", "UserPromptSubmit", "Notification", "UserPromptSubmit",
+                "SessionStart", "UserPromptSubmit", wait_event, "UserPromptSubmit",
             ], wait_and_submit
-            if deferred:
+            if wait:
                 _, session = notified[pane]
                 assert [event["session_id"] for event in events
                         if event["hook_event_name"] == "UserPromptSubmit"] == [session, session]
@@ -325,7 +403,27 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             delivered.add(pane)
             print(json.dumps({"engine": engine, "sdk": sdk, "actual_followup_model_input": True}))
 
-        require_no_model_input(hits, "unexpected repeated model input", 4 if deferred else 2)
+        require_no_model_input(hits, "unexpected repeated model input", 4 if wait else 2)
+        if codex_stop:
+            sdk, location = locations[0]
+            pane, run = location["pane_id"], location["run_id"]
+            path = root / "isolated-model-input" / pane / "hooks.ndjson"
+            ssh.until(lambda: len(official_waits(path, engine)) >= 2, 12)
+            draft = "private unsent Codex draft"
+            assert screen.input(pane, run, draft.encode())["accepted_bytes"] == len(draft)
+            ssh.until(lambda: terminal_has(aurl, owner, location, draft), 4)
+            name = "queued-behind-codex-draft.md"
+            (cwd.parent / name).write_text("Wait until a new turn.\n")
+            row = rows[sdk][0]
+            target = {key: row[key] for key in ("pane_id", "instance_id", "request_id")}
+            queued_draft, = extension_query(root, sdk, json.dumps(dict(target, action="prompt", task_file=name)))
+            assert queued_draft["state"] == "queued"
+            require_no_model_input(hits, "a candidate displaced manual Codex input", 4)
+            state, = extension_query(root, sdk, json.dumps(dict(
+                target, action="prompt_status", instruction_id=queued_draft["instruction_id"],
+            )))
+            assert state == queued_draft
+            print(json.dumps({"sdk": sdk, "manual_draft_kept_prompt_queued": True}))
     finally:
         screen.close()
 
@@ -346,7 +444,7 @@ def latest_user_text(request):
     return ""
 
 
-def run(engine, binary, arguments, *, screen_only, deferred):
+def run(engine, binary, arguments, *, screen_only, deferred, codex_stop):
     hits = Queue()
     class Endpoint(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -375,9 +473,9 @@ def run(engine, binary, arguments, *, screen_only, deferred):
         worker.start()
         try:
             host = f"http://127.0.0.1:{endpoint.server_port}"
-            run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred),
+            run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred, codex_stop=codex_stop),
                         arguments=arguments,
-                        install=partial(install, engine, binary, host, screen_only=screen_only),
+                        install=partial(install, engine, binary, host, screen_only=screen_only, codex_stop=codex_stop),
                         engine=engine)
         finally:
             endpoint.shutdown()
@@ -388,7 +486,9 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     screen_only = args[0] == "--observe-screen"
     deferred = args[0] == "--deferred-claude"
-    if screen_only or deferred:
+    codex_stop = args[0] == "--codex-stop"
+    if screen_only or deferred or codex_stop:
         args = args[1:]
     assert not deferred or args[0] == "claude"
-    run(args[0], args[1], args[2:], screen_only=screen_only, deferred=deferred)
+    assert not codex_stop or args[0] == "codex"
+    run(args[0], args[1], args[2:], screen_only=screen_only, deferred=deferred, codex_stop=codex_stop)

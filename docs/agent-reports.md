@@ -83,6 +83,13 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sodactl agent report-hook --engine codex; printf '{}\\n'"}
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -96,9 +103,9 @@ Linux で操舵室のペインから起動した Claude Code と Codex は、公
 
 ## 追加入力の待機報告
 
-Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約60秒、キー入力やバックグラウンドの担当の稼働がない時に通知が届きます。操舵室は報告から15秒以内に直近の待機を使います。それを過ぎると、現在の会話の報告を候補に、同じ前面の担当と空の入力欄を確認した場合だけ指示を送ります。通常入力の受理、会話の開始・終了、`UserPromptSubmit`、ペイン停止で待機情報を取り消します。Codexのこのフック設定は `UserPromptSubmit` による撤回まで対応しています。通知本文やプロンプトは送信しません。 [Claude Codeの通知](https://code.claude.com/docs/en/hooks#notification) [Codexのフック](https://learn.chatgpt.com/docs/hooks#userpromptsubmit)
+Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約60秒、キー入力やバックグラウンドの担当の稼働がない時に通知が届きます。操舵室は報告から15秒以内に直近の待機を使います。それを過ぎると、現在の会話の報告を候補に、同じ前面の担当と空の入力欄を確認した場合だけ指示を送ります。通常入力の受理、会話の開始・終了、`UserPromptSubmit`、ペイン停止で待機情報を取り消します。Codexでは、同じ会話・turnの `UserPromptSubmit` と公式 `Stop` がそろい、現行runの前面と空の入力欄が確認できると待機候補を使います。`stop_hook_active=true` は同じturnの待機を撤回します。再着信の判定に、同じ会話で最大256のturn IDを保持します。以降はその会話の追加入力を停止します。公式フックの通知本文や会話プロンプトは送信しません。 [Claude Codeの通知](https://code.claude.com/docs/en/hooks#notification) [CodexのStopフック](https://learn.chatgpt.com/docs/hooks#stop)
 
-待機報告は端末を所有するサーバー内の確認に使う情報です。公式形式からの変換とローカル認証を検証しています。Claude Codeではこの報告を、接続先の拡張から来た一件の追加指示を現行の担当に送る処理で使います。 [操作元の追加指示](operator-requests.md#同じ担当への追加指示)
+待機報告は端末を所有するサーバー内の確認に使う情報です。公式形式からの変換とローカル認証を検証しています。Claude CodeとCodexでは、この報告を接続先の拡張から同じ担当へ追加指示を送る処理で使います。Codex CLI 0.166.0で、`/hooks` と同じ信頼済み設定で動作を確認しました。Stopのコマンドは、Codexに空のJSONを返します。 [操作元の追加指示](operator-requests.md#同じ担当への追加指示)
 
 ## 報告を確認する
 
@@ -120,7 +127,7 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 子報告はClaude Codeに対応しています。HTTPの報告参照には、同じサーバーへの通常ログインが必要です。親報告と子一覧は合わせて4件まで同時に処理し、5件目には429を返します。期限は2秒です。
 
-フックはLinuxの標準入力パイプと `/proc/self/fd` を使い、標準入力からソケットまで500msで処理を打ち切ります。入力は通常32KiBまで、Claude Codeの `SubagentStop` は128KiBまでです。正規のフックコマンドは処理結果にかかわらず無出力・終了0で、会話や画面へメッセージを書きません。フックへの一般ログイン情報は不要です。
+フックはLinuxの標準入力パイプと `/proc/self/fd` を使い、標準入力からソケットまで500msで処理を打ち切ります。入力は通常32KiBまで、Claude Codeの `SubagentStop` とCodexの `Stop` は128KiBまでです。正規のフックコマンドは処理結果にかかわらず無出力・終了0で、会話や画面へメッセージを書きません。フックへの一般ログイン情報は不要です。
 
 報告は現在のペインから届いた情報です。同じOSアカウントで認証材を読めるプログラムも同じrunの情報を送れるため、エンジンの身元や、前面で動いていて操作を受け付けられるかを独立に確かめる仕組みではありません。異なる会話の遅い終了は現在の報告を変えません。同じ会話IDを再利用した場合はサーバーで報告を確定した順になります。
 

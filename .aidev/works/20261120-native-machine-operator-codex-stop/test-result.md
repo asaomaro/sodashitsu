@@ -45,3 +45,45 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 876 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3 · 通常のCPU割当と信頼済み設定での実Codex
+
+隔離した配布ビルド、実OpenSSH、実PTY、runごとの専用HOMEとループバックモデルを使用した。Codex自身に設定のハッシュを列挙させ、テストで用意したフックだけを専用HOMEで信頼した。公式Stopは空のJSONを返した。両SDKとも追加指示一回と同じIDのsent、原文の同一性、再受付の重複なしを確認した。実Codexの手入力で生じた下書き中は次の依頼がqueuedのままだった。
+
+```jsonl
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"sdk": "rust", "codex": "codex-cli 0.166.0", "matching_official_turn": true, "trusted_stop_stdout": {}}
+{"sdk": "node", "codex": "codex-cli 0.166.0", "matching_official_turn": true, "trusted_stop_stdout": {}}
+{"sdk": "rust", "official_idle_wait_seconds": 2.114}
+{"sdk": "node", "official_idle_wait_seconds": 2.347}
+{"engine": "codex", "sdk": "rust", "actual_followup_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_followup_model_input": true}
+{"sdk": "rust", "manual_draft_kept_prompt_queued": true}
+```
+
+同じ信頼済み設定を使った旧配布ビルドの負対照。両SDKの同じrunで公式Stopまで届き、指示はqueuedで止まった。
+
+```text
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"sdk": "rust", "codex": "codex-cli 0.166.0", "matching_official_turn": true, "trusted_stop_stdout": {}}
+{"sdk": "node", "codex": "codex-cli 0.166.0", "matching_official_turn": true, "trusted_stop_stdout": {}}
+{"sdk": "rust", "official_idle_wait_seconds": 2.165}
+{"sdk": "node", "official_idle_wait_seconds": 2.386}
+{"sdk": "rust", "followup_state": {"instruction_id": "1d6bcc60-3185-4418-ad06-7eb542f6c354", "request_id": "f45f6216-7d92-4786-9d1b-7d57665c133b", "state": "queued", "task_file": "actual-followup-rust.md"}, "hook_events": ["SessionStart", "UserPromptSubmit", "Stop"]}
+{"sdk": "node", "followup_state": {"instruction_id": "d3e4950c-73b9-4e6d-b0ce-70267d33301b", "request_id": "19a374e1-3890-4215-936f-91ff003a7fd3", "state": "queued", "task_file": "actual-followup-node.md"}, "hook_events": ["SessionStart", "UserPromptSubmit", "Stop"]}
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_real_input.py", line 494, in <module>
+    run(args[0], args[1], args[2:], screen_only=screen_only, deferred=deferred, codex_stop=codex_stop)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_real_input.py", line 476, in run
+    run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred, codex_stop=codex_stop),
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 443, in run_fixture
+    exercise_cases(aurl, atoken, astate, peer, workspace, rows, cwd)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_real_input.py", line 356, in check
+    pane, model_input = hits.get(timeout=12 if wait else 79)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/queue.py", line 179, in get
+    raise Empty
+_queue.Empty
+```
