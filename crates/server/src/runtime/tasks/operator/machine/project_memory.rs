@@ -52,16 +52,26 @@ impl Broker {
         self.pause_encoded_memory_reply().await;
         #[cfg(test)]
         let broker = self.clone();
+        let witness = Arc::new(publication_area);
+        let before = witness.clone();
         self.publish_project_file_access(
             access,
-            super::super::ProjectVerification::BeforeRecord(
-                move |context: &Context, root: &ParentDir<'_>| match publication_area {
-                    Some(area) => {
+            super::super::ProjectVerification::BeforeAndInRecord(
+                Box::new(move |context, root| {
+                    if let Some(area) = before.as_ref() {
                         #[cfg(test)]
                         broker.observe_memory_records_lock();
-                        area.verify(context, root)
+                        area.verify(context, root)?;
+                        #[cfg(test)]
+                        broker.pause_memory_names_recheck();
                     }
-                    None => Ok(()),
+                    Ok(())
+                }),
+                move |context: &Context, root: &ParentDir<'_>| {
+                    witness
+                        .as_ref()
+                        .as_ref()
+                        .map_or(Ok(()), |area| area.verify_names(context, root))
                 },
             ),
             |_, _, _, _| Ok(()),
@@ -176,6 +186,32 @@ impl Broker {
     fn observe_memory_records_lock(&self) {
         if let Some(report) = self.operator_memory_records_probe.lock().unwrap().take() {
             let _ = report.send(self.records.try_lock().is_ok());
+        }
+    }
+
+    pub(in crate::runtime) fn pause_next_memory_names_recheck(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        use super::super::super::tests::OperatorPause;
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        assert!(
+            self.operator_memory_names_pause
+                .lock()
+                .unwrap()
+                .replace(OperatorPause { entered, release })
+                .is_none()
+        );
+        (observed, resume)
+    }
+
+    fn pause_memory_names_recheck(&self) {
+        let pause = self.operator_memory_names_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.wait();
         }
     }
 

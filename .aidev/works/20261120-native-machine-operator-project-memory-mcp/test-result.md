@@ -411,3 +411,24 @@ AC1を実MCPのCRUD・上限・上限超過の型、AC2を両SDKの同じ元ペ�
 ## T9 — 実OpenSSHの競合を物理的に観測する
 
 同じ元ペインのリースを試験側で保持した。Rust・Node.jsの二組について、作成と更新の各回に、二つの専用SSHチャネルとBの二つの実ディレクトリFDを観測し、双方とも未応答の状態でリースを解放した。4回とも、一方だけが成功して同じ版を読み戻せた。先行処理を直列に完了しただけでは試験の解放条件に達しない。実OpenSSHの全シナリオはデバッグビルドで通過した。
+
+## T8 — 予備照合と最終公開の間で領域が変わる場合
+
+実BのHTTP応答をエンコード後、領域の予備照合を済ませた時点で止めた。領域を置き換えた後に進めるとHTTP 409となり旧本文を含めず、次の要求では新しい領域の本文を取得した。最後に照合する名前は保持FDに対し最大3回。依頼レコードのロックを使わずに行う予備照合の回帰、最終root、Bの現行認可を維持する。rustixを使った最終コードでBの専用HTTPは3件通過。
+
+最終の名前照合を外すと以下の出力で失敗し、復元後は成功した。ソースの一致はcmpで確認した。
+
+```text
+---- runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas stdout ----
+
+thread 'runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas' (3125148) panicked at crates/server/src/runtime/bridge/service_tests/operator_memory.rs:430:5:
+must reject the replacement after the preliminary witness
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_memory::operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_areas
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 871 filtered out; finished in 0.07s
+
+```

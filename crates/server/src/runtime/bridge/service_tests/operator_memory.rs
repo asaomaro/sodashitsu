@@ -412,6 +412,36 @@ async fn operator_project_memory_bridge_holds_shared_slots_and_refuses_replaced_
 
     fs::rename(&origin, origin.with_file_name("replacement")).unwrap();
     fs::rename(&parked, &origin).unwrap();
+    let read = make(Action::Read {
+        name: name("note.md"),
+    });
+    let (entered, release) = tasks.pause_next_memory_names_recheck();
+    let mut stream = open_request(&mut connection, realm, &read).await;
+    tokio::time::timeout(WAIT, entered).await.unwrap().unwrap();
+    fs::rename(&origin, &parked).unwrap();
+    fs::create_dir(&origin).unwrap();
+    fs::set_permissions(&origin, fs::Permissions::from_mode(0o700)).unwrap();
+    note(
+        &origin.join("note.md"),
+        b"changed after preliminary witness",
+    );
+    release.send(()).unwrap();
+    let raw = complete(&mut stream).await;
+    assert!(
+        raw.starts_with(b"HTTP/1.1 409"),
+        "must reject the replacement after the preliminary witness"
+    );
+    assert!(
+        !raw.windows(b"original".len())
+            .any(|text| text == b"original")
+    );
+    assert!(matches!(
+        reply(&mut connection, realm, &read).await,
+        Ok(Reply::Read { text, .. }) if text.as_str() == "changed after preliminary witness"
+    ));
+    fs::rename(&origin, origin.with_file_name("after-witness")).unwrap();
+    fs::rename(&parked, &origin).unwrap();
+
     for write_note in [false, true] {
         let action = if write_note {
             write("note.md", "new placement", Some(version.clone()))

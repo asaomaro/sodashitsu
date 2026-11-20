@@ -42,7 +42,10 @@ const FINAL_PROJECT_WAIT: Duration = Duration::from_millis(50);
 
 #[cfg(target_os = "linux")]
 enum ProjectVerification<V> {
-    BeforeRecord(V),
+    BeforeAndInRecord(
+        Box<dyn FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send>,
+        V,
+    ),
     InRecord(V),
 }
 
@@ -825,8 +828,10 @@ impl Broker {
             broker.pause_operator_commit();
 
             let (verified_outside, verify_inside) = match verify {
-                ProjectVerification::BeforeRecord(verify) => (verify(context, &pinned), None),
-                ProjectVerification::InRecord(verify) => (Ok(()), Some(verify)),
+                ProjectVerification::BeforeAndInRecord(before, verify) => {
+                    (before(context, &pinned), verify)
+                }
+                ProjectVerification::InRecord(verify) => (Ok(()), verify),
             };
 
             // The IO worker keeps the pin and admission slot until both
@@ -884,9 +889,7 @@ impl Broker {
                 {
                     // Attest the configured project name after any additional
                     // metadata lookups so those lookups cannot outdate its proof.
-                    let verified = verified_outside.and_then(|()| {
-                        verify_inside.map_or(Ok(()), |verify| verify(context, &pinned))
-                    });
+                    let verified = verified_outside.and_then(|()| verify_inside(context, &pinned));
                     let name = pinned.verify_logical_name(context, &check.project.handle);
                     #[cfg(test)]
                     broker.pause_operator_final_io();

@@ -28,6 +28,43 @@ pub(in crate::runtime) struct AreaWitness {
 }
 
 impl AreaWitness {
+    /// Recheck literal names against already held directories. Each component
+    /// costs one no-follow stat; the publication guard bounds the wait.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn verify_names(
+        &self,
+        context: &Context,
+        project: &ParentDir<'_>,
+    ) -> Result<()> {
+        use rustix::{
+            fs::{AtFlags, FileType as StatType, statat},
+            io::Errno,
+        };
+        let uid = file::current_uid().map_err(io_error)?;
+        for (index, name) in self.names.iter().take(self.parents.len() + 1).enumerate() {
+            context.ensure_live().map_err(io_error)?;
+            let parent = index
+                .checked_sub(1)
+                .map_or_else(|| project.as_fd(), |parent| self.parents[parent].1.as_fd());
+            match (
+                self.parents.get(index),
+                statat(parent, name, AtFlags::SYMLINK_NOFOLLOW),
+            ) {
+                (Some((expected, _)), Ok(stat))
+                    if stat.st_dev == expected.device && stat.st_ino == expected.inode =>
+                {
+                    let mode = stat.st_mode;
+                    let is_directory = StatType::from_raw_mode(mode) == StatType::Directory;
+                    validate_dir_parts(is_directory, stat.st_uid, mode, uid, index)?;
+                }
+                (None, Err(Errno::NOENT)) => return Ok(()),
+                (_, Ok(_) | Err(Errno::NOENT | Errno::NOTDIR)) => return Err(Error::Conflict),
+                (_, Err(_)) => return Err(Error::Unavailable),
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) fn verify(
         &self,
         context: &Context,
@@ -70,12 +107,24 @@ fn metadata(context: &Context, parent: &ParentDir<'_>, name: &Path) -> Result<Op
 }
 
 fn validate_dir(info: Metadata, uid: u32, index: usize) -> Result<()> {
+    validate_dir_parts(
+        info.file_type == FileType::Directory,
+        info.uid,
+        info.mode,
+        uid,
+        index,
+    )
+}
+
+fn validate_dir_parts(
+    is_directory: bool,
+    owner: u32,
+    mode: u32,
+    uid: u32,
+    index: usize,
+) -> Result<()> {
     let forbidden = if index == 0 { 0o022 } else { 0o077 };
-    if info.file_type != FileType::Directory
-        || info.uid != uid
-        || info.mode & forbidden != 0
-        || info.mode & 0o500 != 0o500
-    {
+    if !is_directory || owner != uid || mode & forbidden != 0 || mode & 0o500 != 0o500 {
         return Err(Error::Unsupported);
     }
     Ok(())
