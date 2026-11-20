@@ -182,6 +182,16 @@ impl Handle {
         let state = self.0.lock().ok()?;
         state.closed.is_none().then_some(state.last_response)
     }
+    pub(in crate::runtime) fn while_connected<T>(
+        &self,
+        publish: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let state = self.0.lock().ok()?;
+        if state.closed.is_some() {
+            return None;
+        }
+        publish()
+    }
     pub fn is_closed(&self) -> bool {
         self.0.status.borrow().is_some()
     }

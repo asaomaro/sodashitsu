@@ -5,7 +5,7 @@ use super::{
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_protocol::git_history::REPLY_BYTES;
 use sodashitsu_tasks::machine_operator::{
-    self as wire, Reply, project_edit, project_git_commit_diff, project_git_history,
+    self as wire, Reply, project_edit, project_exec, project_git_commit_diff, project_git_history,
     project_git_status, project_git_worktree_diff,
 };
 use std::sync::Arc;
@@ -18,6 +18,54 @@ pub(in crate::runtime) enum OperatorFailure {
 }
 
 impl Relay {
+    pub(in crate::runtime) async fn operator_project_exec(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_exec::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_exec::Reply, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
+        let kind = request.operation.kind();
+        let mutates = kind != project_exec::Kind::Status;
+        let exchange = Exchange::Operator {
+            limit: project_exec::REPLY_BYTES,
+            mutates,
+            connection: None,
+            run: Some(run.clone()),
+            use_held_login: true,
+        };
+        self.check_operator_exchange(scope, caller, &exchange)?;
+        let body = request.encode().map_err(|_| Before(Error::InvalidInput))?;
+        let http = operator_http(kind.path(), body)?;
+        let reply = self
+            .send_operator(
+                scope,
+                caller,
+                http,
+                &exchange,
+                Some(ProjectReadLease {
+                    _slot: slot,
+                    deadline,
+                    run,
+                }),
+            )
+            .await?;
+        // B can deny publication after admitting a mutation. An HTTP error
+        // alone does not prove zero writes or a rejected start/cancellation.
+        if mutates && reply.status != StatusCode::OK {
+            return Err(Unconfirmed);
+        }
+        exchange
+            .authorize(self, scope, caller)
+            .map_err(|_| Unconfirmed)?;
+        project_exec::Reply::parse_for(&request, &operator_body(reply, mutates, true)?)
+            .map_err(|_| Unconfirmed)
+    }
+
     pub(in crate::runtime) async fn operator_project_edit(
         self: &Arc<Self>,
         scope: &Scope,

@@ -237,14 +237,20 @@ impl AuthService {
     /// Cleanup observation only: no grant, session touch, or live-secret tracking.
     #[cfg(feature = "runtime")]
     pub(crate) fn session_owner_current(&self, owner: &Verifier) -> bool {
-        let Ok(now) = self.0.env.now_ms() else {
-            return false;
-        };
-        let Ok(state) = self.0.shared.state.lock() else {
-            return false;
-        };
+        self.with_current_session_owner(owner, || ()).is_some()
+    }
+
+    /// Keep authority through a synchronous, nonblocking publication.
+    #[cfg(feature = "runtime")]
+    pub(crate) fn with_current_session_owner<T>(
+        &self,
+        owner: &Verifier,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let state = self.0.shared.state.lock().ok()?;
+        let now = self.0.env.now_ms().ok()?;
         if !state.loaded || state.blocked() {
-            return false;
+            return None;
         }
         #[cfg(target_os = "linux")]
         if state
@@ -252,12 +258,13 @@ impl AuthService {
             .get(owner)
             .is_some_and(|memo| Self::bridge_memo_current(&state, memo, now))
         {
-            return true;
+            return Some(publish());
         }
         state
             .memo
             .get(owner)
-            .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+            .filter(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+            .map(|_| publish())
     }
     pub fn credential_version(&self) -> Option<Uuid> {
         self.0.shared.state.lock().ok().and_then(|s| s.version())

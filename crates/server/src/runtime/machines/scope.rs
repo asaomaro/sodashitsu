@@ -183,6 +183,30 @@ impl Pin {
         self.check_connection()
     }
 
+    /// Publish under the actual login, scope and transport state guards.
+    pub fn with_held_connection<T>(
+        &self,
+        caller: &CallerGrant,
+        publish: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        self.check_owner(caller).ok()?;
+        caller.with_held_login(|| {
+            let epoch = self.entry.epoch.current.borrow();
+            let stop = self.inner.stop.borrow();
+            let released = self.entry.released.borrow();
+            let phase = self.entry.phase.borrow();
+            if !*epoch || *stop || *released || !self.matches_pin(*phase) {
+                return None;
+            }
+            self.link.while_connected(|| {
+                if Instant::now() >= self.expires {
+                    return None;
+                }
+                publish()
+            })
+        })
+    }
+
     fn check_owner(&self, caller: &CallerGrant) -> Result<()> {
         if !caller.belongs_to(&self.inner.clients) || caller.owner() != self.entry.caller.owner() {
             return Err(Error::Unauthorized);
@@ -199,19 +223,21 @@ impl Pin {
         {
             return Err(Error::Closed);
         }
-        match *self.entry.phase.borrow() {
+        if self.matches_pin(*self.entry.phase.borrow()) {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        }
+    }
+    fn matches_pin(&self, phase: Phase) -> bool {
+        matches!(phase,
             Phase::Active {
                 connection,
                 realm,
                 expires,
             } if connection == self.connection()
                 && realm == self.realm
-                && expires == self.expires =>
-            {
-                Ok(())
-            }
-            _ => Err(Error::Conflict),
-        }
+                && expires == self.expires)
     }
     pub async fn physical_drained(&self) -> bool {
         self.link.drained().await

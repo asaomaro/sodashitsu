@@ -113,6 +113,14 @@ impl Clients {
     pub fn status(&self) -> Status {
         *self.status.borrow()
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn while_running<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
+        let status = self.status.borrow();
+        if *status != Status::Running {
+            return None;
+        }
+        publish()
+    }
     pub fn revocations(&self) -> watch::Receiver<()> {
         self.revocations.subscribe()
     }

@@ -169,9 +169,44 @@ pub(super) struct Broker {
     test_launch_path: Mutex<Option<OsString>>,
     #[cfg(test)]
     test_project: Mutex<Option<Arc<ProjectGate>>>,
+    #[cfg(test)]
+    exec_pane_publication: Mutex<Option<ExecPanePause>>,
+}
+
+#[cfg(test)]
+struct ExecPanePause {
+    entered: tokio::sync::oneshot::Sender<()>,
+    release: tokio::sync::oneshot::Receiver<()>,
 }
 
 impl Broker {
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_exec_pane_publication(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        let previous = self
+            .exec_pane_publication
+            .lock()
+            .unwrap()
+            .replace(ExecPanePause { entered, release });
+        assert!(previous.is_none());
+        (observed, resume)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) async fn pause_exec_pane_publication(&self) {
+        let pause = self.exec_pane_publication.lock().unwrap().take();
+        if let Some(pause) = pause {
+            let _ = pause.entered.send(());
+            let _ = pause.release.await;
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::runtime) fn set_launch_path_for_test(&self, path: OsString) {
         *self.test_launch_path.lock().unwrap() = Some(path);
@@ -206,6 +241,8 @@ impl Broker {
             test_launch_path: Mutex::new(None),
             #[cfg(test)]
             test_project: Mutex::new(None),
+            #[cfg(test)]
+            exec_pane_publication: Mutex::new(None),
         }
     }
 

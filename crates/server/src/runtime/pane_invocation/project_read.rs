@@ -4,14 +4,14 @@ use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_
 use sodashitsu_protocol::pane_invocation::project_read as local;
 use sodashitsu_tasks::machine_operator::{self as wire, project_edit, project_list, project_read};
 use sodashitsu_workspace_files::{
-    pane_edit, pane_git_commit_diff, pane_git_history, pane_git_status, pane_git_worktree_diff,
-    pane_listing, pane_search,
+    pane_edit, pane_exec, pane_git_commit_diff, pane_git_history, pane_git_status,
+    pane_git_worktree_diff, pane_listing, pane_search,
 };
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
 
-const SAVE_RELAY_MARGIN: Duration = Duration::from_millis(500);
-const SAVE_REPLY_MARGIN: Duration = Duration::from_millis(100);
+const MUTATION_RELAY_MARGIN: Duration = Duration::from_millis(500);
+const MUTATION_REPLY_MARGIN: Duration = Duration::from_millis(100);
 
 pub(super) async fn serve(
     shared: Arc<Shared>,
@@ -31,7 +31,10 @@ pub(super) async fn serve(
         Operation::ProjectEditRead => ProjectOperation::Edit(pane_edit::Kind::Read),
         Operation::ProjectEditSave => ProjectOperation::Edit(pane_edit::Kind::Save),
         Operation::ProjectEditStatus => ProjectOperation::Edit(pane_edit::Kind::Status),
-        _ => return,
+        ref operation => match pane_exec::Kind::from_operation(operation) {
+            Some(kind) => ProjectOperation::Exec(kind),
+            None => return,
+        },
     };
     let deadline = authenticated.deadline;
     let exchange_deadline = deadline - DEADLINE + local::EXCHANGE_TIMEOUT;
@@ -92,26 +95,30 @@ pub(super) async fn serve(
         _ = access.ended() => Err(Failure::StalePane),
         request = receive => request,
     };
+    let exec_request = match &incoming {
+        Ok(ProjectQuery::Exec(request)) => Some(request.clone()),
+        _ => None,
+    };
     let reply = match incoming {
         Err(reason) => Err(reason),
         Ok(input) => {
-            let saving = matches!(&input, ProjectQuery::Edit(pane_edit::Request::Save { .. }));
-            let (relay_deadline, observer_deadline) = if saving {
+            let mutates = input.changes_state();
+            let (relay_deadline, observer_deadline) = if mutates {
                 (
-                    exchange_deadline - SAVE_RELAY_MARGIN,
-                    exchange_deadline - SAVE_REPLY_MARGIN,
+                    exchange_deadline - MUTATION_RELAY_MARGIN,
+                    exchange_deadline - MUTATION_REPLY_MARGIN,
                 )
             } else {
                 (exchange_deadline, exchange_deadline)
             };
-            let exchange = execute(&shared, &access, input, relay_deadline, saving);
+            let exchange = execute(&shared, &access, input, relay_deadline, mutates);
             tokio::select! { biased;
                 _ = shutdown.wait_for(|status| *status != Status::Running) => return,
-                // The save relay observes whether DATA started when the run ends.
-                _ = access.ended(), if !saving => Err(Failure::StalePane),
+                // A mutating relay reports whether the physical write began.
+                _ = access.ended(), if !mutates => Err(Failure::StalePane),
                 _ = reader.read_u8() => return,
                 result = tokio::time::timeout_at(observer_deadline, exchange) => {
-                    result.unwrap_or_else(|_| Err(unconfirmed(saving, Failure::Unavailable)))
+                    result.unwrap_or_else(|_| Err(unconfirmed(mutates, Failure::Unavailable)))
                 },
             }
         }
@@ -119,14 +126,28 @@ pub(super) async fn serve(
     let send = async {
         match reply {
             Ok(bytes) => {
+                let mut remaining = bytes.as_slice();
                 tokio::select! { biased;
                     _ = access.ended() => {}
-                    _ = reader.read_u8() => {}
-                    _ = send_body(&outbound, &access, &bytes, exchange_deadline) => {}
+                    _ = reader.read_u8() => return,
+                    _ = send_body(
+                        &outbound, &access, &mut remaining, exchange_deadline, exec_request.is_some(),
+                        #[cfg(test)]
+                        &shared.operator_requests,
+                    ) => {}
+                }
+                if let Some(request) = &exec_request
+                    && remaining.len() == bytes.len()
+                {
+                    let _ = outbound
+                        .write_all(&rejection(Some(request), Failure::OutcomeUnknown))
+                        .await;
                 }
             }
             Err(reason) => {
-                let _ = outbound.write_all(&Reply::Rejected(reason).encode()).await;
+                let _ = outbound
+                    .write_all(&rejection(exec_request.as_ref(), reason))
+                    .await;
             }
         }
     };
@@ -145,6 +166,7 @@ enum ProjectOperation {
     GitCommitDiff,
     GitWorktreeDiff,
     Edit(pane_edit::Kind),
+    Exec(pane_exec::Kind),
 }
 
 enum ProjectQuery {
@@ -154,12 +176,24 @@ enum ProjectQuery {
     GitCommitDiff(pane_git_commit_diff::Selection),
     GitWorktreeDiff(pane_git_worktree_diff::Selection),
     Edit(pane_edit::Request),
+    Exec(pane_exec::Request),
+}
+
+impl ProjectQuery {
+    fn changes_state(&self) -> bool {
+        match self {
+            Self::Edit(pane_edit::Request::Save { .. }) => true,
+            Self::Exec(request) => request.operation.kind().changes_state(),
+            _ => false,
+        }
+    }
 }
 
 impl ProjectOperation {
     fn request_line_bytes(&self) -> usize {
         match self {
             Self::Edit(kind) => kind.request_line_bytes(),
+            Self::Exec(kind) => kind.request_line_bytes(),
             Self::GitCommitDiff => pane_git_commit_diff::REQUEST_LINE_BYTES,
             Self::GitWorktreeDiff => pane_git_worktree_diff::REQUEST_LINE_BYTES,
             _ => local::REQUEST_LINE_BYTES,
@@ -195,6 +229,9 @@ impl ProjectOperation {
             Self::Edit(kind) => {
                 return pane_edit::Request::parse(*kind, line).map(ProjectQuery::Edit);
             }
+            Self::Exec(kind) => {
+                return pane_exec::Request::parse(*kind, line).map(ProjectQuery::Exec);
+            }
         };
         observing.map(ProjectQuery::Observe)
     }
@@ -205,9 +242,10 @@ async fn execute(
     access: &Access,
     input: ProjectQuery,
     deadline: Instant,
-    saving: bool,
+    mutates: bool,
 ) -> std::result::Result<Vec<u8>, Failure> {
     let broker = &shared.operator_requests;
+    let outcome_sensitive = mutates || matches!(&input, ProjectQuery::Exec(_));
     let bytes = match input {
         ProjectQuery::Observe(input) => match access
             .read(broker, input, deadline)
@@ -274,7 +312,7 @@ async fn execute(
                         OperatorFailure::Refused(Error::NotFound) => Failure::NotFound,
                         OperatorFailure::Refused(Error::Conflict) => Failure::Conflict,
                         OperatorFailure::Refused(error) => failure(error),
-                        OperatorFailure::Unconfirmed => unconfirmed(saving, Failure::Unavailable),
+                        OperatorFailure::Unconfirmed => unconfirmed(mutates, Failure::Unavailable),
                     })?;
             let reply = match reply {
                 project_edit::Reply::Read {
@@ -293,33 +331,81 @@ async fn execute(
             };
             reply.encode_for(&request)
         }
+        ProjectQuery::Exec(request) => {
+            let reply = match access.exec(broker, &request, deadline).await {
+                Ok(reply) => pane_exec::Reply::State(reply.result),
+                Err(OperatorFailure::Before(error)) => return Err(failure(error)),
+                Err(OperatorFailure::Unconfirmed) => return Err(Failure::OutcomeUnknown),
+                Err(OperatorFailure::Refused(error)) => {
+                    let reason = match error {
+                        Error::NotFound => Failure::NotFound,
+                        Error::Conflict => Failure::Conflict,
+                        _ => failure(error),
+                    };
+                    pane_exec::Reply::Rejected(reason)
+                }
+            };
+            request.encode_reply(&reply)
+        }
     }
-    .ok_or_else(|| unconfirmed(saving, Failure::Unavailable))?;
+    .ok_or_else(|| unconfirmed(outcome_sensitive, Failure::Unavailable))?;
     access
         .validate(broker)
         .await
-        .map_err(|error| unconfirmed(saving, failure(error)))?;
+        .map_err(|error| unconfirmed(outcome_sensitive, failure(error)))?;
     Ok(bytes)
 }
 
-fn unconfirmed(saving: bool, fallback: Failure) -> Failure {
-    if saving {
+fn unconfirmed(mutates: bool, fallback: Failure) -> Failure {
+    if mutates {
         Failure::OutcomeUnknown
     } else {
         fallback
     }
 }
 
-async fn send_body(outbound: &WriteHalf<'_>, access: &Access, mut bytes: &[u8], deadline: Instant) {
+fn rejection(request: Option<&pane_exec::Request>, reason: Failure) -> Vec<u8> {
+    request
+        .and_then(|request| request.encode_reply(&pane_exec::Reply::Rejected(reason)))
+        .unwrap_or_else(|| Reply::Rejected(reason).encode())
+}
+
+async fn send_body(
+    outbound: &WriteHalf<'_>,
+    access: &Access,
+    bytes: &mut &[u8],
+    deadline: Instant,
+    exec: bool,
+    #[cfg(test)] broker: &crate::runtime::operator_requests::Broker,
+) {
     while !bytes.is_empty() {
-        if outbound.writable().await.is_err()
-            || Instant::now() >= deadline
-            || access.authorize().is_err()
-        {
+        if outbound.writable().await.is_err() || Instant::now() >= deadline {
             return;
         }
-        match access.while_run_open(|| outbound.try_write(bytes)) {
-            Some(Ok(n)) if n > 0 => bytes = &bytes[n..],
+        let write = || {
+            if Instant::now() >= deadline {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            outbound.try_write(bytes)
+        };
+        let result = if exec {
+            #[cfg(test)]
+            {
+                // Reproduce invalidation between a successful standalone
+                // authority check and the write guarded in production.
+                if access.authorize().is_err() {
+                    return;
+                }
+                broker.pause_exec_pane_publication().await;
+            }
+            access.publish_exec(write)
+        } else if access.authorize().is_ok() {
+            access.while_run_open(write)
+        } else {
+            None
+        };
+        match result {
+            Some(Ok(n)) if n > 0 => *bytes = &bytes[n..],
             Some(Err(error)) if error.kind() == ErrorKind::WouldBlock => {}
             _ => return,
         }

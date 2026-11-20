@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use sodashitsu_tasks::{Id, extension_operator::State, machine_launch::PATH, operator::Activation};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::atomic::Ordering};
 
+mod operator_exec;
+
 const WAIT: Duration = Duration::from_secs(5);
 const ENGINE: &str = r#"#!/usr/bin/python3
 import json, os, sys

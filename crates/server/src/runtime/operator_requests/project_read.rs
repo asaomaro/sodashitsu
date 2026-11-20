@@ -14,16 +14,16 @@ use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
-        self as wire, project_edit as edit, project_git_commit_diff as commit_diff,
-        project_git_history as git_history, project_git_status as git_status,
-        project_git_worktree_diff as git_diff, project_list as list, project_read as read,
-        project_search as search,
+        self as wire, project_edit as edit, project_exec as exec,
+        project_git_commit_diff as commit_diff, project_git_history as git_history,
+        project_git_status as git_status, project_git_worktree_diff as git_diff,
+        project_list as list, project_read as read, project_search as search,
     },
     operator::Location,
 };
 use sodashitsu_workspace_files::{
-    operator_search::Filter, pane_edit, pane_git_commit_diff::Selection as CommitSelection,
-    pane_git_worktree_diff::Selection,
+    operator_search::Filter, pane_edit, pane_exec,
+    pane_git_commit_diff::Selection as CommitSelection, pane_git_worktree_diff::Selection,
 };
 use std::{
     sync::Arc,
@@ -137,6 +137,71 @@ pub(in crate::runtime) struct Access {
 }
 
 impl Access {
+    pub(in crate::runtime) async fn exec(
+        &self,
+        broker: &Broker,
+        input: &pane_exec::Request,
+        deadline: tokio::time::Instant,
+    ) -> std::result::Result<exec::Reply, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
+        let deadline = deadline.min(self.scope.expires.into());
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Before(Error::Unavailable));
+        }
+        tokio::time::timeout_at(deadline, self.validate(broker))
+            .await
+            .map_err(|_| Before(Error::Unavailable))?
+            .map_err(Before)?;
+        let registration = &self.scope.registration;
+        let claim =
+            wire::Claim::new(*registration.claim.bytes()).map_err(|_| Before(Error::Internal))?;
+        let exec_id =
+            Id::parse(&input.exec_id.to_string()).map_err(|_| Before(Error::InvalidInput))?;
+        let operation = match &input.operation {
+            pane_exec::Operation::Start {
+                command,
+                directory,
+                timeout,
+            } => exec::Operation::Start {
+                command: command.clone(),
+                directory: directory.clone(),
+                timeout: *timeout,
+            },
+            pane_exec::Operation::Status => exec::Operation::Status,
+            pane_exec::Operation::Cancel => exec::Operation::Cancel,
+        };
+        let request = exec::Request {
+            scope: edit::Scope {
+                workspace_id: registration.workspace,
+                request_id: registration.request,
+                run_id: registration.location.run,
+            },
+            claim,
+            exec_id,
+            operation,
+        };
+        let reply = registration
+            .relay
+            .operator_project_exec(
+                &registration.pin,
+                &registration.caller,
+                request,
+                Arc::clone(&self.slot),
+                deadline,
+                Arc::clone(&self.scope.run),
+            )
+            .await;
+        if !matches!(reply, Ok(_) | Err(OperatorFailure::Refused(_))) {
+            return reply;
+        }
+        tokio::time::timeout_at(deadline, self.validate(broker))
+            .await
+            .map_err(|_| Unconfirmed)?
+            .map_err(|_| Unconfirmed)?;
+        reply
+    }
+
     pub(in crate::runtime) async fn edit(
         &self,
         broker: &Broker,
@@ -224,6 +289,17 @@ impl Access {
 
     pub(in crate::runtime) fn while_run_open<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         self.scope.run.send_gate.while_open(write)
+    }
+
+    pub(in crate::runtime) fn publish_exec<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        let registration = &self.scope.registration;
+        registration
+            .pin
+            .with_held_connection(&registration.caller, || {
+                // The physical mux also takes the run gate after its own lock.
+                self.while_run_open(|| (Instant::now() < self.scope.expires).then(write))
+                    .flatten()
+            })
     }
 
     pub(in crate::runtime) async fn ended(&self) {

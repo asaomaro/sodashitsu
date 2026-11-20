@@ -6,7 +6,7 @@
   対象: crates/protocol/src/pane_invocation.rs と共通の実行値、crates/workspace-files/src/pane_exec.rs、B文書型。
   点検: ローカル応答の操作と実行ID、Bと共通のコマンドと出力上限、エラーの形。
   検証: 最大バイト、制御文字、事前の拒否と結果不明、異なるIDと操作、一般ペインの拒否。
-- [ ] T2: Aの現行ペインと元のBの依頼を実SSHの専用経路へ結線する。
+- [x] T2: Aの現行ペインと元のBの依頼を実SSHの専用経路へ結線する。
   依存: T1
   AC: AC1, AC2, AC3
   対象: runtime/pane_invocation、runtime/operator_requests、runtime/machines/proxy。
