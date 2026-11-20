@@ -1,0 +1,236 @@
+//! Prepares bounded, immutable media on the originating server.
+mod budget;
+mod format;
+mod local;
+
+use self::budget::{QuestionBudget, Reservation, ServerBudget};
+use self::format::Format;
+use super::{Error, Result, SocketSlot};
+use serde::Serialize;
+use sodashitsu_persist::{
+    Kind,
+    operation::{Context, OperationPool, Outcome},
+};
+use sodashitsu_protocol::pane_question::{AttachmentSources, Reference, ViewBody};
+use std::{path::Path, sync::Arc};
+use tokio::time::Instant;
+
+const MEDIA_COUNT: usize = 32;
+
+#[derive(Default)]
+pub(super) struct Workers {
+    pool: OperationPool,
+    budget: ServerBudget,
+}
+
+pub(super) struct Media {
+    body: Vec<u8>,
+    format: Format,
+    _reservation: Reservation,
+}
+
+impl Media {
+    fn metadata(&self) -> Metadata {
+        Metadata {
+            mime: self.format.mime(),
+            bytes: self.body.len(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Metadata {
+    mime: &'static str,
+    bytes: usize,
+}
+
+#[derive(Default, Serialize)]
+pub(super) struct Presentation {
+    choices: Vec<Choice>,
+    views: Vec<View>,
+    media: Vec<Metadata>,
+    warnings: usize,
+}
+
+#[derive(Serialize)]
+struct Choice {
+    question: String,
+    choice: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct View {
+    title: String,
+    media: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Prepared {
+    presentation: Presentation,
+    media: Vec<Arc<Media>>,
+}
+
+#[derive(PartialEq, Eq)]
+enum Key {
+    Data { image: bool, input: String },
+    Https(String),
+    File { format: Format, path: String },
+    Inline(usize),
+}
+
+impl Prepared {
+    fn retain(&mut self, medium: Media) -> usize {
+        let id = self.media.len();
+        self.presentation.media.push(medium.metadata());
+        self.media.push(Arc::new(medium));
+        id
+    }
+}
+
+impl Workers {
+    pub(super) async fn prepare(
+        &self,
+        input: AttachmentSources,
+        deadline: Instant,
+        slot: Arc<SocketSlot>,
+    ) -> Result<Prepared> {
+        if input.is_empty() {
+            return Ok(Prepared::default());
+        }
+        let mut job = Preparation {
+            workers: self,
+            budget: self.budget.question(),
+            deadline,
+            slot,
+            prepared: Prepared::default(),
+            keys: Vec::new(),
+        };
+        for source in input.choices {
+            let image = job.choice(source.image, true).await?;
+            let audio = job.choice(source.audio, false).await?;
+            if image.is_some() || audio.is_some() {
+                job.prepared.presentation.choices.push(Choice {
+                    question: source.question,
+                    choice: source.choice,
+                    image,
+                    audio,
+                });
+            }
+        }
+        for (index, source) in input.views.into_iter().enumerate() {
+            let title = source.title.unwrap_or_else(|| view_title(&source.body));
+            let media = match source.body {
+                ViewBody::File(path) => {
+                    let format = local::view_format(&path, source.raw);
+                    job.load(Key::File { format, path }, None).await?
+                }
+                ViewBody::Text(text) => job.load(Key::Inline(index), Some(text)).await?,
+            };
+            job.prepared.presentation.views.push(View { title, media });
+        }
+        Ok(job.prepared)
+    }
+
+    async fn blocking<T: Send + 'static>(
+        &self,
+        deadline: Instant,
+        slot: Arc<SocketSlot>,
+        job: impl FnOnce(&Context) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::Closed);
+        }
+        let operation = self
+            .pool
+            .start(remaining, move |context| {
+                let _hold = slot;
+                Ok(job(context))
+            })
+            .map_err(|error| match error.kind {
+                Kind::PoolFull => Error::Busy,
+                _ => Error::Internal,
+            })?;
+        match operation.wait().await {
+            Outcome::Finished(result) => result.map_err(|_| Error::Internal)?,
+            Outcome::TimedOut(_) | Outcome::Cancelled(_) => Err(Error::Closed),
+            Outcome::CommitInProgress(_) => Err(Error::Internal),
+        }
+    }
+}
+
+struct Preparation<'a> {
+    workers: &'a Workers,
+    budget: QuestionBudget,
+    deadline: Instant,
+    slot: Arc<SocketSlot>,
+    prepared: Prepared,
+    keys: Vec<Key>,
+}
+
+impl Preparation<'_> {
+    async fn choice(&mut self, input: Option<Reference>, image: bool) -> Result<Option<usize>> {
+        let Some(reference) = input else {
+            return Ok(None);
+        };
+        let key = match reference {
+            Reference::File(path) => Key::File {
+                format: local::choice_format(&path, image)?,
+                path,
+            },
+            Reference::Data(input) => Key::Data { image, input },
+            Reference::Https(input) => Key::Https(input),
+        };
+        self.load(key, None).await.map(Some)
+    }
+
+    async fn load(&mut self, key: Key, inline: Option<String>) -> Result<usize> {
+        if Instant::now() >= self.deadline {
+            return Err(Error::Closed);
+        }
+        if let Some(id) = self.keys.iter().position(|previous| *previous == key) {
+            return Ok(id);
+        }
+        if self.keys.len() >= MEDIA_COUNT {
+            return Err(Error::InvalidInput);
+        }
+        let budget = self.budget.clone();
+        let medium = match &key {
+            Key::Data { input, image } => local::data(input, *image, &budget)?,
+            Key::Https(_) => return Err(Error::InvalidInput),
+            Key::File { path, format } => {
+                let path = path.to_owned();
+                let format = *format;
+                self.workers
+                    .blocking(self.deadline, self.slot.clone(), move |context| {
+                        local::file(&path, format, budget, context, || {})
+                    })
+                    .await?
+            }
+            Key::Inline(_) => local::text(inline.ok_or(Error::Internal)?, &budget)?,
+        };
+        self.keys.push(key);
+        Ok(self.prepared.retain(medium))
+    }
+}
+
+fn view_title(body: &ViewBody) -> String {
+    match body {
+        ViewBody::Text(_) => "テキスト".into(),
+        ViewBody::File(path) => Path::new(path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| {
+                !name.trim().is_empty() && name.len() <= 256 && !name.chars().any(char::is_control)
+            })
+            .unwrap_or("成果物")
+            .into(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

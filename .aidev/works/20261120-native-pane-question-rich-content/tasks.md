@@ -24,7 +24,7 @@
       依存: T1
       AC: AC2, AC3, AC4, AC-I5
       点検: 二つの定義の上限、厳密な型、原文のコードの表示。画像・音声・成果物の発信参照は配信が揃うまで公開入口につながない。
-- [ ] T3: 発信元の通常ファイルとデータを検査・準備し、実I/Oと最後の参照まで容量を所有する。
+- [x] T3: 発信元の通常ファイルとデータを検査・準備し、実I/Oと最後の参照まで容量を所有する。
       対象: `crates/server/src/runtime/pane_invocation/question.rs` serve、`runtime/questions.rs` reserve_socket/open、`crates/artifacts/src/{file,io}.rs` / 調査「メディアの境界と所有」
       依存: T2
       AC: AC2, AC3, AC4

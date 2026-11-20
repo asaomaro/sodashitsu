@@ -51,6 +51,18 @@ error: test failed, to rerun pass `-p sodashitsu-protocol --lib`
     - Timeout 8000ms exceeded while waiting on the predicate
 ```
 
+```text
+  1) tests/pane-questions.spec.ts:222:1 › choice groups and code previews preserve literal text and the actual CLI answer
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 256
+    Received:    12001
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+```
+
 フォーカス移動修正後の実ブラウザー確認で、横のコード枠の高さが切り替わる際に、押下位置からボタンが動くことを確認した。
 
 ```text
@@ -75,14 +87,33 @@ error: test failed, to rerun pass `-p sodashitsu-protocol --lib`
 - 実CLIとChromiumの9件が成功した。48KiBを超えるコード付き定義の配信と確定、差分の文字・行装飾、インラインと横枠、候補から横枠へのTab移動後の全文、最大256要素、短い候補へのクリックを照合した。
 - 発信元のファイルパスやURLを保持する入力用構造から、公開フォームの型を分離した。添付の公開は以降の配信タスクで接続する。
 
+## T3 媒体の型と重複の負対照
+
 ```text
-  1) tests/pane-questions.spec.ts:222:1 › choice groups and code previews preserve literal text and the actual CLI answer
+failures:
 
-    Error: expect(received).toBeLessThanOrEqual(expected)
+---- runtime::questions::media::tests::fixed_signatures_mime_aliases_and_extensions_agree stdout ----
 
-    Expected: <= 256
-    Received:    12001
+thread 'runtime::questions::media::tests::fixed_signatures_mime_aliases_and_extensions_agree' (357642) panicked at crates/server/src/runtime/questions/media/tests.rs:107:9:
+assertion failed: image_or_audio(nonmedia).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
-    Call Log:
-    - Timeout 8000ms exceeded while waiting on the predicate
+---- runtime::questions::media::tests::repeated_image_between_choice_and_view_uses_one_snapshot_at_the_question_cap stdout ----
+
+thread 'runtime::questions::media::tests::repeated_image_between_choice_and_view_uses_one_snapshot_at_the_question_cap' (357646) panicked at crates/server/src/runtime/questions/media/tests.rs:147:10:
+called `Result::unwrap()` on an `Err` value: InvalidInput
+
+
+failures:
+    runtime::questions::media::tests::fixed_signatures_mime_aliases_and_extensions_agree
+    runtime::questions::media::tests::repeated_image_between_choice_and_view_uses_one_snapshot_at_the_question_cap
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 912 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3 結果
+
+- `cargo test --offline --locked -p sodashitsu-server --lib runtime::questions::media` は7件成功した。対応する先頭バイト、MIMEの別名、開いたfd、FIFOとデバイスの拒否、1媒体8MiB・1質問24MiB・全体128MiBの境界を確認した。
+- 取得処理を開いたfdで止め、呼出元を取り消した。実処理が止まるまで同じペイン枠と容量を再利用できず、回収後には同じ量を確保できた。準備の所有を解いても分割処理相当の媒体参照が残る間は、全体の容量が返らないことも確認した。

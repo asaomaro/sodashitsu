@@ -19,6 +19,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[cfg(test)]
+mod media;
+
 pub(super) const CAPACITY: usize = 8;
 
 pub(super) struct Broker {
