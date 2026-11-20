@@ -92,6 +92,38 @@ function listedQuestions(wire: ReturnType<typeof trace>, remote: boolean): Quest
     (reply.result as { questions: QuestionSummary[] } | undefined)?.questions ?? []);
 }
 
+function padFrame(frame: string, size: number): string {
+  return frame + ' '.repeat(size - Buffer.byteLength(frame));
+}
+
+async function assertOversizedFramesClose(page: Page, url: string, frames: string[]): Promise<void> {
+  for (const raw of frames) {
+    await page.evaluate(({ url, raw }) => new Promise<void>((resolve, reject) => {
+      const socket = new WebSocket(url, 'soda.v1');
+      let sent = false;
+      const timeout = setTimeout(() => {
+        socket.close();
+        reject(new Error('oversized frame kept its connection open'));
+      }, 4000);
+      socket.onmessage = event => {
+        if (sent || typeof event.data !== 'string' || JSON.parse(event.data).event !== 'welcome') {
+          clearTimeout(timeout);
+          reject(new Error('oversized frame received a reply'));
+          socket.close();
+          return;
+        }
+        sent = true;
+        socket.send(raw);
+      };
+      socket.onclose = () => {
+        clearTimeout(timeout);
+        if (sent) resolve();
+        else reject(new Error('scoped probe was not admitted before sending its frame'));
+      };
+    }), { url, raw });
+  }
+}
+
 test('served Vue keeps pane questions with the selected actual SSH machine', async ({ browser }) => {
   const child = spawn('/usr/bin/python3', [join(root, 'scripts/machine_question_fixture.py'), binary], {
     cwd: root,
@@ -166,9 +198,14 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     let dropReceipt = false;
     let receiptID: number | undefined;
     let sentAnswer: unknown;
-    let replayResult: Packet | undefined;
     let scopedServer: WebSocketRoute | undefined;
     const replayID = 4_000_000_001;
+    const largeAnswerID = 4_000_000_002;
+    const longFieldID = 4_000_000_003;
+    const probeIDs = new Set([replayID, largeAnswerID, longFieldID]);
+    const probeReplies = new Map<number, Packet>();
+    const answersFromVue = () => bWire.sent('question_respond').filter(packet =>
+      packet.id !== undefined && !probeIDs.has(packet.id));
     await bPage.routeWebSocket(url => url.pathname.includes('/api/v1/machine-channels/'), socket => {
       const server = socket.connectToServer();
       scopedServer = server;
@@ -188,8 +225,8 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
           void socket.close({ code: 1013, reason: 'isolated question receipt dropped' });
           return;
         }
-        if (value.id === replayID) {
-          replayResult = value;
+        if (value.id !== undefined && probeIDs.has(value.id)) {
+          probeReplies.set(value.id, value);
           return;
         }
         socket.send(message);
@@ -208,6 +245,18 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
       await expect(workspaces.locator(`option[value="${fixture.workspace}"]`)).toHaveCount(1);
     };
     const apply = () => picker.getByRole('button', { name: '切り替える', exact: true }).click();
+    const chooseRemote = async () => {
+      await openRemoteChoice();
+      await workspaces.selectOption(fixture.workspace);
+      await apply();
+      await expect(bPage.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
+    };
+    const chooseLocal = async () => {
+      await bPage.locator('[data-machine-picker]').click();
+      await machines.selectOption('');
+      await apply();
+      await expect(bPage.locator(`.pane-surface[data-pane-id="${fixture.aPane}"]`)).toBeVisible();
+    };
     await openRemoteChoice();
     const beforeSelection = await launch('B', 'Bを選ぶ前');
     await expect.poll(beforeSelection.result).toEqual({ status: 'unavailable', reason: 'no_screen' });
@@ -220,7 +269,7 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect(input(bPage)).toBeFocused();
 
     const aQuestion = await launch('A', 'Aだけの質問');
-    const bQuestion = await launch('B', 'Bだけの質問');
+    const bQuestion = await launch('B', 'Bだけの質問', 30_000);
     await aPage.bringToFront();
     await expect(questionHeading(aPage, 'Aだけの質問')).toBeVisible();
     await bPage.bringToFront();
@@ -242,6 +291,42 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     expect(bList.some(row => row.id === aOrigin.id || row.origin.run_id === aOrigin.origin.run_id)).toBe(false);
     await cancel(aPage).click();
     await expect.poll(aQuestion.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
+
+    const answerFrame = (id: number, answers: { draft: string; notes: string }) => JSON.stringify({
+      id, method: 'question_respond',
+      params: { id: bOrigin.id, run_id: bOrigin.origin.run_id, action: 'answer', answers },
+    });
+    const oversizedAnswer = { draft: '操'.repeat(8_000), notes: '舵'.repeat(8_000) };
+    oversizedAnswer.notes += 'x'.repeat(49_153 - Buffer.byteLength(JSON.stringify(oversizedAnswer)));
+    expect(Buffer.byteLength(JSON.stringify(oversizedAnswer))).toBe(49_153);
+    const totalOver = answerFrame(largeAnswerID, oversizedAnswer);
+    expect(Buffer.byteLength(totalOver)).toBeLessThanOrEqual(49_408);
+    scopedServer!.send(totalOver);
+    await expect.poll(() => probeReplies.get(largeAnswerID)?.error?.code).toBe('invalid_request');
+    scopedServer!.send(answerFrame(longFieldID, { draft: 'x'.repeat(10_001), notes: 'valid' }));
+    await expect.poll(() => probeReplies.get(longFieldID)?.error?.code).toBe('invalid_request');
+
+    const paneInput = JSON.stringify({ id: 1, method: 'pane_input', params: {
+      pane_id: fixture.bPane, run_id: bOrigin.origin.run_id,
+      data_base64: Buffer.from('UNEXPECTED_TERMINAL_INPUT\n').toString('base64url'),
+    } });
+    const oversizedFrames = [padFrame(totalOver, 49_409), padFrame(paneInput, 16_385),
+      padFrame('{"id":1,"method":"state_read"}', 16_385)];
+    expect(oversizedFrames.map(frame => Buffer.byteLength(frame))).toEqual([49_409, 16_385, 16_385]);
+    const probePage = await bContext.newPage();
+    try {
+      // This fixed asset establishes A's origin and uses the same real
+      // browser login, without another Vue workspace or question screen.
+      await probePage.goto(fixture.url + '/licenses/web.txt');
+      await assertOversizedFramesClose(probePage, bWire.currentRemote()!.url, oversizedFrames);
+    } finally {
+      await probePage.close();
+    }
+    await bPage.bringToFront();
+    await expect(questionHeading(bPage, 'Bだけの質問')).toBeVisible();
+    expect(await bQuestion.result()).toBeNull();
+    await expect(output(bPage)).not.toContainText('UNEXPECTED_TERMINAL_INPUT');
+
     const answer = { draft: '操'.repeat(5_000), notes: '舵'.repeat(5_000) };
     await editor(bPage, '文面').fill(answer.draft);
     await editor(bPage, '補足').fill(answer.notes);
@@ -251,7 +336,7 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect(input(bPage)).toBeFocused();
     expect(bWire.sent('pane_input')).toHaveLength(0);
     await expect(output(bPage)).not.toContainText('操操操操');
-    expect(bWire.sent('question_respond')).toHaveLength(1);
+    expect(answersFromVue()).toHaveLength(1);
 
     const pending = await launch('B', 'SSH切断後にも残る', 30_000);
     await expect(questionHeading(bPage, 'SSH切断後にも残る')).toBeVisible();
@@ -275,10 +360,10 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect.poll(committed.result).toEqual({ status: 'answered', answers: { draft: '確定', notes: '一回のみ' }, edited: ['draft', 'notes'] });
     await expect.poll(() => bWire.registrations(true), { timeout: 15_000 }).toBe(3);
     await expect(questionDialog(bPage)).not.toBeVisible();
-    expect(bWire.sent('question_respond')).toHaveLength(3);
+    expect(answersFromVue()).toHaveLength(3);
     expect(sentAnswer).toBeDefined();
     scopedServer!.send(JSON.stringify({ id: replayID, method: 'question_respond', params: sentAnswer }));
-    await expect.poll(() => replayResult).toMatchObject({ error: { code: 'not_found' } });
+    await expect.poll(() => probeReplies.get(replayID)).toMatchObject({ error: { code: 'not_found' } });
 
     const afterLogout = await launch('B', 'AをログアウトしてもBに残る', 30_000);
     await expect(questionHeading(bPage, 'AをログアウトしてもBに残る')).toBeVisible();
@@ -302,9 +387,7 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     expect(await afterLogout.result()).toBeNull();
     await expect(aPage.locator('.connection')).toHaveText('接続済み');
     await login(bPage);
-    await openRemoteChoice();
-    await workspaces.selectOption(fixture.workspace);
-    await apply();
+    await chooseRemote();
     await expect.poll(() => bWire.registrations(true)).toBe(4);
     await expect(questionHeading(bPage, 'AをログアウトしてもBに残る')).toBeVisible();
     expect(listedQuestions(bWire, true)).toContainEqual(oldQuestion);
@@ -334,10 +417,29 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     await expect(questionDialog(bPage)).not.toBeVisible();
     expect(await withdrawn.result()).toBeNull();
 
-    await bPage.locator('[data-machine-picker]').click();
-    await machines.selectOption('');
-    await apply();
-    await expect(bPage.locator(`.pane-surface[data-pane-id="${fixture.aPane}"]`)).toBeVisible();
+    const deferred = await launch('B', '接続先を替えても保留', 30_000);
+    await expect(questionHeading(bPage, '接続先を替えても保留')).toBeVisible();
+    const deferredQuestion = displayedQuestion(bWire, true, '接続先を替えても保留');
+    const deferredSocket = bWire.currentRemote()!;
+    await editor(bPage, '文面').fill('切替前の未送信値');
+    await close(bPage).click();
+    await chooseLocal();
+    await expect.poll(() => deferredSocket.closed).toBe(true);
+    await expect(bPage.locator('[data-question-opener]')).toHaveCount(0);
+    expect(await deferred.result()).toBeNull();
+    await chooseRemote();
+    await expect.poll(() => bWire.registrations(true)).toBe(5);
+    await expect(questionHeading(bPage, '接続先を替えても保留')).toBeVisible();
+    const resumedQuestions = bWire.currentRemote()!.received.map(reply => (reply.result as QuestionRead | undefined)?.question);
+    expect(resumedQuestions).toContainEqual(deferredQuestion);
+    await expect(editor(bPage, '文面')).toHaveValue('');
+    await editor(bPage, '文面').fill('切替後の回答');
+    await editor(bPage, '補足').fill('Bで一回');
+    await submit(bPage).click();
+    await expect.poll(deferred.result).toEqual({ status: 'answered', answers: { draft: '切替後の回答', notes: 'Bで一回' }, edited: ['draft', 'notes'] });
+    await expect(questionDialog(bPage)).not.toBeVisible();
+
+    await chooseLocal();
     command({ action: 'observe-screen-close' });
     await expect.poll(async () => {
       try { await readFile(join(fixture.bDirectory, 'screen-closed')); return true; } catch { return false; }
@@ -345,11 +447,8 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
     const afterSwitch = await launch('B', 'Bを離れたあと');
     await expect.poll(afterSwitch.result).toEqual({ status: 'unavailable', reason: 'no_screen' });
     await expect(questionDialog(bPage)).not.toBeVisible();
-    await openRemoteChoice();
-    await workspaces.selectOption(fixture.workspace);
-    await apply();
-    await expect(bPage.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
-    await expect.poll(() => bWire.registrations(true)).toBe(5);
+    await chooseRemote();
+    await expect.poll(() => bWire.registrations(true)).toBe(6);
 
     const ended = await launch('B', 'Bの元ペインが終わる');
     await expect(questionHeading(bPage, 'Bの元ペインが終わる')).toBeVisible();
@@ -366,7 +465,9 @@ test('served Vue keeps pane questions with the selected actual SSH machine', asy
       try {
         const stat = await readFile(`/proc/${awaitedEndPid}/stat`, 'utf8');
         return stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z');
-      } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+      } catch (error) {
+        return ['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
+      }
     }).toBe(true);
 
     complete = true;

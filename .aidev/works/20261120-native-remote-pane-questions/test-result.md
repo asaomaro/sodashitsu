@@ -142,3 +142,38 @@ kind=Uncategorized errno=Some(3) previous=false fixed=true
 ```
 
 消失を示す `ENOENT` と `ESRCH` の両方を認めるよう、試験の `/proc` の判定を修正した。親プロセスのreap、後続プロセスの停止、次の実行枠の検証は現在も同じ試験で行う。
+
+## 受け入れ基準ごとの結果
+
+- AC1 合格。AとBの独立画面で、各ブラウザーの一覧、本文、発信元、実CLIの応答を照合した。約30KiBが届き、各WSと回答の上限超過を拒否し、回答内容が端末入力や表示に混ざらなかった。
+- AC2 合格。Aから実SSHを切って復旧し、元の保留へ有効な回答を返した。Aの片方の資格を失効して、旧画面の終了と401、別画面の継続、再ログイン後の同じ質問を確認した。確定後の応答喪失、旧IDとrun、再送と重複の拒否も実接続で確認した。
+- AC3 合格。Bの選択の前後、最後のB画面の離脱、CLI切断、期限、画面取消、元PTY終了を確認した。元runが終わった後に読み取りを継続できる認証済みUnix接続で、結果の `pane_ended` を確認した。通常端末とローカル質問の実ブラウザー試験も通過した。
+
+## 起動確認
+
+隔離worktreeの `35acf5ce` で `aidev smoke` を実行した。Rust release全サーバー試験とHTTP/WS統合、配布CLI、実SSHとChromiumを使用した。配布済みのJS/CSSはブラウザーが取得したバイト列と一致した。先の `9b60339c` では接続先スモークのChromium6件、通常質問のChromium7件、Vue全535件も通過している。最終候補で追加した試験はRust全試験とSSHのブラウザー試験に含めた。
+
+```text
+test result: ok. 904 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 213.57s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+  1 passed (37.0s)
+smoke: pass (exit 0, 5 本)
+```
+
+## 未検証の範囲
+
+- 本作業の実環境試験は隔離Linux。サーバーの既存ignored試験8件は、別途のCLIバイナリ指定などを伴う試験で今回の範囲外。サーバーとmachinesのClippyは完走し、既存箇所の警告が残った。
+
+## T6 · 実SSHでの上限と保留したままの画面切替
+
+上限超過の二つの実RPCも送信フレームに含まれるため、初回の確認ではVueが送った有効回答の件数と混在した。試験が送る照合用IDを区別し、有効な画面操作だけの件数を数えた。
+
+```text
+Error: expect(received).toHaveLength(expected)
+
+Expected length: 1
+Received length: 3
+Received array:  [{"id": 4000000002, "method": "question_respond", "params": [Object]}, {"id": 4000000003, "method": "question_respond", "params": [Object]}, {"id": 6, "method": "question_respond", "params": [Object]}]
+```
+
+Chromiumで、実SSHを通した49,153バイトの回答と10,001文字の欄がBで拒否され、49,409バイトのRPCと16,385バイトの端末入力・通常RPCではAの実WebSocketが閉じることを確認した。保留していた元のBのフォームとCLIには、後から送った約30KiBの有効回答だけが届いた。Bの質問を閉じて保留した状態からAへ移ると旧WSが閉じ、Bを再選択した画面は同じ質問IDとrunを受信して一回回答した。この実ブラウザー試験は38.3秒で成功した。
