@@ -67,3 +67,11 @@ thread 'runtime::machines::scope::tests::machine_launch::actual_operator_edit_re
 an accepted OPEN still owns the save lease while the physical link is joining
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 804 filtered out; finished in 0.51s
 ```
+
+### 配布用ビルド R3
+
+修正後の切り離したコミット `c2a683d` と専用HOMEで、Rust延べ242件、Node.js SDK 14件、実プロセス結合4種が通過した。ペイン内の未送信・未確認、開設失敗時に物理I/Oを回収するまでの枠、A/Bの実OpenSSH編集、通常Web保存の回帰を含む。恒久のスモーク設定52件は復元済みで、隔離ツリーに追跡差分はない。 [生ログ](external-machine-operator-project-edit-a-r3.log) [証跡](external-machine-operator-project-edit-a-r3.json)
+
+```text
+smoke: pass (exit 0)
+```
