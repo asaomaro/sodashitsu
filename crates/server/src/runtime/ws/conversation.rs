@@ -3,6 +3,7 @@ use super::*;
 use crate::runtime::{
     agent_usage,
     agents::{self, Failure},
+    bridge::realm::{Actor, WeakActor},
     lifecycle::ConnectionGrant,
     panes::BindingScope,
 };
@@ -18,6 +19,7 @@ struct Prepared {
     encoded: String,
     scope: BindingScope,
     connection: ConnectionGrant,
+    attachment: Option<WeakActor>,
     deadline: Instant,
 }
 
@@ -33,7 +35,11 @@ pub(super) fn start(
     lease: &ClientLease,
 ) -> Result<Pending, (u32, Failure)> {
     let id = request.id;
-    if shared.actor.is_some() {
+    if shared
+        .actor
+        .as_ref()
+        .is_some_and(|actor| actor.role() != sodashitsu_machines::control::Role::TerminalClient)
+    {
         return Err((id, Failure::NotFound));
     }
     if pending.is_some() {
@@ -62,7 +68,10 @@ pub(super) fn start(
             )
             .map_err(|_| Failure::Invalid)?;
             let target = shared.agents.bind(caller, observation)?;
-            let scope = shared.panes.binding_scope(target).await?;
+            let scope = shared
+                .panes
+                .conversation_scope(target, shared.actor.as_ref())
+                .await?;
             let (page, scope) = shared
                 .agent_usage
                 .conversation(scope, request.session_id, request.cursor, deadline)
@@ -72,6 +81,7 @@ pub(super) fn start(
                 encoded,
                 scope,
                 connection,
+                attachment: shared.actor.as_ref().map(Actor::downgrade),
                 deadline,
             })
         };
@@ -112,12 +122,15 @@ pub(super) async fn deliver(
         .before_publication(prepared.deadline)
         .await;
     wait_writer(socket, lease).await?;
-    let outcome = prepared.scope.publish_report(&prepared.connection, || {
-        if Instant::now() >= prepared.deadline {
-            return Err(Failure::Cancelled);
-        }
-        Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
-    });
+    let outcome =
+        prepared
+            .scope
+            .publish_report(&prepared.connection, prepared.attachment.as_ref(), || {
+                if Instant::now() >= prepared.deadline {
+                    return Err(Failure::Cancelled);
+                }
+                Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
+            });
     match outcome {
         Ok(Ok(())) => flush(socket, lease).await,
         Ok(Err(_)) => Err(()),

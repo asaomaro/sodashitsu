@@ -21,7 +21,7 @@
       依存: T2
       AC: AC3
       点検: 認可、所有、同期受付を独立点検。実ペインの目的の会話、処理中のWS ping応答、接続1件・共通2件を確認する。元run停止、同runの会話切替は `agent_changed`、期限は `agent_cancelled` を実WSで確認し、本文が無いことと回収後に現行の要求が通ることを照合する。WS切断・ログアウト・サーバー停止では接続終了まで本文が送られず、実I/Oを解放した後に枠が戻ることを観測する。停止ではサーバーが実処理を見届けて完了することを確認する。送信直前にも意図的に止める。
-- [ ] T4: 同じ `agent_conversation` を現在のSSHスコープで許可し、BとAの実送信を照合する。
+- [x] T4: 同じ `agent_conversation` を現在のSSHスコープで許可し、BとAの実送信を照合する。
       対象: `crates/server/src/runtime/machines/{proxy/websocket.rs,scope.rs}`、`runtime/bridge` のTerminalClient、隔離OpenSSHのfixture。 [WSとSSHの観測根拠](research.md#判明した事実)
       依存: T3
       AC: AC3

@@ -53,3 +53,38 @@ test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 16 filtered out;
 - 会話の取得中も同じWSでping応答を得た。接続ごとに1件を受理し、会話WSと現在の利用状況HTTPで共有2枠を埋めたとき3件目を拒否した。元の報告の切替でどちらも古い本文を返さず、新しい本文を取得できた。
 - 返信のJSONを準備した後に実runを停止すると `agent_changed` を返した。再起動後は別のrunから現在の会話を取得できた。期限とログアウトでは旧本文を返さず、回収後に再度読めた。
 - 通常のWS切断とサーバー停止では、検証済みFDを開いた後に実処理を止めた。取消が届いたことを観測し、FDを手放すまで容量とサーバー停止が待機したことを確認した。解放後は次の読取りまたは停止が完了した。
+
+## T4の負対照
+
+現行WSのactorを認めるだけの実装は、ペイン報告の読取りが通常ログイン限定の入口を通っていた。通常のBでは記録が読めた同じ組を、実OpenSSHでは拒否した。
+
+```text
+$ python3 scripts/smoke_agent_conversation.py target/debug/soda target/debug/sodactl
+    assert 'result' in reply, reply.get('error')
+AssertionError: {'code': 'authentication_required'}
+```
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib scoped_agent_conversation
+test runtime::machines::scope::tests::conversation::scoped_agent_conversation_retires_old_ssh_and_holds_the_current_b_record ... FAILED
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 932 filtered out; finished in 4.08s
+```
+
+読取りの認可をBの現行TerminalClientと対応する資格の組に限定し、同期送信でも既存の接続先のアタッチ状態を確認する経路に変えた。報告一覧・利用状況HTTPの入口は従来の認可に従う。
+
+Bの接続を閉じたときもBのWebSocket運搬、認証情報と接続リースを生かす試験を追加した。符号化済みの返信の同期受付からアタッチ状態の確認だけを一時的に外すと、`authentication_required` の検査が実際に失敗した。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib conversation_publication_rejects_detached_b_peer
+assertion `left == right` failed
+  left: Null
+ right: "authentication_required"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 933 filtered out; finished in 0.04s
+```
+
+## T4の結果
+
+- SSHスコープの回帰試験は62件成功、既存6件は対象外のためignored。接続先の検証済みFDを開いた後の取消と枠の回収、新しい接続での再受付、A側の送信直前の遮断を観測した。
+- Bに直接つないだ運搬を使う試験は1件成功した。符号化後にBの物理接続を失効させ、Bの同期受付が本文を渡さず `authentication_required` を返すことを観測した。
+- 実OpenSSH経由で、隔離A・Bに同じ会話IDを置いても異なる本文を取得した。AでBの識別子を指定した要求は拒否された。Bへの返信がSSHの中継に入った所で切断すると旧WSは本文なしで閉じ、再接続後のBのWSでBの本文を取得した。

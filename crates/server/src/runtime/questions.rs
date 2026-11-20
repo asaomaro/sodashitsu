@@ -108,13 +108,8 @@ impl Viewer {
     }
 
     fn publish<T>(&self, effect: impl FnOnce() -> Result<T>) -> Result<T> {
-        let authorized = || self.connection.publish(effect)?;
-        match &self.attachment {
-            Some(actor) => actor
-                .with_attachment(authorized)
-                .ok_or(Error::Unauthorized)?,
-            None => authorized(),
-        }
+        self.connection
+            .publish_with_attachment(self.attachment.as_ref(), effect)?
     }
 }
 

@@ -308,6 +308,19 @@ impl ConnectionGrant {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn publish_with_attachment<T>(
+        &self,
+        actor: Option<&super::bridge::realm::WeakActor>,
+        effect: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let publish = || self.publish(effect);
+        match actor {
+            Some(actor) => actor.with_attachment(publish).ok_or(Error::Unauthorized)?,
+            None => publish(),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
     }

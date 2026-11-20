@@ -471,11 +471,23 @@ impl Hub {
         target: super::agents::Target,
         kind: ReportKind,
     ) -> super::agents::Result<ReportSnapshot> {
+        if !target.is_local_session() {
+            return Err(super::agents::Failure::Unauthorized);
+        }
+        self.read_report_job(target, kind).await
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn read_report_job(
+        &self,
+        target: super::agents::Target,
+        kind: ReportKind,
+    ) -> super::agents::Result<ReportSnapshot> {
         use super::agents::Failure;
         use tokio::time::{Instant, timeout_at};
 
         let deadline = Instant::now() + std::time::Duration::from_secs(2);
-        if !target.is_for(&self.agents) || !target.is_local_session() {
+        if !target.is_for(&self.agents) {
             return Err(Failure::Unauthorized);
         }
         target.check()?;
@@ -513,6 +525,27 @@ impl Hub {
         {
             ReportSnapshot::WorkBinding(scope) => Ok(scope),
             _ => Err(super::agents::Failure::Internal),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn conversation_scope(
+        &self,
+        target: super::agents::Target,
+        actor: Option<&super::bridge::realm::Actor>,
+    ) -> super::agents::Result<BindingScope> {
+        if let Some(actor) = actor {
+            if !target.is_terminal_session(actor) {
+                return Err(super::agents::Failure::Unauthorized);
+            }
+            match self
+                .read_report_job(target, ReportKind::WorkBinding)
+                .await?
+            {
+                ReportSnapshot::WorkBinding(scope) => Ok(scope),
+                _ => Err(super::agents::Failure::Internal),
+            }
+        } else {
+            self.binding_scope(target).await
         }
     }
     pub fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {

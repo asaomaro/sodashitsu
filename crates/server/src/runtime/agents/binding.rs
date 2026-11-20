@@ -170,6 +170,17 @@ impl Target {
             if !caller.session().is_bridge())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn is_terminal_session(
+        &self,
+        actor: &crate::runtime::bridge::realm::Actor,
+    ) -> bool {
+        use sodashitsu_machines::control::Role;
+        actor.role() == Role::TerminalClient
+            && matches!(&self.authority, TargetAuthority::Session { caller, held: false }
+                if actor.secret().is_some_and(|secret| caller.owner() == crate::auth::verifier(&secret)))
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn before_adoption(&self) {
         let gate = self.context.resources.adoption.lock().unwrap().take();

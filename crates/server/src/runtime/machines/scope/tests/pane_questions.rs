@@ -73,14 +73,14 @@ impl AsyncWrite for ObservePhysicalData {
     }
 }
 
-fn protocol(mut request: Upgrade) -> Upgrade {
+pub(super) fn protocol(mut request: Upgrade) -> Upgrade {
     request
         .headers_mut()
         .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
     request
 }
 
-async fn browser(
+pub(super) async fn browser(
     a: &AgentHttpFixture,
     scope: &Pin,
 ) -> WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>> {
@@ -162,7 +162,9 @@ async fn open_question(b: &AgentHttpFixture, image: Option<&std::path::Path>) ->
     pending
 }
 
-async fn event(socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>) -> Value {
+pub(super) async fn event(
+    socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+) -> Value {
     let value = tokio::time::timeout(WAIT, socket.next())
         .await
         .unwrap()
@@ -171,7 +173,7 @@ async fn event(socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>
     serde_json::from_str(value.to_text().unwrap()).unwrap()
 }
 
-async fn reply(
+pub(super) async fn reply(
     socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
     id: u32,
 ) -> Value {
@@ -187,11 +189,16 @@ async fn reply(
     .unwrap()
 }
 
-async fn send(socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>, raw: String) {
+pub(super) async fn send(
+    socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+    raw: String,
+) {
     socket.send(Message::Text(raw.into())).await.unwrap();
 }
 
-async fn close_without_reply(socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>) {
+pub(super) async fn close_without_reply(
+    socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+) {
     let next = tokio::time::timeout(WAIT, socket.next()).await.unwrap();
     assert!(
         matches!(next, None | Some(Err(_)) | Some(Ok(Message::Close(_)))),
@@ -199,7 +206,7 @@ async fn close_without_reply(socket: &mut WebSocketStream<impl AsyncRead + Async
     );
 }
 
-fn request(id: u32, method: &str, params: Value) -> String {
+pub(super) fn request(id: u32, method: &str, params: Value) -> String {
     json!({"id":id,"method":method,"params":params}).to_string()
 }
 

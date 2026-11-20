@@ -1,0 +1,167 @@
+"""Deliver native conversation pages through an isolated real OpenSSH link."""
+from contextlib import ExitStack, suppress
+import json
+from pathlib import Path
+import shlex
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+from machine_question_fixture import workspace
+from native_ws import WebSocket
+import smoke_machine_ssh as ssh
+
+
+METHOD = 'agent_conversation'
+SESSION = 'isolated-test-conversation'
+TEXT_A = 'ISOLATED_CONVERSATION_ONLY_A'
+TEXT_B = 'ISOLATED_CONVERSATION_ONLY_B'
+
+
+def login(url, token):
+    status, headers, _ = ssh.http(url, 'POST', '/api/v1/login', {'token': token})
+    assert status == 200
+    return headers['set-cookie'].split(';', 1)[0]
+
+
+def write_report(home, cwd, cli, own_text):
+    record_dir = home / '.claude/projects/private-fixture'
+    record_dir.mkdir(mode=0o700, parents=True)
+    text = {'sessionId': SESSION, 'message': {'role': 'user', 'content': own_text}}
+    (record_dir / (SESSION + '.jsonl')).write_text(json.dumps(text) + '\n')
+    event = cwd / 'session-event.json'
+    event.write_text(json.dumps({'hook_event_name': 'SessionStart', 'session_id': SESSION, 'source': 'startup'}))
+    runner = cwd / (str(uuid.uuid4()) + '.sh')
+    runner.write_text(
+        '#!/bin/sh\n'
+        f'/bin/cat {shlex.quote(str(event))} | {shlex.quote(str(cli))} agent report-hook --engine claude\n'
+    )
+    runner.chmod(0o700)
+    return runner
+
+
+def report(socket, home, cwd, cli, own_text, pane, run, project):
+    run_script = write_report(home, cwd, cli, own_text)
+    command = ('./' + run_script.name + '\n').encode()
+    assert socket.input(pane, run, command)['accepted_bytes'] == len(command)
+    target = {'workspace_id': project, 'pane_id': pane, 'run_id': run, 'session_id': SESSION}
+    for message_id in range(20, 32):
+        received = socket.request(message_id, METHOD, target)
+        if 'result' in received:
+            observe(received, own_text)
+            return target
+        assert received.get('error') == {'code': 'agent_not_found'}
+        time.sleep(.15)
+    raise AssertionError('actual pane session report did not appear')
+
+
+def observe(reply, expected):
+    assert 'result' in reply, reply.get('error')
+    page = reply['result']
+    assert page['kind'] == 'claude' and page['session_id'] == SESSION
+    assert [item['text'] for item in page['messages']] == [expected]
+    assert page['next'] is None and page['end']['offset'] > 0
+    assert len(page['end']['revision']) == 64
+
+
+def open_scope(url, cookie, instance, previous=None):
+    row = None
+
+    def online():
+        nonlocal row
+        status, _, result = ssh.http(url, 'GET', '/api/v1/machines', cookie=cookie)
+        assert status == 200
+        row = result['machines'][0]
+        return row['status'] == 'online' and row['connection_id'] != previous
+
+    ssh.until(online, 20)
+    status, _, opened = ssh.http(url, 'POST', '/api/v1/machines/open', {
+        'machine_id': row['id'], 'expected_generation': row['profile_generation'],
+    }, cookie)
+    assert status == 200 and opened['peer_instance_id'] == instance
+    assert opened['connection_id'] == row['connection_id']
+    path = f"/api/v1/machine-channels/{opened['scope_id']}/ws/{opened['connection_id']}"
+    return WebSocket(url, cookie.split('=', 1)[1], path=path), opened
+
+
+def closed_without_reply(socket, missing_id):
+    try:
+        while True:
+            opcode, raw = socket.frame()
+            if opcode == 8:
+                break
+            assert opcode == 1 and json.loads(raw).get('id') != missing_id
+    except ConnectionResetError:
+        pass
+    except AssertionError as error:
+        assert str(error) == 'unexpected websocket EOF'
+    finally:
+        socket.socket.close()
+
+
+def main():
+    ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
+    cli = Path(sys.argv[2]).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='soda-native-conversation-') as temp, ExitStack() as stack:
+        root = Path(temp)
+        root.chmod(0o700)
+        home_a, home_b, work_a, work_b = [root / name for name in ('home-A', 'home-B', 'work-A', 'work-B')]
+        for path in (home_a, home_b, work_a, work_b):
+            path.mkdir(mode=0o700)
+        env = {'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+        bstate = root / 'B'
+        b, burl, btoken = stack.enter_context(ssh.server(bstate, dict(env, HOME=str(home_b)), work_b))
+        bterm, bpane, brun, bwork = workspace(stack, burl, btoken, work_b)
+        btarget = report(bterm, home_b, work_b, cli, TEXT_B, bpane, brun, bwork)
+        instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
+        peer = ssh.Peer(root, bstate, instance)
+        stack.callback(peer.close)
+        astate = root / 'A'
+        ssh.catalog(astate, bstate)
+        aenv = ssh.ssh_environment(root, dict(env, HOME=str(home_a)), peer)
+        a, aurl, atoken = stack.enter_context(ssh.server(astate, aenv, work_a))
+        aterm, apane, arun, awork = workspace(stack, aurl, atoken, work_a)
+        atarget = report(aterm, home_a, work_a, cli, TEXT_A, apane, arun, awork)
+        cookie = login(aurl, atoken)
+        remote, scope = open_scope(aurl, cookie, instance)
+        stack.callback(remote.socket.close)
+        observe(remote.request(51, METHOD, btarget), TEXT_B)
+        observe(aterm.request(52, METHOD, atarget), TEXT_A)
+        assert aterm.request(53, METHOD, btarget).get('error') == {'code': 'agent_not_found'}
+        assert remote.request(54, METHOD, atarget).get('error') == {'code': 'agent_not_found'}
+
+        caught = threading.Event()
+        release = threading.Event()
+        stop_id = 55
+
+        def observe_forward(direction, kind, _channel, payload):
+            if direction == 'b' and kind == 11 and TEXT_B.encode() in payload and not caught.is_set():
+                caught.set()
+                assert release.wait(8), 'stopped reply did not leave the isolated fixture'
+
+        peer.frame_hook = observe_forward
+        try:
+            remote.send(1, json.dumps({'id': stop_id, 'method': METHOD, 'params': btarget}).encode())
+            assert caught.wait(8), 'B prepared a response before the SSH disconnect'
+            peer.transports[-1].close()
+        finally:
+            release.set()
+            peer.frame_hook = None
+        closed_without_reply(remote, stop_id)
+        fresh, generation = open_scope(aurl, cookie, instance, scope['connection_id'])
+        stack.callback(fresh.socket.close)
+        assert generation['connection_id'] != scope['connection_id']
+        observe(fresh.request(56, METHOD, btarget), TEXT_B)
+        observe(bterm.request(57, METHOD, btarget), TEXT_B)
+        assert not peer.errors and peer.executions >= 2
+        ssh.stop_a(a)
+        ssh.until(lambda: peer.done == peer.executions or peer.errors)
+        assert not peer.errors
+        ssh.stop_a(b)
+        print('ok isolated OpenSSH: A and B records, stale scope closed before body, fresh B context')
+
+
+if __name__ == '__main__':
+    main()
