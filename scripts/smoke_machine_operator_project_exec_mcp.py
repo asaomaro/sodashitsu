@@ -96,11 +96,11 @@ def terminal(pane, identity, want, expected):
     ssh.until(observed)
 
 
-def normal_pane(aurl, owner, root, cwd):
+def normal_pane(aurl, owner, root, cwd, engine="codex"):
     directory = root / "ordinary"
     directory.mkdir(mode=0o700)
     status, _, _ = ssh.http(aurl, "POST", "/api/v1/workspaces", {
-        "cwd": str(directory), "shell": str(root / "bin" / "codex"),
+        "cwd": str(directory), "shell": str(root / "bin" / engine),
     }, owner)
     assert status == 201
     ssh.until(lambda: list(directory.glob("exec-fixture-*-ready")))

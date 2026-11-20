@@ -76,17 +76,16 @@ def discard_start(listener, marker, errors):
         errors.append(str(error))
 
 def mcp_call(plan):
-    argv = [SODACTL, "work", "mcp"]
     messages = [json.dumps(message) + "\n" for message in plan["mcp"]]
     if not plan.get("discard_mcp_receipt"):
-        process = subprocess.run(argv, input="".join(messages), capture_output=True,
-                                 text=True, cwd="paired", timeout=14)
+        process = subprocess.run(MCP_ARGV, input="".join(messages), capture_output=True,
+                                 text=True, cwd="paired", env=MCP_ENV, timeout=14)
         return {"code": process.returncode, "stdout": process.stdout,
                 "stderr": process.stderr}
     # Negotiate with the real MCP child, then lose only the stdout pipe
     # while its stdin can still submit the authorized start.
-    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True, cwd="paired") as process:
+    with subprocess.Popen(MCP_ARGV, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, cwd="paired", env=MCP_ENV) as process:
         process.stdin.write(messages[0])
         process.stdin.flush()
         initialized = process.stdout.readline()
@@ -144,7 +143,10 @@ for index in range(32):
 
 def install_engine(root, sodactl):
     engine = root / "bin" / "codex"
-    engine.write_text(f"#!/usr/bin/python3\nSODACTL = {sodactl!r}\n" + CONTROLLER)
+    engine.write_text(
+        f"#!/usr/bin/python3\nSODACTL = {sodactl!r}\n"
+        "MCP_ARGV = [SODACTL, 'work', 'mcp']\nMCP_ENV = None\n" + CONTROLLER,
+    )
     engine.chmod(0o700)
 
 
@@ -287,7 +289,8 @@ def explicit_cancel(pane, cwd):
     check_reaped(cwd, prefix)
 
 
-def launch_panes(aurl, owner, scope, connection, workspace, rows, work):
+def launch_panes(aurl, owner, scope, connection, workspace, rows, work,
+                 sdks=("rust", "node", "rust", "node")):
     runs = []
     screen = WebSocket(aurl, owner.split("=", 1)[1])
     try:
@@ -298,7 +301,7 @@ def launch_panes(aurl, owner, scope, connection, workspace, rows, work):
             assert status == expected, (status, reply)
             return reply
 
-        for sdk in ("rust", "node", "rust", "node"):
+        for sdk in sdks:
             operation = str(uuid.uuid4())
             row = rows[sdk].pop(0)
             post(dict(action="launch", operation_id=operation, request_id=row["request_id"],
@@ -399,8 +402,10 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
     )
 
 
-def run_fixture(exercise_cases):
-    ssh.binary, rust, node, sodactl = (str(Path(item).resolve(strict=True)) for item in sys.argv[1:])
+def run_fixture(exercise_cases, *, arguments=None, install=install_engine, engine="codex"):
+    if arguments is None:
+        arguments = sys.argv[1:]
+    ssh.binary, rust, node, sodactl = (str(Path(item).resolve(strict=True)) for item in arguments)
     ssh.cli_binary = sodactl
     with tempfile.TemporaryDirectory(prefix="soda-ssh-operator-exec-a-") as temporary:
         root = Path(temporary)
@@ -411,7 +416,9 @@ def run_fixture(exercise_cases):
         (project / "task.md").write_text("isolated operator exec fixture")
         (cwd / "site").write_text("B")
         state = root / "B"
-        workspace, receipts, token = seed(state, env, root, project, rust, node, observe=True)
+        workspace, receipts, token = seed(
+            state, env, root, project, rust, node, observe=True, claude=engine == "claude",
+        )
         with ssh.server(state, env, root) as (server, _, restart_token):
             assert restart_token is None and token
             ssh.until(lambda: all(path.is_file() for path in receipts.values()))
@@ -421,7 +428,7 @@ def run_fixture(exercise_cases):
             try:
                 aenv = ssh.ssh_environment(root, env, peer)
                 aenv["PATH"] = str(root / "bin")
-                install_engine(root, sodactl)
+                install(root, sodactl)
                 astate = root / "A"
                 ssh.catalog(astate, state)
                 with ssh.server(astate, aenv, root) as (a, aurl, atoken):

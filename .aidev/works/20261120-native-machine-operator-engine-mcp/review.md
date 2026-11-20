@@ -33,3 +33,31 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ## T3のタスク点検
 
 初回の点検では、すでに動作中の通常ペインだけを照会していた。各不備の後で新規通常ペインをHTTPから作成し、別IDの稼働状態を確認する修正後、独立再点検は指摘0件。同梱CLIの不在・リンク・実行権限不足はBに engine_unavailable を確定し、PATHと作業ディレクトリの同名CLIを選ばない。公開前の認可や既存の起動を含む狙ったサーバーテストは16件、修正後の単独再テストは1件が通過した。
+
+### T3の負の対照
+
+同梱CLIのファイル検証を一時的に除くと、同梱CLIのない担当を起動済みと報告して試験が失敗した。復元を cmp で照合し、元のコードでは同じ試験が通過した。
+
+```text
+running 1 test
+
+thread 'runtime::machines::scope::tests::machine_launch::machine_launch_refuses_unusable_companion_with_path_and_cwd_decoys' (1952258) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:744:9:
+assertion `left == right` failed: missing: {"location":{"pane_id":"2c075480-4108-4c0b-967b-51a08fa94364","run_id":"bb995d4a-e2ff-4c47-b690-066ceea56c3f","tab_id":"c94c2f8c-a8f4-4758-9f9e-c3d586025db1","workspace_id":"9c4be843-4f70-46eb-98a0-1f704ec56ea4"},"operation_id":"c7ba42e7-5455-420f-9609-559974280c39","request_id":"ec2d1139-cb69-4831-883c-72ba7f73c956","state":"launched"}
+  left: Null
+ right: "engine_unavailable"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::machines::scope::tests::machine_launch::machine_launch_refuses_unusable_companion_with_path_and_cwd_decoys ... FAILED
+
+failures:
+
+failures:
+    runtime::machines::scope::tests::machine_launch::machine_launch_refuses_unusable_companion_with_path_and_cwd_decoys
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 842 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+## T4の予備検証
+
+両SDKと両エンジンの4組の実PTYで、AとBの同名ファイルを区別し、B上のコマンドによる副作用一回と、SSH切断後の同じPTYからの型付き拒否を確認した。同じPIDとプロセスの開始時刻を照合した。引用符・空白・バックスラッシュ・日本語を含む配布場所のTOMLとJSONを実際に解析した。実CodexのApp Serverと、Claudeの隔離したループバック要求に、生成した名前で remote_work が載った。

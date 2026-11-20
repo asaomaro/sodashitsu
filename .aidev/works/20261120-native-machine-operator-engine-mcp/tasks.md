@@ -18,7 +18,7 @@
   対象: crates/server/src/bin/soda.rs、runtime/mod.rs、runtime/operator_requests、docs/operator-requests.md。
   点検: 同梱の選択、通常ペインとローカル起動、失敗の返し方、既存の元依頼・回線・run確認。
   検証: 同梱CLI不在・最終名のリンク・実行権限不足を個別に作り、PATHと作業ルートに実行可能な偽CLIがあっても、Bへ engine_unavailable を返し偽CLI・エンジンを開始しない。通常ペインは起動できる。同梱のある配布用サーバーでは専用の起動だけが登録する。
-- [ ] T4: 両SDKの担当PTYと実SSH、実エンジンの独立した起動を検証する。
+- [x] T4: 両SDKの担当PTYと実SSH、実エンジンの独立した起動を検証する。
   依存: T3
   AC: AC1, AC2, AC3, AC4
   対象: scripts/smoke と既存の実OpenSSH治具、必要箇所の回帰試験。
