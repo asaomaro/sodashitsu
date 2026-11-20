@@ -47,6 +47,9 @@ pub(crate) fn bounded_keys(value: &Value, keys: &[&str], bytes: usize) -> Result
         }
     }
     serde_json::to_writer(&mut Count { len: 0, max: bytes }, value).map_err(|_| Error::Limit)?;
+    exact_keys(value, keys)
+}
+pub(crate) fn exact_keys(value: &Value, keys: &[&str]) -> Result<()> {
     let map = value.as_object().ok_or(Error::Invalid)?;
     if map.len() != keys.len() || keys.iter().any(|key| !map.contains_key(*key)) {
         return Err(Error::Invalid);

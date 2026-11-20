@@ -7,7 +7,7 @@ use axum::{
 };
 use sodashitsu_tasks::machine_operator::{
     self, PATH, REQUEST_BYTES, project_edit, project_exec, project_git_commit_diff,
-    project_git_history, project_git_status, project_git_worktree_diff,
+    project_git_history, project_git_status, project_git_worktree_diff, project_skill,
 };
 use std::{sync::Arc, time::Instant};
 
@@ -25,6 +25,7 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         .route(project_git_history::PATH, post(git_history))
         .route(project_git_status::PATH, post(git_status))
         .route(project_git_worktree_diff::PATH, post(git_worktree_diff))
+        .route(project_skill::PATH, post(skill))
         .with_state(shared)
 }
 
@@ -46,6 +47,10 @@ async fn git_commit_diff(State(shared): State<Arc<Shared>>, request: Request) ->
 
 async fn git_worktree_diff(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     response(execute_git_worktree_diff(&shared, request).await)
+}
+
+async fn skill(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    response(execute_skill(&shared, request).await)
 }
 
 async fn git_history(State(shared): State<Arc<Shared>>, request: Request) -> Response {
@@ -201,6 +206,48 @@ async fn execute_exec(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     tasks
         .confirm_operator_exec_reply(actor, &request, deadline)
+        .await
+        .map_err(status)?;
+    if !actor.current() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(encoded)
+}
+
+async fn execute_skill(
+    shared: &Shared,
+    request: Request,
+) -> std::result::Result<String, StatusCode> {
+    let actor = shared.actor.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
+    let tasks = shared.extensions.tasks().ok_or(StatusCode::NOT_FOUND)?;
+    if !has_json_content(&request) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let io_time = machine_operator::project_read::IO_TIMEOUT;
+    let bytes = tokio::time::timeout(
+        io_time,
+        to_bytes(request.into_body(), project_skill::REQUEST_BYTES),
+    )
+    .await
+    .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    let request = project_skill::Request::parse(&bytes).map_err(|error| match error {
+        sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::BAD_REQUEST,
+    })?;
+    let deadline = Instant::now() + io_time;
+    let reply = tasks
+        .machine_operator_skill(actor, &request)
+        .await
+        .map_err(status)?;
+    let encoded = reply.encode_for(&request).map_err(|error| match error {
+        sodashitsu_tasks::Error::Limit => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
+    #[cfg(test)]
+    tasks.pause_encoded_skill_reply().await;
+    tasks
+        .confirm_operator_skill_reply(actor, &request, reply.inspection.catalogue_id(), deadline)
         .await
         .map_err(status)?;
     if !actor.current() {

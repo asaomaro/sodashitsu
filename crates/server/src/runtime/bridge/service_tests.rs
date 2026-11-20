@@ -13,6 +13,7 @@ use tokio::{
 use uuid::Uuid;
 
 mod operator_exec;
+mod operator_skill;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }

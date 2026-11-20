@@ -40,3 +40,129 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 46 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-work-inspection --lib`
 ```
+
+## T2
+
+Bの専用HTTPと保持・相関のRust5件、ワイヤの2件が通過した。仮想時計、個別/全体の枠、Bでの差替え、同じBの実処理が終結するまでの枠を検証した。独立点検後、実HTTPでエンコード後の旧List/Read、固定ルート消失と置換と復元、実ルート検証中の取消しも確認した。以下の負例は該当する判断だけを弱めた出力。復元後cmpで一致し、同じBの5件が通過した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+warning: unused variable: `bytes`
+   --> crates/server/src/runtime/tasks/operator/machine/project_skill.rs:190:17
+    |
+190 |     let (count, bytes) = retained.fold((1, bytes), |(count, total), entry| {
+    |                 ^^^^^ help: if this is intentional, prefix it with an underscore: `_bytes`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-server` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-server --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 10s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 5 tests
+test runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent ... FAILED
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication ... FAILED
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue ... FAILED
+test runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout ... ok
+
+failures:
+
+---- runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent stdout ----
+
+thread 'runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent' (2402608) panicked at crates/server/src/runtime/tasks/operator/machine/project_skill.rs:258:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(Busy)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication stdout ----
+
+thread 'runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication' (2402606) panicked at crates/server/src/runtime/tasks/hub_tests/operator_skill.rs:111:5:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(NotFound)
+
+---- runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue stdout ----
+
+thread 'runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue' (2402605) panicked at crates/server/src/runtime/tasks/hub_tests/operator_skill.rs:209:5:
+assertion `left == right` failed
+  left: None
+ right: Some(Busy)
+
+
+failures:
+    runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue
+    runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication
+    runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent
+
+test result: FAILED. 2 passed; 3 failed; 0 ignored; 0 measured; 854 filtered out; finished in 4.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+```text
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.31s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 5 tests
+test runtime::tasks::operator::machine::project_skill::tests::catalogue_byte_and_count_budgets_are_independent ... ok
+test runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results ... FAILED
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout ... FAILED
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_keeps_one_current_catalogue_through_publication ... ok
+test runtime::tasks::hub_tests::operator_skill::operator_project_skill_failed_capacity_admission_preserves_the_previous_catalogue ... ok
+
+failures:
+
+---- runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results stdout ----
+
+thread 'runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results' (2439933) panicked at crates/server/src/runtime/bridge/service_tests/operator_skill.rs:152:5:
+[72, 84, 84, 80, 47, 49, 46, 49, 32, 52, 48, 52, 32, 78, 111, 116, 32, 70, 111, 117, 110, 100, 13, 10, 99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101, 58, 32, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 106, 115, 111, 110, 13, 10, 99, 97, 99, 104, 101, 45, 99, 111, 110, 116, 114, 111, 108, 58, 32, 110, 111, 45, 115, 116, 111, 114, 101, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104, 58, 32, 51, 48, 13, 10, 100, 97, 116, 101, 58, 32, 70, 114, 105, 44, 32, 50, 48, 32, 78, 111, 118, 32, 50, 48, 50, 54, 32, 48, 56, 58, 53, 53, 58, 48, 54, 32, 71, 77, 84, 13, 10, 13, 10, 123, 34, 101, 114, 114, 111, 114, 34, 58, 123, 34, 99, 111, 100, 101, 34, 58, 34, 110, 111, 116, 95, 102, 111, 117, 110, 100, 34, 125, 125]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout stdout ----
+
+thread 'runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout' (2439936) panicked at crates/server/src/runtime/tasks/hub_tests/operator_skill.rs:290:31:
+unexpected error after physical I/O joined: NotFound
+
+
+failures:
+    runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results
+    runtime::tasks::hub_tests::operator_skill::operator_project_skill_shares_physical_io_through_cancellation_and_timeout
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 854 filtered out; finished in 2.49s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+```text
+   Compiling sodashitsu-workspace-files v0.1.0 (/workspaces/sodashiitsu-rust/crates/workspace-files)
+   Compiling sodashitsu-work-inspection v0.1.0 (/workspaces/sodashiitsu-rust/crates/work-inspection)
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 58.20s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 1 test
+test runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results ... FAILED
+
+failures:
+
+---- runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results stdout ----
+
+thread 'runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results' (2441680) panicked at crates/server/src/runtime/bridge/service_tests/operator_skill.rs:139:9:
+[72, 84, 84, 80, 47, 49, 46, 49, 32, 50, 48, 48, 32, 79, 75, 13, 10, 99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101, 58, 32, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 106, 115, 111, 110, 13, 10, 99, 97, 99, 104, 101, 45, 99, 111, 110, 116, 114, 111, 108, 58, 32, 110, 111, 45, 115, 116, 111, 114, 101, 13, 10, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 99, 108, 111, 115, 101, 13, 10, 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104, 58, 32, 55, 53, 56, 13, 10, 100, 97, 116, 101, 58, 32, 70, 114, 105, 44, 32, 50, 48, 32, 78, 111, 118, 32, 50, 48, 50, 54, 32, 48, 56, 58, 53, 54, 58, 48, 55, 32, 71, 77, 84, 13, 10, 13, 10, 123, 34, 111, 112, 101, 114, 97, 116, 105, 111, 110, 34, 58, 34, 108, 105, 115, 116, 34, 44, 34, 114, 101, 97, 100, 95, 105, 100, 34, 58, 34, 53, 53, 102, 100, 54, 50, 51, 56, 45, 52, 49, 55, 49, 45, 52, 101, 57, 99, 45, 57, 55, 52, 53, 45, 57, 52, 102, 57, 53, 49, 99, 54, 48, 57, 49, 57, 34, 44, 34, 114, 101, 113, 117, 101, 115, 116, 95, 105, 100, 34, 58, 34, 51, 102, 101, 53, 53, 102, 56, 48, 45, 102, 97, 55, 48, 45, 52, 55, 101, 54, 45, 57, 57, 98, 54, 45, 102, 97, 50, 53, 52, 98, 100, 55, 54, 101, 102, 98, 34, 44, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 99, 97, 116, 97, 108, 111, 103, 117, 101, 95, 105, 100, 34, 58, 34, 98, 49, 100, 57, 98, 52, 50, 102, 45, 53, 52, 57, 54, 45, 52, 99, 48, 53, 45, 97, 100, 99, 50, 45, 98, 56, 102, 100, 54, 97, 49, 48, 97, 99, 48, 54, 34, 44, 34, 100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 115, 34, 58, 91, 93, 44, 34, 100, 117, 112, 108, 105, 99, 97, 116, 101, 115, 34, 58, 48, 44, 34, 101, 120, 112, 105, 114, 101, 115, 95, 97, 116, 34, 58, 49, 55, 57, 53, 49, 54, 53, 53, 54, 55, 50, 57, 57, 44, 34, 107, 105, 110, 100, 34, 58, 34, 99, 111, 100, 101, 120, 34, 44, 34, 112, 97, 114, 116, 105, 97, 108, 34, 58, 102, 97, 108, 115, 101, 44, 34, 114, 117, 108, 101, 115, 34, 58, 91, 93, 44, 34, 115, 107, 105, 108, 108, 115, 34, 58, 91, 123, 34, 100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 34, 58, 34, 115, 99, 111, 112, 101, 100, 34, 44, 34, 100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 95, 100, 101, 102, 97, 117, 108, 116, 34, 58, 102, 97, 108, 115, 101, 44, 34, 105, 100, 34, 58, 34, 102, 102, 54, 49, 57, 56, 97, 102, 45, 55, 97, 52, 100, 45, 52, 56, 52, 52, 45, 57, 53, 54, 56, 45, 57, 52, 56, 54, 48, 102, 54, 97, 52, 52, 55, 48, 34, 44, 34, 110, 97, 109, 101, 34, 58, 34, 101, 120, 97, 109, 112, 108, 101, 34, 44, 34, 110, 97, 109, 101, 95, 100, 101, 102, 97, 117, 108, 116, 34, 58, 102, 97, 108, 115, 101, 44, 34, 110, 111, 110, 115, 116, 97, 110, 100, 97, 114, 100, 95, 110, 97, 109, 101, 34, 58, 102, 97, 108, 115, 101, 44, 34, 112, 97, 116, 104, 34, 58, 34, 101, 120, 97, 109, 112, 108, 101, 47, 83, 75, 73, 76, 76, 46, 109, 100, 34, 44, 34, 115, 111, 117, 114, 99, 101, 34, 58, 123, 34, 97, 110, 99, 101, 115, 116, 111, 114, 34, 58, 48, 44, 34, 114, 111, 108, 101, 34, 58, 34, 112, 114, 111, 106, 101, 99, 116, 34, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 102, 52, 100, 48, 99, 53, 49, 54, 52, 50, 54, 97, 56, 56, 53, 98, 99, 48, 102, 98, 50, 57, 56, 53, 50, 102, 56, 53, 98, 101, 50, 48, 49, 52, 51, 99, 99, 55, 48, 101, 51, 51, 52, 56, 50, 98, 97, 97, 57, 98, 51, 48, 97, 100, 97, 55, 53, 53, 53, 50, 57, 101, 99, 99, 34, 125, 93, 44, 34, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 105, 100, 34, 58, 34, 52, 50, 51, 53, 98, 53, 53, 56, 45, 102, 57, 55, 56, 45, 52, 53, 52, 97, 45, 57, 102, 53, 51, 45, 101, 51, 54, 53, 57, 50, 99, 55, 53, 56, 98, 98, 34, 125, 44, 34, 114, 117, 110, 95, 105, 100, 34, 58, 34, 100, 52, 99, 50, 54, 101, 51, 55, 45, 56, 100, 50, 53, 45, 52, 53, 57, 101, 45, 98, 57, 54, 55, 45, 49, 54, 56, 51, 99, 54, 49, 54, 102, 98, 50, 53, 34, 44, 34, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 105, 100, 34, 58, 34, 52, 50, 51, 53, 98, 53, 53, 56, 45, 102, 57, 55, 56, 45, 52, 53, 52, 97, 45, 57, 102, 53, 51, 45, 101, 51, 54, 53, 57, 50, 99, 55, 53, 56, 98, 98, 34, 125]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::bridge::service_tests::operator_skill::operator_project_skill_bridge_has_dedicated_scope_and_typed_results
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 858 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

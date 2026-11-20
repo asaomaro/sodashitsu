@@ -6,7 +6,7 @@
   対象: crates/work-inspection/src/{sources,catalogue,read} と既存試験。
   点検: プロジェクト実体、親や別ソースの除外、ファイルの版と実体。
   検証: CodexとClaudeの正規の本体・規約・付属資料、同名の親/ユーザー、配置換えやリンク、通常ログインで取得する親・HOME・隔離したシステム出所を照合する。中間ディレクトリや資料のリンク、差替えと復帰も確認する。
-- [ ] T2: Bの依頼レコードの保有、専用経路と応答を接続する。
+- [x] T2: Bの依頼レコードの保有、専用経路と応答を接続する。
   依存: T1
   AC: AC1, AC2, AC3
   対象: crates/tasks/src/machine_operator、crates/server/src/runtime/tasks/operator、bridgeの専用入口。

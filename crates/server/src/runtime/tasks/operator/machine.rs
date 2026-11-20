@@ -16,6 +16,7 @@ mod project_git_history;
 mod project_git_status;
 mod project_git_worktree_diff;
 mod project_read;
+pub(super) mod project_skill;
 
 pub(super) struct Accepted {
     actor: WeakActor,
@@ -75,6 +76,7 @@ impl Record {
                 self.prompts.retire_on_disconnect();
                 self.edits.clear();
                 self.executions.clear();
+                self.skill_catalogue = None;
             } else {
                 self.invalidate_project();
             }

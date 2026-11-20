@@ -29,7 +29,7 @@ pub(in crate::runtime::tasks) struct Jobs {
     #[cfg(test)]
     before_launch: Mutex<Option<super::super::super::tests::OperatorPause>>,
     #[cfg(test)]
-    before_publication: Mutex<Option<super::super::super::tests::EditResponsePause>>,
+    before_publication: Mutex<Option<super::super::super::tests::ResponsePause>>,
 }
 
 #[derive(Default)]
@@ -185,7 +185,7 @@ impl Broker {
             .before_publication
             .lock()
             .unwrap()
-            .replace(super::super::super::tests::EditResponsePause { entered, release });
+            .replace(super::super::super::tests::ResponsePause { entered, release });
         assert!(previous.is_none());
         (observed, resume)
     }

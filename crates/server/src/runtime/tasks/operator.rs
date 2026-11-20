@@ -96,6 +96,8 @@ pub(super) struct Record {
     edits: std::collections::VecDeque<machine::project_edit::Document>,
     #[cfg(target_os = "linux")]
     executions: Vec<machine::project_exec::Entry>,
+    #[cfg(target_os = "linux")]
+    skill_catalogue: Option<machine::project_skill::Entry>,
 }
 
 #[derive(Clone)]
@@ -182,6 +184,7 @@ impl Record {
             self.prompts = prompt::PromptHistory::default();
             self.edits.clear();
             self.executions.clear();
+            self.skill_catalogue = None;
         }
         self.project = None;
         self.prepared.take()
@@ -479,6 +482,8 @@ impl Broker {
                         edits: Default::default(),
                         #[cfg(target_os = "linux")]
                         executions: Vec::new(),
+                        #[cfg(target_os = "linux")]
+                        skill_catalogue: None,
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {

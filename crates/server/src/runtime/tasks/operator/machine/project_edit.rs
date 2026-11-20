@@ -42,7 +42,7 @@ impl Broker {
             .operator_edit_response_pause
             .lock()
             .unwrap()
-            .replace(super::super::super::tests::EditResponsePause { entered, release });
+            .replace(super::super::super::tests::ResponsePause { entered, release });
         assert!(previous.is_none());
         (observed, resume)
     }

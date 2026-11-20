@@ -3100,3 +3100,4 @@ async fn check_operator_prompt_accepts_only_the_current_handoff() {
 
 mod operator_edit;
 mod operator_exec;
+mod operator_skill;

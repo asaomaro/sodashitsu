@@ -21,6 +21,7 @@ pub mod project_git_worktree_diff;
 pub mod project_list;
 pub mod project_read;
 pub mod project_search;
+pub mod project_skill;
 
 pub const PATH: &str = "/api/v1/internal/work/extension-operator-requests";
 pub const REQUEST_BYTES: usize = 4 * 1024;

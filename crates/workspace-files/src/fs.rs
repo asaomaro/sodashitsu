@@ -257,6 +257,24 @@ pub fn with_scoped_project<T>(
     with_scoped_root(context, pinned, expected, access)
 }
 
+/// Use the spec derived from the pinned, expected project through final verification.
+pub fn with_scoped_project_spec<T>(
+    context: &Context,
+    root: &Path,
+    expected: &ProjectInstance,
+    read: impl FnOnce(&Context, ProjectSpec) -> Result<T>,
+) -> Result<T> {
+    with_scoped_project(context, root, expected, |context, pinned| {
+        let project = ProjectSpec {
+            root: root.to_owned(),
+            identity: pinned.identity(),
+        };
+        let result = read(context, project);
+        pinned.verify_current(context).map_err(persistence)?;
+        result
+    })
+}
+
 fn with_scoped_root<T>(
     context: &Context,
     pinned: ParentDir<'_>,
