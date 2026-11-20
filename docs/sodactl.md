@@ -1,0 +1,38 @@
+# sodactl
+
+## ペインでパネルや帯を表示する
+
+Linux版Sodashitsuで起動中のペインの端末から実行します。同じ実行で作った面を一覧・更新・閉鎖できます。ログイン操作は不要です。
+
+```sh
+sodactl display --features
+sodactl display set progress --kind band --title "進捗" --size 32 --text "処理中"
+printf '# 完了\n\n3 件を処理しました。\n' | sodactl display set result --format markdown
+sodactl display list
+sodactl display close progress
+```
+
+| コマンド | 入力と結果 |
+| --- | --- |
+| `set NAME` | `--kind panel\|band`、`--format text\|markdown\|html\|script-html`。既定はpanelとtext。任意で `--title`、`--size`、`--ttl-ms`、`--collapsed` を指定。本文は `--text`、`--file PATH`、パイプのいずれか。成功時に `display` と `cursor` を返す |
+| `list` | 自分の面の `displays`、現在の `cursor` とサーバーの `epoch`。本文なし |
+| `close NAME` / `close --all` | 対象を閉じ、`closed` に実際に閉じた名前を返す |
+| `send NAME [--json JSON]` | パイプのJSONも可。CLIが選んだ表示ID・版の準備済みスクリプト面へ送る。 `queued` は配信の受付件数 |
+| `wait [NAME] [--after CURSOR] [--timeout-ms N]` | 操作または閉鎖を1件まで待つ。カーソル省略時は現在位置から待つ |
+| `events [NAME ...] [--after CURSOR]` | 最大8名。開始、操作、閉鎖、履歴超過、終了をNDJSONで受け取る |
+| `--features` | 現在の形式、スクリプト許可、上限、画面の件数を返す |
+
+`set` は同じ名前で表示IDを保持し、内容の版を更新します。ペイン内で別の作者が使っている名前は `conflict` になります。他のペインには同じ名前を使えます。 `send` 中にその表示が更新された場合は、呼び出し時に選んだ版の変更を検知して終了します。
+
+静的HTMLでは `data-soda-action` をボタンやフォームに付けます。次の例はクリックを1件待ちます。ボタンの `value` は操作の `data.value` から読めます。
+
+```sh
+sodactl display set confirm --format html --wait --timeout-ms 30000 \
+  --text '<button data-soda-action="confirm" value="yes">続ける</button>'
+```
+
+`set --wait` は作成した版で待ちます。 `wait` の結果は `status`、`cursor`、`dropped`、`event` を持ちます。 `status` は操作・閉鎖を受け取った `event`、時間切れの `timeout`、指定版の置換を示す `changed`、履歴超過で受け取れる行が無かった `overflow` のいずれかです。イベントには `pane_id`、`id`、`version`、`name` と `at_ms` が付きます。操作には `action` と任意の `data`、閉鎖には `reason` が付きます。
+
+同じペイン実行にいる間は最後に受け取った `cursor` を `--after` で指定して待機を再開できます。CLIの待機接続を閉じても表示は残り、ペイン実行が終わるとその面と履歴は回収されます。待機は1〜60秒、既定30秒、同時4本／ペインと全体32本です。履歴は実行ごとに最大64件・64KiBで、超過したときは古い行から落ちます。
+
+終了コードは成功0、拒否・通信結果が分からない場合1、使い方の誤り2です。 `outcome_unknown` が返った場合は、同じペインから `list` で反映結果を調べられます。スクリプト表示は管理画面の「表示設定」で許可した場合に使えます。 [表示面の設定と上限](display.md)

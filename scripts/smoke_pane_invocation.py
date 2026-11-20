@@ -22,13 +22,14 @@ assert sys.argv[3:] in (
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
                                'SODA_PANE_SOCKET', 'SODA_PANE_CAPABILITY')
-PROBE = """import json, os, pathlib, subprocess, sys, termios
+PROBE = """import json, os, pathlib, signal, subprocess, sys, termios
 
 tty = sys.stdin.fileno()
 settings = termios.tcgetattr(tty)
 settings[3] &= ~termios.ECHO
 termios.tcsetattr(tty, termios.TCSANOW, settings)
 pathlib.Path('ready').touch()
+streams = {}
 for line in sys.stdin:
     action = json.loads(line)
     temp = pathlib.Path('result.tmp')
@@ -48,6 +49,19 @@ for line in sys.stdin:
     env = os.environ.copy()
     clean = 'SODA_TOKEN' not in env and 'SODA_SESSION' not in env
     env.update(action.get('env', {}))
+    if 'stream_start' in action:
+        key = action['stream_start']
+        with pathlib.Path(key + '.stream').open('wb') as out, pathlib.Path(key + '.err').open('wb') as err:
+            streams[key] = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        temp.write_text(json.dumps({'stream': key}))
+        temp.replace('result.json')
+        continue
+    if 'stream_stop' in action:
+        child = streams.pop(action['stream_stop'])
+        child.send_signal(signal.SIGINT)
+        temp.write_text(json.dumps({'stream_exit': child.wait(timeout=4)}))
+        temp.replace('result.json')
+        continue
     result = subprocess.run(argv + action.get('args', []), env=env,
                             input=payload, capture_output=True, text=True, timeout=5)
     secret = env.get('SODA_PANE_CAPABILITY')
@@ -475,6 +489,30 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         assert second['cursor'] == first['cursor'] + 1
         assert cli('wait', 'receipt', '--after', str(second['cursor']),
                    '--timeout-ms', '1000')['status'] == 'timeout'
+
+        stream = str(uuid.uuid4())
+        assert probe(ws, pane, run, directory, {
+            'display': ['events', 'receipt', '--after', str(second['cursor'])],
+            'stream_start': stream,
+        }) == {'stream': stream}
+        def stream_rows(minimum):
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                raw = (directory / (stream + '.stream')).read_text()
+                complete = [json.loads(line) for line in raw.split('\n')[:-1]]
+                if len(complete) >= minimum:
+                    return complete
+                time.sleep(.01)
+            raise AssertionError('display event stream did not emit the expected row')
+        row, = stream_rows(1)
+        assert (row['type'], row['cursor']) == ('display.ready', second['cursor'])
+        click(committed, 'stream action')
+        row = stream_rows(2)[1]
+        assert (row['type'], row['cursor'], row['data']) == (
+            'display.action', second['cursor'] + 1, {'value': 'stream action'})
+        assert probe(ws, pane, run, directory, {'stream_stop': stream}) == {'stream_exit': 0}
+        assert stream_rows(3)[2] == {'type': 'display.end', 'reason': 'interrupted'}
+        assert (directory / (stream + '.err')).read_bytes() == b''
 
         with ThreadPoolExecutor(max_workers=1) as worker:
             waiting = worker.submit(cli, 'set', 'immediate', '--format', 'html', '--text',

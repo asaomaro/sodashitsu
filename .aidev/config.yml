@@ -22,6 +22,7 @@ smokeCommands:
   - ./scripts/smoke --node-sdk
   - ./scripts/smoke --package-format
   - ./scripts/smoke --display
+  - ./scripts/smoke --pane-display
   - ./scripts/smoke --apps
   - ./scripts/smoke --artifacts
   - ./scripts/smoke --tasks

@@ -80,6 +80,23 @@ case "${1:-}" in
       "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib extension_operator_ -- --ignored --test-threads=1
     exit 0
     ;;
+  --pane-display)
+    soda_node=${SODA_TEST_NODE:-$(command -v node)}
+    case "$soda_node" in /*) ;; *) echo 'pane display: Node must be an absolute path' >&2; exit 1 ;; esac
+    pnpm --dir web test
+    pnpm --dir web build
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json
+    "$soda_cargo" test --release --locked --quiet -p sodactl -p sodashitsu-display
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --features test-support --lib --test runtime -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-extension-sdk --example display
+    python3 scripts/smoke_pane_invocation.py "$soda_target/release/soda" "$soda_target/release/sodactl" --pane-display
+    python3 scripts/check_display_examples.py "$soda_target/release/examples/display" "$soda_node" "$PWD/packages/extension-sdk/examples/display.mjs"
+    SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
+      SODA_TEST_DISPLAY_BIN="$soda_target/release/examples/display" SODA_TEST_NODE="$soda_node" \
+      pnpm --dir web exec playwright test --config playwright.pane-display.config.ts
+    exit 0
+    ;;
   --pane-questions)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json
     "$soda_cargo" test --release --locked --quiet -p sodactl
@@ -460,5 +477,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac
