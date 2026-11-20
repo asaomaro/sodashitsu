@@ -807,7 +807,8 @@ impl State {
             | pane_invocation::Operation::ProjectSearch
             | pane_invocation::Operation::ProjectEditRead
             | pane_invocation::Operation::ProjectEditSave
-            | pane_invocation::Operation::ProjectEditStatus => {
+            | pane_invocation::Operation::ProjectEditStatus
+            | pane_invocation::Operation::ProjectGitStatus => {
                 Reply::Rejected(Failure::InvalidRequest)
             }
             pane_invocation::Operation::AgentReport(event) => {
@@ -861,7 +862,7 @@ impl State {
         &self,
         request: pane_invocation::Request,
     ) -> std::result::Result<super::ProjectInvocation, Failure> {
-        if !request.operation.is_project_file() {
+        if !request.operation.is_operator_project() {
             return Err(Failure::InvalidRequest);
         }
         let target = request.target;

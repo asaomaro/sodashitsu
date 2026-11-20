@@ -91,10 +91,11 @@ pub enum Operation {
     ProjectEditRead,
     ProjectEditSave,
     ProjectEditStatus,
+    ProjectGitStatus,
 }
 
 impl Operation {
-    pub fn is_project_file(&self) -> bool {
+    pub fn is_operator_project(&self) -> bool {
         matches!(
             self,
             Self::ProjectRead
@@ -103,6 +104,7 @@ impl Operation {
                 | Self::ProjectEditRead
                 | Self::ProjectEditSave
                 | Self::ProjectEditStatus
+                | Self::ProjectGitStatus
         )
     }
 }
@@ -128,6 +130,7 @@ impl Request {
             "operator_project_edit_read" if fields.len() == 5 => Operation::ProjectEditRead,
             "operator_project_edit_save" if fields.len() == 5 => Operation::ProjectEditSave,
             "operator_project_edit_status" if fields.len() == 5 => Operation::ProjectEditStatus,
+            "operator_project_git_status" if fields.len() == 5 => Operation::ProjectGitStatus,
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
@@ -151,6 +154,7 @@ impl Request {
             Operation::ProjectEditRead => "operator_project_edit_read",
             Operation::ProjectEditSave => "operator_project_edit_save",
             Operation::ProjectEditStatus => "operator_project_edit_status",
+            Operation::ProjectGitStatus => "operator_project_git_status",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),
@@ -335,24 +339,25 @@ mod tests {
     }
 
     #[test]
-    fn edit_headers_are_closed_and_contain_only_the_existing_pane_credentials() {
+    fn project_headers_are_closed_and_contain_only_the_existing_pane_credentials() {
         for operation in [
             Operation::ProjectEditRead,
             Operation::ProjectEditSave,
             Operation::ProjectEditStatus,
+            Operation::ProjectGitStatus,
         ] {
             let mut request = fixture();
             request.operation = operation;
             let encoded = request.encode();
             let parsed = Request::parse(&encoded).unwrap();
-            assert!(parsed.operation.is_project_file());
+            assert!(parsed.operation.is_operator_project());
             assert_eq!(parsed.encode(), encoded);
             let mut fields: Value = serde_json::from_slice(&encoded).unwrap();
             fields["path"] = value!("note.md");
             assert!(Request::parse(&encode(fields)).is_none());
         }
-        assert!(!Operation::Status.is_project_file());
-        assert!(!Operation::Ask.is_project_file());
+        assert!(!Operation::Status.is_operator_project());
+        assert!(!Operation::Ask.is_operator_project());
     }
 
     #[test]
