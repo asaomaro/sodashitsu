@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::git_history::tests::{GIT, TestDir, fixture_git};
+use crate::runtime::git_history::tests::{GIT, TestDir, fixture_git, program};
 use serde_json::{Value, json};
 use sodashitsu_persist::operation::{OperationPool, Outcome};
 use std::{fs, time::Duration};
@@ -38,6 +38,100 @@ async fn diff(root: &Path, oid: &str, path: Option<&str>) -> Result<Value> {
     }
 }
 
+async fn scoped_diff(root: &Path, oid: &str, path: Option<&str>) -> Result<Value> {
+    scoped_diff_with_tool(root, oid, path, Tool::system(PathBuf::from(GIT))).await
+}
+
+async fn scoped_diff_with_tool(
+    root: &Path,
+    oid: &str,
+    path: Option<&str>,
+    tool: Tool,
+) -> Result<Value> {
+    use crate::runtime::git_history::with_pinned_repository;
+    let commit = GitObjectId::parse(oid).unwrap();
+    let path = path.map(|file| FilePath::parse(file).unwrap());
+    let root = root.to_owned();
+    let op = OperationPool::new()
+        .start(Duration::from_secs(5), move |context| {
+            let result = sodashitsu_workspace_files::open_project(context, &root)
+                .map_err(|_| Failure::Changed)
+                .and_then(|project| {
+                    with_pinned_repository(context, project, |repository| {
+                        scoped_patch(context, repository, Some(&tool), &commit, path.as_ref())
+                    })
+                });
+            Ok(result.map(|(diff, _)| diff.to_value()))
+        })
+        .unwrap();
+    match op.wait().await {
+        Outcome::Finished(Ok(result)) => result,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn git_commit_diff_scoped_operator_requires_a_visible_commit_before_reading_the_patch() {
+    let dir = TestDir::new();
+    let root = &dir.0;
+    let project = root.join("folder");
+    fs::create_dir(&project).unwrap();
+    let unknown = "a".repeat(40);
+    assert_eq!(
+        scoped_diff(&project, &unknown, None).await.unwrap(),
+        json!({"status":"not_repository", "patch":""})
+    );
+
+    fixture_git(root, &["init", "-b", "main"]);
+    fs::write(project.join("inside.txt"), b"initial inside").unwrap();
+    fs::write(root.join("outside.txt"), b"initial adjacent").unwrap();
+    fixture_git(root, &["add", "--", "folder/inside.txt", "outside.txt"]);
+    fixture_git(root, &["commit", "-qm", "initial mixed"]);
+    let initial = fixture_git(root, &["rev-parse", "HEAD"]);
+    let outside = commit(root, "outside.txt", b"outside only", "outside only");
+    fs::write(project.join("inside.txt"), b"updated inside").unwrap();
+    fs::write(root.join("outside.txt"), b"updated adjacent contents").unwrap();
+    fixture_git(root, &["add", "--", "folder/inside.txt", "outside.txt"]);
+    fixture_git(root, &["commit", "-qm", "more mixed"]);
+    let latest = fixture_git(root, &["rev-parse", "HEAD"]);
+
+    for oid in [&initial, &latest] {
+        let result = scoped_diff(&project, oid, None).await.unwrap();
+        let ordinary = diff(&project, oid, None).await.unwrap();
+        assert_eq!(result["status"], ordinary["status"]);
+        assert_eq!(result["patch"], ordinary["patch"]);
+        let patch = result["patch"].as_str().unwrap();
+        assert!(patch.contains("inside.txt"));
+        assert!(!patch.contains("outside.txt"));
+        assert!(!patch.contains("adjacent"));
+    }
+    assert_eq!(
+        scoped_diff(&project, &latest, Some("elsewhere.txt"))
+            .await
+            .unwrap(),
+        json!({"status":"diff", "patch":""})
+    );
+    let missing = json!({"status":"commit_not_found", "patch":""});
+    assert_eq!(
+        scoped_diff(&project, &outside, None).await.unwrap(),
+        missing
+    );
+    assert_eq!(
+        scoped_diff(&project, &unknown, None).await.unwrap(),
+        missing
+    );
+    assert_eq!(
+        scoped_diff(&project, &outside, Some("inside.txt"))
+            .await
+            .unwrap(),
+        missing
+    );
+    assert_eq!(
+        diff(&project, &outside, None).await.unwrap()["status"],
+        "diff"
+    );
+}
+
 #[tokio::test]
 async fn git_commit_diff_uses_the_first_parent_and_nearest_project_scope() {
     let dir = TestDir::new();
@@ -64,6 +158,56 @@ async fn git_commit_diff_uses_the_first_parent_and_nearest_project_scope() {
             .contains("a/folder/inside.txt")
     );
     let one = diff(&part, &merge, Some("inside.txt")).await.unwrap();
+    let actual_parent = fixture_git(root, &["rev-parse", &format!("{merge}^1")]);
+    let narrowed = fixture_git(
+        root,
+        &[
+            "log",
+            "--full-history",
+            "--parents",
+            "--topo-order",
+            "--all",
+            "--format=%H %P",
+            "--",
+            "folder",
+        ],
+    );
+    let merge_line = narrowed
+        .lines()
+        .find(|line| line.starts_with(&merge))
+        .unwrap();
+    assert!(
+        !merge_line
+            .split_whitespace()
+            .skip(1)
+            .any(|id| id == actual_parent)
+    );
+    let observing_git = program(
+        root,
+        r#"#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = show ]; then
+        printf '%s\n' "$@" > ../observed-show-args
+        break
+    fi
+done
+exec /usr/bin/git "$@"
+"#,
+    );
+    let held = scoped_diff_with_tool(
+        &part,
+        &merge,
+        Some("inside.txt"),
+        Tool::Fixture(observing_git),
+    )
+    .await
+    .unwrap();
+    assert_eq!(held["status"], one["status"]);
+    assert_eq!(held["patch"], one["patch"]);
+    let observed = fs::read_to_string(root.join("observed-show-args")).unwrap();
+    let args: Vec<_> = observed.lines().collect();
+    assert!(args.contains(&"--diff-merges=first-parent"));
+    assert!(args.ends_with(&[merge.as_str(), "--", "folder/inside.txt"]));
     let patch = one["patch"].as_str().unwrap();
     assert!(patch.contains("diff --git a/inside.txt b/inside.txt"));
     assert!(patch.contains("-first\n+updated\tvalue\n"));

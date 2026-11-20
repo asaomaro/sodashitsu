@@ -104,6 +104,13 @@ impl History {
         })
     }
 
+    pub fn contains_commit(&self, id: &str) -> bool {
+        match self {
+            Self::NotRepository => false,
+            Self::Log { commits, .. } => commits.iter().any(|commit| commit.id == id),
+        }
+    }
+
     pub fn to_value(&self) -> Value {
         let (status, truncated, commits) = match self {
             Self::NotRepository => ("not_repository", false, &[][..]),

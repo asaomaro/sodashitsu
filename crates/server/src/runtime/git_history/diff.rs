@@ -14,7 +14,7 @@ use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_diff::{
     CommitDiff, OBJECT_FORMAT, ObjectEntry, ObjectType, PROBE_BYTES, Patch, object_entry,
 };
-use sodashitsu_workspace_files::{FilePath, GitCommitDiffRequest};
+use sodashitsu_workspace_files::{FilePath, GitCommitDiffRequest, GitObjectId};
 use std::{
     ffi::OsString,
     fs::File,
@@ -170,17 +170,15 @@ fn patch(
     context: &Context,
     repository: &Repository<'_>,
     git: Option<&Tool>,
-    request: &GitCommitDiffRequest,
+    commit: &GitObjectId,
+    path: Option<&FilePath>,
 ) -> Result<CommitDiff> {
     let Some((directory, prefix)) = repository.target() else {
         return Ok(CommitDiff::NotRepository);
     };
     let git = git.ok_or(Failure::MissingGit)?;
-    let commit = request.commit_id().as_str();
-    let file = request
-        .path()
-        .as_ref()
-        .map(|file| joined_file(prefix, file));
+    let commit = commit.as_str();
+    let file = path.map(|file| joined_file(prefix, file));
     let (kind, parent) = inspect_commit(context, directory, git, commit, file.is_some())?;
     match kind {
         None => return Ok(CommitDiff::CommitNotFound),
@@ -237,6 +235,27 @@ fn patch(
     ))
 }
 
+pub(super) fn scoped_patch(
+    context: &Context,
+    repository: &Repository<'_>,
+    git: Option<&Tool>,
+    commit: &GitObjectId,
+    path: Option<&FilePath>,
+) -> Result<CommitDiff> {
+    use sodashitsu_protocol::git_history::History;
+    let visible = match super::history_in_repository(context, repository, git)? {
+        History::NotRepository => return Ok(CommitDiff::NotRepository),
+        history => history.contains_commit(commit.as_str()),
+    };
+    if !visible {
+        return Ok(CommitDiff::CommitNotFound);
+    }
+    match patch(context, repository, git, commit, path)? {
+        CommitDiff::NotCommit => Ok(CommitDiff::CommitNotFound),
+        result => Ok(result),
+    }
+}
+
 pub(super) fn query<T>(
     context: &Context,
     project: &Path,
@@ -245,7 +264,13 @@ pub(super) fn query<T>(
     prepare: impl FnOnce(CommitDiff) -> Result<T>,
 ) -> Result<T> {
     with_repository(context, project, |repository| {
-        prepare(patch(context, repository, git, request)?)
+        prepare(patch(
+            context,
+            repository,
+            git,
+            request.commit_id(),
+            request.path().as_ref(),
+        )?)
     })
 }
 

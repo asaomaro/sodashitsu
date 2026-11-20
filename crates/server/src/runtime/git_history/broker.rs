@@ -14,9 +14,10 @@ use sodashitsu_persist::{
     Kind,
     operation::{Context, OperationPool, Outcome},
 };
+use sodashitsu_protocol::git_diff::CommitDiff;
 use sodashitsu_workspace_files::{
-    self as core, FilePath, GitCommitDiffRequest, GitDiffMode, GitWorktreeDiffRequest, Id,
-    ProjectInstance, ScopeRequest,
+    self as core, FilePath, GitCommitDiffRequest, GitDiffMode, GitObjectId, GitWorktreeDiffRequest,
+    Id, ProjectInstance, ScopeRequest,
     git_worktree::{Changes, WorktreeDiff},
 };
 use std::{
@@ -115,6 +116,19 @@ impl ProjectGit {
     ) -> core::Result<(Changes, RepositoryBinding)> {
         self.read(context, root, expected, |context, repository, git| {
             worktree::status_in_repository(context, repository, git)
+        })
+    }
+
+    pub(in crate::runtime) fn scoped_commit_diff(
+        self,
+        context: &Context,
+        root: &Path,
+        expected: &ProjectInstance,
+        commit: &GitObjectId,
+        path: Option<&FilePath>,
+    ) -> core::Result<(CommitDiff, RepositoryBinding)> {
+        self.read(context, root, expected, |context, repository, git| {
+            diff::scoped_patch(context, repository, git, commit, path)
         })
     }
 

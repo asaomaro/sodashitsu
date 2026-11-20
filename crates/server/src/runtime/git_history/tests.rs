@@ -169,7 +169,28 @@ async fn git_history_caps_the_matching_commits_after_filtering_the_fixed_project
     assert_eq!(entries.len(), MAX_COMMITS);
     assert!(!entries.iter().any(|commit| commit["id"] == outside));
     assert_eq!(exact["truncated"], false);
-    let oldest = entries.last().unwrap()["id"].clone();
+    let oldest = entries.last().unwrap()["id"].as_str().unwrap().to_owned();
+    let first_patch = |project: PathBuf, oid: String| async move {
+        let oid = sodashitsu_workspace_files::GitObjectId::parse(&oid).unwrap();
+        worker(move |context| {
+            let pinned = sodashitsu_workspace_files::open_project(context, &project)
+                .map_err(|_| Failure::Changed)?;
+            with_pinned_repository(context, pinned, |repository| {
+                super::diff::scoped_patch(context, repository, Some(&system_git()), &oid, None)
+            })
+            .map(|(diff, _)| diff.to_value())
+        })
+        .await
+        .unwrap()
+    };
+    let included = first_patch(project.clone(), oldest.clone()).await;
+    assert_eq!(included["status"], "diff");
+    assert!(
+        included["patch"]
+            .as_str()
+            .unwrap()
+            .contains("+scoped change 0")
+    );
 
     let newest = commit(root, "project/note", "one more scoped change");
     let limited = scoped_history(&project).await.unwrap().to_value();
@@ -178,6 +199,11 @@ async fn git_history_caps_the_matching_commits_after_filtering_the_fixed_project
     assert_eq!(entries[0]["id"], newest);
     assert!(!entries.iter().any(|commit| commit["id"] == oldest));
     assert_eq!(limited["truncated"], true);
+    let missing = first_patch(project, oldest).await;
+    assert_eq!(
+        missing,
+        serde_json::json!({"status":"commit_not_found","patch":""})
+    );
 }
 
 #[tokio::test]
