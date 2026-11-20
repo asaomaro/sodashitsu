@@ -1,0 +1,55 @@
+{
+  "product_head": "ec59a8ecfbbfee043e25bd92bb1ab5250908d67a",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 48,
+  "rust_groups": [
+    14,
+    3,
+    30,
+    1
+  ],
+  "node": 14,
+  "memos": [
+    {
+      "actual_open_ssh_project_memory_mcp": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "shared_origins": 2,
+      "escaped_bytes": 262144,
+      "revoked_same_live_ptys": 4,
+      "symbolic_link_reads_and_writes_denied": 2,
+      "competing_create_or_update": 4,
+      "both_competitors_physically_pending": 4,
+      "physical_area_substitutions": 2,
+      "lost_ssh_replies_read_back_once": 2,
+      "known_unsent_ssh_request": 1,
+      "logout_during_local_publication_after_ssh": 1
+    }
+  ],
+  "skills": [
+    {
+      "actual_open_ssh_project_skill_mcp": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "catalogue_rule_skill_and_asset_match_cli": 4,
+      "escaped_asset_bytes": 524288,
+      "normal_and_foreign_pane_denied": true,
+      "revoked_same_live_pty_and_mcp_process": 4
+    }
+  ],
+  "edits": [],
+  "log_sha256": "fbdf1707b89e611786043d009c366c3b93d2bac004fcc6aa165bada20f1419ac"
+}

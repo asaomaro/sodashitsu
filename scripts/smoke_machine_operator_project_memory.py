@@ -9,7 +9,7 @@ from threading import Event
 import uuid
 
 import smoke_machine_ssh as ssh
-from smoke_machine_operator import status_paths
+from smoke_machine_operator import private, raw_link, status_paths
 from smoke_machine_operator_project_exec_a import (
     Pane, disconnect, launch_panes, record_attempt, run_fixture,
 )
@@ -101,7 +101,41 @@ def followup(root, project, sdk, row):
     return next_row
 
 
-def competing_writes(peer, first, second, path, *, current=None):
+@contextmanager
+def probe_b_io(peer, workspace, row, project):
+    # The two writes occupy A's two forwarding slots. A separate OpenSSH test
+    # client lets the third request observe B's physical pool directly.
+    env = {"HOME": str(peer.root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+    text = "B physical I/O probe"
+    note = place_memo(project, row["pane_id"], text)
+    with raw_link(peer, env, peer.root) as link:
+        realm = link.realm()["realm_id"]
+        scope = {"workspace_id": workspace, "request_id": row["request_id"]}
+        claim = private(link, realm, dict(scope, action="claim"), 200)["claim"]
+        location = {key: str(uuid.uuid4()) for key in ("workspace_id", "tab_id", "pane_id", "run_id")}
+        finish = dict(scope, action="finish", claim=claim,
+                      result={"state": "launched", "location": location})
+        assert private(link, realm, finish, 200) == dict(scope, action="finish")
+        scope["run_id"] = location["run_id"]
+
+        def read():
+            request = dict(scope, action="read", name=note.name, operation_id=str(uuid.uuid4()))
+            response = link.http(realm, "/api/v1/internal/work/operator-project-memory/observe",
+                                 "POST", dict(request, claim=claim), kind="operator-requests")
+            headers, separator, body = response.partition(b"\r\n\r\n")
+            assert separator
+            code = int(headers.split(b" ", 2)[1])
+            assert code in (200, 503), code
+            if code == 200:
+                assert json.loads(body) == dict(request, result={"ok": {
+                    "name": note.name, "text": text, "content_version": version(text),
+                }})
+            return code
+
+        yield read
+
+
+def competing_writes(peer, first, second, path, probe, *, current=None):
     name = path.name
     fields = {"version": version(current)} if current is not None else {}
     action = "create" if current is None else "update"
@@ -112,21 +146,27 @@ def competing_writes(peer, first, second, path, *, current=None):
             (second, f"compete-{action}-second", f"second {action} candidate"),
         )
     ]
-    channels = set()
+    write_channels = set()
 
     def observe(direction, kind, channel, payload):
         if direction == "a" and kind == 11 and payload.startswith(
             b"POST /api/v1/internal/work/operator-project-memory/write "
         ):
-            channels.add(channel)
+            write_channels.add(channel)
 
     directory = path.parent
     baseline = pinned_count(peer.server_pid, directory)
+    submitted = []
     with hold_origin_write(directory), inspect_frames(peer, observe):
-        submitted = [(message, pane.submit({"rpc": message}), content)
-                     for pane, message, content in contenders]
-        ssh.until(lambda: len(channels) == 2
-                  and pinned_count(peer.server_pid, directory) >= baseline + 2, 3)
+        for pane, message, content in contenders:
+            submitted.append((message, pane.submit({"rpc": message}), content))
+            if len(submitted) == 1:
+                ssh.until(lambda: len(write_channels) == 1
+                          and pinned_count(peer.server_pid, directory) > baseline, 3)
+                assert probe() == 200
+        ssh.until(lambda: len(write_channels) == 2, 3)
+        # The probe takes the same B I/O pool, without the write-body permit.
+        ssh.until(lambda: probe() == 503, 2)
         assert all(not pending.with_suffix(".result").exists()
                    for _, pending, _ in submitted)
     won = []
@@ -140,6 +180,7 @@ def competing_writes(peer, first, second, path, *, current=None):
     survivor, = won
     assert path.read_text() == survivor
     read_note(second, "compete-readback", name, survivor)
+    assert probe() == 200
     return survivor
 
 
@@ -291,11 +332,14 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
                            pane_id=originals["rust"]["pane_id"]), error="invalid_arguments")
         assert call(another, wire(f"{sdk}-list-again", "list")) == {"entries": ["empty.md", "shared.md"]}
 
-    for sdk, initial, another in zip(sdks, first, second):
-        competing = b_notes[sdk].with_name("competing.md")
-        current = competing_writes(peer, initial, another, competing)
-        competing_writes(peer, initial, another, competing, current=current)
-        replace_pinned_area(initial, b_notes[sdk], peer.server_pid)
+    contested_origins = {row["pane_id"] for row in originals.values()}
+    probe_row = next(row for row in rows["rust"] if row["pane_id"] not in contested_origins)
+    with probe_b_io(peer, workspace, probe_row, project) as probe:
+        for sdk, initial, another in zip(sdks, first, second):
+            competing = b_notes[sdk].with_name("competing.md")
+            current = competing_writes(peer, initial, another, competing, probe)
+            competing_writes(peer, initial, another, competing, probe, current=current)
+            replace_pinned_area(initial, b_notes[sdk], peer.server_pid)
 
     outside = root / "outside-memo.md"
     outside_text = "separate B file"
@@ -400,6 +444,7 @@ if __name__ == "__main__":
         "symbolic_link_reads_and_writes_denied": 2,
         "competing_create_or_update": 4,
         "both_competitors_physically_pending": 4,
+        "b_io_probe_statuses": [200, 503, 200],
         "physical_area_substitutions": 2,
         "lost_ssh_replies_read_back_once": 2,
         "known_unsent_ssh_request": 1,

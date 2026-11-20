@@ -432,3 +432,13 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 871 filtered out; finished in 0.07s
 
 ```
+
+## 配布前の実行確認 R3
+
+プロダクトのコミット `ec59a8ecfbbfee043e25bd92bb1ab5250908d67a` を外部worktreeに置き、専用HOMEで配布用バイナリをビルドした。Rust 48件、Node.js 14件、実OpenSSHのメモと規約・スキルの2系統が通過した。メモの4競合では、Bでリースを保持した間に2つのSSHチャネルと2つの物理ディレクトリFDを観測した。公開直前の領域の置換を拒否する実HTTP検証、両SDKの返信喪失からの再読取り、未送信とMCP公開中のログイン失効も確認した。外部worktreeはtracked変更なしで、通常のsmoke設定52本を復元した。R2から影響した経路を再検証した。 [集計](external-machine-operator-project-memory-mcp-r3.json) [生出力](external-machine-operator-project-memory-mcp-r3.log)
+
+## T10 — Bの物理I/O二枠を別接続で確認
+
+RustとNode.jsの両SDKで新規保存と版付き更新を競合させた。保持リースの間、一件の書き込みだけを始めたときは読み取りにBがHTTP 200を返した。二つの保存を送った後は同じ読み取りにHTTP 503を返した。リース解放後はHTTP 200と同じ本文・版を返した。読み取りは別の実OpenSSH接続で現行の独立した担当として認可した。Aの転送枠とBの書き込み本文枠を使わず、Bで共用する二枠の占有を観測する。両SDKで各2件確認した。保存は各組で一方が成功し、もう一方は版競合になった。
+
+負対照では、隔離した試験コピーで第二の保存を開始せず、同じ枠の観測を試した。第一の保存を保持していてもHTTP 200が続き、HTTP 503を待つ検査で期限になった。プロダクトと正試験のソースは変更していない。
