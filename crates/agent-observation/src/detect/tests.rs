@@ -318,6 +318,24 @@ fn current_claude_auto_mode_requires_its_empty_prompt_and_footer_together() {
 }
 
 #[test]
+fn claude_composer_without_agent_navigation_requires_its_exact_footer_and_empty_input() {
+    let mut terminal = current_composer(Kind::Claude);
+    feed(
+        &mut terminal,
+        "\x1b[24;1H\x1b[2K⏵⏵ auto mode on (shift+tab to cycle)\x1b[22;3H",
+    );
+    assert_eq!(evidence(Kind::Claude, &terminal), Evidence::ScreenIdle);
+
+    feed(&mut terminal, "draft\x1b[22;3H");
+    assert_eq!(evidence(Kind::Claude, &terminal), Evidence::None);
+    feed(
+        &mut terminal,
+        "\x1b[22;1H\x1b[2K❯\u{a0}\x1b[24;1H\x1b[2K⏵⏵ auto mode on (shift+tab to cycle) · other\x1b[22;3H",
+    );
+    assert_eq!(evidence(Kind::Claude, &terminal), Evidence::None);
+}
+
+#[test]
 fn current_composers_do_not_mask_authentication_permission_or_working() {
     let overlay = |terminal: &mut sodashitsu_terminal::LiveSession, row, text| {
         feed(terminal, &format!("\x1b[{};1H{text}\x1b[22;3H", row + 1));

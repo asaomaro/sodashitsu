@@ -139,6 +139,7 @@ fn claude_prompt(s: &Screen) -> Option<usize> {
         .collect();
     match (prompt, after.as_slice()) {
         ("❯", ["? for shortcuts"])
+        | ("❯\u{a0}", ["⏵⏵ auto mode on (shift+tab to cycle)"])
         | ("❯\u{a0}", ["⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"]) => {
             Some(row - 1)
         }
