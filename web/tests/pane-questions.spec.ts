@@ -419,7 +419,8 @@ test('artifact tabs render text, images, Markdown and Mermaid and adapt to the v
   await login(page, soda);
   await create(page, soda);
   await waitRegistration(wire);
-  await writeFile(join(soda.project, 'notes.md'), '# 下書き\n\n[安全なリンク](https://example.invalid/read)\n\n<a href="javascript:void(0)">動かさないリンク</a>\n\n```js\nconst a = 1;\n```\n');
+  const notesBody = '# 下書き\n\n[安全なリンク](https://example.invalid/read)\n\n<a href="javascript:void(0)">動かさないリンク</a>\n\n```js\nconst a = 1;\n```\n';
+  await writeFile(join(soda.project, 'notes.md'), notesBody + '\n追加の行\n\n'.repeat(48));
   await writeFile(join(soda.project, 'graph.md'), '# 処理の流れ\n\n```mermaid\ngraph LR\nA[開始] --> B[完了]\n```\n');
   await writeFile(join(soda.project, 'diagram.png'), png);
   const run = await launch(page, soda, '成果物を読む', 28000, false, [
@@ -477,9 +478,24 @@ test('artifact tabs render text, images, Markdown and Mermaid and adapt to the v
   await picture.press('Home');
   await expect(notes).toBeFocused();
   await notes.press('Enter');
-  await expect(viewer().getByRole('heading', { name: '下書き' })).toBeVisible();
+  const artifactHeading = viewer().getByRole('heading', { name: '下書き' });
+  await expect(artifactHeading).toBeVisible();
+  const terminalInput = () => wire.sent.filter(frame => frame.method === 'pane_input').length;
+  const beforeQuestionInput = terminalInput();
+  await artifactHeading.hover();
+  await page.mouse.wheel(0, 230);
+  await expect.poll(() => artifactHeading.evaluate(node => node.ownerDocument.defaultView!.scrollY)).toBeGreaterThan(0);
+
+  const memo = dialog.getByRole('textbox', { name: 'メモ' });
+  await memo.fill('確認する行\n'.repeat(20));
+  await memo.press('Control+Home');
+  await memo.hover();
+  await page.mouse.wheel(0, 160);
+  await expect.poll(() => memo.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) await memo.press(key);
+  expect(terminalInput()).toBe(beforeQuestionInput);
   expect(await run.result()).toBeNull();
-  await dialog.getByRole('textbox', { name: 'メモ' }).fill('確認済み');
+  await memo.fill('確認済み');
   await dialog.getByRole('button', { name: '回答を送る' }).click();
   await expect.poll(run.result).toEqual({ status: 'answered', answers: { memo: '確認済み' } });
 });
