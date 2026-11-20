@@ -13,7 +13,7 @@
   AC: AC1, AC2, AC3
   点検: 持続するscope、ログイン、現在のmux、実socketの寿命、サイズと操作別の枠。
   検証: 各5,000文字の日本語を持つ二つの編集欄をAからBへ転送する。AとBそれぞれのWSで49,409バイトのRPC全体を拒否する。49,153バイトに調整した `answers` オブジェクトはRPC枠内でBが拒否し、元の保留に現在の接続から有効な回答を一回できる。16,385バイトのpane_inputと同サイズの他メソッドはAの追加枠で拒否し、PTYへの入力が無いことを確認する。Aの物理送信・画面transportの直前にscopeまたは資格を失効させ、両方向を拒否する。通常の入力・ping・切断回収を維持する。
-- [ ] T3: 接続先を表示中の通常Vueで同じ質問画面を使う。
+- [x] T3: 接続先を表示中の通常Vueで同じ質問画面を使う。
   対象: web/src/{client.ts,components/WorkspaceSession.vue}、関連web/tests/、web/dist/assets/app.js
   依存: T1, T2
   AC: AC1, AC2, AC3

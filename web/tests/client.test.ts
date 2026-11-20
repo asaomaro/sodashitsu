@@ -29,7 +29,7 @@ function fixture(scoped=false){
   let sleep: (ms:number)=>Promise<void>=async()=>{};
   let http:(path:string,init?:RequestInit)=>Response|Promise<Response>=path=>Response.json(path.endsWith('/status')?status:{authenticated:true});
   const hooks:Hooks={phase:v=>phases.push(v),state:()=>{},status:()=>{},notice:v=>notices.push(v),render:async s=>{rendered.push(s);return true;}};
-  const physical = {};
+  let physical: object | null = {};
   const c=new Client(hooks,{
     ...(scoped ? { binding: () => physical } : {}),
     fetch:(async(path,init)=>{fetches.push({path:String(path),init});return http(String(path),init);}) as typeof fetch,
@@ -49,6 +49,7 @@ function fixture(scoped=false){
     },
   });clients.push(c);
   return {c,sockets,notices,phases,rendered,fetches,hooks,
+    setBinding:(value:object|null)=>{physical=value;},
     setHttp:(value:typeof http)=>{http=value;},setSleep:(value:typeof sleep)=>{sleep=value;},setInputReply:(v:boolean)=>{inputReply=v;},setStatus:(v:PaneStatus)=>{status=v;},
     async ready(){await c.start();sockets.at(-1)!.frame({event:'welcome',connection_id:C});await tick();expect(c.phase).toBe('ready');},
     async selected(){await this.ready();await c.view([P],P);await tick();},
@@ -703,9 +704,9 @@ describe('current native file transport',()=>{
  });
 });
 
-describe('pane questions on the current ordinary socket', () => {
-  it('binds notifications and round trips to the current socket', async () => {
-    const f = fixture();
+describe('pane questions on the current workspace socket', () => {
+  it.each([false, true])('binds notifications and round trips to the current socket (scoped: %s)', async scoped => {
+    const f = fixture(scoped);
     f.hooks.questionsChanged = vi.fn();
     await f.ready();
     const current = f.sockets[0]!;
@@ -739,12 +740,41 @@ describe('pane questions on the current ordinary socket', () => {
     expect(f.hooks.questionsChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('excludes a remote binding even when it exposes a question callback', async () => {
+  it('does not register a scoped client without the question hook', async () => {
     const f = fixture(true);
-    f.hooks.questionsChanged = vi.fn();
     await f.ready();
     await expect(f.c.subscribeQuestions()).rejects.toEqual(new OperationError('unavailable'));
     expect(f.sockets[0]!.sent.some(request => request.method === 'question_subscribe')).toBe(false);
+  });
+
+  it('drops a queued receipt after a physical rebind and never resends its answer', async () => {
+    const f = fixture(true);
+    f.hooks.questionsChanged = vi.fn();
+    await f.ready();
+    const old = f.sockets[0]!;
+    const question = { id: P, origin: { workspace_id: W, tab_id: C, pane_id: P, run_id: R,
+      workspace_label: '作業', tab_label: '', pane_label: null } };
+    const form = { title: '確認', questions: [{ id: 'reply', type: 'text', label: '回答', required: true }] };
+    old.handler = request => {
+      if (request.method === 'question_read') old.reply(request.id, { question, form });
+    };
+    const selected = await f.c.readQuestion(question);
+    const sending = f.c.respondQuestion(selected, { reply: '一回' });
+    const observed = expect(sending).rejects.toMatchObject({ code: 'stale_connection' });
+    await tick();
+    const answer = old.sent.find(frame => frame.method === 'question_respond')!;
+    expect(answer.params?.answers).toEqual({ reply: '一回' });
+    old.reply(answer.id, { accepted: true });
+    f.setBinding({});
+    await observed;
+    old.frame({ event: 'questions_changed' });
+    old.drop();
+    await tick();
+    const current = f.sockets[1]!;
+    current.frame({ event: 'welcome', connection_id: R });
+    await tick();
+    expect(f.c.phase).toBe('ready');
     expect(f.hooks.questionsChanged).not.toHaveBeenCalled();
+    expect(current.sent.some(frame => frame.method === 'question_respond')).toBe(false);
   });
 });

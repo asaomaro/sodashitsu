@@ -57,6 +57,7 @@ const observationClock = remote ? () => Math.floor(performance.now()) : Date.now
 const filesSupported = !remote || props.capabilities?.includes('files-read-v1') === true;
 const workSupported = !remote || props.capabilities?.includes('work-read-v1') === true;
 const agentsSupported = !remote || props.capabilities?.includes('agent-observe-v1') === true;
+const questionsSupported = !remote || props.capabilities?.includes('pane-questions-v1') === true;
 const displayProblem=ref<string|null>(null);
 const displayRows=shallowRef<readonly DisplayView[]>([]),displayOperations=shallowRef<readonly DisplayOperationView[]>([]);
 const appRevision=ref(0),appCatalog=shallowRef<AppCatalog|null>(null),appRecords=shallowRef<readonly AppOperationView[]>([]),appOpen=ref(false),appManager=ref<InstanceType<typeof AppManager>>();
@@ -88,8 +89,8 @@ const messages:Record<string,string>={view_changed:'表示するペインが変�
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
+  ...(questionsSupported ? { questionsChanged: () => questions?.changed() } : {}),
   ...(remote ? {} : {
-    questionsChanged: () => questions?.changed(),
     displays: packet => displays?.receive(packet) ?? false,
     displayReset: () => displays?.reset(),
     machines: packet => emit('machines', packet),
@@ -142,7 +143,7 @@ const client: Client = new Client({
     return view.apply(snapshot);
   },
 }, props.environment);
-const questions = remote ? null : new QuestionScreen(client, view => { questionView.value = view; });
+const questions = questionsSupported ? new QuestionScreen(client, view => { questionView.value = view; }) : null;
 function chooseQuestion(id: UUID): void { questions?.open(id); }
 function answerQuestion(answers?: QuestionAnswers): void {
   if (questionView.value.form) void questions?.respond(questionView.value.form, answers);

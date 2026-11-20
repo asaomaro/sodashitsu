@@ -363,8 +363,8 @@ export class Client {
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
     if (questionChanged(parsed)) {
-      if (!this.connection || !this.hooks.questionsChanged || this.env.binding) throw new ProtocolError();
-      this.hooks.questionsChanged();
+      if (!this.connection || !this.hooks.questionsChanged) throw new ProtocolError();
+      if (this.env.binding?.() !== null) this.hooks.questionsChanged();
       return;
     }
     const machines = machinePacket(parsed, raw);
@@ -776,11 +776,15 @@ export class Client {
     return operatorReceipt(result, ref);
   }
 
-  private questionControl(method: string, params?: unknown): Promise<unknown> {
-    if (this.phase !== 'ready' || !this.hooks.questionsChanged || this.env.binding) {
-      return Promise.reject(new OperationError('unavailable'));
+  private async questionControl(method: string, params?: unknown): Promise<unknown> {
+    const epoch = this.epoch;
+    const binding = this.env.binding?.();
+    if (this.phase !== 'ready' || !this.hooks.questionsChanged || binding === null) {
+      throw new OperationError('unavailable');
     }
-    return this.control(method, params);
+    const result = await this.control(method, params);
+    if (epoch !== this.epoch || binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+    return result;
   }
 
   async subscribeQuestions(): Promise<QuestionSummary[]> {
