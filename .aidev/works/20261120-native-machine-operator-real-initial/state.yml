@@ -1,0 +1,10 @@
+schema: 11
+slug: native-machine-operator-real-initial
+current: tasks
+approved: [requirements, research, design, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261120-native-machine-operator-project-memory-mcp]
+harnessRev: 197e65302d9d
