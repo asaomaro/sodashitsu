@@ -1,6 +1,6 @@
 # タスク · 現行の実エンジン入力欄
 
-- [ ] T1: 既存の画面解析に実Claude CodeとCodexの現行の空の入力欄を加える。
+- [x] T1: 既存の画面解析に実Claude CodeとCodexの現行の空の入力欄を加える。
   対象: crates/agent-observation/src/{screen,detect}.rs と detect/tests.rs。
   依存: なし
   AC: AC1, AC2, AC3

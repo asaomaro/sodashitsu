@@ -5,6 +5,7 @@ use sodashitsu_terminal::LiveSession;
 pub struct Screen {
     pub(crate) lines: Vec<String>,
     pub(crate) cursor: (usize, usize),
+    pub(crate) dim_cursor_suffix: bool,
 }
 impl Screen {
     pub fn capture(terminal: &LiveSession) -> Result<Self> {
@@ -30,6 +31,8 @@ impl Screen {
         }
         let mut bytes = 0;
         let mut lines = Vec::with_capacity(count);
+        let mut has_cursor_suffix = false;
+        let mut dim_cursor_suffix = true;
         for row in start..view.rows() {
             if view.wrapped(row as i32) != Some(false) {
                 return Err(Error::Unavailable);
@@ -39,6 +42,10 @@ impl Screen {
                 let cell = view.cell(row as i32, col).ok_or(Error::Unavailable)?;
                 if cell.width() == 0 {
                     continue;
+                }
+                if row == y && col >= x && !cell.character().is_whitespace() {
+                    has_cursor_suffix = true;
+                    dim_cursor_suffix &= cell.attributes().dim;
                 }
                 for ch in std::iter::once(cell.character()).chain(cell.zero_width()) {
                     bytes += ch.len_utf8();
@@ -56,6 +63,7 @@ impl Screen {
         Ok(Self {
             lines,
             cursor: (x, y - start),
+            dim_cursor_suffix: has_cursor_suffix && dim_cursor_suffix,
         })
     }
 }

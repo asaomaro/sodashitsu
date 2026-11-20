@@ -141,23 +141,26 @@ fn malformed_timer_or_generic_interrupt_text_is_unknown_and_never_idle() {
         }
     }
 }
-fn blocked(kind: Kind, busy: bool) -> sodashitsu_terminal::LiveSession {
-    let mut t = terminal(100, 24);
-    let mut lines = if kind == Kind::Codex {
-        vec![
-            (19, "Would you like to run the following command?"),
-            (20, "› 1. Yes, proceed (y)"),
-            (21, "  2. No, and tell Codex what to do differently (esc)"),
-            (22, "Press enter to confirm or esc to cancel"),
+fn permission_lines(kind: Kind) -> [&'static str; 4] {
+    if kind == Kind::Codex {
+        [
+            "Would you like to run the following command?",
+            "› 1. Yes, proceed (y)",
+            "  2. No, and tell Codex what to do differently (esc)",
+            "Press enter to confirm or esc to cancel",
         ]
     } else {
-        vec![
-            (19, "Do you want to proceed?"),
-            (20, "❯ 1. Yes"),
-            (21, "  2. No"),
-            (22, "Enter to confirm · Esc to cancel"),
+        [
+            "Do you want to proceed?",
+            "❯ 1. Yes",
+            "  2. No",
+            "Enter to confirm · Esc to cancel",
         ]
-    };
+    }
+}
+fn blocked(kind: Kind, busy: bool) -> sodashitsu_terminal::LiveSession {
+    let mut t = terminal(100, 24);
+    let mut lines: Vec<_> = (19..).zip(permission_lines(kind)).collect();
     if busy {
         lines.push((
             18,
@@ -256,4 +259,85 @@ fn combining_bytes_are_counted_without_copying_hyperlinks_or_screen_debug() {
     let s = Screen::capture(&t).unwrap();
     assert_eq!(s.lines[0], "link");
     assert!(s.lines.iter().all(|l| !l.contains("fixture.invalid")));
+}
+
+fn current_composer(kind: Kind) -> sodashitsu_terminal::LiveSession {
+    if kind == Kind::Claude {
+        let mut t = composer(kind, None);
+        feed(
+            &mut t,
+            "\x1b[22;1H❯\u{a0}\x1b[24;1H\x1b[2K⏵⏵ auto mode on (shift+tab to cycle) · ← for agents\x1b[22;3H",
+        );
+        return t;
+    }
+    let mut t = terminal(120, 27);
+    draw(
+        &mut t,
+        &[
+            (21, "› \x1b[2mAsk Codex to do anything\x1b[0m"),
+            (23, "  gpt-5 default · /tmp/private"),
+            (
+                24,
+                "  ? for shortcuts                           ⚠ 1 warning · f2 to view",
+            ),
+        ],
+        (2, 21),
+    );
+    t
+}
+
+#[test]
+fn current_codex_composer_requires_dimmed_placeholder_and_native_footer() {
+    let mut t = current_composer(Kind::Codex);
+    assert_eq!(evidence(Kind::Codex, &t), Evidence::ScreenIdle);
+    feed(&mut t, "\x1b[25;1H\x1b[2K  ? for shortcuts\x1b[22;3H");
+    assert_eq!(evidence(Kind::Codex, &t), Evidence::ScreenIdle);
+    feed(
+        &mut t,
+        "\x1b[25;1H\x1b[2K  ? for shortcuts  ⚠ permit · f2 to view\x1b[22;3H",
+    );
+    assert_eq!(evidence(Kind::Codex, &t), Evidence::None);
+    feed(&mut t, "\x1b[25;1H\x1b[2K  ? for shortcuts\x1b[22;3H");
+    feed(&mut t, "\x1b[22;3HAsk Codex to do anything\x1b[22;3H");
+    assert_eq!(evidence(Kind::Codex, &t), Evidence::None);
+}
+
+#[test]
+fn current_claude_auto_mode_requires_its_empty_prompt_and_footer_together() {
+    let mut t = current_composer(Kind::Claude);
+    assert_eq!(evidence(Kind::Claude, &t), Evidence::ScreenIdle);
+    feed(&mut t, "typed\x1b[22;3H");
+    assert_eq!(evidence(Kind::Claude, &t), Evidence::None);
+
+    let mut t = current_composer(Kind::Claude);
+    feed(&mut t, "\x1b[22;2H \x1b[22;3H");
+    assert_eq!(evidence(Kind::Claude, &t), Evidence::None);
+    let mut t = current_composer(Kind::Claude);
+    feed(&mut t, "\x1b[24;1H\x1b[2K? for shortcuts\x1b[22;3H");
+    assert_eq!(evidence(Kind::Claude, &t), Evidence::None);
+}
+
+#[test]
+fn current_composers_do_not_mask_authentication_permission_or_working() {
+    let overlay = |terminal: &mut sodashitsu_terminal::LiveSession, row, text| {
+        feed(terminal, &format!("\x1b[{};1H{text}\x1b[22;3H", row + 1));
+    };
+    for (kind, row, working) in [
+        (Kind::Codex, 20, "◦ Working (2s • esc to interrupt)"),
+        (Kind::Claude, 19, "✻ Thinking… (2s • esc to interrupt)"),
+    ] {
+        let mut t = current_composer(kind);
+        overlay(&mut t, row, "Sign in to continue");
+        assert_eq!(evidence(kind, &t), Evidence::None);
+
+        let mut t = current_composer(kind);
+        for (row, line) in (12..).zip(permission_lines(kind)) {
+            overlay(&mut t, row, line);
+        }
+        assert_eq!(evidence(kind, &t), Evidence::None);
+
+        let mut t = current_composer(kind);
+        overlay(&mut t, row, working);
+        assert_eq!(evidence(kind, &t), Evidence::ScreenWorking);
+    }
 }
