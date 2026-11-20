@@ -1,9 +1,11 @@
 use super::*;
 use crate::runtime::machines::proxy::OperatorFailure;
 use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
-use sodashitsu_protocol::pane_invocation::project_read as local;
+use sodashitsu_protocol::{
+    pane_invocation::project_read as local, work_memory::Action as MemoryAction,
+};
 use sodashitsu_tasks::machine_operator::{
-    self as wire, project_edit, project_list, project_read, project_skill,
+    self as wire, project_edit, project_list, project_memory, project_read, project_skill,
 };
 use sodashitsu_workspace_files::{
     pane_edit, pane_exec, pane_git_commit_diff, pane_git_history, pane_git_status,
@@ -27,6 +29,8 @@ pub(super) async fn serve(
         Operation::ProjectList => ProjectOperation::List,
         Operation::ProjectSearch => ProjectOperation::Search,
         Operation::ProjectSkill => ProjectOperation::Skill,
+        Operation::ProjectMemoryObserve => ProjectOperation::Memory(project_memory::Kind::Observe),
+        Operation::ProjectMemoryWrite => ProjectOperation::Memory(project_memory::Kind::Write),
         Operation::ProjectGitHistory => ProjectOperation::GitHistory,
         Operation::ProjectGitStatus => ProjectOperation::GitStatus,
         Operation::ProjectGitCommitDiff => ProjectOperation::GitCommitDiff,
@@ -110,6 +114,11 @@ pub(super) async fn serve(
     };
     let revocation_reply = match &incoming {
         Ok(ProjectQuery::Edit(pane_edit::Request::Save { .. })) => Some(Failure::OutcomeUnknown),
+        Ok(ProjectQuery::Memory(action))
+            if project_memory::Kind::for_action(action) == project_memory::Kind::Write =>
+        {
+            Some(Failure::OutcomeUnknown)
+        }
         Ok(ProjectQuery::Exec(_)) | Err(_) => None,
         Ok(_) => Some(Failure::StalePane),
     };
@@ -186,6 +195,7 @@ enum ProjectOperation {
     List,
     Search,
     Skill,
+    Memory(project_memory::Kind),
     GitHistory,
     GitStatus,
     GitCommitDiff,
@@ -197,6 +207,7 @@ enum ProjectOperation {
 enum ProjectQuery {
     Observe(FileRequest),
     Skill(project_skill::Operation),
+    Memory(Arc<MemoryAction>),
     GitHistory,
     GitStatus,
     GitCommitDiff(pane_git_commit_diff::Selection),
@@ -209,6 +220,9 @@ impl ProjectQuery {
     fn changes_state(&self) -> bool {
         match self {
             Self::Edit(pane_edit::Request::Save { .. }) => true,
+            Self::Memory(action) => {
+                project_memory::Kind::for_action(action) == project_memory::Kind::Write
+            }
             Self::Exec(request) => request.operation.kind().changes_state(),
             _ => false,
         }
@@ -221,6 +235,7 @@ impl ProjectOperation {
             Self::Edit(kind) => kind.request_line_bytes(),
             Self::Exec(kind) => kind.request_line_bytes(),
             Self::Skill => project_skill::pane::REQUEST_LINE_BYTES,
+            Self::Memory(kind) => kind.request_line_bytes(),
             Self::GitCommitDiff => pane_git_commit_diff::REQUEST_LINE_BYTES,
             Self::GitWorktreeDiff => pane_git_worktree_diff::REQUEST_LINE_BYTES,
             _ => local::REQUEST_LINE_BYTES,
@@ -244,6 +259,11 @@ impl ProjectOperation {
                 return project_skill::pane::parse_request(line)
                     .ok()
                     .map(ProjectQuery::Skill);
+            }
+            Self::Memory(kind) => {
+                return project_memory::pane::parse_request(*kind, line)
+                    .ok()
+                    .map(|request| ProjectQuery::Memory(Arc::new(request)));
             }
             Self::GitHistory => {
                 return pane_git_history::valid_request(line).then_some(ProjectQuery::GitHistory);
@@ -314,6 +334,27 @@ async fn execute(
                     _ => failure(error),
                 })?;
             project_skill::pane::encode_reply(&operation, &reply.inspection).ok()
+        }
+        ProjectQuery::Memory(action) => {
+            let reply = access
+                .memory(broker, action.clone(), deadline)
+                .await
+                .map_err(|error| match error {
+                    OperatorFailure::Before(error) if mutates => {
+                        ExchangeFailure::UnsentSave(failure(error))
+                    }
+                    OperatorFailure::Before(error) | OperatorFailure::Refused(error) => match error
+                    {
+                        Error::NotFound => Failure::NotFound,
+                        Error::Conflict => Failure::Conflict,
+                        _ => failure(error),
+                    }
+                    .into(),
+                    OperatorFailure::Unconfirmed => {
+                        unconfirmed(mutates, Failure::Unavailable).into()
+                    }
+                })?;
+            project_memory::pane::encode_reply(&action, &reply).ok()
         }
         ProjectQuery::GitHistory => {
             let reply =

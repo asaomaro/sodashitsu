@@ -263,3 +263,55 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 T2の最終確認は、既存メモのプロトコル5件、Bの型3件、実HTTP3件、通常バインド13件が通過した。通常バインドはエンコード後の領域照合用のFDを複製しない。
+
+## T3 — Aの専用SSH経路と実ペインソケット
+
+ペイン専用の型と行の境界を確認するRustプロトコル9件、メモ専用wire4件が通過。実ソケットでは未送信の拒否、Bで保存した後に応答を失った場合の結果不明と読戻し、公開前・1バイト公開後のログアウトを観測した。書き込み本文の版と応答IDを照合し、相関する確定拒否はBのファイルを変えない。実ブリッジのデータキューで通常検査の直後にAの接続世代を無効化する試験も追加した。
+
+### T3 の負対照
+
+まず中継応答のID照合と、未送信拒否の区別を一時的に外した。二つの試験が該当箇所で失敗し、他の実公開試験は1件通過した。
+
+```text
+---- runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_reads_one_committed_write_after_losing_the_reply stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_reads_one_committed_write_after_losing_the_reply' (2853490) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_memory_publication.rs:302:13:
+operation_id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_preserves_an_unsent_write_refusal stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_preserves_an_unsent_write_refusal' (2853489) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_memory_publication.rs:147:13:
+assertion `left == right` failed
+  left: Some(Rejected(OutcomeUnknown))
+ right: Some(Rejected(Unauthorized))
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_preserves_an_unsent_write_refusal
+    runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_reads_one_committed_write_after_losing_the_reply
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 866 filtered out; finished in 9.59s
+
+```
+
+物理ポーリングの認可を外した負対照では、通常検査の直後に認可を失ったキューの一部が送信された。
+
+```text
+---- runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_fences_the_physical_send_after_scope_revocation stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_fences_the_physical_send_after_scope_revocation' (2895254) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_memory_publication.rs:171:13:
+an invalidated scope must prevent the first physical byte: Some(Rejected(OutcomeUnknown))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::operator_memory_publication::memory_publication_fences_the_physical_send_after_scope_revocation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.15s
+
+```
+
+両方とも元のソースを復元し `cmp` で一致を確認した。
+
+復元後の実ペイン・実中継は4件成功、失敗0件。キュー後・物理送信前にAの世代を無効化した試験では未送信の拒否になり、Bの保存先の本文とinodeが同一だった。

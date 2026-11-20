@@ -775,5 +775,16 @@ fn encode(value: &Value, maximum: usize) -> Result<String> {
     wire::encode(value, budget(maximum)).map_err(|_| Error::Limit)
 }
 
+fn pane_frame(line: &[u8], maximum: usize) -> Result<&[u8]> {
+    if line.len() > maximum {
+        return Err(Error::Limit);
+    }
+    let raw = line.strip_suffix(b"\n").ok_or(Error::Invalid)?;
+    if raw.contains(&b'\n') {
+        return Err(Error::Invalid);
+    }
+    Ok(raw)
+}
+
 #[cfg(test)]
 mod tests;

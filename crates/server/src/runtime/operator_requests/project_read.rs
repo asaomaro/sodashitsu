@@ -10,15 +10,15 @@ use crate::runtime::{
     },
     panes::BindingRun,
 };
-use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
+use sodashitsu_protocol::{pane_invocation::Target as PaneTarget, work_memory::Action};
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
         self as wire, project_edit as edit, project_exec as exec,
         project_git_commit_diff as commit_diff, project_git_history as git_history,
         project_git_status as git_status, project_git_worktree_diff as git_diff,
-        project_list as list, project_read as read, project_search as search,
-        project_skill as skill,
+        project_list as list, project_memory as memory, project_read as read,
+        project_search as search, project_skill as skill,
     },
     operator::Location,
 };
@@ -209,6 +209,57 @@ impl Access {
             .map_err(|_| Unconfirmed)?
             .map_err(|_| Unconfirmed)?;
         reply
+    }
+
+    pub(in crate::runtime) async fn memory(
+        &self,
+        broker: &Broker,
+        action: Arc<Action>,
+        deadline: tokio::time::Instant,
+    ) -> std::result::Result<memory::ResultBody, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
+        let deadline = deadline.min(self.scope.expires.into());
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Before(Error::Unavailable));
+        }
+        tokio::time::timeout_at(deadline, self.validate(broker))
+            .await
+            .map_err(|_| Before(Error::Unavailable))?
+            .map_err(Before)?;
+        let registration = &self.scope.registration;
+        let claim =
+            wire::Claim::new(*registration.claim.bytes()).map_err(|_| Before(Error::Internal))?;
+        let id = sodashitsu_domain::new_id().map_err(|_| Before(Error::Internal))?;
+        let operation_id = Id::parse(&id.to_string()).map_err(|_| Before(Error::Internal))?;
+        let request = memory::Request {
+            scope: edit::Scope {
+                workspace_id: registration.workspace,
+                request_id: registration.request,
+                run_id: registration.location.run,
+            },
+            operation_id,
+            claim,
+            action,
+        };
+        let result = registration
+            .relay
+            .operator_project_memory(
+                &registration.pin,
+                &registration.caller,
+                request,
+                Arc::clone(&self.slot),
+                deadline,
+                Arc::clone(&self.scope.run),
+            )
+            .await;
+        if matches!(&result, Ok(_) | Err(OperatorFailure::Refused(_))) {
+            tokio::time::timeout_at(deadline, self.validate(broker))
+                .await
+                .map_err(|_| Unconfirmed)?
+                .map_err(|_| Unconfirmed)?;
+        }
+        result
     }
 
     pub(in crate::runtime) async fn edit(

@@ -8,6 +8,7 @@ mod operator_edit_publication;
 mod operator_exec;
 mod operator_file_publication;
 mod operator_git_publication;
+mod operator_memory_publication;
 mod operator_skill_publication;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -1491,6 +1492,7 @@ impl PromptReporter {
         let timeout = if matches!(
             &operation,
             sodashitsu_protocol::pane_invocation::Operation::ProjectEditSave
+                | sodashitsu_protocol::pane_invocation::Operation::ProjectMemoryWrite
         ) {
             sodashitsu_protocol::pane_invocation::project_read::EXCHANGE_TIMEOUT
                 + Duration::from_secs(1)

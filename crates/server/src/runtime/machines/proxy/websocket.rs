@@ -84,6 +84,8 @@ async fn websocket(
         let scope = scope.clone();
         let caller = caller.clone();
         Arc::new(SendFence {
+            #[cfg(test)]
+            after_data_check: None,
             check: Box::new(move || {
                 (upgraded.load(Ordering::Acquire) || Instant::now() < deadline)
                     && owner.check(&scope, &caller).is_ok()

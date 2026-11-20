@@ -151,3 +151,41 @@ fn project_memory_lists_the_full_ordered_capacity_in_one_reply() {
         ));
     }
 }
+#[test]
+fn project_memory_pane_requires_one_typed_line_and_preserves_known_refusal() {
+    use super::pane;
+    let list = Action::List;
+    let raw = pane::encode_request(&list).unwrap();
+    assert!(matches!(
+        pane::parse_request(Kind::Observe, &raw),
+        Ok(Action::List)
+    ));
+    assert!(matches!(
+        pane::parse_request(Kind::Write, &raw),
+        Err(Error::Invalid)
+    ));
+    assert!(matches!(
+        pane::parse_request(Kind::Observe, &raw[..raw.len() - 1]),
+        Err(Error::Invalid)
+    ));
+    let mut second = raw.clone();
+    second.extend_from_slice(&raw);
+    assert!(matches!(
+        pane::parse_request(Kind::Observe, &second),
+        Err(Error::Invalid)
+    ));
+    let write = Action::Write {
+        name: note(),
+        text: Text::new("".into()).unwrap(),
+        expected_version: None,
+    };
+    let raw = pane::encode_reply(&write, &Err(Failure::Conflict)).unwrap();
+    assert!(matches!(
+        pane::parse_reply(&write, &raw),
+        Ok(Err(Failure::Conflict))
+    ));
+    assert!(matches!(
+        pane::parse_reply(&list, &raw),
+        Err(Error::Invalid)
+    ));
+}

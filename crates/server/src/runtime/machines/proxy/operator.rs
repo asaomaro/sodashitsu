@@ -6,7 +6,7 @@ use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_protocol::git_history::REPLY_BYTES;
 use sodashitsu_tasks::machine_operator::{
     self as wire, Reply, project_edit, project_exec, project_git_commit_diff, project_git_history,
-    project_git_status, project_git_worktree_diff, project_skill,
+    project_git_status, project_git_worktree_diff, project_memory, project_skill,
 };
 use std::sync::Arc;
 
@@ -65,6 +65,54 @@ impl Relay {
             .map_err(|_| Unconfirmed)?;
         project_exec::Reply::parse_for(&request, &operator_body(reply, mutates, true)?)
             .map_err(|_| Unconfirmed)
+    }
+
+    pub(in crate::runtime) async fn operator_project_memory(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_memory::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_memory::ResultBody, OperatorFailure> {
+        use OperatorFailure::{Before, Unconfirmed};
+
+        let kind = project_memory::Kind::for_action(&request.action);
+        let mutates = kind == project_memory::Kind::Write;
+        let exchange = Exchange::Operator {
+            fence_physical_write: mutates,
+            limit: project_memory::LARGE_BYTES,
+            mutates,
+            connection: None,
+            run: Some(run.clone()),
+            use_held_login: true,
+        };
+        self.check_operator_exchange(scope, caller, &exchange)?;
+        let payload = request.encode().map_err(|_| Before(Error::InvalidInput))?;
+        let http = operator_http(kind.path(), payload)?;
+        let reply = self
+            .send_operator(
+                scope,
+                caller,
+                http,
+                &exchange,
+                Some(ProjectReadLease {
+                    _slot: slot,
+                    deadline,
+                    run,
+                }),
+            )
+            .await?;
+        if mutates && reply.status != StatusCode::OK {
+            return Err(Unconfirmed);
+        }
+        let body = operator_body(reply, mutates, true)?;
+        let result = project_memory::parse_reply(&request, &body).map_err(|_| Unconfirmed)?;
+        exchange
+            .authorize(self, scope, caller)
+            .map_err(|_| Unconfirmed)?;
+        Ok(result)
     }
 
     pub(in crate::runtime) async fn operator_project_edit(

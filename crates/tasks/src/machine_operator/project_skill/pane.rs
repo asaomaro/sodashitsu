@@ -7,19 +7,11 @@ use sodashitsu_protocol::json::{self as wire, Limits};
 pub const REQUEST_LINE_BYTES: usize = REQUEST_BYTES + 1;
 pub const REPLY_LINE_BYTES: usize = REPLY_BYTES + 1;
 
-fn frame(line: &[u8], limit: usize) -> Result<&[u8]> {
-    if line.len() > limit {
-        return Err(Error::Limit);
-    }
-    let raw = line.strip_suffix(b"\n").ok_or(Error::Invalid)?;
-    if raw.contains(&b'\n') {
-        return Err(Error::Invalid);
-    }
-    Ok(raw)
-}
-
 pub fn parse_request(line: &[u8]) -> Result<Operation> {
-    let mut value = parse(frame(line, REQUEST_LINE_BYTES)?, REQUEST_BYTES)?;
+    let mut value = parse(
+        super::super::pane_frame(line, REQUEST_LINE_BYTES)?,
+        REQUEST_BYTES,
+    )?;
     codec::exact_keys(&value, &["version", "operation", "selection"])?;
     if value["version"].as_u64() != Some(1) {
         return Err(Error::Invalid);
@@ -41,7 +33,10 @@ pub fn encode_request(operation: &Operation) -> Result<Vec<u8>> {
 }
 
 pub fn parse_reply(operation: &Operation, line: &[u8]) -> Result<Inspection> {
-    let mut value = decode(frame(line, REPLY_LINE_BYTES)?, REPLY_LIMITS)?;
+    let mut value = decode(
+        super::super::pane_frame(line, REPLY_LINE_BYTES)?,
+        REPLY_LIMITS,
+    )?;
     codec::exact_keys(&value, &["version", "operation", "result"])?;
     if value["version"].as_u64() != Some(1) || value["operation"].as_str() != Some(operation.name())
     {

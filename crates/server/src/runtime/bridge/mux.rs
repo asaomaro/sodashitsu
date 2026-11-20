@@ -47,6 +47,8 @@ pub(in crate::runtime) struct SendFence {
     pub(in crate::runtime) check: Box<dyn Fn() -> bool + Send + Sync>,
     pub(in crate::runtime) run_gate: Option<Arc<crate::runtime::lifecycle::RunSendGate>>,
     pub(in crate::runtime) physical_write: Option<PhysicalWrite>,
+    #[cfg(test)]
+    pub(in crate::runtime) after_data_check: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 type WritePoll = std::task::Poll<std::io::Result<usize>>;

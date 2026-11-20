@@ -10,6 +10,8 @@ use sodashitsu_protocol::{
 use sodashitsu_workspace_files::Version;
 use std::sync::Arc;
 
+pub mod pane;
+
 const OBSERVE_PATH: &str = "/api/v1/internal/work/operator-project-memory/observe";
 const WRITE_PATH: &str = "/api/v1/internal/work/operator-project-memory/write";
 pub const SMALL_BYTES: usize = 16 * 1024;

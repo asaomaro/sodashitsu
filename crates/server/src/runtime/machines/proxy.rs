@@ -170,6 +170,8 @@ pub(in crate::runtime) struct Relay {
     retirement_pause: std::sync::Mutex<Option<RetirementPause>>,
     #[cfg(test)]
     before_send_pause: std::sync::Mutex<Option<RetirementPause>>,
+    #[cfg(test)]
+    after_data_check: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 impl Relay {
     pub fn new(clients: Arc<Clients>, store: Arc<Store>, manager: manager::Handle) -> Arc<Self> {
@@ -185,6 +187,8 @@ impl Relay {
             retirement_pause: std::sync::Mutex::new(None),
             #[cfg(test)]
             before_send_pause: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            after_data_check: std::sync::Mutex::new(None),
         })
     }
     #[cfg(test)]
@@ -207,6 +211,17 @@ impl Relay {
         let mut next = self.before_send_pause.lock().unwrap();
         assert!(next.replace((entered, resumed)).is_none());
         (observed, release)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn after_next_data_check(&self, after: impl FnOnce() + Send + 'static) {
+        assert!(
+            self.after_data_check
+                .lock()
+                .unwrap()
+                .replace(Box::new(after))
+                .is_none()
+        );
     }
 
     pub(in crate::runtime) fn check(&self, scope: &Scope, caller: &CallerGrant) -> Result<()> {
@@ -425,6 +440,16 @@ async fn forward(
                 }),
             }
         }),
+        #[cfg(test)]
+        after_data_check: Some(Box::new({
+            let owner = owner.clone();
+            move || {
+                let after = owner.after_data_check.lock().unwrap().take();
+                if let Some(after) = after {
+                    after();
+                }
+            }
+        })),
         check: Box::new({
             let owner = owner.clone();
             let scope = scope.clone();

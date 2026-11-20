@@ -990,6 +990,7 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
     let expires = matches!(revocation, WriteRevocation::DeadlineDuringAuthorization);
     let live_authority = Arc::new(std::sync::Mutex::new(true));
     let fence = Arc::new(SendFence {
+        after_data_check: None,
         check: Box::new({
             let current = current.clone();
             let run_gate = run_gate.clone();

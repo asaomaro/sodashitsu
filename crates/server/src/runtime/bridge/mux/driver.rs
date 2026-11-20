@@ -188,6 +188,10 @@ async fn writer<W: AsyncWrite + Unpin>(
                 let live_fence = fence.as_ref().and_then(std::sync::Weak::upgrade);
                 let allowed = fence.is_none()
                     || live_fence.as_ref().is_some_and(|fence| (fence.check)());
+                #[cfg(test)]
+                if allowed && let Some(after) = live_fence.as_ref().and_then(|f| f.after_data_check.as_ref()) {
+                    after();
+                }
                 let denied = || {
                     Poll::Ready(Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)))
                 };

@@ -99,6 +99,8 @@ pub enum Operation {
     ProjectGitWorktreeDiff,
     ProjectGitCommitDiff,
     ProjectSkill,
+    ProjectMemoryObserve,
+    ProjectMemoryWrite,
 }
 
 impl Operation {
@@ -119,6 +121,8 @@ impl Operation {
                 | Self::ProjectGitCommitDiff
                 | Self::ProjectGitWorktreeDiff
                 | Self::ProjectSkill
+                | Self::ProjectMemoryObserve
+                | Self::ProjectMemoryWrite
         )
     }
 }
@@ -148,6 +152,10 @@ impl Request {
             "operator_project_exec_status" if fields.len() == 5 => Operation::ProjectExecStatus,
             "operator_project_exec_cancel" if fields.len() == 5 => Operation::ProjectExecCancel,
             "operator_project_skill" if fields.len() == 5 => Operation::ProjectSkill,
+            "operator_project_memory_observe" if fields.len() == 5 => {
+                Operation::ProjectMemoryObserve
+            }
+            "operator_project_memory_write" if fields.len() == 5 => Operation::ProjectMemoryWrite,
             "operator_project_git_status" if fields.len() == 5 => Operation::ProjectGitStatus,
             "operator_project_git_history" if fields.len() == 5 => Operation::ProjectGitHistory,
             "operator_project_git_commit_diff" if fields.len() == 5 => {
@@ -187,6 +195,8 @@ impl Request {
             Operation::ProjectGitWorktreeDiff => "operator_project_git_worktree_diff",
             Operation::ProjectGitCommitDiff => "operator_project_git_commit_diff",
             Operation::ProjectSkill => "operator_project_skill",
+            Operation::ProjectMemoryObserve => "operator_project_memory_observe",
+            Operation::ProjectMemoryWrite => "operator_project_memory_write",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),
@@ -384,6 +394,8 @@ mod tests {
             Operation::ProjectGitWorktreeDiff,
             Operation::ProjectGitCommitDiff,
             Operation::ProjectSkill,
+            Operation::ProjectMemoryObserve,
+            Operation::ProjectMemoryWrite,
         ] {
             let mut request = fixture();
             request.operation = operation;
