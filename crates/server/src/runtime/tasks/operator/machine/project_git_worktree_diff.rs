@@ -30,9 +30,16 @@ impl Broker {
                 },
             )
             .await?;
+        #[cfg(test)]
+        let broker = self.clone();
         self.in_project_file_access(
             access,
-            move |context, pinned| binding.verify(context, pinned),
+            move |context, pinned| {
+                let verified = binding.verify(context, pinned);
+                #[cfg(test)]
+                broker.pause_operator_git_metadata();
+                verified
+            },
             move |_, _, _, _| Reply::new(query, diff).map_err(|_| Error::Internal),
         )
         .await

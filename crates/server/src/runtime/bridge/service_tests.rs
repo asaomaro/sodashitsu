@@ -1305,7 +1305,7 @@ async fn operator_project_edit_finishes_after_the_accepted_channel_is_closed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn operator_project_git_status_checks_terminal_scope_through_publication() {
+async fn operator_project_git_checks_terminal_scope_through_publication() {
     use crate::runtime::git_history::tests::fixture_git;
     use sodashitsu_tasks::{
         Id,
@@ -1438,24 +1438,25 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
     let shared = f.shared();
     let one = shared.git_history.reserve_project_git().unwrap();
     let two = shared.git_history.reserve_project_git().unwrap();
-    assert!(
-        connection
-            .operator_http(realm, &http)
-            .await
-            .starts_with(b"HTTP/1.1 429")
-    );
+    for request in [&http, &diff_http] {
+        assert!(
+            connection
+                .operator_http(realm, request)
+                .await
+                .starts_with(b"HTTP/1.1 429")
+        );
+    }
     drop((one, two));
 
-    {
+    for request in [&http, &diff_http] {
         let (observed, release) = shared
             .extensions
             .tasks()
             .unwrap()
             .pause_next_operator_observation();
-        let query = connection.operator_http(realm, &http);
-        tokio::pin!(query);
+        let mut query = Box::pin(connection.operator_http(realm, request));
         tokio::select! {
-            reply = &mut query => panic!("Git status published before verifying metadata: {reply:?}"),
+            reply = &mut query => panic!("Git observation published before verifying metadata: {reply:?}"),
             entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
         }
         let git_dir = root.join(".git");
@@ -1469,13 +1470,13 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
         );
         fs::remove_dir(&git_dir).unwrap();
         fs::rename(original, git_dir).unwrap();
+        assert!(
+            connection
+                .operator_http(realm, request)
+                .await
+                .starts_with(b"HTTP/1.1 200")
+        );
     }
-    assert!(
-        connection
-            .operator_http(realm, &http)
-            .await
-            .starts_with(b"HTTP/1.1 200")
-    );
 
     let slow_git = root.join("slow-git");
     fs::write(&slow_git, b"#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
@@ -1484,7 +1485,7 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
     let tasks = shared.extensions.tasks().unwrap();
     let (spawned, release) = shared.git_history.pause_next_project_git_child(slow_git);
     let pid = {
-        let query = connection.operator_http(realm, &http);
+        let query = connection.operator_http(realm, &diff_http);
         tokio::pin!(query);
         let pid = tokio::select! {
             reply = &mut query => panic!("Git unexpectedly returned before spawning the child: {reply:?}"),
@@ -1516,7 +1517,7 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
 
     {
         let (observed, release) = tasks.pause_after_next_operator_git_metadata();
-        let read = connection.operator_http(realm, &http);
+        let read = connection.operator_http(realm, &diff_http);
         tokio::pin!(read);
         tokio::select! {
             reply = &mut read => panic!("published before the Git metadata verification: {reply:?}"),
@@ -1533,13 +1534,15 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
         fs::remove_dir(&project).unwrap();
         fs::rename(original, &project).unwrap();
     }
-    assert!(
-        connection
-            .operator_http(realm, &http)
-            .await
-            .starts_with(b"HTTP/1.1 404"),
-        "the observed project replacement retired the request"
-    );
+    for request in [&http, &diff_http] {
+        assert!(
+            connection
+                .operator_http(realm, request)
+                .await
+                .starts_with(b"HTTP/1.1 404"),
+            "the observed project replacement retired the request"
+        );
+    }
     connection.finish().await;
     f.finish().await;
 }

@@ -158,13 +158,15 @@ def main():
                     query(bridge, realm, dict(scopes[0], path="x" * REQUEST_BYTES), 413)
                     moved = project.with_name("previous-project")
                     project.rename(moved)
+                    diff = dict(scopes[0], mode="unstaged", path="tracked.md")
                     try:
                         project.mkdir(mode=0o700)
-                        query(bridge, realm, scopes[0], 409)
+                        query(bridge, realm, diff, 409, route=DIFF)
                     finally:
                         project.rmdir()
                         moved.rename(project)
                     query(bridge, realm, scopes[0], 404)
+                    query(bridge, realm, diff, 404, route=DIFF)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors and peer.executions == 1
             finally:
@@ -182,7 +184,7 @@ def main():
         "oversized_input_denied": True, "replacement_and_restored_request_denied": True,
         "index_and_head_preserved": True,
         "actual_open_ssh_project_git_worktree_diff_b": True, "git_worktree_diff_cases": 10,
-        "git_worktree_diff_preserves_files": True,
+        "git_worktree_diff_preserves_files": True, "git_worktree_diff_replacement_denied": True,
     }))
 
 
