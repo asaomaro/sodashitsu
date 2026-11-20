@@ -1,0 +1,116 @@
+{
+  "product_head": "1f203748f795737ad6966c2ba8f07b004f8ce60b",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 101,
+  "rust_groups": [
+    39,
+    5,
+    4,
+    3,
+    6,
+    11,
+    12,
+    5,
+    15,
+    1
+  ],
+  "node": 14,
+  "actual_mcp": [
+    {
+      "actual_open_ssh_project_exec_mcp": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "ordinary_pane_denied": true,
+      "different_operator_cannot_observe_or_stop": 2,
+      "lost_stdout_and_eof_keep_one_live_job": 2,
+      "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2,
+      "disconnect_reaps_before_deadline_and_old_pty_denies": 2,
+      "file_observations_match_cli_and_exclude_other_roots": 2,
+      "ordinary_and_revoked_panes_refuse_file_output": true
+    }
+  ],
+  "actual_a": [
+    {
+      "actual_open_ssh_project_exec_a": true,
+      "sdk_ptys": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "b_fixed_cwd_and_both_streams": 4,
+      "execution_deadline_reaps": 2,
+      "ctrl_c_reaps_same_id": 2,
+      "standalone_cancel_reaps_same_id": 2,
+      "lost_receipt_recovers_once": 2,
+      "reused_id_with_other_input_does_not_adopt_old_result": 2,
+      "physical_disconnect_reaps_and_refuses": 2,
+      "held_login_survives_approval_window": true,
+      "short_channel_slots_are_free_during_long_execution": true,
+      "invalid_cwd_and_other_operator_denied": true
+    }
+  ],
+  "actual_read": [
+    {
+      "actual_open_ssh_project_read": true,
+      "actual_open_ssh_project_edit_a": true,
+      "sdk_runs": [
+        "rust",
+        "node",
+        "rust",
+        "node"
+      ],
+      "actual_open_ssh_project_git_status_a": true,
+      "git_status_runs": 4,
+      "git_status_differs_from_local": true,
+      "git_status_excludes_adjacent_changes": true,
+      "git_status_shares_capacity": true,
+      "git_status_refuses_closed_scopes": true,
+      "git_status_refuses_normal_pane": true,
+      "actual_open_ssh_project_git_worktree_diff_a": true,
+      "git_worktree_diff_cli_cases": 24,
+      "git_worktree_diff_cli_option_path": true,
+      "actual_open_ssh_project_git_history_a": true,
+      "git_history_cli_cases": 8,
+      "git_history_distinct_from_a": true,
+      "git_history_excludes_adjacent_commits": true,
+      "git_history_cwd_independent": true,
+      "git_history_refuses_closed_and_normal": true,
+      "actual_open_ssh_project_git_commit_diff_a": true,
+      "git_commit_diff_cli_cases": 16,
+      "git_commit_diff_unknown_outside_and_a_equal": true,
+      "git_commit_diff_cwd_independent": true,
+      "git_commit_diff_refuses_closed_and_normal": true,
+      "git_worktree_diff_refuses_closed_and_normal": true,
+      "git_worktree_diff_distinct_from_a": true,
+      "git_worktree_diff_cwd_independent": true,
+      "utf8_bytes": 65536,
+      "directory_listings": 8,
+      "searches": 8,
+      "edited_runs": 4,
+      "edit_bytes": 524288,
+      "stale_effect_none": true,
+      "same_edit_path_remains_local": true,
+      "edit_shares_capacity": true,
+      "partial_searches": 4,
+      "same_path_remains_local": true,
+      "searches_share_capacity": true,
+      "read_and_list_share_capacity": true,
+      "stopped_pane_denied": true,
+      "closed_app_denied": true,
+      "closed_app_edit_denied": true,
+      "physical_replacement_denied": true,
+      "disconnected_denied": true
+    }
+  ],
+  "log_sha256": "89c0308ca49a0f8778d60184b5a8378969e1e6ae7c1f16130d2e5e23499a04d7"
+}

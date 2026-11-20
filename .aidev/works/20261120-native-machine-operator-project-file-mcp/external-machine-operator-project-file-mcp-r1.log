@@ -1,0 +1,96 @@
+smoke: 20261120-native-machine-operator-project-file-mcp
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodactl && cargo test --release --locked -p sodashitsu-server --lib runtime::machines::scope::tests::machine_launch -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::pane_invocation -- --test-threads=4 && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec_mcp.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_read.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec_a.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl"
+
+running 39 tests
+.......................................
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.02s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 1m 57s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aaf8b401f21c3d1c/out/sodashitsu_server-aaf8b401f21c3d1c)
+
+running 15 tests
+test runtime::machines::scope::tests::machine_launch::actual_prompt_pane_accepts_only_the_current_waiting_observation ... ok
+test runtime::machines::scope::tests::machine_launch::machine_launch_cancels_if_the_approving_screen_closes_before_commit ... ok
+test runtime::machines::scope::tests::machine_launch::launch_machine_request_once_in_a_private_local_pty ... ok
+test runtime::machines::scope::tests::machine_launch::machine_launch_checks_b_again_after_local_workspace_publication ... ok
+test runtime::machines::scope::tests::machine_launch::machine_launch_keeps_the_a_result_and_never_replays_a_b_result_with_a_lost_reply ... ok
+test runtime::machines::scope::tests::machine_launch::machine_launch_records_unknown_after_b_commits_and_does_not_replay ... ok
+test runtime::machines::scope::tests::machine_launch::machine_launch_refuses_lost_privacy_at_the_last_pty_boundary ... ok
+test runtime::machines::scope::tests::machine_launch::machine_launch_reports_a_committed_result_after_the_approving_screen_closes ... ok
+test runtime::machines::scope::tests::machine_launch::actual_machine_launch_delivers_sequential_followups_on_new_waiting_reports ... ok
+test runtime::machines::scope::tests::machine_launch::operator_exec::actual_operator_exec_fences_submission_recovery_and_pane_publication ... ok
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_closes_an_incomplete_line_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_exec::actual_operator_exec_withholds_b_refusal_after_physical_disconnect ... ok
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_suppresses_b_refusal_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::operator_file_publication::file_publication_suppresses_complete_body_after_held_login_revocation ... ok
+test runtime::machines::scope::tests::machine_launch::actual_operator_edit_relay_tracks_unsent_and_lost_save_replies ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 826 filtered out; finished in 28.09s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 840 filtered out; finished in 0.00s
+
+✔ task helpers use exact five current methods and immutable results (13.958907ms)
+✔ prepare uses a bounded snapshot while caller changes its input (1.993025ms)
+✔ invalid task inputs accessors proxies and excessive budgets never reach transport (5.2869ms)
+✔ prepare rejects mismatched selected kind and task file replies (1.939905ms)
+✔ known ID helpers reject a valid status belonging to another task (2.538763ms)
+✔ status boundary enforces current nullability states cancel and save effects (7.229971ms)
+✔ kinds accepts only the fixed ordered boolean entries (2.155591ms)
+✔ unadvertised task method is rejected before transport (1.766809ms)
+✔ accepted escaped path fits the larger status envelope (6.011926ms)
+✔ sent timeout and abort remain unknown without automatic start replay (185.223405ms)
+✔ host business error passes through with redacted diagnostics and no retry (1.885185ms)
+✔ operator methods check capabilities and correlate the same application and request (4.179052ms)
+✔ operator status accepts correlated activation outcomes and rejects private fields (2.938566ms)
+✔ additional instruction helpers preserve app target and correlate the receipt (2.890405ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 306.293841
+{"actual_open_ssh_project_exec_mcp": true, "sdk_ptys": ["rust", "node", "rust", "node"], "ordinary_pane_denied": true, "different_operator_cannot_observe_or_stop": 2, "lost_stdout_and_eof_keep_one_live_job": 2, "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2, "disconnect_reaps_before_deadline_and_old_pty_denies": 2, "file_observations_match_cli_and_exclude_other_roots": 2, "ordinary_and_revoked_panes_refuse_file_output": true}
+{"actual_open_ssh_project_read": true, "actual_open_ssh_project_edit_a": true, "sdk_runs": ["rust", "node", "rust", "node"], "actual_open_ssh_project_git_status_a": true, "git_status_runs": 4, "git_status_differs_from_local": true, "git_status_excludes_adjacent_changes": true, "git_status_shares_capacity": true, "git_status_refuses_closed_scopes": true, "git_status_refuses_normal_pane": true, "actual_open_ssh_project_git_worktree_diff_a": true, "git_worktree_diff_cli_cases": 24, "git_worktree_diff_cli_option_path": true, "actual_open_ssh_project_git_history_a": true, "git_history_cli_cases": 8, "git_history_distinct_from_a": true, "git_history_excludes_adjacent_commits": true, "git_history_cwd_independent": true, "git_history_refuses_closed_and_normal": true, "actual_open_ssh_project_git_commit_diff_a": true, "git_commit_diff_cli_cases": 16, "git_commit_diff_unknown_outside_and_a_equal": true, "git_commit_diff_cwd_independent": true, "git_commit_diff_refuses_closed_and_normal": true, "git_worktree_diff_refuses_closed_and_normal": true, "git_worktree_diff_distinct_from_a": true, "git_worktree_diff_cwd_independent": true, "utf8_bytes": 65536, "directory_listings": 8, "searches": 8, "edited_runs": 4, "edit_bytes": 524288, "stale_effect_none": true, "same_edit_path_remains_local": true, "edit_shares_capacity": true, "partial_searches": 4, "same_path_remains_local": true, "searches_share_capacity": true, "read_and_list_share_capacity": true, "stopped_pane_denied": true, "closed_app_denied": true, "closed_app_edit_denied": true, "physical_replacement_denied": true, "disconnected_denied": true}
+{"actual_open_ssh_project_exec_a": true, "sdk_ptys": ["rust", "node", "rust", "node"], "b_fixed_cwd_and_both_streams": 4, "execution_deadline_reaps": 2, "ctrl_c_reaps_same_id": 2, "standalone_cancel_reaps_same_id": 2, "lost_receipt_recovers_once": 2, "reused_id_with_other_input_does_not_adopt_old_result": 2, "physical_disconnect_reaps_and_refuses": 2, "held_login_survives_approval_window": true, "short_channel_slots_are_free_during_long_execution": true, "invalid_cwd_and_other_operator_denied": true}
+smoke: pass (exit 0)

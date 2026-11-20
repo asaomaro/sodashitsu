@@ -206,3 +206,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、操作元Aの担当ペインから接続先Bで非対話コマンドを実行するCLIを受け入れた。** `sodactl work exec` は固定PJで開始し、同じ実行IDと入力の照合で状態取得や停止を行う。Rust・Node.js両SDKの実OpenSSHと4ペインで、両出力、期限・停止・切断による回収、応答喪失後の一回限りの副作用を確認した。配布用 `0a64428` のRust283件・Node.js SDK14件・実プロセス5種、最終修正 `af6a8d4` のRust6件・実OpenSSH 2種が通過した。独立再レビューは指摘0件。MCPへの公開とエンジンからの接続を続ける。 [検証記録](../20261120-native-machine-operator-project-exec-a/test-result.md)
 
 **T7で、同梱stdio MCPから固定PJの実行を受け入れた。** 担当ペインの `sodactl work mcp` は `remote_work` で開始・照会・停止を扱い、既存CLIと同じペイン・保持ログイン・SSH経路を使う。両SDKの4実PTYで、stdout喪失後の照会と正常終了、副作用一回、明示停止と切断による物理回収を確認した。配布用 `bdcb532` のRust91件・Node.js SDK14件・実OpenSSH3種、最終修正 `773ab94` のRust6件・実OpenSSH1種が通過し、独立再レビューは指摘0件。ファイル・スキル・メモの公開と実エンジンへの登録を続ける。 [検証記録](../20261120-native-machine-operator-project-exec-mcp/test-result.md)
+
+**T7で、同梱stdio MCPから固定PJの本文・一覧・検索を受け入れた。** RustとNode.js両SDKの実PTYで、Aの同名データとBの隣接プロジェクトを除き、CLIと同じBの結果を返した。保持ログインの失効でBの本文と拒否応答をともに止め、元のMCP IDにローカルの失効結果だけを返す。配布用コミット 1f20374 のRust101件・Node.js SDK14件・実OpenSSH3シナリオ、7de6b9e の公開競合4件が通過。独立再レビューの必須・推奨の残指摘は0件。次に実エンジンの起動時登録を進める。 [検証記録](../20261120-native-machine-operator-project-file-mcp/test-result.md)
