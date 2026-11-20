@@ -107,6 +107,13 @@ for index in range(32):
     if "mcp" in plan:
         save(base.with_suffix(".result"), mcp_call(plan))
         continue
+    if "file" in plan:
+        process = subprocess.run([SODACTL, "work", "file", *plan["file"]],
+                                 capture_output=True, text=True,
+                                 cwd="paired", timeout=14)
+        save(base.with_suffix(".result"), {"code": process.returncode,
+             "stdout": process.stdout, "stderr": process.stderr})
+        continue
     child_env = os.environ.copy()
     errors = []
     if "lose_receipt_after" in plan:

@@ -13,6 +13,9 @@ from smoke_machine_operator_project_exec_a import (
 )
 
 PROTOCOL = "2025-11-25"
+FIXTURE_FILE = "paired/docs/task.md"
+FILE_TEXT = "Bの作業メモ\nFixture [Needle] from B\n"
+SEARCH_TEXT = "Fixture [Needle]"
 
 
 def rpc(identifier, method, params):
@@ -28,6 +31,13 @@ def tool(identifier, identity, action, **fields):
 
 def start(identifier, identity, script, timeout=35_000):
     return tool(identifier, identity, "start", command=script, cwd="paired", timeout_ms=timeout)
+
+
+def file_request(identifier, action, **fields):
+    return rpc(identifier, "tools/call", {
+        "name": "remote_work",
+        "arguments": {"operation": "file", "action": action, **fields},
+    })
 
 
 def mcp(pane, *messages, discard=False):
@@ -55,11 +65,15 @@ def mcp(pane, *messages, discard=False):
     return replies[1:]
 
 
-def execution(reply, identity, error=False):
+def tool_value(reply, error=False):
     result = reply["result"]
     assert result["isError"] is error and len(result["content"]) == 1, result
     assert result["content"][0]["type"] == "text"
-    value = json.loads(result["content"][0]["text"])
+    return json.loads(result["content"][0]["text"])
+
+
+def execution(reply, identity, error=False):
+    value = tool_value(reply, error)
     assert set(value) == {"exec_id", "result"} and value["exec_id"] == identity, value
     return value["result"]
 
@@ -94,9 +108,52 @@ def normal_pane(aurl, owner, root, cwd):
     pane_id = str(uuid.UUID(marker.name.removeprefix("exec-fixture-").removesuffix("-ready")))
     pane = Pane("ordinary", directory, {"pane_id": pane_id})
     identity = str(uuid.uuid4())
-    (refused,) = mcp(pane, start(1, identity, "/usr/bin/touch ordinary.effect"))
+    refused, file_refused = mcp(
+        pane, start(1, identity, "/usr/bin/touch ordinary.effect"),
+        file_request("ordinary-file", "read", path=FIXTURE_FILE),
+    )
     assert execution(refused, identity, error=True) == {"status": "not_sent", "error": "stale_pane"}
     assert not (cwd / "ordinary.effect").exists() and not (directory / "paired/ordinary.effect").exists()
+    assert tool_value(file_refused, error=True) == {
+        "error": {"name": "ProjectReadError", "message": "stale_pane"},
+    }
+
+
+def verify_file_observation(pane, outside):
+    def cli(*arguments):
+        value = record_attempt(pane.submit({"file": arguments}))
+        assert value["code"] == 0 and not value["stderr"], value
+        assert len(value["stdout"].splitlines()) == 1
+        return json.loads(value["stdout"])
+
+    read, listing, found, traversal, absolute, substituted, redirected = mcp(
+        pane,
+        file_request("read", "read", path=FIXTURE_FILE),
+        file_request("list", "list", path="paired/docs"),
+        file_request("search", "search", query=SEARCH_TEXT),
+        file_request("parent", "read", path="../adjacent/secret.txt"),
+        file_request("absolute", "read", path=str(outside)),
+        file_request("foreign", "read", path=FIXTURE_FILE, claim="unsupported"),
+        file_request("redirect", "read", path=FIXTURE_FILE, machine_id=str(uuid.uuid4())),
+    )
+    assert tool_value(read) == cli("read", "--path", FIXTURE_FILE) == {
+        "path": FIXTURE_FILE, "text": FILE_TEXT,
+    }
+    directory = tool_value(listing)
+    assert directory == cli("list", "--path", "paired/docs")
+    assert directory["path"] == "paired/docs"
+    assert [(item["name"], item["kind"]) for item in directory["entries"]] == [
+        ("only-in-b.txt", "file"), ("task.md", "file"),
+    ]
+    assert not directory["limited"]
+    search = tool_value(found)
+    assert search == cli("search", "--query", SEARCH_TEXT)
+    assert not search["limited"] and len(search["matches"]) == 1, search
+    match = search["matches"][0]
+    assert match["path"] == FIXTURE_FILE and match["line"] == 2, match
+    assert "from B" in match["snippet"]
+    for rejected in (traversal, absolute, substituted, redirected):
+        assert tool_value(rejected, error=True) == {"error": "invalid_arguments"}
 
 
 def lost_response(pane, foreign, cwd):
@@ -163,21 +220,37 @@ def disconnect_running(aurl, owner, peer, panes, cwd):
         check_reaped(cwd, prefix)
         fresh = str(uuid.uuid4())
         forbidden = f"{prefix}.new"
-        old, refused = mcp(
+        old, refused, file_refused = mcp(
             pane, tool(30, identity, "status"),
             start(31, fresh, f"/usr/bin/touch {forbidden}"),
+            file_request("old-file", "search", query=SEARCH_TEXT),
         )
         assert execution(old, identity, error=True) == {"status": "rejected", "error": "stale_pane"}
         assert execution(refused, fresh, error=True) == {"status": "not_sent", "error": "stale_pane"}
         assert not (cwd / forbidden).exists()
+        assert tool_value(file_refused, error=True) == {
+            "error": {"name": "ProjectReadError", "message": "stale_pane"},
+        }
 
 
 def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    (cwd / "docs").mkdir()
+    (cwd / "docs/task.md").write_text(FILE_TEXT)
+    (cwd / "docs/only-in-b.txt").touch()
+    outside = cwd.parent.parent / "adjacent" / "secret.txt"
+    outside.parent.mkdir()
+    outside.write_text(f"{SEARCH_TEXT} from adjacent B\n")
     normal_pane(aurl, owner, cwd.parent.parent, cwd)
     work = astate / "machine-work" / peer.instance / workspace
     panes = launch_panes(aurl, owner, scope, connection, workspace, rows, work)
+    local_docs = work / "paired" / "docs"
+    local_docs.mkdir()
+    (local_docs / "task.md").write_text(f"{SEARCH_TEXT} from A\n")
+    (local_docs / "only-in-a.txt").touch()
+    for pane in panes[:2]:
+        verify_file_observation(pane, outside)
     for pane, foreign in ((panes[0], panes[1]), (panes[1], panes[0])):
         lost_response(pane, foreign, cwd)
     for pane in panes[2:]:
@@ -197,4 +270,6 @@ if __name__ == "__main__":
         "lost_stdout_and_eof_keep_one_live_job": 2,
         "cancel_notification_keeps_running_then_explicit_cancel_reaps": 2,
         "disconnect_reaps_before_deadline_and_old_pty_denies": 2,
+        "file_observations_match_cli_and_exclude_other_roots": 2,
+        "ordinary_and_revoked_panes_refuse_file_output": True,
     }))

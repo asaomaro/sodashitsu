@@ -12,9 +12,9 @@
   対象: crates/sodactl/src/{project_read,work_mcp}.rs、crates/sodactl/src/work_mcp/、docs/operator-requests.md
   点検: 既定値、型、不正な変更・対象・親パスを拒否、JSON-RPC IDと結果相関、検索の予算。
   検証: 設計の正常・不正引数とisErrorを確認する。既存の読取・一覧・検索の応答型を一件で返し、上限付近の検索結果を再エンコードできる。TCP等への代替接続を行わない。
-- [ ] T3: 両SDKの実PTY・SSHで固定Bの結果と旧ペインの拒否を確認する。
+- [x] T3: 両SDKの実PTY・SSHで固定Bの結果と旧ペインの拒否を確認する。
   依存: T2
   AC: AC1, AC2, AC3
-  対象: scripts/smoke_machine_operator_project_exec_mcp.py、scripts/smoke
+  対象: scripts/smoke_machine_operator_project_exec_mcp.py と共用の実PTY治具 smoke_machine_operator_project_exec_a.py
   点検: 横断点検に含める。
   検証: AとBの固定PJに同名異内容を置き、Bの隣接ディレクトリの識別ファイルを作る。両SDKのMCPの全文・一覧・検索を同じBへのCLI結果と比較し、境界外と検索の隣接除外を確認する。通常PTY、SSH切断後も初期化できる旧PTYの同じリクエストIDで拒否を確認する。既存MCP開始・照会・停止の実試験も維持する。
