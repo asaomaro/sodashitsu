@@ -20,7 +20,7 @@ mod linux {
 
     pub struct MachineMcp<'a> {
         command: &'a str,
-        registration: crate::Id,
+        name: String,
     }
 
     impl<'a> MachineMcp<'a> {
@@ -30,9 +30,10 @@ mod linux {
                 .filter(|text| !text.contains("${") && !text.chars().any(char::is_control))
                 .filter(|_| command.is_absolute())
                 .ok_or(Error::Unavailable)?;
+            let suffix = registration.as_uuid().simple().to_string();
             Ok(Self {
                 command: text,
-                registration,
+                name: format!("sodashitsu_remote_{}", &suffix[..24]),
             })
         }
 
@@ -46,8 +47,7 @@ mod linux {
 
             const PANE_ENVIRONMENT: [&str; 4] = [PANE_ENV, RUN_ENV, CAPABILITY_ENV, SOCKET_ENV];
             const COMMAND_ARGS: [&str; 2] = ["work", "mcp"];
-            let suffix = self.registration.as_uuid().simple().to_string();
-            let name = format!("sodashitsu_remote_{}", &suffix[..24]);
+            let name = &self.name;
             match engine {
                 Engine::Codex => {
                     // JSON string literals and string arrays are also valid TOML
@@ -312,11 +312,14 @@ mod linux {
             cancel: &Cancellation,
             mcp: MachineMcp<'_>,
         ) -> Result<Self> {
-            const PREFIX: &str = "You are on the operator machine. Use the remote_work MCP tool for file access and command execution in the fixed connected project. Follow this checked initial instruction.\n\n";
-            debug_assert!(PREFIX.len() <= limits::PROMPT_PREFIX_BYTES);
+            let prefix = format!(
+                "You are on the operator machine. Use remote_work from MCP server {} for file access and command execution in the fixed connected project. Follow this checked initial instruction.\n\n",
+                mcp.name,
+            );
+            debug_assert!(prefix.len() <= limits::PROMPT_PREFIX_BYTES);
             let mut launch = Self::interactive(root, engine, search_path, cancel)?;
             launch.args = mcp.arguments(engine);
-            let mut prompt = OsString::from(PREFIX);
+            let mut prompt = OsString::from(prefix);
             prompt.push(instruction.as_str());
             launch.args.push(prompt);
             Ok(launch)

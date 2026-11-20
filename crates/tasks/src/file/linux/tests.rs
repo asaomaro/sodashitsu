@@ -132,7 +132,7 @@ fn remote_work_registration_keeps_engine_configuration_and_instruction_separate(
         let (prompt, options) = args.split_last().unwrap();
         assert_eq!(options.last(), Some(&"--"));
         let (guide, suffix) = prompt.split_once("\n\n").unwrap();
-        assert!(guide.contains("remote_work"));
+        assert!(guide.contains(&format!("remote_work from MCP server {name}")));
         assert_eq!(suffix, text);
 
         match engine {

@@ -39,7 +39,7 @@ MCP_ENV = None
 if options:
     assert options[-2] == "--"
     guide, instruction = options[-1].split("\n\n", 1)
-    assert "remote_work" in guide and instruction == "isolated operator exec fixture"
+    assert instruction == "isolated operator exec fixture"
     if ENGINE == "codex":
         assert len(options) == 5 and options[:2] == ["--no-daemon", "-c"]
         serialized = options[2]
@@ -59,11 +59,12 @@ if options:
         assert config["env"] == {key: "$" + "{" + key + "}" for key in PANE_VARIABLES}
         MCP_ENV = {key: os.environ[config["env"][key][2:-1]] for key in PANE_VARIABLES}
     assert re.fullmatch(REGISTRATION, name)
+    assert f"remote_work from MCP server {name}" in guide
     assert Path(config["command"]).is_absolute() and config["command"] == SODACTL
     assert config["args"] == ["work", "mcp"]
     assert all(value not in serialized for value in MCP_ENV.values())
     MCP_ARGV = [config["command"], *config["args"]]
-    record = {"config": serialized, "registration": name, "pid": os.getpid()}
+    record = {"config": serialized, "registration": name, "command": config["command"], "pid": os.getpid()}
 else:
     record = {"registration": None, "pid": os.getpid()}
 Path("engine-" + os.environ["SODA_PANE_ID"] + ".json").write_text(json.dumps(record))
@@ -145,7 +146,11 @@ async def observe_codex(executable, root, env, probe):
     config_root = root / "codex"
     config_root.mkdir()
     existing = config_root / "config.toml"
-    saved = b'[mcp_servers.sodashitsu_remote]\nurl = "http://127.0.0.1:9/decoy"\nenabled = false\n'
+    command = json.dumps(probe["command"], ensure_ascii=False)
+    saved = (
+        '[mcp_servers.sodashitsu_remote]\nurl = "http://127.0.0.1:9/decoy"\nenabled = false\n'
+        f'[mcp_servers.operator_decoy]\ncommand = {command}\nargs = ["work", "mcp"]\n'
+    ).encode()
     existing.write_bytes(saved)
     process = await asyncio.create_subprocess_exec(
         executable, "app-server", "-c", probe["config"], "-c", "analytics.enabled=false",
@@ -174,6 +179,8 @@ async def observe_codex(executable, root, env, probe):
         selected, = [entry for entry in result["data"] if entry["name"] == probe["registration"]]
         assert selected["serverInfo"]["name"] == "sodashitsu-remote-work"
         assert "remote_work" in selected["tools"]
+        other, = [entry for entry in result["data"] if entry["name"] == "operator_decoy"]
+        assert "remote_work" in other["tools"]
     finally:
         if process.returncode is None:
             process.kill()
@@ -184,7 +191,7 @@ async def observe_codex(executable, root, env, probe):
 def observe_claude(executable, root, env, probe):
     found = set()
     existing = root / ".claude.json"
-    decoy = {"sodashitsu_remote": {"type": "stdio", "command": "/usr/bin/false", "args": []}}
+    decoy = {"sodashitsu_remote": {"type": "stdio", "command": probe["command"], "args": ["work", "mcp"]}}
     existing.write_text(json.dumps({"mcpServers": decoy}))
 
     class Messages(BaseHTTPRequestHandler):
@@ -216,6 +223,7 @@ def observe_claude(executable, root, env, probe):
             endpoint.shutdown()
             worker.join(timeout=5)
     assert f'mcp__{probe["registration"]}__remote_work' in found, sorted(found)
+    assert "mcp__sodashitsu_remote__remote_work" in found, sorted(found)
     assert json.loads(existing.read_text())["mcpServers"] == decoy
 
 
@@ -251,7 +259,7 @@ def run(soda, rust, node, sodactl, *, require_engines):
             result = verify(str(Path(executable).resolve(strict=True)), user_home, env, probes[engine])
             if asyncio.iscoroutine(result):
                 asyncio.run(result)
-            print(json.dumps({"actual_engine_remote_work": engine}))
+            print(json.dumps({"actual_engine_remote_work": engine, "same_tool_in_other_server": True}))
     print(json.dumps({
         "actual_open_ssh_operator_engine_mcp": True,
         "engine_sdk_ptys": [["codex", "rust"], ["codex", "node"], ["claude", "rust"], ["claude", "node"]],

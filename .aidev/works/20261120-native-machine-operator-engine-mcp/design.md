@@ -12,11 +12,11 @@ remote_work の入力スキーマはルートを一つの object とし、operat
 
 一回の起動で新しいUUIDを生成し、ハイフンなしの先頭24桁を `sodashitsu_remote_` に付ける。同名設定とのマージを避け、エンジンから使うツール名 `remote_work` と結線先は共通とする。Codexには `--no-daemon` と、実行ファイル・固定引数 ["work","mcp"]・四つの名前の一覧 `env_vars` を持つ `-c` のTOMLを渡す。Claudeには同じ実行ファイルと固定引数、四つの名前をキー、文字列の ${NAME} を値とする環境参照を持つ `--mcp-config` のJSONを渡す。ディスクへ設定を書かず、引数に入れるパスはバックスラッシュと引用符をリテラルとして扱う。非UTF-8、制御文字、またはClaudeの変数展開 `${` を含むパスは準備時に `engine_unavailable` とする。
 
-ペインのHubが現在の SODA_PANE_ID、SODA_PANE_RUN_ID、SODA_PANE_CAPABILITY、SODA_PANE_SOCKET を発行する。四つのどれかが欠けるか無効なら、同梱CLIが既存の検査で拒否する。isError の内容はファイル操作では ProjectReadError、exec は開始なら not_sent、停止も not_sent、照会なら rejected を返す。起動前のエラーとは別であり、Bに要求や副作用はない。エンジンは自分のMCP子へこれらを渡す。既存のMCPは現在のソケットだけを使い、Bの固定PJ・物理回線・依頼を選び直さない。Aのユーザー設定とフック、エンジンの承認と管理設定を従来どおり適用する。MCP用引数は接続先Bの担当の専用起動作成時に添え、オプションの後に -- を置き、固定の案内、空行、元の指示の未変更バイト列を一つの末尾引数にする。Claude の --mcp-config は複数の値を取れるため、この区切りで指示を設定ファイル名として解釈させない。通常のペイン・ローカル起動へ影響させない。
+ペインのHubが現在の SODA_PANE_ID、SODA_PANE_RUN_ID、SODA_PANE_CAPABILITY、SODA_PANE_SOCKET を発行する。四つのどれかが欠けるか無効なら、同梱CLIが既存の検査で拒否する。isError の内容はファイル操作では ProjectReadError、exec は開始なら not_sent、停止も not_sent、照会なら rejected を返す。起動前のエラーとは別であり、Bに要求や副作用はない。エンジンは自分のMCP子へこれらを渡す。既存のMCPは現在のソケットだけを使い、Bの固定PJ・物理回線・依頼を選び直さない。Aのユーザー設定とフック、エンジンの承認と管理設定を従来どおり適用する。MCP用引数は接続先Bの担当の専用起動作成時に添え、オプションの後に -- を置き、今回のMCP登録名を含む案内、空行、元の指示の未変更バイト列を一つの末尾引数にする。Claude の --mcp-config は複数の値を取れるため、この区切りで指示を設定ファイル名として解釈させない。通常のペイン・ローカル起動へ影響させない。
 
 ## 観測（AC4）
 
-Rust SDK・Node.js SDKとCodex・Claudeの4組の担当PTYで、渡された引数をエンジン相当の子が消費し、エンジン相当の最小限の環境で実CLIを起動する。実エンジンの試験は個人設定から分離した HOME と認証のない隔離環境で実施する。Codexはオフライン App Server の mcpServerStatus/list に登録名・sodashitsu-remote-work の serverInfo・remote_work が揃うことを観測する。Claudeはループバックへ送る Messages 要求の定義に mcp__<登録名>__remote_work があることを観測する。どちらも絶対パスで同梱CLIを起動する。既存のユーザーMCPには旧来の固定接頭辞と同じ名前の偽サーバーを用意し、動的登録名がそれと分離することを確認する。既存のClaudeのペイン報告フックの実行検証を継続する。AとBに同名異内容を置き、Bの本文・副作用、切断後の同じペインおよび通常ペインでの拒否と、Bに追加の副作用がないこと、通常起動の登録なし、PATHの同名コマンドを使わないこと、値がargvに入らないことを観測する。
+Rust SDK・Node.js SDKとCodex・Claudeの4組の担当PTYで、渡された引数をエンジン相当の子が消費し、エンジン相当の最小限の環境で実CLIを起動する。実エンジンの試験は個人設定から分離した HOME と認証のない隔離環境で実施する。Codexはオフライン App Server の mcpServerStatus/list に登録名・sodashitsu-remote-work の serverInfo・remote_work が揃うことを観測する。Claudeはループバックへ送る Messages 要求の定義に mcp__<登録名>__remote_work があることを観測する。どちらも絶対パスで同梱CLIを起動する。既存のユーザーMCPには旧来の固定接頭辞と同じ名前の偽サーバーを用意し、動的登録名がそれと分離することを確認する。双方の実エンジンで別の登録も同じ remote_work を公開し、取った実際の名前と案内文が今回の登録を指すことを試験する。既存のClaudeのペイン報告フックの実行検証を継続する。AとBに同名異内容を置き、Bの本文・副作用、切断後の同じペインおよび通常ペインでの拒否と、Bに追加の副作用がないこと、通常起動の登録なし、PATHの同名コマンドを使わないこと、値がargvに入らないことを観測する。
 
 ## 依拠する既存の事実
 
