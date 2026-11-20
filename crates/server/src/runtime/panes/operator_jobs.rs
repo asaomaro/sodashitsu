@@ -168,7 +168,13 @@ async fn execute(
 
     #[cfg(test)]
     pause_activation(&mut pause, false).await;
-    let handle = match resources.activate(spec, files, Some(initial)).await {
+    let launch = job.clone();
+    let handle = match resources
+        .activate_checked(spec, files, Some(initial), move || {
+            launch.verify_before_spawn()
+        })
+        .await
+    {
         Ok(handle) => handle,
         Err(Error::OutcomeUnknown) => {
             clients.fault();

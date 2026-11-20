@@ -86,6 +86,13 @@ impl OperatorLaunch {
         }
     }
 
+    pub(in crate::runtime) fn verify_before_spawn(&self) -> super::Result<()> {
+        if let Self::Resume(job) = self {
+            job.verify_record()?;
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) fn active(&self) -> bool {
         match self {
             Self::Local(job) => job.active(),
@@ -187,6 +194,8 @@ pub(super) struct Broker {
     project_pane_publication: Mutex<Option<ProjectPanePause>>,
     #[cfg(test)]
     resume_commit_pause: Mutex<Option<resume::CommitPause>>,
+    #[cfg(test)]
+    resume_spawn_pause: Mutex<Option<resume::CommitPause>>,
 }
 
 #[cfg(test)]
@@ -302,6 +311,8 @@ impl Broker {
             project_pane_publication: Mutex::new(None),
             #[cfg(test)]
             resume_commit_pause: Mutex::new(None),
+            #[cfg(test)]
+            resume_spawn_pause: Mutex::new(None),
         }
     }
 

@@ -266,13 +266,13 @@ impl ProjectDirectoryGuard {
 }
 
 pub(super) fn spawn(spec: &SpawnSpec) -> Result<(OwnedChild, Prepared), StartError> {
-    spawn_guarded(spec, None, || {})
+    spawn_guarded(spec, None, || Ok(()))
 }
 
 pub(super) fn spawn_guarded(
     spec: &SpawnSpec,
     project: Option<ProjectDirectoryGuard>,
-    before_spawn: impl FnOnce(),
+    before_spawn: impl FnOnce() -> Result<(), StartError>,
 ) -> Result<(OwnedChild, Prepared), StartError> {
     spec.validate()?;
     tokio::runtime::Handle::try_current().map_err(|_| StartError::NoRuntime)?;
@@ -346,7 +346,7 @@ pub(super) fn spawn_guarded(
     }
     // All fallible I/O/signal registration is complete before creating the std Child.
     // Avoid Tokio's post-spawn pidfd registration failure window before GroupGuard exists.
-    before_spawn();
+    before_spawn()?;
     let child = command.spawn().map_err(|error| {
         let rejected = rejection.is_some_and(|pipe| {
             let mut marker = [0];
@@ -528,6 +528,7 @@ mod tests {
         let observed = spawn_guarded(&spec, Some(guard), || {
             fs::rename(&project, &original).unwrap();
             fs::create_dir(&project).unwrap();
+            Ok(())
         });
         let blocked = match observed {
             Err(StartError::DirectoryChanged) => true,

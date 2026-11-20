@@ -359,6 +359,16 @@ impl PreparedStart {
         files: Arc<StateFiles>,
         initial: Option<sodashitsu_tasks::InitialLaunch>,
     ) -> Result<Handle> {
+        self.activate_checked(spec, files, initial, || Ok(())).await
+    }
+
+    pub(super) async fn activate_checked(
+        self,
+        spec: SpawnSpec,
+        files: Arc<StateFiles>,
+        initial: Option<sodashitsu_tasks::InitialLaunch>,
+        verify: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<Handle> {
         let Self {
             terminal,
             permit,
@@ -371,7 +381,7 @@ impl PreparedStart {
             if let Some(gate) = before_spawn {
                 gate.block();
             }
-            spawn_owned(spec, files, permit, initial)
+            spawn_owned(spec, files, permit, initial, verify)
         })
         .await
         .map_err(|_| Error::OutcomeUnknown)??;
@@ -426,9 +436,10 @@ fn spawn_owned(
     files: Arc<StateFiles>,
     permit: tokio::sync::OwnedSemaphorePermit,
     initial: Option<sodashitsu_tasks::InitialLaunch>,
+    verify: impl FnOnce() -> Result<()>,
 ) -> Result<Started> {
     guard_spawn(files, move |files| {
-        spawn_inner(spec, files, permit, initial)
+        spawn_inner(spec, files, permit, initial, verify)
     })
 }
 fn guard_spawn(
@@ -450,6 +461,7 @@ fn spawn_inner(
     files: Arc<StateFiles>,
     permit: tokio::sync::OwnedSemaphorePermit,
     initial: Option<sodashitsu_tasks::InitialLaunch>,
+    verify: impl FnOnce() -> Result<()>,
 ) -> Result<Started> {
     let _permit = permit;
     // Override every task-specific part from the checked opaque launch object.
@@ -491,15 +503,22 @@ fn spawn_inner(
                 .require_private_root(root)
                 .map_err(|_| Error::Conflict)?;
         }
-        Pty::spawn_project(spec, limits, project).map_err(|error| match error {
-            StartError::DirectoryChanged => Error::Conflict,
+        Pty::spawn_project_checked(spec, limits, project, || {
+            verify().map_err(|_| StartError::PreflightRejected)
+        })
+        .map_err(|error| match error {
+            StartError::DirectoryChanged | StartError::PreflightRejected => Error::Conflict,
             _ => Error::SpawnFailed,
         })?
     } else {
+        verify()?;
         Pty::spawn(spec, limits).map_err(|_| Error::SpawnFailed)?
     };
     #[cfg(not(target_os = "linux"))]
-    let pty = Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?;
+    let pty = {
+        verify()?;
+        Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
+    };
     drop(initial);
     let observer = pty.exit_observer();
     let mut independent = observer.clone();
@@ -1123,7 +1142,7 @@ mod tests {
         let (entered, started) = oneshot::channel();
         let (release, blocked) = std::sync::mpsc::channel::<()>();
         let callback = tokio::task::spawn_blocking(move || {
-            let started = spawn_owned(spec(), files, permit, None).unwrap();
+            let started = spawn_owned(spec(), files, permit, None, || Ok(())).unwrap();
             let _ = entered.send(started.observer.clone());
             let _ = blocked.recv();
             started

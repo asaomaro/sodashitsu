@@ -170,6 +170,20 @@ impl ResumeJob {
         self.current(|| Ok(()))
     }
 
+    pub(super) fn verify_record(&self) -> super::super::Result<()> {
+        #[cfg(test)]
+        self.broker.before_resume_spawn_for_test();
+        let record = self
+            .record
+            .lock()
+            .map_err(|_| super::super::Error::Internal)?
+            .clone()
+            .ok_or(super::super::Error::Internal)?;
+        record
+            .verify_current()
+            .map_err(|_| super::super::Error::Conflict)
+    }
+
     pub(super) fn commit(&self) -> Preparation<()> {
         self.current(|| {
             if self.committed.swap(true, Ordering::AcqRel) {
@@ -312,16 +326,36 @@ impl Broker {
     pub(in crate::runtime) fn pause_resume_commit_for_test(
         &self,
     ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        Self::pause_resume_at(&self.resume_commit_pause)
+    }
+
+    pub(in crate::runtime) fn pause_resume_spawn_for_test(
+        &self,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        Self::pause_resume_at(&self.resume_spawn_pause)
+    }
+
+    fn pause_resume_at(
+        stage: &Mutex<Option<CommitPause>>,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
         let (entered, observed) = oneshot::channel();
         let (proceed, release) = oneshot::channel();
         assert!(
-            self.resume_commit_pause
+            stage
                 .lock()
                 .unwrap()
                 .replace(CommitPause { entered, release })
                 .is_none()
         );
         (observed, proceed)
+    }
+
+    fn before_resume_spawn_for_test(&self) {
+        let pause = self.resume_spawn_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            let _ = pause.entered.send(());
+            let _ = pause.release.blocking_recv();
+        }
     }
 
     async fn before_resume_commit_for_test(&self) {

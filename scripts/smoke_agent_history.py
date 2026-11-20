@@ -1,10 +1,12 @@
 """Exercise session listing and owned resume across an isolated OpenSSH link."""
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
+from time import monotonic
 import uuid
 
 from machine_question_fixture import workspace
@@ -34,6 +36,7 @@ def setup(root, label):
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 value = {'cwd': os.getcwd(), 'args': sys.argv[1:],
@@ -117,14 +120,81 @@ def observed_resume(socket, id_, params, work):
                        'pane': resumed['pane_id'], 'run': resumed['run_id']}]
 
 
-def main():
-    ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
+@contextmanager
+def instrumented_backend(binary, root, env, cwd):
+    test_env = dict(env, SODA_HISTORY_FIXTURE=str(root))
+    command = [
+        binary, 'history_openssh_fixture_backend', '--ignored',
+    ]
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, env=test_env, cwd=cwd) as process:
+        try:
+            ssh.until(lambda: (root / 'ready').exists() or process.poll() is not None)
+            assert process.poll() is None, process.stdout.read().decode()
+            details = json.loads((root / 'ready').read_text())
+            yield process, details['url'], details['token']
+            (root / 'stop').touch()
+            output, _ = process.communicate(timeout=15)
+            assert process.returncode == 0 and b'1 passed' in output, output.decode()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+
+
+def active_panes(url, cookie, workspace):
+    status, _, state = ssh.http(url, 'GET', '/api/v1/state', cookie=cookie)
+    assert status == 200, state
+    found = [row for row in state['snapshot']['workspaces'] if row['id'] == workspace]
+    assert len(found) == 1
+    return {pane['id'] for tab in found[0]['tabs'] for pane in tab['panes']}
+
+
+def observe_disconnected_resume(root, instance, url, cookie, next_socket, latest, peer,
+                                btarget, burl, btoken, marker):
+    (root / 'arm').touch()
+    ssh.until(lambda: (root / 'armed').exists())
+    bcookie = login(burl, btoken)
+    original = active_panes(burl, bcookie, btarget['workspace_id'])
+    pending = 49
+    started = monotonic()
+    next_socket.send(1, json.dumps({'id': pending, 'method': 'agent_resume',
+                                   'params': btarget}).encode())
+    ssh.until(lambda: (root / 'pending-resume').exists(), 4)
+    added = active_panes(burl, bcookie, btarget['workspace_id']) - original
+    assert len(added) == 1, added
+    stopped = added.pop()
+    try:
+        peer.transports[-1].close()
+        closed_without_reply(next_socket, pending)
+        assert monotonic() - started < 4, 'disconnect must precede the five-second launch deadline'
+    finally:
+        (root / 'release').touch()
+    ssh.until(lambda: (root / 'settled').exists(), 4)
+    resumed, current = open_scope(url, cookie, instance, latest['connection_id'])
+    try:
+        assert current['connection_id'] != latest['connection_id']
+        observe_retired_scope(url, cookie, latest)
+        assert 'result' in resumed.request(50, 'agent_sessions')
+        status, _, result = ssh.http(burl, 'GET', f'/api/v1/panes/{stopped}/status', cookie=bcookie)
+        assert status == 200 and result['run_id'] is None, result
+        status, _, result = ssh.http(burl, 'GET', f"/api/v1/panes/{btarget['pane_id']}/status",
+                                     cookie=bcookie)
+        assert status == 200 and result['run_id'] == btarget['run_id'], result
+        assert len(marker.read_text().splitlines()) == 1, 'disconnected resume started an engine'
+    finally:
+        resumed.socket.close()
+
+
+def run(backend=None):
     with tempfile.TemporaryDirectory(prefix='soda-native-history-') as temp, ExitStack() as stack:
         root = Path(temp)
         base_a, prior_a, project_a, env_a = setup(root, 'A')
         base_b, prior_b, project_b, env_b = setup(root, 'B')
         bstate = root / 'B'
-        b, burl, btoken = stack.enter_context(ssh.server(bstate, env_b, base_b))
+        context = (instrumented_backend(backend, root, env_b, base_b) if backend else
+                   ssh.server(bstate, env_b, base_b))
+        b, burl, btoken = stack.enter_context(context)
         bterm, bpane, brun, bwork = workspace(stack, burl, btoken, base_b)
         configure_project(burl, btoken, bwork, project_b)
         btarget = target(bwork, bpane, brun)
@@ -176,14 +246,24 @@ def main():
         observe_retired_scope(url, cookie, scope)
         observed_list(next_socket, 47, 'B', prior_b)
         observed_list(bterm, 48, 'B', prior_b)
-        assert len((project_b / 'resume-receipt.jsonl').read_text().splitlines()) == 1
+        marker = project_b / 'resume-receipt.jsonl'
+        assert len(marker.read_text().splitlines()) == 1
+        if backend:
+            observe_disconnected_resume(root, instance, url, cookie, next_socket, latest, peer,
+                                        btarget, burl, btoken, marker)
         assert not peer.errors and peer.executions >= 2
         ssh.stop_a(a)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
-        ssh.stop_a(b)
-        print('ok isolated OpenSSH: distinct history, actual A/B PTY argv, retired listing, current B list')
+        if not backend:
+            ssh.stop_a(b)
+            print('ok isolated OpenSSH: distinct history, actual A/B PTY argv, retired listing, current B list')
+        else:
+            print('ok isolated OpenSSH: B prepared resume, SSH closed, new pane stopped, origin run preserved')
 
 
 if __name__ == '__main__':
-    main()
+    ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
+    run()
+    if len(sys.argv) == 3:
+        run(str(Path(sys.argv[2]).resolve(strict=True)))

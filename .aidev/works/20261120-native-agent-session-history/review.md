@@ -34,3 +34,7 @@
 - T4 R2 · 指摘0件。
 - T5 R1 [should] 実OpenSSH試験で、履歴のcwd、元ペインのcwd、現在設定したPJをA・Bで分け、一覧と新しい実PTYの作業先を照合した。 [conv:-]
 - T5 R2 · 指摘0件。実OpenSSHでA/Bそれぞれの3種類の作業先、設定の保存結果、起動した実PTYのargv、旧スコープの拒否を再確認した。
+- cross R1 [must] 保存後の二回目の記録確認から起動までの待ち時間にも同名の差し替えを拒否する。実PTY所有経路に記録の名前・ディレクトリー・完全なメタデータの再検査を追加した。 [conv:regression-negative-control]
+- cross R1 [should] 固定TypeScript版の再開も保存されたpane.cwdを使う。PJ未設定時の基準はペインの起動cwdと明記した。 [conv:-]
+- cross R1 [should] 隔離実OpenSSHでもBの起動確定待ちの間に物理接続を閉じる。全起動枠を回収してから、再選択したBで停止した追加ペイン、元run、受領書一件を照合する治具を追加した。 [conv:-]
+- cross R2 [should] PTYや監視FDの準備の後、Command::spawn直前の既存フックに記録の照合を移した。準備済みのフックで止めて記録を差し替え、エンジンの起動を拒否する。最終独立レビューでも差分を確認する。 [conv:regression-negative-control]

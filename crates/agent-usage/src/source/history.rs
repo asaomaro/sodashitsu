@@ -34,12 +34,25 @@ struct Candidate {
 }
 
 /// Evidence for the selected file, compared again before a resume is admitted.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ResumeRecord {
     parent: PathBuf,
     directory: Identity,
     name: OsString,
     metadata: Metadata,
+}
+
+impl ResumeRecord {
+    /// The selected record must still occupy its conventional name when the
+    /// blocking PTY worker is about to start the engine.
+    pub fn verify_current(&self) -> Result<()> {
+        sodashitsu_persist::file::verify_exact_entry(
+            &self.parent,
+            self.directory,
+            Path::new(&self.name),
+            self.metadata,
+        )
+    }
 }
 
 impl Sources {

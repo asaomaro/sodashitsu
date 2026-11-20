@@ -144,6 +144,7 @@ pub enum StartError {
     InvalidGeometry,
     InvalidLimits,
     DirectoryChanged,
+    PreflightRejected,
     Io(io::Error),
 }
 impl From<io::Error> for StartError {

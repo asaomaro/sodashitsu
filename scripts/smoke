@@ -33,7 +33,14 @@ case "${1:-}" in
     ;;
   --agent-session-history)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
-    python3 scripts/smoke_agent_history.py "$soda_target/release/soda"
+    soda_history_test=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --no-run --message-format=json |
+      python3 -c 'import json, sys
+for line in sys.stdin:
+    event = json.loads(line)
+    if event.get("reason") == "compiler-artifact" and event["target"]["name"] == "sodashitsu_server" and event.get("executable"):
+        print(event["executable"])')
+    test -x "$soda_history_test"
+    python3 scripts/smoke_agent_history.py "$soda_target/release/soda" "$soda_history_test"
     exit 0
     ;;
   --git-history|--git-commit-diff|--git-working-tree)

@@ -276,6 +276,48 @@ async fn resume_socket_checks_saved_pane_before_accepting_record_and_project_rep
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_socket_rechecks_record_on_real_pty_worker() {
+    let f = AgentHttpFixture::with_nested_project().await;
+    let transcript = record(&f);
+    let marker = cli(&f, "claude", true);
+    let (ready, allow_spawn) = f
+        .server
+        .shared
+        .operator_requests
+        .pause_resume_spawn_for_test();
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let mut origin = watch_origin(&f, &mut screen).await;
+    let pending = screen
+        .send_call(METHOD, Some(params(&f, "claude", CLAUDE)))
+        .await;
+    timeout(WAIT, ready).await.unwrap().unwrap();
+    let panes = pane_ids(&f).await;
+    assert_eq!(panes.len(), 2);
+    fs::rename(&transcript, transcript.with_extension("previous")).unwrap();
+    fs::write(
+        &transcript,
+        b"{\"message\":{\"role\":\"user\",\"content\":\"late replacement\"}}\n",
+    )
+    .unwrap();
+    allow_spawn.send(()).unwrap();
+    let reply = screen.reply(pending).await;
+    if reply.get("result").is_some() {
+        let argv = observed(&marker, 5).await;
+        panic!(
+            "replaced record started an actual engine with {:?}",
+            &argv[3..]
+        );
+    }
+    rejected(reply, "agent_changed");
+    assert!(status(&f, &panes[1]).await["run_id"].is_null());
+    assert_eq!(status(&f, &panes[0]).await["run_id"], f.run.to_string());
+    assert!(!marker.exists());
+    origin_stays_quiet(&mut origin).await;
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_socket_cannot_commit_while_its_close_frame_is_still_flushing() {
     let f = AgentHttpFixture::with_nested_project().await;
     record(&f);
@@ -404,4 +446,53 @@ async fn resume_socket_retains_shared_launch_capacity_after_committing_and_losin
     second.close().await;
     third.close().await;
     f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "started by the isolated OpenSSH smoke"]
+async fn history_openssh_fixture_backend() {
+    async fn reached(path: &Path) {
+        timeout(Duration::from_secs(45), async {
+            while !path.is_file() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("waiting for isolated OpenSSH controller");
+    }
+
+    let root = PathBuf::from(std::env::var_os("SODA_HISTORY_FIXTURE").expect("smoke directory"));
+    let mut server = crate::runtime::Server::start(crate::runtime::Config {
+        state_dir: root.join("B"),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    })
+    .await
+    .unwrap();
+    let token = server.take_initial_token().unwrap();
+    let ready = json!({"url": server.url(), "token": token.expose()});
+    fs::write(root.join("ready.tmp"), ready.to_string()).unwrap();
+    fs::rename(root.join("ready.tmp"), root.join("ready")).unwrap();
+    reached(&root.join("arm")).await;
+    let (entered, release) = server
+        .shared
+        .operator_requests
+        .pause_resume_commit_for_test();
+    fs::write(root.join("armed"), []).unwrap();
+    timeout(WAIT, entered).await.unwrap().unwrap();
+    fs::write(root.join("pending-resume"), []).unwrap();
+    reached(&root.join("release")).await;
+    release.send(()).unwrap();
+    timeout(
+        WAIT,
+        server
+            .shared
+            .operator_requests
+            .wait_for_launch_slots_for_test(),
+    )
+    .await
+    .unwrap();
+    fs::write(root.join("settled"), []).unwrap();
+    reached(&root.join("stop")).await;
+    assert!(server.shutdown().await.unwrap().complete);
 }

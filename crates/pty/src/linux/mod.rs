@@ -71,8 +71,19 @@ impl Pty {
         limits: Limits,
         project: ProjectDirectoryGuard,
     ) -> Result<Self, StartError> {
+        Self::spawn_project_checked(spec, limits, project, || Ok(()))
+    }
+
+    /// Check caller-owned evidence in the parent after PTY preparation and
+    /// immediately before starting the child. The check may reject the spawn.
+    pub fn spawn_project_checked(
+        spec: SpawnSpec,
+        limits: Limits,
+        project: ProjectDirectoryGuard,
+        verify: impl FnOnce() -> Result<(), StartError>,
+    ) -> Result<Self, StartError> {
         limits.validate()?;
-        let (owned, prepared) = owned::spawn_guarded(&spec, Some(project), || {})?;
+        let (owned, prepared) = owned::spawn_guarded(&spec, Some(project), verify)?;
         Ok(Self::from_owned(owned, prepared, limits))
     }
     fn from_owned(owned: owned::OwnedChild, prepared: owned::Prepared, limits: Limits) -> Self {

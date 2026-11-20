@@ -229,39 +229,94 @@ pub(crate) fn open_relative(
 }
 
 fn open_exact_directory(context: &Context, path: &Path) -> Result<File> {
-    absolute(path)?;
     #[cfg(target_os = "linux")]
-    {
-        use nix::fcntl::OFlag;
-        use std::path::Component;
-
-        let mut names = path.components().peekable();
-        names.next();
-        let mut directory = open_path(context, Path::new("/"), true)?;
-        let flags = OFlag::O_NOFOLLOW | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
-        while let Some(component) = names.next() {
-            let Component::Normal(name) = component else {
-                return Err(error(Kind::InvalidPath, Stage::Open));
-            };
-            let access = if names.peek().is_some() {
-                OFlag::O_PATH
-            } else {
-                OFlag::O_RDONLY
-            };
-            directory = open_relative(
-                context,
-                &directory,
-                Path::new(name),
-                (flags | access).bits(),
-            )?;
-        }
-        Ok(directory)
-    }
+    return walk_exact_directory(path, || context.ensure_live());
     #[cfg(not(target_os = "linux"))]
     {
+        absolute(path)?;
         supported(context)?;
         Err(error(Kind::Unsupported, Stage::Open))
     }
+}
+
+#[cfg(target_os = "linux")]
+fn walk_exact_directory(path: &Path, check: impl Fn() -> Result<()>) -> Result<File> {
+    use nix::{
+        fcntl::{OFlag, open, openat},
+        sys::stat::Mode,
+    };
+
+    absolute(path)?;
+    check()?;
+    let flags = OFlag::O_NOFOLLOW | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
+    let mut directory = File::from(
+        open(
+            Path::new("/"),
+            flags | OFlag::O_RDONLY | OFlag::O_NONBLOCK,
+            Mode::empty(),
+        )
+        .map_err(|e| io(e.into(), Stage::Open))?,
+    );
+    let mut names = path.components().peekable();
+    names.next();
+    while let Some(component) = names.next() {
+        let Component::Normal(name) = component else {
+            return Err(error(Kind::InvalidPath, Stage::Open));
+        };
+        let access = if names.peek().is_some() {
+            OFlag::O_PATH
+        } else {
+            OFlag::O_RDONLY
+        };
+        check()?;
+        directory = File::from(
+            openat(&directory, name, flags | access, Mode::empty())
+                .map_err(|e| io(e.into(), Stage::Open))?,
+        );
+    }
+    Ok(directory)
+}
+
+/// Recheck proof of a named file immediately before using it on an already
+/// owned blocking worker. Open each directory and the entry without links.
+#[cfg(target_os = "linux")]
+pub fn verify_exact_entry(
+    path: &Path,
+    directory: Identity,
+    name: &Path,
+    expected: Metadata,
+) -> Result<()> {
+    use nix::fcntl::{OFlag, openat};
+
+    basename(name)?;
+    let open_directory = || {
+        let parent = walk_exact_directory(path, || Ok(()))?;
+        let metadata = descriptor_metadata(&parent)?;
+        if metadata.identity != directory {
+            return Err(error(Kind::ParentChanged, Stage::Stat));
+        }
+        directory::DirectoryPolicy::private()?.check(metadata)?;
+        Ok(parent)
+    };
+    let parent = open_directory()?;
+    let open_entry = |parent: &File| {
+        openat(
+            parent,
+            name,
+            OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            nix::sys::stat::Mode::empty(),
+        )
+        .map(File::from)
+        .map_err(|e| io(e.into(), Stage::Open))
+    };
+    let entry = open_entry(&parent)?;
+    let confirmed = open_directory()?;
+    if descriptor_metadata(&entry)? != expected
+        || descriptor_metadata(&open_entry(&confirmed)?)? != expected
+    {
+        return Err(error(Kind::IdentityChanged, Stage::Stat));
+    }
+    Ok(())
 }
 /// The handle borrows its operation and cannot be sent to another worker.
 ///
