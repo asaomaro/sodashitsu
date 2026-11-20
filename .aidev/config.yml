@@ -52,6 +52,7 @@ smokeCommands:
   - ./scripts/smoke --terminal-clipboard-image
   - ./scripts/smoke --extension-operator-requests
   - ./scripts/smoke --schedule-core
+  - ./scripts/smoke --schedule-runtime
 smokeTimeoutSec: 420
 tracker: none
 sharedFiles: [AGENTS.md, .aidev/config.yml]

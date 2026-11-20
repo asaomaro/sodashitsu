@@ -61,6 +61,7 @@ async fn schedule_authentication_rejects_unread_body_and_revoked_session() {
             .next()
             .is_none()
     );
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -194,4 +195,6 @@ async fn schedule_current_rest_and_opt_in_socket_share_only_committed_revision()
     assert_eq!(read_after["jobs"], json!([]));
     assert_eq!(read_after["runs"][0]["id"], receipt["id"]);
     assert_eq!(read_after["runs"][0]["job_id"], job);
+    drop((ordinary, subscribed));
+    fixture.finish().await;
 }

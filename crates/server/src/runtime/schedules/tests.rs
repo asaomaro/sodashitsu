@@ -151,6 +151,17 @@ async fn four_children_block_fifth_manual_and_hold_fifth_auto_until_one_slot_fre
         broker.change(caller.clone(), Change::Run(runs[0].0)).await,
         Err(Error::Conflict)
     ));
+    let response = fixture
+        .client
+        .post(format!(
+            "{}/api/v1/schedules/{fifth}/run",
+            fixture.server.url()
+        ))
+        .header("cookie", &fixture.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
     until(|| broker.snapshot().due(now().unwrap()).contains(&fifth)).await;
     assert!(!directory.join("fifth").exists());
 
@@ -195,6 +206,7 @@ async fn four_children_block_fifth_manual_and_hold_fifth_auto_until_one_slot_fre
         }
     ));
     assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -240,6 +252,7 @@ async fn stores_timeout_and_workspace_removal_after_reaping_real_shell_group() {
         fs::remove_file(directory.join("leader")).unwrap();
         fs::remove_file(directory.join("descendant")).unwrap();
     }
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -291,6 +304,7 @@ async fn pinned_directory_replacement_prevents_shell_spawn() {
         ))
     ));
     assert!(!directory.join("started").exists());
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -343,6 +357,9 @@ async fn save_failure_does_not_launch_and_accepted_disconnect_does_not_cancel() 
     assert_eq!(observed.revision(), confirmed.revision());
     assert_eq!(observed.runs().next().unwrap().id(), run);
     assert_eq!(fs::read(directory.join("started")).unwrap(), b"ok");
+    let AgentHttpFixture { root, server, .. } = fixture;
+    assert!(server.shutdown().await.is_err());
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn run_with_marker(workspace: Id) -> Arc<Run> {
@@ -382,6 +399,7 @@ async fn stop_between_directory_check_and_spawn_prevents_new_child() {
         crate::runtime::project_exec::Termination::Cancelled
     );
     assert!(!fixture.root.join("project/started").exists());
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -421,6 +439,7 @@ async fn failed_cleanup_of_another_worker_prevents_an_admitted_spawn() {
         Err(Error::ShutdownIncomplete)
     ));
     assert!(!fixture.root.join("project/started").exists());
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -454,6 +473,7 @@ async fn physical_name_replacement_after_worker_open_is_rejected_at_final_check(
     );
     assert!(!directory.join("started").exists());
     assert!(!previous.join("started").exists());
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -507,4 +527,5 @@ async fn an_owned_spawn_orders_concurrent_stop_after_the_launch() {
     );
     assert!(fixture.root.join("project/started").is_file());
     assert_eq!(shared.clients.status(), Status::Stopping);
+    fixture.finish().await;
 }
