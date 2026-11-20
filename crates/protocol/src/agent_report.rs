@@ -1,9 +1,13 @@
 //! Bounded engine reports for one current pane run.
 use crate::subagent_report;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 const INPUT_WAIT_TTL: Duration = Duration::from_secs(15);
+const MAX_CODEX_TURNS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -103,6 +107,44 @@ impl InputActivity {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TurnId(String);
+
+impl TurnId {
+    pub fn parse(id: &str) -> Option<Self> {
+        valid_id(id).then(|| Self(id.to_owned()))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CodexTurnActivity {
+    Submitted,
+    Stopped,
+    Continued,
+}
+
+impl CodexTurnActivity {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "submitted" => Some(Self::Submitted),
+            "stopped" => Some(Self::Stopped),
+            "continued" => Some(Self::Continued),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Submitted => "submitted",
+            Self::Stopped => "stopped",
+            Self::Continued => "continued",
+        }
+    }
+}
+
 pub enum Event {
     Start {
         engine: Engine,
@@ -117,6 +159,11 @@ pub enum Event {
         engine: Engine,
         session: SessionId,
         state: InputActivity,
+    },
+    CodexTurn {
+        session: SessionId,
+        turn: TurnId,
+        activity: CodexTurnActivity,
     },
     Subagent {
         session: SessionId,
@@ -140,6 +187,11 @@ impl Event {
                 engine,
                 session,
                 state: InputActivity::parse(fields.get("state")?.as_str()?)?,
+            }),
+            "codex_turn" if engine == Engine::Codex && fields.len() == 5 => Some(Self::CodexTurn {
+                session,
+                turn: TurnId::parse(fields.get("turn_id")?.as_str()?)?,
+                activity: CodexTurnActivity::parse(fields.get("activity")?.as_str()?)?,
             }),
             name @ ("subagent_start" | "subagent_stop") if engine == Engine::Claude => {
                 Some(Self::Subagent {
@@ -171,6 +223,14 @@ impl Event {
             } => json!({
                 "type":"input_activity", "engine":engine.as_str(),
                 "session_id":session.as_str(), "state":state.as_str(),
+            }),
+            Self::CodexTurn {
+                session,
+                turn,
+                activity,
+            } => json!({
+                "type":"codex_turn", "engine":"codex", "session_id":session.as_str(),
+                "turn_id":turn.as_str(), "activity":activity.as_str(),
             }),
             Self::Subagent { session, event } => event.encode(session),
         }
@@ -216,7 +276,7 @@ impl State {
                     *self = Self::Ended;
                 }
             }
-            Event::InputActivity { .. } | Event::Subagent { .. } => {}
+            Event::InputActivity { .. } | Event::CodexTurn { .. } | Event::Subagent { .. } => {}
         }
     }
 }
@@ -230,6 +290,8 @@ pub struct Reports {
     parent: State,
     children: subagent_report::Tracker,
     waiting_since: Option<Instant>,
+    codex_turn: Option<(TurnId, CodexTurnActivity)>,
+    codex_seen: BTreeSet<TurnId>,
     waiting_generation: u64,
 }
 
@@ -240,13 +302,15 @@ impl Reports {
                 engine, session, ..
             } => !self.parent.matches(*engine, session),
             Event::End { engine, session } => self.parent.matches(*engine, session),
-            Event::InputActivity { .. } | Event::Subagent { .. } => false,
+            Event::InputActivity { .. } | Event::CodexTurn { .. } | Event::Subagent { .. } => false,
         }
     }
 
     pub fn apply(&mut self, event: Event) -> bool {
         if self.changes_parent(&event) {
             self.children = subagent_report::Tracker::default();
+            self.codex_seen.clear();
+            self.codex_turn = None;
             self.clear_input_waiting();
         }
         match event {
@@ -266,24 +330,71 @@ impl Reports {
                 }
                 match state {
                     InputActivity::Waiting if engine == Engine::Claude => {
-                        self.clear_input_waiting();
-                        let Some(next) = self.waiting_generation.checked_add(1) else {
-                            return false;
-                        };
-                        self.waiting_generation = next;
-                        self.waiting_since = Some(Instant::now());
+                        return self.mark_waiting();
                     }
                     InputActivity::Waiting => return false,
-                    InputActivity::Resumed => self.clear_input_waiting(),
+                    InputActivity::Resumed => {
+                        self.clear_input_waiting();
+                        if engine == Engine::Codex {
+                            self.codex_turn = None;
+                        }
+                    }
                 }
+            }
+            Event::CodexTurn {
+                session,
+                turn,
+                activity,
+            } => {
+                if !self.parent.matches(Engine::Codex, &session) {
+                    return false;
+                }
+                if activity == CodexTurnActivity::Submitted {
+                    if self.codex_seen.contains(&turn) {
+                        return false;
+                    }
+                    self.clear_input_waiting();
+                    if self.codex_seen.len() == MAX_CODEX_TURNS {
+                        self.codex_turn = None;
+                        return true;
+                    }
+                    self.codex_seen.insert(turn.clone());
+                    self.codex_turn = Some((turn, activity));
+                    return true;
+                }
+                let Some((current, previous)) = &mut self.codex_turn else {
+                    return false;
+                };
+                if current != &turn
+                    || *previous == activity
+                    || *previous == CodexTurnActivity::Continued
+                {
+                    return false;
+                }
+                *previous = activity;
+                if activity == CodexTurnActivity::Continued {
+                    self.clear_input_waiting();
+                    return true;
+                }
+                return self.mark_waiting();
             }
             event => {
                 if matches!(event, Event::Start { .. }) {
+                    self.codex_turn = None;
                     self.clear_input_waiting();
                 }
                 self.parent.apply(event);
             }
         }
+        true
+    }
+
+    fn mark_waiting(&mut self) -> bool {
+        let Some(next) = self.waiting_generation.checked_add(1) else {
+            return false;
+        };
+        self.waiting_generation = next;
+        self.waiting_since = Some(Instant::now());
         true
     }
 
@@ -305,6 +416,15 @@ impl Reports {
 
     /// The deadline stays tied to the observation chosen for the input.
     pub fn input_waiting(&self, now: Instant) -> Option<(WaitingGeneration, Instant)> {
+        if !matches!(
+            self.parent,
+            State::Reported {
+                engine: Engine::Claude,
+                ..
+            }
+        ) {
+            return None;
+        }
         let received = self.waiting_since?;
         let elapsed = now.checked_duration_since(received)?;
         (elapsed < INPUT_WAIT_TTL).then_some((
@@ -325,6 +445,81 @@ impl Reports {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_stop_requires_current_turn_and_does_not_rearm_consumed_waiting() {
+        use CodexTurnActivity::{Continued, Stopped, Submitted};
+        let session = SessionId::parse("codex-thread").unwrap();
+        let report = |turn: &str, activity| Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse(turn).unwrap(),
+            activity,
+        };
+        let mut state = Reports::default();
+        assert!(state.apply(Event::Start {
+            engine: Engine::Codex,
+            session: session.clone(),
+            source: Source::Startup
+        }));
+        assert!(!state.apply(report("first", Stopped)));
+        assert!(state.apply(report("first", Submitted)));
+        assert!(!state.apply(report("old", Stopped)));
+        assert!(state.apply(report("first", Stopped)));
+        let initial = state.input_waiting_candidate().unwrap();
+        assert!(state.input_waiting_at(Instant::now()).is_none());
+        state.clear_input_waiting();
+        assert!(!state.apply(report("first", Stopped)));
+
+        assert!(state.apply(report("second", Submitted)));
+        assert!(!state.apply(report("first", Submitted)));
+        assert!(!state.apply(report("first", Stopped)));
+        assert!(state.input_waiting_candidate().is_none());
+        assert!(state.apply(report("second", Stopped)));
+        assert_ne!(state.input_waiting_candidate(), Some(initial));
+        assert!(state.apply(report("second", Continued)));
+        assert!(state.input_waiting_candidate().is_none());
+        assert!(!state.apply(report("second", Stopped)));
+        assert!(state.apply(report("third", Submitted)));
+        assert!(state.apply(report("third", Stopped)));
+        assert!(state.input_waiting_candidate().is_some());
+
+        assert!(state.apply(Event::Start {
+            engine: Engine::Codex,
+            session: session.clone(),
+            source: Source::Resume
+        }));
+        assert!(!state.apply(report("first", Submitted)));
+        assert!(state.input_waiting_candidate().is_none());
+    }
+
+    #[test]
+    fn overflowing_codex_turn_history_keeps_old_turns_ineligible() {
+        use CodexTurnActivity::{Stopped, Submitted};
+        let session = SessionId::parse("codex-thread").unwrap();
+        let report = |turn: &str, activity| Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse(turn).unwrap(),
+            activity,
+        };
+        let mut state = Reports::default();
+        assert!(state.apply(Event::Start {
+            engine: Engine::Codex,
+            session: session.clone(),
+            source: Source::Startup
+        }));
+        for n in 0..MAX_CODEX_TURNS {
+            assert!(state.apply(report(&n.to_string(), Submitted)));
+        }
+        let last = (MAX_CODEX_TURNS - 1).to_string();
+        assert!(state.apply(report(&last, Stopped)));
+        assert!(state.input_waiting_candidate().is_some());
+        assert!(state.apply(report("overflow", Submitted)));
+        assert!(!state.apply(report("overflow", Stopped)));
+        assert!(!state.apply(report("0", Submitted)));
+        assert!(!state.apply(report("0", Stopped)));
+        assert!(state.input_waiting_candidate().is_none());
+        assert_eq!(state.codex_seen.len(), MAX_CODEX_TURNS);
+    }
 
     #[test]
     fn input_waiting_is_current_fresh_and_revoked_separately_from_parent_changes() {

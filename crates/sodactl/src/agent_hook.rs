@@ -35,7 +35,7 @@ mod linux {
         unistd::read,
     };
     use sodashitsu_protocol::{
-        agent_report::{Event, InputActivity, SessionId, Source},
+        agent_report::{CodexTurnActivity, Event, InputActivity, SessionId, Source, TurnId},
         json::{Limits, parse},
         pane_invocation::Operation,
         subagent_report::{Event as ChildEvent, Id, Kind},
@@ -115,9 +115,14 @@ mod linux {
         let object = value.as_object()?;
         let session = SessionId::parse(object.get("session_id")?.as_str()?)?;
         let name = object.get("hook_event_name")?.as_str()?;
-        // Claude includes the child's final message in SubagentStop. Only
-        // that event can qualify for the larger input limit.
-        if input.len() > INPUT_BYTES && name != "SubagentStop" {
+        // These official events can carry the final assistant response.
+        // Only their validated session, turn and activity leave this adapter.
+        if input.len() > INPUT_BYTES
+            && !matches!(
+                (engine, name),
+                (Engine::Claude, "SubagentStop") | (Engine::Codex, "Stop")
+            )
+        {
             return None;
         }
         match name {
@@ -137,11 +142,33 @@ mod linux {
                     state: InputActivity::Waiting,
                 })
             }
-            "UserPromptSubmit" => Some(Event::InputActivity {
-                engine,
+            "Stop" if engine == Engine::Codex => Some(Event::CodexTurn {
                 session,
-                state: InputActivity::Resumed,
+                turn: TurnId::parse(object.get("turn_id")?.as_str()?)?,
+                activity: if object.get("stop_hook_active")?.as_bool()? {
+                    CodexTurnActivity::Continued
+                } else {
+                    CodexTurnActivity::Stopped
+                },
             }),
+            "UserPromptSubmit" => {
+                if engine == Engine::Codex
+                    && let Some(turn) = object
+                        .get("turn_id")
+                        .and_then(|id| TurnId::parse(id.as_str()?))
+                {
+                    return Some(Event::CodexTurn {
+                        session,
+                        turn,
+                        activity: CodexTurnActivity::Submitted,
+                    });
+                }
+                Some(Event::InputActivity {
+                    engine,
+                    session,
+                    state: InputActivity::Resumed,
+                })
+            }
             "SubagentStart" | "SubagentStop" if engine == Engine::Claude => {
                 let id = Id::parse(object.get("agent_id")?.as_str()?)?;
                 let event = if name == "SubagentStart" {
@@ -158,6 +185,11 @@ mod linux {
         }
     }
 
+    fn read_hook(fd: BorrowedFd<'_>, engine: Engine, deadline: Instant) -> Option<Event> {
+        let input = read_input(fd, deadline, STOP_INPUT_BYTES)?;
+        parse_hook(&input, engine, STOP_INPUT_BYTES)
+    }
+
     pub(super) fn report(engine: Engine) {
         let deadline = Instant::now() + DEADLINE;
         let Some((address, mut request)) = pane_invocation::linux::scope() else {
@@ -166,13 +198,7 @@ mod linux {
         let Some(input) = nonblocking_pipe(io::stdin().as_fd()) else {
             return;
         };
-        let limit = match engine {
-            Engine::Claude => STOP_INPUT_BYTES,
-            Engine::Codex => INPUT_BYTES,
-        };
-        let Some(event) = read_input(input.as_fd(), deadline, limit)
-            .and_then(|input| parse_hook(&input, engine, limit))
-        else {
+        let Some(event) = read_hook(input.as_fd(), engine, deadline) else {
             return;
         };
         request.operation = Operation::AgentReport(event);
@@ -258,6 +284,109 @@ mod linux {
                     Engine::Claude
                 )
                 .is_none()
+            );
+        }
+
+        #[test]
+        fn codex_stop_preserves_only_correlation_and_has_a_bounded_large_payload() {
+            use sodashitsu_protocol::pane_invocation::{Capability, Request, Target};
+            let mut stop = serde_json::json!({
+                "hook_event_name":"Stop", "session_id":"private_session", "turn_id":"private_turn",
+                "stop_hook_active":false, "last_assistant_message":"", "transcript_path":"redacted-path"
+            });
+            let header = serde_json::to_vec(&stop).unwrap().len();
+            stop["last_assistant_message"] =
+                serde_json::Value::String("x".repeat(STOP_INPUT_BYTES - header));
+            let input = serde_json::to_vec(&stop).unwrap();
+            assert_eq!(input.len(), STOP_INPUT_BYTES);
+            let accepted = parse_hook(&input, Engine::Codex, STOP_INPUT_BYTES);
+            assert!(
+                accepted.is_some(),
+                "the largest valid Codex Stop is accepted"
+            );
+            assert!(parse_hook(&input, Engine::Claude, STOP_INPUT_BYTES).is_none());
+            let mut oversize = input.clone();
+            oversize.push(b' ');
+            assert!(parse_hook(&oversize, Engine::Codex, STOP_INPUT_BYTES).is_none());
+            stop["hook_event_name"] = serde_json::json!("UserPromptSubmit");
+            assert!(
+                parse_hook(
+                    &serde_json::to_vec(&stop).unwrap(),
+                    Engine::Codex,
+                    STOP_INPUT_BYTES
+                )
+                .is_none()
+            );
+
+            let mut request = Request::status(
+                Target {
+                    pane_id: uuid::Uuid::from_u128(1),
+                    run_id: uuid::Uuid::from_u128(2),
+                },
+                Capability::new([0x17; sodashitsu_protocol::pane_invocation::CAPABILITY_BYTES]),
+            );
+            request.operation = Operation::AgentReport(accepted.unwrap());
+            let wire = String::from_utf8(request.encode()).unwrap();
+            assert!(wire.contains("\"turn_id\":\"private_turn\""));
+            assert!(wire.contains("\"activity\":\"stopped\""));
+            assert!(!wire.contains("last_assistant_message"));
+            assert!(!wire.contains("redacted-path"));
+            assert!(wire.len() < 1024);
+
+            let mut short = serde_json::json!({
+                "hook_event_name":"Stop", "session_id":"private_session", "turn_id":"private_turn",
+                "stop_hook_active":true
+            });
+            let decode = |json: &serde_json::Value| {
+                parse_hook(
+                    &serde_json::to_vec(json).unwrap(),
+                    Engine::Codex,
+                    STOP_INPUT_BYTES,
+                )
+            };
+            assert!(matches!(
+                decode(&short),
+                Some(Event::CodexTurn {
+                    activity: CodexTurnActivity::Continued,
+                    ..
+                })
+            ));
+            short["stop_hook_active"] = serde_json::json!("false");
+            assert!(decode(&short).is_none());
+            short["hook_event_name"] = serde_json::json!("UserPromptSubmit");
+            assert!(matches!(
+                decode(&short),
+                Some(Event::CodexTurn {
+                    activity: CodexTurnActivity::Submitted,
+                    ..
+                })
+            ));
+        }
+
+        #[test]
+        fn long_codex_stop_reaches_the_adapter_from_a_real_pipe() {
+            use std::io::Write;
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "hook_event_name":"Stop", "session_id":"session", "turn_id":"turn",
+                "stop_hook_active":false, "last_assistant_message":"x".repeat(INPUT_BYTES),
+            }))
+            .unwrap();
+            let (read, write) = pipe().unwrap();
+            let input = nonblocking_pipe(read.as_fd()).unwrap();
+            let writing = std::thread::spawn(move || File::from(write).write_all(&bytes));
+            let event = read_hook(input.as_fd(), Engine::Codex, Instant::now() + DEADLINE);
+            drop(input);
+            drop(read);
+            let _ = writing.join().unwrap();
+            assert!(
+                matches!(
+                    event,
+                    Some(Event::CodexTurn {
+                        activity: CodexTurnActivity::Stopped,
+                        ..
+                    })
+                ),
+                "large Codex Stop reached the reporting adapter"
             );
         }
 
