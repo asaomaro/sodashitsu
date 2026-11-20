@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
-from time import sleep
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 import json
 import os
@@ -21,6 +21,7 @@ TASK = "isolated operator exec fixture"
 NOTICE = "and carry out the additional instruction."
 REGISTRATION = re.compile(r"remote_work from MCP server (sodashitsu_remote_[0-9a-f]{24})\b")
 READY = "SODA_LOCAL_FIXTURE_RESPONSE"
+DEFERRED_WAIT = 17
 
 
 def stream(request, engine):
@@ -133,6 +134,37 @@ def install(engine, binary, model, root, sodactl, *, screen_only):
     engine_path.chmod(0o700)
 
 
+def terminal_has(aurl, owner, location, text):
+    pane, run = location["pane_id"], location["run_id"]
+    code, _, detail = ssh.http(aurl, "GET", f"/api/v1/panes/{pane}", cookie=owner)
+    assert code == 200 and detail["run_id"] == run
+    return any(text in line for line in detail["terminal"]["screen"])
+
+
+def idle_notifications(path):
+    if not path.exists():
+        return []
+    # The last write can still be in progress while the engine is running.
+    contents = path.read_text().split("\n")[:-1]
+    return [event for line in contents if line
+            if (event := json.loads(line)).get("notification_type") == "idle_prompt"]
+
+
+def wait_for_deferred_input(aurl, owner, root, locations):
+    notified = {}
+    for _, location in locations:
+        ssh.until(lambda: terminal_has(aurl, owner, location, READY), 8)
+    for _, location in locations:
+        pane = location["pane_id"]
+        path = root / "isolated-model-input" / pane / "hooks.ndjson"
+        ssh.until(lambda: idle_notifications(path), 76)
+        event, = idle_notifications(path)
+        assert event["hook_event_name"] == "Notification" and event["session_id"]
+        notified[pane] = (monotonic(), event["session_id"])
+    sleep(max(0, max(seen for seen, _ in notified.values()) + DEFERRED_WAIT - monotonic()))
+    return notified
+
+
 def observe_screens(engine, aurl, owner, screen, locations):
     def current_state(payload, idle):
         last = None
@@ -156,30 +188,26 @@ def observe_screens(engine, aurl, owner, screen, locations):
         assert {key: report[key] for key in payload} == payload
         pane, run = payload["pane_id"], payload["run_id"]
 
-        def shows(text):
-            code, _, detail = ssh.http(aurl, "GET", f"/api/v1/panes/{pane}", cookie=owner)
-            assert code == 200 and detail["run_id"] == run
-            return any(text in line for line in detail["terminal"]["screen"])
-
-        ssh.until(lambda: shows(READY), 8)
+        ssh.until(lambda: terminal_has(aurl, owner, location, READY), 8)
         current_state(payload, idle=True)
         draft = f"private unsent draft from {sdk}"
         assert screen.input(pane, run, draft.encode())["accepted_bytes"] == len(draft)
-        ssh.until(lambda: shows(draft), 4)
+        ssh.until(lambda: terminal_has(aurl, owner, location, draft), 4)
         current_state(payload, idle=False)
         print(json.dumps({"engine": engine, "sdk": sdk, "actual_idle_screen": True,
                           "typed_draft_suppresses_idle": True, "waiting_report": "unreported"}))
 
 
-def require_no_model_input(hits, reason):
+def require_no_model_input(hits, reason, seconds=2):
     try:
-        hits.get(timeout=2)
+        hits.get(timeout=seconds)
     except Empty:
         return
     raise AssertionError(reason)
 
 
-def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only):
+def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only, deferred):
+    started = monotonic()
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     locations = []
@@ -227,6 +255,7 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             return
         if engine != "claude":
             return
+        notified = wait_for_deferred_input(aurl, owner, root, locations) if deferred else {}
         queued = {}
         for sdk, location in locations:
             row = rows[sdk][0]
@@ -235,13 +264,18 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             text = "The private follow-up for " + sdk + "\n"
             (cwd.parent / filename).write_text(text)
             target = {key: row[key] for key in ("pane_id", "instance_id", "request_id")}
+            if deferred:
+                seen, _ = notified[location["pane_id"]]
+                delay = monotonic() - seen
+                assert delay >= DEFERRED_WAIT and monotonic() - started < 600
+                print(json.dumps({"sdk": sdk, "official_idle_wait_seconds": round(delay, 3)}), flush=True)
             reply, = extension_query(root, sdk, json.dumps(dict(target, action="prompt", task_file=filename)))
             assert reply["state"] == "queued", reply
             queued[location["pane_id"]] = (sdk, filename, reply["instruction_id"], text, target)
         delivered = set()
         while set(queued) != delivered:
             try:
-                pane, model_input = hits.get(timeout=79)
+                pane, model_input = hits.get(timeout=12 if deferred else 79)
             except Empty:
                 for expected_pane, (sdk, _filename, instruction, _body, target) in queued.items():
                     receipt, = extension_query(root, sdk, json.dumps(dict(
@@ -270,12 +304,17 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             assert wait_and_submit[:4] == [
                 "SessionStart", "UserPromptSubmit", "Notification", "UserPromptSubmit",
             ], wait_and_submit
+            if deferred:
+                _, session = notified[pane]
+                assert [event["session_id"] for event in events
+                        if event["hook_event_name"] == "UserPromptSubmit"] == [session, session]
 
             def sent():
                 receipt, = extension_query(root, sdk, json.dumps(dict(
                     target, action="prompt_status", instruction_id=instruction,
                 )))
                 assert receipt["state"] in ("queued", "delivering", "sent"), receipt
+                assert receipt["instruction_id"] == instruction
                 return receipt["state"] == "sent"
 
             ssh.until(sent, 5)
@@ -286,7 +325,7 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, scr
             delivered.add(pane)
             print(json.dumps({"engine": engine, "sdk": sdk, "actual_followup_model_input": True}))
 
-        require_no_model_input(hits, "unexpected repeated model input")
+        require_no_model_input(hits, "unexpected repeated model input", 4 if deferred else 2)
     finally:
         screen.close()
 
@@ -307,7 +346,7 @@ def latest_user_text(request):
     return ""
 
 
-def run(engine, binary, arguments, *, screen_only):
+def run(engine, binary, arguments, *, screen_only, deferred):
     hits = Queue()
     class Endpoint(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -336,7 +375,8 @@ def run(engine, binary, arguments, *, screen_only):
         worker.start()
         try:
             host = f"http://127.0.0.1:{endpoint.server_port}"
-            run_fixture(partial(check, engine, hits, screen_only=screen_only), arguments=arguments,
+            run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred),
+                        arguments=arguments,
                         install=partial(install, engine, binary, host, screen_only=screen_only),
                         engine=engine)
         finally:
@@ -347,6 +387,8 @@ def run(engine, binary, arguments, *, screen_only):
 if __name__ == "__main__":
     args = sys.argv[1:]
     screen_only = args[0] == "--observe-screen"
-    if screen_only:
+    deferred = args[0] == "--deferred-claude"
+    if screen_only or deferred:
         args = args[1:]
-    run(args[0], args[1], args[2:], screen_only=screen_only)
+    assert not deferred or args[0] == "claude"
+    run(args[0], args[1], args[2:], screen_only=screen_only, deferred=deferred)

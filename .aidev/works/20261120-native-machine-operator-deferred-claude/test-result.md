@@ -114,4 +114,41 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 874 filtered out
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
-通常経路で物理枠を二枠使用している間、保持観測は退けられた。通常の処理を終えた後は、保持観測の最終利用時刻と期限が同一だった。公式候補が無い状態と消費済み候補の状態では物理観測回数が増えないことも、実追加入力の試験で確認した。通常観測が同じ担当UUIDを報告し直しても、入力用の実行ファイルの参照は元の期限で開放された。対象のRust合計は3クレートの136件と、その後に追加した参照期限の1件、実操作・観測サーバーの55件。
+通常経路で物理枠を二枠使用している間、保持観測は退けられた。通常の処理を終えた後は、保持観測の最終利用時刻と期限が同一だった。公式候補が無い状態と消費済み候補の状態では物理観測回数が増えないことも、実追加入力の試験で確認した。通常観測が同じ担当UUIDを報告し直しても、入力用の実行ファイルの参照は元の期限で開放された。対象のRust合計は3クレートの142件と、その後に追加した参照期限の1件、実操作・観測サーバーの55件。
+
+## T3 · Claude CodeとOpenSSHの隔離スモーク
+
+初回応答の表示後、公式通知を実行ごとに観測して17秒以上経過してからBに依頼を登録した。Aに保存した本文と指示ID、Bの確定と同じ入力が実モデルに一度だけ届くこと、同じ元ファイルで受付し直しても4秒間新たに送られないことを確認した。専用HOMEとループバックモデルを使用した。
+
+```jsonl
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"sdk": "rust", "official_idle_wait_seconds": 17.085}
+{"sdk": "node", "official_idle_wait_seconds": 17.307}
+{"engine": "claude", "sdk": "rust", "actual_followup_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_followup_model_input": true}
+```
+
+同じ入口を旧リリースの `9bffa30` で実行した負対照。初回応答と公式の待機通知は届き、固定Bの指示は両SDKともqueuedのままモデルの追加入力が届かなかった。
+
+```text
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"sdk": "rust", "official_idle_wait_seconds": 17.216}
+{"sdk": "node", "official_idle_wait_seconds": 17.329}
+{"sdk": "rust", "followup_state": {"instruction_id": "42e70846-4ec4-426a-aadd-ca14f33cf986", "request_id": "604263bd-f53f-4211-b6ac-a4078c8bd168", "state": "queued", "task_file": "actual-followup-rust.md"}, "hook_events": ["SessionStart", "UserPromptSubmit", "Notification"]}
+{"sdk": "node", "followup_state": {"instruction_id": "d86f016c-4501-4250-b09c-9969e0707487", "request_id": "069341f8-098a-4620-b17a-39e0d83ce1a4", "state": "queued", "task_file": "actual-followup-node.md"}, "hook_events": ["SessionStart", "UserPromptSubmit", "Notification"]}
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_real_input.py", line 394, in <module>
+    run(args[0], args[1], args[2:], screen_only=screen_only, deferred=deferred)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_real_input.py", line 378, in run
+    run_fixture(partial(check, engine, hits, screen_only=screen_only, deferred=deferred),
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_project_exec_a.py", line 443, in run_fixture
+    exercise_cases(aurl, atoken, astate, peer, workspace, rows, cwd)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_machine_operator_real_input.py", line 278, in check
+    pane, model_input = hits.get(timeout=12 if deferred else 79)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/queue.py", line 179, in get
+    raise Empty
+_queue.Empty
+```
