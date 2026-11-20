@@ -25,6 +25,11 @@ impl DisplayAuthor {
         self.run.while_current(effect)
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn run_unlocked_for_test(&self) -> bool {
+        self.run.send_gate.unlocked_for_test()
+    }
+
     pub(in crate::runtime) async fn ended(&self) {
         self.run.ended().await;
     }

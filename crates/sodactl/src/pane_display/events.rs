@@ -87,16 +87,18 @@ fn options(args: &[OsString], stream: bool) -> Result<(Wait, Option<u64>), Failu
     let mut names = Vec::new();
     let mut after = None;
     let mut timeout_ms = None;
+    let mut positional = false;
     let mut args = args.iter();
     while let Some(value) = args.next() {
         match utf8(value)? {
-            "--after" => {
+            "--" if !positional => positional = true,
+            "--after" if !positional => {
                 let next = args.next().ok_or_else(|| Failure::input(USAGE))?;
                 if after.replace(unsigned(next)?).is_some() {
                     return Err(Failure::input("duplicate --after"));
                 }
             }
-            "--timeout-ms" if !stream => {
+            "--timeout-ms" if !stream && !positional => {
                 let next = args.next().ok_or_else(|| Failure::input(USAGE))?;
                 if timeout_ms.replace(wait_timeout(next)?).is_some() {
                     return Err(Failure::input("duplicate --timeout-ms"));
@@ -104,7 +106,8 @@ fn options(args: &[OsString], stream: bool) -> Result<(Wait, Option<u64>), Failu
             }
             name => {
                 Name::parse(name).map_err(|error| Failure::input(error.to_string()))?;
-                if name.starts_with('-') || names.iter().any(|other| other == name) {
+                if (!positional && name.starts_with('-')) || names.iter().any(|other| other == name)
+                {
                     return Err(Failure::input("invalid or repeated display name"));
                 }
                 names.push(name.to_owned());
@@ -198,4 +201,22 @@ fn broken_pipe(result: &Result<(), Failure>) -> bool {
         .as_ref()
         .err()
         .is_some_and(|error| error.name == "DisplayOutputClosed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn option_terminator_preserves_accepted_names_in_wait_and_events() {
+        let args = ["--after", "7", "--timeout-ms", "1000", "--", "--all"].map(OsString::from);
+        let (wait, after) = options(&args, false).unwrap();
+        assert_eq!(wait.names, ["--all"]);
+        assert_eq!(after, Some(7));
+        assert_eq!(wait.timeout_ms, 1000);
+        let args = ["--", "-foo", "--after", "--"].map(OsString::from);
+        let (events, after) = options(&args, true).unwrap();
+        assert_eq!(events.names, ["-foo", "--after", "--"]);
+        assert_eq!(after, None);
+    }
 }

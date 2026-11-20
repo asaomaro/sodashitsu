@@ -1,7 +1,7 @@
 use super::Failure;
 use std::ffi::OsString;
 
-const USAGE: &str = "Usage: sodactl display --features | list | close NAME | close --all\n       sodactl display send NAME [--json JSON]\n       sodactl display wait [NAME] [--after CURSOR] [--timeout-ms N]\n       sodactl display events [NAME ...] [--after CURSOR]\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]";
+const USAGE: &str = "Usage: sodactl display --features | list | close [--] NAME | close --all\n       sodactl display send NAME [--json JSON]\n       sodactl display wait [--after CURSOR] [--timeout-ms N] [--] [NAME]\n       sodactl display events [--after CURSOR] [--] [NAME ...]\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]";
 
 #[cfg(target_os = "linux")]
 #[path = "pane_display/events.rs"]
@@ -64,6 +64,7 @@ mod linux {
             ("--features", []) => Operation::Features,
             ("list", []) => Operation::List,
             ("close", [_]) => Operation::Close,
+            ("close", [separator, _]) if separator == "--" => Operation::Close,
             ("set", [_, ..]) => Operation::Set,
             ("send", [_, ..]) => Operation::Send,
             ("wait" | "events", _) => Operation::Wait,
@@ -81,14 +82,14 @@ mod linux {
         }
         let (body, wait) = match operation {
             Operation::Features | Operation::List => (None, None),
-            Operation::Close => (
-                Some(if tail[0] == "--all" {
-                    json!({"all": true})
-                } else {
-                    json!({"name": utf8(&tail[0])?})
-                }),
-                None,
-            ),
+            Operation::Close => {
+                let params = match tail {
+                    [flag] if flag == "--all" => json!({"all": true}),
+                    [name] | [_, name] => json!({"name": utf8(name)?}),
+                    _ => return Err(Failure::input(USAGE)),
+                };
+                (Some(params), None)
+            }
             Operation::Set => {
                 let (params, wait) = set_params(tail)?;
                 (Some(params), wait)

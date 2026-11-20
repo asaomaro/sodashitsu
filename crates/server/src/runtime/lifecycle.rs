@@ -36,6 +36,11 @@ impl RunSendGate {
         Some(poll())
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn unlocked_for_test(&self) -> bool {
+        self.closed.try_lock().is_ok()
+    }
+
     pub(in crate::runtime) async fn ended(&self) {
         let change = self.changed.notified();
         tokio::pin!(change);

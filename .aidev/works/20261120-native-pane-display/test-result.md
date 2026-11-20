@@ -99,3 +99,245 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 903 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## 失敗の証跡
+
+初回の隔離releaseスモークはサーバー試験の途中でaidevの420秒に達した。失敗した試験は出ていないが合格には扱わない。初回ビルド結果を保持した隔離worktreeの実行だけ720秒を確保し、同じコミットと手順で再検証する。
+
+```text
+running 904 tests
+....................................................................................... 87/904
+....................................................................................... 174/904
+....................................................................................... 261/904
+....................................................................................... 348/904
+........................................................................ii............. 435/904
+....................................................................................... 522/904
+..................................................ii.......i...i...i...i............... 609/904
+....................................................................................... 696/904
+....................................................................................... 783/904
+.........note: 420 秒で打ち切りました（smokeTimeoutSec）。**終了するコマンド**を書くこと
+smoke: fail (exit 124)
+```
+
+## 受け入れ基準ごとの判定
+
+| 基準 | 結果 | 観測 |
+| --- | --- | --- |
+| AC1 | 合格 | 実PTYのCLIで静的text・Markdown・HTML、設定で許可したscript-html、panel・bandを作成。配布Vueのiframeと版付きメタデータ、ファイル・パイプのCLI結果を確認 |
+| AC2 | 合格 | 二つの実ペインの同名は独立。同じペインでNode拡張の予約名に対する作成は競合。無資格・他ペイン・旧runの本文前の拒否、元run終了、次のrunで旧操作が届かないことを確認 |
+| AC3 | 合格 | 配布Vueのクリックとフォーム値、TCPの再接続、CLIだけのwait切断とカーソル、閉鎖・TTL、受理後の応答切断、旧版send拒否、スクリプト設定と実iframe、保留データの消失を確認 |
+| AC4 | 合格 | 本文・同一ペイン、待機・履歴の上限、現行スクリプトの明示許可と解除、既存のRust・Node拡張を確認 |
+
+## 起動確認
+
+隔離したコミット `bff202d7` で `aidev smoke` を実行した。対象は `./scripts/smoke --pane-display`。追跡済みのビルド成果物と再生成したVue資産は一致した。初回時間切れ後の再実行では、隔離専用の720秒の枠を使用した。Linux以外の実機は親T11。サーバー試験の8件は個別の外部fixtureで起動する既存の `ignored` であり、この作業の新規試験はすべて実行した。
+
+```text
+smoke: 20261120-native-pane-display
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --pane-display
+$ vitest run
+
+ RUN  v5.0.1 /tmp/soda-native-live-external-omw5fkrr/worktree/web
+
+
+ Test Files  36 passed (36)
+      Tests  533 passed (533)
+   Start at  03:24:34
+   Duration  3.42s (transform 51%, tests 33%, import 15%, worker 1%)
+
+  Transform  transforming modules took 13.27s · 51% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 105 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html        0.38 kB │ gzip:   0.27 kB
+dist/assets/app.css   26.53 kB │ gzip:   6.00 kB
+dist/assets/app.js   764.58 kB │ gzip: 215.61 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 829ms
+
+running 49 tests
+.................................................
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 51 tests
+...................................................
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+all doctests ran in 1.11s; merged doctests compilation took 1.07s
+
+running 904 tests
+....................................................................................... 87/904
+....................................................................................... 174/904
+....................................................................................... 261/904
+....................................................................................... 348/904
+........................................................................ii............. 435/904
+....................................................................................... 522/904
+..................................................ii.......i...i...i...i............... 609/904
+....................................................................................... 696/904
+....................................................................................... 783/904
+....................................................................................... 870/904
+..................................
+test result: ok. 896 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 213.52s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native pane display smoke passed: real CLI/PTys, two owners, renderer metadata, body admission, stale run and lost receipt
+display example rust: actual stdio/SDK calls, current target, action/send/close passed (fake peer)
+display example node: actual stdio/SDK calls, current target, action/send/close passed (fake peer)
+
+Running 5 tests using 1 worker
+
+(node:5927) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/display-browser.spec.ts:25:44 › actual Rust SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[2/5] tests/display-browser.spec.ts:25:44 › actual Node SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[3/5] tests/display-browser.spec.ts:48:1 › global script policy never substitutes for the actual extension allow
+[4/5] tests/pane-display.spec.ts:51:1 › the served Vue uses the current local display version for actions, reconnect, close and expiry
+[5/5] tests/pane-display.spec.ts:174:1 › the normal display settings control script data in a real iframe alongside a static local display
+  5 passed (1.0m)
+smoke: pass (exit 0)
+```
+
+## 最終レビューの再検証
+
+実PTYと登録済み画面を使い、featuresとsetが画面資格を照合する時点では元runのガードをまだ保持していないことを検査した。隔離worktreeで画面の件数計算だけをrunガード内に戻してビルドすると次の通り失敗した。修正を戻し、本作業のファイルと一致することを確認した。
+
+```text
+running 1 test
+test runtime::displays::pane_author::tests::pane_commands_check_real_renderer_grants_before_taking_the_run_gate ... FAILED
+
+failures:
+
+---- runtime::displays::pane_author::tests::pane_commands_check_real_renderer_grants_before_taking_the_run_gate stdout ----
+
+thread 'runtime::displays::pane_author::tests::pane_commands_check_real_renderer_grants_before_taking_the_run_gate' (20927) panicked at crates/server/src/runtime/displays/pane_author.rs:489:21:
+renderer grant checked with the PTY gate held
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::pane_author::tests::pane_commands_check_real_renderer_grants_before_taking_the_run_gate
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 904 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+名前が `--all` の面を作り、 `close -- --all` でその面だけを閉じた後、同名の閉鎖を `wait` で取得する。修正前の配布CLIと同じ実PTYスモークでは入力エラーになった。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_pane_invocation.py", line 970, in <module>
+    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory, verify_usage, verify_display)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_pane_invocation.py", line 794, in run
+    committed = display_setup(ws, a, arun, dirs[0], b, brun, dirs[1], a_scope)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_pane_invocation.py", line 365, in display_setup
+    assert cli('close', '--', '--all')['closed'] == ['--all']
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_pane_invocation.py", line 348, in cli
+    return display_cli(ws, pane, run, directory, *args, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_pane_invocation.py", line 342, in display_cli
+    assert result['code'] == expected and result['generic_auth_absent'], result
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'code': 2, 'out': '', 'err': '{"error":{"message":"Usage: sodactl display --features | list | close NAME | close --all\\n       sodactl display send NAME [--json JSON]\\n       sodactl display wait [NAME] [--after CURSOR] [--timeout-ms N]\\n       sodactl display events [NAME ...] [--after CURSOR]\\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]","name":"InputError"}}\n', 'generic_auth_absent': True}
+```

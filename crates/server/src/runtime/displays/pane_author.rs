@@ -160,70 +160,87 @@ impl Broker {
         author: Arc<DisplayAuthor>,
         command: Command,
     ) -> Local<Value> {
-        let (result, events, changed) = self.in_pane_run(&author, |state, now| {
-            let expired = state.model.expire(now).map_err(display_failure)?;
-            let mut changed = !expired.is_empty();
-            let mut events = state.removed(expired);
-            let result = match command {
-                Command::Features => {
-                    let mut features =
-                        vec!["panel", "band", "text", "markdown", "html", "collapse", "actions", "wait", "events"];
-                    if state.model.script_enabled() {
-                        features.extend(["script-html", "send"]);
+        self.pane_command_using(author, command, |state, pane| {
+            state.views.counts(&BTreeSet::from([pane]))
+        })
+    }
+
+    fn pane_command_using(
+        &self,
+        author: Arc<DisplayAuthor>,
+        command: Command,
+        renderer_counts: impl FnOnce(&State, Id) -> super::view::Counts,
+    ) -> Local<Value> {
+        let (result, events, changed) = self.in_pane_location(&author, |state, now| {
+            // Views::counts consults Clients. Keep this before the PTY gate so
+            // local publication can take Clients then the same run without a cycle.
+            let renderers = matches!(&command, Command::Features | Command::Set(_))
+                .then(|| renderer_counts(state, author.pane));
+            author.while_current(|| {
+                let expired = state.model.expire(now).map_err(display_failure)?;
+                let mut changed = !expired.is_empty();
+                let mut events = state.removed(expired);
+                let result = match command {
+                    Command::Features => {
+                        let mut features =
+                            vec!["panel", "band", "text", "markdown", "html", "collapse", "actions", "wait", "events"];
+                        if state.model.script_enabled() {
+                            features.extend(["script-html", "send"]);
+                        }
+                        let mut wire_limits = limits::wire();
+                        wire_limits["paneWaiters"] = json!(WAITERS_PER_PANE);
+                        wire_limits["totalWaiters"] = json!(WAITERS_TOTAL);
+                        wire_limits["eventRows"] = json!(super::pane_events::MAX_ROWS);
+                        wire_limits["eventBytes"] = json!(super::pane_events::MAX_BYTES);
+                        wire_limits["waitNames"] = json!(sodashitsu_protocol::pane_invocation::display::WAIT_NAMES);
+                        Ok(
+                            json!({"features": features, "scriptEnabled": state.model.script_enabled(),
+                           "limits": wire_limits, "epoch": state.model.epoch(),
+                           "renderers": renderers}),
+                        )
                     }
-                    let mut wire_limits = limits::wire();
-                    wire_limits["paneWaiters"] = json!(WAITERS_PER_PANE);
-                    wire_limits["totalWaiters"] = json!(WAITERS_TOTAL);
-                    wire_limits["eventRows"] = json!(super::pane_events::MAX_ROWS);
-                    wire_limits["eventBytes"] = json!(super::pane_events::MAX_BYTES);
-                    wire_limits["waitNames"] = json!(sodashitsu_protocol::pane_invocation::display::WAIT_NAMES);
-                    Ok(
-                        json!({"features": features, "scriptEnabled": state.model.script_enabled(),
-                       "limits": wire_limits, "epoch": state.model.epoch(),
-                       "renderers": state.views.counts(&BTreeSet::from([author.pane]))}),
-                    )
-                }
-                Command::Set(input) => {
-                    self.install_pane(state, now, &author, input)
-                        .map(|display| {
-                            state.installed(display.target());
-                            changed = true;
-                            let cursor = state.pane_authors[&author.id].events.cursor();
-                            json!({"display": display, "epoch": state.model.epoch(), "cursor": cursor,
-                       "renderers": state.views.counts(&BTreeSet::from([author.pane]))})
+                    Command::Set(input) => {
+                        self.install_pane(state, now, &author, input)
+                            .map(|display| {
+                                state.installed(display.target());
+                                changed = true;
+                                let cursor = state.pane_authors[&author.id].events.cursor();
+                                json!({"display": display, "epoch": state.model.epoch(), "cursor": cursor,
+                           "renderers": renderers})
+                            })
+                    }
+                    Command::List(pane) if pane == author.pane => {
+                        if let Some(run) = state.pane_authors.get(&author.id) {
+                            state.model.list(author.id, pane, now)
+                                .map(|list| json!({"displays": list, "cursor": run.events.cursor(), "epoch": state.model.epoch()}))
+                                .map_err(display_failure)
+                        } else {
+                            Ok(json!({"displays": [], "cursor": 0, "epoch": state.model.epoch()}))
+                        }
+                    }
+                    Command::Close(input) => {
+                        let removed = if state.pane_authors.contains_key(&author.id) {
+                            state
+                                .model
+                                .close(author.id, input, now)
+                                .map_err(display_failure)
+                        } else {
+                            Ok(Vec::<Closed>::new())
+                        };
+                        removed.map(|removed| {
+                            let names: Vec<_> = removed
+                                .iter()
+                                .map(|closed| closed.metadata().name().clone())
+                                .collect();
+                            changed |= !removed.is_empty();
+                            events.extend(state.removed(removed));
+                            json!({"closed": names})
                         })
-                }
-                Command::List(pane) if pane == author.pane => {
-                    if let Some(run) = state.pane_authors.get(&author.id) {
-                        state.model.list(author.id, pane, now)
-                            .map(|list| json!({"displays": list, "cursor": run.events.cursor(), "epoch": state.model.epoch()}))
-                            .map_err(display_failure)
-                    } else {
-                        Ok(json!({"displays": [], "cursor": 0, "epoch": state.model.epoch()}))
                     }
-                }
-                Command::Close(input) => {
-                    let removed = if state.pane_authors.contains_key(&author.id) {
-                        state
-                            .model
-                            .close(author.id, input, now)
-                            .map_err(display_failure)
-                    } else {
-                        Ok(Vec::<Closed>::new())
-                    };
-                    removed.map(|removed| {
-                        let names: Vec<_> = removed
-                            .iter()
-                            .map(|closed| closed.metadata().name().clone())
-                            .collect();
-                        changed |= !removed.is_empty();
-                        events.extend(state.removed(removed));
-                        json!({"closed": names})
-                    })
-                }
-                _ => Err(Failure::InvalidRequest),
-            };
-            Ok((result, events, changed))
+                    _ => Err(Failure::InvalidRequest),
+                };
+                Ok((result, events, changed))
+            }).ok_or(Failure::StalePane)?
         })?;
         self.announce(events, changed);
         result
@@ -428,6 +445,60 @@ pub(super) fn has_terminal(document: &sodashitsu_domain::SessionDocument, pane: 
 mod tests {
     use super::*;
     use crate::runtime::http::AgentHttpFixture;
+
+    #[tokio::test]
+    async fn pane_commands_check_real_renderer_grants_before_taking_the_run_gate() {
+        use crate::runtime::pane_invocation::{Authenticated, test_reporter::prompt_reporter};
+        use sodashitsu_protocol::pane_invocation::{Capability, Operation, Request, display};
+        let fixture = AgentHttpFixture::new().await;
+        let scope = prompt_reporter(&fixture, fixture.pane, fixture.run).await;
+        let shared = &fixture.server.shared;
+        let request = Request {
+            target: scope.target,
+            capability: Capability::new(*scope.capability.bytes()),
+            operation: Operation::Display(display::Operation::Features),
+        };
+        let author = Arc::new(
+            shared
+                .panes
+                .display_author(Authenticated::for_test(
+                    request,
+                    Instant::now() + Duration::from_secs(2),
+                ))
+                .await
+                .unwrap(),
+        );
+        let client = shared
+            .clients
+            .register(&shared.auth, fixture.secret())
+            .unwrap();
+        let view = shared
+            .displays
+            .attach_view(client.grant(&shared.auth).unwrap())
+            .unwrap();
+        view.subscribe(&json!({"pane_ids":[fixture.pane], "capabilities":{
+            "panel":true,"band":true,"actions":true,"script_html":true,"collapse":true,
+        }}))
+        .unwrap();
+        let params = json!({"paneId": author.pane, "name": "probe", "kind": "panel", "format": "text", "content": "body"});
+        let set = Command::from_value("display.set", Some(&params)).unwrap();
+        for command in [Command::Features, set] {
+            let response = shared
+                .displays
+                .pane_command_using(author.clone(), command, |state, pane| {
+                    assert!(
+                        author.run_unlocked_for_test(),
+                        "renderer grant checked with the PTY gate held"
+                    );
+                    state.views.counts(&BTreeSet::from([pane]))
+                })
+                .unwrap();
+            assert_eq!(response["renderers"]["panel"], 1);
+        }
+        drop(view);
+        drop(client);
+        fixture.finish().await;
+    }
 
     #[tokio::test]
     async fn wait_slots_are_per_real_pane_and_globally_bounded_until_drop() {

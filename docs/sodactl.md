@@ -16,13 +16,15 @@ sodactl display close progress
 | --- | --- |
 | `set NAME` | `--kind panel\|band`、`--format text\|markdown\|html\|script-html`。既定はpanelとtext。任意で `--title`、`--size`、`--ttl-ms`、`--collapsed` を指定。本文は `--text`、`--file PATH`、パイプのいずれか。成功時に `display` と `cursor` を返す |
 | `list` | 自分の面の `displays`、現在の `cursor` とサーバーの `epoch`。本文なし |
-| `close NAME` / `close --all` | 対象を閉じ、`closed` に実際に閉じた名前を返す |
+| `close [--] NAME` / `close --all` | 対象を閉じ、`closed` に実際に閉じた名前を返す |
 | `send NAME [--json JSON]` | パイプのJSONも可。CLIが選んだ表示ID・版の準備済みスクリプト面へ送る。 `queued` は配信の受付件数 |
 | `wait [NAME] [--after CURSOR] [--timeout-ms N]` | 操作または閉鎖を1件まで待つ。カーソル省略時は現在位置から待つ |
 | `events [NAME ...] [--after CURSOR]` | 最大8名。開始、操作、閉鎖、履歴超過、終了をNDJSONで受け取る |
 | `--features` | 現在の形式、スクリプト許可、上限、画面の件数を返す |
 
 `set` は同じ名前で表示IDを保持し、内容の版を更新します。ペイン内で別の作者が使っている名前は `conflict` になります。他のペインには同じ名前を使えます。 `send` 中にその表示が更新された場合は、呼び出し時に選んだ版の変更を検知して終了します。
+
+先頭がハイフンの名前を閉じたり待ったりするときは、オプションの後に `--` を置きます。名前が `--all` の面だけを閉じる例は `sodactl display close -- --all` です。
 
 静的HTMLでは `data-soda-action` をボタンやフォームに付けます。次の例はクリックを1件待ちます。ボタンの `value` は操作の `data.value` から読めます。
 

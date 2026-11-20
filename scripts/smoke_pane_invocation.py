@@ -339,7 +339,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
 
     def display_cli(ws, pane, run, directory, *args, stdin=None, expected=0, env=None):
         result = probe(ws, pane, run, directory, {'display': args, 'stdin': stdin, 'env': env or {}})
-        assert result['code'] == expected and result['generic_auth_absent']
+        assert result['code'] == expected and result['generic_auth_absent'], result
         assert bool(result['out']) != bool(result['err'])
         return json.loads(result['out'] or result['err'])
 
@@ -360,6 +360,11 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         other = display_cli(ws, second, second_run, second_dir,
                             'set', 'status', '--text', 'independent')['display']
         assert other['pane_id'] == second and other['id'] != current['id']
+        assert cli('list')['displays'] == [current]
+        reserved = cli('set', '--all', '--text', 'a literal name')
+        assert cli('close', '--', '--all')['closed'] == ['--all']
+        ended = cli('wait', '--after', str(reserved['cursor']), '--timeout-ms', '1000', '--', '--all')
+        assert ended['event']['id'] == reserved['display']['id'] and ended['event']['name'] == '--all'
         assert cli('list')['displays'] == [current]
         assert cli('close', 'status')['closed'] == ['status']
         assert cli('list')['displays'] == []
