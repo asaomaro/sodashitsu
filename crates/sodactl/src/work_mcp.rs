@@ -1,0 +1,194 @@
+use crate::Failure;
+use serde_json::{Value, json};
+use sodashitsu_extension_host::lines::{LineItem, LineReader};
+use sodashitsu_protocol::json::{self as document, Limits};
+use std::{
+    ffi::OsString,
+    io::{self, Read, Write},
+};
+
+const PROTOCOL: &str = "2025-11-25";
+const INPUT_BYTES: usize = 128 * 1024;
+const OUTPUT_BYTES: usize = 2 * 1024 * 1024;
+const LIMITS: Limits = Limits {
+    input_bytes: INPUT_BYTES,
+    output_bytes: OUTPUT_BYTES,
+    max_depth: 16,
+    max_nodes: 1024,
+};
+const MAX_ID: i64 = (1 << 53) - 1;
+
+struct Fault(i32, &'static str);
+
+impl Fault {
+    fn reply(self, id: Value) -> Value {
+        json!({"jsonrpc":"2.0","id":id,"error":{"code":self.0,"message":self.1}})
+    }
+}
+
+const INVALID_REQUEST: Fault = Fault(-32600, "Invalid request");
+const INVALID_PARAMS: Fault = Fault(-32602, "Invalid params");
+const NOT_INITIALIZED: Fault = Fault(-32000, "Initialize first");
+
+struct Request {
+    id: Option<Value>,
+    method: String,
+    params: Option<Value>,
+}
+
+impl Request {
+    fn parse(value: Value) -> Result<Self, Fault> {
+        let Value::Object(mut value) = value else {
+            return Err(INVALID_REQUEST);
+        };
+        if value.remove("jsonrpc").as_ref().and_then(Value::as_str) != Some("2.0") {
+            return Err(INVALID_REQUEST);
+        }
+        let Some(Value::String(method)) = value.remove("method") else {
+            return Err(INVALID_REQUEST);
+        };
+        let id = value.remove("id");
+        if id.as_ref().is_some_and(|id| !valid_id(id)) {
+            return Err(INVALID_REQUEST);
+        }
+        let params = value.remove("params");
+        if method.is_empty() || !value.is_empty() {
+            return Err(INVALID_REQUEST);
+        }
+        Ok(Self { id, method, params })
+    }
+}
+
+fn valid_id(id: &Value) -> bool {
+    id.as_str().map_or_else(
+        || {
+            id.as_i64()
+                .is_some_and(|value| (-MAX_ID..=MAX_ID).contains(&value))
+        },
+        |value| value.len() <= 128,
+    )
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Session {
+    #[default]
+    New,
+    AwaitingNotice,
+    Ready,
+}
+
+impl Session {
+    fn handle(&mut self, item: LineItem) -> Option<Value> {
+        let input = match item {
+            LineItem::Line { text, .. } => document::parse(text.as_bytes(), LIMITS),
+            LineItem::TooLong { .. } | LineItem::BadUtf8 { .. } => {
+                return Some(Fault(-32700, "Invalid JSON frame").reply(Value::Null));
+            }
+        };
+        let request = match input {
+            Err(_) => return Some(Fault(-32700, "Parse error").reply(Value::Null)),
+            Ok(value) => match Request::parse(value) {
+                Ok(request) => request,
+                Err(fault) => return Some(fault.reply(Value::Null)),
+            },
+        };
+        let Some(id) = request.id else {
+            if *self == Self::AwaitingNotice
+                && request.method == "notifications/initialized"
+                && only_metadata(request.params.as_ref())
+            {
+                *self = Self::Ready;
+            }
+            return None;
+        };
+        Some(match self.dispatch(&request.method, request.params) {
+            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+            Err(fault) => fault.reply(id),
+        })
+    }
+
+    fn dispatch(&mut self, method: &str, params: Option<Value>) -> Result<Value, Fault> {
+        let params = params.as_ref();
+        if method == "ping" {
+            return only_metadata(params)
+                .then(|| json!({}))
+                .ok_or(INVALID_PARAMS);
+        }
+        if method == "initialize" {
+            if *self != Self::New {
+                return Err(INVALID_REQUEST);
+            }
+            if !params.is_some_and(initialize_params) {
+                return Err(INVALID_PARAMS);
+            }
+            *self = Self::AwaitingNotice;
+            return Ok(json!({
+                "protocolVersion":PROTOCOL,
+                "capabilities":{"tools":{}},
+                "serverInfo":{"name":"sodashitsu-remote-work","version":env!("CARGO_PKG_VERSION")},
+            }));
+        }
+        if *self != Self::Ready {
+            return Err(NOT_INITIALIZED);
+        }
+        match method {
+            "tools/list" if only_metadata(params) => Ok(json!({"tools":[]})),
+            "tools/list" => Err(INVALID_PARAMS),
+            _ => Err(Fault(-32601, "Method not found")),
+        }
+    }
+}
+
+fn only_metadata(params: Option<&Value>) -> bool {
+    params.is_none_or(|params| {
+        params.as_object().is_some_and(|params| {
+            params
+                .iter()
+                .all(|(key, value)| key == "_meta" && value.is_object())
+        })
+    })
+}
+
+fn initialize_params(params: &Value) -> bool {
+    let nonempty = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.len() <= 128)
+    };
+    nonempty(&params["protocolVersion"])
+        && params["capabilities"].is_object()
+        && nonempty(&params["clientInfo"]["name"])
+        && nonempty(&params["clientInfo"]["version"])
+}
+
+fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
+    let mut session = Session::default();
+    let mut lines = LineReader::new(INPUT_BYTES).expect("MCP line limit");
+    let mut chunk = [0; 4096];
+    loop {
+        let bytes = input.read(&mut chunk)?;
+        if bytes == 0 {
+            return Ok(());
+        }
+        lines.push(&chunk[..bytes]);
+        while let Some(item) = lines.next_item() {
+            let Some(reply) = session.handle(item) else {
+                continue;
+            };
+            let response = document::encode(&reply, LIMITS).map_err(io::Error::other)?;
+            output.write_all(response.as_bytes())?;
+            output.write_all(b"\n")?;
+            output.flush()?;
+        }
+    }
+}
+
+pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
+    if !args.is_empty() {
+        return Err(Failure::input("expected sodactl work mcp"));
+    }
+    serve(io::stdin().lock(), io::stdout().lock()).map_err(Failure::io)
+}
+
+#[cfg(test)]
+mod tests;

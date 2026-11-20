@@ -1,6 +1,6 @@
 # タスク — 担当ペインのプロジェクト実行をMCPから利用する
 
-- [ ] T1: 有界なstdio JSON-RPCとMCP初期化を追加する。
+- [x] T1: 有界なstdio JSON-RPCとMCP初期化を追加する。
   依存: なし
   AC: AC1
   対象: crates/sodactl/src/{work_mcp,main}.rs
