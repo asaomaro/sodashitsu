@@ -6,7 +6,7 @@
   対象: crates/server/src/runtime/pane_invocation/project_read.rs と実ソケットのテスト。
   点検: 保持ログイン・物理回線・run、部分送信と期限の優先順位、既存の応答変換。
   検証: 別々のケースで既知のBの正常応答とB由来拒否を事前に観測する。事前認可後の最初のソケット書き込み直前で止め、ログアウト後にローカルの stale_pane だけを返す。異なるケースで実ソケットへ先頭1バイトだけ書いた後に止め、失効後は残りも追加行も送らずEOFとなる。期限切れ・I/Oを失効と誤分類しない既存条件を保ち、ファイル・execの公開経路を再検証する。
-- [ ] T2: 同梱MCPのGit入力・固定A/Bリレー・既存結果型を接続する。
+- [x] T2: 同梱MCPのGit入力・固定A/Bリレー・既存結果型を接続する。
   依存: T1
   AC: AC1, AC2, AC3
   対象: crates/sodactl/src/{project_read,work_mcp}、docs/operator-requests.md。

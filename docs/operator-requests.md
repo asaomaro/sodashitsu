@@ -238,3 +238,14 @@ Linuxで別マシンの依頼を引き受けて起動したCodexまたはClaude 
 | `file / search` | `query`。任意で `path`、`mode`、`case_sensitive` |
 
 例えば `{"operation":"file","action":"read","path":"task.md"}` で、Bの元依頼に固定されたプロジェクトにある `task.md` を読みます。検索は既定でルートの本文を大文字小文字の区別なしで調べます。名前を検索する場合は `mode` に `"name"` を指定します。本文・一覧・検索の結果と上限は同梱CLIの各操作と共通です。
+
+同じ担当の `remote_work` で、固定プロジェクトのGit情報を取得できます。
+
+| 操作 | 引数 |
+| --- | --- |
+| `git / status` | 追加引数なし |
+| `git / history` | 追加引数なし |
+| `git / diff` | 任意の `path` と `staged`。ステージ済みを比較する場合は `staged: true` |
+| `git / show` | 完全なSHA-1またはSHA-256の `commit_id` と、任意の `path` |
+
+`path` はBのプロジェクトからの相対ファイル名です。省略すると固定範囲全体を比較します。形式が正しいコミットIDでも、履歴の固定範囲に含まれなければ `commit_not_found` になります。ツールのテキスト結果と取得範囲は、同梱CLIの対応するGit操作と共通です。

@@ -1,6 +1,8 @@
 use super::*;
 use sodashitsu_workspace_files::pane_exec as wire;
 
+mod git;
+
 fn initialize(id: Value, revision: &str) -> Value {
     json!({
         "jsonrpc":"2.0","id":id,"method":"initialize",
@@ -96,19 +98,23 @@ fn tools_list_exposes_one_object_usable_by_both_engines() {
             "action",
             "case_sensitive",
             "command",
+            "commit_id",
             "cwd",
             "exec_id",
             "mode",
             "operation",
             "path",
             "query",
+            "staged",
             "timeout_ms"
         ]
     );
-    assert_eq!(fields["operation"]["enum"], json!(["exec", "file"]));
+    assert_eq!(fields["operation"]["enum"], json!(["exec", "file", "git"]));
     assert_eq!(
         fields["action"]["enum"],
-        json!(["start", "status", "cancel", "read", "list", "search"])
+        json!([
+            "start", "status", "cancel", "read", "list", "search", "history", "diff", "show"
+        ])
     );
 }
 

@@ -39,3 +39,25 @@ test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 843 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+### T2のタスク点検
+
+既存のCLI型と通信・応答照合にGitの四操作を結線した。点検を受け、既存の型が正規化するテキストで、内側のGitの上限95%以上、外側の以前の上限を越える有効な応答を確認するケースにした。再点検は指摘0件。以前の上限へ一時的に戻すと OutputLimit で失敗し、復元を cmp で確認した。MCPのRust11件が通過した。
+
+```text
+running 1 test
+
+thread 'work_mcp::tests::git::mcp_wraps_a_large_valid_git_diff_in_one_response' (2104078) panicked at crates/sodactl/src/work_mcp/tests.rs:192:48:
+called `Result::unwrap()` on an `Err` value: Custom { kind: Other, error: OutputLimit }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test work_mcp::tests::git::mcp_wraps_a_large_valid_git_diff_in_one_response ... FAILED
+
+failures:
+
+failures:
+    work_mcp::tests::git::mcp_wraps_a_large_valid_git_diff_in_one_response
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```

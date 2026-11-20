@@ -11,7 +11,8 @@ mod tool;
 
 const PROTOCOL: &str = "2025-11-25";
 const INPUT_BYTES: usize = 128 * 1024;
-const OUTPUT_BYTES: usize = 3 * 1024 * 1024;
+// A Git reply can occupy 3 MiB before it is quoted as MCP text.
+const OUTPUT_BYTES: usize = 2 * sodashitsu_protocol::git_history::REPLY_BYTES + 64 * 1024;
 const LIMITS: Limits = Limits {
     input_bytes: INPUT_BYTES,
     output_bytes: OUTPUT_BYTES,
@@ -210,15 +211,17 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         .map_err(Failure::io)?;
     serve(io::stdin().lock(), io::stdout().lock(), |request| {
         runtime.block_on(async move {
-            match request {
-                tool::Input::Exec(request) => project_exec::receipt(request).await,
-                tool::Input::File(query) => match project_read::observe_files(query).await {
-                    Ok(value) => (value, false),
-                    Err(error) => (
-                        json!({"error":{"name":error.name,"message":error.message}}),
-                        true,
-                    ),
-                },
+            let output = match request {
+                tool::Input::Exec(request) => return project_exec::receipt(request).await,
+                tool::Input::File(query) => project_read::observe_files(query).await,
+                tool::Input::Git(query) => project_read::observe_git(query).await,
+            };
+            match output {
+                Ok(value) => (value, false),
+                Err(error) => (
+                    json!({"error":{"name":error.name,"message":error.message}}),
+                    true,
+                ),
             }
         })
     })

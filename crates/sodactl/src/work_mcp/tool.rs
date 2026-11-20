@@ -1,14 +1,16 @@
 use super::{Fault, INVALID_PARAMS};
-use crate::project_read::FileObservation;
+use crate::project_read::{FileObservation, GitObservation};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sodashitsu_workspace_files::{Id, RelativePath, limits, pane_exec as wire};
 
 mod file;
+mod git;
 
 pub(super) enum Input {
     Exec(wire::Request),
     File(FileObservation),
+    Git(GitObservation),
 }
 
 const NAME: &str = "remote_work";
@@ -20,16 +22,16 @@ pub(super) fn list() -> Value {
     json!({
         "tools":[{
             "name":NAME,
-            "description":"Read or search files and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
+            "description":"Read or search files, inspect Git, and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
             "inputSchema":{
                 "type":"object",
                 "required":["operation","action"],
                 "additionalProperties":false,
                 "properties":{
-                    "operation":{"type":"string","enum":["exec","file"]},
+                    "operation":{"type":"string","enum":["exec","file","git"]},
                     "action":{
-                        "type":"string","enum":["start","status","cancel","read","list","search"],
-                        "description":"For exec use start, status or cancel. For file use read, list or search. Include only fields for the selected action.",
+                        "type":"string","enum":["start","status","cancel","read","list","search","history","diff","show"],
+                        "description":"For exec use start, status or cancel. For file use read, list or search. For git use status, history, diff or show. Include only fields for the selected action.",
                     },
                     "exec_id":{
                         "type":"string","format":"uuid",
@@ -50,7 +52,7 @@ pub(super) fn list() -> Value {
                     },
                     "path":{
                         "type":"string",
-                        "description":"Required UTF-8 project-relative path for file read. For file list or search, an omitted or empty path selects the project root.",
+                        "description":"Required UTF-8 project-relative path for file read. For file list or search, an omitted or empty path selects the project root. For git diff or show, an omitted path selects the entire fixed project.",
                     },
                     "query":{
                         "type":"string","minLength":1,"maxLength":limits::QUERY_BYTES,
@@ -63,6 +65,14 @@ pub(super) fn list() -> Value {
                     "case_sensitive":{
                         "type":"boolean",
                         "description":"Optional for file search. The default is false.",
+                    },
+                    "commit_id":{
+                        "type":"string","pattern":"^([0-9a-f]{40}|[0-9a-f]{64})$",
+                        "description":"Required for git show. Complete SHA-1 or SHA-256 ID from git history.",
+                    },
+                    "staged":{
+                        "type":"boolean",
+                        "description":"Optional for git diff. True selects staged changes. The default is unstaged.",
                     },
                 },
             },
@@ -136,6 +146,7 @@ fn operation(value: Value) -> Option<Input> {
     match operation.as_str()? {
         "exec" => execution(arguments).map(Input::Exec),
         "file" => file::parse(arguments).map(Input::File),
+        "git" => git::parse(arguments).map(Input::Git),
         _ => None,
     }
 }

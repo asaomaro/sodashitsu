@@ -8,13 +8,21 @@ use sodashitsu_workspace_files::{
 use std::{ffi::OsString, io::Read};
 
 #[cfg(target_os = "linux")]
-pub(super) use linux::observe_files;
+pub(super) use linux::{observe_files, observe_git};
 
 #[cfg(target_os = "linux")]
 pub(super) enum FileObservation {
     Read(String),
     List(RelativePath),
     Search(Filter),
+}
+
+#[cfg(target_os = "linux")]
+pub(super) enum GitObservation {
+    Status,
+    History,
+    CommitDiff(pane_git_commit_diff::Selection),
+    WorktreeDiff(pane_git_worktree_diff::Selection),
 }
 
 enum Query<'a> {
@@ -372,7 +380,7 @@ impl Query<'_> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Failure, FileObservation, Query, project_read};
+    use super::{Failure, FileObservation, GitObservation, Query, project_read};
     use crate::{pane_invocation::linux::scope, project_transport};
     use serde_json::Value;
     use sodashitsu_protocol::pane_invocation::{Failure as Rejection, Reply, Request};
@@ -397,6 +405,20 @@ mod linux {
             FileObservation::List(path) => Query::List(path),
             FileObservation::Search(filter) => Query::Search(filter),
         };
+        observe(query).await
+    }
+
+    pub(crate) async fn observe_git(input: GitObservation) -> Result<Value, Failure> {
+        let query = match input {
+            GitObservation::Status => Query::GitStatus,
+            GitObservation::History => Query::GitHistory,
+            GitObservation::CommitDiff(selection) => Query::GitCommitDiff(selection),
+            GitObservation::WorktreeDiff(selection) => Query::GitWorktreeDiff(selection),
+        };
+        observe(query).await
+    }
+
+    async fn observe(query: Query<'_>) -> Result<Value, Failure> {
         let (address, request, body) = prepare(&query)?;
         exchange(&query, &address, &request, &body).await
     }
