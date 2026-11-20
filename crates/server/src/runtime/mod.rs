@@ -9,6 +9,8 @@ mod assets;
 pub(crate) mod bridge;
 mod caller;
 #[cfg(target_os = "linux")]
+mod child_group;
+#[cfg(target_os = "linux")]
 mod clipboard_images;
 mod displays;
 mod extensions;

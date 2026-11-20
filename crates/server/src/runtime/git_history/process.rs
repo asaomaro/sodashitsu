@@ -1,15 +1,11 @@
 mod confinement;
 
 use super::{Failure, Result, io_failure, repository::Worktree};
+use crate::runtime::child_group::ChildGroup;
 use nix::{
     errno::Errno,
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
-    sys::{
-        signal::{Signal, killpg},
-        wait::{Id, WaitPidFlag, WaitStatus, waitid},
-    },
-    unistd::Pid,
 };
 use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::{FORMAT, GIT_BYTES, GIT_RECORDS};
@@ -20,7 +16,7 @@ use std::{
         unix::process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, ExitStatus, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
     sync::OnceLock,
     time::Duration,
 };
@@ -95,81 +91,15 @@ impl Tool {
     }
 }
 
-struct Group {
-    child: Option<Child>,
-    pid: Pid,
-    signalled: bool,
-}
-
-impl Group {
-    fn new(child: Child) -> Self {
-        Self {
-            pid: Pid::from_raw(child.id() as i32),
-            child: Some(child),
-            signalled: false,
-        }
-    }
-
-    fn exited(&mut self) -> Result<bool> {
-        loop {
-            match waitid(
-                Id::Pid(self.pid),
-                WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT | WaitPidFlag::WNOHANG,
-            ) {
-                Ok(WaitStatus::StillAlive) => return Ok(false),
-                Ok(_) => return Ok(true),
-                Err(Errno::EINTR) => continue,
-                Err(Errno::ECHILD) => {
-                    // A missing leader no longer reserves this process-group ID.
-                    self.child.take();
-                    return Err(Failure::Cleanup);
-                }
-                Err(_) => return Err(Failure::Cleanup),
-            }
-        }
-    }
-
-    fn terminate(&mut self) -> Result<()> {
-        if !self.signalled {
-            match killpg(self.pid, Signal::SIGKILL) {
-                Ok(()) | Err(Errno::ESRCH) => self.signalled = true,
-                Err(_) => return Err(Failure::Cleanup),
-            }
-        }
-        Ok(())
-    }
-
-    fn finish(&mut self) -> Result<ExitStatus> {
-        // Keep the leader unreaped until after the last group signal. Its PID
-        // cannot be borrowed by a different group while we hold the child.
-        if self.child.is_none() {
-            return Err(Failure::Cleanup);
-        }
-        self.terminate()?;
-        let child = self.child.as_mut().ok_or(Failure::Cleanup)?;
-        let status = child.wait().map_err(|_| Failure::Cleanup)?;
-        self.child.take();
-        Ok(status)
-    }
-}
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        if self.child.is_some() {
-            let _ = self.finish();
-        }
-    }
-}
-
-fn receive(context: &Context, group: &mut Group, stdout: &mut ChildStdout) -> Result<Vec<u8>> {
+fn receive(context: &Context, group: &mut ChildGroup, stdout: &mut ChildStdout) -> Result<Vec<u8>> {
     fcntl(&*stdout, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).map_err(|_| Failure::Failed)?;
     let mut bytes = Vec::new();
     let mut buffer = [0; 8192];
     let mut eof = false;
     loop {
         context.ensure_live().map_err(io_failure)?;
-        if group.exited()? {
-            group.terminate()?;
+        if group.exited().map_err(|_| Failure::Cleanup)? {
+            group.terminate().map_err(|_| Failure::Cleanup)?;
             if eof {
                 return Ok(bytes);
             }
@@ -201,15 +131,11 @@ fn receive(context: &Context, group: &mut Group, stdout: &mut ChildStdout) -> Re
 }
 
 fn collect_child(context: &Context, child: Child) -> Result<Vec<u8>> {
-    let mut group = Group::new(child);
-    let mut stdout = group
-        .child
-        .as_mut()
-        .and_then(|child| child.stdout.take())
-        .ok_or(Failure::Failed)?;
+    let mut group = ChildGroup::new(child);
+    let mut stdout = group.take_stdout().ok_or(Failure::Failed)?;
     let bytes = receive(context, &mut group, &mut stdout);
     drop(stdout);
-    let status = group.finish()?;
+    let status = group.finish().map_err(|_| Failure::Cleanup)?;
     let bytes = bytes?;
     context.ensure_live().map_err(io_failure)?;
     if !status.success() {
