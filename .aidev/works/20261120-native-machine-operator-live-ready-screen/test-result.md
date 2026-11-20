@@ -69,3 +69,7 @@ error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
 ```
 
 コピーの変更を戻し、製品の判定ファイルと `cmp` で照合した。
+
+## 配布用の実行確認 R2
+
+外部worktreeの `2a4753c` で、対象の画面スモークを再実行した。両SDKと両エンジンの四組で、初回応答が同じ端末に表示されてからIdleを確認し、ドラフト入力後にIdleが消えた。R1から製品・依存に差分がなく、R1のRust 87件と既存の実入力回帰はそのまま有効。通常設定52本を復元し、外部worktreeの追跡ファイルは変更なし。 [集計](external-live-ready-screen-r2.json) [生出力](external-live-ready-screen-r2.log)

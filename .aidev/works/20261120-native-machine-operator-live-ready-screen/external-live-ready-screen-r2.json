@@ -1,0 +1,61 @@
+{
+  "product_head": "2a4753c5aa4773dede56eaea4d627eba261c6386",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "rust_groups": [],
+  "rust_total": 0,
+  "initial_model_input": [
+    [
+      "codex",
+      "rust"
+    ],
+    [
+      "codex",
+      "node"
+    ],
+    [
+      "claude",
+      "rust"
+    ],
+    [
+      "claude",
+      "node"
+    ]
+  ],
+  "followup_model_input": [],
+  "screens": [
+    {
+      "engine": "codex",
+      "sdk": "rust",
+      "actual_idle_screen": true,
+      "typed_draft_suppresses_idle": true,
+      "waiting_report": "unreported"
+    },
+    {
+      "engine": "codex",
+      "sdk": "node",
+      "actual_idle_screen": true,
+      "typed_draft_suppresses_idle": true,
+      "waiting_report": "unreported"
+    },
+    {
+      "engine": "claude",
+      "sdk": "rust",
+      "actual_idle_screen": true,
+      "typed_draft_suppresses_idle": true,
+      "waiting_report": "unreported"
+    },
+    {
+      "engine": "claude",
+      "sdk": "node",
+      "actual_idle_screen": true,
+      "typed_draft_suppresses_idle": true,
+      "waiting_report": "unreported"
+    }
+  ],
+  "log_sha256": "9312bfaab99685b4c7a6fe29f6401b5965644f460a107c078b3fa5b03eb81a60",
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c"
+}
