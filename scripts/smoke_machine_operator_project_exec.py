@@ -140,15 +140,17 @@ def deadline_execution(bridge, realm, scope, project, sdk):
 
 
 def process_jobs(bridge, realm, scopes, project):
-    script = ("printf started; printf error >&2; printf '%s' \"$$\" > pid; "
-              "/usr/bin/touch ready; /bin/sleep 12; /usr/bin/touch leaked")
     records = []
     for name, sdk in (("cancel-a", "rust"), ("cancel-b", "node"),
                       ("disconnect-rust", "rust"), ("disconnect-node", "node")):
+        disconnect = name.startswith("disconnect-")
+        sleep_seconds, timeout_ms = (60, 45000) if disconnect else (12, 10000)
+        script = ("printf started; printf error >&2; printf '%s' \"$$\" > pid; "
+                  f"/usr/bin/touch ready; /bin/sleep {sleep_seconds}; /usr/bin/touch leaked")
         cwd = project / name
         cwd.mkdir()
         job = new_job(scopes[sdk])
-        records.append((job, proposal(job, script, directory=name, timeout_ms=10000), cwd))
+        records.append((job, proposal(job, script, directory=name, timeout_ms=timeout_ms), cwd))
     for _, start, cwd in records[:2]:
         assert call(bridge, realm, "start", start) == {"status": "accepted"}
         ssh.until(lambda: (cwd / "ready").is_file())
@@ -208,6 +210,7 @@ def main():
                         one_execution(bridge, realm, foreign, scope, project, sdk)
                         deadline_execution(bridge, realm, scope, project, sdk)
                     running = process_jobs(bridge, realm, scopes, project)
+                    assert all(not gone(pid) for _, _, _, pid in running)
                 for _, _, directory, pid in running:
                     ssh.until(lambda: gone(pid))
                     assert not (directory / "leaked").exists()
