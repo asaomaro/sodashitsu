@@ -1,0 +1,37 @@
+{
+  "product_head": "d41ac722dec3c57b2ab291d71a5add437b5fd791",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 8,
+  "rust_groups": [
+    7,
+    1
+  ],
+  "node": 0,
+  "actual_execution": [
+    {
+      "actual_open_ssh_project_exec_b": true,
+      "sdk_runs": [
+        "rust",
+        "node"
+      ],
+      "lost_http_response_recovers_once": true,
+      "fixed_cwd_and_both_streams": true,
+      "per_stream_limit": 65536,
+      "deadline_reaped_after_wire_submission": 2,
+      "retired_circuit_reaped_pids": 2,
+      "two_live_slots_cancel_and_reuse": true,
+      "link_disconnect_reaps_and_denies_old_scope": true,
+      "foreign_actor_generic_and_public_routes_denied": true
+    }
+  ],
+  "existing_edits": [],
+  "existing_bridge": [],
+  "ordinary_git": false,
+  "actual_http_files": false,
+  "log_sha256": "56c1d56c66c40ad5b742deb0d5d42c5b1ce915aded1a1cffaf0f4e0132876b5f"
+}

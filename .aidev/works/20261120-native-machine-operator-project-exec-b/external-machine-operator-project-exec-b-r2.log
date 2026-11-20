@@ -1,0 +1,27 @@
+smoke: 20261120-native-machine-operator-project-exec-b
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked -p sodashitsu-server --lib runtime::tasks::hub_tests::operator_exec -- --test-threads=4 && cargo test --release --locked -p sodashitsu-server --lib runtime::tasks::hub_tests::machine_operator_check_retires_a_changed_project_and_expired_requests -- --exact && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_exec.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE"
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 1m 42s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aaf8b401f21c3d1c/out/sodashitsu_server-aaf8b401f21c3d1c)
+
+running 7 tests
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_correlates_one_shell_and_rejects_foreign_scope ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_reaps_live_child_when_parent_request_expires ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_revocation_at_the_launch_boundary_prevents_spawn ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_preserves_ids_when_the_result_detail_is_evicted ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_stops_after_physical_project_replacement_without_polling ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_cancels_live_children_and_drains_on_shutdown ... ok
+test runtime::tasks::hub_tests::operator_exec::operator_project_exec_loses_physical_proof_while_project_io_stays_busy ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 827 filtered out; finished in 6.03s
+
+    Finished `release` profile [optimized] target(s) in 0.12s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/aaf8b401f21c3d1c/out/sodashitsu_server-aaf8b401f21c3d1c)
+
+running 1 test
+test runtime::tasks::hub_tests::machine_operator_check_retires_a_changed_project_and_expired_requests ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 833 filtered out; finished in 2.01s
+
+{"actual_open_ssh_project_exec_b": true, "sdk_runs": ["rust", "node"], "lost_http_response_recovers_once": true, "fixed_cwd_and_both_streams": true, "per_stream_limit": 65536, "deadline_reaped_after_wire_submission": 2, "retired_circuit_reaped_pids": 2, "two_live_slots_cancel_and_reuse": true, "link_disconnect_reaps_and_denies_old_scope": true, "foreign_actor_generic_and_public_routes_denied": true}
+smoke: pass (exit 0)
