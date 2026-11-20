@@ -425,3 +425,48 @@ async fn operator_project_exec_loses_physical_proof_while_project_io_stays_busy(
             .is_err()
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_exec_reaps_live_child_when_parent_request_expires() {
+    let f = Fixture::new().await;
+    let link = PeerFixture::new(sodashitsu_domain::new_id().unwrap()).await;
+    let actor = Actor::authenticated_fixture(&f.auth, &link.proof, Role::TerminalClient);
+    let scope = AcceptedScope::new(&f, &actor).await;
+    let id = exec_id();
+    let project = f.path.join("project");
+    let work = "printf x >> invocations; printf '%s' \"$$\" > pid; /usr/bin/touch ready; /bin/sleep 20; /usr/bin/touch leaked";
+    let start = scope.start(id, work, "");
+    let status = scope.request(id, wire::Operation::Status);
+    let cancel = scope.request(id, wire::Operation::Cancel);
+    f.broker
+        .machine_operator_exec(&actor, &start)
+        .await
+        .unwrap();
+    wait_until(|| project.join("ready").is_file()).await;
+    let pid = fixture_pid(&project.join("pid"));
+
+    f.clock.0.store(599_999, Ordering::Release);
+    assert!(matches!(
+        f.broker
+            .machine_operator_exec(&actor, &status)
+            .await
+            .unwrap()
+            .result,
+        wire::State::Accepted
+    ));
+    assert!(!reaped(pid));
+    assert_eq!(f.broker.operator_exec.active_for_test(), 1);
+
+    f.clock.0.store(600_000, Ordering::Release);
+    // The original request expires without a second caller action.
+    wait_until(|| reaped(pid) && f.broker.operator_exec.active_for_test() == 0).await;
+    assert!(actor.current());
+    for request in [start, status, cancel] {
+        assert_eq!(
+            f.broker.machine_operator_exec(&actor, &request).await.err(),
+            Some(Error::NotFound)
+        );
+    }
+    assert!(!project.join("leaked").exists());
+    assert_eq!(fs::read(project.join("invocations")).unwrap(), b"x");
+}

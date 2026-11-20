@@ -1,0 +1,80 @@
+{
+  "product_head": "716930be290b5ccba859c5730ba7800675f8b1a4",
+  "worktree": "/tmp/soda-native-live-external-omw5fkrr/worktree",
+  "private_home": true,
+  "exit": 0,
+  "external_tracked_clean": true,
+  "restored_smoke_entries": 52,
+  "config_sha256": "1ef997060b36af43aa8778afd79b505f3bf56f803b3b367ab0554584f173541c",
+  "rust": 118,
+  "rust_groups": [
+    37,
+    6,
+    21,
+    14,
+    31,
+    9
+  ],
+  "node": 14,
+  "actual_execution": [
+    {
+      "actual_open_ssh_project_exec_b": true,
+      "sdk_runs": [
+        "rust",
+        "node"
+      ],
+      "lost_http_response_recovers_once": true,
+      "fixed_cwd_and_both_streams": true,
+      "per_stream_limit": 65536,
+      "deadline_reaped_after_wire_submission": 2,
+      "retired_circuit_reaped_pids": 2,
+      "two_live_slots_cancel_and_reuse": true,
+      "link_disconnect_reaps_and_denies_old_scope": true,
+      "foreign_actor_generic_and_public_routes_denied": true
+    }
+  ],
+  "existing_edits": [
+    {
+      "actual_open_ssh_project_edit_b": true,
+      "saved_bytes": {
+        "rust": 524288,
+        "node": 20
+      },
+      "foreign_and_public_routes_denied": true,
+      "same_content_replacement_rejected": true,
+      "exact_duplicate_observes_existing_result": true,
+      "oversized_input_denied": true,
+      "saved_before_reading_acceptance": true
+    }
+  ],
+  "existing_bridge": [
+    {
+      "scope": "actual native server/stdio CLI/Unix kernel peer/current auth/HTTP/PTY",
+      "server_processes": 2,
+      "positive_bridge_processes": 3,
+      "rejection_processes": 7,
+      "binary_stdout_only": true,
+      "private_home_cwd_path": true,
+      "long_unicode_inert_state_path": true,
+      "remote_eof_with_stdin_open": true,
+      "bridge_at_most_two_threads": true,
+      "bridge_disconnect_preserves_pty_run": true,
+      "restart_preserves_entity_uuids": true,
+      "new_boot_rejects_old_realm": true,
+      "terminal_client_pane_invocation_denied": true,
+      "terminal_client_agent_report_routes_denied": true,
+      "terminal_client_subagent_reports_denied": true,
+      "terminal_client_work_binding_denied": true,
+      "terminal_client_work_memory_denied": true,
+      "terminal_client_git_history_denied": true,
+      "terminal_client_git_commit_diff_denied": true,
+      "terminal_client_git_status_denied": true,
+      "terminal_client_git_worktree_diff_denied": true,
+      "terminal_client_agent_usage_denied": true,
+      "terminal_client_operator_requests_denied": true
+    }
+  ],
+  "ordinary_git": true,
+  "actual_http_files": true,
+  "log_sha256": "6ae430ec1531ecebe2a5b0df311b699830c0d52d235f5f5fdd2ed97bfb843443"
+}
