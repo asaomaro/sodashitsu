@@ -168,3 +168,16 @@ Git状態やファイル操作と同じペインの資格、処理枠、期限�
 標準出力は一件のJSONです。`status` が `history` の場合、`commits` にコミットの完全なID、親のID、件名、参照の装飾が入ります。最大150件を返し、その範囲に151件目がある場合は `truncated` が `true` になります。履歴がなければ配列は空です。リポジトリがなければ `status` は `not_repository` です。
 
 現在の担当、接続、ログインが有効な間に利用できます。引数の誤りは終了コード2、資格や通信、Gitのエラーは終了コード1です。 [Gitの対応範囲](workspace-git.md)
+
+### 接続先のコミット差分を確認する
+
+担当ペインで、接続先の履歴に表示された完全なコミットIDを指定して `sodactl work git show COMMIT` を実行します。接続先の固定プロジェクトに関わる変更が対象です。コミットに記録された第一親と比較し、ルートコミットなら空ツリーと比較します。
+
+```sh
+sodactl work git show "$COMMIT"
+sodactl work git show "$COMMIT" --path src/lib.rs
+```
+
+`--path FILE` を指定すると相対ファイル一件を比較します。ファイル名の先頭が `-` の場合は `--path=FILE` と書きます。選んだコミットが接続先の現在の履歴150件にある場合に取得できます。
+
+標準出力は `commit_id`、`path`、`status`、`patch` が入るJSON一件です。範囲全体では `path` は `null`。対象内の無変更は `diff` と空の `patch`、現在の範囲の履歴にないIDは `commit_not_found`、リポジトリがない場合は `not_repository` です。引数の誤りは終了コード2、資格や通信、Gitのエラーは終了コード1です。 [Gitの対応範囲](workspace-git.md)

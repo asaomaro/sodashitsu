@@ -1,9 +1,9 @@
 use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
 use sodashitsu_workspace_files::{
-    FilePath, GitDiffMode, Id, RelativePath, SearchMode, Text, Version, limits,
-    operator_search::Filter, pane_edit, pane_git_history, pane_git_status, pane_git_worktree_diff,
-    pane_listing, pane_search,
+    FilePath, GitDiffMode, GitObjectId, Id, RelativePath, SearchMode, Text, Version, limits,
+    operator_search::Filter, pane_edit, pane_git_commit_diff, pane_git_history, pane_git_status,
+    pane_git_worktree_diff, pane_listing, pane_search,
 };
 use std::{ffi::OsString, io::Read};
 
@@ -14,6 +14,7 @@ enum Query<'a> {
     Edit(pane_edit::Request),
     GitHistory,
     GitStatus,
+    GitCommitDiff(pane_git_commit_diff::Selection),
     GitWorktreeDiff(pane_git_worktree_diff::Selection),
 }
 
@@ -23,8 +24,11 @@ impl<'a> Query<'a> {
             [git, history] if git == "git" && history == "history" => Ok(Self::GitHistory),
             [git, status] if git == "git" && status == "status" => Ok(Self::GitStatus),
             [git, diff, options @ ..] if git == "git" && diff == "diff" => Self::git_diff(options),
+            [git, show, commit, options @ ..] if git == "git" && show == "show" => {
+                Self::git_show(commit, options)
+            }
             [git, ..] if git == "git" => Err(Failure::input(
-                "expected sodactl work git status, sodactl work git history, or sodactl work git diff [--staged] [--path FILE | --path=FILE]",
+                "expected sodactl work git status, history, diff [--staged] [--path FILE | --path=FILE], or show COMMIT [--path FILE | --path=FILE]",
             )),
             [file, search, rest @ ..] if file == "file" && search == "search" => {
                 Self::search(rest).map(Self::Search)
@@ -92,20 +96,51 @@ impl<'a> Query<'a> {
                 }
                 _ => return Err(Failure::input("unknown or duplicate git diff option")),
             };
-            path = Some(
-                value
-                    .and_then(|path| FilePath::parse(path).ok())
-                    .ok_or_else(|| {
-                        Failure::input(
-                            "diff requires a project-relative UTF-8 file path; use --path=FILE for paths starting with '-'",
-                        )
-                    })?,
-            );
+            path = Some(Self::relative_git_file(value)?);
         }
         Ok(Self::GitWorktreeDiff(pane_git_worktree_diff::Selection {
             mode,
             path,
         }))
+    }
+
+    fn git_show(commit: &OsString, options: &[OsString]) -> Result<Self, Failure> {
+        let commit_id = commit
+            .to_str()
+            .and_then(|id| GitObjectId::parse(id).ok())
+            .ok_or_else(|| {
+                Failure::input("git show requires a complete SHA-1 or SHA-256 commit ID")
+            })?;
+        let path = match options {
+            [] => None,
+            [flag, file] if flag == "--path" => Some(Self::relative_git_file(
+                file.to_str().filter(|name| !name.starts_with('-')),
+            )?),
+            [option]
+                if option
+                    .to_str()
+                    .is_some_and(|value| value.starts_with("--path=")) =>
+            {
+                Some(Self::relative_git_file(
+                    option
+                        .to_str()
+                        .and_then(|value| value.strip_prefix("--path=")),
+                )?)
+            }
+            _ => return Err(Failure::input("unknown or duplicate git show option")),
+        };
+        Ok(Self::GitCommitDiff(pane_git_commit_diff::Selection {
+            commit_id,
+            path,
+        }))
+    }
+
+    fn relative_git_file(value: Option<&str>) -> Result<FilePath, Failure> {
+        value.and_then(|path| FilePath::parse(path).ok()).ok_or_else(|| {
+            Failure::input(
+                "path must be a project-relative UTF-8 file path; use --path=FILE for paths starting with '-'",
+            )
+        })
     }
 
     fn edit_read(path: &OsString) -> Result<Self, Failure> {
@@ -221,6 +256,7 @@ impl<'a> Query<'a> {
             Self::Edit(request) => request.encode(),
             Self::GitHistory => Some(pane_git_history::REQUEST.to_vec()),
             Self::GitStatus => Some(pane_git_status::REQUEST.to_vec()),
+            Self::GitCommitDiff(selection) => selection.encode_request(),
             Self::GitWorktreeDiff(selection) => selection.encode_request(),
         }
     }
@@ -232,6 +268,7 @@ impl<'a> Query<'a> {
             Self::Search(_) => Operation::ProjectSearch,
             Self::GitHistory => Operation::ProjectGitHistory,
             Self::GitStatus => Operation::ProjectGitStatus,
+            Self::GitCommitDiff(_) => Operation::ProjectGitCommitDiff,
             Self::GitWorktreeDiff(_) => Operation::ProjectGitWorktreeDiff,
             Self::Edit(request) => match request.kind() {
                 pane_edit::Kind::Read => Operation::ProjectEditRead,
@@ -246,6 +283,7 @@ impl<'a> Query<'a> {
             Self::Search(_) => pane_search::REPLY_LINE_BYTES,
             Self::GitHistory => pane_git_history::REPLY_LINE_BYTES,
             Self::GitStatus => pane_git_status::REPLY_LINE_BYTES,
+            Self::GitCommitDiff(_) => pane_git_commit_diff::REPLY_LINE_BYTES,
             Self::GitWorktreeDiff(_) => pane_git_worktree_diff::REPLY_LINE_BYTES,
             Self::Edit(request) => request.kind().reply_line_bytes(),
             _ => project_read::REPLY_LINE_BYTES,
@@ -264,6 +302,12 @@ impl<'a> Query<'a> {
             }
             Self::GitHistory => Some(pane_git_history::parse_reply(line)?.to_value()),
             Self::GitStatus => Some(pane_git_status::parse_reply(line)?.to_value()),
+            Self::GitCommitDiff(selection) => {
+                let mut output = selection.parse_reply(line)?.to_value();
+                output["commit_id"] = serde_json::json!(selection.commit_id);
+                output["path"] = serde_json::json!(selection.path);
+                Some(output)
+            }
             Self::GitWorktreeDiff(selection) => {
                 let mut output = selection.parse_reply(line)?.to_value();
                 output["mode"] = serde_json::json!(selection.mode);
@@ -306,6 +350,7 @@ impl Query<'_> {
                 Self::Edit(_) => "ProjectEditError",
                 Self::GitHistory => "ProjectGitHistoryError",
                 Self::GitStatus => "ProjectGitStatusError",
+                Self::GitCommitDiff(_) => "ProjectGitCommitDiffError",
                 Self::GitWorktreeDiff(_) => "ProjectGitDiffError",
                 _ => "ProjectReadError",
             },
@@ -533,6 +578,53 @@ mod tests {
             let mut args = vec![OsString::from("git"), OsString::from("diff")];
             args.extend(options.iter().map(OsString::from));
             assert_eq!(Query::parse(&args, std::io::empty()).err().unwrap().code, 2);
+        }
+    }
+
+    #[test]
+    fn git_show_validates_the_commit_path_and_one_result() {
+        use sodashitsu_protocol::git_diff::CommitDiff;
+        struct UnusedStdin;
+        impl Read for UnusedStdin {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                panic!("git show must not read stdin")
+            }
+        }
+        let oid = "1".repeat(40);
+        for (options, path) in [
+            (vec![], None),
+            (vec!["--path", "src/lib.rs"], Some("src/lib.rs")),
+            (vec!["--path=--staged"], Some("--staged")),
+        ] {
+            let mut args = vec!["git", "show", &oid];
+            args.extend(options);
+            let args: Vec<_> = args.into_iter().map(OsString::from).collect();
+            let query = Query::parse(&args, UnusedStdin).ok().unwrap();
+            assert!(matches!(query.operation(), Operation::ProjectGitCommitDiff));
+            let line = query.encode().unwrap();
+            let selection = pane_git_commit_diff::parse_request(&line).unwrap();
+            let reply = selection.encode_reply(&CommitDiff::CommitNotFound).unwrap();
+            assert_eq!(
+                query.output(&reply),
+                Some(serde_json::json!({
+                    "status":"commit_not_found","patch":"","commit_id":oid,"path":path,
+                }))
+            );
+            assert_eq!(query.output(b"{}\n"), None);
+            let error = query.error("invalid response");
+            assert_eq!(error.name, "ProjectGitCommitDiffError");
+            assert_eq!(error.code, 1);
+        }
+        for args in [
+            vec!["git", "show"],
+            vec!["git", "show", "HEAD"],
+            vec!["git", "show", &oid, "--staged"],
+            vec!["git", "show", &oid, "--path", "--staged"],
+            vec!["git", "show", &oid, "--path", "../out"],
+            vec!["git", "show", &oid, "--path=one", "--path", "two"],
+        ] {
+            let args: Vec<_> = args.into_iter().map(OsString::from).collect();
+            assert_eq!(Query::parse(&args, UnusedStdin).err().unwrap().code, 2);
         }
     }
 
