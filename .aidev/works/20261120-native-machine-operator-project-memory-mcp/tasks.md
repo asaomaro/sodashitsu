@@ -43,3 +43,16 @@
   AC: AC3, AC4
   点検: 配布用差分の独立再レビュー。
   検証: 同じ元ペインの二担当の版と作成の競合、領域の差し替え、送信前拒否、保存後の応答喪失、保持ログインの失効をそれぞれ観測し、元RPC IDと実際のBファイルの状態を照合する。
+
+- [ ] T8: 最終公開で、予備照合以降にメモ領域が変わった場合の応答を拒否する。
+  対象: crates/server/src/runtime/tasks/operator.rs、tasks/operator/machine/project_memory.rs、work_binding/memory/directory.rs、実BのHTTP試験。
+  依存: T6
+  AC: AC2, AC3, AC4
+  点検: ロックの前後と有界な最終応答を独立点検する。
+  検証: 予備照合の後で領域を差し替え、作成中の応答に旧本文が出ず、次の要求で新領域を読める。既存の領域検査中に依頼レコードのロックを取得できる試験も維持する。
+- [x] T9: 実OpenSSH競合試験で両要求の同時進行を観測する。
+  対象: scripts/smoke_machine_operator_project_memory.py。
+  依存: T7
+  AC: AC3, AC4
+  点検: 配布用差分の独立再レビュー。
+  検証: 書き込みロックを保持し、二つのSSHチャネル、Bの物理ディレクトリFD、応答未完了の三つを観測してから解放する。作成と更新をSDKごとに確認する。

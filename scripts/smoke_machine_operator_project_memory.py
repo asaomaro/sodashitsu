@@ -101,7 +101,7 @@ def followup(root, project, sdk, row):
     return next_row
 
 
-def competing_writes(first, second, path, *, current=None):
+def competing_writes(peer, first, second, path, *, current=None):
     name = path.name
     fields = {"version": version(current)} if current is not None else {}
     action = "create" if current is None else "update"
@@ -112,8 +112,23 @@ def competing_writes(first, second, path, *, current=None):
             (second, f"compete-{action}-second", f"second {action} candidate"),
         )
     ]
-    submitted = [(message, pane.submit({"rpc": message}), content)
-                 for pane, message, content in contenders]
+    channels = set()
+
+    def observe(direction, kind, channel, payload):
+        if direction == "a" and kind == 11 and payload.startswith(
+            b"POST /api/v1/internal/work/operator-project-memory/write "
+        ):
+            channels.add(channel)
+
+    directory = path.parent
+    baseline = pinned_count(peer.server_pid, directory)
+    with hold_origin_write(directory), inspect_frames(peer, observe):
+        submitted = [(message, pane.submit({"rpc": message}), content)
+                     for pane, message, content in contenders]
+        ssh.until(lambda: len(channels) == 2
+                  and pinned_count(peer.server_pid, directory) >= baseline + 2, 3)
+        assert all(not pending.with_suffix(".result").exists()
+                   for _, pending, _ in submitted)
     won = []
     for message, pending, content in submitted:
         attempt = record_attempt(pending)
@@ -128,14 +143,26 @@ def competing_writes(first, second, path, *, current=None):
     return survivor
 
 
-def pinned_by(server, directory):
+def pinned_count(server, directory):
+    total = 0
     for fd in (Path("/proc") / str(server) / "fd").iterdir():
         try:
             if fd.readlink() == directory:
-                return True
+                total += 1
         except FileNotFoundError:
             continue
-    return False
+    return total
+
+
+@contextmanager
+def hold_origin_write(directory):
+    lease = directory.parent / ".pending" / (directory.name + ".lock")
+    with os.fdopen(os.open(lease, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600), "wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            lease.unlink()
 
 
 def replace_pinned_area(pane, active, server_pid):
@@ -143,22 +170,17 @@ def replace_pinned_area(pane, active, server_pid):
     old = active.read_text()
     old_inode = active.stat().st_ino
     moved = directory.with_name(directory.name + "-displaced")
-    lease = directory.parent / ".pending" / (directory.name + ".lock")
-    with os.fdopen(os.open(lease, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600), "wb") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold_origin_write(directory):
         request = wire("replace-area", "write", name=active.name, content="must not be placed",
                        version=version(old))
         pending = pane.submit({"rpc": request})
-        try:
-            ssh.until(lambda: pinned_by(server_pid, directory), 3)
-            directory.rename(moved)
-            directory.mkdir(mode=0o700)
-            active.write_text(old)
-            active.chmod(0o600)
-            replacement_inode = active.stat().st_ino
-            assert replacement_inode != old_inode
-        finally:
-            lease.unlink()
+        ssh.until(lambda: pinned_count(server_pid, directory) > 0, 3)
+        directory.rename(moved)
+        directory.mkdir(mode=0o700)
+        active.write_text(old)
+        active.chmod(0o600)
+        replacement_inode = active.stat().st_ino
+        assert replacement_inode != old_inode
     result(request, record_attempt(pending), error="conflict")
     for path, inode in ((active, replacement_inode), (moved / active.name, old_inode)):
         assert path.read_text() == old and path.stat().st_ino == inode
@@ -271,8 +293,8 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
 
     for sdk, initial, another in zip(sdks, first, second):
         competing = b_notes[sdk].with_name("competing.md")
-        current = competing_writes(initial, another, competing)
-        competing_writes(initial, another, competing, current=current)
+        current = competing_writes(peer, initial, another, competing)
+        competing_writes(peer, initial, another, competing, current=current)
         replace_pinned_area(initial, b_notes[sdk], peer.server_pid)
 
     outside = root / "outside-memo.md"
@@ -377,6 +399,7 @@ if __name__ == "__main__":
         "revoked_same_live_ptys": 4,
         "symbolic_link_reads_and_writes_denied": 2,
         "competing_create_or_update": 4,
+        "both_competitors_physically_pending": 4,
         "physical_area_substitutions": 2,
         "lost_ssh_replies_read_back_once": 2,
         "known_unsent_ssh_request": 1,
