@@ -1,0 +1,297 @@
+"""Observe actual interactive engine input over real OpenSSH with both SDKs."""
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
+from urllib.parse import urlsplit
+import json
+import os
+import re
+import sys
+import uuid
+
+import smoke_machine_ssh as ssh
+from smoke_machine_operator import LAUNCH, extension_query
+from smoke_machine_operator_project_exec_a import run_fixture
+from native_ws import WebSocket
+
+TASK = "isolated operator exec fixture"
+NOTICE = "and carry out the additional instruction."
+REGISTRATION = re.compile(r"remote_work from MCP server (sodashitsu_remote_[0-9a-f]{24})\b")
+READY = "SODA_LOCAL_FIXTURE_RESPONSE"
+
+
+def stream(request, engine):
+    if engine == "claude":
+        return [
+            dict(type="message_start", message=dict(
+                id="msg_fixture", type="message", role="assistant", content=[],
+                model=request["model"], stop_reason=None, stop_sequence=None,
+                usage=dict(input_tokens=4, output_tokens=0))),
+            dict(type="content_block_start", index=0, content_block=dict(type="text", text="")),
+            dict(type="content_block_delta", index=0, delta=dict(type="text_delta", text=READY)),
+            dict(type="content_block_stop", index=0),
+            dict(type="message_delta", delta=dict(stop_reason="end_turn", stop_sequence=None),
+                 usage=dict(output_tokens=2)),
+            dict(type="message_stop"),
+        ]
+    item = dict(type="message", id="msg_fixture", role="assistant", status="completed",
+                content=[dict(type="output_text", text=READY, annotations=[])])
+    return [
+        dict(type="response.created", response=dict(id="resp_fixture")),
+        dict(type="response.output_item.added", output_index=0, item=item),
+        dict(type="response.output_text.delta", output_index=0, content_index=0,
+             item_id="msg_fixture", delta=READY),
+        dict(type="response.output_item.done", output_index=0, item=item),
+        dict(type="response.completed", response=dict(id="resp_fixture", status="completed",
+             output=[item], usage=dict(input_tokens=4, output_tokens=2, total_tokens=6,
+             input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0)))),
+    ]
+
+
+WRAPPER = r'''
+import json
+import os
+from pathlib import Path
+import shlex
+import sys
+import tomllib
+from uuid import UUID
+
+assert os.isatty(0) and os.isatty(1)
+pane = str(UUID(os.environ["SODA_PANE_ID"]))
+home = Path(FIXTURE_HOME) / pane
+home.mkdir(mode=0o700)
+cwd = os.getcwd()
+url = MODEL + "/" + pane
+env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home), TMPDIR=str(home),
+           PATH="/usr/bin:/bin", TERM="xterm-256color", LANG="C.UTF-8",
+           HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1",
+           ALL_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
+assert not ({"SODA_SESSION", "SODA_TOKEN"} & env.keys())
+options = sys.argv[1:]
+if ENGINE == "codex":
+    servers = tomllib.loads(options[options.index("-c") + 1])["mcp_servers"]
+    data = home / "codex"
+    data.mkdir(mode=0o700)
+    env.update(CODEX_HOME=str(data), SODA_FIXTURE_MODEL_TOKEN="isolated")
+    (data / "config.toml").write_text(
+        'model = "gpt-5"\nmodel_provider = "fixture"\ncheck_for_update_on_startup = false\n'
+        '[analytics]\nenabled = false\n[model_providers.fixture]\nname = "Fixture"\n'
+        f'base_url = "{url}/v1"\nwire_api = "responses"\nenv_key = "SODA_FIXTURE_MODEL_TOKEN"\n'
+        f'[projects.{json.dumps(cwd)}]\ntrust_level = "trusted"\n'
+    )
+else:
+    servers = json.loads(options[options.index("--mcp-config") + 1])["mcpServers"]
+    env.update(ANTHROPIC_BASE_URL=url, ANTHROPIC_API_KEY="isolated",
+               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1",
+               ENABLE_CLAUDEAI_MCP_SERVERS="false", CLAUDE_CODE_MAX_RETRIES="0")
+    (home / ".claude.json").write_text(json.dumps({
+        "hasCompletedOnboarding": True, "numStartups": 10,
+        "projects": {cwd: {"hasTrustDialogAccepted": True}},
+        "customApiKeyResponses": {"approved": ["isolated"]},
+    }))
+if ENGINE == "claude":
+    settings = home / ".claude"
+    settings.mkdir(mode=0o700)
+    runner = home / "hook.sh"
+    runner.write_text("#!/bin/sh\n/bin/cat > " + shlex.quote(str(home / "hook.tmp")) +
+        "\n/bin/cat " + shlex.quote(str(home / "hook.tmp")) + " >> " +
+        shlex.quote(str(home / "hooks.ndjson")) + "\nprintf '\\n' >> " +
+        shlex.quote(str(home / "hooks.ndjson")) + "\n" +
+        "/bin/cat " + shlex.quote(str(home / "hook.tmp")) + " | " +
+        shlex.quote(SODACTL) + " agent report-hook --engine claude\n")
+    runner.chmod(0o700)
+    command = {"type": "command", "command": str(runner)}
+    hooks = {"hooks": [command]}
+    (settings / "settings.json").write_text(json.dumps({"hooks": {
+        "SessionStart": [dict(hooks, matcher="startup")],
+        "Notification": [dict(hooks, matcher="idle_prompt")],
+        "UserPromptSubmit": [hooks], "SessionEnd": [hooks],
+    }}))
+registration, = servers
+(home / "run.json").write_text(json.dumps({
+    "pid": os.getpid(), "run": env["SODA_PANE_RUN_ID"], "registration": registration,
+}))
+os.execve(BINARY, [BINARY, *options], env)
+'''
+
+
+def install(engine, binary, model, root, sodactl):
+    home = root / "isolated-model-input"
+    home.mkdir(mode=0o700)
+    engine_path = root / "bin" / engine
+    bindings = dict(ENGINE=engine, BINARY=binary, MODEL=model, FIXTURE_HOME=str(home), SODACTL=sodactl)
+    engine_path.write_text("#!/usr/bin/python3\n" + "".join(
+        f"{key} = {value!r}\n" for key, value in bindings.items()) + WRAPPER)
+    engine_path.chmod(0o700)
+
+
+def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd):
+    boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
+    owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    locations = []
+    screen = WebSocket(aurl, owner.split("=", 1)[1])
+    try:
+        headers = {"Soda-Connection-Id": screen.connection}
+        for sdk in ("rust", "node"):
+            row = rows[sdk][0]
+            assert row["kind"] == engine
+            operation = str(uuid.uuid4())
+            status, _, _ = ssh.http(aurl, "POST", LAUNCH, dict(
+                action="launch", operation_id=operation, request_id=row["request_id"],
+                scope_id=scope, connection_id=connection, workspace_id=workspace,
+            ), owner, headers)
+            assert status == 202
+            def confirmed():
+                code, _, result = ssh.http(aurl, "POST", LAUNCH,
+                                           dict(action="status", operation_id=operation), owner, headers)
+                assert code == 200 and result["state"] not in ("failed", "unknown"), result
+                if result["state"] != "launched":
+                    return False
+                locations.append((sdk, result["location"]))
+                return True
+            ssh.until(confirmed)
+        observed = {}
+        expected = {location["pane_id"]: (sdk, location["run_id"]) for sdk, location in locations}
+        root = cwd.parent.parent
+        for _ in locations:
+            pane, text = hits.get(timeout=15)
+            assert pane in expected and pane not in observed
+            assert text.endswith(TASK) and text.count(TASK) == 1, "initial fixed-B instruction must appear once"
+            registrations = REGISTRATION.findall(text)
+            assert len(registrations) == 1, "initial guide must identify one assigned MCP registration"
+            observed[pane] = registrations[0]
+            sdk, run = expected[pane]
+            marker = root / "isolated-model-input" / pane / "run.json"
+            start = json.loads(marker.read_text())
+            assert start["run"] == run and ssh.process_start(start["pid"]) is not None
+            assert observed[pane] == start["registration"], "initial guide must name the configured MCP"
+            print(json.dumps({"engine": engine, "sdk": sdk, "actual_initial_model_input": True}))
+        assert len(set(observed.values())) == len(locations)
+        if engine != "claude":
+            return
+        queued = {}
+        for sdk, location in locations:
+            row = rows[sdk][0]
+            ssh.until(lambda: extension_query(root, sdk, row["request_id"])[0]["state"] == "launched")
+            filename = "actual-followup-" + sdk + ".md"
+            text = "The private follow-up for " + sdk + "\n"
+            (cwd.parent / filename).write_text(text)
+            target = {key: row[key] for key in ("pane_id", "instance_id", "request_id")}
+            reply, = extension_query(root, sdk, json.dumps(dict(target, action="prompt", task_file=filename)))
+            assert reply["state"] == "queued", reply
+            queued[location["pane_id"]] = (sdk, filename, reply["instruction_id"], text, target)
+        delivered = set()
+        while set(queued) != delivered:
+            try:
+                pane, model_input = hits.get(timeout=79)
+            except Empty:
+                for expected_pane, (sdk, _filename, instruction, _body, target) in queued.items():
+                    receipt, = extension_query(root, sdk, json.dumps(dict(
+                        target, action="prompt_status", instruction_id=instruction,
+                    )))
+                    log = root / "isolated-model-input" / expected_pane / "hooks.ndjson"
+                    messages = [json.loads(line)["hook_event_name"] for line in log.read_text().splitlines() if line] if log.exists() else []
+                    print(json.dumps({"sdk": sdk, "followup_state": receipt, "hook_events": messages}), flush=True)
+                raise
+            assert pane in queued and NOTICE in model_input, "unexpected user input after startup"
+            sdk, filename, instruction, body, target = queued[pane]
+            assert pane not in delivered
+            name = ".soda-prompts/" + instruction + ".md"
+            assert model_input == f"Read {name} {NOTICE}"
+            assert body not in model_input
+            saved = astate / "machine-work" / peer.instance / workspace / name
+            assert saved.read_text() == body
+            hook_path = root / "isolated-model-input" / pane / "hooks.ndjson"
+            events = [json.loads(line) for line in hook_path.read_text().splitlines() if line]
+            wait_and_submit = [
+                event["hook_event_name"] for event in events
+                if event["hook_event_name"] in ("SessionStart", "UserPromptSubmit")
+                or (event["hook_event_name"] == "Notification"
+                    and event.get("notification_type") == "idle_prompt")
+            ]
+            assert wait_and_submit[:4] == [
+                "SessionStart", "UserPromptSubmit", "Notification", "UserPromptSubmit",
+            ], wait_and_submit
+
+            def sent():
+                receipt, = extension_query(root, sdk, json.dumps(dict(
+                    target, action="prompt_status", instruction_id=instruction,
+                )))
+                assert receipt["state"] in ("queued", "delivering", "sent"), receipt
+                return receipt["state"] == "sent"
+
+            ssh.until(sent, 5)
+            repeat, = extension_query(root, sdk, json.dumps(dict(
+                target, action="prompt", task_file=filename,
+            )))
+            assert repeat["state"] == "sent" and repeat["instruction_id"] == instruction
+            delivered.add(pane)
+            print(json.dumps({"engine": engine, "sdk": sdk, "actual_followup_model_input": True}))
+
+        try:
+            hits.get(timeout=2)
+        except Empty:
+            pass
+        else:
+            raise AssertionError("unexpected repeated model input")
+    finally:
+        screen.close()
+
+
+def latest_user_text(request):
+    inputs = request.get("input", request.get("messages"))
+    if not isinstance(inputs, list):
+        return ""
+    for message in reversed(inputs):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "\n".join(part["text"] for part in content
+                             if isinstance(part, dict) and isinstance(part.get("text"), str))
+    return ""
+
+
+def run(engine, binary, arguments):
+    hits = Queue()
+    class Endpoint(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_error(404)
+        def do_POST(self):
+            route = urlsplit(self.path).path.strip("/").split("/")
+            if route[-1] not in ("messages", "responses") or len(route) != 3:
+                self.send_error(404)
+                return
+            pane = str(uuid.UUID(route[0]))
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            model_input = latest_user_text(request)
+            if model_input:
+                hits.put((pane, model_input))
+            body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+                           for event in stream(request, engine)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *_):
+            pass
+    with ThreadingHTTPServer(("127.0.0.1", 0), Endpoint) as endpoint:
+        worker = Thread(target=endpoint.serve_forever, daemon=True)
+        worker.start()
+        try:
+            host = f"http://127.0.0.1:{endpoint.server_port}"
+            run_fixture(partial(check, engine, hits), arguments=arguments,
+                        install=partial(install, engine, binary, host), engine=engine)
+        finally:
+            endpoint.shutdown()
+            worker.join()
+
+
+if __name__ == "__main__":
+    run(sys.argv[1], sys.argv[2], sys.argv[3:])
