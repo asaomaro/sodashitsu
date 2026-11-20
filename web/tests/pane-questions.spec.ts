@@ -219,6 +219,42 @@ test('conditional draft, focus and server rejection are observed through the act
   expect(wire.bytes().toString('utf8')).not.toContain('破棄する下書き');
 });
 
+test('choice groups and code previews preserve literal text and the actual CLI answer', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const code = '@@ -1 +1 @@\n-以前\n+<strong>変更後</strong>\n';
+  const longCode = '+行\n-行\n'.repeat(6000);
+  const run = await launch(page, soda, '変更の比較', 12000, false, [
+    { id: 'plan', label: '変更案', type: 'single', required: false, options: [
+      { value: 'diff', label: '差分', group: '比較', code, lang: 'diff' },
+      { value: 'long', label: '長い案', group: '比較', code: longCode, lang: 'diff' },
+    ] },
+    { id: 'snippet', label: '確認箇所', type: 'multi', required: true, preview: 'inline',
+      options: [{ value: 'sample', label: '見本', code: '<img src=invalid>' }] },
+  ]);
+  const dialog = questionDialog(page);
+  await expect(dialog.getByRole('group', { name: '比較' })).toBeVisible();
+  const preview = dialog.getByRole('complementary', { name: '選択肢のプレビュー' });
+  await expect.poll(() => preview.locator('code').textContent()).toBe(code);
+  await expect(preview.locator('code .hunk')).toContainText('@@');
+  await expect(preview.locator('code .deletion')).toContainText('-以前');
+  await expect(preview.locator('code .addition')).toContainText('+<strong>変更後</strong>');
+  await expect(dialog.locator('code strong, code img')).toHaveCount(0);
+  await expect(dialog.locator('code').filter({ hasText: '<img src=invalid>' })).toBeVisible();
+  await dialog.getByRole('radio', { name: '長い案' }).focus();
+  await expect.poll(() => preview.locator('code').textContent()).toBe(longCode);
+  await expect.poll(() => preview.locator('code span').count()).toBeLessThanOrEqual(256);
+  await page.keyboard.press('Tab');
+  await expect(preview.locator('pre')).toBeFocused();
+  await expect.poll(() => preview.locator('code').textContent()).toBe(longCode);
+  await dialog.getByRole('radio', { name: '差分' }).check();
+  await dialog.getByRole('checkbox', { name: '見本' }).check();
+  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await expect.poll(run.result).toEqual({ status: 'answered', answers: { plan: 'diff', snippet: ['sample'] } });
+});
+
 test('actual CLI receives edited text, a dragged and keyboard-adjusted order, and per-row choices', async ({ page, context, soda }) => {
   const wire = frames(page);
   await login(page, soda);

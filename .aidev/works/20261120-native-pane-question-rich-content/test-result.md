@@ -34,3 +34,55 @@ error: test failed, to rerun pass `-p sodashitsu-protocol --lib`
 - `cargo test --offline --locked -p sodashitsu-protocol --features json pane_question` は12件成功した。
 - Vueの質問単体試験は9件成功し、型検査と配布ビルドが完了した。
 - ビルドした `soda` と `sodactl` で、実CLIとChromiumの質問8件が成功した。条件付きの試験は無効定義2種、下書きの復帰、欄が消える際のフォーカス、画面を閉じる場合の保留、必須欄不足と隠れた欄を含む直接回答の拒否、最後の有効回答を確認した。試験の中継が送信フレームを書き換える直前にVueの送信値を記録し、書き換え後はサーバーのエラーフレームを照合した。
+
+## T2 コードプレビューの負対照
+
+実CLIから送った長い差分を使い、Tab移動後の本文の維持と、色付け要素数の上限を個別に修正前のChromiumで試した。
+
+```text
+  1) tests/pane-questions.spec.ts:222:1 › choice groups and code previews preserve literal text and the actual CLI answer
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 36000
+    Received: 38
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+```
+
+フォーカス移動修正後の実ブラウザー確認で、横のコード枠の高さが切り替わる際に、押下位置からボタンが動くことを確認した。
+
+```text
+    Error: locator.check: Clicking the checkbox did not change its state
+    Call log:
+      - waiting for getByRole('dialog', { name: 'ペインからの質問' }).getByRole('radio', { name: '差分' })
+        - locator resolved to <input name="v-0" type="radio" data-v-0adf2a10=""/>
+        - attempting click action
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+        - performing click action
+        - click action done
+        - waiting for scheduled navigations to finish
+        - navigations have finished
+```
+
+## T2 結果
+
+- Rustの質問プロトコル15件とVueの質問単体試験10件が成功した。型検査と配布ビルドも成功した。
+- 実CLIとChromiumの9件が成功した。48KiBを超えるコード付き定義の配信と確定、差分の文字・行装飾、インラインと横枠、候補から横枠へのTab移動後の全文、最大256要素、短い候補へのクリックを照合した。
+- 発信元のファイルパスやURLを保持する入力用構造から、公開フォームの型を分離した。添付の公開は以降の配信タスクで接続する。
+
+```text
+  1) tests/pane-questions.spec.ts:222:1 › choice groups and code previews preserve literal text and the actual CLI answer
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 256
+    Received:    12001
+
+    Call Log:
+    - Timeout 8000ms exceeded while waiting on the predicate
+```

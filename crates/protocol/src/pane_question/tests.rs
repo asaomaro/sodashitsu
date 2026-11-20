@@ -94,6 +94,106 @@ fn conditions_normalize_string_candidates_and_reject_invalid_types_and_ids() {
 }
 
 #[test]
+fn attachment_origins_are_typed_and_stay_out_of_the_browser_form() {
+    let mut input = fixture();
+    input["questions"][0]["preview"] = json!("side");
+    input["questions"][0]["thumb"] = json!(128);
+    input["questions"][0]["options"][0]["image"] = json!("HTTPS://img.example.invalid/asset.png");
+    input["questions"][0]["options"][0]["audio"] = json!("./local.wav");
+    input["questions"][0]["options"][0]["code"] = json!("@@ Hello\n+<span>literal</span>\n");
+    input["questions"][0]["options"][0]["lang"] = json!("diff");
+    input["questions"][1]["options"][0]["image"] = json!("data:image/png;base64,YQ==");
+    input["view"] = json!([
+        "report.md",
+        { "file": "~/local.html", "title": "HTML" },
+        { "text": "# heading", "title": "Plain", "raw": true }
+    ]);
+    let source = Definition::parse(&serde_json::to_vec(&input).unwrap()).unwrap();
+    let (form, sources) = source.into_parts();
+    let wire = serde_json::to_value(form).unwrap();
+    assert_eq!(
+        wire["questions"][0]["options"][0]["code"],
+        input["questions"][0]["options"][0]["code"]
+    );
+    assert_eq!(wire["questions"][0]["thumb"], 128);
+    assert!(wire.get("view").is_none());
+    for sensitive in [
+        "img.example.invalid",
+        "./local.wav",
+        "data:image/png",
+        "report.md",
+        "~/local.html",
+        "# heading",
+    ] {
+        assert!(!wire.to_string().contains(sensitive), "{sensitive}");
+    }
+    assert_eq!(sources.choices.len(), 2);
+    assert_eq!(sources.choices[0].question, "mode");
+    assert_eq!(sources.choices[0].choice, "fast");
+    assert!(
+        matches!(&sources.choices[0].image, Some(Reference::Https(url)) if url.ends_with("/asset.png"))
+    );
+    assert!(
+        matches!(&sources.choices[0].audio, Some(Reference::File(path)) if path == "./local.wav")
+    );
+    assert!(
+        matches!(&sources.choices[1].image, Some(Reference::Data(data)) if data.ends_with("YQ=="))
+    );
+    assert_eq!(sources.views.len(), 3);
+    assert!(matches!(&sources.views[0].body, ViewBody::File(path) if path == "report.md"));
+    assert!(matches!(&sources.views[2].body, ViewBody::Text(text) if text == "# heading"));
+    assert_eq!(sources.views[2].title.as_deref(), Some("Plain"));
+    assert!(sources.views[2].raw);
+    assert!(Form::parse(&serde_json::to_vec(&input).unwrap()).is_err());
+}
+
+#[test]
+fn attachment_input_rejects_ambiguous_views_paths_and_wrong_field_shapes() {
+    for view in [
+        Value::Null,
+        json!([]),
+        json!(vec!["file"; 9]),
+        json!({ "file": "file.txt", "text": "extra" }),
+        json!({ "text": "text", "title": null }),
+        json!({ "file": "file.txt", "raw": null }),
+        json!({ "file": "https://example.invalid/file" }),
+        json!({ "text": "valid", "unknown": true }),
+    ] {
+        let mut input = fixture();
+        input["view"] = view;
+        assert!(Definition::parse(&serde_json::to_vec(&input).unwrap()).is_err());
+    }
+    for (key, value) in [
+        ("image", json!("//host/share")),
+        ("image", json!("/\\host/share")),
+        ("image", json!("http://example.invalid/image")),
+        ("image", json!("media:server-assigned")),
+        ("image", json!("a\0.png")),
+        ("image", json!(3)),
+        ("audio", json!("https://example.invalid/audio.wav")),
+    ] {
+        let mut input = fixture();
+        input["questions"][0]["options"][0][key] = value;
+        assert!(Definition::parse(&serde_json::to_vec(&input).unwrap()).is_err());
+    }
+}
+
+#[test]
+fn code_uses_the_scalar_limit_and_form_size_independently_of_the_answer_limit() {
+    let mut input = fixture();
+    input["questions"][0]["options"][0]["code"] = json!("📃".repeat(CODE_CHARACTERS));
+    let form = parse(&input).unwrap();
+    let line = Open::new(100, form).unwrap().encode().unwrap();
+    assert!(line.len() > ANSWER_BYTES);
+    assert!(Open::parse(&line).is_ok());
+    input["questions"][0]["options"][0]["code"] = json!("📃".repeat(CODE_CHARACTERS + 1));
+    assert!(parse(&input).is_err());
+    input["questions"][0]["options"][0]["code"] = json!("📃".repeat(CODE_CHARACTERS));
+    input["questions"][0]["options"][1]["code"] = json!("📃".repeat(CODE_CHARACTERS));
+    assert!(matches!(parse(&input), Err(Error::Limit)));
+}
+
+#[test]
 fn parses_three_kinds_and_preserves_valid_answers_through_cli_result() {
     let form = parse(&fixture()).unwrap();
     let input = json!({"mode":"fast","areas":["two","one"],"text":"<literal>\n通常の内容"});
@@ -356,10 +456,12 @@ fn checks_edit_scalar_count_and_serialized_aggregate_independently() {
     let mut another = def["questions"][3].clone();
     another["id"] = json!("another");
     let mut blank_def = def.clone();
-    blank_def["questions"]
-        .as_array_mut()
-        .unwrap()
-        .push(another.clone());
+    let fields = blank_def["questions"].as_array_mut().unwrap();
+    for index in 0..6 {
+        let mut field = another.clone();
+        field["id"] = json!(format!("another{index}"));
+        fields.push(field);
+    }
     assert!(matches!(parse(&blank_def), Err(Error::Limit)));
     another["text"] = json!("");
     def["questions"].as_array_mut().unwrap().push(another);

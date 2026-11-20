@@ -1,4 +1,4 @@
-//! Bounded, text-only questions and their answers.
+//! Bounded pane question forms, presentation and answers.
 use crate::json::{self, Limits};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -7,7 +7,10 @@ use std::{
     fmt,
 };
 
-pub const FORM_BYTES: usize = 48 * 1024;
+mod sources;
+pub use sources::{AttachmentSources, ChoiceSource, Definition, Reference, ViewBody, ViewSource};
+
+pub const FORM_BYTES: usize = 256 * 1024;
 pub const OPEN_LINE_BYTES: usize = FORM_BYTES + 64;
 pub const ANSWER_BYTES: usize = 48 * 1024;
 pub const RESULT_LINE_BYTES: usize = ANSWER_BYTES + 1024;
@@ -22,6 +25,8 @@ const HELP_BYTES: usize = 1024;
 const TEXT_BYTES: usize = 2048;
 const EDIT_CHARACTERS: usize = 10_000;
 const EDIT_ROWS: u8 = 60;
+const CODE_CHARACTERS: usize = 50_000;
+const LANG_BYTES: usize = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -197,6 +202,18 @@ struct Question {
         skip_serializing_if = "Option::is_none"
     )]
     show_if: Option<Conditions>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    preview: Option<Preview>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    thumb: Option<u16>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -231,6 +248,31 @@ struct Row {
 struct Choice {
     value: String,
     label: String,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    code: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    lang: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    group: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Preview {
+    Inline,
+    Side,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -278,10 +320,15 @@ impl Question {
         if !identifier(&self.id) || !label(&self.label) || !help(&self.help) {
             return false;
         }
+        let pick = matches!(self.kind, Kind::Single | Kind::Multi);
         if self.kind != Kind::Edit && (self.text.is_some() || self.mono.is_some())
             || self.kind != Kind::Table && (self.row_label.is_some() || self.pick_label.is_some())
             || !matches!(self.kind, Kind::Edit | Kind::Table) && self.rows.is_some()
             || !matches!(self.kind, Kind::Rank | Kind::Table) && self.default.is_some()
+            || !pick && (self.preview.is_some() || self.thumb.is_some())
+            || self
+                .thumb
+                .is_some_and(|height| !(20..=2000).contains(&height))
         {
             return false;
         }
@@ -300,11 +347,23 @@ impl Question {
         let Some(choices) = &self.options else {
             return false;
         };
+        let pick = matches!(self.kind, Kind::Single | Kind::Multi);
         let mut ids = HashSet::new();
         if !(1..=CHOICE_COUNT).contains(&choices.len())
             || !choices.iter().all(|choice| {
                 identifier(&choice.value)
                     && label(&choice.label)
+                    && (pick || choice.code.is_none() && choice.lang.is_none())
+                    && (self.kind != Kind::Rank || choice.group.is_none())
+                    && choice
+                        .code
+                        .as_ref()
+                        .is_none_or(|code| code.chars().count() <= CODE_CHARACTERS)
+                    && choice
+                        .lang
+                        .as_deref()
+                        .is_none_or(|lang| text(lang, LANG_BYTES, false))
+                    && choice.group.as_deref().is_none_or(label)
                     && ids.insert(choice.value.as_str())
             })
         {

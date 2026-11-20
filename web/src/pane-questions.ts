@@ -1,9 +1,10 @@
 import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
 
 const encoder = new TextEncoder();
-const FORM_BYTES = 48 * 1024;
+const FORM_BYTES = 256 * 1024;
 const ANSWER_BYTES = 48 * 1024;
 const EDIT_CHARACTERS = 10_000;
+const CODE_CHARACTERS = 50_000;
 const CHOICE_COUNT = 20;
 const DISPLAY_LABEL_BYTES = 256;
 
@@ -19,12 +20,18 @@ export interface QuestionOrigin {
 export interface QuestionSummary { id: UUID; origin: QuestionOrigin }
 type Conditions = Record<string, string[]>;
 interface QuestionFields { id: string; label: string; required: boolean; help?: string; show_if?: Conditions }
-interface Choice { value: string; label: string }
+export interface Choice { value: string; label: string; code?: string; lang?: string; group?: string }
 interface Row extends Choice { default?: string }
+export type ChoiceQuestion = QuestionFields & {
+  type: 'single' | 'multi';
+  options: Choice[];
+  preview?: 'inline' | 'side';
+  thumb?: number;
+};
 export type Question = QuestionFields & (
   { type: 'text' } |
   { type: 'edit'; text?: string; rows?: number; mono?: boolean } |
-  { type: 'single' | 'multi'; options: Choice[] } |
+  ChoiceQuestion |
   { type: 'rank'; options: Choice[]; default?: string[] } |
   { type: 'table'; options: Choice[]; rows: Row[]; default?: string; row_label?: string; pick_label?: string }
 );
@@ -109,8 +116,29 @@ function summary(value: unknown): QuestionSummary {
 }
 
 function choice(value: unknown): Choice {
-  const raw = object(value, ['value', 'label']);
-  return { value: identifier(raw.value), label: label(raw.label) };
+  const raw = optionalObject(value, ['value', 'label'], ['code', 'lang', 'group']);
+  let code: string | undefined;
+  if (Object.hasOwn(raw, 'code')) {
+    code = text(raw.code, CODE_CHARACTERS * 4);
+    let points = 0;
+    for (const _character of code) if (++points > CODE_CHARACTERS) invalid();
+  }
+  return {
+    value: identifier(raw.value), label: label(raw.label),
+    ...(code === undefined ? {} : { code }),
+    ...(Object.hasOwn(raw, 'lang') ? { lang: questionText(raw.lang, 40, false) } : {}),
+    ...(Object.hasOwn(raw, 'group') ? { group: label(raw.group) } : {}),
+  };
+}
+
+export function choiceGroups(options: Choice[]): { group?: string; options: Choice[] }[] {
+  const groups: { group?: string; options: Choice[] }[] = [];
+  for (const option of options) {
+    const last = groups.at(-1);
+    if (last && last.group === option.group) last.options.push(option);
+    else groups.push({ group: option.group, options: [option] });
+  }
+  return groups;
 }
 
 function choiceId(value: unknown, accepted: Set<string>): string {
@@ -142,7 +170,7 @@ function question(value: unknown): Question {
     case 'text': break;
     case 'edit': optional.push('text', 'rows', 'mono'); break;
     case 'single':
-    case 'multi': required.push('options'); break;
+    case 'multi': required.push('options'); optional.push('preview', 'thumb'); break;
     case 'rank': required.push('options'); optional.push('default'); break;
     case 'table':
       required.push('options', 'rows');
@@ -172,7 +200,17 @@ function question(value: unknown): Question {
     };
   }
   const options = unique(boundedArray(raw.options, 1, CHOICE_COUNT).map(choice), item => item.value);
-  if (kind === 'single' || kind === 'multi') return { ...common, type: kind, options };
+  if (kind === 'single' || kind === 'multi') {
+    const preview = raw.preview;
+    if (Object.hasOwn(raw, 'preview') && preview !== 'inline' && preview !== 'side') invalid();
+    return {
+      ...common, type: kind, options,
+      ...(preview === 'inline' || preview === 'side' ? { preview } : {}),
+      ...(Object.hasOwn(raw, 'thumb') ? { thumb: integer(raw.thumb, 20, 2000) } : {}),
+    };
+  }
+  if (options.some(option => option.code !== undefined || option.lang !== undefined ||
+    (kind === 'rank' && option.group !== undefined))) invalid();
   const accepted = new Set(options.map(item => item.value));
   if (kind === 'rank') {
     return {

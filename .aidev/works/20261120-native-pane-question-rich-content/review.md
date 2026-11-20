@@ -13,3 +13,6 @@
 
 - T1 R1 [must] 空の任意 `text` をRustとVueの両方で条件から外し、明示の空文字と省略を共通fixtureで試した。 [conv:-]
 - T1 R2 · 指摘0件。
+- T2 R1 [should] 横のコード枠へTab移動する際は、フォーカスしていた候補を維持する。 [conv:e2e-observe-browser]
+- T2 R1 [should] diffの色分けは連続する同じ色をまとめて最大256要素に制限し、残りの本文も文字として表示する。 [conv:-]
+- T2 R2 · 指摘0件。

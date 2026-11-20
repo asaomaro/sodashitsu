@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
-  initialQuestionAnswers, visibleQuestions, type Question, type QuestionAnswer, type QuestionAnswers,
+  choiceGroups, initialQuestionAnswers, visibleQuestions, type ChoiceQuestion, type Question, type QuestionAnswer, type QuestionAnswers,
   type QuestionOrigin, type TableAnswer,
 } from '../pane-questions';
+import PaneQuestionChoices from './PaneQuestionChoices.vue';
 import type { QuestionView } from '../question-screen';
 import type { UUID } from '../protocol';
 
@@ -68,6 +69,10 @@ function toggle(id: string, option: string, selected: boolean): void {
   const choices = Array.isArray(answer) ? answer : [];
   const next = selected ? [...choices, option] : choices.filter(value => value !== option);
   update(id, next.length ? next : undefined);
+}
+
+function hasChoicePresentation(field: ChoiceQuestion): boolean {
+  return field.options.some(option => option.code !== undefined || option.group !== undefined);
 }
 
 type RankQuestion = Extract<Question, { type: 'rank' }>;
@@ -225,6 +230,14 @@ onBeforeUnmount(() => dialog.value?.close());
           :value="value(field.id)"
           @input="update(field.id, ($event.target as HTMLTextAreaElement).value)"
         />
+        <PaneQuestionChoices
+          v-else-if="(field.type === 'single' || field.type === 'multi') && hasChoicePresentation(field)"
+          :field="field"
+          :answer="draft[field.id]"
+          :description="field.help ? `pane-question-help-${index}` : undefined"
+          @pick="value => update(field.id, value)"
+          @toggle="(value, selected) => toggle(field.id, value, selected)"
+        />
         <select
           v-else-if="field.type === 'single'"
           :aria-label="field.label"
@@ -293,7 +306,7 @@ onBeforeUnmount(() => dialog.value?.close());
                         :checked="tablePick(field.id, row.value) === choice.value"
                         @change="updateTable(field.id, row.value, choice.value)"
                       >
-                      <span>{{ choice.label }}</span>
+                      <span>{{ choice.label }}<small v-if="choice.group"> · {{ choice.group }}</small></span>
                     </label>
                   </div>
                   <select
@@ -302,14 +315,21 @@ onBeforeUnmount(() => dialog.value?.close());
                     :value="tablePick(field.id, row.value)"
                     @change="updateTable(field.id, row.value, ($event.target as HTMLSelectElement).value)"
                   >
-                    <option v-for="choice in field.options" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                    <template v-for="(block, blockIndex) in choiceGroups(field.options)" :key="blockIndex">
+                      <optgroup v-if="block.group" :label="block.group">
+                        <option v-for="choice in block.options" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                      </optgroup>
+                      <template v-else>
+                        <option v-for="choice in block.options" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                      </template>
+                    </template>
                   </select>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <label v-for="choice in field.type === 'multi' ? field.options : []" :key="choice.value" class="pane-question-choice">
+        <label v-for="choice in field.type === 'multi' && !hasChoicePresentation(field) ? field.options : []" :key="choice.value" class="pane-question-choice">
           <input
             type="checkbox"
             :checked="checked(field.id, choice.value)"

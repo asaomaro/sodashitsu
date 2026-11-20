@@ -19,7 +19,7 @@
       依存: なし
       AC: AC1, AC-I1, AC-I2, AC-I4
       点検: ワイヤ形式、後続・隠れた条件、定義順と回答の一致。固定TS fixtureを参照したRust/Vue共通例、実CLI、Chromiumの入力とフォーカス。
-- [ ] T2: 選択肢のコード・diffと、添付を受け付ける入力定義・公開定義の契約を作る。
+- [x] T2: 選択肢のコード・diffと、添付を受け付ける入力定義・公開定義の契約を作る。
       対象: `crates/protocol/src/pane_question.rs` RawForm、`crates/sodactl/src/pane_question.rs` open、`web/src/pane-questions.ts` choice / 調査「メディアの境界と所有」
       依存: T1
       AC: AC2, AC3, AC4, AC-I5

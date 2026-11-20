@@ -43,7 +43,7 @@ mod linux {
     use crate::pane_invocation::linux::scope;
     use sodashitsu_protocol::{
         pane_invocation::{Operation, Reply, Request},
-        pane_question::{FORM_BYTES, Form, Open, Outcome, RESULT_LINE_BYTES},
+        pane_question::{Definition, FORM_BYTES, Open, Outcome, RESULT_LINE_BYTES},
     };
     use std::{
         io::{self, Read, Write},
@@ -69,8 +69,12 @@ mod linux {
             .take(FORM_BYTES as u64 + 1)
             .read_to_end(&mut definition)
             .map_err(Failure::io)?;
-        let form = Form::parse(&definition)
+        let (form, sources) = Definition::parse(&definition)
+            .map(Definition::into_parts)
             .map_err(|_| Failure::input("invalid pane question definition"))?;
+        if !sources.is_empty() {
+            return Err(Failure::input("invalid pane question definition"));
+        }
         let open =
             Open::new(timeout_ms, form).map_err(|_| Failure::input("invalid question timeout"))?;
         let bytes = open

@@ -82,10 +82,28 @@ describe('pane questions wire', () => {
     const large = Array.from({ length: 12 }, (_, i) => ({
       ...fields[1],
       id: `long${i}`,
-      options: Array.from({ length: 20 }, (_, option) => ({ value: `opt${option}`, label: 'a'.repeat(256) })),
+      options: Array.from({ length: 20 }, (_, option) => ({
+        value: `opt${option}`, label: 'a'.repeat(256), code: '👩'.repeat(400),
+      })),
       help: 'x\n'.repeat(512),
     }));
     expect(() => open(large)).toThrow(ProtocolError);
+  });
+
+  it('reads the larger form and validates choice preview data without changing answer limits', () => {
+    const code = '📃'.repeat(50_000);
+    const field = {
+      ...fields[1], preview: 'side', thumb: 2000,
+      options: [{ ...options[0], code, lang: 'diff', group: '提出案' }, options[1]],
+    };
+    expect(open([field]).form.questions[0]).toEqual(field);
+    for (const invalid of [
+      { ...field, thumb: 2001 }, { ...field, preview: 'popup' },
+      { ...field, options: [{ ...field.options[0], code: code + 'x' }] },
+      { ...field, options: [{ ...field.options[0], image: '/source.png' }] },
+      { ...field, options: [{ ...field.options[0], code: null }] },
+      { ...field, options: [{ ...field.options[0], lang: 'a'.repeat(41) }] },
+    ]) expect(() => open([invalid])).toThrow(ProtocolError);
   });
 
   it('validates optional and required answers, never applying special object keys', () => {
