@@ -45,6 +45,8 @@ pub(super) struct Broker {
     owner: OnceLock<owner::Owner>,
     files: Arc<StateFiles>,
     operator_io: Arc<operator::ProjectIo>,
+    #[cfg(target_os = "linux")]
+    operator_exec: Arc<operator::ExecJobs>,
     hub: OnceLock<super::panes::TaskHandle>,
     #[cfg(all(test, target_os = "linux"))]
     prepared_gate: Mutex<Option<Arc<tests::Gate>>>,
@@ -136,6 +138,15 @@ impl Broker {
         agent_env: BTreeMap<OsString, OsString>,
     ) -> Result<Arc<Self>> {
         let (send, receive) = mpsc::channel(limits::IO_QUEUE);
+        #[cfg(target_os = "linux")]
+        let operator_exec = Arc::new(operator::ExecJobs::new(
+            search_path.clone(),
+            agent_env
+                .get(std::ffi::OsStr::new("HOME"))
+                .map(std::path::PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| "/".into()),
+        ));
         let broker = Arc::new(Self {
             source,
             clients,
@@ -148,6 +159,8 @@ impl Broker {
             owner: OnceLock::new(),
             files,
             operator_io: Arc::new(operator::ProjectIo::new()),
+            #[cfg(target_os = "linux")]
+            operator_exec,
             hub: OnceLock::new(),
             #[cfg(all(test, target_os = "linux"))]
             prepared_gate: Mutex::new(None),

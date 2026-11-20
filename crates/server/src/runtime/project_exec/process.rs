@@ -5,6 +5,9 @@ use nix::{
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
 use sodashitsu_persist::{Error, Kind, operation::Context};
+use sodashitsu_tasks::machine_operator::project_exec::{
+    CommandText as Script, OUTPUT_BYTES as OUTPUT_LIMIT,
+};
 use std::{
     ffi::OsStr,
     io::{ErrorKind, Read},
@@ -17,24 +20,10 @@ use std::{
     time::Duration,
 };
 
-const COMMAND_LIMIT: usize = 16 * 1024;
-const OUTPUT_LIMIT: usize = 64 * 1024;
 const WAIT_MS: u16 = 20;
 
-pub(super) struct Script(String);
-
-impl Script {
-    pub(super) fn new(command: String) -> Result<Self, Failure> {
-        if command.len() > COMMAND_LIMIT || command.trim().is_empty() || command.contains('\0') {
-            return Err(Failure::InvalidCommand);
-        }
-        Ok(Self(command))
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
-    InvalidCommand,
+pub(in crate::runtime) enum Failure {
     Start(Error),
     Capture,
     Cleanup,
@@ -42,7 +31,7 @@ pub(super) enum Failure {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Termination {
+pub(in crate::runtime) enum Termination {
     Exited(i32),
     Signalled(i32),
     Cancelled,
@@ -50,13 +39,13 @@ pub(super) enum Termination {
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Output {
+pub(in crate::runtime) struct Output {
     pub text: String,
     pub truncated: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Completion {
+pub(in crate::runtime) struct Completion {
     pub termination: Termination,
     pub stdout: Output,
     pub stderr: Output,
@@ -100,7 +89,7 @@ fn run_shell(
 ) -> Result<Completion, Failure> {
     let mut command = Command::new(shell);
     command
-        .args(["-c", &script.0])
+        .args(["-c", script.as_str()])
         .env_clear()
         .env("PATH", path)
         .env("HOME", home)

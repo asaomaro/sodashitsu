@@ -4,6 +4,7 @@ use sodashitsu_persist::{
     file::{DirectoryPolicy, ParentDir},
     operation::OperationPool,
 };
+use sodashitsu_tasks::{Error as WireError, machine_operator::project_exec::COMMAND_BYTES};
 use std::{fs, path::PathBuf};
 use tokio::sync::oneshot;
 
@@ -13,7 +14,7 @@ async fn run_in(
     shell: Option<PathBuf>,
     timeout: Duration,
 ) -> Result<Completion, Failure> {
-    let script = Script::new(script.into())?;
+    let script = Script::new(script.into()).unwrap();
     let root = dir.to_owned();
     let (send, receive) = oneshot::channel();
     let operation = OperationPool::new()
@@ -43,14 +44,12 @@ async fn run_in(
 
 #[test]
 fn rejects_empty_nul_and_oversized_scripts() {
-    for script in [
-        " \n".into(),
-        "echo\0secret".into(),
-        "犬".repeat(COMMAND_LIMIT / 3 + 1),
-    ] {
-        assert_eq!(Script::new(script).err(), Some(Failure::InvalidCommand));
+    for script in [" \n", "echo\0secret"] {
+        assert_eq!(Script::new(script.into()).err(), Some(WireError::Invalid));
     }
-    assert!(Script::new("x".repeat(COMMAND_LIMIT)).is_ok());
+    let oversized = "犬".repeat(COMMAND_BYTES / 3 + 1).into_boxed_str();
+    assert_eq!(Script::new(oversized).err(), Some(WireError::Limit));
+    assert!(Script::new("x".repeat(COMMAND_BYTES).into_boxed_str()).is_ok());
 }
 
 #[tokio::test]

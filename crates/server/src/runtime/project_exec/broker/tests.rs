@@ -1,5 +1,6 @@
 use super::*;
 use crate::runtime::project_exec::tests::{TestDir, wait_for_file};
+use sodashitsu_persist::operation::CancelDecision;
 use std::{
     fs,
     os::unix::process::CommandExt,
@@ -23,8 +24,9 @@ async fn request(project: &Path, directory: &str, script: &str) -> Request {
         project: project.to_owned(),
         expected,
         directory: RelativePath::parse(directory).unwrap(),
-        script: Script::new(script.to_owned()).unwrap(),
+        script: CommandText::new(script.into()).unwrap(),
         timeout: TIMEOUT,
+        before_launch: None,
         before_spawn: None,
         after_collect: None,
     }

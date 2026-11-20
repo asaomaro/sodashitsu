@@ -30,6 +30,8 @@ use tokio::sync::{Semaphore, oneshot};
 #[cfg(target_os = "linux")]
 mod machine;
 #[cfg(target_os = "linux")]
+pub(super) use machine::project_exec::Jobs as ExecJobs;
+#[cfg(target_os = "linux")]
 mod prompt;
 
 const TTL_MS: u64 = 10 * 60 * 1000;
@@ -92,6 +94,8 @@ pub(super) struct Record {
     prompts: prompt::PromptHistory,
     #[cfg(target_os = "linux")]
     edits: std::collections::VecDeque<machine::project_edit::Document>,
+    #[cfg(target_os = "linux")]
+    executions: Vec<machine::project_exec::Entry>,
 }
 
 #[derive(Clone)]
@@ -177,6 +181,7 @@ impl Record {
             self.activation = None;
             self.prompts = prompt::PromptHistory::default();
             self.edits.clear();
+            self.executions.clear();
         }
         self.project = None;
         self.prepared.take()
@@ -472,6 +477,8 @@ impl Broker {
                         prompts: prompt::PromptHistory::default(),
                         #[cfg(target_os = "linux")]
                         edits: Default::default(),
+                        #[cfg(target_os = "linux")]
+                        executions: Vec::new(),
                     },
                 );
                 permit.send(prepare::QueueJob::Operator(Job {

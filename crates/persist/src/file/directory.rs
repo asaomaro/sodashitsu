@@ -52,21 +52,23 @@ impl<'op> ParentDir<'op> {
         context: &Context,
         command: &mut std::process::Command,
     ) -> Result<std::process::Child> {
-        self.spawn_in_before_launch(context, command, || {})
+        self.spawn_in_checked(context, command, || Ok(()))
     }
 
+    /// Check the caller's live authority after revalidating the pinned cwd.
+    /// A rejected check leaves the command unstarted.
     #[cfg(target_os = "linux")]
-    fn spawn_in_before_launch(
+    pub fn spawn_in_checked(
         &self,
         context: &Context,
         command: &mut std::process::Command,
-        before_launch: impl FnOnce(),
+        before_launch: impl FnOnce() -> Result<()>,
     ) -> Result<std::process::Child> {
         use std::os::fd::AsRawFd;
 
         self.verify_current(context)?;
         command.current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()));
-        before_launch();
+        before_launch()?;
         context.ensure_live()?;
         command.spawn().map_err(|error| io(error, Stage::Open))
     }

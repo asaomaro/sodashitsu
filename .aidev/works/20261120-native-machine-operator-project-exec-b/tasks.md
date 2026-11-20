@@ -6,7 +6,7 @@
   対象: `crates/tasks/src/machine_operator/project_exec.rs` と `machine_operator.rs`。
   点検: scopeと実行ID、開始時だけの入力、出力の各論理上限とJSON上限、状態ごとの応答欄を絞る。
   検証: 完全なID、最大値・複数バイト、相対位置・余分な欄・重複欄、取り違えた応答、最悪のJSONエスケープ。
-- [ ] T2: 保持済み依頼、固定PJと直前認可から非対話実行へ結線する。
+- [x] T2: 保持済み依頼、固定PJと直前認可から非対話実行へ結線する。
   依存: T1
   AC: AC1, AC2, AC3
   対象: `runtime/project_exec` と `runtime/tasks/operator/machine`、仕事の終了を持つ `runtime/tasks/owner.rs`。

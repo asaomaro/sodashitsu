@@ -71,6 +71,8 @@ pub(super) struct Records {
     pub values: BTreeMap<Uuid, Record>,
     pub operators: BTreeMap<Id, operator::Record>,
     pub closed: bool,
+    #[cfg(target_os = "linux")]
+    pub(super) operator_exec_order: u64,
 }
 
 impl Records {

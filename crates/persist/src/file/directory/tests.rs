@@ -107,9 +107,10 @@ async fn rejects_stop_after_directory_verification() {
                 let root = ParentDir::open(context, &project)?;
                 let mut command = Command::new("/usr/bin/touch");
                 command.arg("launched");
-                let child = root.spawn_in_before_launch(context, &mut command, || {
+                let child = root.spawn_in_checked(context, &mut command, || {
                     entered.send(()).unwrap();
                     release.recv_timeout(Duration::from_secs(5)).unwrap();
+                    Ok(())
                 });
                 let stopped = match child {
                     Ok(mut child) => {

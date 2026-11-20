@@ -10,6 +10,7 @@ use sodashitsu_tasks::{
 use subtle::ConstantTimeEq;
 
 pub(super) mod project_edit;
+pub(in crate::runtime::tasks) mod project_exec;
 mod project_git_commit_diff;
 mod project_git_history;
 mod project_git_status;
@@ -73,6 +74,7 @@ impl Record {
                 self.claimed = None;
                 self.prompts.retire_on_disconnect();
                 self.edits.clear();
+                self.executions.clear();
             } else {
                 self.invalidate_project();
             }

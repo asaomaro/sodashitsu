@@ -1,9 +1,10 @@
-use super::process::{self, Completion, Script, Termination};
+use super::process::{self, Completion, Termination};
 use sodashitsu_persist::{
     Error as PersistError, Kind, Stage,
     file::ParentDir,
-    operation::{CancelCause, CancelDecision, Context, Operation, OperationPool, Outcome},
+    operation::{CancelCause, Cancellation, Context, Operation, OperationPool, Outcome},
 };
+use sodashitsu_tasks::machine_operator::project_exec::{CommandText, MAX_TIMEOUT};
 use sodashitsu_workspace_files::{self as workspace, ProjectInstance, RelativePath};
 use std::{
     ffi::OsString,
@@ -16,13 +17,13 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-const MAX_TIMEOUT: Duration = Duration::from_secs(300);
 type Result<T> = std::result::Result<T, Failure>;
+type BeforeLaunch = Box<dyn FnOnce() -> crate::runtime::Result<()> + Send>;
 #[cfg(test)]
 type CollectHook = Box<dyn FnOnce(Result<Completion>) -> Result<Completion> + Send>;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(in crate::runtime) enum Failure {
     InvalidTimeout,
     CleanupUnconfirmed,
     Pool(PersistError),
@@ -33,19 +34,20 @@ pub(super) enum Failure {
     Worker(PersistError),
 }
 
-pub(super) struct Request {
+pub(in crate::runtime) struct Request {
     pub project: PathBuf,
     pub expected: ProjectInstance,
     pub directory: RelativePath,
-    pub script: Script,
+    pub script: CommandText,
     pub timeout: Duration,
+    pub before_launch: Option<BeforeLaunch>,
     #[cfg(test)]
     pub before_spawn: Option<Box<dyn FnOnce() + Send>>,
     #[cfg(test)]
     pub after_collect: Option<CollectHook>,
 }
 
-pub(super) struct Executor {
+pub(in crate::runtime) struct Executor {
     pool: OperationPool,
     path: OsString,
     home: PathBuf,
@@ -53,7 +55,7 @@ pub(super) struct Executor {
 }
 
 impl Executor {
-    pub(super) fn new(path: OsString, home: PathBuf) -> Self {
+    pub(in crate::runtime) fn new(path: OsString, home: PathBuf) -> Self {
         Self {
             pool: OperationPool::new(),
             path,
@@ -62,7 +64,7 @@ impl Executor {
         }
     }
 
-    pub(super) fn start(&self, request: Request) -> Result<Execution> {
+    pub(in crate::runtime) fn start(&self, request: Request) -> Result<Execution> {
         if request.timeout.is_zero() || request.timeout > MAX_TIMEOUT {
             return Err(Failure::InvalidTimeout);
         }
@@ -99,23 +101,33 @@ impl Executor {
             .map_err(Failure::Pool)?;
         Ok(Execution { owner, receive })
     }
+
+    pub(in crate::runtime) fn cleanup_confirmed(&self) -> bool {
+        !self.cleanup_unconfirmed.load(Ordering::Acquire)
+    }
 }
 
-pub(super) struct Execution {
+pub(in crate::runtime) struct Execution {
     owner: Operation<()>,
     receive: oneshot::Receiver<Result<Completion>>,
 }
 
 impl Execution {
-    pub(super) fn cancel(&self) -> CancelDecision {
-        self.owner.cancellation().cancel()
+    pub(in crate::runtime) fn control(&self) -> Cancellation {
+        self.owner.cancellation()
     }
 
+    #[cfg(test)]
+    fn cancel(&self) -> sodashitsu_persist::operation::CancelDecision {
+        self.control().cancel()
+    }
+
+    #[cfg(test)]
     pub(super) async fn settled(&self) {
-        self.owner.cancellation().settled().await;
+        self.control().settled().await;
     }
 
-    pub(super) async fn wait(self) -> Result<Completion> {
+    pub(in crate::runtime) async fn wait(self) -> Result<Completion> {
         let cancellation = self.owner.cancellation();
         let outcome = self.owner.wait().await;
         let settled = cancellation.settled().await;
@@ -188,7 +200,12 @@ fn run_pinned(
     ensure_cleanup(cleanup_unconfirmed)?;
     let cwd = directories.last().expect("pinned root");
     process::run(context, &request.script, path, home, |command| {
-        cwd.spawn_in(context, command)
+        cwd.spawn_in_checked(context, command, || {
+            if let Some(authorize) = request.before_launch {
+                authorize().map_err(|_| PersistError::new(Kind::ConditionChanged, Stage::Open))?;
+            }
+            Ok(())
+        })
     })
     .map_err(Failure::Process)
 }
