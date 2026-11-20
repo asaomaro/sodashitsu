@@ -93,3 +93,34 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ## T1 正例
 
 編集・観測・実行を含む machine_launch の24件が成功した。実 sodactl が必要な既存2件は別の配布ビルドで実行する。
+
+## T2 MCPの単体試験
+
+MCPの14試験が成功。512 KiBの全バイトがエスケープされる値を既存のペイン型とMCPの両方で往復させ、128 KiBの他操作と通知の境界も確認した。旧入力フレーム上限で最大値の試験が失敗し、ソースを復元して cmp で確認した。
+
+```text
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.84s
+     Running unittests src/main.rs (target/debug/build/sodactl/db36430f9b56021c/out/sodactl-db36430f9b56021c)
+
+running 1 test
+test work_mcp::tests::edit::escaped_edit_text_round_trips_in_a_single_response ... FAILED
+
+failures:
+
+---- work_mcp::tests::edit::escaped_edit_text_round_trips_in_a_single_response stdout ----
+
+thread 'work_mcp::tests::edit::escaped_edit_text_round_trips_in_a_single_response' (2204538) panicked at crates/sodactl/src/work_mcp/tests/edit.rs:65:5:
+assertion `left == right` failed
+  left: [Save, Read, Status]
+ right: [Save, Save, Read, Status]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    work_mcp::tests::edit::escaped_edit_text_round_trips_in_a_single_response
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```

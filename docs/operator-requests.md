@@ -249,3 +249,15 @@ Linuxで別マシンの依頼を引き受けて起動したCodexまたはClaude 
 | `git / show` | 完全なSHA-1またはSHA-256の `commit_id` と、任意の `path` |
 
 `path` はBのプロジェクトからの相対ファイル名です。省略すると固定範囲全体を比較します。形式が正しいコミットIDでも、履歴の固定範囲に含まれなければ `commit_not_found` になります。ツールのテキスト結果と取得範囲は、同梱CLIの対応するGit操作と共通です。
+
+同じ `remote_work` から、固定プロジェクトの既存ファイルを版付きで編集できます。
+
+| 操作 | 引数 |
+| --- | --- |
+| `edit / read` | 相対ファイルの `path` |
+| `edit / save` | `path`、読み取りで得た `document_id` と `version`、置き換える本文の `text` |
+| `edit / status` | `path` と同じ `document_id` |
+
+最初に `{"operation":"edit","action":"read","path":"task.md"}` を呼び出します。編集可能なファイルでは、返った票と版を保存に指定できます。本文は空を含むUTF-8で512 KiBまでです。管理用など編集できない位置では、読み取りの `document_id` は `null` です。
+
+保存の通信が途切れて `outcome_unknown` が返った場合は、同じ担当の認可と回線が有効な間に同じ票の `status` を呼び出してください。MCPは保存を自動で再送しません。結果と同時処理枠は同梱CLIの版付き編集と共通です。

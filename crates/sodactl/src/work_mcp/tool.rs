@@ -2,12 +2,14 @@ use super::{Fault, INVALID_PARAMS};
 use crate::project_read::{FileObservation, GitObservation};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sodashitsu_workspace_files::{Id, RelativePath, limits, pane_exec as wire};
+use sodashitsu_workspace_files::{Id, RelativePath, limits, pane_edit, pane_exec as wire};
 
+mod edit;
 mod file;
 mod git;
 
 pub(super) enum Input {
+    Edit(pane_edit::Request),
     Exec(wire::Request),
     File(FileObservation),
     Git(GitObservation),
@@ -22,16 +24,16 @@ pub(super) fn list() -> Value {
     json!({
         "tools":[{
             "name":NAME,
-            "description":"Read or search files, inspect Git, and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
+            "description":"Read, search or edit files, inspect Git, and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
             "inputSchema":{
                 "type":"object",
                 "required":["operation","action"],
                 "additionalProperties":false,
                 "properties":{
-                    "operation":{"type":"string","enum":["exec","file","git"]},
+                    "operation":{"type":"string","enum":["exec","file","git","edit"]},
                     "action":{
-                        "type":"string","enum":["start","status","cancel","read","list","search","history","diff","show"],
-                        "description":"For exec use start, status or cancel. For file use read, list or search. For git use status, history, diff or show. Include only fields for the selected action.",
+                        "type":"string","enum":["start","status","cancel","read","list","search","history","diff","show","save"],
+                        "description":"For exec use start, status or cancel. For file use read, list or search. For git use status, history, diff or show. For edit use read, save or status. If a save receipt is lost, check status with the same document ID. Include only fields for the selected action.",
                     },
                     "exec_id":{
                         "type":"string","format":"uuid",
@@ -52,7 +54,19 @@ pub(super) fn list() -> Value {
                     },
                     "path":{
                         "type":"string",
-                        "description":"Required UTF-8 project-relative path for file read. For file list or search, an omitted or empty path selects the project root. For git diff or show, an omitted path selects the entire fixed project.",
+                        "description":"Required UTF-8 project-relative file path for file read and every edit action. For file list or search, an omitted or empty path selects the project root. For git diff or show, an omitted path selects the entire fixed project.",
+                    },
+                    "document_id":{
+                        "type":"string","format":"uuid",
+                        "description":"Required for edit save and status. Use the document ID returned by edit read.",
+                    },
+                    "version":{
+                        "type":"string","pattern":"^[0-9a-f]{64}$",
+                        "description":"Required for edit save. Use the SHA-256 version returned by edit read.",
+                    },
+                    "text":{
+                        "type":"string","maxLength":limits::TEXT_BYTES,
+                        "description":"Required for edit save. Complete UTF-8 replacement content, up to 512 KiB in bytes, no NUL. Empty text is allowed.",
                     },
                     "query":{
                         "type":"string","minLength":1,"maxLength":limits::QUERY_BYTES,
@@ -144,11 +158,18 @@ fn operation(value: Value) -> Option<Input> {
     let operation = arguments.remove("operation")?;
     let arguments = Value::Object(arguments);
     match operation.as_str()? {
+        "edit" => edit::parse(arguments).map(Input::Edit),
         "exec" => execution(arguments).map(Input::Exec),
         "file" => file::parse(arguments).map(Input::File),
         "git" => git::parse(arguments).map(Input::Git),
         _ => None,
     }
+}
+
+pub(super) fn is_edit_save(params: &Value) -> bool {
+    params["name"].as_str() == Some(NAME)
+        && params["arguments"]["operation"].as_str() == Some("edit")
+        && params["arguments"]["action"].as_str() == Some("save")
 }
 
 pub(super) fn call(

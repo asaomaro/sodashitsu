@@ -11,10 +11,11 @@ mod tool;
 
 const PROTOCOL: &str = "2025-11-25";
 const INPUT_BYTES: usize = 128 * 1024;
+const SAVE_INPUT_BYTES: usize = sodashitsu_workspace_files::limits::LARGE_BYTES + 16 * 1024;
 // A Git reply can occupy 3 MiB before it is quoted as MCP text.
 const OUTPUT_BYTES: usize = 2 * sodashitsu_protocol::git_history::REPLY_BYTES + 64 * 1024;
 const LIMITS: Limits = Limits {
-    input_bytes: INPUT_BYTES,
+    input_bytes: SAVE_INPUT_BYTES,
     output_bytes: OUTPUT_BYTES,
     max_depth: 16,
     max_nodes: 1024,
@@ -29,6 +30,7 @@ impl Fault {
     }
 }
 
+const INVALID_FRAME: Fault = Fault(-32700, "Invalid JSON frame");
 const INVALID_REQUEST: Fault = Fault(-32600, "Invalid request");
 const INVALID_PARAMS: Fault = Fault(-32602, "Invalid params");
 const NOT_INITIALIZED: Fault = Fault(-32000, "Initialize first");
@@ -86,19 +88,30 @@ impl Session {
         item: LineItem,
         exchange: &mut impl FnMut(tool::Input) -> (Value, bool),
     ) -> Option<Value> {
-        let input = match item {
-            LineItem::Line { text, .. } => document::parse(text.as_bytes(), LIMITS),
-            LineItem::TooLong { .. } | LineItem::BadUtf8 { .. } => {
-                return Some(Fault(-32700, "Invalid JSON frame").reply(Value::Null));
-            }
+        let LineItem::Line { text, bytes } = item else {
+            return Some(INVALID_FRAME.reply(Value::Null));
         };
-        let request = match input {
+        let large = bytes > INPUT_BYTES;
+        if large && *self != Self::Ready {
+            return Some(INVALID_FRAME.reply(Value::Null));
+        }
+        let request = match document::parse(text.as_bytes(), LIMITS) {
+            Ok(value) => Request::parse(value),
+            Err(_) if large => return Some(INVALID_FRAME.reply(Value::Null)),
             Err(_) => return Some(Fault(-32700, "Parse error").reply(Value::Null)),
-            Ok(value) => match Request::parse(value) {
-                Ok(request) => request,
-                Err(id) => return Some(INVALID_REQUEST.reply(id.unwrap_or(Value::Null))),
-            },
         };
+        let request = match request {
+            Ok(request) => request,
+            Err(_) if large => return Some(INVALID_FRAME.reply(Value::Null)),
+            Err(id) => return Some(INVALID_REQUEST.reply(id.unwrap_or(Value::Null))),
+        };
+        if large
+            && !(request.id.is_some()
+                && request.method == "tools/call"
+                && request.params.as_ref().is_some_and(tool::is_edit_save))
+        {
+            return Some(INVALID_FRAME.reply(Value::Null));
+        }
         let Some(id) = request.id else {
             if *self == Self::AwaitingNotice
                 && request.method == "notifications/initialized"
@@ -181,7 +194,7 @@ fn serve(
     mut exchange: impl FnMut(tool::Input) -> (Value, bool),
 ) -> io::Result<()> {
     let mut session = Session::default();
-    let mut lines = LineReader::new(INPUT_BYTES).expect("MCP line limit");
+    let mut lines = LineReader::new(SAVE_INPUT_BYTES).expect("MCP line limit");
     let mut chunk = [0; 4096];
     loop {
         let bytes = input.read(&mut chunk)?;
@@ -212,6 +225,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     serve(io::stdin().lock(), io::stdout().lock(), |request| {
         runtime.block_on(async move {
             let output = match request {
+                tool::Input::Edit(request) => project_read::observe_edit(request).await,
                 tool::Input::Exec(request) => return project_exec::receipt(request).await,
                 tool::Input::File(query) => project_read::observe_files(query).await,
                 tool::Input::Git(query) => project_read::observe_git(query).await,

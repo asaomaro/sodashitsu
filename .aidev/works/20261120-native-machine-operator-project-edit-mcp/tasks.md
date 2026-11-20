@@ -6,7 +6,7 @@
   対象: crates/server/src/runtime/pane_invocation/project_read.rs と既存の実ペイン競合試験。
   点検: 0バイト、部分出力、既存の保存の確定/不明、回線/run失効。
   検証: 正常な編集用B応答と保存受付を公開直前に止め、実ログアウト後は読取り・照会は stale_pane、保存は outcome_unknown だけになる。保持認可中のB由来拒否・未送信は従来の応答を維持する。部分応答は実ソケットで1バイトの後に追記せず閉じる。Bの保存結果を別にディスクで確認する。
-- [ ] T2: 版付き編集の入力を同梱MCPと固定Bへ結線する。
+- [x] T2: 版付き編集の入力を同梱MCPと固定Bへ結線する。
   依存: T1
   AC: AC1, AC2, AC3
   対象: crates/sodactl/src/{project_read,work_mcp}、docs/operator-requests.md。

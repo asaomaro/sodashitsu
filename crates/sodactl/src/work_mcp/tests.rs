@@ -1,6 +1,7 @@
 use super::*;
 use sodashitsu_workspace_files::pane_exec as wire;
 
+mod edit;
 mod git;
 
 fn initialize(id: Value, revision: &str) -> Value {
@@ -100,27 +101,34 @@ fn tools_list_exposes_one_object_usable_by_both_engines() {
             "command",
             "commit_id",
             "cwd",
+            "document_id",
             "exec_id",
             "mode",
             "operation",
             "path",
             "query",
             "staged",
-            "timeout_ms"
+            "text",
+            "timeout_ms",
+            "version"
         ]
     );
-    assert_eq!(fields["operation"]["enum"], json!(["exec", "file", "git"]));
+    assert_eq!(
+        fields["operation"]["enum"],
+        json!(["exec", "file", "git", "edit"])
+    );
     assert_eq!(
         fields["action"]["enum"],
         json!([
-            "start", "status", "cancel", "read", "list", "search", "history", "diff", "show"
+            "start", "status", "cancel", "read", "list", "search", "history", "diff", "show",
+            "save"
         ])
     );
 }
 
 #[test]
 fn malformed_frames_are_bounded_and_cannot_turn_into_requests() {
-    let mut input = vec![b' '; INPUT_BYTES + 1];
+    let mut input = vec![b' '; SAVE_INPUT_BYTES + 1];
     input.push(b'\n');
     input.extend_from_slice(b"\xff\n");
     input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"id\":2,\"method\":\"ping\"}\n");
