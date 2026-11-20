@@ -1,6 +1,6 @@
 # タスク — 接続先の担当用コマンドの受付・照会・停止
 
-- [ ] T1: 端末専用の開始・照会・停止と応答のRust文書型を作る。
+- [x] T1: 端末専用の開始・照会・停止と応答のRust文書型を作る。
   依存: なし
   AC: AC1, AC2, AC3
   対象: `crates/tasks/src/machine_operator/project_exec.rs` と `machine_operator.rs`。
