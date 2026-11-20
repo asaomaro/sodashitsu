@@ -2,6 +2,7 @@
 mod claude;
 mod codex;
 pub mod conversation;
+pub mod history;
 #[cfg(target_os = "linux")]
 mod source;
 pub use claude::Claude;

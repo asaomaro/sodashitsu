@@ -26,11 +26,11 @@ pub struct PageContent {
     pub partial: bool,
 }
 
-fn text_at_limit(text: &str) -> (&str, bool) {
+pub(crate) fn text_at_limit(text: &str, limit: usize) -> (&str, bool) {
     let mut units = 0;
     for (index, ch) in text.char_indices() {
         units += ch.len_utf16();
-        if units > TEXT_UNITS {
+        if units > limit {
             return (&text[..index], true);
         }
     }
@@ -48,7 +48,7 @@ fn metadata_marker(value: &Value) -> bool {
     }
 }
 
-fn record(
+pub(crate) fn record(
     value: &Value,
     engine: Engine,
     session: &SessionId,
@@ -95,7 +95,7 @@ fn record(
     {
         return None;
     }
-    let (text, shortened) = text_at_limit(text);
+    let (text, shortened) = text_at_limit(text, TEXT_UNITS);
     let at = value["timestamp"]
         .as_str()
         .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned());

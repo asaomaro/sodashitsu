@@ -6,7 +6,7 @@ TypeScriptの一覧・見出し・再開引数を現行Rustの記録とPTYに結
 
 ## タスク
 
-- [ ] T1: 履歴要求・一覧と再開の公開型、先頭行から見出しとcwdを求める抽出を追加する。
+- [x] T1: 履歴要求・一覧と再開の公開型、先頭行から見出しとcwdを求める抽出を追加する。
       対象: `crates/protocol/src/agent_conversation.rs` と `agent_report.rs`、新しい履歴型、`crates/agent-usage/src/conversation.rs::record`。 [固定TypeScriptのタイトルと型](research.md#判明した事実)
       依存: なし
       AC: AC1

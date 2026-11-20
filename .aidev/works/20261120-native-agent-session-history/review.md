@@ -18,3 +18,8 @@
 - tasks R1 [should] 構造保存後・起動確定前の二種類の差し替えで実runと元ペインを観測する。 [conv:-]
 - tasks R1 [should] Bの送信・起動確定とAの復路を別々に止め、古いスコープを再利用する。 [conv:-]
 - tasks R2 · 指摘0件。
+
+## タスク点検ログ
+
+- T1 R1 [should] 同じ検証済みの会話ID型を一覧の行と再開の入力に使い、フラグと同じ形の識別子を作れないようにした。 [conv:regression-negative-control]
+- T1 R2 · 指摘0件。
