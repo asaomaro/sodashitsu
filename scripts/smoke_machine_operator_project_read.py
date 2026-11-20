@@ -73,6 +73,7 @@ evidence = {{'git': work_call('git', 'status'), 'a_git': a_git, 'a_patch': a_pat
              'git_staged': work_call('git', 'diff', '--staged'),
              'git_staged_nested': work_call('git', 'diff', '--staged', cwd='docs'),
              'git_unstaged': work_call('git', 'diff', '--path', {PATH!r}),
+             'git_unstaged_all': work_call('git', 'diff'),
              'git_untracked': work_call('git', 'diff', '--path', 'only-in-b.txt'),
              'read': call('read', '--path', {PATH!r}),
              'root': call('list'),
@@ -276,12 +277,16 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             unstaged = output(calls["git_unstaged"])
             assert unstaged["mode"] == "unstaged" and unstaged["path"] == PATH
             assert unstaged["status"] == "diff" and "接続先の内容" in unstaged["patch"]
+            all_unstaged = output(calls["git_unstaged_all"])
+            assert all_unstaged["mode"] == "unstaged" and all_unstaged["path"] is None
+            assert all_unstaged["status"] == "diff" and "接続先の内容" in all_unstaged["patch"]
+            assert "changed outside the project" not in all_unstaged["patch"]
             untracked = output(calls["git_untracked"])
             assert untracked == {
                 "mode": "unstaged", "path": "only-in-b.txt", "status": "untracked",
                 "patch": "fixture B untracked text",
             }
-            for patch in (staged["patch"], unstaged["patch"]):
+            for patch in (staged["patch"], unstaged["patch"], all_unstaged["patch"]):
                 assert "local-only Git change" not in patch and "outside.txt" not in patch
             assert output(calls["read"]) == {"path": PATH, "text": BODY}
             root_listing = output(calls["root"])
@@ -537,7 +542,7 @@ def main():
                       "git_status_differs_from_local": True, "git_status_excludes_adjacent_changes": True,
                       "git_status_shares_capacity": True, "git_status_refuses_closed_scopes": True,
                       "git_status_refuses_normal_pane": True,
-                      "actual_open_ssh_project_git_worktree_diff_a": True, "git_worktree_diff_cli_cases": 16,
+                      "actual_open_ssh_project_git_worktree_diff_a": True, "git_worktree_diff_cli_cases": 20,
                       "git_worktree_diff_refuses_closed_and_normal": True,
                       "git_worktree_diff_distinct_from_a": True, "git_worktree_diff_cwd_independent": True,
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
