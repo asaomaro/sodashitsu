@@ -1499,10 +1499,67 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0]["id"], initial);
     assert_eq!(commits[0]["subject"], "initial");
+    use sodashitsu_tasks::machine_operator::{Claim, project_git_commit_diff as commit_wire};
+    use sodashitsu_workspace_files::GitObjectId;
+    let commit_request = commit_wire::Request {
+        query: commit_wire::Query {
+            scope: wire::Query {
+                workspace_id,
+                request_id,
+                run_id: location.run,
+                read_id: Id::parse(&id().to_string()).unwrap(),
+            },
+            commit_id: GitObjectId::parse(&initial).unwrap(),
+            path: None,
+        },
+        claim: Claim::new(*request.claim.bytes()).unwrap(),
+    };
+    let body = commit_request.encode().unwrap();
+    let http_commit = json_post(commit_wire::PATH, &body);
+    let response = connection.operator_http(realm, &http_commit).await;
+    let decoded = commit_wire::Reply::parse_for(&commit_request, successful_http_body(&response))
+        .unwrap()
+        .diff()
+        .to_value();
+    assert_eq!(decoded["status"], "diff");
+    let patch = decoded["patch"].as_str().unwrap();
+    assert!(patch.contains("+before") && !patch.contains("outside"));
+    assert!(
+        connection
+            .operator_http(foreign, &http_commit)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    assert!(
+        connection
+            .http(realm, &http_commit)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    for (field, value, expected) in [
+        ("run_id", serde_json::json!(id()), &b"HTTP/1.1 404"[..]),
+        ("path", serde_json::json!("../b"), &b"HTTP/1.1 400"[..]),
+        ("commit_id", serde_json::json!("HEAD"), &b"HTTP/1.1 400"[..]),
+        (
+            "path",
+            serde_json::json!("x".repeat(commit_wire::REQUEST_BYTES)),
+            &b"HTTP/1.1 413"[..],
+        ),
+    ] {
+        let mut input: serde_json::Value = serde_json::from_str(&body).unwrap();
+        input[field] = value;
+        let malformed = json_post(commit_wire::PATH, &input.to_string());
+        assert!(
+            connection
+                .operator_http(realm, &malformed)
+                .await
+                .starts_with(expected)
+        );
+    }
     let shared = f.shared();
     let one = shared.git_history.reserve_project_git().unwrap();
     let two = shared.git_history.reserve_project_git().unwrap();
-    for request in [&http, &diff_http, &history_http] {
+    for request in [&http, &diff_http, &history_http, &http_commit] {
         assert!(
             connection
                 .operator_http(realm, request)
@@ -1512,7 +1569,7 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
     }
     drop((one, two));
 
-    for request in [&http, &diff_http, &history_http] {
+    for request in [&http, &diff_http, &history_http, &http_commit] {
         let (observed, release) = shared
             .extensions
             .tasks()
@@ -1547,7 +1604,7 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&slow_git, fs::Permissions::from_mode(0o700)).unwrap();
     let tasks = shared.extensions.tasks().unwrap();
-    for query in [&diff_http, &history_http] {
+    for query in [&diff_http, &history_http, &http_commit] {
         let (spawned, release) = shared
             .git_history
             .pause_next_project_git_child(slow_git.clone());
@@ -1602,7 +1659,7 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
         fs::remove_dir(&project).unwrap();
         fs::rename(original, &project).unwrap();
     }
-    for request in [&http, &diff_http, &history_http] {
+    for request in [&http, &diff_http, &history_http, &http_commit] {
         assert!(
             connection
                 .operator_http(realm, request)
@@ -1611,6 +1668,44 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
             "the observed project replacement retired the request"
         );
     }
+    let other_request = Id::parse(requests[1]["request_id"].as_str().unwrap()).unwrap();
+    let (claim, location) = connection
+        .launch_operator(realm, workspace_id, other_request)
+        .await;
+    let mut query = commit_request.query;
+    query.scope.request_id = other_request;
+    query.scope.run_id = location.run;
+    query.scope.read_id = Id::parse(&id().to_string()).unwrap();
+    let request = commit_wire::Request { query, claim };
+    let read = json_post(commit_wire::PATH, &request.encode().unwrap());
+    assert!(
+        connection
+            .operator_http(realm, &read)
+            .await
+            .starts_with(b"HTTP/1.1 200")
+    );
+    let (observed, release) = tasks.pause_after_next_operator_git_metadata();
+    {
+        let check = connection.operator_http(realm, &read);
+        tokio::pin!(check);
+        tokio::select! {
+            reply = &mut check => panic!("Commit diff was published before fixed-project verification: {reply:?}"),
+            entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
+        }
+        let original = root.join("previous-project");
+        fs::rename(&project, &original).unwrap();
+        fs::create_dir(&project).unwrap();
+        release.send(()).unwrap();
+        assert!(check.await.starts_with(b"HTTP/1.1 409"));
+        fs::remove_dir(&project).unwrap();
+        fs::rename(original, &project).unwrap();
+    }
+    assert!(
+        connection
+            .operator_http(realm, &read)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
     connection.finish().await;
     f.finish().await;
 }
@@ -1663,6 +1758,40 @@ async fn operator_project_git_history_rechecks_an_absent_repository() {
         reply.history().to_value(),
         serde_json::json!({"status":"history","commits":[],"truncated":false})
     );
+    // Revisit the absence race through the commit-diff adapter as well.
+    std::fs::rename(f.f.root.join(".git"), f.f.root.join("saved-metadata")).unwrap();
+    use sodashitsu_tasks::machine_operator::{Claim, project_git_commit_diff as commit_wire};
+    use sodashitsu_workspace_files::GitObjectId;
+    let diff_request = commit_wire::Request {
+        query: commit_wire::Query {
+            scope: request.query,
+            commit_id: GitObjectId::parse(&"a".repeat(40)).unwrap(),
+            path: None,
+        },
+        claim: Claim::new(*request.claim.bytes()).unwrap(),
+    };
+    let diff_http = json_post(commit_wire::PATH, &diff_request.encode().unwrap());
+    let response = connection.operator_http(realm, &diff_http).await;
+    let reply =
+        commit_wire::Reply::parse_for(&diff_request, successful_http_body(&response)).unwrap();
+    assert_eq!(reply.diff().to_value()["status"], "not_repository");
+    let (observed, release) = tasks.pause_next_operator_observation();
+    {
+        let query = connection.operator_http(realm, &diff_http);
+        tokio::pin!(query);
+        tokio::select! {
+            reply = &mut query => panic!("Commit diff published before rechecking repository absence: {reply:?}"),
+            entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
+        }
+        fixture_git(&f.f.root, &["init", "-b", "main"]);
+        release.send(()).unwrap();
+        assert!(query.await.starts_with(b"HTTP/1.1 409"));
+    }
+    let response = connection.operator_http(realm, &diff_http).await;
+    let reply =
+        commit_wire::Reply::parse_for(&diff_request, successful_http_body(&response)).unwrap();
+    assert_eq!(reply.diff().to_value()["status"], "commit_not_found");
+
     let project = f.f.root.join("project");
     let original = f.f.root.join("old-project");
     let (observed, release) = tasks.pause_after_next_operator_git_metadata();
