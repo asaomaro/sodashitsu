@@ -19,7 +19,7 @@
   点検: 対象の現在版・待機数・取消と回収・許可の失効。
   検証: setと同じ同期区間のカーソルと版から最初の操作を受け取る。画面を保持して待機ソケットだけを切り、前のカーソルから次の操作のみ待つ。listで得た旧版へのsend、版が置き換わった待機、上限、管理設定の解除と旧キューの消失を確認する。sendとwaitのwire契約、ソケット受付、CLIをこのタスクで追加する。
 - [x] T4: 隔離配布ビルドと実Vueで動作を受け入れる。
-  対象: .aidev/config.yml、scripts/smoke、scripts/smoke_pane_invocation.py、web/playwright.pane-display.config.ts、web/tests/pane-display.spec.ts、docs/{sodactl,display}.md、親台帳
+  対象: .aidev/config.yml、scripts/smoke、scripts/smoke_pane_invocation.py、web/playwright.pane-display.config.ts、web/tests/pane-display.spec.ts、web/dist/assets/app.js、docs/{sodactl,display}.md、親台帳
   依存: T1, T2, T3
   AC: AC1, AC2, AC3, AC4
   点検: 全体点検とfresh review。

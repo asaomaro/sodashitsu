@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { submitPolicy } from './display-policy';
-import { create, frames, input, login, root, state, test, type Harness } from './harness';
+import { create, frames, input, login, root, state, status, test, type Harness } from './harness';
 
 const sodactl = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
 const shell = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -133,12 +133,42 @@ test('the served Vue uses the current local display version for actions, reconne
 
   const live = await invoke(page, soda, 'set', 'run-life', '--title', '端末が動作中', '--text', '現在の実行だけ');
   await expect.poll(live).toMatchObject({ code: 0 });
+  const old = (await live())!.value.display as { pane_id: string; id: string; version: string; owner: { run_id: string } };
   const untilExit = surface(page, '端末が動作中');
   await expect(untilExit.frameLocator('iframe').getByText('現在の実行だけ')).toBeVisible();
   await input(page).focus();
   await input(page).pressSequentially('exit');
   await input(page).press('Enter');
   await expect(untilExit).toHaveCount(0);
+  await page.getByRole('button', { name: '起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
+  const run = await status(page, soda, pane);
+  expect(run.run_id).toBeTruthy();
+  expect(run.run_id).not.toBe(old.owner.run_id);
+
+  const connections = wire.received.filter(event => event.event === 'welcome').length;
+  await page.getByRole('button', { name: '再接続', exact: true }).click();
+  await expect.poll(() => wire.received.filter(event => event.event === 'welcome').length).toBeGreaterThan(connections);
+  await expect(page.locator('.connection')).toHaveText('接続済み');
+  const { connection_id } = wire.received.filter(event => event.event === 'welcome').at(-1)!;
+  const current = await invoke(page, soda, 'set', 'run-life', '--title', '新しい実行', '--format', 'html', '--text',
+    '<button data-soda-action="current">現行の操作</button>', '--wait', '--timeout-ms', '12000');
+  const newAction = surface(page, '新しい実行').frameLocator('iframe').getByRole('button', { name: '現行の操作' });
+  await expect(newAction).toBeVisible();
+  // Use the Browser's current connection and ordinary login to attempt the
+  // exact saved target. The new CLI wait must receive only the real new click.
+  const rejection = await page.evaluate(async ({ connection, target, operation }) => {
+    const response = await fetch('/api/v1/displays/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection },
+      body: JSON.stringify({ ...target, operation_id: operation, action: 'stale' }),
+    });
+    return response.status;
+  }, { connection: String(connection_id), target: { pane_id: old.pane_id, id: old.id, version: old.version }, operation: randomUUID() });
+  expect(rejection).toBe(404);
+  await newAction.click();
+  await expect.poll(current).toMatchObject({ code: 0, value: { status: 'event', cursor: 1, event: { action: 'current' } } });
+  expect((await current())!.value.event.id).not.toBe(old.id);
 });
 
 test('the normal display settings control script data in a real iframe alongside a static local display', async ({ page, soda }) => {

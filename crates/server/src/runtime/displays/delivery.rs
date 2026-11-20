@@ -296,6 +296,20 @@ impl ViewLease {
         token: Outbound,
         send: impl FnOnce(&str) -> Result<()>,
     ) -> Result<bool> {
+        self.deliver_inner(
+            token,
+            send,
+            #[cfg(test)]
+            || {},
+        )
+    }
+
+    fn deliver_inner(
+        &self,
+        token: Outbound,
+        send: impl FnOnce(&str) -> Result<()>,
+        #[cfg(test)] before_transport: impl FnOnce(),
+    ) -> Result<bool> {
         let broker = self.broker()?;
         let (kind, fence, context) = {
             let state = broker.state.lock().map_err(|_| Error::Internal)?;
@@ -405,18 +419,24 @@ impl ViewLease {
                     .checked_add(view::ACK_MS)
                     .ok_or(Error::ObservationLimit)?;
                 let encoded = flight.encoded.as_deref().ok_or(Error::Conflict)?;
-                #[cfg(target_os = "linux")]
-                let receipt = match &fence {
-                    Some(fence) => {
-                        hold_pane_authors(&mut fence.pane_authors.values(), || send(encoded))
-                    }
-                    None => match &context {
-                        Some(ViewAuthor::Pane(author)) => author.while_current(|| send(encoded)),
-                        _ => Some(send(encoded)),
-                    },
-                };
-                #[cfg(not(target_os = "linux"))]
-                let receipt = Some(send(encoded));
+                #[cfg(test)]
+                before_transport();
+                let receipt = slot.grant.publish(|| {
+                    #[cfg(target_os = "linux")]
+                    return match &fence {
+                        Some(fence) => {
+                            hold_pane_authors(&mut fence.pane_authors.values(), || send(encoded))
+                        }
+                        None => match &context {
+                            Some(ViewAuthor::Pane(author)) => {
+                                author.while_current(|| send(encoded))
+                            }
+                            _ => Some(send(encoded)),
+                        },
+                    };
+                    #[cfg(not(target_os = "linux"))]
+                    Some(send(encoded))
+                })?;
                 let Some(receipt) = receipt else {
                     return Ok(false);
                 };
@@ -469,5 +489,65 @@ fn hold_pane_authors<'a, T>(
             .while_current(|| hold_pane_authors(authors, send))
             .flatten(),
         None => Some(send()),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod pane_tests {
+    use super::*;
+    use crate::{
+        auth::RevocationSink,
+        runtime::{
+            http::AgentHttpFixture,
+            pane_invocation::{Authenticated, test_reporter::prompt_reporter},
+        },
+    };
+    use sodashitsu_display::Command;
+    use sodashitsu_protocol::pane_invocation::{Capability, Operation, Request, display};
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    #[tokio::test]
+    async fn revoked_real_view_cannot_accept_pane_metadata_after_earlier_grant_check() {
+        let fixture = AgentHttpFixture::new().await;
+        let scope = prompt_reporter(&fixture, fixture.pane, fixture.run).await;
+        let shared = &fixture.server.shared;
+        let request = Request {
+            target: scope.target,
+            capability: Capability::new(*scope.capability.bytes()),
+            operation: Operation::Display(display::Operation::List),
+        };
+        let author = Arc::new(
+            shared
+                .panes
+                .display_author(Authenticated::for_test(
+                    request,
+                    Instant::now() + Duration::from_secs(2),
+                ))
+                .await
+                .unwrap(),
+        );
+        let params = json!({"paneId":author.pane, "name":"live","kind":"panel","format":"text","content":"body"});
+        let command = Command::from_value("display.set", Some(&params)).unwrap();
+        shared.displays.pane_command(author, command).unwrap();
+        let secret = fixture.secret();
+        let client = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let view = shared
+            .displays
+            .attach_view(client.grant(&shared.auth).unwrap())
+            .unwrap();
+        view.subscribe(&json!({"pane_ids":[fixture.pane], "capabilities":{
+            "panel":true,"band":true,"actions":true,"script_html":true,"collapse":true,
+        }}))
+        .unwrap();
+        let out = view.next().unwrap().unwrap();
+        let result = view.deliver_inner(out, |_| Ok(()), || shared.clients.revoked(&secret));
+        assert_eq!(result, Err(Error::Unauthorized));
+        drop(view);
+        drop(client);
+        fixture.finish().await;
     }
 }

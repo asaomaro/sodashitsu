@@ -72,3 +72,30 @@ AssertionError: {'result': {'queued': 1}, 'version': 1}
 ## T4 配布Vueと実CLI
 
 隔離worktreeでVueをビルドし、Linux配布バイナリに実際に含まれたJSとビルド結果を比較して起動した。実PTYから起動したCLIの面を、ブラウザーのiframeの見出し・強調・フォーム・本文で照合した。旧接続の終了と新しい購読の現在版をブラウザーの通信から確認し、その版のクリック・閉鎖・TTLをCLIで受け取った。設定画面でのスクリプトの許可・解除、iframeの正確な整数、次のJSONの配送待ちを作った状態からの解除、端末の終了、別作者との同名競合も検査した。実PTYの `events` で開始位置と次の操作を観測し、SIGINTで正常終了した。
+
+### 負対照 · 実画面の最終配信資格
+
+配信の最終資格ガードだけを外し、登録済みの実接続を最初の検査後に失効する試験を隔離worktreeで再ビルドした。失効した画面へのtransport受付が成立して失敗した。資格ガードを戻し、本作業とバイト単位で一致することを確認した。
+
+```text
+running 1 test
+test runtime::displays::delivery::pane_tests::revoked_real_view_cannot_accept_pane_metadata_after_earlier_grant_check ... FAILED
+
+failures:
+
+---- runtime::displays::delivery::pane_tests::revoked_real_view_cannot_accept_pane_metadata_after_earlier_grant_check stdout ----
+
+thread 'runtime::displays::delivery::pane_tests::revoked_real_view_cannot_accept_pane_metadata_after_earlier_grant_check' (4131608) panicked at crates/server/src/runtime/displays/delivery.rs:548:9:
+assertion `left == right` failed
+  left: Ok(true)
+ right: Err(Unauthorized)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::displays::delivery::pane_tests::revoked_real_view_cannot_accept_pane_metadata_after_earlier_grant_check
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 903 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

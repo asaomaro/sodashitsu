@@ -80,6 +80,8 @@ impl Broker {
                 if action {
                     slot.actions.admit(now).map_err(|_| Error::Busy)?;
                 }
+                #[cfg(target_os = "linux")]
+                let current_grant = slot.grant.clone();
                 let apply = || {
                     operation(
                         &mut state,
@@ -92,9 +94,8 @@ impl Broker {
                 match &context {
                     ViewAuthor::Extension(_) => apply(),
                     #[cfg(target_os = "linux")]
-                    ViewAuthor::Pane(author) => {
-                        author.while_current(apply).ok_or(Error::NotFound)?
-                    }
+                    ViewAuthor::Pane(author) => current_grant
+                        .publish(|| author.while_current(apply).ok_or(Error::NotFound)?)?,
                 }
             })?
         };

@@ -287,6 +287,15 @@ impl ConnectionGrant {
     pub fn check(&self) -> Result<()> {
         self.with_entry(|_| ())
     }
+    /// Keep the actual connection and its session current through a nonblocking publication.
+    pub(super) fn publish<T>(&self, send: impl FnOnce() -> T) -> Result<T> {
+        let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
+        let entry = self.entry(&state)?;
+        self.auth
+            .with_current_session_owner(&entry.verifier, send)
+            .ok_or(Error::Unauthorized)
+    }
+
     #[cfg(target_os = "linux")]
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
