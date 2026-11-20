@@ -19,6 +19,8 @@ DIFF = "/api/v1/internal/work/operator-project-git-worktree-diff"
 NORMAL_DIFF = "/api/v1/files/git-worktree-diff"
 HISTORY = "/api/v1/internal/work/operator-project-git-history"
 NORMAL_HISTORY = "/api/v1/files/git-history"
+COMMIT_DIFF = "/api/v1/internal/work/operator-project-git-commit-diff"
+NORMAL_COMMIT_DIFF = "/api/v1/files/git-commit-diff"
 DIFF_REQUEST_BYTES = 16 * 1024
 GIT_REPLY_BYTES = 3 * 1024 * 1024
 REQUEST_BYTES = 4 * 1024
@@ -47,6 +49,8 @@ def query(bridge, realm, request, expected=200, *, kind="operator-requests", met
     correlation = {"workspace_id", "request_id", "run_id", "read_id"}
     if route == DIFF:
         correlation.update({"mode", "path"})
+    if route == COMMIT_DIFF:
+        correlation.update({"commit_id", "path"})
     assert set(value) == correlation | {"result"}
     for key in correlation:
         assert value[key] == request[key]
@@ -83,6 +87,34 @@ def check_diff(bridge, realm, foreign, scope, url, cookie):
     query(bridge, realm, dict(request, args=["--no-index"]), 400, route=DIFF)
     query(bridge, realm, dict(request, path="../outside.md"), 400, route=DIFF)
     query(bridge, realm, dict(request, path="x" * DIFF_REQUEST_BYTES), 413, route=DIFF)
+
+
+def check_commit_diff(bridge, realm, foreign, scope, url, cookie, scoped_commit, outside_commit):
+    for path, marker in ((None, "+old data"), ("tracked.md", "+old data"), ("staged.md", "")):
+        selection = dict(commit_id=scoped_commit, path=path)
+        request = dict(scope, **selection, read_id=str(uuid.uuid4()))
+        scoped = query(bridge, realm, request, route=COMMIT_DIFF)
+        status, _, ordinary = ssh.http(url, "POST", NORMAL_COMMIT_DIFF,
+                                       dict(workspace_id=scope["workspace_id"], **selection), cookie)
+        assert status == 200
+        assert scoped == {"status": ordinary["status"], "patch": ordinary["patch"]}
+        assert scoped["status"] == "diff" and marker in scoped["patch"]
+        if marker:
+            assert "outside.md" not in scoped["patch"] and "adjacent data" not in scoped["patch"]
+        else:
+            assert scoped["patch"] == ""
+    request = dict(scope, commit_id=scoped_commit, path=None, read_id=str(uuid.uuid4()))
+    missing = {"status": "commit_not_found", "patch": ""}
+    assert query(bridge, realm, dict(request, commit_id=outside_commit), route=COMMIT_DIFF) == missing
+    assert query(bridge, realm, dict(request, commit_id="a" * len(scoped_commit)), route=COMMIT_DIFF) == missing
+    assert ssh.http(url, "POST", COMMIT_DIFF, request, cookie)[0] == 404
+    query(bridge, foreign, request, 404, route=COMMIT_DIFF)
+    query(bridge, realm, request, 404, kind="http", route=COMMIT_DIFF)
+    query(bridge, realm, request, 404, method="GET", route=COMMIT_DIFF)
+    query(bridge, realm, dict(request, run_id=str(uuid.uuid4())), 404, route=COMMIT_DIFF)
+    query(bridge, realm, dict(request, commit_id="HEAD"), 400, route=COMMIT_DIFF)
+    query(bridge, realm, dict(request, path="../outside.md"), 400, route=COMMIT_DIFF)
+    query(bridge, realm, dict(request, path="x" * DIFF_REQUEST_BYTES), 413, route=COMMIT_DIFF)
 
 
 def seed_repository(root, env):
@@ -140,6 +172,7 @@ def main():
                 assert ssh.http(url, "POST", PATH, {}, cookie)[0] == 404
                 assert ssh.http(url, "POST", DIFF, {}, cookie)[0] == 404
                 assert ssh.http(url, "POST", HISTORY, {}, cookie)[0] == 404
+                assert ssh.http(url, "POST", COMMIT_DIFF, {}, cookie)[0] == 404
                 status, _, normal_history = ssh.http(url, "POST", NORMAL_HISTORY,
                                                       {"workspace_id": workspace}, cookie)
                 assert status == 200
@@ -177,6 +210,9 @@ def main():
                         query(bridge, realm, dict(request, revision="HEAD"), 400, route=HISTORY)
                         query(bridge, realm, dict(request, path=".."), 400, route=HISTORY)
                         query(bridge, realm, dict(request, path="x" * REQUEST_BYTES), 413, route=HISTORY)
+
+                        check_commit_diff(bridge, realm, foreign, scope, url, cookie,
+                                          scoped_commit, original_head.strip().decode("ascii"))
                         scopes.append(request)
                     query(bridge, realm, dict(scopes[0], path="x" * REQUEST_BYTES), 413)
                     moved = project.with_name("previous-project")
@@ -198,6 +234,17 @@ def main():
                         project.rmdir()
                         moved.rename(project)
                     query(bridge, realm, scopes[1], 404, route=HISTORY)
+                    commit_scope = launch(bridge, realm, workspace, json.loads(rows["rust"].read_text())[1])
+                    selected = dict(commit_scope, commit_id=scoped_commit, path=None, read_id=str(uuid.uuid4()))
+                    assert query(bridge, realm, selected, route=COMMIT_DIFF)["status"] == "diff"
+                    project.rename(moved)
+                    try:
+                        project.mkdir(mode=0o700)
+                        query(bridge, realm, selected, 409, route=COMMIT_DIFF)
+                    finally:
+                        project.rmdir()
+                        moved.rename(project)
+                    query(bridge, realm, selected, 404, route=COMMIT_DIFF)
                 ssh.until(lambda: peer.done == peer.executions or peer.errors)
                 assert not peer.errors and peer.executions == 1
             finally:
@@ -219,6 +266,9 @@ def main():
         "actual_open_ssh_project_git_history_b": True, "git_history_cases": 2,
         "git_history_equal_to_normal": True, "git_history_excludes_outside_commit": True,
         "git_history_replacement_denied": True,
+        "actual_open_ssh_project_git_commit_diff_b": True, "git_commit_diff_cases": 6,
+        "git_commit_diff_excludes_adjacent": True, "git_commit_diff_replacement_denied": True,
+        "git_commit_diff_outside_and_unknown_same": True,
     }))
 
 
