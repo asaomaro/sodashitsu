@@ -5,9 +5,9 @@ use super::{
 };
 use crate::runtime::{
     Error,
-    panes::{BindingRun, PromptScope},
+    panes::{BindingRun, PromptReadiness, PromptScope},
 };
-use sodashitsu_protocol::agent_report::{SessionId, WaitingGeneration};
+use sodashitsu_protocol::agent_report::SessionId;
 use sodashitsu_pty::InputWrite;
 use sodashitsu_tasks::{
     extension_operator::{MAX_PROMPT_RECEIPTS, PromptOutcome},
@@ -149,12 +149,20 @@ impl Followup {
                 continue;
             };
             run.get_or_insert(agent.run);
-            let Some(generation) = agent.waiting else {
+            let Some(generation) = agent.waiting.or(agent.candidate) else {
                 continue;
             };
             if Some(generation) == last_delivery {
                 continue;
             }
+            let observed = if agent.waiting.is_none() {
+                let Some(id) = self.scope.observe_idle(&self.broker.panes).await else {
+                    continue;
+                };
+                Some(id)
+            } else {
+                None
+            };
             if !self.current() || stopping(stop) {
                 break;
             }
@@ -179,7 +187,11 @@ impl Followup {
             attempts += 1;
             last_delivery = Some(generation);
             let instruction_id = delivery.instruction_id;
-            let (result, file) = self.send(delivery, reported, generation, stop).await;
+            let readiness = PromptReadiness {
+                generation,
+                observed,
+            };
+            let (result, file) = self.send(delivery, reported, readiness, stop).await;
             let finish = wire::Request::FinishPrompt {
                 workspace_id: self.target.workspace_id,
                 request_id: self.target.request_id,
@@ -214,7 +226,7 @@ impl Followup {
         &self,
         delivery: wire::PromptDelivery,
         session: SessionId,
-        generation: WaitingGeneration,
+        readiness: PromptReadiness,
         stop: &watch::Receiver<bool>,
     ) -> (PromptOutcome, Option<PromptFile>) {
         if !self.current() || stopping(stop) {
@@ -252,7 +264,7 @@ impl Followup {
             .submit_prompt(
                 self.scope.clone(),
                 session,
-                generation,
+                readiness,
                 bytes,
                 file.verification(),
             )

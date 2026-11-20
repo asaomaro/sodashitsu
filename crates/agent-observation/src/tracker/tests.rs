@@ -156,6 +156,40 @@ async fn actual_native_kinds_have_stable_uuid_but_no_invented_model_state() {
     }
 }
 #[tokio::test]
+async fn ordinary_observation_keeps_uuid_but_cannot_extend_an_input_image() {
+    let _serial = SERIAL.lock().await;
+    let home = Home::new();
+    let program = home.program("claude", "/bin/cat");
+    let mut pty = home.start(&program, vec![]);
+    let probe = pty.observation_probe();
+    let run = Uuid::new_v4();
+    let mut tracker = Tracker::new(run, probe.clone()).unwrap();
+    let captured = Instant::now();
+    let mut input = sample(&probe);
+    input
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let ready = tracker
+        .observe(run, input, None, captured, Instant::now())
+        .unwrap();
+    let id = ready.agent().unwrap().id();
+    let (foreground, image, expires) = tracker.actor_of(id, Kind::Claude, Instant::now()).unwrap();
+    assert!(image.is_current_in(foreground));
+
+    let normal = observe(&mut tracker, &probe, None);
+    assert_eq!(normal.agent().unwrap().id(), id);
+    assert_eq!(tracker.next_deadline(), Some(expires));
+    assert!(tracker.actor_of(id, Kind::Claude, expires).is_none());
+    assert!(!tracker.expire(expires));
+    assert!(
+        tracker
+            .next_deadline()
+            .is_some_and(|deadline| deadline > expires)
+    );
+    finish(&mut pty).await;
+}
+
+#[tokio::test]
 async fn actual_private_vt_output_combines_with_owned_kind_only_as_screen_inference() {
     let _serial = SERIAL.lock().await;
     for name in ["claude", "codex"] {

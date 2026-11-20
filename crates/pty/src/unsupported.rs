@@ -54,7 +54,10 @@ impl Pty {
         _interval: std::time::Duration,
         _deadline: std::time::Instant,
         _gate: std::sync::Arc<InputGate>,
-        _allowed: impl Fn() -> bool + Send + Sync + 'static,
+        _authorize: impl Fn(InputWriteStep<'_>) -> std::io::Result<Option<usize>>
+        + Send
+        + Sync
+        + 'static,
     ) -> Result<PendingInput, InputError> {
         Err(InputError::Closed)
     }
@@ -87,6 +90,15 @@ pub struct ObservationProbe {
 }
 pub struct ObservationSample {
     _private: (),
+}
+#[derive(Clone)]
+pub struct ProcessImage {
+    _private: (),
+}
+impl ProcessImage {
+    pub fn is_current_in(&self, _foreground: ForegroundStamp) -> bool {
+        false
+    }
 }
 pub struct ProcessObservation {
     _private: (),
@@ -123,6 +135,9 @@ impl ObservationSample {
     }
 }
 impl ProcessObservation {
+    pub fn take_image(&mut self) -> Option<ProcessImage> {
+        None
+    }
     pub fn executable_name(&self) -> Option<&str> {
         None
     }

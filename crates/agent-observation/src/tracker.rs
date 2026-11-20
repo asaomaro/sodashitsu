@@ -2,7 +2,9 @@ use crate::{
     Agent, Error, Evidence, Kind, Result, Screen, Status, detect, limits,
     process::{self, Selection},
 };
-use sodashitsu_pty::{ForegroundStamp, ObservationProbe, ObservationSample, ProcessObservation};
+use sodashitsu_pty::{
+    ForegroundStamp, ObservationProbe, ObservationSample, ProcessImage, ProcessObservation,
+};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -28,6 +30,7 @@ impl Observation {
 }
 struct Current {
     process: ProcessObservation,
+    image: Option<(ProcessImage, Instant)>,
     foreground: ForegroundStamp,
     id: Uuid,
     kind: Kind,
@@ -57,14 +60,42 @@ impl Tracker {
         self.current.take();
     }
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.current.as_ref().map(|c| c.expires)
+        self.current.as_ref().map(|c| {
+            c.image
+                .as_ref()
+                .map_or(c.expires, |(_, expires)| c.expires.min(*expires))
+        })
     }
+    /// A current agent id can authorize only the observed process and its foreground.
+    pub fn actor_of(
+        &self,
+        id: Uuid,
+        kind: Kind,
+        now: Instant,
+    ) -> Option<(ForegroundStamp, ProcessImage, Instant)> {
+        let current = self.current.as_ref()?;
+        if current.id == id && current.kind == kind && now < current.expires {
+            let (image, expires) = current.image.as_ref()?;
+            (now < *expires).then(|| (current.foreground, image.clone(), *expires))
+        } else {
+            None
+        }
+    }
+
     /// Pure expiry, with no process IO or periodic polling.
     pub fn expire(&mut self, now: Instant) -> bool {
         if self.current.as_ref().is_some_and(|c| now >= c.expires) {
             self.invalidate();
             true
         } else {
+            if let Some(current) = &mut self.current
+                && current
+                    .image
+                    .as_ref()
+                    .is_some_and(|(_, expires)| now >= *expires)
+            {
+                current.image = None;
+            }
             false
         }
     }
@@ -92,7 +123,7 @@ impl Tracker {
         }
         self.expire(now);
         let foreground = sample.foreground();
-        let (kind, process) = match process::select(sample.into_processes()) {
+        let (kind, mut process) = match process::select(sample.into_processes()) {
             Selection::Unrecognized => {
                 self.invalidate();
                 return Ok(Observation::missing(Status::Unrecognized));
@@ -103,12 +134,15 @@ impl Tracker {
             }
             Selection::Selected(kind, process) => (kind, process),
         };
+        let expires = captured + lifetime;
+        let mut image = process.take_image().map(|image| (image, expires));
         let id = match &self.current {
             Some(current)
                 if current.foreground == foreground
                     && current.kind == kind
                     && current.process.same_process(&process) =>
             {
+                image = image.or_else(|| current.image.clone());
                 current.id
             }
             _ => Uuid::new_v4(),
@@ -117,10 +151,11 @@ impl Tracker {
         let agent = Agent::new(id, kind, evidence)?;
         self.current = Some(Current {
             process,
+            image,
             foreground,
             id,
             kind,
-            expires: captured + lifetime,
+            expires,
         });
         Ok(Observation {
             status: Status::Observed,

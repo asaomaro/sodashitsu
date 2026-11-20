@@ -7,7 +7,7 @@ mod supervisor;
 pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 use crate::*;
-use io::{Counters, InputPacket, TrackedInput};
+use io::{Counters, InputPacket, TrackedInput, WriteAuthorization};
 use owned::Master;
 pub use owned::ProjectDirectoryGuard;
 use std::sync::{
@@ -24,6 +24,7 @@ pub struct Pty {
     master: SharedMaster,
     input: mpsc::Sender<InputPacket>,
     output: mpsc::Receiver<Vec<u8>>,
+    consumed_output: u64,
     pause: watch::Sender<bool>,
     stop: watch::Sender<bool>,
     observer: ExitObserver,
@@ -103,6 +104,7 @@ impl Pty {
                     cancel: cancel_reader_rx,
                 },
                 faults.clone(),
+                counters.clone(),
             )),
             writer: tokio::spawn(io::writer(writer, input_rx, cancel_writer_rx, faults)),
         };
@@ -126,6 +128,7 @@ impl Pty {
             master,
             input,
             output,
+            consumed_output: 0,
             pause,
             stop,
             observer: ExitObserver { report },
@@ -151,9 +154,9 @@ impl Pty {
         if bytes.is_empty() {
             return self.try_write(bytes);
         }
-        let mut revoked = gate.0.lock().map_err(|_| InputError::Closed)?;
+        let mut state = gate.0.lock().map_err(|_| InputError::Closed)?;
         self.try_write(bytes)?;
-        *revoked = true;
+        state.revoked = true;
         Ok(())
     }
     /// Enqueue input and observe how many bytes the kernel receives.
@@ -173,10 +176,19 @@ impl Pty {
         deadline: std::time::Instant,
         allowed: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<PendingInput, InputError> {
-        self.enqueue_tracked(bytes, deadline, Some(Box::new(allowed)), None, None)
+        self.enqueue_tracked(
+            bytes,
+            deadline,
+            Some(Box::new(
+                move |step| if allowed() { step.perform() } else { Ok(None) },
+            )),
+            None,
+            None,
+        )
     }
     /// Keep two writes adjacent in the input queue, with an interval between
-    /// them. The existing writer rechecks the permit before either write.
+    /// them. The authorization callback may hold its actual authority while
+    /// performing the supplied nonblocking step. It must not wait on I/O or the input gate.
     pub fn try_write_split_tracked_when(
         &self,
         first: &[u8],
@@ -184,7 +196,7 @@ impl Pty {
         interval: std::time::Duration,
         deadline: std::time::Instant,
         gate: Arc<InputGate>,
-        allowed: impl Fn() -> bool + Send + Sync + 'static,
+        authorize: impl Fn(InputWriteStep<'_>) -> std::io::Result<Option<usize>> + Send + Sync + 'static,
     ) -> Result<PendingInput, InputError> {
         let length = first
             .len()
@@ -201,7 +213,7 @@ impl Pty {
         self.enqueue_tracked(
             &bytes,
             deadline,
-            Some(Box::new(allowed)),
+            Some(Box::new(authorize)),
             continuation,
             Some(gate),
         )
@@ -210,7 +222,7 @@ impl Pty {
         &self,
         bytes: &[u8],
         deadline: std::time::Instant,
-        allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+        authorize: Option<WriteAuthorization>,
         continuation: Option<(usize, std::time::Duration)>,
         gate: Option<Arc<InputGate>>,
     ) -> Result<PendingInput, InputError> {
@@ -219,7 +231,7 @@ impl Pty {
             bytes,
             Some(TrackedInput {
                 deadline: tokio::time::Instant::from_std(deadline),
-                allowed,
+                authorize,
                 reply,
                 continuation,
                 gate,
@@ -257,8 +269,25 @@ impl Pty {
     pub fn pending_write_chunks(&self) -> usize {
         self.counters.chunks.load(Ordering::Relaxed)
     }
+    /// Verify that all PTY output has been consumed by the terminal owner.
+    /// A subsequent read invalidates this gate until its first write succeeds.
+    pub fn guard_unwritten_output(&self, gate: &InputGate) -> bool {
+        let Ok(mut state) = gate.0.lock() else {
+            return false;
+        };
+        let Ok(output) = self.counters.output_epoch.lock() else {
+            return false;
+        };
+        if state.revoked || state.started || *output != self.consumed_output {
+            return false;
+        }
+        state.output_epoch = Some(*output);
+        true
+    }
     pub async fn read(&mut self) -> Option<Vec<u8>> {
-        self.output.recv().await
+        let bytes = self.output.recv().await?;
+        self.consumed_output = self.consumed_output.checked_add(1)?;
+        Some(bytes)
     }
     pub fn resize(&self, geometry: Geometry) -> Result<(), ControlError> {
         geometry
@@ -482,6 +511,34 @@ mod tests {
             assert_eq!(output, prefix);
         }
         receive(&mut pty, b"RDY").await;
+        let stale_screen = Arc::new(InputGate::default());
+        assert!(pty.guard_unwritten_output(&stale_screen));
+        pty.try_write(b"repaint").unwrap();
+        receive(&mut pty, b"repaint").await;
+        let blocked = pty
+            .try_write_split_tracked_when(
+                b"must be unwritten",
+                b"\r",
+                Duration::from_millis(100),
+                Instant::now() + Duration::from_secs(2),
+                stale_screen,
+                |step| step.perform(),
+            )
+            .unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(2), blocked.wait())
+                .await
+                .unwrap(),
+            InputWrite::Unwritten
+        );
+        assert!(
+            timeout(Duration::from_millis(80), pty.read())
+                .await
+                .is_err()
+        );
+
+        let current_screen = Arc::new(InputGate::default());
+        assert!(pty.guard_unwritten_output(&current_screen));
         let delay = Duration::from_millis(400);
         let first = pty
             .try_write_split_tracked_when(
@@ -489,11 +546,12 @@ mod tests {
                 b"\r",
                 delay,
                 Instant::now() + Duration::from_secs(3),
-                Arc::new(InputGate::default()),
-                || true,
+                current_screen.clone(),
+                |step| step.perform(),
             )
             .unwrap();
         receive(&mut pty, b"first").await;
+        current_screen.revoke_unwritten_on_screen_change();
         pty.try_write(b"next").unwrap();
         assert!(
             timeout(Duration::from_millis(100), pty.read())
@@ -513,7 +571,7 @@ mod tests {
                 Duration::from_secs(1),
                 Instant::now() + Duration::from_millis(250),
                 Arc::new(InputGate::default()),
-                || true,
+                |step| step.perform(),
             )
             .unwrap();
         assert_eq!(
@@ -524,6 +582,7 @@ mod tests {
         );
 
         let current = Arc::new(InputGate::default());
+        assert!(pty.guard_unwritten_output(&current));
         let last = pty
             .try_write_split_tracked_when(
                 b"stale",
@@ -531,7 +590,7 @@ mod tests {
                 Duration::from_secs(1),
                 Instant::now() + Duration::from_secs(3),
                 current.clone(),
-                || true,
+                |step| step.perform(),
             )
             .unwrap();
         receive(&mut pty, b"stale").await;

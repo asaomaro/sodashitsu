@@ -296,6 +296,13 @@ impl Reports {
         self.input_waiting(now).map(|(generation, _)| generation)
     }
 
+    /// A retained official notification is a candidate for a new physical observation.
+    /// It does not extend the directly usable waiting deadline.
+    pub fn input_waiting_candidate(&self) -> Option<WaitingGeneration> {
+        self.waiting_since
+            .map(|_| WaitingGeneration(self.waiting_generation))
+    }
+
     /// The deadline stays tied to the observation chosen for the input.
     pub fn input_waiting(&self, now: Instant) -> Option<(WaitingGeneration, Instant)> {
         let received = self.waiting_since?;
@@ -343,6 +350,7 @@ mod tests {
         let first = reports.input_waiting_at(received).unwrap();
         assert!(received >= before);
         assert_eq!(reports.input_waiting_at(received + INPUT_WAIT_TTL), None);
+        assert_eq!(reports.input_waiting_candidate(), Some(first));
         assert_eq!(
             reports.input_waiting_at(received + INPUT_WAIT_TTL - Duration::from_nanos(1)),
             Some(first)
@@ -364,6 +372,7 @@ mod tests {
         assert_ne!(reports.input_waiting_at(Instant::now()), Some(first));
         reports.clear_input_waiting();
         assert!(reports.input_waiting_at(Instant::now()).is_none());
+        assert!(reports.input_waiting_candidate().is_none());
         assert!(reports.apply(waiting()));
         let resume = launch(Engine::Claude, "a", Source::Resume);
         assert!(!reports.changes_parent(&resume));

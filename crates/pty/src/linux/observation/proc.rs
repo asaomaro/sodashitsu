@@ -1,12 +1,13 @@
 use super::{E, Result};
 use rustix::{
     fd::OwnedFd,
-    fs::{self, AtFlags, Mode, OFlags},
+    fs::{self, AtFlags, CWD, Mode, OFlags},
+    process::{self, Pid},
 };
 use std::{
     collections::BTreeSet,
     io::Read,
-    os::fd::AsFd,
+    os::fd::{AsFd, AsRawFd},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -142,6 +143,7 @@ pub(super) struct Identity {
     exe_dev: u64,
     exe_ino: u64,
 }
+
 pub(crate) struct Root {
     process: Arc<Process>,
 }
@@ -219,16 +221,67 @@ impl Process {
     }
     pub fn check(&self, budget: &mut Budget<'_>) -> Result<()> {
         let now = Stat::parse(&content(&self.dir, "stat", budget)?)?;
-        let exe = fs::statat(&self.dir, "exe", AtFlags::empty()).map_err(|_| E::Unavailable)?;
+        self.check_executable()?;
         budget.check()?;
-        if now != self.stat
-            || exe.st_dev != self.identity.exe_dev
-            || exe.st_ino != self.identity.exe_ino
-        {
+        if now != self.stat {
             return Err(E::Changed);
         }
         Ok(())
     }
+    pub fn check_executable(&self) -> Result<()> {
+        // The pinned proc directory continues to name this birth, even if the PID is reused.
+        let stat = fs::statat(&self.dir, "exe", AtFlags::empty()).map_err(|_| E::Unavailable)?;
+        self.check_executable_stat(&stat)
+    }
+
+    fn check_executable_stat(&self, stat: &fs::Stat) -> Result<()> {
+        if stat.st_dev != self.identity.exe_dev || stat.st_ino != self.identity.exe_ino {
+            return Err(E::Changed);
+        }
+        Ok(())
+    }
+
+    // Only called by the bounded physical observation worker.
+    pub fn pin_executable(&self) -> Result<OwnedFd> {
+        let fd = fs::openat(
+            &self.dir,
+            "exe",
+            OFlags::PATH | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| E::Unavailable)?;
+        let stat = fs::fstat(&fd).map_err(|_| E::Unavailable)?;
+        self.check_executable_stat(&stat)?;
+        Ok(fd)
+    }
+
+    pub fn matches_pinned_executable(&self, fd: &OwnedFd) -> bool {
+        // readlink on these procfs magic links formats the kernel's existing
+        // path for each image. Neither step looks up that path on disk.
+        let mut current = [0; FILE_BYTES];
+        let mut pinned = [0; FILE_BYTES];
+        let fixed = format!("/proc/self/fd/{}", fd.as_raw_fd());
+        let Ok(current_len) = fs::readlinkat_raw(&self.dir, "exe", &mut current[..]) else {
+            return false;
+        };
+        let Ok(pinned_len) = fs::readlinkat_raw(CWD, fixed, &mut pinned[..]) else {
+            return false;
+        };
+        current_len > 0
+            && current_len < FILE_BYTES
+            && current_len == pinned_len
+            && current[..current_len] == pinned[..pinned_len]
+            && !current[..current_len].ends_with(b" (deleted)")
+    }
+    pub fn in_group(&self, group: u32) -> bool {
+        self.stat.pgrp == group
+            && i32::try_from(self.stat.pid)
+                .ok()
+                .and_then(Pid::from_raw)
+                .and_then(|pid| process::getpgid(Some(pid)).ok())
+                .is_some_and(|current| current.as_raw_pid() as u32 == group)
+    }
+
     pub fn children(&self, budget: &mut Budget<'_>) -> Result<Vec<u32>> {
         budget.check()?;
         let task = openat(&self.dir, "task", true)?;

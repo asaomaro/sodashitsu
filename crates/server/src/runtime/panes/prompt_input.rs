@@ -7,6 +7,7 @@ use crate::runtime::{
     machines::scope::Pin,
     panes::{BindingRun, Hub, queue_error},
 };
+use sodashitsu_agent_observation::{Evidence, Kind, Request};
 use sodashitsu_protocol::agent_report::{Engine, SessionId, State as Report, WaitingGeneration};
 use sodashitsu_pty::{InputGate, PendingInput};
 use sodashitsu_tasks::operator::Location;
@@ -16,9 +17,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{sync::oneshot, time::timeout_at};
+use uuid::Uuid;
 
 const READ_TIME: Duration = Duration::from_secs(2);
 const WRITE_TIME: Duration = Duration::from_millis(2250);
+
+#[cfg(test)]
+type BeforePtyWrite = Box<dyn FnOnce() + Send>;
 
 pub(in crate::runtime) struct PromptScope {
     location: Location,
@@ -26,6 +31,8 @@ pub(in crate::runtime) struct PromptScope {
     caller: CallerGrant,
     pin: Pin,
     deadline: Instant,
+    #[cfg(test)]
+    before_pty_write: std::sync::Mutex<Option<BeforePtyWrite>>,
 }
 
 impl PromptScope {
@@ -45,6 +52,8 @@ impl PromptScope {
             caller,
             pin,
             deadline,
+            #[cfg(test)]
+            before_pty_write: std::sync::Mutex::new(None),
         }))
     }
 
@@ -52,8 +61,49 @@ impl PromptScope {
         self.pin.check_held(&self.caller)
     }
 
+    pub(in crate::runtime) fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        if Instant::now() >= self.deadline {
+            return None;
+        }
+        self.pin.with_held_connection(&self.caller, || {
+            #[cfg(test)]
+            {
+                let before = self.before_pty_write.lock().ok()?.take();
+                if let Some(before) = before {
+                    before();
+                }
+            }
+            Some(write())
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn before_pty_write_for_test(&self, before: BeforePtyWrite) {
+        *self.before_pty_write.lock().unwrap() = Some(before);
+    }
+
     pub(in crate::runtime) fn eligible(&self) -> bool {
         Instant::now() < self.deadline && self.check().is_ok()
+    }
+
+    pub(in crate::runtime) async fn observe_idle(&self, hub: &Hub) -> Option<Uuid> {
+        if self.engine != Engine::Claude || !self.eligible() {
+            return None;
+        }
+        let request = Request::new(
+            self.location.workspace.as_uuid(),
+            self.location.pane.as_uuid(),
+            self.location.run.as_uuid(),
+        )
+        .ok()?;
+        let context = hub.agent_context();
+        let target = context.bind_held(self.caller.clone(), request).ok()?;
+        let admission = context.admit(target).ok()?;
+        let agent = hub.observe_agent(admission).await.ok()?.agent()?;
+        (agent.kind() == Kind::Claude
+            && agent.evidence() == Evidence::ScreenIdle
+            && self.eligible())
+        .then_some(agent.id())
     }
 
     fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
@@ -64,7 +114,13 @@ impl PromptScope {
 pub(in crate::runtime) struct PromptAgent {
     pub session: Option<SessionId>,
     pub waiting: Option<WaitingGeneration>,
+    pub candidate: Option<WaitingGeneration>,
     pub run: BindingRun,
+}
+
+pub(in crate::runtime) struct PromptReadiness {
+    pub generation: WaitingGeneration,
+    pub observed: Option<Uuid>,
 }
 
 pub(in crate::runtime::panes) struct Read {
@@ -76,7 +132,7 @@ pub(in crate::runtime::panes) struct Read {
 pub(in crate::runtime::panes) struct Write {
     scope: Arc<PromptScope>,
     session: SessionId,
-    generation: WaitingGeneration,
+    readiness: PromptReadiness,
     bytes: Vec<u8>,
     verify: std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>,
     deadline: Instant,
@@ -108,7 +164,7 @@ impl Hub {
         &self,
         scope: Arc<PromptScope>,
         session: SessionId,
-        generation: WaitingGeneration,
+        readiness: PromptReadiness,
         bytes: Vec<u8>,
         verify: impl Future<Output = Result<()>> + Send + 'static,
     ) -> Result<PendingInput> {
@@ -118,7 +174,7 @@ impl Hub {
             .try_send(Job::PromptWrite(Write {
                 scope,
                 session,
-                generation,
+                readiness,
                 bytes,
                 verify: Box::pin(verify),
                 deadline,
@@ -161,6 +217,7 @@ impl State {
             Ok(PromptAgent {
                 session,
                 waiting: slot.report.input_waiting_at(Instant::now()),
+                candidate: slot.report.input_waiting_candidate(),
                 run,
             })
         });
@@ -175,6 +232,7 @@ impl State {
             Ok((handle, deadline, current)) => handle.input_tracked(PromptInput {
                 scope: job.scope,
                 current,
+                observed: job.readiness.observed,
                 bytes: job.bytes,
                 verify: job.verify,
                 deadline,
@@ -193,10 +251,20 @@ impl State {
         {
             return Err(Error::Conflict);
         }
-        let Some((generation, expires)) = slot.report.input_waiting(Instant::now()) else {
-            return Err(Error::Conflict);
+        let (generation, expires) = match job.readiness.observed {
+            Some(_) if job.scope.engine == Engine::Claude => (
+                slot.report
+                    .input_waiting_candidate()
+                    .ok_or(Error::Conflict)?,
+                job.deadline,
+            ),
+            Some(_) => return Err(Error::Conflict),
+            None => slot
+                .report
+                .input_waiting(Instant::now())
+                .ok_or(Error::Conflict)?,
         };
-        if generation != job.generation || job.reply.is_closed() {
+        if generation != job.readiness.generation || job.reply.is_closed() {
             return Err(Error::Conflict);
         }
         slot.revoke_prompt();

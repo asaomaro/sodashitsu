@@ -20,6 +20,11 @@ pub(in crate::runtime) struct Context {
     pub(super) resources: Arc<Resources>,
 }
 impl Context {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn physical_reads_for_test(&self) -> usize {
+        self.resources.reads()
+    }
+
     pub(in crate::runtime) fn stop(&self) {
         self.resources.stop();
     }
@@ -46,12 +51,21 @@ impl Context {
         }
         CallerGrant::new(self.auth.clone(), self.clients.clone(), secret).map_err(runtime)
     }
-    fn check(&self, caller: &CallerGrant) -> Result<()> {
+    fn check(&self, caller: &CallerGrant, held: bool) -> Result<()> {
         if self.resources.stopping() || self.clients.status() != Status::Running {
             return Err(Failure::Cancelled);
         }
         if !caller.belongs_to(&self.clients) {
             return Err(Failure::Unauthorized);
+        }
+        if held {
+            return if !caller.session().is_bridge()
+                && self.auth.session_owner_current(&caller.owner())
+            {
+                Ok(())
+            } else {
+                Err(Failure::Unauthorized)
+            };
         }
         caller.check().map_err(runtime)?;
         if !self.auth.verify_session(Some(&caller.session())) {
@@ -65,7 +79,25 @@ impl Context {
         caller: CallerGrant,
         request: Request,
     ) -> Result<Target> {
-        self.check(&caller)?;
+        self.bind_with(caller, request, false)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_held(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Request,
+    ) -> Result<Target> {
+        self.bind_with(caller, request, true)
+    }
+
+    fn bind_with(
+        self: &Arc<Self>,
+        caller: CallerGrant,
+        request: Request,
+        held: bool,
+    ) -> Result<Target> {
+        self.check(&caller, held)?;
         let (document, epoch) = self
             .source
             .workspace_version(request.workspace_id())
@@ -75,6 +107,7 @@ impl Context {
             context: self.clone(),
             caller,
             request,
+            held,
             epoch,
             content,
         };
@@ -95,6 +128,7 @@ pub(in crate::runtime) struct Target {
     context: Arc<Context>,
     caller: CallerGrant,
     request: Request,
+    held: bool,
     epoch: u64,
     content: PaneContent,
 }
@@ -111,6 +145,11 @@ impl Target {
             gate.wait().await;
         }
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn for_input(&self) -> bool {
+        self.held
+    }
+
     pub(in crate::runtime) fn request(&self) -> Request {
         self.request
     }
@@ -136,7 +175,7 @@ impl Target {
         &self,
         operation: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        self.context.check(&self.caller)?;
+        self.context.check(&self.caller, self.held)?;
         let (document, epoch) = self
             .context
             .source
@@ -149,7 +188,7 @@ impl Target {
         self.context
             .source
             .with_current(&document, || {
-                self.context.check(&self.caller)?;
+                self.context.check(&self.caller, self.held)?;
                 operation()
             })
             .map_err(runtime)?

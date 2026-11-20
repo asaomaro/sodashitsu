@@ -45,6 +45,7 @@ enum Control {
 pub(super) struct PromptInput {
     pub scope: Arc<super::PromptScope>,
     pub current: Arc<InputGate>,
+    pub observed: Option<uuid::Uuid>,
     pub bytes: Vec<u8>,
     pub deadline: Instant,
     pub verify: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>,
@@ -565,6 +566,13 @@ impl PromptVerification {
         }
     }
 
+    fn changing_screen(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
+            active.revoke_unwritten_on_screen_change();
+        }
+    }
+
     fn enqueue_manual(&self, pty: &Pty, bytes: &[u8]) -> std::result::Result<(), InputError> {
         #[cfg(target_os = "linux")]
         if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
@@ -578,7 +586,8 @@ impl PromptVerification {
         proof: Result<()>,
         pty: &Pty,
         terminal_responses_empty: bool,
-        bracketed_paste: bool,
+        terminal: &LiveSession,
+        observation: &observation::Observation,
         stop: &watch::Receiver<bool>,
     ) -> bool {
         #[cfg(target_os = "linux")]
@@ -597,7 +606,7 @@ impl PromptVerification {
                     .strip_suffix(b"\r")
                     .filter(|text| !text.is_empty() && text.len() <= 8192)
                     .ok_or(Error::InvalidInput)?;
-                let body = if bracketed_paste {
+                let body = if terminal.view().bracketed_paste() {
                     &[b"\x1b[200~", text, b"\x1b[201~"].concat()[..]
                 } else {
                     text
@@ -606,15 +615,48 @@ impl PromptVerification {
                     return Err(Error::Busy);
                 }
                 input.scope.check()?;
+                let foreground = match input.observed {
+                    Some(id) if terminal.next_deadline().is_none() => {
+                        let observed = observation
+                            .idle_claude(id, terminal)
+                            .ok_or(Error::Conflict)?;
+                        if !pty.guard_unwritten_output(&input.current) {
+                            return Err(Error::Conflict);
+                        }
+                        Some(observed)
+                    }
+                    Some(_) => return Err(Error::Conflict),
+                    None => None,
+                };
+                let deadline = foreground
+                    .as_ref()
+                    .map_or(input.deadline, |actor| input.deadline.min(actor.expires));
                 let scope = input.scope.clone();
                 let stopped = stop.clone();
                 pty.try_write_split_tracked_when(
                     body,
                     b"\r",
                     PROMPT_SUBMIT_DELAY,
-                    input.deadline,
+                    deadline,
                     input.current.clone(),
-                    move || scope.check().is_ok() && !*stopped.borrow(),
+                    move |step| {
+                        let stopped = stopped.borrow();
+                        if *stopped {
+                            return Ok(None);
+                        }
+                        scope
+                            .with_current(|| {
+                                if foreground
+                                    .as_ref()
+                                    .is_none_or(observation::IdleActor::current)
+                                {
+                                    step.perform()
+                                } else {
+                                    Ok(None)
+                                }
+                            })
+                            .unwrap_or(Ok(None))
+                    },
                 )
                 .map_err(input_error)
             });
@@ -627,7 +669,14 @@ impl PromptVerification {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (proof, pty, terminal_responses_empty, bracketed_paste, stop);
+            let _ = (
+                proof,
+                pty,
+                terminal_responses_empty,
+                terminal,
+                observation,
+                stop,
+            );
             false
         }
     }
@@ -678,7 +727,15 @@ async fn run(
             controls.close();
             pty.stop();
         }
-        if !closing {
+        if closing {
+            prompt.reject();
+        } else {
+            if terminal
+                .next_deadline()
+                .is_some_and(|deadline| deadline <= now)
+            {
+                prompt.changing_screen();
+            }
             if terminal
                 .flush_expired(now)
                 .inspect(|applied| {
@@ -759,7 +816,7 @@ async fn run(
         };
         tokio::select! {
             proof = prompt.completed(), if !closing => {
-                if prompt.finish(proof, &pty, pending.is_empty(), terminal.view().bracketed_paste(), &stop) && !observation.changed() {
+                if prompt.finish(proof, &pty, pending.is_empty(), &terminal, &observation, &stop) && !observation.changed() {
                     closing = true;
                     controls.close();
                     pty.stop();
@@ -771,6 +828,7 @@ async fn run(
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
             chunk=pty.read()=>{
                 let Some(chunk)=chunk else {
+                    prompt.reject();
                     controls.close();
                     if !terminal.is_poisoned() && terminal.finish_input().is_err() {
                         error=Some("terminal_resource_limit");
@@ -813,6 +871,7 @@ async fn run(
                         let result=match prepared {
                             Err(error)=>Err(error),
                             Ok(context)=>{
+                                prompt.changing_screen();
                                 if pty.resize(geometry).is_err() {Err(Error::Conflict)}
                                 else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
                                     error=Some("resize_incomplete");closing=true;controls.close();pty.stop();Err(Error::Internal)

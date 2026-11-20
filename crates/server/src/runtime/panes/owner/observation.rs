@@ -1,6 +1,10 @@
 use crate::runtime::agents::{self, Admission, Failure, Read, Target};
+#[cfg(target_os = "linux")]
+use sodashitsu_agent_observation::{Evidence, Kind, detect};
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
+#[cfg(target_os = "linux")]
+use sodashitsu_pty::ProcessImage;
 use sodashitsu_pty::{ForegroundStamp, ObservationError, ObservationProbe};
 use sodashitsu_terminal::LiveSession;
 use std::{
@@ -67,6 +71,22 @@ pub(super) struct Observation {
     last_start: Option<Instant>,
     pending: Option<Pending>,
 }
+#[cfg(target_os = "linux")]
+pub(super) struct IdleActor {
+    probe: ObservationProbe,
+    foreground: ForegroundStamp,
+    image: ProcessImage,
+    pub expires: Instant,
+}
+#[cfg(target_os = "linux")]
+impl IdleActor {
+    pub(super) fn current(&self) -> bool {
+        self.probe
+            .foreground()
+            .is_ok_and(|current| current == self.foreground)
+            && self.image.is_current_in(self.foreground)
+    }
+}
 impl Observation {
     pub(super) fn new(probe: ObservationProbe, activity: Arc<Activity>) -> Self {
         Self {
@@ -86,6 +106,23 @@ impl Observation {
         self.revision = next;
         true
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn idle_claude(&self, id: Uuid, terminal: &LiveSession) -> Option<IdleActor> {
+        let (foreground, image, expires) =
+            self.tracker
+                .as_ref()?
+                .actor_of(id, Kind::Claude, Instant::now())?;
+        let screen = Screen::capture(terminal).ok()?;
+        (self.probe.foreground().ok()? == foreground
+            && detect(Kind::Claude, &screen) == Evidence::ScreenIdle)
+            .then(|| IdleActor {
+                probe: self.probe.clone(),
+                foreground,
+                image,
+                expires,
+            })
+    }
+
     fn clear(&mut self) {
         if let Some(tracker) = &mut self.tracker {
             tracker.invalidate();

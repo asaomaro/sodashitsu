@@ -128,7 +128,11 @@ impl ObservationProbe {
                 queue.push_back((child, depth + 1));
             }
             let names = process.names(&mut budget)?;
-            members.push(ProcessObservation { process, names });
+            members.push(ProcessObservation {
+                process,
+                names,
+                image: None,
+            });
         }
         // Revalidate every admitted identity; process names are never proof of current ownership.
         for p in found.values() {
@@ -171,6 +175,20 @@ impl ObservationSample {
     pub fn processes(&self) -> &[ProcessObservation] {
         &self.processes
     }
+    /// Pin executable paths only for an input observation in its existing bounded worker.
+    pub fn pin_images(&mut self, deadline: Instant) -> Result<()> {
+        for process in &mut self.processes {
+            if Instant::now() >= deadline {
+                return Err(E::Deadline);
+            }
+            process.image = Some(Arc::new(process.process.pin_executable()?));
+        }
+        if Instant::now() >= deadline {
+            return Err(E::Deadline);
+        }
+        Ok(())
+    }
+
     pub fn into_processes(self) -> Vec<ProcessObservation> {
         self.processes
     }
@@ -179,11 +197,34 @@ impl ObservationSample {
         Arc::ptr_eq(&self.root, &other.root)
     }
 }
+/// A pinned observed process birth and executable for a scoped input operation.
+#[derive(Clone)]
+pub struct ProcessImage {
+    process: Arc<proc::Process>,
+    executable: Arc<std::os::fd::OwnedFd>,
+}
+
+impl ProcessImage {
+    /// The actor must still be in the sampled group with the pinned executable.
+    pub fn is_current_in(&self, foreground: ForegroundStamp) -> bool {
+        self.process.in_group(foreground.0)
+            && self.process.matches_pinned_executable(&self.executable)
+    }
+}
+
 pub struct ProcessObservation {
     process: Arc<proc::Process>,
     names: proc::Names,
+    image: Option<Arc<std::os::fd::OwnedFd>>,
 }
 impl ProcessObservation {
+    pub fn take_image(&mut self) -> Option<ProcessImage> {
+        Some(ProcessImage {
+            process: self.process.clone(),
+            executable: self.image.take()?,
+        })
+    }
+
     pub fn executable_name(&self) -> Option<&str> {
         self.names.executable.as_deref()
     }

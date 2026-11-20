@@ -421,6 +421,59 @@ async fn actual_worker_returns_an_owned_sample_and_keeps_admission_until_settlem
     drop(pty);
     f.finish().await;
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_observation_uses_the_same_physical_slots_without_renewing_login() {
+    let f = Fixture::new().await;
+    let caller = f.caller();
+    let probe = f.cat();
+    let (first, release_first) = Gate::new();
+    f.context.resources.gate(first.clone());
+    let active_first = f
+        .admission()
+        .start(probe.observation_probe(), Instant::now() + IO_TIMEOUT)
+        .unwrap();
+    first.entered().await;
+
+    let (second, release_second) = Gate::new();
+    f.context.resources.gate(second.clone());
+    let active_second = f
+        .admission()
+        .start(probe.observation_probe(), Instant::now() + IO_TIMEOUT)
+        .unwrap();
+    second.entered().await;
+    assert_eq!(f.context.resources.in_flight(), 2);
+    let last_seen = f.auth.session_last_seen_for_test(&f.session).unwrap();
+    tokio::time::sleep(Duration::from_millis(3)).await;
+    let held = f.context.bind_held(caller, f.request()).unwrap();
+    assert!(matches!(f.context.admit(held.clone()), Err(Failure::Busy)));
+    assert_eq!(f.context.resources.in_flight(), 2);
+    assert_eq!(
+        f.auth.session_last_seen_for_test(&f.session),
+        Some(last_seen)
+    );
+
+    release_first.send(()).unwrap();
+    release_second.send(()).unwrap();
+    active_first.wait().await.unwrap();
+    active_second.wait().await.unwrap();
+    // The two normal workers are allowed to renew the login as they finish.
+    let last_seen = f.auth.session_last_seen_for_test(&f.session).unwrap();
+    let expiry = last_seen + crate::auth::SESSION_TTL_MS;
+    tokio::time::sleep(Duration::from_millis(3)).await;
+    let admitted = f.context.admit(held.clone()).unwrap();
+    let read = admitted
+        .start(probe.observation_probe(), Instant::now() + IO_TIMEOUT)
+        .unwrap();
+    assert!(matches!(read.wait().await.unwrap(), Read::Snapshot(_)));
+    held.check().unwrap();
+    let current = f.auth.session_last_seen_for_test(&f.session).unwrap();
+    assert_eq!(current, last_seen);
+    assert_eq!(current + crate::auth::SESSION_TTL_MS, expiry);
+    stop(&probe).await;
+    drop(probe);
+    f.finish().await;
+}
+
 #[tokio::test]
 async fn cancelled_observer_keeps_the_real_io_slot_and_ticket_until_actual_release() {
     let f = Fixture::new().await;

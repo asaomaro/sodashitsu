@@ -1,9 +1,9 @@
 use super::owned::Master;
-use crate::{Cause, InputGate, InputWrite};
+use crate::{Cause, InputGate, InputWrite, InputWriteStep};
 use std::{
     io,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -17,10 +17,14 @@ use tokio::{
 pub(super) struct Counters {
     pub bytes: AtomicUsize,
     pub chunks: AtomicUsize,
+    pub output_epoch: Mutex<u64>,
 }
+pub(super) type WriteAuthorization =
+    Box<dyn Fn(InputWriteStep<'_>) -> io::Result<Option<usize>> + Send + Sync>;
+
 pub(super) struct TrackedInput {
     pub deadline: Instant,
-    pub allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+    pub authorize: Option<WriteAuthorization>,
     pub reply: oneshot::Sender<InputWrite>,
     pub continuation: Option<(usize, std::time::Duration)>,
     pub gate: Option<Arc<InputGate>>,
@@ -77,9 +81,19 @@ pub(super) async fn cancelled(rx: &mut watch::Receiver<bool>) {
     }
 }
 
-async fn read_ready(fd: &Master, bytes: &mut [u8]) -> io::Result<usize> {
+async fn read_ready(fd: &Master, bytes: &mut [u8], counters: &Counters) -> io::Result<usize> {
     read_with(fd, bytes, |fd, bytes| {
-        rustix::io::read(fd.get_ref(), bytes).map_err(io::Error::from)
+        let mut output = counters
+            .output_epoch
+            .lock()
+            .map_err(|_| io::Error::other("output epoch lock poisoned"))?;
+        let count = rustix::io::read(fd.get_ref(), bytes)?;
+        if count != 0 {
+            *output = output
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("output epoch overflow"))?;
+        }
+        Ok(count)
     })
     .await
 }
@@ -102,29 +116,49 @@ async fn write_ready(
     fd: &Master,
     bytes: &[u8],
     tracked: Option<&TrackedInput>,
+    counters: &Counters,
     deadline: Option<Instant>,
 ) -> io::Result<Option<usize>> {
     write_with(fd, bytes, |fd, bytes| {
-        if !tracked
-            .and_then(|tracked| tracked.allowed.as_ref())
-            .is_none_or(|allowed| allowed())
-        {
-            return Ok(None);
-        }
         let tracked_gate = tracked.and_then(|tracked| tracked.gate.as_ref());
-        let _gate = match tracked_gate {
+        let mut state = match tracked_gate {
             Some(gate) => match gate.0.lock() {
-                Ok(guard) if !*guard => Some(guard),
+                Ok(state) if !state.revoked => Some(state),
                 _ => return Ok(None),
             },
             None => None,
         };
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            return Ok(None);
+        // Keep the reader's physical read ordered with the first checked write.
+        let output_guard = match state
+            .as_ref()
+            .filter(|state| !state.started)
+            .and_then(|state| state.output_epoch)
+        {
+            Some(expected) => match counters.output_epoch.lock() {
+                Ok(output) if *output == expected => Some(output),
+                _ => return Ok(None),
+            },
+            None => None,
+        };
+        let mut write = || {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                return Ok(None);
+            }
+            if output_guard.is_some() && rustix::io::ioctl_fionread(fd.get_ref()) != Ok(0) {
+                return Ok(None);
+            }
+            let count = rustix::io::write(fd.get_ref(), bytes)?;
+            if count > 0
+                && let Some(state) = &mut state
+            {
+                state.started = true;
+            }
+            Ok(Some(count))
+        };
+        match tracked.and_then(|tracked| tracked.authorize.as_ref()) {
+            Some(authorize) => authorize(InputWriteStep(&mut write)),
+            None => write(),
         }
-        rustix::io::write(fd.get_ref(), bytes)
-            .map(Some)
-            .map_err(io::Error::from)
     })
     .await
 }
@@ -161,6 +195,7 @@ pub(super) async fn reader(
     chunk_bytes: usize,
     mut control: ReaderControl,
     faults: mpsc::Sender<Cause>,
+    counters: Arc<Counters>,
 ) -> bool {
     let mut pause_open = true;
     loop {
@@ -168,7 +203,7 @@ pub(super) async fn reader(
         let next = async {
             let permit = output.reserve().await.map_err(|_| Cause::OutputClosed)?;
             let mut bytes = vec![0; chunk_bytes];
-            let n = read_ready(&fd, &mut bytes)
+            let n = read_ready(&fd, &mut bytes, &counters)
                 .await
                 .map_err(|_| Cause::ReadIo)?;
             if n == 0 {
@@ -249,7 +284,7 @@ pub(super) async fn writer(
             let result = tokio::select! { biased;
                 _ = cancelled(&mut cancel) => return,
                 _ = input_deadline(write_deadline) => break,
-                result = write_ready(&fd, &packet.bytes[packet.offset..end], packet.tracked.as_ref(), write_deadline) => result,
+                result = write_ready(&fd, &packet.bytes[packet.offset..end], packet.tracked.as_ref(), &packet.counters, write_deadline) => result,
             };
             match result {
                 Ok(Some(n)) if n > 0 => packet.advance(n),
@@ -328,7 +363,9 @@ mod tests {
         .unwrap();
         assert!(reads >= 2);
         while n < 4 {
-            n += read_ready(&prepared.reader, &mut bytes[n..]).await.unwrap();
+            n += read_ready(&prepared.reader, &mut bytes[n..], &Counters::default())
+                .await
+                .unwrap();
         }
         assert_eq!(&bytes, b"RDY!");
         let mut writes = 0;
@@ -344,17 +381,30 @@ mod tests {
         .unwrap();
         assert!(writes >= 2);
         while n < input.len() {
-            n += write_ready(&prepared.writer, &input[n..], None, None)
-                .await
-                .unwrap()
-                .unwrap();
+            n += write_ready(
+                &prepared.writer,
+                &input[n..],
+                None,
+                &Counters::default(),
+                None,
+            )
+            .await
+            .unwrap()
+            .unwrap();
         }
         let mut n = 0;
         while n < 4 {
-            n += read_ready(&prepared.reader, &mut bytes[n..]).await.unwrap();
+            n += read_ready(&prepared.reader, &mut bytes[n..], &Counters::default())
+                .await
+                .unwrap();
         }
         assert_eq!(&bytes, input);
-        assert_eq!(read_ready(&prepared.reader, &mut bytes).await.unwrap(), 0);
+        assert_eq!(
+            read_ready(&prepared.reader, &mut bytes, &Counters::default())
+                .await
+                .unwrap(),
+            0
+        );
         owned.group.final_kill().unwrap();
         assert_eq!(owned.reap().await.unwrap().code(), Some(0));
     }
@@ -383,7 +433,7 @@ mod tests {
                 Arc::new(Counters::default()),
                 Some(TrackedInput {
                     deadline: Instant::now() + Duration::from_secs(4),
-                    allowed: None,
+                    authorize: None,
                     reply,
                     continuation: Some((4, Duration::from_secs(3))),
                     gate: None,
@@ -429,7 +479,7 @@ mod tests {
             counters.clone(),
             Some(TrackedInput {
                 deadline: Instant::now(),
-                allowed: None,
+                authorize: None,
                 reply,
                 continuation: None,
                 gate: None,
@@ -466,7 +516,7 @@ mod tests {
             counters.clone(),
             Some(TrackedInput {
                 deadline: Instant::now(),
-                allowed: None,
+                authorize: None,
                 reply,
                 continuation: None,
                 gate: None,

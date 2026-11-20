@@ -171,7 +171,15 @@ impl Admission {
                     Ok(()) => {
                         #[cfg(all(test, target_os = "linux"))]
                         guard.resources.reads.fetch_add(1, Ordering::AcqRel);
-                        let read = read(probe.sample(deadline));
+                        let sample = probe.sample(deadline);
+                        #[cfg(target_os = "linux")]
+                        let sample = sample.and_then(|mut sample| {
+                            if binding.for_input() {
+                                sample.pin_images(deadline)?;
+                            }
+                            Ok(sample)
+                        });
+                        let read = read(sample);
                         #[cfg(all(test, target_os = "linux"))]
                         if let Some(gate) = after_sample {
                             gate.enter(ctx);

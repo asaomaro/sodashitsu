@@ -1242,9 +1242,135 @@ async fn machine_launch_reports_a_committed_result_after_the_approving_screen_cl
     b.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn actual_link_revocation_is_ordered_with_the_pty_body_and_blocks_enter() {
+    use crate::runtime::panes::{Operation as PaneOperation, PromptReadiness, PromptScope};
+    use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};
+    use sodashitsu_pty::InputWrite;
+    use sodashitsu_tasks::operator::Location;
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::with_project().await;
+    let caller = caller(&a);
+    let (link, mut peer) = attach(&b).await;
+    let pin = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let panes = &a.server.shared.panes;
+    let document = panes.current().unwrap();
+    let workspace = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|item| item.id == a.workspace)
+        .unwrap();
+    let tab = workspace
+        .tabs
+        .iter()
+        .find(|tab| tab.panes.iter().any(|pane| pane.id == a.pane))
+        .unwrap();
+    let ident = |value: Uuid| Id::parse(&value.to_string()).unwrap();
+    let scope = PromptScope::new(
+        Location {
+            workspace: ident(a.workspace),
+            tab: ident(tab.id),
+            pane: ident(a.pane),
+            run: ident(a.run),
+        },
+        Engine::Claude,
+        caller,
+        pin,
+        std::time::Instant::now() + WAIT,
+    )
+    .unwrap();
+    let session = SessionId::parse("held-link-test").unwrap();
+    let reporter = prompt_reporter(&a, a.pane, a.run).await;
+    reporter
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: session.clone(),
+            source: Source::Startup,
+        })
+        .await;
+    reporter
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session: session.clone(),
+            state: InputActivity::Waiting,
+        })
+        .await;
+    let generation = panes
+        .prompt_agent(scope.clone())
+        .await
+        .unwrap()
+        .waiting
+        .unwrap();
+    let (entered, holding) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    scope.before_pty_write_for_test(Box::new(move || {
+        let _ = entered.send(());
+        resume.recv_timeout(WAIT).unwrap();
+    }));
+    let body = "body held to link";
+    let pending = panes
+        .submit_prompt(
+            scope.clone(),
+            session,
+            PromptReadiness {
+                generation,
+                observed: None,
+            },
+            format!("{body}\r").into_bytes(),
+            std::future::ready(Ok(())),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(WAIT, holding).await.unwrap().unwrap();
+
+    let (entered, stopping) = tokio::sync::oneshot::channel();
+    let mut revoked = tokio::task::spawn_blocking(move || {
+        let _ = entered.send(());
+        link.stop();
+    });
+    tokio::time::timeout(WAIT, stopping).await.unwrap().unwrap();
+    let stopped_early = tokio::time::timeout(Duration::from_millis(40), &mut revoked).await;
+    release.send(()).unwrap();
+    assert!(
+        stopped_early.is_err(),
+        "link stop completed before the protected syscall"
+    );
+    tokio::time::timeout(WAIT, revoked).await.unwrap().unwrap();
+    assert_eq!(
+        tokio::time::timeout(WAIT, pending.wait()).await.unwrap(),
+        InputWrite::Partial(body.len())
+    );
+    let visible = panes
+        .call(a.secret(), PaneOperation::Info(a.pane))
+        .await
+        .unwrap();
+    let screen = visible["terminal"]["screen"].as_array().unwrap();
+    assert_eq!(
+        screen
+            .iter()
+            .filter(|line| line.as_str().is_some_and(|line| line.contains(body)))
+            .count(),
+        1
+    );
+    assert!(peer.wait().await.complete);
+    a.finish().await;
+    b.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
-    use crate::runtime::panes::{Operation as PaneOperation, PromptScope};
+    use crate::runtime::panes::{Operation as PaneOperation, PromptReadiness, PromptScope};
     use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};
     use sodashitsu_pty::InputWrite;
     use sodashitsu_tasks::operator::Location;
@@ -1331,7 +1457,10 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
             .submit_prompt(
                 scope.clone(),
                 session(),
-                old,
+                PromptReadiness {
+                    generation: old,
+                    observed: None
+                },
                 b"do not type\r".to_vec(),
                 std::future::ready(Ok(()))
             )
@@ -1351,7 +1480,10 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .submit_prompt(
             scope.clone(),
             session(),
-            now,
+            PromptReadiness {
+                generation: now,
+                observed: None,
+            },
             fixed.to_vec(),
             std::future::ready(Ok(())),
         )
@@ -1366,7 +1498,10 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
             .submit_prompt(
                 scope.clone(),
                 session(),
-                now,
+                PromptReadiness {
+                    generation: now,
+                    observed: None
+                },
                 fixed.to_vec(),
                 std::future::ready(Ok(()))
             )
@@ -1389,11 +1524,20 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         let session = session();
         tokio::spawn(async move {
             panes
-                .submit_prompt(scope, session, current, fixed.to_vec(), async move {
-                    let _ = checking.send(());
-                    let _ = resume.await;
-                    Ok(())
-                })
+                .submit_prompt(
+                    scope,
+                    session,
+                    PromptReadiness {
+                        generation: current,
+                        observed: None,
+                    },
+                    fixed.to_vec(),
+                    async move {
+                        let _ = checking.send(());
+                        let _ = resume.await;
+                        Ok(())
+                    },
+                )
                 .await
         })
     };
@@ -1424,11 +1568,20 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         let session = session();
         tokio::spawn(async move {
             panes
-                .submit_prompt(scope, session, current, fixed.to_vec(), async move {
-                    let _ = checking.send(());
-                    resume.await.unwrap();
-                    Ok(())
-                })
+                .submit_prompt(
+                    scope,
+                    session,
+                    PromptReadiness {
+                        generation: current,
+                        observed: None,
+                    },
+                    fixed.to_vec(),
+                    async move {
+                        let _ = checking.send(());
+                        resume.await.unwrap();
+                        Ok(())
+                    },
+                )
                 .await
         })
     };
@@ -1716,6 +1869,14 @@ with open('followup-input', 'ab', buffering=0) as received:
     let queued = prompt_fixture_call(&b, "task.operator_prompt", create).await;
     assert_eq!(queued["state"], "queued", "{queued}");
     assert!(fs::read(&input).unwrap_or_default().is_empty());
+    let observation = a.server.shared.panes.agent_context();
+    let physical_reads = observation.physical_reads_for_test();
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    assert_eq!(
+        observation.physical_reads_for_test(),
+        physical_reads,
+        "no official candidate"
+    );
     let last_seen = a
         .server
         .shared
@@ -1787,6 +1948,11 @@ with open('followup-input', 'ab', buffering=0) as received:
         second
     );
     assert_eq!(fs::read(&input).unwrap(), bytes.as_bytes());
+    assert_eq!(
+        observation.physical_reads_for_test(),
+        physical_reads,
+        "used candidate"
+    );
     let second_path = cwd.join(".soda-prompts").join(format!("{second_id}.md"));
     assert!(!second_path.exists());
     tokio::time::timeout(WAIT, async {

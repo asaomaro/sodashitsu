@@ -146,7 +146,10 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
     let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
     until(&mut pty, "T2_READY> ").await;
     let probe = pty.observation_probe();
-    let before = sample(&probe);
+    let mut before = sample(&probe);
+    before
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
     pty.try_write(b"/bin/stty -echo; exec /bin/cat\n").unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         while std::fs::read_link(format!("/proc/{}/exe", pty.pid()))
@@ -175,8 +178,100 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
     assert_eq!(before.foreground(), after.foreground());
     assert_eq!(before.processes()[0].pid(), after.processes()[0].pid());
     assert!(!before.processes()[0].same_process(&after.processes()[0]));
+
+    let foreground = before.foreground();
+    let old_image = before.into_processes()[0].take_image().unwrap();
+    let receipt = pty
+        .try_write_split_tracked_when(
+            b"old image",
+            b"\n",
+            Duration::from_millis(50),
+            Instant::now() + Duration::from_secs(2),
+            Arc::new(crate::InputGate::default()),
+            move |write| {
+                if probe.foreground().ok() == Some(foreground)
+                    && old_image.is_current_in(foreground)
+                {
+                    write.perform()
+                } else {
+                    Ok(None)
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(receipt.wait().await, crate::InputWrite::Unwritten);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), pty.read())
+            .await
+            .is_err()
+    );
     finish(&mut pty).await;
 }
+#[tokio::test]
+async fn unchanged_foreground_rejects_a_live_actor_that_left_its_group() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let program = r#"
+import os,signal,tty
+tty.setraw(0)
+if os.fork() == 0:
+    def leave(*_):
+        os.setpgid(0, 0)
+        os.write(1,b'ACTOR_LEFT')
+    signal.signal(signal.SIGUSR1,leave)
+    os.write(1,b'ACTOR_READY')
+    while True: signal.pause()
+else:
+    while True: os.write(1,os.read(0,4096))
+"#;
+    let mut pty = Pty::spawn(home.spec("/usr/bin/python3", &["-c", program]), limits()).unwrap();
+    until(&mut pty, "ACTOR_READY").await;
+    let probe = pty.observation_probe();
+    let mut snapshot = sample(&probe);
+    snapshot
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let foreground = snapshot.foreground();
+    let mut actor = snapshot
+        .into_processes()
+        .into_iter()
+        .find(|actor| actor.pid() != pty.pid())
+        .unwrap();
+    let image = actor.take_image().unwrap();
+    assert!(image.is_current_in(foreground));
+    let pid = rustix::process::Pid::from_raw(actor.pid() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::USR1).unwrap();
+    until(&mut pty, "ACTOR_LEFT").await;
+    assert_eq!(probe.foreground().unwrap(), foreground);
+
+    let receipt = pty
+        .try_write_split_tracked_when(
+            b"left group",
+            b"\n",
+            Duration::from_millis(50),
+            Instant::now() + Duration::from_secs(2),
+            Arc::new(crate::InputGate::default()),
+            move |write| {
+                if probe.foreground().ok() == Some(foreground) && image.is_current_in(foreground) {
+                    write.perform()
+                } else {
+                    Ok(None)
+                }
+            },
+        )
+        .unwrap()
+        .wait()
+        .await;
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert_eq!(receipt, crate::InputWrite::Unwritten);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), pty.read())
+            .await
+            .is_err()
+    );
+    finish(&mut pty).await;
+}
+
 #[tokio::test]
 async fn root_exec_then_foreground_child_uses_current_root_executable_evidence() {
     let _serial = super::super::SERIAL.lock().await;

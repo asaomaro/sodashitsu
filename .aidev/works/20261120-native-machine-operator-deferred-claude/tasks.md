@@ -6,7 +6,7 @@
   AC: AC1, AC2
   点検: 実画面で確認した一行に限定し、旧形と未知の表示の扱いを独立点検する。
   検証: 実VTで非改行空白とナビゲーションなしの厳密なフッターを再現する。下書きと任意の末尾を拒否する。追加形を外した実装で正例が落ちることを確認する。
-- [ ] T2: 公式候補を共有二枠の保持観測へつなぎ、前面と表示が現在のときだけ追加入力を許可する。
+- [x] T2: 公式候補を共有二枠の保持観測へつなぎ、前面と表示が現在のときだけ追加入力を許可する。
   対象: crates/protocol/src/agent_report.rs、crates/agent-observation/src/tracker.rs、crates/server/src/runtime/{agents,panes,operator_requests/machine}、crates/pty/src。
   依存: T1
   AC: AC1, AC2, AC3

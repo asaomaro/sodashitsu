@@ -23,3 +23,95 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
 ```
+
+観測クレートの実行後は38件成功。
+
+## T2 · 送信直前の物理境界
+
+画面世代の比較を無効にした負対照では、変更後に旧い本文がカーネルへ届いた。
+
+```text
+failures:
+
+---- linux::tests::split_prompt_keeps_queue_order_and_rechecks_permission_before_enter stdout ----
+
+thread 'linux::tests::split_prompt_keeps_queue_order_and_rechecks_permission_before_enter' (3389094) panicked at crates/pty/src/linux/mod.rs:519:9:
+assertion `left == right` failed
+  left: Written(18)
+ right: Unwritten
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::tests::split_prompt_keeps_queue_order_and_rechecks_permission_before_enter
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```
+
+実行ファイルの照合を無効にした負対照では、同じPIDと前面の別実行にカーネルが本文を渡した。
+
+```text
+failures:
+
+---- linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin stdout ----
+
+thread 'linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin' (3395264) panicked at crates/pty/src/linux/observation/tests.rs:197:5:
+assertion `left == right` failed
+  left: Written(10)
+ right: Unwritten
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::observation::tests::same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```
+
+前面グループ番号が変わらないまま、観測したプロセスが同じ実行ファイルでグループを離れた。プロセス自身の所属確認を無効にした負対照。
+
+```text
+failures:
+
+---- linux::observation::tests::unchanged_foreground_rejects_a_live_actor_that_left_its_group stdout ----
+
+thread 'linux::observation::tests::unchanged_foreground_rejects_a_live_actor_that_left_its_group' (3429087) panicked at crates/pty/src/linux/observation/tests.rs:266:5:
+assertion `left == right` failed
+  left: Written(11)
+ right: Unwritten
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::observation::tests::unchanged_foreground_rejects_a_live_actor_that_left_its_group
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```
+
+実PTYの通常受付経路で、保持認可を検査だけに戻した負対照。端末の所有者が実書き込みに進む前に、回線を停止できた。
+
+```text
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::actual_link_revocation_is_ordered_with_the_pty_body_and_blocks_enter stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::actual_link_revocation_is_ordered_with_the_pty_body_and_blocks_enter' (3437732) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch.rs:1345:5:
+link stop completed before the protected syscall
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::actual_link_revocation_is_ordered_with_the_pty_body_and_blocks_enter
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 874 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+通常経路で物理枠を二枠使用している間、保持観測は退けられた。通常の処理を終えた後は、保持観測の最終利用時刻と期限が同一だった。公式候補が無い状態と消費済み候補の状態では物理観測回数が増えないことも、実追加入力の試験で確認した。通常観測が同じ担当UUIDを報告し直しても、入力用の実行ファイルの参照は元の期限で開放された。対象のRust合計は3クレートの136件と、その後に追加した参照期限の1件、実操作・観測サーバーの55件。
