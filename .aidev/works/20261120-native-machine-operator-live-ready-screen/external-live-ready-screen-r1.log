@@ -1,0 +1,33 @@
+smoke: 20261120-native-machine-operator-live-ready-screen
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-agent-observation && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::agents::tests -- --test-threads=4
+
+running 37 tests
+.....................................
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 50 tests
+..................................................
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 823 filtered out; finished in 6.51s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && scripts/smoke --machine-operator-ready-screen && scripts/smoke --machine-operator-real-input
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "codex", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_followup_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_followup_model_input": true}
+smoke: pass (exit 0, 2 本)

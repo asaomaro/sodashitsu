@@ -61,6 +61,9 @@ import tomllib
 from uuid import UUID
 
 assert os.isatty(0) and os.isatty(1)
+if SCREEN_ONLY:
+    # Keep these test processes within the existing 64-thread observation budget.
+    os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:4])
 pane = str(UUID(os.environ["SODA_PANE_ID"]))
 home = Path(FIXTURE_HOME) / pane
 home.mkdir(mode=0o700)
@@ -151,17 +154,18 @@ def observe_screens(engine, aurl, owner, screen, locations):
         code, _, report = ssh.http(aurl, "POST", "/api/v1/agents/reported", payload, owner)
         assert code == 200 and report["status"] == "unreported"
         assert {key: report[key] for key in payload} == payload
-        current_state(payload, idle=True)
         pane, run = payload["pane_id"], payload["run_id"]
-        draft = f"private unsent draft from {sdk}"
-        assert screen.input(pane, run, draft.encode())["accepted_bytes"] == len(draft)
 
-        def has_draft():
+        def shows(text):
             code, _, detail = ssh.http(aurl, "GET", f"/api/v1/panes/{pane}", cookie=owner)
             assert code == 200 and detail["run_id"] == run
-            return any(draft in line for line in detail["terminal"]["screen"])
+            return any(text in line for line in detail["terminal"]["screen"])
 
-        ssh.until(has_draft, 4)
+        ssh.until(lambda: shows(READY), 8)
+        current_state(payload, idle=True)
+        draft = f"private unsent draft from {sdk}"
+        assert screen.input(pane, run, draft.encode())["accepted_bytes"] == len(draft)
+        ssh.until(lambda: shows(draft), 4)
         current_state(payload, idle=False)
         print(json.dumps({"engine": engine, "sdk": sdk, "actual_idle_screen": True,
                           "typed_draft_suppresses_idle": True, "waiting_report": "unreported"}))
