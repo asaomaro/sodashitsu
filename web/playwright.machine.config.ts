@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'tests',
-  testMatch: ['machine-workspace.spec.ts'],
+  testMatch: ['machine-workspace.spec.ts', 'machine-pane-questions.spec.ts'],
   timeout: 100_000,
   expect: { timeout: 8000 },
   workers: 1,

@@ -19,8 +19,8 @@
   AC: AC1, AC2, AC3
   点検: 現行機能と対象セッションだけで購読し、一覧、他マシン切替、離脱中の以前の応答で表示が混ざらないこと。
   検証: A/Bの切替で質問の取得先・表示が変わり、再接続時は現在の表示に収束する。現在の質問ダイアログとキーボード、端末への入力分離を既存回帰で確認する。
-- [ ] T4: Linuxの隔離配布ビルドで実OpenSSH、実CLI、通常Vueを受け入れる。
-  対象: scripts/smoke、SSHの既存fixtureまたは当該統合probe、web/tests/の実ブラウザー試験、docs/{pane-questions,machine-bridge}.md、親台帳
+- [x] T4: Linuxの隔離配布ビルドで実OpenSSH、実CLI、通常Vueを受け入れる。
+  対象: scripts/{smoke,machine_question_fixture.py}、web/{playwright.machine.config.ts,tests/machine-pane-questions.spec.ts}、docs/{pane-questions,machine-bridge}.md、親台帳
   依存: T1, T2, T3
   AC: AC1, AC2, AC3
   点検: 全体点検と独立最終レビュー。

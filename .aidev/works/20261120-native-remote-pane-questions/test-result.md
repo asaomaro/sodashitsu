@@ -18,3 +18,104 @@
 
 - Vue全体535件と配布ビルドが通過した。ローカルと接続先で同じフォームを受信して回答でき、質問機能のない接続では購読が行われない。物理bindingの更新前にキューへ入った確定通知を無効にし、旧ソケットの更新通知と回答は新しい画面へ持ち越さない。
 - 別worktreeでbindingの確認だけを外すと、保留中に接続を替えた回答のPromiseが成功に変わり、回帰試験が失敗した。変更を戻し、ソースのバイト列が一致することを確認した。
+
+## 負対照の生出力
+
+一覧の元runの保持を外した場合
+
+```text
+question list reached transport without its pane gate
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 906 filtered out; finished in 0.05s
+```
+
+物理peerの保持を外した場合
+
+```text
+the physical peer could close before question transport acceptance
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 906 filtered out; finished in 0.03s
+```
+
+認証中の接続観測でゲートを取る場合
+
+```text
+bridge authentication waited for the question peer gate: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 907 filtered out; finished in 1.07s
+```
+
+往路の物理書込みで資格の保持を外した場合
+
+```text
+assertion `left == right` failed: a stale answer reached the physical bridge writer
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 909 filtered out; finished in 0.07s
+```
+
+復路の同期受付で資格の保持を外した場合
+
+```text
+unexpected frame: Some(Ok(Text(Utf8Bytes(b"{\"id\":4,\"result\":{\"form\":{\"questions\":[{\"id\":\"draft\",\"label\":\"Draft\",\"required\":true,\"type\":\"edit\"},{\"id\":\"notes\",\"label\":\"Notes\",\"required\":true,\"type\":\"edit\"}],\"title\":\"From B\"},\"question\":{\"id\":\"7833f91d-08bd-474d-93bd-4224ee4e7a3e\",\"origin\":{\"pane_id\":\"8012b8e4-2b9c-459b-a079-fe538c2f7575\",\"pane_label\":null,\"run_id\":\"b5e39f4c-e861-4f7f-98fa-57ff6f3f2e24\",\"tab_id\":\"4c5fda79-1b86-4560-a8bd-02b07318ec92\",\"tab_label\":\"\",\"workspace_id\":\"c5a79622-8178-4d2c-b389-67ed22d72d22\",\"workspace_label\":\"\"}}}}"))))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 909 filtered out; finished in 0.09s
+```
+
+Aの操作別の上限を外した場合
+
+```text
+pane_input entered the SSH write path
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 909 filtered out; finished in 0.09s
+```
+
+Bの回答オブジェクト上限を外した場合
+
+```text
+assertion `left == right` failed
+  left: Null
+ right: "invalid_request"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 909 filtered out; finished in 0.09s
+```
+
+ブラウザー受信側で書込み期限を外した場合
+
+```text
+assertion failed: matches!(browser.read(&mut input).await, Err(Error::Unavailable))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 910 filtered out; finished in 0.06s
+```
+
+Vueで物理bindingの照合を外した場合
+
+```text
+AssertionError: promise resolved "undefined" instead of rejecting
+
+ Test Files  1 failed (1)
+```
+
+## T4 · ブラウザー試験の調整
+
+初回は二つの画面の質問の分離と有効な回答の結果まで通った。復帰先を確認するとき、試験は質問が開く前の端末フォーカスを設定していなかった。画面上で端末にフォーカスしたことを確認してから質問を送るようにした。
+
+```text
+Error: expect(locator).toBeFocused() failed
+
+Locator:  locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true })
+Expected: focused
+Received: inactive
+Timeout:  8000ms
+```
+
+修正後はLinuxの隔離releaseバイナリ `ae722f68`、実OpenSSH、実CLI、Chromiumで34.5秒、1件成功。AとBの固有の質問、30KiBの回答、端末入力への混入なし、確定前の実SSH切断から同じ保留へ回答、確定応答だけを失った後の旧ID拒否、取消と期限、BのCLI切断、Bの画面からAへ戻ったあとの `no_screen`、元ペイン停止時の保留消失を観測した。

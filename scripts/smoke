@@ -133,10 +133,11 @@ case "${1:-}" in
         tests/file-operations.test.ts tests/work-client.test.ts tests/agent-client.test.ts tests/app-operations.test.ts tests/display-operations.test.ts
       pnpm build
     )
-    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     (
       cd web
-      SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.machine.config.ts
+      SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
+        pnpm exec playwright test --config playwright.machine.config.ts
       SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.config.ts browser.spec.ts --grep 'login, cancel|network reconnect|malformed current frames'
       SODA_SERVER_BIN="$soda_target/release/soda" pnpm exec playwright test --config playwright.config.ts display-ui.spec.ts --grep 'actual saved preference'
     )
