@@ -45,3 +45,16 @@ test runtime::http::schedules::tests::schedule_authentication_rejects_unread_bod
 called `Result::unwrap()` on an `Err` value: Elapsed(())
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 890 filtered out
 ```
+
+## T4と全体点検 · Linux配布と並行停止
+
+`c08498d` の配布ビルドで、実ログイン、購読revision、保存した予約の編集、実シェルの作業先・環境・終了コード、削除後の履歴を通した。サーバー停止で子のグループを回収し、停止前に保存した文書を再起動へ渡すと旧IDは中断のままで、新しい一回予約だけが別IDで起動した。起動時に時刻を過ぎていた間隔は次回へ進んだ。実HTTP 409を使用する試験とテスト環境の停止待ちも追加した。
+
+全体点検で追加した試験は別ワークスペースの予約保存を実ワーカーで停止したまま、既存子の停止と回収を確認する。修正前の負対照は2秒で失敗した。
+
+```text
+live schedule group was not reaped during unrelated persistence
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 891 filtered out; finished in 2.06s
+```
+
+実行単位で失効を監視した後、対象16件が全件成功した。先行候補 `c08498d` のサーバーライブラリ全体は883件成功、失敗0、別バイナリ等が必要な8件は既定どおり除外した。

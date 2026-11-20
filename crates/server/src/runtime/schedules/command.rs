@@ -1,6 +1,6 @@
 use crate::runtime::{
     Error, Result,
-    lifecycle::Clients,
+    lifecycle::{Clients, Status},
     panes::Source,
     project_exec::{self, ProcessFailure, Termination},
 };
@@ -63,12 +63,6 @@ impl Commands {
             epoch,
             path,
         })
-    }
-
-    pub(super) fn current(&self, workspace: Id, epoch: u64) -> bool {
-        self.source
-            .command_location(workspace.uuid())
-            .is_ok_and(|(_, current)| current == epoch)
     }
 
     pub(super) async fn pin(&self, location: Location) -> Result<Target> {
@@ -176,6 +170,48 @@ impl Commands {
             .map_err(project_exec::Failure::Process)
         })
     }
+
+    pub(super) fn wait(
+        &self,
+        execution: project_exec::Execution,
+        workspace: Id,
+        epoch: u64,
+    ) -> impl std::future::Future<
+        Output = std::result::Result<project_exec::Completion, project_exec::Failure>,
+    > + Send
+    + 'static {
+        let source = self.source.clone();
+        let clients = self.clients.clone();
+        async move {
+            // A live child must react to loss of its authority even while the
+            // serial scheduler waits on another command's filesystem I/O.
+            let cancellation = execution.control();
+            let mut status = clients.subscribe();
+            let mut changes = source.changed();
+            let revoked = async {
+                while clients.status() == Status::Running
+                    && source
+                        .command_location(workspace.uuid())
+                        .is_ok_and(|(_, current)| current == epoch)
+                {
+                    tokio::select! {
+                        changed = status.changed() => if changed.is_err() { break; },
+                        changed = changes.changed() => if changed.is_err() { break; },
+                    }
+                }
+            };
+            let result = execution.wait();
+            tokio::pin!(result);
+            tokio::select! {
+                biased;
+                completion = &mut result => completion,
+                () = revoked => {
+                    cancellation.cancel();
+                    result.await
+                }
+            }
+        }
+    }
     #[cfg(test)]
     pub(super) fn fail_cleanup_for_test(&self) -> project_exec::Execution {
         self.executor
@@ -198,8 +234,6 @@ impl Target {
 
 pub(super) struct Active {
     pub(super) job: Id,
-    pub(super) workspace: Id,
-    pub(super) epoch: u64,
     pub(super) cancellation: Cancellation,
 }
 

@@ -165,6 +165,8 @@ pub(super) struct StateFiles {
     pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
     domain_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    schedule_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
     domain_prepared_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
@@ -287,6 +289,8 @@ impl StateFiles {
             pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             domain_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            schedule_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             domain_prepared_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
@@ -362,6 +366,27 @@ impl StateFiles {
         let (release, blocked) = std::sync::mpsc::channel();
         assert!(
             self.domain_pause
+                .lock()
+                .unwrap()
+                .replace(PausedSave {
+                    entered,
+                    release: blocked
+                })
+                .is_none()
+        );
+        (receive, release)
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn pause_next_schedule_save(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, receive) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        assert!(
+            self.schedule_pause
                 .lock()
                 .unwrap()
                 .replace(PausedSave {
@@ -481,6 +506,11 @@ impl StateFiles {
         let files = self.clone();
         let job = move |ctx: &Context| {
             let _serial = serial;
+            #[cfg(test)]
+            if let Some(gate) = files.schedule_pause.lock().unwrap().take() {
+                let _ = gate.entered.send(());
+                let _ = gate.release.recv();
+            }
             let result = document
                 .to_json()
                 .map_err(|_| Error::InvalidState)

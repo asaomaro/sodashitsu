@@ -21,7 +21,6 @@ type Outcome = (
 
 pub(in crate::runtime) struct Owner {
     store: Store,
-    source: Source,
     clients: Arc<Clients>,
     receiver: mpsc::Receiver<Job>,
     commands: command::Commands,
@@ -36,10 +35,9 @@ impl Owner {
         clients: Arc<Clients>,
         receiver: mpsc::Receiver<Job>,
     ) -> Result<Self> {
-        let commands = command::Commands::new(source.clone(), clients.clone())?;
+        let commands = command::Commands::new(source, clients.clone())?;
         Ok(Self {
             store,
-            source,
             clients,
             receiver,
             commands,
@@ -59,7 +57,6 @@ impl Owner {
 
     async fn serve(&mut self) -> Result<()> {
         let mut status = self.clients.subscribe();
-        let mut source = self.source.changed();
         let mut capacity_blocked = BTreeSet::new();
         let mut revision = self.store.snapshot().revision();
         while self.clients.status() == Status::Running {
@@ -78,14 +75,6 @@ impl Owner {
                     let completion = outcome.ok_or(Error::Internal)?
                         .map_err(|_| Error::ShutdownIncomplete)?;
                     self.finished(completion).await?;
-                }
-                changed = source.changed() => {
-                    changed.map_err(|_| Error::Closed)?;
-                    for active in self.active.values() {
-                        if !self.commands.current(active.workspace, active.epoch) {
-                            active.cancellation.cancel();
-                        }
-                    }
                 }
                 _ = wait_for(candidate, clock) => {
                     if let Some((_, id)) = candidate {
@@ -213,17 +202,10 @@ impl Owner {
                     match self.commands.start(run, target) {
                         Ok(execution) => {
                             let cancellation = execution.control();
-                            self.children
-                                .spawn(async move { (id, execution.wait().await) });
-                            self.active.insert(
-                                id,
-                                command::Active {
-                                    workspace,
-                                    epoch,
-                                    job,
-                                    cancellation,
-                                },
-                            );
+                            let completion = self.commands.wait(execution, workspace, epoch);
+                            self.children.spawn(async move { (id, completion.await) });
+                            self.active
+                                .insert(id, command::Active { job, cancellation });
                         }
                         Err(error) => self.record(id, command::completed(Err(error))?).await?,
                     }

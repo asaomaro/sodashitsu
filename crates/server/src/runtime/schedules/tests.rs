@@ -529,3 +529,66 @@ async fn an_owned_spawn_orders_concurrent_stop_after_the_launch() {
     assert_eq!(shared.clients.status(), Status::Stopping);
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn stopping_reaps_a_live_group_before_an_unrelated_schedule_save_resumes() {
+    let fixture = AgentHttpFixture::with_nested_project().await;
+    let directory = fixture.root.join("project");
+    let broker = fixture.server.shared.schedules.clone();
+    let caller = caller(&fixture);
+    let workspace = Id::new(fixture.workspace).unwrap();
+
+    let other = fixture
+        .client
+        .post(format!("{}/api/v1/workspaces", fixture.server.url()))
+        .header("cookie", &fixture.cookie)
+        .json(&serde_json::json!({"cwd": fixture.root, "shell": "/bin/sh"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(other.status(), reqwest::StatusCode::CREATED);
+    let other: serde_json::Value = other.json().await.unwrap();
+    let other = Id::parse(other["workspace_id"].as_str().unwrap()).unwrap();
+    assert_ne!(workspace, other);
+
+    let job = save(
+        &broker,
+        &caller,
+        draft(workspace, WAIT_CHILD, once(), false, 40),
+    )
+    .await;
+    let running = manual(&broker, &caller, job).await;
+    let (leader, descendant) = group_pids(&directory).await;
+    let (entered, release) = fixture.server.shared.files.pause_next_schedule_save();
+    let saving = {
+        let broker = broker.clone();
+        tokio::spawn(async move {
+            save(&broker, &caller, draft(other, "true", once(), false, 10)).await
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(2), entered)
+        .await
+        .unwrap()
+        .unwrap();
+
+    fixture.server.shared.clients.stop();
+    let stopped = tokio::time::timeout(Duration::from_secs(2), async {
+        while Path::new(&format!("/proc/{leader}")).exists() || process_running(&descendant) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        stopped.is_ok(),
+        "live schedule group was not reaped during unrelated persistence"
+    );
+    assert!(!saving.is_finished());
+    release.send(()).unwrap();
+    saving.await.unwrap();
+    let result = finished(&broker, running).await;
+    assert_eq!(
+        outcome(result.runs().find(|row| row.id() == running).unwrap()),
+        Some(ResultKind::Interrupted)
+    );
+    fixture.finish().await;
+}

@@ -18,7 +18,7 @@
   AC: AC1, AC2
   検証: T2で起動した所有者へ通常CookieのRESTから接続する。本文、入力上限と資格の拒否、満杯時のHTTP 409、削除後の履歴を検証する。WSのrevisionで一覧を読み直し、保存済みの文書への到達を確認する。
   点検: 要。認証と現行API。
-- [ ] T4: 配布ビルドの検証
+- [x] T4: 配布ビルドの検証
   対象: `scripts/smoke`, `scripts/smoke_schedule_runtime.py`, `docs/schedules.md`
   依存: T1, T2, T3
   AC: AC1, AC2, AC3
