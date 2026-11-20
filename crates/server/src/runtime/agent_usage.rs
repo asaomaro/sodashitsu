@@ -1,4 +1,4 @@
-//! Own usage-record I/O for an authenticated current pane conversation.
+//! Own reads from an authenticated current pane's agent record.
 use super::{
     agents::{self, Failure, Result},
     lifecycle::{Clients, Status},
@@ -7,10 +7,11 @@ use super::{
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
     Kind,
-    operation::{OperationPool, Outcome},
+    operation::{Context, OperationPool, Outcome},
 };
 use sodashitsu_protocol::{
-    agent_report::State as Parent,
+    agent_conversation::{Cursor, Page},
+    agent_report::{Engine, SessionId, State as Parent},
     agent_usage::{Reading, State},
 };
 use std::{
@@ -22,6 +23,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 const CAPACITY: u32 = 2;
 const TIME: Duration = Duration::from_secs(4);
 pub(super) const REQUEST_BYTES: usize = 1024;
+
+type RecordRead<T> = Result<(T, BindingScope)>;
 
 pub(super) fn deadline() -> Instant {
     Instant::now() + TIME
@@ -38,6 +41,8 @@ pub(super) struct Broker {
     #[cfg(test)]
     test_adoption: std::sync::Mutex<Option<Arc<TestAdoption>>>,
     #[cfg(test)]
+    test_publication: std::sync::Mutex<Option<Arc<TestAdoption>>>,
+    #[cfg(test)]
     test_read: std::sync::Mutex<Option<Arc<TestRead>>>,
 }
 
@@ -53,6 +58,8 @@ impl Broker {
             fixture: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_adoption: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            test_publication: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_read: std::sync::Mutex::new(None),
         })
@@ -85,13 +92,53 @@ impl Broker {
                 partial: false,
             });
         }
+        self.read_record(scope, deadline, Sources::read)
+            .await
+            .map(|(reading, _)| reading)
+    }
+
+    pub(super) async fn conversation(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        session: SessionId,
+        cursor: Option<Cursor>,
+        deadline: Instant,
+    ) -> RecordRead<Page> {
+        if !scope.is_for(&self.agents) {
+            return Err(Failure::Unauthorized);
+        }
+        let Parent::Reported {
+            session: current, ..
+        } = scope.check_report()?
+        else {
+            return Err(Failure::NotFound);
+        };
+        if *current != session {
+            return Err(Failure::Changed);
+        }
+        let (page, scope) = self
+            .read_record(scope, deadline, move |sources, context, engine, session| {
+                sources.conversation(context, engine, session, cursor.as_ref())
+            })
+            .await?;
+        Ok((page.ok_or(Failure::NotFound)?, scope))
+    }
+
+    async fn read_record<T: Send + 'static>(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+        read: impl FnOnce(&Sources, &Context, Engine, &SessionId) -> sodashitsu_persist::Result<T>
+        + Send
+        + 'static,
+    ) -> RecordRead<T> {
         let slot = self
             .slots
             .clone()
             .try_acquire_owned()
             .map_err(|_| Failure::Busy)?;
         let (send, receive) = oneshot::channel();
-        tokio::spawn(self.clone().run(scope, deadline, slot, send));
+        tokio::spawn(self.clone().run(scope, deadline, slot, send, read));
         receive.await.map_err(|_| Failure::Internal)?
     }
 
@@ -103,12 +150,15 @@ impl Broker {
         self.sources.clone()
     }
 
-    async fn run(
+    async fn run<T: Send + 'static>(
         self: Arc<Self>,
         scope: BindingScope,
         deadline: Instant,
         _slot: OwnedSemaphorePermit,
-        mut reply: oneshot::Sender<Result<Reading>>,
+        mut reply: oneshot::Sender<RecordRead<T>>,
+        read: impl FnOnce(&Sources, &Context, Engine, &SessionId) -> sodashitsu_persist::Result<T>
+        + Send
+        + 'static,
     ) {
         let mut shutdown = self.clients.subscribe();
         let mut revocations = self.clients.revocations();
@@ -138,7 +188,7 @@ impl Broker {
                         gate.exited.notify_one();
                         result?;
                     }
-                    sources.read(context, engine, &session)
+                    read(&sources, context, engine, &session)
                 })
                 .map_err(persist_failure)
         });
@@ -157,6 +207,7 @@ impl Broker {
             _ = reply.closed() => { cancellation.cancel(); wait.await },
             _ = shutdown.changed() => { cancellation.cancel(); wait.await },
             _ = stale(&mut revocations, &scope) => { cancellation.cancel(); wait.await },
+            _ = scope.report_ended() => { cancellation.cancel(); wait.await },
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => { cancellation.cancel(); wait.await },
             result = &mut wait => result,
         };
@@ -176,7 +227,7 @@ impl Broker {
             }
             reading
         });
-        let _ = reply.send(result);
+        let _ = reply.send(result.map(|reading| (reading, scope)));
         cancellation.settled().await;
     }
 }
@@ -192,6 +243,7 @@ async fn stale(revocations: &mut watch::Receiver<()>, scope: &BindingScope) {
 fn persist_failure(error: sodashitsu_persist::Error) -> Failure {
     match error.kind {
         Kind::PoolFull => Failure::Busy,
+        Kind::InvalidLimit => Failure::Invalid,
         Kind::Cancelled | Kind::TimedOut | Kind::InvalidTimeout => Failure::Cancelled,
         Kind::ParentChanged | Kind::IdentityChanged | Kind::ConditionChanged => Failure::Changed,
         _ => Failure::Internal,
@@ -236,6 +288,23 @@ impl Broker {
         });
         *self.test_adoption.lock().unwrap() = Some(gate.clone());
         gate
+    }
+
+    pub(super) fn publication_fixture(&self) -> Arc<TestAdoption> {
+        let gate = Arc::new(TestAdoption {
+            ready: tokio::sync::Notify::new(),
+            resume: tokio::sync::Notify::new(),
+        });
+        *self.test_publication.lock().unwrap() = Some(gate.clone());
+        gate
+    }
+
+    pub(super) async fn before_publication(&self, deadline: Instant) {
+        let gate = self.test_publication.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.ready.notify_one();
+            let _ = tokio::time::timeout_at(deadline.into(), gate.resume.notified()).await;
+        }
     }
 
     async fn before_adoption(&self, deadline: Instant) {

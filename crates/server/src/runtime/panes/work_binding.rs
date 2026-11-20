@@ -1,7 +1,7 @@
 //! Private authority from the pane Hub for work on a current conversation.
 use super::owner::BindingRun;
 use crate::runtime::agents::{Failure, Result, Target};
-use crate::runtime::lifecycle::RunSendGate;
+use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
 use sodashitsu_protocol::agent_report::State;
 use std::sync::{Arc, Weak};
 
@@ -34,6 +34,32 @@ impl BindingScope {
 
     pub(in crate::runtime) fn check_report(&self) -> Result<&State> {
         self.target.with_current(|| self.check_live_report())
+    }
+
+    pub(in crate::runtime) async fn report_ended(&self) {
+        let Some(generation) = self.generation.upgrade() else {
+            return;
+        };
+        tokio::select! {
+            _ = self.run.ended() => {},
+            _ = generation.ended() => {},
+        }
+    }
+
+    pub(in crate::runtime) fn publish_report<T>(
+        &self,
+        connection: &ConnectionGrant,
+        send: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            connection
+                .publish(|| {
+                    let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+                    let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                    generation.while_open(send).ok_or(Failure::Changed)?
+                })
+                .map_err(crate::runtime::agents::runtime)?
+        })
     }
 
     pub(in crate::runtime) fn is_for(

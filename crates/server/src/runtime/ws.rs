@@ -21,6 +21,8 @@ use std::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
+mod conversation;
+#[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
 pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
@@ -74,6 +76,8 @@ pub(super) fn is_question_response(text: &str) -> bool {
 #[serde(rename_all = "snake_case")]
 enum Method {
     StateRead,
+    #[cfg(target_os = "linux")]
+    AgentConversation,
     PaneSubscribe,
     PaneUnsubscribe,
     Ping,
@@ -205,6 +209,22 @@ async fn next_question(_subscription: &mut Option<QuestionSubscription>) -> bool
 }
 
 #[cfg(target_os = "linux")]
+type ConversationPending = conversation::Pending;
+#[cfg(not(target_os = "linux"))]
+type ConversationPending = ();
+#[cfg(target_os = "linux")]
+type ConversationReply = conversation::Reply;
+#[cfg(not(target_os = "linux"))]
+type ConversationReply = ();
+
+async fn next_conversation(_pending: &mut Option<ConversationPending>) -> ConversationReply {
+    #[cfg(target_os = "linux")]
+    return conversation::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
 type ScheduleSubscription = tokio::sync::watch::Receiver<Arc<sodashitsu_schedules::Document>>;
 #[cfg(not(target_os = "linux"))]
 type ScheduleSubscription = ();
@@ -264,6 +284,24 @@ async fn send(
     tokio::select! {biased;
         _=lease.cancelled()=>Err(()),
         result=tokio::time::timeout(Duration::from_secs(3),socket.send(message))=>result.map_err(|_|())?.map_err(|_|()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_writer(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<(), ()> {
+    tokio::select! { biased;
+        _ = lease.cancelled() => Err(()),
+        ready = tokio::time::timeout(Duration::from_secs(3), poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx))) =>
+            ready.map_err(|_| ()).and_then(|result| result.map_err(|_| ())),
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn flush(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<(), ()> {
+    tokio::select! { biased;
+        _ = lease.cancelled() => Err(()),
+        flushed = tokio::time::timeout(Duration::from_secs(3), socket.flush()) =>
+            flushed.map_err(|_| ()).and_then(|result| result.map_err(|_| ())),
     }
 }
 async fn json_send(
@@ -502,6 +540,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut input_rate = Window::new();
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
+    let mut conversation: Option<ConversationPending> = None;
     let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut cursor = 0;
@@ -523,6 +562,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Display(bool),
         Machine(Option<MachinePacket>),
         Questions(bool),
+        Conversation(ConversationReply),
         Schedules(Option<u64>),
         Idle,
         AckTimeout,
@@ -593,6 +633,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
+                value=next_conversation(&mut conversation)=>Event::Conversation(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
             }}=>event,
         };
@@ -621,6 +662,15 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 }
             }
             Event::Schedules(None) => schedules = None,
+            Event::Conversation(_reply) => {
+                #[cfg(target_os = "linux")]
+                if conversation::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::Questions(_changed) =>
             {
                 #[cfg(target_os = "linux")]
@@ -709,6 +759,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Message::Pong(_) => continue,
                     Message::Close(_) => {
                         drop(questions.take());
+                        drop(conversation.take());
                         #[cfg(all(test, target_os = "linux"))]
                         shared.questions.before_screen_close().await;
                         // Tungstenite queued the peer's close reply; flush it instead of sending a second close.
@@ -807,6 +858,21 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 } {
                     code = 1008;
                     break;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::AgentConversation) {
+                    match conversation::start(request, &conversation, &shared, &lease) {
+                        Ok(pending) => conversation = Some(pending),
+                        Err((id, error)) => {
+                            if conversation::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
                 }
                 #[cfg(target_os = "linux")]
                 if questions::handles(&request.method) {
@@ -962,6 +1028,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         }
     }
     drop(questions.take());
+    drop(conversation.take());
     #[cfg(all(test, target_os = "linux"))]
     shared.questions.before_screen_close().await;
     let _ = tokio::time::timeout(

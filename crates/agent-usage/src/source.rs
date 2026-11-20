@@ -26,11 +26,16 @@ const FILE_LIMIT: usize = FILE_BYTES as usize;
 const DIRECTORIES: usize = 512;
 const NAMES: usize = 5000;
 
+#[cfg(feature = "test-support")]
+type AfterOpen = Box<dyn FnOnce(&Context) + Send>;
+
 pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
     #[cfg(test)]
     before_conversation_open: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    #[cfg(feature = "test-support")]
+    after_conversation_open: std::sync::Mutex<Option<AfterOpen>>,
 }
 
 impl Sources {
@@ -67,6 +72,8 @@ impl Sources {
             codex,
             #[cfg(test)]
             before_conversation_open: std::sync::Mutex::new(None),
+            #[cfg(feature = "test-support")]
+            after_conversation_open: std::sync::Mutex::new(None),
         }
     }
 

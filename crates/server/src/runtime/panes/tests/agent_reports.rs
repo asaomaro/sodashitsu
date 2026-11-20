@@ -11,6 +11,8 @@ use sodashitsu_protocol::{
 mod binding_http;
 #[path = "../../work_binding/tests.rs"]
 mod binding_storage;
+#[path = "agent_conversation_ws.rs"]
+mod conversation_ws;
 #[path = "../../http/work/memory_tests.rs"]
 mod memory_http;
 #[path = "pane_question_socket.rs"]

@@ -16,7 +16,7 @@
       依存: T1
       AC: AC1, AC2
       点検: ファイルの認可と同一性を独立点検。隔離したFDで同名のCodex候補と一致するID、Claudeの新しい記録、リンクの拒否を確認する。返したカーソルを実FDで再利用し、追記した行を一度だけ返すこと、置換で `agent_changed`、行途中で `invalid_request` を確認する。疎ファイルを2GiBちょうどまで読み、返した続きが再利用できることと1バイト超過の拒否を確認する。利用状況の既存試験も実行する。
-- [ ] T3: 通常ログインの実ペイン報告と接続ごとのWS要求を読取り所有処理に結ぶ。
+- [x] T3: 通常ログインの実ペイン報告と接続ごとのWS要求を読取り所有処理に結ぶ。
       対象: `crates/server/src/runtime/agent_usage.rs` の `Broker::run`、`panes/work_binding.rs` の `BindingScope`、`ws.rs` の `Method` と受信イベント、`runtime/ws/questions.rs` の同期受付の使い方。
       依存: T2
       AC: AC3

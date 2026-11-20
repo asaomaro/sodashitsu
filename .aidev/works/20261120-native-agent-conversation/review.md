@@ -18,3 +18,6 @@
 - T2 R1 [should] メタデータで確認済みのパスがopen時に消えた場合は、同じ期限の再探索に回す。利用状況の候補スキップは維持する。 [conv:regression-negative-control]
 - T2 R1 [should] 記録の置換と同じ記録内の不正位置を区別し、照合を改行検証より先に行う。 [conv:regression-negative-control]
 - T2 R2 · 指摘0件。
+- T3 R1 [should] 取消を実FDのopen後に止め、取消通知とは別に実処理を解放する。解放前の容量と停止待ちを実WSで観測した。 [conv:-]
+- T3 R1 [should] HTTPの利用状況とWSの会話を一つずつ保留し、共通枠の超過と解放後の再受付を確認した。 [conv:-]
+- T3 R2 · 指摘0件。

@@ -1,0 +1,270 @@
+use super::{
+    pane_question_ws::{Socket, another_cookie},
+    *,
+};
+use sodashitsu_agent_usage::Sources;
+use std::{
+    fs,
+    sync::{Arc, mpsc},
+    time::Duration,
+};
+use tokio::{sync::Notify, time::timeout};
+
+const METHOD: &str = "agent_conversation";
+const QUICK: Duration = Duration::from_secs(3);
+
+async fn report(f: &AgentHttpFixture, id: &str) {
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = start(Engine::Claude, id);
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+}
+
+async fn fixture() -> AgentHttpFixture {
+    let f = AgentHttpFixture::new().await;
+    let directory = f.root.join(".claude/projects/workspace");
+    fs::create_dir_all(&directory).unwrap();
+    for (id, text) in [(A_SESSION, "元の会話"), (B_SESSION, "新しい会話")] {
+        let record = json!({"sessionId":id,"message":{"role":"user","content":text}});
+        fs::write(directory.join(format!("{id}.jsonl")), format!("{record}\n")).unwrap();
+    }
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    f
+}
+
+fn params(f: &AgentHttpFixture, session: &str) -> Value {
+    json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"session_id":session})
+}
+
+fn rejected(reply: Value, code: &str) {
+    assert_eq!(reply["error"], json!({"code":code}));
+    assert!(reply.get("result").is_none());
+}
+
+fn hold_open_record(f: &AgentHttpFixture) -> (Arc<Notify>, Arc<Notify>, mpsc::Sender<()>) {
+    let opened = Arc::new(Notify::new());
+    let cancelled = Arc::new(Notify::new());
+    let (release, wait_for_release) = mpsc::channel();
+    let sources = Sources::new(Some(f.root.clone()), None, None);
+    sources.after_conversation_open_for_test({
+        let opened = opened.clone();
+        let cancelled = cancelled.clone();
+        move |context| {
+            opened.notify_one();
+            assert!(context.wait(Duration::from_secs(8)).is_err());
+            cancelled.notify_one();
+            let _ = wait_for_release.recv_timeout(Duration::from_secs(8));
+        }
+    });
+    f.server.shared.agent_usage.fixture_sources(sources);
+    (opened, cancelled, release)
+}
+
+async fn page(socket: &mut Socket, f: &AgentHttpFixture, session: &str, text: &str) {
+    let value = socket.call(METHOD, Some(params(f, session))).await;
+    assert_eq!(value["result"]["session_id"], session);
+    assert_eq!(value["result"]["messages"][0]["text"], text);
+    assert_eq!(value["result"]["kind"], "claude");
+    assert_eq!(value["result"]["next"], Value::Null);
+    assert!(!value.to_string().contains(".jsonl"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_socket_rejects_missing_and_stale_reports_and_accepts_its_cursor() {
+    let f = fixture().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    rejected(
+        screen.call(METHOD, Some(params(&f, A_SESSION))).await,
+        "agent_not_found",
+    );
+    let mut invalid = params(&f, A_SESSION);
+    invalid["path"] = json!("arbitrary.jsonl");
+    rejected(screen.call(METHOD, Some(invalid)).await, "invalid_request");
+    report(&f, A_SESSION).await;
+    rejected(
+        screen.call(METHOD, Some(params(&f, B_SESSION))).await,
+        "agent_changed",
+    );
+    let read = screen.call(METHOD, Some(params(&f, A_SESSION))).await;
+    assert_eq!(read["result"]["messages"][0]["text"], "元の会話");
+    let mut continued = params(&f, A_SESSION);
+    continued["cursor"] = read["result"]["end"].clone();
+    let eof = screen.call(METHOD, Some(continued)).await;
+    assert_eq!(eof["result"]["messages"], json!([]));
+    assert_eq!(eof["result"]["end"], read["result"]["end"]);
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_socket_keeps_input_live_and_shares_capacity_until_cancelled() {
+    let f = fixture().await;
+    report(&f, A_SESSION).await;
+    let reads = &f.server.shared.agent_usage;
+    let mut first = Socket::open(&f, &f.cookie).await;
+    let mut third = Socket::open(&f, &f.cookie).await;
+    let one = reads.read_fixture();
+    let one_id = first.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, one.ready.notified()).await.unwrap();
+    assert_eq!(first.call("ping", None).await["result"]["pong"], true);
+    rejected(
+        first.call(METHOD, Some(params(&f, A_SESSION))).await,
+        "capacity",
+    );
+    let two = reads.read_fixture();
+    let usage = tokio::spawn(f.post("usage").json(&f.target()).send());
+    timeout(QUICK, two.ready.notified()).await.unwrap();
+    rejected(
+        third.call(METHOD, Some(params(&f, A_SESSION))).await,
+        "capacity",
+    );
+
+    report(&f, B_SESSION).await;
+    timeout(QUICK, one.exited.notified()).await.unwrap();
+    timeout(QUICK, two.exited.notified()).await.unwrap();
+    rejected(first.reply(one_id).await, "agent_changed");
+    let usage = usage.await.unwrap().unwrap();
+    assert_eq!(usage.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        usage.json::<Value>().await.unwrap(),
+        json!({"error":{"code":"agent_changed"}})
+    );
+    timeout(QUICK, reads.wait_for_read_capacity())
+        .await
+        .unwrap();
+    page(&mut third, &f, B_SESSION, "新しい会話").await;
+    first.close().await;
+    third.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_socket_checks_the_run_at_the_final_transport_acceptance() {
+    let mut f = fixture().await;
+    report(&f, A_SESSION).await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let gate = f.server.shared.agent_usage.publication_fixture();
+    let id = screen.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    let stop = f
+        .client
+        .post(format!("{}/api/v1/panes/{}/stop", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &screen.id)
+        .header("soda-run-id", f.run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stop.status(), StatusCode::OK);
+    gate.resume.notify_one();
+    rejected(screen.reply(id).await, "agent_changed");
+
+    let start = f
+        .client
+        .post(format!("{}/api/v1/panes/{}/start", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(start.status(), StatusCode::OK);
+    let status: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{}/status", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let next = status["run_id"].as_str().unwrap().parse().unwrap();
+    assert_ne!(f.run, next);
+    f.run = next;
+    report(&f, B_SESSION).await;
+    page(&mut screen, &f, B_SESSION, "新しい会話").await;
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_socket_cancels_records_on_close_logout_and_deadline() {
+    let f = fixture().await;
+    report(&f, A_SESSION).await;
+    let reads = &f.server.shared.agent_usage;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let (opened, cancelled, release) = hold_open_record(&f);
+    screen.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, opened.notified()).await.unwrap();
+    screen.close().await;
+    timeout(QUICK, cancelled.notified()).await.unwrap();
+    assert!(
+        timeout(Duration::from_millis(60), reads.wait_for_read_capacity())
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    timeout(QUICK, reads.wait_for_read_capacity())
+        .await
+        .unwrap();
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    page(&mut screen, &f, A_SESSION, "元の会話").await;
+
+    let deadline = reads.read_fixture();
+    let expired = screen.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, deadline.ready.notified()).await.unwrap();
+    timeout(Duration::from_secs(6), deadline.exited.notified())
+        .await
+        .unwrap();
+    rejected(screen.reply(expired).await, "agent_cancelled");
+    timeout(QUICK, reads.wait_for_read_capacity())
+        .await
+        .unwrap();
+    page(&mut screen, &f, A_SESSION, "元の会話").await;
+
+    let next_cookie = another_cookie(&f).await;
+    let logged_out = reads.read_fixture();
+    let stale = screen.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, logged_out.ready.notified()).await.unwrap();
+    let response = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    screen.closed_without_reply(stale).await;
+    timeout(QUICK, logged_out.exited.notified()).await.unwrap();
+    timeout(QUICK, reads.wait_for_read_capacity())
+        .await
+        .unwrap();
+    let mut next = Socket::open(&f, &next_cookie).await;
+    page(&mut next, &f, A_SESSION, "元の会話").await;
+    next.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_socket_shutdown_joins_the_record_worker() {
+    let f = fixture().await;
+    report(&f, A_SESSION).await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let (opened, cancelled, release) = hold_open_record(&f);
+    let id = screen.send_call(METHOD, Some(params(&f, A_SESSION))).await;
+    timeout(QUICK, opened.notified()).await.unwrap();
+    let mut stopped = tokio::spawn(f.finish());
+    screen.closed_without_reply(id).await;
+    timeout(QUICK, cancelled.notified()).await.unwrap();
+    assert!(
+        timeout(Duration::from_millis(60), &mut stopped)
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    timeout(QUICK, stopped).await.unwrap().unwrap();
+}

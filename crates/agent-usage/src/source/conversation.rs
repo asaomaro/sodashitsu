@@ -11,6 +11,11 @@ use std::{fmt::Write, path::Path};
 const CHECKPOINT_BYTES: u64 = 4096;
 
 impl Sources {
+    #[cfg(feature = "test-support")]
+    pub fn after_conversation_open_for_test(&self, action: impl FnOnce(&Context) + Send + 'static) {
+        *self.after_conversation_open.lock().unwrap() = Some(Box::new(action));
+    }
+
     /// Read the transcript for a session already verified against its pane.
     pub fn conversation(
         &self,
@@ -54,7 +59,7 @@ impl Sources {
                     }
                     Record::open(context, &mut search, &parent, name, metadata)?
                         .map(|record| {
-                            read_record(context, &mut search, record, engine, session, cursor)
+                            self.read_record(context, &mut search, record, engine, session, cursor)
                         })
                         .transpose()?
                 } else {
@@ -67,7 +72,8 @@ impl Sources {
                 self.codex.as_deref(),
                 session.as_str(),
                 |search, record| {
-                    read_record(context, search, record, engine, session, cursor).map(Some)
+                    self.read_record(context, search, record, engine, session, cursor)
+                        .map(Some)
                 },
             )?,
         };
@@ -79,49 +85,56 @@ impl Sources {
         }
         Ok(output)
     }
-}
-
-fn read_record(
-    context: &Context,
-    search: &mut Search,
-    record: Record<'_, '_>,
-    engine: Engine,
-    session: &SessionId,
-    cursor: Option<&Cursor>,
-) -> Result<Page> {
-    let size = record.file.metadata().len;
-    let offset = cursor.map_or(0, Cursor::offset);
-    if offset > size {
-        return Err(Error::new(Kind::ConditionChanged, Stage::Read));
+    fn read_record(
+        &self,
+        context: &Context,
+        search: &mut Search,
+        record: Record<'_, '_>,
+        engine: Engine,
+        session: &SessionId,
+        cursor: Option<&Cursor>,
+    ) -> Result<Page> {
+        #[cfg(feature = "test-support")]
+        {
+            let action = self.after_conversation_open.lock().unwrap().take();
+            if let Some(action) = action {
+                action(context);
+            }
+        }
+        let size = record.file.metadata().len;
+        let offset = cursor.map_or(0, Cursor::offset);
+        if offset > size {
+            return Err(Error::new(Kind::ConditionChanged, Stage::Read));
+        }
+        if let Some(cursor) = cursor
+            && revision(context, &record.file, offset)? != cursor.revision()
+        {
+            return Err(Error::new(Kind::ConditionChanged, Stage::Read));
+        }
+        if offset != 0 && record.file.read_window_stable(context, offset - 1, 1)? != b"\n" {
+            return Err(Error::new(Kind::InvalidLimit, Stage::Read));
+        }
+        let content = conversation::page(engine, session, size, offset, |at, len| {
+            record.file.read_window_stable(context, at, len)
+        })?;
+        let end = if let Some(cursor) = cursor.filter(|_| offset == content.end) {
+            cursor.clone()
+        } else {
+            let digest = revision(context, &record.file, content.end)?;
+            Cursor::new(content.end, digest).ok_or(Error::new(Kind::InvalidLimit, Stage::Read))?
+        };
+        if !record.still_named(context, search)? {
+            return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+        }
+        Ok(Page {
+            engine,
+            session_id: session.clone(),
+            messages: content.messages,
+            end,
+            more: content.more,
+            partial: content.partial,
+        })
     }
-    if let Some(cursor) = cursor
-        && revision(context, &record.file, offset)? != cursor.revision()
-    {
-        return Err(Error::new(Kind::ConditionChanged, Stage::Read));
-    }
-    if offset != 0 && record.file.read_window_stable(context, offset - 1, 1)? != b"\n" {
-        return Err(Error::new(Kind::InvalidLimit, Stage::Read));
-    }
-    let content = conversation::page(engine, session, size, offset, |at, len| {
-        record.file.read_window_stable(context, at, len)
-    })?;
-    let end = if let Some(cursor) = cursor.filter(|_| offset == content.end) {
-        cursor.clone()
-    } else {
-        let digest = revision(context, &record.file, content.end)?;
-        Cursor::new(content.end, digest).ok_or(Error::new(Kind::InvalidLimit, Stage::Read))?
-    };
-    if !record.still_named(context, search)? {
-        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
-    }
-    Ok(Page {
-        engine,
-        session_id: session.clone(),
-        messages: content.messages,
-        end,
-        more: content.more,
-        partial: content.partial,
-    })
 }
 
 fn revision(context: &Context, file: &BoundedFile<'_>, offset: u64) -> Result<String> {

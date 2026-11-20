@@ -44,7 +44,7 @@ pub(in crate::runtime) fn now() -> Result<u64> {
         .try_into()
         .map_err(|_| Failure::Internal)
 }
-fn runtime(error: Error) -> Failure {
+pub(in crate::runtime) fn runtime(error: Error) -> Failure {
     match error {
         Error::Unauthorized => Failure::Unauthorized,
         Error::NotFound => Failure::NotFound,

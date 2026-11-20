@@ -11,14 +11,14 @@ use tokio_tungstenite::{
 };
 
 const WAIT: Duration = Duration::from_secs(3);
-struct Socket {
+pub(super) struct Socket {
     ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
-    id: String,
+    pub(super) id: String,
     next: u32,
 }
 
 impl Socket {
-    async fn open(f: &AgentHttpFixture, cookie: &str) -> Self {
+    pub(super) async fn open(f: &AgentHttpFixture, cookie: &str) -> Self {
         let mut request = format!("ws://{}/api/v1/ws", f.server.address())
             .into_client_request()
             .unwrap();
@@ -64,7 +64,12 @@ impl Socket {
         .unwrap();
     }
 
-    async fn call(&mut self, method: &str, params: Option<Value>) -> Value {
+    pub(super) async fn call(&mut self, method: &str, params: Option<Value>) -> Value {
+        let id = self.send_call(method, params).await;
+        self.reply(id).await
+    }
+
+    pub(super) async fn send_call(&mut self, method: &str, params: Option<Value>) -> u32 {
         let id = self.next;
         self.next += 1;
         let mut request = json!({"id":id,"method":method});
@@ -75,6 +80,10 @@ impl Socket {
             .send(Message::Text(request.to_string().into()))
             .await
             .unwrap();
+        id
+    }
+
+    pub(super) async fn reply(&mut self, id: u32) -> Value {
         tokio::time::timeout(WAIT, async {
             loop {
                 let reply = self.value().await;
@@ -87,12 +96,29 @@ impl Socket {
         .unwrap()
     }
 
-    async fn close(mut self) {
+    pub(super) async fn close(mut self) {
         self.ws.close(None).await.unwrap();
+    }
+
+    pub(super) async fn closed_without_reply(mut self, id: u32) {
+        tokio::time::timeout(WAIT, async {
+            while let Some(Ok(message)) = self.ws.next().await {
+                match message {
+                    Message::Text(text) => {
+                        let value: Value = serde_json::from_str(&text).unwrap();
+                        assert_ne!(value["id"], id);
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
     }
 }
 
-async fn another_cookie(f: &AgentHttpFixture) -> String {
+pub(super) async fn another_cookie(f: &AgentHttpFixture) -> String {
     let response = f
         .client
         .post(format!("{}/api/v1/login", f.server.url()))

@@ -245,19 +245,3 @@ pub(super) async fn handle(
     };
     json_send(socket, shared, lease, &reply, FRAME_BYTES).await
 }
-
-async fn wait_writer(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<(), ()> {
-    tokio::select! { biased;
-        _ = lease.cancelled() => Err(()),
-        ready = tokio::time::timeout(Duration::from_secs(3), poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx))) =>
-            ready.map_err(|_| ()).and_then(|result| result.map_err(|_| ())),
-    }
-}
-
-async fn flush(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<(), ()> {
-    tokio::select! { biased;
-        _ = lease.cancelled() => Err(()),
-        flushed = tokio::time::timeout(Duration::from_secs(3), socket.flush()) =>
-            flushed.map_err(|_| ()).and_then(|result| result.map_err(|_| ())),
-    }
-}
