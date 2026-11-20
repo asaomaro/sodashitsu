@@ -1,0 +1,59 @@
+smoke: 20261119-native-machine-operator-project-git-status-b
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-protocol --features json --lib pane_invocation && cargo test --release --locked --quiet -p sodashitsu-workspace-files --lib && cargo test --release --locked --quiet -p sodashitsu-tasks machine_operator && cargo test --release --locked --quiet -p sodashitsu-server --lib operator_project -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::files -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib bridge::service_tests -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::git_history -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib operator_prompt -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::http::files::git -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib actual_operator_relay -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::machines::scope::tests::machine_launch -- --test-threads=4 && "$SODA_TEST_NODE" --test packages/extension-sdk/tests/tasks.test.mjs && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_edit.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_read.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl" && python3 scripts/smoke_machine_bridge.py "$CARGO_TARGET_DIR/release/soda" && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_git_status.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" && python3 scripts/smoke_git_history.py "$CARGO_TARGET_DIR/release/soda" --git-working-tree && python3 scripts/smoke_files.py "$CARGO_TARGET_DIR/release/soda"
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+
+
+running 47 tests
+...............................................
+test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+
+
+running 24 tests
+........................
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.03s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+
+running 14 tests
+..............
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 793 filtered out; finished in 8.30s
+
+
+running 40 tests
+........................................
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 767 filtered out; finished in 0.10s
+
+
+running 17 tests
+.................
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 790 filtered out; finished in 6.29s
+
+
+running 29 tests
+.. 2/29
+runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project --- FAILED
+..........................
+failures:
+
+---- runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project stdout ----
+
+thread 'runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project' (443263) panicked at crates/server/src/runtime/git_history/broker/tests.rs:416:5:
+assertion failed: matches!(operation.wait().await,
+    Outcome::Finished(Ok(Err(core::Error::Stale))))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project
+
+test result: FAILED. 28 passed; 1 failed; 0 ignored; 0 measured; 778 filtered out; finished in 2.28s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)

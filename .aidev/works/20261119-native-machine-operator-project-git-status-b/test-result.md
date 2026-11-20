@@ -90,3 +90,11 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 806 filtered out
 ```
 
 修正後は実ブリッジ17件、既存の最終照合の期限・遅れて観測したリンク差し替え2件が通過した。Git側の試験では、固定名の差し替えで409を返し、元のディレクトリを復元しても元の依頼は404になった。
+
+## 配布用ビルド R4
+
+コミット `9a9f097` を切り離した作業ツリーと専用HOMEで検証した。Rust延べ213件、Node.js SDK 14件、実プロセス結合6種が通過した。Git処理中のプロジェクト差し替え、読取り後のGitメタデータ差し替え、メタデータ確認後の固定PJ差し替えと失効、実Git子の回収までの処理枠保持を検証した。既存の通常Git・Webファイル操作・A/Bのファイル操作・通常ブリッジも通過した。スモーク設定52件をバイト単位で復元し、隔離ツリーに追跡差分はない。 [生ログ](external-machine-operator-project-git-status-b-r4.log) [証跡](external-machine-operator-project-git-status-b-r4.json)
+
+```text
+smoke: pass (exit 0)
+```
