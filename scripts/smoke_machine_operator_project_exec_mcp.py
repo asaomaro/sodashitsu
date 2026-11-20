@@ -245,10 +245,11 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
     normal_pane(aurl, owner, cwd.parent.parent, cwd)
     work = astate / "machine-work" / peer.instance / workspace
     panes = launch_panes(aurl, owner, scope, connection, workspace, rows, work)
-    local_docs = work / "paired" / "docs"
-    local_docs.mkdir()
-    (local_docs / "task.md").write_text(f"{SEARCH_TEXT} from A\n")
-    (local_docs / "only-in-a.txt").touch()
+    for local_root, label in ((work, "A project"), (work / "paired", "A client cwd")):
+        local_file = local_root / FIXTURE_FILE
+        local_file.parent.mkdir(parents=True, exist_ok=True)
+        local_file.write_text(f"{SEARCH_TEXT} from {label}\n")
+        local_file.with_name("only-in-a.txt").touch()
     for pane in panes[:2]:
         verify_file_observation(pane, outside)
     for pane, foreign in ((panes[0], panes[1]), (panes[1], panes[0])):
