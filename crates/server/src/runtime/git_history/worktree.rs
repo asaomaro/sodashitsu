@@ -43,10 +43,16 @@ pub(super) fn status_pinned<'op>(
     git: Option<&Tool>,
 ) -> Result<(Changes, StatusBinding)> {
     let repository = Repository::find_pinned(context, project)?;
-    let result = status_in_repository(context, &repository, git)?;
-    let binding = StatusBinding::observe(context, &repository)?;
+    let result = status_in_repository(context, &repository, git).and_then(|changes| {
+        StatusBinding::observe(context, &repository).map(|binding| (changes, binding))
+    });
+    // If metadata disappeared with the project, verify the pinned project name
+    // to report its invalidation even when Git or the metadata lookup failed.
+    if matches!(result, Err(Failure::Cleanup)) {
+        return result;
+    }
     repository.recheck(context)?;
-    Ok((result, binding))
+    result
 }
 
 #[derive(PartialEq, Eq)]

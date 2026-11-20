@@ -40,3 +40,27 @@ thread 'runtime::bridge::service_tests::operator_project_git_status_checks_termi
 the previous .git directory no longer authorizes its result
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 806 filtered out; finished in 2.15s
 ```
+
+## 配布用ビルド R2 の失敗の証跡
+
+切り離した作業ツリーで、Git子の処理中にプロジェクトを差し替えたときの失効判定が失敗した。 [生ログ](external-machine-operator-project-git-status-b-r2.log) [証跡](external-machine-operator-project-git-status-b-r2.json)
+
+```text
+---- runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project stdout ----
+
+thread 'runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project' (443263) panicked at crates/server/src/runtime/git_history/broker/tests.rs:416:5:
+assertion failed: matches!(operation.wait().await,
+    Outcome::Finished(Ok(Err(core::Error::Stale))))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::git_history::broker::tests::git_history_scoped_status_holds_shared_capacity_and_rejects_a_replaced_project
+
+test result: FAILED. 28 passed; 1 failed; 0 ignored; 0 measured; 778 filtered out; finished in 2.28s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101)
+```
+
+修正前の配布用テストバイナリ `b91768f` と修正後の同じ release 試験を、それぞれ新しい専用HOMEと一時ディレクトリで1件ずつ実行した。修正前は上記と同じアサーションで失敗し、修正後は失効を検出して通過した。Gitまたはメタデータ取得でエラーが発生しても固定PJを再照合し、Git子の回収失敗は保持する。
