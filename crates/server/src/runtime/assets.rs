@@ -9,6 +9,15 @@ use std::sync::Arc;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'self'";
 const STATIC_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts allow-forms";
 const SCRIPT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts";
+const QUESTION_MARKDOWN_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; connect-src 'none'; worker-src 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
+const QUESTION_HTML_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; connect-src 'none'; worker-src 'none'; sandbox allow-scripts";
+const QUESTION_HTML_PAGE: &str = concat!(
+    "<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>成果物</title><script>\n",
+    include_str!("../../../../web/public/ask-view/bootstrap.js"),
+    "\n",
+    include_str!("../../../../web/public/ask-view/html.js"),
+    "\n</script></html>",
+);
 pub(super) const FRAME_PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), payment=(), usb=(), serial=(), hid=()";
 fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
@@ -35,6 +44,39 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/assets/display-static.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/dist/assets/display-static.js"),
+        ),
+        "/ask-view/markdown.html" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/markdown.html"),
+        ),
+        "/ask-view/html.html" => ("text/html; charset=utf-8", QUESTION_HTML_PAGE.as_bytes()),
+        "/ask-view/bootstrap.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/bootstrap.js"),
+        ),
+        "/ask-view/markdown.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/markdown.js"),
+        ),
+        "/ask-view/links.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/links.js"),
+        ),
+        "/ask-view/vendor/marked.umd.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/vendor/marked.umd.js"),
+        ),
+        "/ask-view/vendor/mermaid.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/vendor/mermaid.min.js"),
+        ),
+        "/ask-view/vendor/LICENSE-marked.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/vendor/LICENSE-marked.txt"),
+        ),
+        "/ask-view/vendor/LICENSE-mermaid.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("../../../../web/public/ask-view/vendor/LICENSE-mermaid.txt"),
         ),
         "/fonts/nerd-symbols.ttf" => (
             "font/ttf",
@@ -78,6 +120,8 @@ fn serve_fixed(uri: Uri, origin: Option<&str>) -> Response {
     let headers = response.headers_mut();
     let frame_csp = match uri.path() {
         "/display/static.html" => Some(STATIC_CSP.to_owned()),
+        "/ask-view/markdown.html" => Some(QUESTION_MARKDOWN_CSP.to_owned()),
+        "/ask-view/html.html" => Some(QUESTION_HTML_CSP.to_owned()),
         "/display/script.html" => Some(origin.map_or_else(
             || SCRIPT_CSP.to_owned(),
             |origin| {
@@ -120,6 +164,15 @@ mod tests {
             "/display/static.html",
             "/display/script.html",
             "/assets/display-static.js",
+            "/ask-view/html.html",
+            "/ask-view/markdown.html",
+            "/ask-view/bootstrap.js",
+            "/ask-view/links.js",
+            "/ask-view/markdown.js",
+            "/ask-view/vendor/marked.umd.js",
+            "/ask-view/vendor/mermaid.min.js",
+            "/ask-view/vendor/LICENSE-marked.txt",
+            "/ask-view/vendor/LICENSE-mermaid.txt",
             "/fonts/nerd-symbols.ttf",
             "/licenses/web.txt",
         ] {
@@ -141,6 +194,9 @@ mod tests {
             "/assets/display-script.js",
             "/display/static.html.map",
             "/display/author.html",
+            "/ask-view/html.js",
+            "/ask-view/vendor/mermaid.min.js.map",
+            "/ask-view/../index.html",
         ] {
             assert!(lookup(path).is_none());
         }
@@ -151,6 +207,8 @@ mod tests {
             ("/", CSP),
             ("/display/static.html", STATIC_CSP),
             ("/display/script.html", SCRIPT_CSP),
+            ("/ask-view/markdown.html", QUESTION_MARKDOWN_CSP),
+            ("/ask-view/html.html", QUESTION_HTML_CSP),
         ] {
             let response = serve_fixed(path.parse().unwrap(), None);
             let headers = response.headers();
@@ -186,6 +244,16 @@ mod tests {
                 "script-src 'unsafe-inline'",
                 "sandbox allow-scripts",
             ),
+            (
+                QUESTION_MARKDOWN_CSP,
+                "script-src 'self'",
+                "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
+            ),
+            (
+                QUESTION_HTML_CSP,
+                "script-src 'unsafe-inline'",
+                "sandbox allow-scripts",
+            ),
         ] {
             assert_eq!(
                 csp.split(';')
@@ -216,6 +284,13 @@ mod tests {
                 .unwrap()
                 .contains("/assets/display-static.js")
         );
+        let (_, html) = lookup("/ask-view/html.html").unwrap();
+        let html = std::str::from_utf8(html).unwrap();
+        assert_eq!(html.matches("<script>").count(), 1);
+        assert!(!html.contains("<script src") && !html.contains("mermaid.min.js"));
+        for csp in [QUESTION_HTML_CSP, QUESTION_MARKDOWN_CSP] {
+            assert!(csp.contains("connect-src 'none'") && csp.contains("worker-src 'none'"));
+        }
     }
     #[test]
     fn only_script_frame_gets_the_exact_validated_origin_artifact_path() {

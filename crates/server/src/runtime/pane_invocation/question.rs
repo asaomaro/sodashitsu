@@ -24,9 +24,6 @@ pub(super) async fn serve(
         };
         let open = Open::parse(&line).map_err(|_| Failure::InvalidRequest)?;
         let (timeout, form, sources) = open.into_parts();
-        if !sources.views.is_empty() {
-            return Err(Failure::InvalidRequest);
-        }
         Ok::<_, Failure>((author, Arc::new(permit), timeout, form, sources))
     };
     let setup = tokio::select! { biased;

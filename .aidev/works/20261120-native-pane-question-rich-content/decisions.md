@@ -17,3 +17,7 @@ SSHを含め、実ペインとBrokerがあるサーバーでパス、URL、権�
 宛先とリダイレクトの判断はTypeScriptの `RemoteImageFetcher` の順序を引き継ぐ。Rustでは既存のRustlsとHyperに承認済みTCPを渡し、HTTP接続と応答を同じfutureで進める。応答を処理中の取消で、ソケットの所有を解いてから容量を返せる。TLS名は元のURLを使い、OSのルート証明書をサーバーごとに遅延読込みする。URL解析とルート取得は既にロック済みの依存を使う。名前解決が実行中の場合は `OperationPool` がペイン枠を持ち、解決が戻ってから解放する。
 
 IPv4の特別用途区分とIPv6のIETF割当、文書用の `3fff::/20` を公開先の判定に反映した。 [IANA IPv4 Special-Purpose Address Space](https://www.iana.org/assignments/iana-ipv4-special-registry) [IANA IPv6 Special-Purpose Address Space](https://www.iana.org/assignments/iana-ipv6-special-registry)
+
+## D5 · HTML文書の再描画で元のポートを照合する
+
+Chromiumでは `document.write` の完了で二回目のiframe loadが起きる。この時点で送った照合値が元のポートから返ることを確認する。元の文書が直ちに消え、終了通知を取得できない場合は枠を閉じる。本文は最初のポートに一回だけ引き渡す。成果物の表示先は親CSPの `frame-src` で制限し、HTML枠でのWebRTC生成は本文実行前に停止する。

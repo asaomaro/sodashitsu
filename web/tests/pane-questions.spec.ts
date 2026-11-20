@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { create, frames, input, login, root, state, test, type Harness } from './harness';
@@ -28,7 +30,22 @@ function wav(): Buffer {
   return wave;
 }
 
-async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false, questions?: unknown[]) {
+async function openProbeServer(observe: (request: IncomingMessage) => void) {
+  const server = createServer((request, reply) => {
+    observe(request);
+    reply.end('isolated artifact probe');
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    url: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    close: () => new Promise<void>(resolve => server.close(() => resolve())),
+  };
+}
+
+async function launch(page: Page, soda: Harness, title: string, timeout = 8000, delayed = false, questions?: unknown[], view?: unknown) {
   const id = randomUUID();
   const form = join(soda.directory, id + '.json');
   const result = join(soda.directory, id + '.result');
@@ -37,6 +54,7 @@ async function launch(page: Page, soda: Harness, title: string, timeout = 8000, 
   const pid = join(soda.directory, id + '.pid');
   await writeFile(form, JSON.stringify({
     title, intro: '一行目\n二行目',
+    ...(view === undefined ? {} : { view }),
     questions: questions ?? [
       { id: 'note', type: 'text', label: '回答メモ', required: true },
       { id: 'optional', type: 'text', label: '任意のメモ', required: false },
@@ -330,15 +348,14 @@ test('actual pane files render inline and beside choices, play audio, and retire
 
 test('a late final image chunk from a dismissed question cannot publish a Blob', async ({ page, soda }) => {
   await page.addInitScript(() => {
-    const parent = window as Window & { questionBlobs: number };
-    parent.questionBlobs = 0;
+    const parent = Object.assign(window, { questionBlobs: 0 });
     const make = URL.createObjectURL.bind(URL);
     URL.createObjectURL = value => {
       if (value instanceof Blob && value.type === 'image/png') parent.questionBlobs++;
       return make(value);
     };
   });
-  const blobCount = () => page.evaluate(() => (window as Window & { questionBlobs: number }).questionBlobs);
+  const blobCount = () => page.evaluate(() => (window as Window & { questionBlobs?: number }).questionBlobs);
   const pending = { delayed: null as string | null, route: null as WebSocketRoute | null };
   let hold = true;
   await page.routeWebSocket('**/api/v1/ws', browser => {
@@ -407,6 +424,261 @@ test('relative artwork paths retain parent components across symlinks', async ({
     const image = dialog.getByRole('img', { name });
     await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(7);
   }
+  await dialog.getByRole('button', { name: '質問を取り消す' }).click();
+  await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
+});
+
+test('artifact tabs render text, images, Markdown and Mermaid and adapt to the viewport', async ({ page, soda }) => {
+  const wire = frames(page);
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  await writeFile(join(soda.project, 'notes.md'), '# 下書き\n\n[安全なリンク](https://example.invalid/read)\n\n<a href="javascript:void(0)">動かさないリンク</a>\n\n```js\nconst a = 1;\n```\n');
+  await writeFile(join(soda.project, 'graph.md'), '# 処理の流れ\n\n```mermaid\ngraph LR\nA[開始] --> B[完了]\n```\n');
+  await writeFile(join(soda.project, 'diagram.png'), png);
+  const run = await launch(page, soda, '成果物を読む', 28000, false, [
+    { id: 'memo', type: 'text', label: 'メモ', required: true },
+  ], [
+    { file: './notes.md', title: '説明' }, { file: './graph.md', title: '図' },
+    { file: './diagram.png', title: '画像' }, { text: '<b>そのままの文字</b>', title: '文字' },
+  ]);
+  const dialog = questionDialog(page);
+  const artifacts = dialog.getByRole('region', { name: '成果物' });
+  const fields = dialog.locator('.pane-question-fields');
+  const viewer = () => artifacts.frameLocator('iframe');
+  await expect(artifacts.locator('[data-question-artifact-origin]')).toContainText('の成果物');
+  await expect(viewer().getByRole('heading', { name: '下書き' })).toBeVisible();
+  await expect(viewer().locator('code.language-js')).toHaveText('const a = 1;');
+  const safe = viewer().getByRole('link', { name: '安全なリンク' });
+  await expect(safe).toHaveAttribute('href', 'https://example.invalid/read');
+  await expect(safe).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(viewer().getByText('動かさないリンク', { exact: true })).not.toHaveAttribute('href');
+  expect(requests.some(url => url.endsWith('/vendor/mermaid.min.js'))).toBe(false);
+  const before = await fields.boundingBox();
+  const beside = await artifacts.boundingBox();
+  expect(beside!.x).toBeGreaterThanOrEqual(before!.x + before!.width);
+
+  const notes = artifacts.getByRole('tab', { name: '説明' });
+  const graph = artifacts.getByRole('tab', { name: '図' });
+  const picture = artifacts.getByRole('tab', { name: '画像' });
+  const text = artifacts.getByRole('tab', { name: '文字' });
+  await notes.focus();
+  await notes.press('ArrowRight');
+  await expect(graph).toBeFocused();
+  await expect(notes).toHaveAttribute('aria-selected', 'true');
+  await graph.press('Enter');
+  await expect(viewer().getByRole('heading', { name: '処理の流れ' })).toBeVisible();
+  await expect(viewer().locator('.mermaid svg')).toBeVisible();
+  expect(requests.filter(url => url.endsWith('/vendor/mermaid.min.js'))).toHaveLength(1);
+  await graph.press('End');
+  await expect(text).toBeFocused();
+  await text.press('Space');
+  await expect(artifacts.getByRole('tabpanel').locator('pre')).toHaveText('<b>そのままの文字</b>');
+  await expect(artifacts.getByRole('tabpanel').locator('pre b')).toHaveCount(0);
+  await text.press('ArrowLeft');
+  await expect(picture).toBeFocused();
+  await picture.press('Enter');
+  const image = artifacts.getByRole('img', { name: '画像' });
+  await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(1);
+  await page.setViewportSize({ width: 767, height: 800 });
+  const above = await fields.boundingBox();
+  const below = await artifacts.boundingBox();
+  expect(below!.y).toBeGreaterThanOrEqual(above!.y + above!.height);
+
+  await artifacts.getByRole('button', { name: '成果物を閉じる' }).click();
+  await expect(picture).toBeFocused();
+  await expect(artifacts.getByRole('tabpanel')).toHaveCount(0);
+  await picture.press('Home');
+  await expect(notes).toBeFocused();
+  await notes.press('Enter');
+  await expect(viewer().getByRole('heading', { name: '下書き' })).toBeVisible();
+  expect(await run.result()).toBeNull();
+  await dialog.getByRole('textbox', { name: 'メモ' }).fill('確認済み');
+  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await expect.poll(run.result).toEqual({ status: 'answered', answers: { memo: '確認済み' } });
+});
+
+test('HTML artifacts run confined scripts and never turn frame input into an answer', async ({ page, soda }) => {
+  const wire = frames(page);
+  const outsideRequests: string[] = [];
+  const servedProbes: string[] = [];
+  const outside = await openProbeServer(request => outsideRequests.push(request.url ?? ''));
+  page.on('response', response => {
+    if (response.url().includes('artifact-probe')) servedProbes.push(response.url());
+  });
+  try {
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const html = `<!doctype html>
+  <h1>本文が動く</h1>
+  <button id="inside">成果物内の操作</button>
+  <p id="result"></p>
+  <script>
+    const status = [];
+    for (const [label, action] of [
+      ['parent', () => parent.document.title],
+      ['cookie', () => document.cookie],
+      ['top', () => { parent.location.href = '/artifact-probe-top'; }],
+    ]) {
+      try { action(); status.push(label + ':open'); }
+      catch { status.push(label + ':blocked'); }
+    }
+    const image = new Image();
+    image.onerror = () => { document.body.dataset.image = 'blocked'; };
+    image.src = '${outside.url}/artifact-probe-image';
+    const form = document.createElement('form');
+    form.action = '/artifact-probe-form';
+    document.body.append(form);
+    form.submit();
+    status.push(typeof RTCPeerConnection === 'undefined' ? 'webrtc:blocked' : 'webrtc:open');
+    status.push(window.open('${outside.url}/artifact-probe-window') ? 'popup:open' : 'popup:blocked');
+    fetch('/api/v1/state?artifact-probe-api').then(() => status.push('fetch:open'), () => status.push('fetch:blocked')).finally(() => {
+      document.querySelector('#result').textContent = status.join(' ');
+    });
+  </script>`;
+  await writeFile(join(soda.project, 'interactive.html'), html);
+  const run = await launch(page, soda, '隔離したHTML', 24000, false, [
+    { id: 'memo', type: 'text', label: 'メモ', required: true },
+  ], { file: 'interactive.html', title: '操作付き' });
+  const dialog = questionDialog(page);
+  const artifact = dialog.getByRole('region', { name: '成果物' });
+  const frame = artifact.locator('iframe');
+  const content = artifact.frameLocator('iframe');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect(content.getByRole('heading', { name: '本文が動く' })).toBeVisible();
+  await expect(content.locator('#result')).toHaveText('parent:blocked cookie:blocked top:blocked webrtc:blocked popup:blocked fetch:blocked');
+  await expect(content.locator('body')).toHaveAttribute('data-image', 'blocked');
+  expect(outsideRequests).toEqual([]);
+  expect(servedProbes).toEqual([]);
+  expect(page.url()).toBe(soda.url + '/');
+
+  const inside = content.getByRole('button', { name: '成果物内の操作' });
+  await inside.press('Control+Enter');
+  await expect(dialog.getByRole('heading', { name: 'ペインからの質問' })).toBeFocused();
+  expect(await run.result()).toBeNull();
+  expect(wire.sent.filter(item => item.method === 'question_respond')).toHaveLength(0);
+  await inside.press('Escape');
+  await expect(artifact.getByRole('tab', { name: '操作付き' })).toBeFocused();
+  await expect(frame).toHaveCount(0);
+  expect(await run.result()).toBeNull();
+  await dialog.getByRole('textbox', { name: 'メモ' }).fill('実物を確認');
+  await dialog.getByRole('button', { name: '回答を送る' }).click();
+  await expect.poll(run.result).toEqual({ status: 'answered', answers: { memo: '実物を確認' } });
+  } finally {
+    await outside.close();
+  }
+});
+
+test('artifact navigation retires its one-use document channel before another document can request the body', async ({ page, soda }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return;
+    const parent = Object.assign(window, { artifactRenders: 0 });
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (message: { type?: unknown; source?: unknown } | null,
+      options?: StructuredSerializeOptions | Transferable[]) {
+      if (message?.type === 'render' && typeof message.source === 'string') parent.artifactRenders++;
+      Reflect.apply(send, this, options === undefined ? [message] : [message, options]);
+    };
+  });
+  const renders = () => page.evaluate(() => (window as Window & { artifactRenders?: number }).artifactRenders);
+  const externalHeaders: { cookie: boolean; referer: boolean }[] = [];
+  const outside = await openProbeServer(request => {
+    if (request.url === '/artifact-external-navigation') {
+      externalHeaders.push({ cookie: !!request.headers.cookie, referer: !!request.headers.referer });
+    }
+  });
+  try {
+    const external = outside.url + '/artifact-external-navigation';
+    expect((await fetch(outside.url + '/probe-ready')).ok).toBe(true);
+    let externalDenied = false;
+    page.on('console', message => {
+      if (message.text().includes(outside.url) && message.text().includes('frame-src')) externalDenied = true;
+    });
+    const wire = frames(page);
+    await login(page, soda);
+    await create(page, soda);
+    await waitRegistration(wire);
+    const artifact = `<!doctype html><h1>親から受け取った成果物</h1>
+      <button onclick="location.href='${external}'">別オリジンへ</button>
+      <button onclick="location.href='/api/v1/state?artifact-navigation'">同じサービスへ</button>
+      <button onclick="location.href='/ask-view/html.html?replay'+location.hash">元の受信名で別の文書へ</button>`;
+    await writeFile(join(soda.project, 'navigate.html'), artifact);
+    const run = await launch(page, soda, '隔離の再読込み', 28000, false, [
+      { id: 'memo', type: 'text', label: 'メモ', required: false },
+    ], { file: 'navigate.html', title: '操作を試す' });
+    const dialog = questionDialog(page);
+    const host = dialog.getByRole('region', { name: '成果物' });
+    const content = host.frameLocator('iframe');
+    const tab = host.getByRole('tab', { name: '操作を試す' });
+    const retired = host.getByText('成果物の画面が移動しました。');
+    async function reopen(count: number) {
+      await host.getByRole('button', { name: '成果物を閉じる' }).click();
+      await tab.press('Enter');
+      await expect(content.getByRole('heading', { name: '親から受け取った成果物' })).toBeVisible();
+      expect(await renders()).toBe(count);
+    }
+
+    await expect(content.getByRole('heading', { name: '親から受け取った成果物' })).toBeVisible();
+    expect(await renders()).toBe(1);
+    await content.getByRole('button', { name: '別オリジンへ' }).click();
+    await expect(retired).toBeVisible();
+    await expect.poll(() => externalDenied).toBe(true);
+    expect(externalHeaders).toEqual([]);
+    expect(await renders()).toBe(1);
+    await reopen(2);
+    const sameService = page.waitForRequest(soda.url + '/api/v1/state?artifact-navigation');
+    await content.getByRole('button', { name: '同じサービスへ' }).click();
+    const headers = await (await sameService).allHeaders();
+    expect(Object.hasOwn(headers, 'cookie')).toBe(false);
+    expect(Object.hasOwn(headers, 'referer')).toBe(false);
+    await expect(retired).toBeVisible();
+    expect(await renders()).toBe(2);
+    await reopen(3);
+    await content.getByRole('button', { name: '元の受信名で別の文書へ' }).click();
+    await expect(retired).toBeVisible();
+    await expect(host.locator('iframe')).toHaveCount(0);
+    expect(await renders()).toBe(3);
+    expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(0);
+    expect(await run.result()).toBeNull();
+    await dialog.getByRole('button', { name: '質問を取り消す' }).click();
+    await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
+  } finally {
+    await outside.close();
+  }
+});
+
+test('an immediate artifact document replacement without retirement never obtains another render', async ({ page, soda }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) return;
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (message: { type?: unknown } | null,
+      options?: StructuredSerializeOptions | Transferable[]) {
+      if (message?.type === 'retired' || message?.type === 'document-proof') return;
+      Reflect.apply(send, this, options === undefined ? [message] : [message, options]);
+    };
+  });
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  await waitRegistration(wire);
+  const artifact = `<!doctype html><h1>遷移前だけの本文</h1>
+    <script>location.replace('/ask-view/html.html?immediate' + location.hash);</script>`;
+  await writeFile(join(soda.project, 'immediate.html'), artifact);
+  const navigation = page.waitForRequest(soda.url + '/ask-view/html.html?immediate');
+  const run = await launch(page, soda, 'すぐに移動する成果物', 14000, false, [
+    { id: 'memo', type: 'text', label: 'メモ', required: false },
+  ], 'immediate.html');
+  const dialog = questionDialog(page);
+  const sent = await navigation;
+  expect(sent.isNavigationRequest()).toBe(true);
+  await expect(dialog.getByText('成果物の画面が移動しました。')).toBeVisible();
+  await expect(dialog.locator('iframe')).toHaveCount(0);
+  expect(wire.sent.filter(frame => frame.method === 'question_respond')).toHaveLength(0);
+  expect(await run.result()).toBeNull();
   await dialog.getByRole('button', { name: '質問を取り消す' }).click();
   await expect.poll(run.result).toEqual({ status: 'cancelled', reason: 'screen_cancelled' });
 });

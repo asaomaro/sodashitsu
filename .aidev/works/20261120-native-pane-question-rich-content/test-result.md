@@ -184,3 +184,28 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 
 - Rustの質問プロトコル15件、サーバーの質問関連33件、Vueの質問単体17件が成功した。実Unix/WS、A/Bの中継、分割と同じIDへの相関、未登録と質問失効、元runの照合、送信直前の容量保持を観測した。
 - ビルドした実CLI・サーバーとChromiumの12件が成功した。相対ファイル、インラインと横枠の画像、音声の再生と停止、提供元へのブラウザー要求の不在、分割照合、閉じた後の遅延応答でBlob URLを作らないこと、再表示の新しいBlobを確認した。
+
+## T6 Chromiumの負対照
+
+HTML枠の初期化時にWebRTCの生成を停止する前は、同じChromium試験で以下の差を観測した。
+
+```text
+Expected: "parent:blocked cookie:blocked top:blocked webrtc:blocked popup:blocked fetch:blocked"
+Received: "parent:blocked cookie:blocked top:blocked webrtc:open popup:blocked fetch:blocked"
+```
+
+二回目のloadで元のポートを照合する前は、実際に別文書への要求を出した後も、枠を閉じて移動を知らせる観測が失敗した。
+
+```text
+Error: expect(locator).toBeVisible() failed
+Locator: getByRole('dialog', { name: 'ペインからの質問' }).getByText('成果物の画面が移動しました。')
+Expected: visible
+Timeout: 8000ms
+Error: element(s) not found
+```
+
+## T6 結果
+
+- Vue型検査と配布ビルド、および実CLIとChromiumの16件が成功した。Markdownの文字とMermaidの実SVG、型別タブ、モバイル幅、キーボード、HTMLの枠内実行、WebRTCと外部資源の拒否を確認した。
+- 枠を別の文書に移動すると本文の送信は一回で止まり、親の質問は保留された。同一オリジンの実要求にCookieとRefererは含まれず、別オリジンへの移動は `frame-src` で拒否された。
+- `sha256sum` で同梱したMarkedとMermaidが `SOURCE.json` の記録と一致した。Mermaid配布元の空白も保持する。

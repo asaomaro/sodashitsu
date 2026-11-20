@@ -54,6 +54,7 @@ export interface QuestionPresentation {
   media: QuestionMedium[];
   warnings: number;
 }
+export interface QuestionAsset { blob: Blob; url?: string }
 export interface PendingQuestion { question: QuestionSummary; form: QuestionForm; presentation?: QuestionPresentation }
 export type TableAnswer = Record<string, string>;
 export type QuestionAnswer = string | string[] | TableAnswer;

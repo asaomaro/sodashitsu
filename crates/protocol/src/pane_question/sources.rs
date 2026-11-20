@@ -152,10 +152,6 @@ impl Definition {
         }
     }
 
-    pub fn has_views(&self) -> bool {
-        !self.sources.views.is_empty()
-    }
-
     pub fn resolve_paths(&mut self, mut resolve: impl FnMut(&str) -> Result<String>) -> Result<()> {
         for option in &mut self.sources.choices {
             for source in [&mut option.image, &mut option.audio].into_iter().flatten() {

@@ -75,9 +75,6 @@ mod linux {
             .map_err(Failure::io)?;
         let mut definition = Definition::parse(&definition)
             .map_err(|_| Failure::input("invalid pane question definition"))?;
-        if definition.has_views() {
-            return Err(Failure::input("invalid pane question definition"));
-        }
         definition
             .resolve_paths(resolve_file)
             .map_err(|_| Failure::input("invalid pane question definition"))?;

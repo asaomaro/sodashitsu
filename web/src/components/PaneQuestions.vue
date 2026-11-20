@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   choiceGroups, initialQuestionAnswers, visibleQuestions, type ChoiceQuestion, type PendingQuestion, type Question,
-  type QuestionAnswer, type QuestionAnswers, type QuestionChoiceMedia,
+  type QuestionAnswer, type QuestionAnswers, type QuestionAsset, type QuestionChoiceMedia,
   type QuestionOrigin, type TableAnswer,
 } from '../pane-questions';
 import PaneQuestionChoices from './PaneQuestionChoices.vue';
+import PaneQuestionArtifacts from './PaneQuestionArtifacts.vue';
 import type { QuestionView } from '../question-screen';
 import type { UUID } from '../protocol';
 
@@ -39,7 +40,13 @@ const sources = computed(() => {
   }
   return fields;
 });
-const mediaUrls = shallowRef<ReadonlyMap<number, string | null>>(new Map());
+const mediaAssets = shallowRef<ReadonlyMap<number, QuestionAsset | null>>(new Map());
+const mediaUrls = computed(() => {
+  const urls = new Map<number, string | null>();
+  for (const [id, asset] of mediaAssets.value) urls.set(id, asset?.url ?? null);
+  return urls;
+});
+const withArtifacts = computed(() => !!record.value?.presentation?.views.length);
 interface MediaLoad {
   item: PendingQuestion;
   controller: AbortController;
@@ -104,8 +111,8 @@ function hasChoicePresentation(field: ChoiceQuestion): boolean {
 function clearMedia(): void {
   mediaLoad?.controller.abort();
   mediaLoad = undefined;
-  for (const url of mediaUrls.value.values()) if (url !== null) URL.revokeObjectURL(url);
-  mediaUrls.value = new Map();
+  for (const asset of mediaAssets.value.values()) if (asset?.url) URL.revokeObjectURL(asset.url);
+  mediaAssets.value = new Map();
 }
 
 function requestMedia(item: PendingQuestion, id: number): void {
@@ -133,9 +140,13 @@ async function drainMedia(owner: MediaLoad): Promise<void> {
         if (owner.controller.signal.aborted) return;
       }
       if (owner !== mediaLoad || record.value !== owner.item || !props.open) return;
-      const updated = new Map(mediaUrls.value);
-      updated.set(id, blob ? URL.createObjectURL(blob) : null);
-      mediaUrls.value = updated;
+      const kind = owner.item.presentation?.media[id]?.kind;
+      const updated = new Map(mediaAssets.value);
+      updated.set(id, blob ? {
+        blob,
+        ...((kind === 'image' || kind === 'audio') ? { url: URL.createObjectURL(blob) } : {}),
+      } : null);
+      mediaAssets.value = updated;
     }
   } finally {
     owner.reading = false;
@@ -263,7 +274,8 @@ onBeforeUnmount(() => {
 
 <template>
   <p v-if="message && !open" class="notice" role="status">{{ message }}</p>
-  <dialog ref="dialog" class="pane-questions" aria-labelledby="pane-questions-title" @cancel.prevent="dismiss">
+  <dialog ref="dialog" class="pane-questions" :class="{ 'pane-questions-with-artifacts': withArtifacts }"
+    aria-labelledby="pane-questions-title" @cancel.prevent="dismiss">
     <h2 id="pane-questions-title" ref="heading" tabindex="-1">ペインからの質問</h2>
     <label v-if="view.rows.length > 1" for="pane-question-select">質問の発信元</label>
     <select
@@ -287,7 +299,8 @@ onBeforeUnmount(() => {
     <p v-if="record?.presentation?.warnings" class="pane-question-description" role="status">
       外部画像を {{ record.presentation.warnings }} 件取得できませんでした。
     </p>
-    <div v-if="record" class="pane-question-fields" :aria-busy="view.busy" @compositionstart="composing = true" @compositionend="composing = false">
+    <div v-if="record" class="pane-question-layout" :class="{ 'pane-question-layout-side': withArtifacts }">
+    <div class="pane-question-fields" :aria-busy="view.busy" @compositionstart="composing = true" @compositionend="composing = false">
       <fieldset v-for="(field, index) in fields" :key="field.id" :data-question-field="field.id" :disabled="view.busy">
         <legend>{{ field.label }} <small v-if="field.required">必須</small></legend>
         <p v-if="field.help" :id="`pane-question-help-${index}`" class="pane-question-description">{{ field.help }}</p>
@@ -417,6 +430,11 @@ onBeforeUnmount(() => {
         </label>
       </fieldset>
     </div>
+    <PaneQuestionArtifacts v-if="record.presentation?.views.length" :key="record.question.id"
+      :presentation="record.presentation" :origin="source(record.question.origin)" :assets="mediaAssets"
+      @load="id => requestMedia(record!, id)" @focus-question="heading?.focus()"
+    />
+    </div>
     <div class="dialog-actions">
       <button type="button" class="quiet" :disabled="view.busy" @click="dismiss">閉じる</button>
       <button type="button" class="danger quiet" :disabled="!record || view.busy || composing" @click="emit('respond')">質問を取り消す</button>
@@ -430,6 +448,17 @@ onBeforeUnmount(() => {
   width: min(42rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   overflow: auto;
+}
+.pane-questions-with-artifacts { width: min(75rem, calc(100% - 2rem)); }
+.pane-question-layout-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 1rem;
+}
+.pane-question-fields { min-width: 0; }
+@media (max-width: 767px) {
+  .pane-question-layout-side { grid-template-columns: minmax(0, 1fr); }
 }
 .pane-question-origin,
 .pane-question-description {

@@ -39,7 +39,7 @@
       依存: T3, T4
       AC: AC2, AC4, AC-I2, AC-I3, AC-I5
       点検: CLIとBで画像・音声を同時に有効化し、`view` は定義エラーを維持する。インラインと横枠、画像と試聴、Aの現行scopeと上限、質問/run/媒体/offset/総量の不一致、切詰め、旧世代への遅延を確認する。Bで取得を止めて質問を閉じ、旧分割の転送拒否と最後の参照の解放前後の容量を照合する。
-- [ ] T6: 成果物の静的CSP・一回の本文送信・型別ビューとキーボード操作を接続する。
+- [x] T6: 成果物の静的CSP・一回の本文送信・型別ビューとキーボード操作を接続する。
       対象: `crates/sodactl/src/pane_question.rs`、`crates/server/src/runtime/pane_invocation/question.rs`、`crates/server/src/runtime/assets.rs`、`web/src/display-frame/host.ts`、`web/src/components/PaneQuestions.vue`、参照版 `AskViewer.vue` と ask-view 資産 / 調査「配信と隔離画面」
       依存: T5
       AC: AC3, AC4, AC-I2, AC-I3, AC-I4, AC-I5
