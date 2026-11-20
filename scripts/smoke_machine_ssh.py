@@ -480,6 +480,9 @@ class Trace:
             payload = bytes(buffer[36:36 + length])
             del buffer[:36 + length]
             kind, channel = header[4], bytes(header[12:28])
+            frame_hook = self.peer.frame_hook
+            if frame_hook is not None:
+                frame_hook(direction, kind, channel, payload)
             if direction == 'a' and kind == 1:
                 value = json.loads(payload)
                 assert value == {'version': 1, 'state_dir': str(self.peer.state)}
@@ -551,6 +554,7 @@ class Peer:
         self.stop = threading.Event()
         self.executions, self.rejected, self.done = 0, 0, 0
         self.traces, self.errors, self.transports, self.processes, self.jobs = [], [], [], [], []
+        self.frame_hook = None
         self.thread = threading.Thread(target=self.accept, daemon=True)
         self.thread.start()
     def expected_instance(self):

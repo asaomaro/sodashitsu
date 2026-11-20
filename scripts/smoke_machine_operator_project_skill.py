@@ -12,11 +12,16 @@ from smoke_machine_operator_project_exec_a import (
 from smoke_machine_operator_project_exec_mcp import rpc, tool_value
 
 CONTROLLER = r'''
+import fcntl
 import json
 import os
 from pathlib import Path
+import socket
+import struct
 import subprocess
+import termios
 import time
+import uuid
 
 assert os.isatty(0) and os.isatty(1)
 assert not ({"SODA_SESSION", "SODA_TOKEN"} & os.environ.keys())
@@ -28,6 +33,76 @@ def save(path, value):
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(value))
     temp.replace(path)
+
+def pause_pane_publication(frame, marker):
+    # Keep the true pane socket's receive queue full once it starts publishing.
+    name = "sodashitsu-pane-" + str(uuid.uuid4())
+    config = dict(os.environ, SODA_PANE_SOCKET=name)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind("\0" + name)
+        listener.listen(1)
+        listener.settimeout(8)
+        with subprocess.Popen([SODACTL, "work", "mcp"], cwd=cwd, env=config,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, encoding="utf-8") as child:
+            for request in (
+                {"jsonrpc":"2.0","id":"init-pause","method":"initialize",
+                 "params":{"protocolVersion":"2025-11-25","capabilities":{},
+                           "clientInfo":{"name":"publication-fixture","version":"1"}}},
+                {"jsonrpc":"2.0","method":"notifications/initialized"}, frame,
+            ):
+                child.stdin.write(json.dumps(request) + "\n")
+            child.stdin.flush()
+            local, _ = listener.accept()
+            with local, socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as upstream:
+                local.settimeout(8)
+                upstream.settimeout(8)
+                upstream.connect("\0" + os.environ["SODA_PANE_SOCKET"])
+                def line(sock, limit):
+                    value = bytearray()
+                    while len(value) < limit:
+                        received = sock.recv(1)
+                        assert received, "unexpected pane EOF before handshake"
+                        value.extend(received)
+                        if received == b"\n":
+                            return bytes(value)
+                    raise AssertionError("pane handshake line limit")
+                upstream.sendall(line(local, 1024))
+                local.sendall(line(upstream, 1024))
+                upstream.sendall(line(local, 16 * 1024))
+                assert upstream.recv(1, socket.MSG_PEEK) == b"{"
+                def unread():
+                    return struct.unpack("=i", fcntl.ioctl(
+                        upstream, termios.FIONREAD, struct.pack("=i", 0)
+                    ))[0]
+                previous = unread()
+                steady = 0
+                for _ in range(50):
+                    time.sleep(.02)
+                    count = unread()
+                    steady = steady + 1 if count == previous else 0
+                    previous = count
+                    if steady == 4:
+                        break
+                assert steady == 4 and 4096 < previous < 1024 * 1024
+                save(marker, {"queued": previous})
+                allow = Path(str(marker) + "-release")
+                deadline = time.monotonic() + 7
+                while not allow.is_file():
+                    assert time.monotonic() < deadline
+                    time.sleep(.025)
+                forwarded = 0
+                while data := upstream.recv(65536):
+                    local.sendall(data)
+                    forwarded += len(data)
+                local.shutdown(socket.SHUT_WR)
+            init = json.loads(child.stdout.readline())
+            assert init["id"] == "init-pause"
+            response = json.loads(child.stdout.readline())
+            child.stdin.close()
+            assert child.wait(timeout=5) == 0 and not child.stderr.read()
+            return {"rpc":response, "mcp_pid":child.pid, "published":forwarded, "queued":previous}
+
 
 with subprocess.Popen([SODACTL, "work", "mcp"],
                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -50,7 +125,9 @@ with subprocess.Popen([SODACTL, "work", "mcp"],
         while not task.is_file():
             time.sleep(.02)
         query = json.loads(task.read_text())
-        if "rpc" in query:
+        if "pause_pane_publication" in query:
+            result = pause_pane_publication(query["rpc"], Path(query["pause_pane_publication"]))
+        elif "rpc" in query:
             send(query["rpc"])
             result = {"rpc": json.loads(mcp.stdout.readline()), "mcp_pid":mcp.pid}
         else:

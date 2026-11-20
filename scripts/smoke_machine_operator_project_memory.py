@@ -1,7 +1,11 @@
 """Read and write fixed B memos from four live SDK operator PTYs."""
+import fcntl
 import hashlib
 import json
+import os
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 import uuid
 
 import smoke_machine_ssh as ssh
@@ -23,7 +27,10 @@ def wire(identifier, action, **fields):
 
 
 def call(pane, message, *, error=None, pid=None):
-    attempt = record_attempt(pane.submit({"rpc": message}))
+    return result(message, record_attempt(pane.submit({"rpc": message})), error=error, pid=pid)
+
+
+def result(message, attempt, *, error=None, pid=None):
     reply = attempt["rpc"]
     assert reply["id"] == message["id"] and reply["jsonrpc"] == "2.0"
     if pid is not None:
@@ -94,6 +101,116 @@ def followup(root, project, sdk, row):
     return next_row
 
 
+def competing_writes(first, second, path, *, current=None):
+    name = path.name
+    fields = {"version": version(current)} if current is not None else {}
+    action = "create" if current is None else "update"
+    contenders = [
+        (pane, wire(rpc_id, "write", name=name, content=content, **fields), content)
+        for pane, rpc_id, content in (
+            (first, f"compete-{action}-first", f"first {action} candidate"),
+            (second, f"compete-{action}-second", f"second {action} candidate"),
+        )
+    ]
+    submitted = [(message, pane.submit({"rpc": message}), content)
+                 for pane, message, content in contenders]
+    won = []
+    for message, pending, content in submitted:
+        attempt = record_attempt(pending)
+        if attempt["rpc"]["result"]["isError"]:
+            result(message, attempt, error="conflict")
+        else:
+            assert result(message, attempt) == {"name": name, "content_version": version(content)}
+            won.append(content)
+    survivor, = won
+    assert path.read_text() == survivor
+    read_note(second, "compete-readback", name, survivor)
+    return survivor
+
+
+def pinned_by(server, directory):
+    for fd in (Path("/proc") / str(server) / "fd").iterdir():
+        try:
+            if fd.readlink() == directory:
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
+def replace_pinned_area(pane, active, server_pid):
+    directory = active.parent
+    old = active.read_text()
+    old_inode = active.stat().st_ino
+    moved = directory.with_name(directory.name + "-displaced")
+    lease = directory.parent / ".pending" / (directory.name + ".lock")
+    with os.fdopen(os.open(lease, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600), "wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        request = wire("replace-area", "write", name=active.name, content="must not be placed",
+                       version=version(old))
+        pending = pane.submit({"rpc": request})
+        try:
+            ssh.until(lambda: pinned_by(server_pid, directory), 3)
+            directory.rename(moved)
+            directory.mkdir(mode=0o700)
+            active.write_text(old)
+            active.chmod(0o600)
+            replacement_inode = active.stat().st_ino
+            assert replacement_inode != old_inode
+        finally:
+            lease.unlink()
+    result(request, record_attempt(pending), error="conflict")
+    for path, inode in ((active, replacement_inode), (moved / active.name, old_inode)):
+        assert path.read_text() == old and path.stat().st_ino == inode
+    read_note(pane, "new-area-after-rejection", active.name, old)
+
+
+@contextmanager
+def inspect_frames(peer, observe):
+    assert peer.frame_hook is None
+    peer.frame_hook = observe
+    try:
+        yield
+    finally:
+        peer.frame_hook = None
+
+
+def lose_write_reply(peer, pane, path):
+    old = path.read_text()
+    old_inode = path.stat().st_ino
+    new = f"committed without receipt for {pane.sdk}"
+    written = Event()
+    release = Event()
+    request_channel = None
+    requests = 0
+
+    def observe(direction, kind, channel, payload):
+        nonlocal request_channel, requests
+        if direction == "a" and kind == 11 and payload.startswith(
+            b"POST /api/v1/internal/work/operator-project-memory/write "
+        ):
+            requests += 1
+            request_channel = channel
+        if direction == "b" and kind == 11 and channel == request_channel and not written.is_set():
+            written.set()
+            assert release.wait(15), "release of delayed OpenSSH reply"
+
+    request = wire("known-lost-result", "write", name=path.name, content=new, version=version(old))
+    with inspect_frames(peer, observe):
+        pending = pane.submit({"rpc": request})
+        try:
+            assert written.wait(5), "actual reply reached the system OpenSSH relay"
+            inode = path.stat().st_ino
+            assert path.read_text() == new and inode != old_inode
+            result(request, record_attempt(pending), error="outcome_unknown")
+        finally:
+            release.set()
+        read_note(pane, "after-correlated-reply-loss", path.name, new)
+        assert requests == 1, "saving must not be replayed after unconfirmed publication"
+        assert path.stat().st_ino == inode
+    return new
+
+
 def ordinary_pane(aurl, owner, root):
     directory = root / "ordinary-memo"
     directory.mkdir(mode=0o700)
@@ -152,6 +269,12 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
                            pane_id=originals["rust"]["pane_id"]), error="invalid_arguments")
         assert call(another, wire(f"{sdk}-list-again", "list")) == {"entries": ["empty.md", "shared.md"]}
 
+    for sdk, initial, another in zip(sdks, first, second):
+        competing = b_notes[sdk].with_name("competing.md")
+        current = competing_writes(initial, another, competing)
+        competing_writes(initial, another, competing, current=current)
+        replace_pinned_area(initial, b_notes[sdk], peer.server_pid)
+
     outside = root / "outside-memo.md"
     outside_text = "separate B file"
     outside.write_text(outside_text)
@@ -174,6 +297,8 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
                          version=version(maximum)), error="resource_limit")
     read_note(first[0], "after-rejection", "large.md", maximum)
     assert all(b_notes[sdk].read_text() == f"B {sdk} updated" for sdk in sdks)
+    for sdk, pane in zip(sdks, first):
+        lose_write_reply(peer, pane, b_notes[sdk])
     assert not b_notes["node"].with_name("large.md").exists()
     assert b_notes["rust"].with_name("large.md").read_bytes() == maximum.encode()
     assert all(path.read_text() == expected for path, expected in a_notes)
@@ -186,8 +311,64 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
         assert all(ssh.process_start(marker[key]) == expected for key, expected in starts.items())
 
 
+def exercise_logout(aurl, atoken, astate, peer, workspace, rows, cwd):
+    boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
+    owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
+    root = cwd.parent.parent
+    work = astate / "machine-work" / peer.instance / workspace
+    rust_origin = rows["rust"][0]["pane_id"]
+    node_origin = rows["node"][0]["pane_id"]
+    large = "\x1b" * MEMO_BYTES
+    rust = place_memo(cwd.parent, rust_origin, large)
+    node = place_memo(cwd.parent, node_origin, "unchanged after unsent request")
+    inode = node.stat().st_ino
+    reader, writer = launch_panes(aurl, owner, scope, connection, workspace, rows, work,
+                                  sdks=("rust", "node"))
+
+    marker = root / "read-partially-published"
+    reading = wire("partial-after-logout", "read", name=rust.name)
+    pending_read = reader.submit({"rpc": reading, "pause_pane_publication": str(marker)})
+    ssh.until(marker.is_file, 10)
+    queued_bytes = json.loads(marker.read_text())["queued"]
+
+    opening = set()
+    sent = set()
+    arrived = Event()
+    release = Event()
+
+    def observe(direction, kind, channel, payload):
+        if direction == "a" and kind == 9 and json.loads(payload)["kind"] == "operator-requests":
+            opening.add(channel)
+        if direction == "a" and kind == 11 and channel in opening:
+            sent.add(channel)
+        if direction == "b" and kind == 10 and channel in opening and not arrived.is_set():
+            arrived.set()
+            assert release.wait(12), "release of withheld OpenSSH channel acknowledgement"
+
+    writing = wire("not-sent-before-logout", "write", name=node.name, content="never placed",
+                   version=version(node.read_text()))
+    with inspect_frames(peer, observe):
+        pending_write = writer.submit({"rpc": writing})
+        try:
+            assert arrived.wait(5), "actual remote channel acknowledgement was withheld"
+            code, _, logged_out = ssh.http(aurl, "POST", "/api/v1/logout", cookie=owner)
+            assert code == 200 and logged_out["authenticated"] is False
+            Path(str(marker) + "-release").touch()
+            result(writing, record_attempt(pending_write), error="unauthorized")
+            attempt = record_attempt(pending_read)
+            result(reading, attempt, error="project memory reply is invalid")
+            assert attempt["published"] == attempt["queued"] == queued_bytes
+            assert node.read_text() == "unchanged after unsent request"
+            assert node.stat().st_ino == inode and not sent
+        finally:
+            release.set()
+            Path(str(marker) + "-release").touch()
+
+
+
 if __name__ == "__main__":
     run_fixture(exercise, install=install_engine)
+    run_fixture(exercise_logout, install=install_engine)
     print(json.dumps({
         "actual_open_ssh_project_memory_mcp": True,
         "sdk_ptys": ["rust", "node", "rust", "node"],
@@ -195,4 +376,9 @@ if __name__ == "__main__":
         "escaped_bytes": MEMO_BYTES,
         "revoked_same_live_ptys": 4,
         "symbolic_link_reads_and_writes_denied": 2,
+        "competing_create_or_update": 4,
+        "physical_area_substitutions": 2,
+        "lost_ssh_replies_read_back_once": 2,
+        "known_unsent_ssh_request": 1,
+        "logout_during_local_publication_after_ssh": 1,
     }))

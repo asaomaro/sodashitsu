@@ -430,6 +430,7 @@ def run_fixture(exercise_cases, *, arguments=None, install=install_engine, engin
             rows = {sdk: json.loads(path.read_text()) for sdk, path in receipts.items()}
             instance = json.loads((state / "bridge.json").read_text())["server_instance_id"]
             peer = ssh.Peer(root, state, instance)
+            peer.server_pid = server.pid
             try:
                 aenv = ssh.ssh_environment(root, env, peer)
                 aenv["PATH"] = str(root / "bin")
