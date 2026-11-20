@@ -104,10 +104,7 @@ impl History {
         })
     }
 
-    pub fn encode(&self, workspace: Uuid) -> Result<String, Error> {
-        if workspace.is_nil() {
-            return Err(Error::Invalid);
-        }
+    pub fn to_value(&self) -> Value {
         let (status, truncated, commits) = match self {
             Self::NotRepository => ("not_repository", false, &[][..]),
             Self::Log { commits, truncated } => ("history", *truncated, commits.as_slice()),
@@ -115,9 +112,101 @@ impl History {
         let commits: Vec<Value> = commits.iter().map(|commit| value!({
             "id":commit.id, "parents":commit.parents, "subject":commit.subject, "decorations":commit.decorations,
         })).collect();
-        json::encode(&value!({"version":1,"workspace_id":workspace,"status":status,"commits":commits,"truncated":truncated}),
-            Limits { input_bytes: REPLY_BYTES, output_bytes: REPLY_BYTES, max_depth: 6, max_nodes: 65_536 })
-            .map_err(|_| Error::Limit)
+        value!({"status":status,"commits":commits,"truncated":truncated})
+    }
+
+    /// Decode a history from an already bounded, duplicate-rejecting envelope.
+    pub fn from_value(value: &Value) -> Result<Self, Error> {
+        let fields = value
+            .as_object()
+            .filter(|fields| fields.len() == 3)
+            .ok_or(Error::Invalid)?;
+        let results = fields
+            .get("commits")
+            .and_then(Value::as_array)
+            .ok_or(Error::Invalid)?;
+        let truncated = fields
+            .get("truncated")
+            .and_then(Value::as_bool)
+            .ok_or(Error::Invalid)?;
+        match fields.get("status").and_then(Value::as_str) {
+            Some("not_repository") if results.is_empty() && !truncated => {
+                return Ok(Self::NotRepository);
+            }
+            Some("history") => {}
+            _ => return Err(Error::Invalid),
+        }
+        if results.len() > MAX_COMMITS {
+            return Err(Error::Limit);
+        }
+        if truncated && results.len() != MAX_COMMITS {
+            return Err(Error::Invalid);
+        }
+        let mut commits = Vec::with_capacity(results.len());
+        let mut seen = BTreeSet::new();
+        let mut width = None;
+        for result in results {
+            let record = result
+                .as_object()
+                .filter(|record| record.len() == 4)
+                .ok_or(Error::Invalid)?;
+            let id = record
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or(Error::Invalid)?;
+            object_id(id.as_bytes())?;
+            if *width.get_or_insert(id.len()) != id.len() || !seen.insert(id) {
+                return Err(Error::Invalid);
+            }
+            let parents = record
+                .get("parents")
+                .and_then(Value::as_array)
+                .ok_or(Error::Invalid)?;
+            let mut parent_ids = BTreeSet::new();
+            let mut parent_names = Vec::with_capacity(parents.len());
+            for value in parents {
+                let parent = value.as_str().ok_or(Error::Invalid)?;
+                object_id(parent.as_bytes())?;
+                if parent.len() != id.len() || parent == id || !parent_ids.insert(parent) {
+                    return Err(Error::Invalid);
+                }
+                parent_names.push(parent.to_owned());
+            }
+            let string = |key| {
+                record
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.chars().any(char::is_control))
+                    .map(str::to_owned)
+                    .ok_or(Error::Invalid)
+            };
+            commits.push(Commit {
+                id: id.to_owned(),
+                parents: parent_names,
+                subject: string("subject")?,
+                decorations: string("decorations")?,
+            });
+        }
+        Ok(Self::Log { commits, truncated })
+    }
+
+    pub fn encode(&self, workspace: Uuid) -> Result<String, Error> {
+        if workspace.is_nil() {
+            return Err(Error::Invalid);
+        }
+        let mut document = self.to_value();
+        document["version"] = value!(1);
+        document["workspace_id"] = value!(workspace);
+        json::encode(
+            &document,
+            Limits {
+                input_bytes: REPLY_BYTES,
+                output_bytes: REPLY_BYTES,
+                max_depth: 6,
+                max_nodes: 65_536,
+            },
+        )
+        .map_err(|_| Error::Limit)
     }
 }
 

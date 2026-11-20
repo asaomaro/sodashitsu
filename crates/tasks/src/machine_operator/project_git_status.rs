@@ -27,7 +27,7 @@ pub struct Query {
 }
 
 impl Query {
-    fn parse(value: &Value) -> Result<Self> {
+    pub(super) fn parse(value: &Value) -> Result<Self> {
         Ok(Self {
             workspace_id: codec::id(&value["workspace_id"])?,
             request_id: codec::id(&value["request_id"])?,
@@ -36,7 +36,7 @@ impl Query {
         })
     }
 
-    fn value(self) -> Value {
+    pub(super) fn value(self) -> Value {
         json!({
             "workspace_id": self.workspace_id,
             "request_id": self.request_id,
