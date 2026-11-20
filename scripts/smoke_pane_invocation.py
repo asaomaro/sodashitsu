@@ -17,7 +17,7 @@ import urllib.request
 import uuid
 
 assert sys.argv[3:] in (
-    [], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'], ['--agent-usage'],
+    [], ['--agent-reports'], ['--subagent-reports'], ['--work-binding'], ['--work-memory'], ['--agent-usage'], ['--pane-display'],
 )
 SODA, SODACTL = map(lambda path: Path(path).resolve(strict=True), sys.argv[1:3])
 PANE, RUN, SOCKET, CAPABILITY = ('SODA_PANE_ID', 'SODA_PANE_RUN_ID',
@@ -42,6 +42,9 @@ for line in sys.stdin:
     if hook is not None:
         argv = [sys.argv[1], 'agent', 'report-hook', '--engine', action['engine']]
         payload = json.dumps(hook)
+    if 'display' in action:
+        argv = [sys.argv[1], 'display', *action['display']]
+        payload = action.get('stdin')
     env = os.environ.copy()
     clean = 'SODA_TOKEN' not in env and 'SODA_SESSION' not in env
     env.update(action.get('env', {}))
@@ -101,7 +104,7 @@ def raw_scope(info):
     return result
 
 
-def run(root, verify_reports, verify_children, verify_binding, verify_memory, verify_usage):
+def run(root, verify_reports, verify_children, verify_binding, verify_memory, verify_usage, verify_display):
     env = {'HOME': str(root), 'PATH': os.defpath, 'LANG': 'C.UTF-8',
            'SODA_TOKEN': 'fixture-token-not-for-children',
            'SODA_SESSION': 'fixture-session-not-for-children',
@@ -133,7 +136,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         _, errors = process.communicate(timeout=12)
         assert process.returncode == 0 and not errors, 'private server did not finish shutdown'
 
-    def http(path, method='GET', body=None, expected=200, scope=None):
+    def http(path, method='GET', body=None, expected=200, scope=None, raw=False):
         headers = {'Cookie': cookie} if cookie else {}
         if scope:
             headers['Soda-Connection-Id'] = scope[0]
@@ -149,7 +152,8 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             response = error
         with response:
             assert response.status == expected, 'unexpected status in private server fixture'
-            return json.loads(response.read(4 * 1024 * 1024 + 1)), response.headers
+            payload = response.read(4 * 1024 * 1024 + 1)
+            return (payload if raw else json.loads(payload)), response.headers
 
     def info(pane):
         return http(f'/api/v1/panes/{pane}/status')[0]
@@ -319,6 +323,102 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             assert value['action'] == action and 'directory' not in value
         return value
 
+    def display_cli(ws, pane, run, directory, *args, stdin=None, expected=0, env=None):
+        result = probe(ws, pane, run, directory, {'display': args, 'stdin': stdin, 'env': env or {}})
+        assert result['code'] == expected and result['generic_auth_absent']
+        assert bool(result['out']) != bool(result['err'])
+        return json.loads(result['out'] or result['err'])
+
+    def display_setup(ws, pane, run, directory, second, second_run, second_dir, scope):
+        def cli(*args, **options):
+            return display_cli(ws, pane, run, directory, *args, **options)
+
+        assert 'text' in cli('--features')['features']
+        assert cli('list')['displays'] == []
+        (directory / 'content.md').write_text('**from file**')
+        old = cli('set', 'status', '--format', 'markdown', '--file', 'content.md')['display']
+        current = cli('set', 'status', '--kind', 'band', '--size', '40',
+                      '--title', 'Pipe', '--collapsed', stdin='from pipe')['display']
+        assert current['id'] == old['id'] and current['version'] != old['version']
+        assert current['owner'] == {'scope': 'pane', 'run_id': run}
+        assert current['pane_id'] == pane and current['kind'] == 'band' and current['size'] == 40
+        assert 'content' not in current and current['collapsed']
+        other = display_cli(ws, second, second_run, second_dir,
+                            'set', 'status', '--text', 'independent')['display']
+        assert other['pane_id'] == second and other['id'] != current['id']
+        assert cli('list')['displays'] == [current]
+        assert cli('close', 'status')['closed'] == ['status']
+        assert cli('list')['displays'] == []
+        assert display_cli(ws, second, second_run, second_dir, 'list')['displays'] == [other]
+        assert 'error' in cli('set', 'script', '--format', 'script-html', '--text', 'x', expected=1)
+
+        for invalid, code in [
+            ({**scope, PANE: second, RUN: second_run}, 'unauthorized'),
+            ({**scope, CAPABILITY: '0' * 64}, 'unauthorized'),
+            ({**scope, RUN: str(uuid.uuid4())}, 'stale_pane'),
+        ]:
+            # No second body was sent. The reply must be a rejection, never an acknowledgement.
+            assert request_socket(invalid, 'display.set')['error']['code'] == code
+
+        with connect(scope[SOCKET]) as peer, peer.makefile('rb') as reader:
+            peer.sendall(packet(scope, 'display.set'))
+            assert json.loads(reader.readline(1025))['result']['run_id'] == run
+            peer.sendall(json.dumps({'paneId': pane, 'name': 'injected', 'kind': 'panel',
+                                     'format': 'text', 'content': 'invalid'}).encode() + b'\n')
+            assert json.loads(reader.readline(1025))['error']['code'] == 'invalid_request'
+
+        with ExitStack() as readers:
+            for _ in range(4):
+                peer = readers.enter_context(connect(scope[SOCKET]))
+                reader = readers.enter_context(peer.makefile('rb'))
+                peer.sendall(packet(scope, 'display.set'))
+                assert json.loads(reader.readline(1025))['result']['run_id'] == run
+            assert request_socket(scope, 'display.set')['error']['code'] == 'busy'
+            assert cli('list')['displays'] == []
+
+        proxy = 'sodashitsu-pane-' + str(uuid.uuid4())
+        with socket.socket(socket.AF_UNIX) as listen, ThreadPoolExecutor(max_workers=1) as worker:
+            listen.bind('\0' + proxy)
+            listen.listen(1)
+            listen.settimeout(5)
+
+            def lose_receipt():
+                client, _ = listen.accept()
+                with client, client.makefile('rb') as incoming, connect(scope[SOCKET]) as server, server.makefile('rb') as result:
+                    client.settimeout(5)
+                    header = incoming.readline(1025)
+                    assert json.loads(header)['operation'] == 'display.set'
+                    server.sendall(header)
+                    ack = result.readline(1025)
+                    assert json.loads(ack)['result']['run_id'] == run
+                    client.sendall(ack)
+                    server.sendall(incoming.readline(1025))
+                    return json.loads(result.readline(8192))['result']['display']
+
+            committed = worker.submit(lose_receipt)
+            assert cli('set', 'receipt', '--text', 'accepted once',
+                       expected=1, env={SOCKET: proxy})['error']['message'] == 'outcome_unknown'
+            committed = committed.result(timeout=5)
+            listen.settimeout(.15)
+            try:
+                retry, _ = listen.accept()
+            except TimeoutError:
+                pass
+            else:
+                retry.close()
+                raise AssertionError('CLI retried after losing an accepted display receipt')
+        assert cli('list')['displays'] == [committed]
+        return committed
+
+    def display_metadata(ws, expected):
+        while True:
+            event = ws.event()
+            if event.get('event') == 'displays_changed':
+                ws.send(1, json.dumps({'id': 0, 'method': 'display_ack', 'params': {
+                    'subscription': event['subscription'], 'message_id': event['message_id'],
+                }}).encode())
+                if event['displays'] == expected:
+                    return
     with ExitStack() as stack:
         server, url = start(stack)
         token = record(server.stderr)
@@ -533,7 +633,36 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
                 assert json.loads(reader.read(1025))['result']['run_id'] == arun
         positive(probe(ws, b, brun, dirs[1], {}), b, brun)
 
-        http(f'/api/v1/panes/{a}/stop', 'POST', scope=(ws.connection, arun))
+        if verify_display:
+            committed = display_setup(ws, a, arun, dirs[0], b, brun, dirs[1], a_scope)
+            viewer = WebSocket(url, cookie.split('=', 1)[1])
+            stack.callback(viewer.socket.close)
+            subscribed = viewer.request(2, 'display_subscribe', {'pane_ids': [a], 'capabilities': {
+                'panel': True, 'band': True, 'actions': True, 'script_html': True, 'collapse': True,
+            }})
+            assert 'result' in subscribed
+            display_metadata(viewer, [committed])
+            target = {key: committed[key] for key in ('pane_id', 'id', 'version')}
+            body, headers = http('/api/v1/displays/content', 'POST', target,
+                                 scope=(viewer.connection, None), raw=True)
+            assert body == b'accepted once' and headers['Soda-Display-Version'] == committed['version']
+            ready = viewer.request(3, 'display_frame', {**target, 'state': 'ready',
+                                   'subscription': subscribed['result']['subscription']})
+            assert ready['result'] == {'registered': True}
+            with connect(a_scope[SOCKET]) as half, half.makefile('rb') as result:
+                half.sendall(packet(a_scope, 'display.set'))
+                assert json.loads(result.readline(1025))['result']['run_id'] == arun
+                half.sendall(b'{"name":"too-late","kind":"panel","format":"text","content":"')
+                http(f'/api/v1/panes/{a}/stop', 'POST', scope=(ws.connection, arun))
+                try:
+                    half.sendall(b'finished after run stopped"}\n')
+                except BrokenPipeError:
+                    pass
+                assert json.loads(result.readline(1025))['error']['code'] == 'stale_pane'
+            display_metadata(viewer, [])
+            viewer.close()
+        else:
+            http(f'/api/v1/panes/{a}/stop', 'POST', scope=(ws.connection, arun))
         assert request_socket(a_scope)['error']['code'] == 'stale_pane'
         (dirs[0] / 'ready').unlink()
         http(f'/api/v1/panes/{a}/start', 'POST')
@@ -546,6 +675,10 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
         assert stale['code'] == 1 and not stale['out']
         assert json.loads(stale['err'])['error']['message'] == 'stale_pane'
         positive(probe(ws, a, fresh, dirs[0], {}), a, fresh)
+        if verify_display:
+            assert display_cli(ws, a, fresh, dirs[0], 'list')['displays'] == []
+            assert request_socket(a_scope, 'display.set')['error']['code'] == 'stale_pane'
+            assert display_cli(ws, b, brun, dirs[1], 'close', '--all')['closed'] == ['status']
         if verify_reports:
             reported(workspace_a, a, fresh, 'unreported')
             hook(ws, a, fresh, dirs[0], 'claude', 'restart_fixture', source='fork')
@@ -667,14 +800,15 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             stop(after_clear)
 
 
-verify_reports = len(sys.argv) == 4
+verify_display = sys.argv[3:] == ['--pane-display']
+verify_reports = len(sys.argv) == 4 and not verify_display
 verify_activity = sys.argv[3:] == ['--agent-reports']
 verify_children = sys.argv[3:] == ['--subagent-reports']
 verify_memory = sys.argv[3:] == ['--work-memory']
 verify_usage = sys.argv[3:] == ['--agent-usage']
 verify_binding = verify_memory or sys.argv[3:] == ['--work-binding']
 with tempfile.TemporaryDirectory(prefix='soda-pane-local-scope-') as temporary:
-    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory, verify_usage)
+    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory, verify_usage, verify_display)
 print('native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup')
 if verify_reports:
     print('native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart')
@@ -688,3 +822,5 @@ if verify_memory:
     print('native work memory smoke passed: actual PTYs and hooks, create, versioned update, independent panes, restart, rebind and physical replacement denial')
 if verify_usage:
     print('native agent usage smoke passed: actual PTYs and hooks, two providers, current reports, private numeric replies, read-only logs, old run and restart')
+if verify_display:
+    print('native pane display smoke passed: real CLI/PTys, two owners, renderer metadata, body admission, stale run and lost receipt')

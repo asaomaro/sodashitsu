@@ -799,6 +799,15 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::DisplayAuthor(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.display_author(authenticated.into_request()));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::QuestionAuthor(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -863,7 +872,9 @@ impl State {
                     Reply::Rejected(Failure::StalePane)
                 }
             }
-            pane_invocation::Operation::Ask => Reply::Rejected(Failure::InvalidRequest),
+            pane_invocation::Operation::Ask | pane_invocation::Operation::Display(_) => {
+                Reply::Rejected(Failure::InvalidRequest)
+            }
         }
     }
 
@@ -911,6 +922,23 @@ impl State {
         }
         check_invocation_capability(&reserved.capability, &request.capability)?;
         Ok((target, reserved.readiness.clone()))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn display_author(
+        &mut self,
+        request: pane_invocation::Request,
+    ) -> std::result::Result<super::DisplayAuthor, Failure> {
+        if !matches!(request.operation, pane_invocation::Operation::Display(_)) {
+            return Err(Failure::InvalidRequest);
+        }
+        let run = self
+            .invocation_slot(&request)?
+            .handle
+            .as_ref()
+            .ok_or(Failure::StalePane)?
+            .binding_run();
+        super::DisplayAuthor::new(request.target, run)
     }
 
     #[cfg(target_os = "linux")]

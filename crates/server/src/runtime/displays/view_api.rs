@@ -1,4 +1,4 @@
-use super::{Broker, BusinessError, Error, Result, view, workspace};
+use super::{Broker, Error, Result, view};
 use crate::runtime::lifecycle::{ConnectionGrant, MAX_CLIENTS};
 use serde_json::Value;
 #[cfg(test)]
@@ -57,18 +57,6 @@ impl Drop for ViewLease {
                 broker.changed.send_replace(());
             }
         }
-    }
-}
-fn scope_error(_: sodashitsu_extension_host::controller::model::ModelError) -> Error {
-    Error::Unauthorized
-}
-fn business_error(error: BusinessError) -> Error {
-    match error.code.as_str() {
-        "not_found" => Error::NotFound,
-        "out_of_scope" => Error::Unauthorized,
-        "conflict" => Error::Conflict,
-        "rate_limit" | "input_limit" => Error::ObservationLimit,
-        _ => Error::Unavailable,
     }
 }
 impl Broker {
@@ -159,56 +147,32 @@ impl Broker {
             }
             return Ok(changed);
         }
-        let expected = self.source.current()?;
-        let binding = workspace(&expected, request.target.pane()).map_err(business_error)?;
-        let context = {
-            let state = self.state.lock().map_err(|_| Error::Internal)?;
-            let now = self.now().map_err(business_error)?;
-            let snapshot = state
-                .model
-                .observe(request.target, now)
-                .map_err(|_| Error::NotFound)?;
-            state
-                .contexts
-                .get(&snapshot.metadata().owner().id())
-                .cloned()
-                .ok_or(Error::NotFound)?
-        };
-        context
-            .authority
-            .with_pane_binding(&request.target.pane().to_string(), &binding, None, || {
-                self.source.with_current(&expected, || {
-                    let mut state = self.state.lock().map_err(|_| Error::Internal)?;
-                    let now = self.now().map_err(business_error)?;
-                    let metadata = state
-                        .model
-                        .observe(request.target, now)
-                        .map_err(|_| Error::NotFound)?
-                        .metadata()
-                        .clone();
-                    let slot = state
-                        .views
-                        .slots
-                        .get_mut(&connection)
-                        .filter(|slot| slot.epoch == epoch)
-                        .ok_or(Error::Closed)?;
-                    slot.grant.check()?;
-                    let subscription = slot
-                        .subscription
-                        .as_mut()
-                        .filter(|subscription| subscription.id == request.subscription)
-                        .ok_or(Error::Conflict)?;
-                    if !subscription.panes.contains(&request.target.pane())
-                        || !subscription.capabilities.accepts(&metadata)
-                    {
-                        return Err(Error::Unauthorized);
-                    }
-                    subscription.prepare(request.target)?;
-                    Ok(true)
-                })
-            })
-            .map_err(scope_error)???;
-        Ok(true)
+        let grant = self
+            .state
+            .lock()
+            .map_err(|_| Error::Internal)?
+            .views
+            .slots
+            .get(&connection)
+            .filter(|slot| slot.epoch == epoch)
+            .ok_or(Error::Closed)?
+            .grant
+            .clone();
+        self.with_view_target(&grant, request.target, false, false, |state, _, _, _, _| {
+            let slot = state
+                .views
+                .slots
+                .get_mut(&connection)
+                .filter(|slot| slot.epoch == epoch)
+                .ok_or(Error::Closed)?;
+            let subscription = slot
+                .subscription
+                .as_mut()
+                .filter(|subscription| subscription.id == request.subscription)
+                .ok_or(Error::Conflict)?;
+            subscription.prepare(request.target)?;
+            Ok(true)
+        })
     }
     fn acknowledge(&self, connection: Uuid, epoch: Id, ack: view::Ack) -> Result<bool> {
         let mut state = self.state.lock().map_err(|_| Error::Internal)?;

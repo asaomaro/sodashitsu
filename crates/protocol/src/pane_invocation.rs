@@ -6,6 +6,7 @@ use crate::{
 use serde_json::{Value, json as value};
 use uuid::Uuid;
 
+pub mod display;
 pub mod project_read;
 
 pub const SOCKET_ENV: &str = "SODA_PANE_SOCKET";
@@ -85,6 +86,7 @@ pub enum Operation {
     Status,
     AgentReport(Event),
     Ask,
+    Display(display::Operation),
     ProjectRead,
     ProjectList,
     ProjectSearch,
@@ -167,6 +169,7 @@ impl Request {
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
+            name if fields.len() == 5 => Operation::Display(display::Operation::parse(name)?),
             _ => return None,
         };
         Some(Self {
@@ -181,6 +184,7 @@ impl Request {
             Operation::Status => "status",
             Operation::AgentReport(_) => "agent_report",
             Operation::Ask => "ask",
+            Operation::Display(operation) => operation.header(),
             Operation::ProjectRead => "operator_project_read",
             Operation::ProjectList => "operator_project_list",
             Operation::ProjectSearch => "operator_project_search",

@@ -132,8 +132,17 @@ impl BindingRun {
     }
 
     pub(in crate::runtime) fn is_current(&self) -> bool {
-        self.send_gate.while_open(|| ()).is_some()
-            && self.stop.has_changed().is_ok()
+        self.while_current(|| ()).is_some()
+    }
+
+    pub(in crate::runtime) fn while_current<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        self.send_gate
+            .while_open(|| self.is_live().then(effect))
+            .flatten()
+    }
+
+    fn is_live(&self) -> bool {
+        self.stop.has_changed().is_ok()
             && !*self.stop.borrow()
             && self.completed.has_changed().is_ok()
             && self.completed.borrow().is_none()

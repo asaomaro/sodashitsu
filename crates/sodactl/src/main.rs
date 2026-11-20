@@ -3,6 +3,7 @@ mod agent_hook;
 mod client;
 mod machines;
 mod operations;
+mod pane_display;
 mod pane_invocation;
 mod pane_question;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -183,6 +184,8 @@ fn main() -> ExitCode {
         agent_hook::run(&args)
     } else if args.first().is_some_and(|arg| arg == "work") {
         project_read::run(&args[1..])
+    } else if args.first().is_some_and(|arg| arg == "display") {
+        pane_display::run(&args[1..])
     } else if args.first().is_some_and(|arg| arg == "ask") {
         pane_question::run(&args[1..])
     } else {

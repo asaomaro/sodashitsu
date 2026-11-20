@@ -1,6 +1,8 @@
 mod body;
 mod journal;
 mod mutations;
+#[cfg(target_os = "linux")]
+pub(super) mod pane_author;
 mod ports;
 mod screen;
 pub(in crate::runtime) use journal::Domain as OperationDomain;
@@ -41,13 +43,35 @@ type Business<T> = std::result::Result<T, BusinessError>;
 struct State {
     model: Model,
     contexts: BTreeMap<Id, RunContext>,
+    #[cfg(target_os = "linux")]
+    pane_authors: BTreeMap<Id, Arc<super::panes::DisplayAuthor>>,
     // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
     targets: BTreeMap<Id, Target>,
     views: view::Views,
     app_faces: BTreeMap<Id, sodashitsu_apps::Id>,
     preferences: Option<settings::Loaded>,
 }
+#[derive(Clone)]
+enum ViewAuthor {
+    Extension(RunContext),
+    #[cfg(target_os = "linux")]
+    Pane(Arc<super::panes::DisplayAuthor>),
+}
+
 impl State {
+    fn author(&self, id: Id) -> Option<ViewAuthor> {
+        #[cfg(target_os = "linux")]
+        if let Some(author) = self.pane_authors.get(&id) {
+            return Some(ViewAuthor::Pane(author.clone()));
+        }
+        self.contexts.get(&id).cloned().map(ViewAuthor::Extension)
+    }
+
+    fn installed(&mut self, target: Target) {
+        self.targets.insert(target.id(), target);
+        self.views.replaced(target);
+    }
+
     fn metadata(&self, now: Now) -> Business<Vec<Metadata>> {
         let mut metadata = Vec::with_capacity(self.targets.len());
         for target in self.targets.values() {
@@ -87,6 +111,10 @@ pub(super) struct Broker {
     link: OnceLock<ControllerLink>,
     preferences: OnceLock<settings::Preferences>,
     body_readers: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    pane_runs: tokio::sync::mpsc::Sender<pane_author::WatchRun>,
+    #[cfg(target_os = "linux")]
+    pane_run_slots: Arc<tokio::sync::Semaphore>,
     operations: journal::Journal,
     changed: watch::Sender<()>,
     wake: Arc<Notify>,
@@ -170,6 +198,9 @@ impl Broker {
         operation(policy)
     }
     pub fn new(source: Source, clients: Arc<Clients>, clock: Arc<dyn Clock>) -> Result<Arc<Self>> {
+        #[cfg(target_os = "linux")]
+        let (pane_runs, run_rx) =
+            tokio::sync::mpsc::channel(sodashitsu_display::limits::OWNER_SLOTS);
         let broker = Arc::new(Self {
             source,
             clients,
@@ -177,6 +208,8 @@ impl Broker {
             state: Mutex::new(State {
                 model: Model::new(Id::new().map_err(|_| Error::Internal)?),
                 contexts: BTreeMap::new(),
+                #[cfg(target_os = "linux")]
+                pane_authors: BTreeMap::new(),
                 targets: BTreeMap::new(),
                 views: view::Views::default(),
                 app_faces: BTreeMap::new(),
@@ -185,6 +218,12 @@ impl Broker {
             link: OnceLock::new(),
             preferences: OnceLock::new(),
             body_readers: Arc::new(tokio::sync::Semaphore::new(4)),
+            #[cfg(target_os = "linux")]
+            pane_runs,
+            #[cfg(target_os = "linux")]
+            pane_run_slots: Arc::new(tokio::sync::Semaphore::new(
+                sodashitsu_display::limits::OWNER_SLOTS,
+            )),
             operations: journal::Journal::default(),
             changed: watch::channel(()).0,
             wake: Arc::new(Notify::new()),
@@ -195,6 +234,8 @@ impl Broker {
             broker.source.changed(),
             broker.clients.subscribe(),
             broker.wake.clone(),
+            #[cfg(target_os = "linux")]
+            run_rx,
         ));
         *broker.join.try_lock().map_err(|_| Error::Internal)? = Some(join);
         Ok(broker)
@@ -303,7 +344,7 @@ impl Broker {
             let expired=state.model.expire(now).map_err(core_error)?;let mut changed=!expired.is_empty();let mut closed=state.removed(expired);
             let result=match command {
                 Command::Set(input)=>state.model.set(owner,input,now).map(|metadata|{
-                    state.targets.insert(metadata.target().id(),metadata.target());state.views.replaced(metadata.target());changed=true;
+                    state.installed(metadata.target());changed=true;
                     if let Some(instance)=super::apps::face_binding(document,context,metadata.target().pane().as_uuid(),metadata.name().as_str()) {
                         state.app_faces.insert(metadata.target().id(),instance.instance);
                     }
@@ -460,6 +501,7 @@ impl Broker {
         let observed = self.source.with_current(&expected, || {
             let mut state = self.state.lock().map_err(|_| BusinessError::internal())?;
             let now = self.now()?;
+            let previous = state.targets.len();
             let expired = state.model.expire(now).map_err(core_error)?;
             let mut events = state.removed(expired);
             let panes: BTreeSet<_> = expected
@@ -504,14 +546,17 @@ impl Broker {
                     .map_err(core_error)?;
                 events.extend(state.removed(vec![closed]));
             }
-            Ok((events, state.contexts.values().cloned().collect::<Vec<_>>()))
+            Ok((
+                events,
+                state.contexts.values().cloned().collect::<Vec<_>>(),
+                previous != state.targets.len(),
+            ))
         });
-        let (events, contexts) = match observed {
+        let (events, contexts, changed) = match observed {
             Ok(result) => result?,
             Err(Error::Conflict) => return Ok(Some(Duration::from_millis(1))),
             Err(error) => return Err(runtime_error(error)),
         };
-        let changed = !events.is_empty();
         self.announce(events, changed);
         for context in contexts {
             for pane in self.owned_panes(&context) {
@@ -528,7 +573,10 @@ impl Broker {
         mut documents: watch::Receiver<Arc<sodashitsu_domain::SessionDocument>>,
         mut status: watch::Receiver<Status>,
         wake: Arc<Notify>,
+        #[cfg(target_os = "linux")] mut run_rx: tokio::sync::mpsc::Receiver<pane_author::WatchRun>,
     ) {
+        #[cfg(target_os = "linux")]
+        let mut pane_runs = futures_util::stream::FuturesUnordered::new();
         loop {
             let Some(broker) = weak.upgrade() else {
                 return;
@@ -545,6 +593,19 @@ impl Broker {
             };
             drop(broker);
             tokio::select! {
+                ended = async {
+                    #[cfg(target_os = "linux")]
+                    { pane_author::next_ended(&mut run_rx, &mut pane_runs).await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending::<Id>().await }
+                } => {
+                    #[cfg(target_os = "linux")]
+                    if let Some(broker) = weak.upgrade() {
+                        broker.pane_run_ended(ended);
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    let _ = ended;
+                },
                 _=status.changed()=>{},
                 changed=documents.changed()=>{if changed.is_err() {return;}},
                 _=wake.notified()=>{},

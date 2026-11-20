@@ -11,6 +11,7 @@ use tokio::{
     task::{JoinHandle, JoinSet},
     time::Instant,
 };
+mod display;
 mod project_read;
 mod question;
 #[cfg(test)]
@@ -75,6 +76,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
     let mut connections = JoinSet::new();
     let initial = Arc::new(Semaphore::new(CONNECTIONS));
     let mut complete = true;
+    let display_bodies = Arc::new(Semaphore::new(4));
     while shared.clients.status() == Status::Running {
         tokio::select! {
             biased;
@@ -92,7 +94,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
                 match accepted {
                     Ok((socket, permit)) => {
                         let deadline = Instant::now() + DEADLINE;
-                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit));
+                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone()));
                     }
                     Err(_) => {
                         complete = false;
@@ -131,6 +133,7 @@ async fn connection(
     uid: u32,
     deadline: Instant,
     initial: OwnedSemaphorePermit,
+    display_bodies: Arc<Semaphore>,
 ) {
     let mut status = shared.clients.subscribe();
     if shared.clients.status() != Status::Running {
@@ -159,6 +162,25 @@ async fn connection(
         Some(request) if request.operation.is_operator_project() => {
             let authenticated = Authenticated { request, deadline };
             project_read::serve(shared, reader, outbound, authenticated, initial).await;
+            return;
+        }
+        Some(
+            request @ Request {
+                operation: Operation::Display(operation),
+                ..
+            },
+        ) => {
+            let authenticated = Authenticated { request, deadline };
+            display::serve(
+                shared,
+                reader,
+                outbound,
+                authenticated,
+                operation,
+                initial,
+                display_bodies,
+            )
+            .await;
             return;
         }
         request => request,

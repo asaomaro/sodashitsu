@@ -1,5 +1,5 @@
 use super::view_api::ViewLease;
-use super::{Broker, Business, Error, Id, Result, Target, core_error, view, workspace};
+use super::{Broker, Business, Error, Id, Result, Target, ViewAuthor, core_error, view, workspace};
 use serde_json::{Value, json};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_extension_host::controller::{
@@ -17,6 +17,8 @@ pub(super) struct MetadataFence {
     targets: BTreeMap<Id, Target>,
     visible: Vec<Target>,
     bindings: Vec<(RunContext, String, Workspace)>,
+    #[cfg(target_os = "linux")]
+    pane_authors: BTreeMap<Id, Arc<crate::runtime::panes::DisplayAuthor>>,
     policy: bool,
 }
 #[derive(Clone, Copy)]
@@ -136,20 +138,36 @@ impl ViewLease {
         let policy = state.model.script_enabled();
         let mut visible = Vec::new();
         let mut bindings = Vec::new();
+        #[cfg(target_os = "linux")]
+        let mut pane_authors = BTreeMap::new();
         let mut displays = Vec::new();
         for metadata in state.metadata(now).map_err(|_| Error::Internal)? {
             let target = metadata.target();
             if !panes.contains(&target.pane()) || !caps.accepts(&metadata) {
                 continue;
             }
-            let Some(context) = state.contexts.get(&metadata.owner().id()).cloned() else {
+            let Some(author) = state.author(metadata.owner().id()) else {
                 continue;
             };
             let Ok(binding) = workspace(&expected, target.pane()) else {
                 continue;
             };
+            match author {
+                ViewAuthor::Extension(context) => {
+                    bindings.push((context, target.pane().to_string(), binding))
+                }
+                #[cfg(target_os = "linux")]
+                ViewAuthor::Pane(author) => {
+                    if author.pane != target.pane()
+                        || !super::pane_author::has_terminal(&expected, author.pane)
+                        || author.while_current(|| ()).is_none()
+                    {
+                        continue;
+                    }
+                    pane_authors.insert(author.id, author);
+                }
+            }
             visible.push(target);
-            bindings.push((context, target.pane().to_string(), binding));
             displays.push(metadata);
         }
         let id = Id::new().map_err(|_| Error::Internal)?;
@@ -167,6 +185,8 @@ impl ViewLease {
             targets,
             visible,
             bindings,
+            #[cfg(target_os = "linux")]
+            pane_authors,
             policy,
         }));
         Ok(Some(Outbound {
@@ -284,7 +304,20 @@ impl ViewLease {
                     .monotonic_ms()
                     .checked_add(view::ACK_MS)
                     .ok_or(Error::ObservationLimit)?;
-                send(flight.encoded.as_deref().ok_or(Error::Conflict)?)?;
+                let encoded = flight.encoded.as_deref().ok_or(Error::Conflict)?;
+                #[cfg(target_os = "linux")]
+                let receipt = match &fence {
+                    Some(fence) => {
+                        hold_pane_authors(&mut fence.pane_authors.values(), || send(encoded))
+                    }
+                    None => Some(send(encoded)),
+                };
+                #[cfg(not(target_os = "linux"))]
+                let receipt = Some(send(encoded));
+                let Some(receipt) = receipt else {
+                    return Ok(false);
+                };
+                receipt?;
                 flight.accepted = true;
                 flight.deadline = deadline;
                 // transport受付後はpayload/fenceの保持をやめ、ACK creditだけを持つ。
@@ -320,5 +353,18 @@ impl ViewLease {
             }
         }
         Ok(delivered)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn hold_pane_authors<'a, T>(
+    authors: &mut impl Iterator<Item = &'a Arc<crate::runtime::panes::DisplayAuthor>>,
+    send: impl FnOnce() -> T,
+) -> Option<T> {
+    match authors.next() {
+        Some(author) => author
+            .while_current(|| hold_pane_authors(authors, send))
+            .flatten(),
+        None => Some(send()),
     }
 }

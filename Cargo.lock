@@ -1886,6 +1886,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sodashitsu-apps",
+ "sodashitsu-display",
  "sodashitsu-domain",
  "sodashitsu-extension-host",
  "sodashitsu-extension-package",

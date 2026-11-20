@@ -6,14 +6,14 @@
   AC: AC1, AC2, AC4
   点検: 現行の拡張・ペインの所有境界とVueの受入DTO。
   検証: 別ペインの同名を独立して作成し、同じペインの別作者による同名setをConflictにする。現在のrunが自分の対象だけを操作・回収する。拡張の現在のDTOと実画面を保つ。ペイン作者の本文・資格・秘密を一覧へ含めない。
-- [ ] T2: pane.sockとsodactlの発行・一覧・更新・閉鎖を接続する。
-  対象: crates/protocol/src/{pane_invocation,pane_display}.rs、crates/sodactl/src/{main,pane_invocation,pane_display}.rs、crates/server/src/runtime/{pane_invocation,panes,displays}/
+- [x] T2: pane.sockとsodactlの発行・一覧・更新・閉鎖を接続する。
+  対象: crates/protocol/src/pane_invocation.rs、crates/protocol/src/pane_invocation/display.rs、crates/sodactl/src/{main,pane_invocation,pane_display}.rs、crates/server/src/runtime/{pane_invocation,panes,displays}/、scripts/smoke_pane_invocation.py
   依存: T1
   AC: AC1, AC2, AC4
   点検: UID・資源枠・ペイン資格・実行終了と受付の順番。
   検証: 実PTYの現在runからCLI成功、別ペイン・過去run・無資格を本文の前に拒否。認可後・受理前の途中本文を元run終了後に送って面ができないことと、受理後の応答だけを落として表示版が一つ残りCLIが再送しないことを別々の実ソケットで確認する。
 - [ ] T3: 利用者操作、版付きscriptデータ送信とカーソル待機を結線する。
-  対象: crates/display/src/、crates/protocol/src/{pane_invocation,pane_display}.rs、crates/sodactl/src/pane_display.rsと同名フォルダ、crates/server/src/runtime/{pane_invocation,displays}/
+  対象: crates/display/src/、crates/protocol/src/pane_invocation.rs、crates/protocol/src/pane_invocation/display.rs、crates/sodactl/src/pane_display.rsと同名フォルダ、crates/server/src/runtime/{pane_invocation,displays}/
   依存: T1, T2
   AC: AC2, AC3, AC4
   点検: 対象の現在版・待機数・取消と回収・許可の失効。

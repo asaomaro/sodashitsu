@@ -29,7 +29,12 @@ impl Broker {
         let owner = self
             .operations
             .reserve(secret, id, Domain::Display, intent)?;
-        let result=self.with_view_target(&grant,target,true,true,|state,context,now,_,_| {
+        let result=self.with_view_target(&grant,target,true,true,|state,author,now,_,_| {
+            let context = match author {
+                super::ViewAuthor::Extension(context) => context,
+                #[cfg(target_os = "linux")]
+                super::ViewAuthor::Pane(_) => return Err(Error::NotFound),
+            };
             let prepared=state.model.prepare_action(target,id,action,now).map_err(|_|Error::NotFound)?;
             let at=Timestamp::from_epoch_millis(now.wall_ms()).map_err(|_|Error::Internal)?.to_iso();
             let mut value=json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":prepared.metadata().name(),

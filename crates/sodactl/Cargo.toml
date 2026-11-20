@@ -27,6 +27,7 @@ sodashitsu-tasks.workspace = true
 tokio = { version = "=1.54.1", features = ["test-util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+sodashitsu-display.workspace = true
 nix = { version = "=0.31.3", features = ["poll", "user"] }
 tokio = { version = "=1.54.1", features = ["io-util"] }
 

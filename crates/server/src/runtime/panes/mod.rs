@@ -1,3 +1,7 @@
+#[cfg(target_os = "linux")]
+mod display_author;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use display_author::DisplayAuthor;
 mod hub;
 mod source;
 pub(super) use source::Source;
@@ -144,6 +148,14 @@ enum Job {
         super::pane_invocation::Authenticated,
         oneshot::Sender<
             std::result::Result<ProjectInvocation, sodashitsu_protocol::pane_invocation::Failure>,
+        >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
+    DisplayAuthor(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<DisplayAuthor, sodashitsu_protocol::pane_invocation::Failure>,
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
@@ -390,6 +402,17 @@ impl Hub {
     ) -> std::result::Result<QuestionAuthor, sodashitsu_protocol::pane_invocation::Failure> {
         use sodashitsu_protocol::pane_invocation::Failure;
         self.queue_invocation(authenticated, Job::QuestionAuthor)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn display_author(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<DisplayAuthor, sodashitsu_protocol::pane_invocation::Failure> {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::DisplayAuthor)?
             .await
             .unwrap_or(Err(Failure::Unavailable))
     }
