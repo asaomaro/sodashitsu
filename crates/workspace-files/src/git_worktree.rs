@@ -200,6 +200,10 @@ impl WorktreeDiff {
         encode(&document)
     }
 
+    pub fn valid_for(&self, mode: GitDiffMode, path: Option<&FilePath>) -> bool {
+        !matches!(self, Self::Untracked(_)) || (mode == GitDiffMode::Unstaged && path.is_some())
+    }
+
     pub fn to_value(&self) -> Value {
         let (status, patch) = match self {
             Self::NotRepository => ("not_repository", ""),

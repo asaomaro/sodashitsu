@@ -70,9 +70,7 @@ impl Query {
     }
 
     fn accept(&self, diff: &WorktreeDiff) -> Result<()> {
-        if matches!(diff, WorktreeDiff::Untracked(_))
-            && (self.mode != GitDiffMode::Unstaged || self.path.is_none())
-        {
+        if !diff.valid_for(self.mode, self.path.as_ref()) {
             return Err(Error::Invalid);
         }
         Ok(())

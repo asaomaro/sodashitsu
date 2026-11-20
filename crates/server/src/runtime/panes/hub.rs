@@ -808,7 +808,8 @@ impl State {
             | pane_invocation::Operation::ProjectEditRead
             | pane_invocation::Operation::ProjectEditSave
             | pane_invocation::Operation::ProjectEditStatus
-            | pane_invocation::Operation::ProjectGitStatus => {
+            | pane_invocation::Operation::ProjectGitStatus
+            | pane_invocation::Operation::ProjectGitWorktreeDiff => {
                 Reply::Rejected(Failure::InvalidRequest)
             }
             pane_invocation::Operation::AgentReport(event) => {
