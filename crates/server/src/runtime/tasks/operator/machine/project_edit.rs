@@ -91,6 +91,7 @@ impl Broker {
                 let input_path = path.clone();
                 self.observe_and_publish_operator_file(
                     access,
+                    Duration::ZERO,
                     move |context, root, project| {
                         files::read_scoped_bounded(
                             context,

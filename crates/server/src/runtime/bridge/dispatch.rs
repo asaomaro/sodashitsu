@@ -37,9 +37,11 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
         return method == Method::GET && path == "/api/v1/ws";
     }
     if kind == ChannelKind::OperatorRequests {
-        use sodashitsu_tasks::machine_operator::{PATH, project_edit};
+        use sodashitsu_tasks::machine_operator::{PATH, project_edit, project_git_status};
         return method == Method::POST
-            && (path == PATH || project_edit::Kind::from_path(path).is_some());
+            && (path == PATH
+                || path == project_git_status::PATH
+                || project_edit::Kind::from_path(path).is_some());
     }
     if kind != ChannelKind::Http {
         return false;

@@ -12,4 +12,4 @@
 - [子プロセスの引数とバイト上限](../../../crates/server/src/runtime/git_history/process.rs) [Git子の隔離](../../../crates/server/src/runtime/git_history/process/confinement.rs) [Git結果のパスと状態](../../../crates/workspace-files/src/git_worktree.rs)
 - [固定作業先の認可](../../../crates/server/src/runtime/tasks/operator/machine/project_read.rs) [専用チャネルの入口](../../../crates/server/src/runtime/bridge/dispatch/operator.rs) [通常Gitの受け入れ](../20261118-native-workspace-git-working-tree/test-result.md)
 
-既存Gitの通常入口は現行ログインとinspection bindingを通す。内部のリポジトリ探索と状態の処理だけを固定役割で再利用し、既存入口の認可を変更しない。Git枠は既存の2件、Bのoperator I/O枠も既存の2件。両方の取得を待ち合わせず、満杯では明示的なbusyとする。旧サーバーの通信の変換やGitの互換分岐は不要。
+既存Gitの通常入口は現行ログインとinspection bindingを通す。内部のリポジトリ探索と状態の処理だけを固定役割で再利用し、既存入口の認可を変更しない。Git枠は既存の2件、Bのoperator I/O枠も既存の2件。枠は待たずに取得する。Git枠が満杯の場合はbusyを返し、operator I/Oの枠は既存の受付結果に従う。旧サーバーの通信の変換やGitの互換分岐は不要。

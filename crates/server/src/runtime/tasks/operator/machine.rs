@@ -10,6 +10,7 @@ use sodashitsu_tasks::{
 use subtle::ConstantTimeEq;
 
 pub(super) mod project_edit;
+mod project_git_status;
 mod project_read;
 
 pub(super) struct Accepted {

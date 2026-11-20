@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SCAN_FINAL_RESERVE: Duration = Duration::from_millis(250);
+pub(super) const SCAN_FINAL_RESERVE: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub(super) struct ProjectAccess {
@@ -161,13 +161,19 @@ impl Broker {
         access: ProjectAccess,
         observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
     ) -> Result<T> {
-        self.observe_and_publish_operator_file(access, observe, |_, _, _, _, result| Ok(result))
-            .await
+        self.observe_and_publish_operator_file(
+            access,
+            Duration::ZERO,
+            observe,
+            |_, _, _, _, result| Ok(result),
+        )
+        .await
     }
 
     pub(super) async fn observe_and_publish_operator_file<T: Send + 'static, R: Send + 'static>(
         self: &Arc<Self>,
         access: ProjectAccess,
+        publish_reserve: Duration,
         observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
         publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, &Path, T) -> Result<R>
         + Send
@@ -178,7 +184,7 @@ impl Broker {
         let reading = access.check.clone();
         let result = self
             .operator_io_for(
-                access.deadline.saturating_duration_since(Instant::now()),
+                (access.deadline - publish_reserve).saturating_duration_since(Instant::now()),
                 move |context| {
                     let read = observe(context, &root, &reading.project);
                     #[cfg(test)]
