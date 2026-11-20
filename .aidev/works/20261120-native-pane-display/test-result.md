@@ -341,3 +341,47 @@ Traceback (most recent call last):
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: {'code': 2, 'out': '', 'err': '{"error":{"message":"Usage: sodactl display --features | list | close NAME | close --all\\n       sodactl display send NAME [--json JSON]\\n       sodactl display wait [NAME] [--after CURSOR] [--timeout-ms N]\\n       sodactl display events [NAME ...] [--after CURSOR]\\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]","name":"InputError"}}\n', 'generic_auth_absent': True}
 ```
+
+### 最終レビュー修正を含めた隔離起動確認
+
+コミット `819619a5` で `aidev smoke` の `--pane-display` を再実行した。先頭ハイフンを持つ表示名の選択と画面資格の取得順を含む。Vue単体533件、Rustのプロトコル・CLI・表示コア、サーバー897件と統合7件、実PTY、ブラウザー5件が通過した。
+
+```text
+running 905 tests
+....................................................................................... 87/905
+....................................................................................... 174/905
+....................................................................................... 261/905
+....................................................................................... 348/905
+.........................................................................ii............ 435/905
+....................................................................................... 522/905
+...................................................ii.......i...i...i...i.............. 609/905
+....................................................................................... 696/905
+....................................................................................... 783/905
+....................................................................................... 870/905
+...................................
+test result: ok. 897 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 214.69s
+
+
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native pane display smoke passed: real CLI/PTys, two owners, renderer metadata, body admission, stale run and lost receipt
+display example rust: actual stdio/SDK calls, current target, action/send/close passed (fake peer)
+display example node: actual stdio/SDK calls, current target, action/send/close passed (fake peer)
+
+Running 5 tests using 1 worker
+
+(node:54199) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/5] tests/display-browser.spec.ts:25:44 › actual Rust SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[2/5] tests/display-browser.spec.ts:25:44 › actual Node SDK drives current static/script Vue, exact integers, reconnect, policy and closure
+[3/5] tests/display-browser.spec.ts:48:1 › global script policy never substitutes for the actual extension allow
+[4/5] tests/pane-display.spec.ts:51:1 › the served Vue uses the current local display version for actions, reconnect, close and expiry
+[5/5] tests/pane-display.spec.ts:174:1 › the normal display settings control script data in a real iframe alongside a static local display
+  5 passed (1.0m)
+smoke: pass (exit 0)
+```
