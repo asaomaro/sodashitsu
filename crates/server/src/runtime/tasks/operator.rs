@@ -5,6 +5,8 @@ use crate::runtime::{caller::CallerGrant, lifecycle::ConnectionGrant};
 use serde_json::Value;
 use sodashitsu_extension_host::{controller::ports::BusinessError, request::Request};
 use sodashitsu_persist::Kind as PersistKind;
+#[cfg(target_os = "linux")]
+use sodashitsu_persist::file::ParentDir;
 use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_tasks::extension_operator::{
     CANCEL_METHOD, Create, Failure, REQUEST_METHOD, RequestRef, STATUS_METHOD, State, Summary,
@@ -42,6 +44,7 @@ enum ProjectName {
     Current,
     Changed,
     Unavailable,
+    Rejected(Error),
 }
 
 pub(super) struct ProjectIo {
@@ -762,6 +765,7 @@ impl Broker {
         check: ProjectCheck,
         stale: Error,
         time: Duration,
+        verify: impl FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send + 'static,
         apply: impl FnOnce(&Broker, &ProjectCheck, &mut Records, &Path) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let root = PathBuf::from(&check.target.binding.project);
@@ -827,6 +831,9 @@ impl Broker {
                                 Ok(ProjectName::Current) if Instant::now() < cutoff => {
                                     apply(broker, check, records, canonical_root)
                                 }
+                                Ok(ProjectName::Rejected(error)) if Instant::now() < cutoff => {
+                                    Err(error)
+                                }
                                 _ => {
                                     expired = Instant::now() >= cutoff;
                                     Err(Error::Unavailable)
@@ -850,7 +857,18 @@ impl Broker {
                     #[cfg(test)]
                     broker.pause_operator_final_io();
                     let proof = match name {
-                        Ok(()) if context.ensure_live().is_ok() => ProjectName::Current,
+                        Ok(()) if context.ensure_live().is_ok() => {
+                            let verified = verify(context, &pinned);
+                            if invalidated.load(Ordering::Relaxed) {
+                                changed = true;
+                                ProjectName::Changed
+                            } else {
+                                match verified {
+                                    Ok(()) => ProjectName::Current,
+                                    Err(error) => ProjectName::Rejected(error),
+                                }
+                            }
+                        }
                         Err(error)
                             if matches!(
                                 error.kind,

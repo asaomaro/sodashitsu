@@ -137,13 +137,17 @@ impl Broker {
             Operation::Status { document_id, path } => {
                 let document_id = *document_id;
                 let path = path.clone();
-                self.in_project_file_access(access, move |broker, access, records, _| {
-                    let doc = document(broker, access, records, document_id, &path)?;
-                    Ok(Reply::Status {
-                        scope,
-                        status: doc.status.clone(),
-                    })
-                })
+                self.in_project_file_access(
+                    access,
+                    |_, _| Ok(()),
+                    move |broker, access, records, _| {
+                        let doc = document(broker, access, records, document_id, &path)?;
+                        Ok(Reply::Status {
+                            scope,
+                            status: doc.status.clone(),
+                        })
+                    },
+                )
                 .await
             }
             Operation::Save {
@@ -168,6 +172,7 @@ impl Broker {
                 let result = self
                     .in_project_file_access(
                         access,
+                        |_, _| Ok(()),
                         move |broker, access, records, canonical_root| {
                             if files::managed_edit_path(canonical_root) {
                                 return Err(Error::InvalidInput);

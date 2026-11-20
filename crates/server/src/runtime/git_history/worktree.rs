@@ -1,6 +1,6 @@
 //! Read the configured project's index and working tree without changing either.
 use super::{
-    Failure, Result,
+    Failure, Result, io_failure,
     process::{self, Tool},
     protocol_failure,
     repository::{Repository, Worktree},
@@ -10,7 +10,7 @@ use crate::runtime::files;
 use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_diff::Patch;
 use sodashitsu_workspace_files::{
-    self as core, FilePath, GitDiffMode, GitWorktreeDiffRequest,
+    self as core, FilePath, GitDiffMode, GitWorktreeDiffRequest, ProjectInstance,
     git_worktree::{Changes, WorktreeDiff, single_file_patch},
 };
 use std::{
@@ -41,11 +41,51 @@ pub(super) fn status_pinned<'op>(
     context: &'op Context,
     project: ParentDir<'op>,
     git: Option<&Tool>,
-) -> Result<Changes> {
+) -> Result<(Changes, StatusBinding)> {
     let repository = Repository::find_pinned(context, project)?;
     let result = status_in_repository(context, &repository, git)?;
+    let binding = StatusBinding::observe(context, &repository)?;
     repository.recheck(context)?;
-    Ok(result)
+    Ok((result, binding))
+}
+
+#[derive(PartialEq, Eq)]
+pub(in crate::runtime) struct StatusBinding(Option<(ProjectInstance, Option<PathBuf>)>);
+
+impl StatusBinding {
+    fn observe(context: &Context, repository: &Repository<'_>) -> Result<Self> {
+        let Some((metadata, relative)) = repository.target() else {
+            return Ok(Self(None));
+        };
+        let instance = ProjectInstance {
+            stat: metadata.identity(),
+            handle: metadata.stable_handle(context).map_err(io_failure)?,
+        };
+        Ok(Self(Some((instance, relative.map(Path::to_owned)))))
+    }
+
+    pub(in crate::runtime) fn verify<'op>(
+        &self,
+        context: &'op Context,
+        project: &ParentDir<'op>,
+    ) -> crate::runtime::Result<()> {
+        use crate::runtime::Error;
+
+        let compare = || {
+            let duplicate = project.duplicate(context).map_err(io_failure)?;
+            let repository = Repository::find_pinned(context, duplicate)?;
+            let actual = Self::observe(context, &repository)?;
+            repository.recheck(context)?;
+            if actual != *self {
+                return Err(Failure::Changed);
+            }
+            Ok(())
+        };
+        compare().map_err(|error| match error {
+            Failure::Changed | Failure::Unsupported => Error::Conflict,
+            _ => Error::Unavailable,
+        })
+    }
 }
 
 fn status_in_repository(

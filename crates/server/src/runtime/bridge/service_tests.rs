@@ -1419,6 +1419,74 @@ async fn operator_project_git_status_checks_terminal_scope_through_publication()
             .tasks()
             .unwrap()
             .pause_next_operator_observation();
+        let query = connection.operator_http(realm, &http);
+        tokio::pin!(query);
+        tokio::select! {
+            reply = &mut query => panic!("Git status published before verifying metadata: {reply:?}"),
+            entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
+        }
+        let git_dir = root.join(".git");
+        let original = root.join("original-git");
+        fs::rename(&git_dir, &original).unwrap();
+        fs::create_dir(&git_dir).unwrap();
+        release.send(()).unwrap();
+        assert!(
+            query.await.starts_with(b"HTTP/1.1 409"),
+            "the previous .git directory no longer authorizes its result"
+        );
+        fs::remove_dir(&git_dir).unwrap();
+        fs::rename(original, git_dir).unwrap();
+    }
+    assert!(
+        connection
+            .operator_http(realm, &http)
+            .await
+            .starts_with(b"HTTP/1.1 200")
+    );
+
+    let slow_git = root.join("slow-git");
+    fs::write(&slow_git, b"#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&slow_git, fs::Permissions::from_mode(0o700)).unwrap();
+    let tasks = shared.extensions.tasks().unwrap();
+    let (spawned, release) = shared.git_history.pause_next_project_git_child(slow_git);
+    let pid = {
+        let query = connection.operator_http(realm, &http);
+        tokio::pin!(query);
+        let pid = tokio::select! {
+            reply = &mut query => panic!("Git unexpectedly returned before spawning the child: {reply:?}"),
+            child = tokio::time::timeout(Duration::from_secs(1), spawned) => child.unwrap().unwrap(),
+        };
+        assert!(query.await.starts_with(b"HTTP/1.1 503"));
+        pid
+    };
+    let process_entry = std::path::PathBuf::from(format!("/proc/{pid}"));
+    assert!(process_entry.exists());
+    assert_eq!(tasks.operator_file_slots_for_test(), 1);
+    let spare = shared.git_history.reserve_project_status().unwrap();
+    assert!(matches!(
+        shared.git_history.reserve_project_status(),
+        Err(crate::runtime::Error::Busy)
+    ));
+    drop(spare);
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while process_entry.exists() || tasks.operator_file_slots_for_test() != 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let one = shared.git_history.reserve_project_status().unwrap();
+    let two = shared.git_history.reserve_project_status().unwrap();
+    drop((one, two));
+
+    {
+        let (observed, release) = shared
+            .extensions
+            .tasks()
+            .unwrap()
+            .pause_next_operator_observation();
         let read = connection.operator_http(realm, &http);
         tokio::pin!(read);
         tokio::select! {

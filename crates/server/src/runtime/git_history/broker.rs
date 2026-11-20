@@ -79,11 +79,15 @@ pub(in crate::runtime) struct Broker {
     git: Option<Tool>,
     pool: OperationPool,
     slots: Arc<Semaphore>,
+    #[cfg(test)]
+    scoped_status_tool: std::sync::Mutex<Option<Tool>>,
 }
 
 pub(in crate::runtime) struct ProjectStatus {
     broker: Arc<Broker>,
     _slot: OwnedSemaphorePermit,
+    #[cfg(test)]
+    tool: Option<Tool>,
 }
 
 impl ProjectStatus {
@@ -92,9 +96,12 @@ impl ProjectStatus {
         context: &Context,
         root: &Path,
         expected: &ProjectInstance,
-    ) -> core::Result<Changes> {
+    ) -> core::Result<(Changes, worktree::StatusBinding)> {
         core::with_scoped_project(context, root, expected, |context, project| {
-            let result = worktree::status_pinned(context, project, self.broker.git.as_ref());
+            let git = self.broker.git.as_ref();
+            #[cfg(test)]
+            let git = self.tool.as_ref().or(git);
+            let result = worktree::status_pinned(context, project, git);
             if matches!(result, Err(Failure::Cleanup)) {
                 self.broker.clients.fault();
             }
@@ -137,7 +144,28 @@ impl Broker {
         Ok(ProjectStatus {
             broker: self.clone(),
             _slot: slot,
+            #[cfg(test)]
+            tool: self.scoped_status_tool.lock().unwrap().take(),
         })
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_next_project_git_child(
+        &self,
+        path: PathBuf,
+    ) -> (oneshot::Receiver<u32>, std::sync::mpsc::Sender<()>) {
+        let (pid, spawned) = oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let old = self
+            .scoped_status_tool
+            .lock()
+            .unwrap()
+            .replace(Tool::PausedFixture {
+                path,
+                pause: std::sync::Mutex::new(Some(super::process::ProcessPause { pid, release })),
+            });
+        assert!(old.is_none());
+        (spawned, resume)
     }
 
     pub(in crate::runtime) fn new(clients: Arc<Clients>, files: Arc<files::Broker>) -> Arc<Self> {
@@ -152,6 +180,8 @@ impl Broker {
             git,
             pool: OperationPool::new(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            #[cfg(test)]
+            scoped_status_tool: std::sync::Mutex::new(None),
         })
     }
 

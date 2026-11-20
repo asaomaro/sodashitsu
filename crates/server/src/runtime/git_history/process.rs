@@ -31,6 +31,17 @@ pub(super) enum Tool {
     System(SystemTool),
     #[cfg(test)]
     Fixture(PathBuf),
+    #[cfg(test)]
+    PausedFixture {
+        path: PathBuf,
+        pause: std::sync::Mutex<Option<ProcessPause>>,
+    },
+}
+
+#[cfg(test)]
+pub(super) struct ProcessPause {
+    pub pid: tokio::sync::oneshot::Sender<u32>,
+    pub release: std::sync::mpsc::Receiver<()>,
 }
 
 pub(super) struct SystemTool {
@@ -51,6 +62,8 @@ impl Tool {
             Self::System(tool) => &tool.path,
             #[cfg(test)]
             Self::Fixture(path) => path,
+            #[cfg(test)]
+            Self::PausedFixture { path, .. } => path,
         }
     }
 
@@ -66,7 +79,18 @@ impl Tool {
                 confinement::configure(context, command, directory, tool, worktree)
             }
             #[cfg(test)]
-            Self::Fixture(_) => Ok(()),
+            Self::Fixture(_) | Self::PausedFixture { .. } => Ok(()),
+        }
+    }
+
+    #[cfg(test)]
+    fn pause_after_spawn(&self, pid: u32) {
+        if let Self::PausedFixture { pause, .. } = self {
+            let pause = pause.lock().unwrap().take();
+            if let Some(pause) = pause {
+                let _ = pause.pid.send(pid);
+                let _ = pause.release.recv_timeout(Duration::from_secs(5));
+            }
         }
     }
 }
@@ -257,6 +281,8 @@ fn run_git(
         .process_group(0);
     git.constrain(context, &mut command, directory, worktree)?;
     let child = cwd.spawn_in(context, &mut command).map_err(io_failure)?;
+    #[cfg(test)]
+    git.pause_after_spawn(child.id());
     collect_child(context, child)
 }
 

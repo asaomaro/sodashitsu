@@ -4,6 +4,11 @@ use sodashitsu_tasks::machine_operator::project_git_status::{Reply, Request};
 use std::sync::Arc;
 
 impl Broker {
+    #[cfg(test)]
+    pub(in crate::runtime) fn operator_file_slots_for_test(&self) -> usize {
+        self.operator_io.slots.available_permits()
+    }
+
     pub(in crate::runtime) async fn machine_project_git_status(
         self: &Arc<Self>,
         actor: &Actor,
@@ -19,11 +24,17 @@ impl Broker {
             &request.claim,
         )?;
         let process = git.reserve_project_status()?;
-        self.observe_and_publish_operator_file(
+        let (changes, binding) = self
+            .observe_operator_project(
+                &access,
+                SCAN_FINAL_RESERVE,
+                move |context, root, expected| process.read(context, root, expected),
+            )
+            .await?;
+        self.in_project_file_access(
             access,
-            SCAN_FINAL_RESERVE,
-            move |context, root, expected| process.read(context, root, expected),
-            move |_, _, _, _, changes| Ok(Reply::new(query, changes)),
+            move |context, pinned| binding.verify(context, pinned),
+            move |_, _, _, _| Ok(Reply::new(query, changes)),
         )
         .await
     }

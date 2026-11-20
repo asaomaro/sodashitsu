@@ -201,6 +201,7 @@ impl Broker {
                     check,
                     Error::NotFound,
                     super::IO_TIME,
+                    |_, _| Ok(()),
                     move |broker, check, records, _| {
                         broker.finalize_operator_prompt(check, records, operation, Ok(None))
                     },

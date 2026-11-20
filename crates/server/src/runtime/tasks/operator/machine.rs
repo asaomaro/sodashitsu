@@ -468,6 +468,7 @@ impl Broker {
                 check.clone(),
                 Error::Conflict,
                 super::IO_TIME,
+                |_, _| Ok(()),
                 move |broker, check, records, _| apply(broker, check, records),
             )
             .await?

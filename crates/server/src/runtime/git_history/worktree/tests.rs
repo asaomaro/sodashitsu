@@ -94,7 +94,7 @@ async fn git_worktree_reads_real_index_changes_and_bounds_partial_project_files(
             {"path":"recreated","status":"??"},
         ]),
     );
-    let pinned = run({
+    let (pinned, _) = run({
         let project = project.clone();
         move |context| {
             let expected = core::project_instance(context, &project)?;

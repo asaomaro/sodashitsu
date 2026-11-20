@@ -2,7 +2,7 @@ use super::{
     Actor, Broker, Error, PathBuf, ProjectCheck, Record, Records, Reply, Result, authorize,
     verifier,
 };
-use sodashitsu_persist::operation::Context;
+use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
@@ -179,37 +179,52 @@ impl Broker {
         + Send
         + 'static,
     ) -> Result<R> {
+        let result = self
+            .observe_operator_project(&access, publish_reserve, observe)
+            .await?;
+        self.in_project_file_access(
+            access,
+            |_, _| Ok(()),
+            move |broker, check, records, canonical_root| {
+                publish(broker, check, records, canonical_root, result)
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn observe_operator_project<T: Send + 'static>(
+        self: &Arc<Self>,
+        access: &ProjectAccess,
+        publish_reserve: Duration,
+        observe: impl FnOnce(&Context, &Path, &ProjectInstance) -> workspace::Result<T> + Send + 'static,
+    ) -> Result<T> {
         let root = PathBuf::from(&access.check.target.binding.project);
         let broker = self.clone();
         let reading = access.check.clone();
-        let result = self
-            .operator_io_for(
-                (access.deadline - publish_reserve).saturating_duration_since(Instant::now()),
-                move |context| {
-                    let read = observe(context, &root, &reading.project);
-                    #[cfg(test)]
-                    broker.pause_operator_observation();
-                    let outcome = match read {
-                        Ok(data) => Ok(data),
-                        Err(workspace::Error::Stale) => broker
-                            .retire_observed_projects(&[reading], None)
-                            .and(Err(Error::Conflict)),
-                        Err(error) => Err(read_error(error)),
-                    };
-                    Ok(outcome)
-                },
-            )
-            .await
-            .map_err(|_| Error::Unavailable)??;
-        self.in_project_file_access(access, move |broker, check, records, canonical_root| {
-            publish(broker, check, records, canonical_root, result)
-        })
+        self.operator_io_for(
+            (access.deadline - publish_reserve).saturating_duration_since(Instant::now()),
+            move |context| {
+                let read = observe(context, &root, &reading.project);
+                #[cfg(test)]
+                broker.pause_operator_observation();
+                let outcome = match read {
+                    Ok(data) => Ok(data),
+                    Err(workspace::Error::Stale) => broker
+                        .retire_observed_projects(&[reading], None)
+                        .and(Err(Error::Conflict)),
+                    Err(error) => Err(read_error(error)),
+                };
+                Ok(outcome)
+            },
+        )
         .await
+        .map_err(|_| Error::Unavailable)?
     }
 
     pub(super) async fn in_project_file_access<T: Send + 'static>(
         self: &Arc<Self>,
         access: ProjectAccess,
+        verify: impl FnOnce(&Context, &ParentDir<'_>) -> Result<()> + Send + 'static,
         publish: impl FnOnce(&Broker, &ProjectAccess, &mut Records, &Path) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let deadline = access.deadline;
@@ -218,6 +233,7 @@ impl Broker {
                 access.check.clone(),
                 Error::Conflict,
                 deadline.saturating_duration_since(Instant::now()),
+                verify,
                 move |broker, _, records, canonical_root| {
                     access.current_record(broker, records)?;
                     publish(broker, &access, records, canonical_root)
