@@ -2097,6 +2097,7 @@ dependencies = [
  "sodashitsu-persist",
  "sodashitsu-protocol",
  "sodashitsu-pty",
+ "sodashitsu-schedules",
  "sodashitsu-tasks",
  "sodashitsu-terminal",
  "sodashitsu-work-inspection",

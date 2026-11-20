@@ -27,6 +27,7 @@ sodashitsu-work-inspection = { path = "crates/work-inspection" }
 sodashitsu-agent-observation = { path = "crates/agent-observation" }
 sodashitsu-agent-usage = { path = "crates/agent-usage" }
 sodashitsu-machines = { path = "crates/machines" }
+sodashitsu-schedules = { path = "crates/schedules" }
 sodashitsu-pty = { path = "crates/pty" }
 sodashitsu-terminal = { path = "crates/terminal" }
 

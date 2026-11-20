@@ -14,6 +14,8 @@ use std::{
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(target_os = "linux")]
+const SCHEDULE_FILE: &str = "schedules.json";
 struct ServerLease {
     directory: PathBuf,
     identity: Identity,
@@ -455,6 +457,46 @@ impl StateFiles {
         }
         Ok(())
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_schedules(&self) -> Result<sodashitsu_schedules::Document> {
+        use sodashitsu_schedules::{Document, MAX_DOCUMENT_BYTES};
+
+        self.work(false, |ctx, files| {
+            match files.read(ctx, SCHEDULE_FILE, MAX_DOCUMENT_BYTES)? {
+                Some(bytes) => Document::parse(&bytes).map_err(|_| Error::InvalidState),
+                None => Ok(Document::default()),
+            }
+        })
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_schedules(
+        &self,
+        document: Arc<sodashitsu_schedules::Document>,
+    ) -> Result<()> {
+        // A busy shared pool delays the accepted save. The scheduler owns the
+        // transaction through actual settlement, even if the requester leaves.
+        let serial = self.writer.clone().lock_owned().await;
+        let files = self.clone();
+        let job = move |ctx: &Context| {
+            let _serial = serial;
+            let result = document
+                .to_json()
+                .map_err(|_| Error::InvalidState)
+                .and_then(|bytes| files.replace(ctx, SCHEDULE_FILE, &bytes));
+            Ok(result)
+        };
+        let result = match self.pool.start_waiting(IO_TIMEOUT, job).await {
+            Ok(operation) => settle(operation).await,
+            Err(_) => Err(Error::Persistence),
+        };
+        if result.is_err() {
+            self.clients.fault();
+        }
+        result
+    }
+
     pub async fn initialize_domain(
         &self,
         existing: Option<SessionDocument>,

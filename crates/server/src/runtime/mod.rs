@@ -30,6 +30,8 @@ mod panes;
 mod project_exec;
 #[cfg(target_os = "linux")]
 mod questions;
+#[cfg(target_os = "linux")]
+mod schedules;
 mod storage;
 mod tasks;
 mod tls;
