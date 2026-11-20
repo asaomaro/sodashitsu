@@ -50,9 +50,9 @@ pathlib.Path('docs').mkdir(exist_ok=True)
 pathlib.Path('docs/only-in-a.txt').write_text('Needle [literal] on A')
 pathlib.Path('docs/only-in-b.txt').write_text('Needle [literal] on A at the same path')
 
-def work_call(*arguments, source=None):
+def work_call(*arguments, source=None, cwd=None):
     command = subprocess.run([{sodactl!r}, 'work', *arguments],
-                             input=source, capture_output=True, encoding='utf-8', timeout=14)
+                             input=source, cwd=cwd, capture_output=True, encoding='utf-8', timeout=14)
     return {{'code': command.returncode, 'stdout': command.stdout, 'stderr': command.stderr}}
 
 def call(*arguments, source=None):
@@ -61,7 +61,19 @@ def call(*arguments, source=None):
 subprocess.run(['/usr/bin/git', 'init', '-q', '-b', 'main'], check=True, capture_output=True)
 a_git = subprocess.check_output(['/usr/bin/git', 'status', '--porcelain', '--', 'only-in-a.txt'],
                                 text=True).strip()
-evidence = {{'git': work_call('git', 'status'), 'a_git': a_git,
+local_diff = pathlib.Path('local-diff.md')
+if not local_diff.exists():
+    local_diff.write_text('local baseline')
+    subprocess.run(['/usr/bin/git', 'add', '--', str(local_diff)], check=True, capture_output=True)
+    subprocess.run(['/usr/bin/git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.example',
+                    'commit', '-qm', 'Local fixture'], check=True, capture_output=True)
+local_diff.write_text('local-only Git change')
+a_patch = subprocess.check_output(['/usr/bin/git', 'diff', '--', str(local_diff)], text=True)
+evidence = {{'git': work_call('git', 'status'), 'a_git': a_git, 'a_patch': a_patch,
+             'git_staged': work_call('git', 'diff', '--staged'),
+             'git_staged_nested': work_call('git', 'diff', '--staged', cwd='docs'),
+             'git_unstaged': work_call('git', 'diff', '--path', {PATH!r}),
+             'git_untracked': work_call('git', 'diff', '--path', 'only-in-b.txt'),
              'read': call('read', '--path', {PATH!r}),
              'root': call('list'),
              'docs': call('list', '--path', 'docs'),
@@ -114,6 +126,11 @@ def cli_search(sodactl, env, *args):
 
 def cli_git_status(sodactl, env, *args):
     return subprocess.run([sodactl, "work", "git", "status", *args],
+                          env=env, capture_output=True, encoding="utf-8", timeout=14)
+
+
+def cli_git_diff(sodactl, env, *args):
+    return subprocess.run([sodactl, "work", "git", "diff", *args],
                           env=env, capture_output=True, encoding="utf-8", timeout=14)
 
 
@@ -170,10 +187,13 @@ def check_normal_pane(aurl, owner, root, sodactl):
     shell.write_text(f"""#!/usr/bin/python3
 import json, os, pathlib, subprocess
 assert os.isatty(0) and os.isatty(1)
-result = subprocess.run([{sodactl!r}, 'work', 'git', 'status'], capture_output=True, text=True)
+results = {{}}
+for action in ('status', 'diff'):
+    result = subprocess.run([{sodactl!r}, 'work', 'git', action], capture_output=True, text=True)
+    results[action] = {{'code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}}
 record = pathlib.Path({str(result)!r})
 pending = record.with_suffix('.tmp')
-pending.write_text(json.dumps({{'code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}}))
+pending.write_text(json.dumps(results))
 pending.replace(record)
 os.execv('/bin/cat', ['/bin/cat'])
 """)
@@ -183,8 +203,10 @@ os.execv('/bin/cat', ['/bin/cat'])
     assert status == 201
     ssh.until(result.is_file)
     evidence = json.loads(result.read_text())
-    assert evidence["code"] == 1 and not evidence["stdout"]
-    assert json.loads(evidence["stderr"])["error"]["message"] == "stale_pane"
+    assert set(evidence) == {"status", "diff"}
+    for attempt in evidence.values():
+        assert attempt["code"] == 1 and not attempt["stdout"]
+        assert json.loads(attempt["stderr"])["error"]["message"] == "stale_pane"
 
 
 def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project, root, sodactl):
@@ -246,6 +268,21 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             assert {item["path"]: item["status"] for item in status["files"]} == {
                 PATH: " M", "task.md": "M ", "only-in-b.txt": "??",
             }, status
+            assert "+local-only Git change" in calls["a_patch"]
+            staged = output(calls["git_staged"])
+            assert output(calls["git_staged_nested"]) == staged
+            assert staged["mode"] == "staged" and staged["path"] is None
+            assert staged["status"] == "diff" and "+fixture request with a staged change" in staged["patch"]
+            unstaged = output(calls["git_unstaged"])
+            assert unstaged["mode"] == "unstaged" and unstaged["path"] == PATH
+            assert unstaged["status"] == "diff" and "接続先の内容" in unstaged["patch"]
+            untracked = output(calls["git_untracked"])
+            assert untracked == {
+                "mode": "unstaged", "path": "only-in-b.txt", "status": "untracked",
+                "patch": "fixture B untracked text",
+            }
+            for patch in (staged["patch"], unstaged["patch"]):
+                assert "local-only Git change" not in patch and "outside.txt" not in patch
             assert output(calls["read"]) == {"path": PATH, "text": BODY}
             root_listing = output(calls["root"])
             assert root_listing["path"] == "" and not root_listing["limited"]
@@ -289,6 +326,9 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
 
         row, location, env = runs[0]
         with raw_handshake(env, "operator_project_read"), raw_handshake(env, "operator_project_list"):
+            result = cli_git_diff(sodactl, env)
+            denied(result, 1)
+            assert json.loads(result.stderr)["error"]["message"] == "busy"
             result = cli_git_status(sodactl, env)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
@@ -301,6 +341,10 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             result = edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH)
             denied(result, 1)
             assert json.loads(result.stderr)["error"]["message"] == "busy"
+        denied(cli_git_diff(sodactl, {}), 1)
+        denied(cli_git_diff(sodactl, env, "--no-index"), 2)
+        denied(cli_git_diff(sodactl, env, "--path", "../outside.txt"), 2)
+        denied(cli_git_diff(sodactl, env, "--staged", "--staged"), 2)
         denied(cli_git_status(sodactl, {}), 1)
         denied(cli_git_status(sodactl, env, "--path", "docs"), 2)
         denied(cli_git_status(sodactl, dict(env, SODA_PANE_RUN_ID=str(uuid.uuid4()))), 1)
@@ -334,6 +378,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
                                 cookie=owner, extra_headers={**headers, "Soda-Run-Id": location["run_id"]})
         assert status == 200
         denied(cli_git_status(sodactl, env), 1)
+        denied(cli_git_diff(sodactl, env), 1)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
@@ -358,6 +403,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
 
         ssh.until(closed)
         denied(cli_git_status(sodactl, env), 1)
+        denied(cli_git_diff(sodactl, env), 1)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
@@ -370,6 +416,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             project.mkdir(mode=0o700)
             (project / PATH).write_text("replacement contents")
             denied(cli_git_status(sodactl, env), 1)
+            denied(cli_git_diff(sodactl, env), 1)
             denied(cli_search(sodactl, env, "--query", "needle"), 1)
             denied(cli_list(sodactl, env), 1)
             denied(cli(sodactl, env, PATH), 1)
@@ -420,6 +467,7 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
         denied(cli_git_status(sodactl, env), 1)
+        denied(cli_git_diff(sodactl, env), 1)
         denied(cli(sodactl, env, PATH), 1)
         denied(cli_list(sodactl, env, "docs"), 1)
         denied(cli_search(sodactl, env, "--query", "needle"), 1)
@@ -441,7 +489,7 @@ def main():
         (project / "task.md").write_text("initial fixture request\n")
         (project / PATH).write_text("Git baseline for the working tree\n")
         (project / EDIT_PATH).write_text(edit_text(EDIT_START))
-        (project / "only-in-b.txt").touch()
+        (project / "only-in-b.txt").write_text("fixture B untracked text")
         (project / "docs").mkdir()
         (project / "docs/only-in-b.txt").write_text(
             "first line\nNeedle [literal] on B\n" + "partial marker\n" * 101
@@ -489,6 +537,9 @@ def main():
                       "git_status_differs_from_local": True, "git_status_excludes_adjacent_changes": True,
                       "git_status_shares_capacity": True, "git_status_refuses_closed_scopes": True,
                       "git_status_refuses_normal_pane": True,
+                      "actual_open_ssh_project_git_worktree_diff_a": True, "git_worktree_diff_cli_cases": 16,
+                      "git_worktree_diff_refuses_closed_and_normal": True,
+                      "git_worktree_diff_distinct_from_a": True, "git_worktree_diff_cwd_independent": True,
                       "utf8_bytes": len(BODY.encode()), "directory_listings": 8, "searches": 8,
                       "edited_runs": 4, "edit_bytes": EDIT_LIMIT, "stale_effect_none": True,
                       "same_edit_path_remains_local": True, "edit_shares_capacity": True,
