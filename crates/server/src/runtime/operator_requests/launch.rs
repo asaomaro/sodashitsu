@@ -1,5 +1,6 @@
 //! Own one accepted launch from current authority through actual settlement.
 use super::*;
+use crate::runtime::lifecycle::RunSendGate;
 use records::LaunchAdmission;
 use sodashitsu_persist::operation::Context;
 use sodashitsu_tasks::{
@@ -12,7 +13,7 @@ use std::{
 };
 use tokio::sync::OwnedSemaphorePermit;
 
-const LAUNCH_TIME: Duration = Duration::from_secs(5);
+pub(super) const LAUNCH_TIME: Duration = Duration::from_secs(5);
 
 pub(in crate::runtime) struct LaunchJob {
     broker: Arc<Broker>,
@@ -170,6 +171,7 @@ impl LaunchJob {
             &self.broker,
             self.deadline,
             &self.connection,
+            None,
             self.slot.clone(),
             move |context, cancel| prepare_project(context, &origin, &search, cancel, existing),
         )
@@ -225,6 +227,7 @@ pub(super) async fn prepare_io<T: Send + 'static>(
     broker: &Broker,
     deadline: Instant,
     connection: &ConnectionGrant,
+    admission: Option<&RunSendGate>,
     slot: Arc<OwnedSemaphorePermit>,
     work: impl FnOnce(&Context, &Cancellation) -> Preparation<T> + Send + 'static,
 ) -> Preparation<Preparation<T>> {
@@ -257,6 +260,12 @@ pub(super) async fn prepare_io<T: Send + 'static>(
     let output = tokio::select! { biased;
         _ = shutdown.changed() => { signal.cancel(); control.cancel(); wait.await },
         _ = disconnected_screen(&mut disconnected) => { signal.cancel(); control.cancel(); wait.await },
+        _ = async {
+            match admission {
+                Some(gate) => gate.ended().await,
+                None => std::future::pending().await,
+            }
+        } => { signal.cancel(); control.cancel(); wait.await },
         output = &mut wait => output,
     };
     control.settled().await;

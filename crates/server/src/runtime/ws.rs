@@ -82,6 +82,8 @@ enum Method {
     AgentConversation,
     #[cfg(target_os = "linux")]
     AgentSessions,
+    #[cfg(target_os = "linux")]
+    AgentResume,
     PaneSubscribe,
     PaneUnsubscribe,
     Ping,
@@ -910,7 +912,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     continue;
                 }
                 #[cfg(target_os = "linux")]
-                if matches!(request.method, Method::AgentSessions) {
+                if matches!(request.method, Method::AgentSessions | Method::AgentResume) {
                     match history::start(request, &history, &shared, &lease) {
                         Ok(pending) => history = Some(pending),
                         Err((id, error)) => {

@@ -1,11 +1,12 @@
-//! History reads stay independent of the WebSocket input loop.
+//! History reads and resume requests stay independent of the WebSocket input loop.
 use super::*;
 use crate::runtime::{
     agent_usage,
     agents::{self, Failure},
-    lifecycle::ConnectionGrant,
+    lifecycle::{ConnectionGrant, RunSendGate},
+    operator_requests::resume::{self, ResumeError},
 };
-use sodashitsu_protocol::agent_history::ListRequest;
+use sodashitsu_protocol::agent_history::{ListRequest, ResumeRequest};
 use tokio::sync::oneshot;
 
 // A 200-unit query may use six JSON bytes per UTF-16 unit.
@@ -13,18 +14,32 @@ pub(super) const LIST_INPUT_BYTES: usize = 2048;
 
 pub(super) struct Pending {
     id: u32,
-    receive: oneshot::Receiver<agents::Result<Prepared>>,
+    receive: oneshot::Receiver<Result<Prepared, ResumeError>>,
+    resume_admission: Option<Arc<RunSendGate>>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Some(admission) = &self.resume_admission {
+            admission.close();
+        }
+    }
 }
 
 struct Prepared {
     encoded: String,
     connection: ConnectionGrant,
-    deadline: Instant,
+    deadline: Option<Instant>,
 }
 
 pub(super) struct Reply {
     id: u32,
-    output: agents::Result<Prepared>,
+    output: Result<Prepared, ResumeError>,
+}
+
+enum Action {
+    List(ListRequest, Instant),
+    Resume(ResumeRequest, Instant, Arc<RunSendGate>),
 }
 
 pub(super) fn start(
@@ -40,20 +55,76 @@ pub(super) fn start(
     if pending.is_some() {
         return Err((id, Failure::Busy));
     }
-    let params = ListRequest::parse(request.params.unwrap_or_else(|| json!({})))
-        .map_err(|_| (id, Failure::Invalid))?;
+    let (action, resume_admission) = match request.method {
+        Method::AgentSessions => {
+            let params = ListRequest::parse(request.params.unwrap_or_else(|| json!({})))
+                .map_err(|_| (id, Failure::Invalid))?;
+            (Action::List(params, agent_usage::deadline()), None)
+        }
+        Method::AgentResume => {
+            let params = request.params.ok_or((id, Failure::Invalid))?;
+            let params = ResumeRequest::parse(params).map_err(|_| (id, Failure::Invalid))?;
+            let admission = Arc::new(RunSendGate::default());
+            (
+                Action::Resume(params, resume::deadline(), admission.clone()),
+                Some(admission),
+            )
+        }
+        _ => return Err((id, Failure::Invalid)),
+    };
     let connection = lease
         .grant(&shared.auth)
         .map_err(|error| (id, agents::runtime(error)))?;
-    let deadline = agent_usage::deadline();
-    let broker = shared.agent_usage.clone();
+    let credential = lease.secret();
+    let shared = shared.clone();
     let (mut send, receive) = oneshot::channel();
     tokio::spawn(async move {
-        let read = async {
-            let catalogue = broker.catalogue(connection.clone(), deadline).await?;
-            let encoded = catalogue
-                .encode(id, &params)
-                .map_err(|_| Failure::Internal)?;
+        let operation = async {
+            let (encoded, deadline) = match action {
+                Action::List(params, deadline) => {
+                    let catalogue = tokio::time::timeout_at(
+                        deadline.into(),
+                        shared.agent_usage.catalogue(connection.clone(), deadline),
+                    )
+                    .await
+                    .map_err(|_| Failure::Cancelled)??;
+                    let encoded = catalogue
+                        .encode(id, &params)
+                        .map_err(|_| Failure::Internal)?;
+                    (encoded, Some(deadline))
+                }
+                Action::Resume(params, deadline, admission) => {
+                    let caller = shared.agents.caller(credential)?;
+                    let target = sodashitsu_agent_observation::Request::new(
+                        params.workspace_id,
+                        params.pane_id,
+                        params.run_id,
+                    )
+                    .map_err(|_| Failure::Invalid)?;
+                    let target = shared.agents.bind(caller, target)?;
+                    let scope = shared.panes.binding_scope(target).await?;
+                    let location = shared
+                        .operator_requests
+                        .resume(
+                            scope,
+                            connection.clone(),
+                            admission,
+                            params,
+                            shared.agent_usage.sources(),
+                            deadline,
+                        )
+                        .await?;
+                    let encoded = encode(
+                        &json!({"id":id,"result":{
+                            "workspace_id":location.workspace,"tab_id":location.tab,
+                            "pane_id":location.pane,"run_id":location.run,
+                        }}),
+                        FRAME_BYTES,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    (encoded, None)
+                }
+            };
             Ok(Prepared {
                 encoded,
                 connection,
@@ -62,11 +133,15 @@ pub(super) fn start(
         };
         let result = tokio::select! { biased;
             _ = send.closed() => return,
-            result = tokio::time::timeout_at(deadline.into(), read) => result.unwrap_or(Err(Failure::Cancelled)),
+            result = operation => result,
         };
         let _ = send.send(result);
     });
-    Ok(Pending { id, receive })
+    Ok(Pending {
+        id,
+        receive,
+        resume_admission,
+    })
 }
 
 pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
@@ -74,7 +149,7 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
         let id = pending.id;
         let output = (&mut pending.receive)
             .await
-            .unwrap_or(Err(Failure::Internal));
+            .unwrap_or(Err(Failure::Internal.into()));
         slot.take();
         return Reply { id, output };
     }
@@ -89,16 +164,30 @@ pub(super) async fn deliver(
 ) -> Result<(), ()> {
     let prepared = match reply.output {
         Ok(prepared) => prepared,
-        Err(error) => return conversation::reject(reply.id, error, socket, shared, lease).await,
+        Err(ResumeError::Request(error)) => {
+            return conversation::reject(reply.id, error, socket, shared, lease).await;
+        }
+        Err(ResumeError::StartFailed) => {
+            return json_send(
+                socket,
+                shared,
+                lease,
+                &json!({"id":reply.id,"error":{"code":"agent_start_failed"}}),
+                FRAME_BYTES,
+            )
+            .await;
+        }
     };
     wait_writer(socket, lease).await?;
     #[cfg(test)]
-    shared
-        .agent_usage
-        .before_publication(prepared.deadline)
-        .await;
+    if let Some(deadline) = prepared.deadline {
+        shared.agent_usage.before_publication(deadline).await;
+    }
     match prepared.connection.publish(|| {
-        if Instant::now() >= prepared.deadline {
+        if prepared
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
             return Err(Failure::Cancelled);
         }
         Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))

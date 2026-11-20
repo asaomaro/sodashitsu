@@ -57,3 +57,29 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 938 filtered out
 ```
 
 同期受付の確認を戻すと旧接続は本文なしで閉じた。新規3件と利用状況・現在の会話の回帰を含むサーバー試験82件が成功した。
+
+## T4
+
+通常ログインの実WSから、Claudeの `--resume ID` とCodexの `resume ID --cd PJ` を指定PJの別の実PTYに渡した。元ペインの出力観測を開始して既知の入力に対するエコーを得た後、再開の成功と保存後の拒否で元ペインの出力とrunが変わらないことを確認した。欠落は `agent_not_found`、起動プログラムの実行に失敗した場合は `agent_start_failed`。保存後の記録と作業先の差し替えでは `agent_changed` となり、追加済みのペインは起動しなかった。
+
+元のWSで起動許可を確定した後に返信先のWSを閉じ、実処理を止めたまま二枠を占有した。三件目の再開は `capacity`、同じ枠を使う既存の担当起動HTTPは429の `work_busy` を返した。同じ画面の一覧も再開を保留中は拒否された。実処理を解除すると、各エンジンが一回ずつ起動し、再接続後の状態取得に同じペインとrunが載った。
+
+記録の二回目の検査で同一性比較を外した負対照。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib resume_socket_checks_saved_pane_before_accepting_record_and_project_replacements
+assertion `left == right` failed
+  left: Null
+ right: Object {"code": String("agent_changed")}
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 942 filtered out; finished in 0.05s
+```
+
+WSのCloseを受けた後、閉鎖フレームを送る前に止めた。修正前は実WSのリースがまだ残っている間に起動許可を通り、新しい実runが作られた。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib resume_socket_cannot_commit_while_its_close_frame_is_still_flushing
+assertion failed: status(&f, &panes[1]).await["run_id"].is_null()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 943 filtered out; finished in 0.05s
+```
+
+WSの受信側が終了すると、通常のリースに加えて、その要求の起動許可を失効させる。許可をすでに確定した一件は既存の実起動所有処理が最後まで扱う。回帰修正後の実WS5件と既存の担当起動5件が成功した。

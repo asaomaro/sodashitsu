@@ -36,13 +36,17 @@ use uuid::Uuid;
 pub(in crate::runtime) enum OperatorLaunch {
     Local(LaunchJob),
     Machine(machine::Job),
+    Resume(resume::ResumeJob),
 }
+
+pub(in crate::runtime) mod resume;
 
 impl OperatorLaunch {
     pub(in crate::runtime) fn workspace(&self) -> Option<Uuid> {
         match self {
             Self::Local(job) => Some(job.workspace()),
             Self::Machine(_) => None,
+            Self::Resume(job) => Some(job.workspace()),
         }
     }
 
@@ -50,6 +54,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.path(),
             Self::Machine(job) => job.path(),
+            Self::Resume(job) => job.path(),
         }
     }
 
@@ -57,6 +62,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.deadline(),
             Self::Machine(job) => job.deadline(),
+            Self::Resume(job) => job.deadline(),
         }
     }
 
@@ -66,6 +72,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.check(),
             Self::Machine(job) => job.check(),
+            Self::Resume(job) => job.check(),
         }
     }
 
@@ -75,6 +82,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.commit(),
             Self::Machine(job) => job.check(),
+            Self::Resume(job) => job.commit(),
         }
     }
 
@@ -82,6 +90,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.active(),
             Self::Machine(job) => job.active(),
+            Self::Resume(job) => job.active(),
         }
     }
 
@@ -95,6 +104,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.prepare(existing).await,
             Self::Machine(job) => job.prepare(existing).await,
+            Self::Resume(job) => job.prepare(existing).await,
         }
     }
 
@@ -102,6 +112,7 @@ impl OperatorLaunch {
         match self {
             Self::Local(job) => job.finish(result),
             Self::Machine(job) => job.finish(result),
+            Self::Resume(job) => job.finish(result),
         }
     }
 }
@@ -232,6 +243,11 @@ impl Broker {
     #[cfg(test)]
     pub(in crate::runtime) fn set_launch_path_for_test(&self, path: OsString) {
         *self.test_launch_path.lock().unwrap() = Some(path);
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) async fn wait_for_launch_slots_for_test(&self) {
+        let _all = self.launch_slots.acquire_many(CAPACITY).await.unwrap();
     }
 
     #[cfg(test)]

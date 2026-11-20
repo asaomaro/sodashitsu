@@ -29,3 +29,6 @@
 - T2 R2 [should] 上限内で探索した候補を一覧・再開で揃えてから、再開対象の種類とIDを絞る。上限外に新しい重複を置いた実ファイルで照合した。 [conv:regression-negative-control]
 - T3 R1 [should] WebSocketが書込める状態になった後、同期受付直前にログアウトさせる。受付時の権限確認そのものを試験した。 [conv:regression-negative-control]
 - T3 R2 · 指摘0件。
+- T4 R1 [must] WSの受信側を閉じた時点で起動許可を失効させる。接続リースが閉鎖フレームの送信まで残る間も、未確定の再開は実PTYを起動しない。 [conv:regression-negative-control]
+- T4 R1 [should] 元ペインの実出力を観測し、既知の入力でエコーが見えた後、再開の成功と保存後の拒否で元ペインへの追加出力がないことを照合した。 [conv:-]
+- T4 R2 · 指摘0件。

@@ -391,6 +391,7 @@ impl Pending {
             &self.broker,
             self.deadline,
             &self.connection,
+            None,
             self.slot.clone(),
             work,
         )

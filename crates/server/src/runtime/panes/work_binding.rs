@@ -27,9 +27,23 @@ impl BindingScope {
         }
     }
 
-    #[cfg(test)]
     pub(in crate::runtime) fn check_run(&self) -> Result<()> {
         self.target.with_current(|| self.check_live_run())
+    }
+
+    pub(in crate::runtime) fn publish_run<T>(
+        &self,
+        connection: &ConnectionGrant,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            connection
+                .publish(|| {
+                    let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                    effect()
+                })
+                .map_err(crate::runtime::agents::runtime)?
+        })
     }
 
     pub(in crate::runtime) fn check_report(&self) -> Result<&State> {

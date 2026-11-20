@@ -23,6 +23,8 @@ mod pane_question_socket;
 mod pane_question_ws;
 #[path = "pane_questions.rs"]
 mod pane_questions;
+#[path = "agent_resume_ws.rs"]
+mod resume_ws;
 #[path = "subagent_reports.rs"]
 mod subagents;
 #[path = "usage_cancellation.rs"]

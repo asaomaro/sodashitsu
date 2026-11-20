@@ -145,7 +145,7 @@ impl Broker {
         receive.await.map_err(|_| Failure::Internal)?
     }
 
-    fn sources(&self) -> Arc<Sources> {
+    pub(in crate::runtime) fn sources(&self) -> Arc<Sources> {
         #[cfg(test)]
         if let Some(sources) = self.fixture.lock().unwrap().as_ref() {
             return sources.clone();

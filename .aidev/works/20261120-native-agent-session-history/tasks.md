@@ -21,7 +21,7 @@ TypeScriptの一覧・見出し・再開引数を現行Rustの記録とPTYに結
       依存: T2
       AC: AC1, AC2, AC4
       点検: キャッシュと同期送信を独立点検。単調時計を操作し、追加記録が5秒以内は見えず期限後に現れること、再構築中の容量を観測する。実WS・利用状況HTTPと共通の枠、読み取り中のping・切断時の実I/O回収、符号化後の失効で一覧を送らないことも確かめる。
-- [ ] T4: 通常ログインの会話再開を起動と状態確認に結ぶ。
+- [x] T4: 通常ログインの会話再開を起動と状態確認に結ぶ。
       対象: `crates/tasks/src/file.rs::InitialLaunch`、`runtime/panes/operator_jobs.rs`、`runtime/panes/source.rs`、`runtime/panes/owner.rs` の起動所有、履歴の再検査。
       依存: T2, T3
       AC: AC2, AC3

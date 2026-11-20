@@ -304,6 +304,29 @@ mod linux {
         }
     }
     impl InitialLaunch {
+        pub fn resume(
+            root: &Path,
+            engine: sodashitsu_protocol::agent_report::Engine,
+            session: &sodashitsu_protocol::agent_history::ResumeSessionId,
+            search_path: &OsStr,
+            cancel: &Cancellation,
+        ) -> Result<Self> {
+            use sodashitsu_protocol::agent_report::Engine;
+
+            let mut launch = Self::interactive(root, engine, search_path, cancel)?;
+            let id = OsString::from(session.as_str());
+            launch.args = match engine {
+                Engine::Claude => vec!["--resume".into(), id],
+                Engine::Codex => vec![
+                    "resume".into(),
+                    id,
+                    "--cd".into(),
+                    launch.directory.logical.as_os_str().to_owned(),
+                ],
+            };
+            Ok(launch)
+        }
+
         pub fn machine_instruction(
             root: &Path,
             engine: sodashitsu_protocol::agent_report::Engine,
