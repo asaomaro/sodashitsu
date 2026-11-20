@@ -2,8 +2,10 @@ import { integer, object, ProtocolError, text, uuid, type UUID } from './protoco
 import { action as frameAction, type Action, type Format } from './display-frame/protocol';
 
 export interface DisplayTarget { pane_id: UUID; id: UUID; version: UUID }
+export type DisplayOwner = { run_id: UUID; scope: 'pane' }
+  | { run_id: UUID; extension_id: string; scope: 'user' | 'project' };
 export interface DisplayMetadata extends DisplayTarget {
-  name: string; owner: { run_id: UUID; extension_id: string; scope: 'user' | 'project' };
+  name: string; owner: DisplayOwner;
   kind: 'panel' | 'band'; format: Format; title: string | null; size: number; collapsed: boolean; expires_at_ms: number | null;
 }
 export interface DisplayCapabilities { panel: boolean; band: boolean; actions: boolean; script_html: boolean; collapse: boolean }
@@ -32,11 +34,20 @@ export function displayTarget(value: unknown): DisplayTarget {
 }
 export function sameDisplay(a: DisplayTarget, b: DisplayTarget): boolean { return a.pane_id === b.pane_id && a.id === b.id && a.version === b.version; }
 export function displayKey(value: DisplayTarget): string { return `${value.pane_id}/${value.id}/${value.version}`; }
+function displayOwner(value: unknown): DisplayOwner {
+  const scope = choice((value as { scope?: unknown } | null)?.scope, ['pane', 'user', 'project']);
+  if (scope === 'pane') {
+    const owner = object(value, ['run_id', 'scope']);
+    return { run_id: uuid(owner.run_id), scope };
+  }
+  const owner = object(value, ['run_id', 'extension_id', 'scope']);
+  const extension_id = text(owner.extension_id, 64);
+  if (!extension_id || /[\u0000-\u001f\u007f-\u009f]/.test(extension_id)) fail();
+  return { run_id: uuid(owner.run_id), extension_id, scope };
+}
 export function displayMetadata(value: unknown): DisplayMetadata {
   const o = object(value, [...TARGET, 'name', 'owner', 'kind', 'format', 'title', 'size', 'collapsed', 'expires_at_ms']);
   const name = text(o.name, 32); if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) fail();
-  const owner = object(o.owner, ['run_id', 'extension_id', 'scope']);
-  const extension_id = text(owner.extension_id, 64); if (!extension_id || /[\u0000-\u001f\u007f-\u009f]/.test(extension_id)) fail();
   const kind = choice(o.kind, ['panel', 'band']);
   const title = nullable(o.title, v => {
     const s = text(v, 320);
@@ -44,7 +55,7 @@ export function displayMetadata(value: unknown): DisplayMetadata {
     return s;
   });
   return { pane_id: uuid(o.pane_id), id: uuid(o.id), version: uuid(o.version), name,
-    owner: { run_id: uuid(owner.run_id), extension_id, scope: choice(owner.scope, ['user', 'project']) },
+    owner: displayOwner(o.owner),
     kind, format: choice(o.format, ['text', 'markdown', 'html', 'script-html']), title,
     size: kind === 'panel' ? integer(o.size, 160, 800) : integer(o.size, 24, 96), collapsed: bool(o.collapsed),
     expires_at_ms: nullable(o.expires_at_ms, v => integer(v, 0, Number.MAX_SAFE_INTEGER)) };

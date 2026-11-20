@@ -32,19 +32,21 @@ impl Now {
 pub enum Scope {
     User,
     Project,
+    Pane,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct OwnerInfo {
     run_id: Id,
-    extension_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extension_id: Option<String>,
     scope: Scope,
 }
 impl OwnerInfo {
     pub fn id(&self) -> Id {
         self.run_id
     }
-    pub fn extension_id(&self) -> &str {
-        &self.extension_id
+    pub fn extension_id(&self) -> Option<&str> {
+        self.extension_id.as_deref()
     }
     pub fn scope(&self) -> Scope {
         self.scope
@@ -55,11 +57,13 @@ impl OwnerInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
     info: OwnerInfo,
+    pane: Option<Id>,
     script_html: bool,
 }
 impl Owner {
     pub fn new(id: Id, extension_id: &str, scope: Scope, script_html: bool) -> Result<Self> {
-        if extension_id.is_empty()
+        if scope == Scope::Pane
+            || extension_id.is_empty()
             || extension_id.len() > 64
             || extension_id.chars().any(char::is_control)
         {
@@ -68,12 +72,29 @@ impl Owner {
         Ok(Self {
             info: OwnerInfo {
                 run_id: id,
-                extension_id: extension_id.into(),
+                extension_id: Some(extension_id.into()),
                 scope,
             },
+            pane: None,
             script_html,
         })
     }
+    /// Construct from the server's proof of a live pane, after socket authentication.
+    pub fn pane(run: Id, pane: Id) -> Result<Self> {
+        if run == pane {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            info: OwnerInfo {
+                run_id: run,
+                extension_id: None,
+                scope: Scope::Pane,
+            },
+            pane: Some(pane),
+            script_html: true,
+        })
+    }
+
     pub fn id(&self) -> Id {
         self.info.id()
     }
@@ -287,6 +308,13 @@ impl Model {
     pub fn owner(&self, id: Id) -> Option<&Owner> {
         self.owners.get(&id).map(|run| &run.owner)
     }
+    fn owner_for_pane(&self, owner: Id, pane: Id) -> Result<&Run> {
+        self.owners
+            .get(&owner)
+            .filter(|run| run.owner.pane.is_none_or(|bound| bound == pane))
+            .ok_or(Error::NotFound)
+    }
+
     fn time(&self, now: Now) -> Result<()> {
         if now.mono_ms < self.last_mono {
             Err(Error::Invalid)
@@ -305,7 +333,7 @@ impl Model {
         generate: &mut impl FnMut() -> Result<Id>,
     ) -> Result<Metadata> {
         self.time(now)?;
-        let run = self.owners.get(&owner).ok_or(Error::NotFound)?;
+        let run = self.owner_for_pane(owner, input.pane)?;
         let identity = &run.owner;
         if input.format == Format::ScriptHtml {
             if !identity.script_html {
@@ -415,9 +443,7 @@ impl Model {
     }
     pub fn list(&self, owner: Id, pane: Id, now: Now) -> Result<Vec<Metadata>> {
         self.time(now)?;
-        if !self.owners.contains_key(&owner) {
-            return Err(Error::NotFound);
-        }
+        self.owner_for_pane(owner, pane)?;
         let mut list: Vec<_> = self
             .entries
             .values()
@@ -474,13 +500,11 @@ impl Model {
     }
     pub fn close(&mut self, owner: Id, input: Close, now: Now) -> Result<Vec<Closed>> {
         self.time(now)?;
-        if !self.owners.contains_key(&owner) {
-            return Err(Error::NotFound);
-        }
         let (pane, name) = match input {
             Close::Named { pane, name } => (pane, Some(name)),
             Close::All { pane } => (pane, None),
         };
+        self.owner_for_pane(owner, pane)?;
         self.remove_where(now, ClosedReason::Closed, |e| {
             e.snapshot.metadata.owner.id() == owner
                 && e.snapshot.metadata.target.pane() == pane
@@ -505,7 +529,7 @@ impl Model {
     /// recipient数や配送成功はここでは返さず、現在versionへ固定した値だけを用意する。
     pub fn prepare_send(&mut self, owner: Id, input: Send, now: Now) -> Result<PreparedSend> {
         self.time(now)?;
-        let run = self.owners.get(&owner).ok_or(Error::NotFound)?;
+        let run = self.owner_for_pane(owner, input.pane())?;
         if !run.owner.script_html {
             return Err(Error::Unsupported);
         }

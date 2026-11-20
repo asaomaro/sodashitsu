@@ -444,3 +444,129 @@ fn scope_pane_and_run_cleanup_release_only_the_selected_owners() {
     assert_eq!(m.usage().bytes, 0);
     assert_eq!(m.usage().owners, 1);
 }
+
+#[test]
+fn pane_owner_has_one_live_target_and_keeps_extension_names_and_roles_distinct() {
+    let mut model = Model::new(id());
+    let extension = owner(&mut model, false);
+    let (pane_a, pane_b, run_a, run_b) = (id(), id(), id(), id());
+    assert!(
+        model
+            .register_owner(Owner::pane(run_a, pane_a).unwrap())
+            .unwrap()
+    );
+    assert!(
+        model
+            .register_owner(Owner::pane(run_b, pane_b).unwrap())
+            .unwrap()
+    );
+    assert_eq!(
+        model.register_owner(Owner::pane(run_a, pane_b).unwrap()),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        Owner::new(id(), "fake-pane", Scope::Pane, false),
+        Err(Error::Invalid)
+    );
+
+    let extension_panel = model
+        .set(
+            extension,
+            input(pane_a, "extension", "existing", json!({})),
+            now(0),
+        )
+        .unwrap();
+    let left = model
+        .set(run_a, input(pane_a, "status", "left", json!({})), now(1))
+        .unwrap();
+    let right = model
+        .set(run_b, input(pane_b, "status", "right", json!({})), now(2))
+        .unwrap();
+    assert_ne!(left.target().id(), right.target().id());
+    assert_eq!(
+        serde_json::to_value(left.owner()).unwrap(),
+        json!({"run_id":run_a,"scope":"pane"})
+    );
+    assert_eq!(
+        serde_json::to_value(extension_panel.owner()).unwrap(),
+        json!({
+            "run_id":extension,"scope":"user","extension_id":"extension"
+        })
+    );
+    assert_eq!(left.owner().extension_id(), None);
+    assert_eq!(extension_panel.owner().extension_id(), Some("extension"));
+
+    assert_eq!(
+        model
+            .set(
+                run_a,
+                input(pane_a, "extension", "overwrite", json!({})),
+                now(3)
+            )
+            .unwrap_err(),
+        Error::Conflict
+    );
+    assert_eq!(
+        model
+            .set(
+                run_a,
+                input(pane_b, "intrusion", "never", json!({})),
+                now(3)
+            )
+            .unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        model.list(run_a, pane_b, now(3)).unwrap_err(),
+        Error::NotFound
+    );
+    assert_eq!(
+        model
+            .close(run_a, Close::All { pane: pane_b }, now(3))
+            .unwrap_err(),
+        Error::NotFound
+    );
+    let replacement = model
+        .set(run_a, input(pane_a, "status", "fresh", json!({})), now(3))
+        .unwrap();
+    assert_eq!(replacement.target().id(), left.target().id());
+    assert_ne!(replacement.target().version(), left.target().version());
+    assert_eq!(
+        model.close_owner(run_a, now(4)).unwrap()[0]
+            .metadata()
+            .target(),
+        replacement.target()
+    );
+    assert_eq!(
+        model.observe(replacement.target(), now(4)).unwrap_err(),
+        Error::NotFound
+    );
+    assert!(model.observe(right.target(), now(4)).is_ok());
+    assert!(model.observe(extension_panel.target(), now(4)).is_ok());
+
+    let script = || {
+        input(
+            pane_b,
+            "script",
+            "<script></script>",
+            json!({"format":"script-html"}),
+        )
+    };
+    assert_eq!(
+        model.set(run_b, script(), now(5)).unwrap_err(),
+        Error::ScriptDisabled
+    );
+    model.set_script_policy(true, now(5)).unwrap();
+    assert_eq!(
+        model.set(extension, script(), now(6)).unwrap_err(),
+        Error::Unsupported
+    );
+    let enabled = model.set(run_b, script(), now(6)).unwrap();
+    assert_eq!(
+        model.set_script_policy(false, now(7)).unwrap()[0]
+            .metadata()
+            .target(),
+        enabled.target()
+    );
+    assert!(model.observe(right.target(), now(7)).is_ok());
+}

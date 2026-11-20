@@ -1,6 +1,6 @@
 # タスク · ペイン内 CLI の表示面
 
-- [ ] T1: 現在の実ペインrunを表示の所有者としてモデルに追加する。
+- [x] T1: 現在の実ペインrunを表示の所有者としてモデルに追加する。
   対象: crates/display/src/model.rs、crates/display/tests/model.rs、web/src/displays.ts、web/src/components/DisplaySurface.vue、web/tests/displays.test.ts
   依存: なし
   AC: AC1, AC2, AC4

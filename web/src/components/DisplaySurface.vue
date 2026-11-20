@@ -9,6 +9,11 @@ const props=defineProps<{entry:DisplayView;manager:DisplayClient;operations:read
 const head=ref<HTMLButtonElement>(),problem=ref(false);
 const contentId=computed(()=>`display-${props.entry.metadata.id}-content`);
 const operations=computed(()=>props.operations.filter(op=>op.target&&sameDisplay(op.target,props.entry.metadata)));
+const ownerLabel = computed(() => {
+  const owner = props.entry.metadata.owner;
+  if (owner.scope === 'pane') return 'ペイン';
+  return `${owner.extension_id} · ${owner.scope === 'user' ? '全体' : 'プロジェクト'}`;
+});
 function dismiss(){try{props.manager.dismiss(props.entry.metadata);}catch{problem.value=true;}}
 function escape(){if(!props.blocked&&head.value?.isConnected)head.value.focus();}
 </script>
@@ -18,7 +23,7 @@ function escape(){if(!props.blocked&&head.value?.isConnected)head.value.focus();
    <button ref="head" class="quiet display-disclosure" :aria-controls="contentId" :aria-expanded="!entry.collapsed" :disabled="blocked" @click="manager.collapse(entry.metadata,!entry.collapsed)"><span aria-hidden="true">{{entry.collapsed?'▸':'▾'}}</span><strong>{{entry.metadata.title||entry.metadata.name}}</strong></button>
    <button class="quiet" :disabled="blocked" aria-label="表示を閉じる" @click="dismiss">×</button>
   </div>
-  <div class="display-owner">{{entry.metadata.owner.extension_id}} · {{entry.metadata.owner.scope==='user'?'全体':'プロジェクト'}} · {{entry.metadata.owner.run_id.slice(0,8)}}</div>
+  <div class="display-owner">{{ownerLabel}} · {{entry.metadata.owner.run_id.slice(0,8)}}</div>
   <div :id="contentId" :hidden="entry.collapsed" class="display-content" :style="entry.metadata.kind==='band'?{height:`${entry.metadata.size}px`}:undefined">
    <template v-if="!entry.collapsed">
     <p v-if="entry.error" class="display-error" role="status">{{entry.error==='focus_steal'?'フォーカスの移動が繰り返されたため、このペインのスクリプト表示を5分間停止しました。':'表示を読み込めませんでした。'}}<button v-if="entry.retryable" :disabled="blocked" class="quiet" @click="manager.retry(entry.metadata)">再読み込み</button></p>

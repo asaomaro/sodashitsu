@@ -19,6 +19,19 @@ describe('current display wire', () => {
     expect(displayKey(target)).toBe(`${P}/${I}/${V}`); expect(sameDisplay(target, { ...target })).toBe(true);
     expect(sameDisplay(target, { ...target, version: S })).toBe(false);
   });
+  it('identifies a pane run author without accepting extension fields or privileges', () => {
+    const pane = { ...metadata(), owner: { run_id: S, scope: 'pane' } };
+    expect(packet({ ...changed(), displays: [pane] })).toMatchObject({ displays: [pane] });
+    expect(displayMetadata(pane)).toEqual(pane);
+    for (const owner of [
+      { ...pane.owner, extension_id: 'forged' },
+      { ...pane.owner, capability: 'forged' },
+      { ...pane.owner, scope: 'project' },
+      { scope: 'pane' },
+    ]) {
+      expect(() => displayMetadata({ ...pane, owner })).toThrow(ProtocolError);
+    }
+  });
   it.each([
     { title: '🙂'.repeat(81) }, { title: 'a'.repeat(81) }, { title: 'a\n' }, { title: '\u061c' }, { title: '\u200e' }, { title: '\u200f' },
     { title: '\u2028' }, { title: '\u2029' }, { title: '\u202a' }, { title: '\u202b' }, { title: '\u202c' }, { title: '\u202d' }, { title: '\u202e' },
