@@ -1,0 +1,14 @@
+smoke: 20261120-native-machine-operator-project-edit-mcp
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-extension-host --test lines && cargo test --release --locked --quiet -p sodactl --bin sodactl work_mcp && cargo build --release --locked --quiet -p sodactl --bin sodactl && python3 /tmp/soda-native-edit-mcp-eof-release-check.py "$CARGO_TARGET_DIR/release/sodactl"
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.06s
+
+{"release_stdio_eof_cases": 6, "large_save_bytes": 524288, "no_execution_without_lf": true, "exactly_one_error": true}
+smoke: pass (exit 0)

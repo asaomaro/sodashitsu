@@ -211,3 +211,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+修正コミット 68965efc18834d2a617963cba6c66a1eb2adba2d の配布用 sodactl と共通リーダーで、Rust20件、STDIO実プロセス6ケースの差分確認が通過した。長い保存をEOFで閉じた場合はフレームエラー一件、LFで閉じた場合は元ID付きのペイン環境エラーになり、未完の保存要求を交換に渡さないことを確認した。実SSHとBの保存経路の検証は、今回の差分が呼び出していない直前のR2で記録した。 [生ログ](external-machine-operator-project-edit-mcp-r3.log) [実行証跡](external-machine-operator-project-edit-mcp-r3.json)
+
+    smoke: pass (exit 0)
