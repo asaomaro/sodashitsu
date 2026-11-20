@@ -1,7 +1,15 @@
 use super::{Fault, INVALID_PARAMS};
+use crate::project_read::FileObservation;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sodashitsu_workspace_files::{Id, RelativePath, pane_exec as wire};
+
+mod file;
+
+pub(super) enum Input {
+    Exec(wire::Request),
+    File(FileObservation),
+}
 
 const NAME: &str = "remote_work";
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -21,30 +29,26 @@ pub(super) fn list() -> Value {
             "properties":{"operation":{"const":"exec"},"action":{"const":action},"exec_id":id},
         })
     };
+    let start = json!({
+        "additionalProperties":false,
+        "required":["operation","action","exec_id","command"],
+        "properties":{
+            "operation":{"const":"exec"},"action":{"const":"start"},"exec_id":id,
+            "command":{
+                "type":"string","minLength":1,"maxLength":sodashitsu_protocol::project_exec::COMMAND_BYTES,
+                "description":"Nonblank shell command with no NUL characters, at most 16 KiB when UTF-8 encoded.",
+            },
+            "cwd":{"type":"string","description":"Project-relative directory. The project root is the default."},
+            "timeout_ms":{"type":"integer","minimum":1,"maximum":300000,"default":DEFAULT_TIMEOUT_MS},
+        },
+    });
+    let mut choices = vec![start, control("status"), control("cancel")];
+    choices.extend(file::schema());
     json!({
         "tools":[{
             "name":NAME,
-            "description":"Run commands in the fixed connected project. Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
-            "inputSchema":{
-                "type":"object",
-                "oneOf":[
-                    {
-                        "additionalProperties":false,
-                        "required":["operation","action","exec_id","command"],
-                        "properties":{
-                            "operation":{"const":"exec"},"action":{"const":"start"},"exec_id":id,
-                            "command":{
-                                "type":"string","minLength":1,"maxLength":sodashitsu_protocol::project_exec::COMMAND_BYTES,
-                                "description":"Nonblank shell command with no NUL characters, at most 16 KiB when UTF-8 encoded.",
-                            },
-                            "cwd":{"type":"string","description":"Project-relative directory. The project root is the default."},
-                            "timeout_ms":{"type":"integer","minimum":1,"maximum":300000,"default":DEFAULT_TIMEOUT_MS},
-                        },
-                    },
-                    control("status"),
-                    control("cancel"),
-                ],
-            },
+            "description":"Read or search files and run commands in the fixed connected project. An execution Start returns a receipt. Use the execution ID for Status or explicit Cancel. If a Start receipt is lost, check Status with the same ID instead of resubmitting a command.",
+            "inputSchema":{"type":"object","oneOf":choices},
         }],
     })
 }
@@ -77,13 +81,7 @@ fn default_timeout() -> u64 {
 }
 
 fn execution(arguments: Value) -> Option<wire::Request> {
-    let Value::Object(mut arguments) = arguments else {
-        return None;
-    };
-    if arguments.remove("operation")?.as_str()? != "exec" {
-        return None;
-    }
-    let input = serde_json::from_value(Value::Object(arguments)).ok()?;
+    let input = serde_json::from_value(arguments).ok()?;
     let (exec_id, operation) = match input {
         Arguments::Start {
             exec_id,
@@ -112,9 +110,22 @@ fn execution(arguments: Value) -> Option<wire::Request> {
     })
 }
 
+fn operation(value: Value) -> Option<Input> {
+    let Value::Object(mut arguments) = value else {
+        return None;
+    };
+    let operation = arguments.remove("operation")?;
+    let arguments = Value::Object(arguments);
+    match operation.as_str()? {
+        "exec" => execution(arguments).map(Input::Exec),
+        "file" => file::parse(arguments).map(Input::File),
+        _ => None,
+    }
+}
+
 pub(super) fn call(
     params: Option<Value>,
-    mut exchange: impl FnMut(wire::Request) -> (Value, bool),
+    mut exchange: impl FnMut(Input) -> (Value, bool),
 ) -> Result<Value, Fault> {
     let Some(Value::Object(mut params)) = params else {
         return Err(INVALID_PARAMS);
@@ -130,7 +141,7 @@ pub(super) fn call(
     if name.as_str().ok_or(INVALID_PARAMS)? != NAME {
         return Err(Fault(-32602, "Unknown tool"));
     }
-    let (value, failed) = match execution(arguments) {
+    let (value, failed) = match operation(arguments) {
         Some(command) => exchange(command),
         None => (json!({"error":"invalid_arguments"}), true),
     };

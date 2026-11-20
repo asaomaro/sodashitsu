@@ -7,6 +7,16 @@ use sodashitsu_workspace_files::{
 };
 use std::{ffi::OsString, io::Read};
 
+#[cfg(target_os = "linux")]
+pub(super) use linux::observe_files;
+
+#[cfg(target_os = "linux")]
+pub(super) enum FileObservation {
+    Read(String),
+    List(RelativePath),
+    Search(Filter),
+}
+
 enum Query<'a> {
     Read(&'a str),
     List(RelativePath),
@@ -362,7 +372,7 @@ impl Query<'_> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Failure, Query, project_read};
+    use super::{Failure, FileObservation, Query, project_read};
     use crate::{pane_invocation::linux::scope, project_transport};
     use serde_json::Value;
     use sodashitsu_protocol::pane_invocation::{Failure as Rejection, Reply, Request};
@@ -370,12 +380,7 @@ mod linux {
     use tokio::{net::unix::SocketAddr, time::Instant};
 
     pub(super) fn run(query: Query<'_>) -> Result<(), Failure> {
-        let body = query
-            .encode()
-            .ok_or_else(|| Failure::input("file request exceeds the request budget"))?;
-        let (address, mut request) =
-            scope().ok_or_else(|| query.error("current pane environment is invalid"))?;
-        request.operation = query.operation();
+        let (address, request, body) = prepare(&query)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -384,6 +389,26 @@ mod linux {
         let mut stdout = io::stdout().lock();
         writeln!(stdout, "{output}").map_err(Failure::io)?;
         stdout.flush().map_err(Failure::io)
+    }
+
+    pub(crate) async fn observe_files(input: FileObservation) -> Result<Value, Failure> {
+        let query = match input {
+            FileObservation::Read(ref path) => Query::Read(path),
+            FileObservation::List(path) => Query::List(path),
+            FileObservation::Search(filter) => Query::Search(filter),
+        };
+        let (address, request, body) = prepare(&query)?;
+        exchange(&query, &address, &request, &body).await
+    }
+
+    fn prepare(query: &Query<'_>) -> Result<(SocketAddr, Request, Vec<u8>), Failure> {
+        let body = query
+            .encode()
+            .ok_or_else(|| Failure::input("file request exceeds the request budget"))?;
+        let (address, mut request) =
+            scope().ok_or_else(|| query.error("current pane environment is invalid"))?;
+        request.operation = query.operation();
+        Ok((address, request, body))
     }
 
     async fn exchange(

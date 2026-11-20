@@ -6,7 +6,7 @@
   対象: crates/server/src/runtime/{pane_invocation,operator_requests}/project_read.rs、operator_requests.rs、machines/scope/tests/machine_launch
   点検: 実行時の保持ログインと回線、書き込み済み量に応じた応答、認可失効と中継枠。
   検証: 実Bの本文と拒否を別々に作り、Aの最初のペイン書き込みの直前でログアウトする。両方ともBのデータが届かず、内容なしの stale_pane を受け取る。失効の前はそれぞれ元の本文とB由来の拒否を受け取れる。実ペインへの先頭1バイトだけを送った時点で停止する別の試験では、失効後に接続が閉じ、残りのBのバイトや stale_pane の行が追加されず、クライアントが不完全な行を拒否することを確認する。
-- [ ] T2: 同梱MCPの本文・一覧・検索を既存ファイルCLIの一件の転送に結線する。
+- [x] T2: 同梱MCPの本文・一覧・検索を既存ファイルCLIの一件の転送に結線する。
   依存: T1
   AC: AC1, AC2
   対象: crates/sodactl/src/{project_read,work_mcp}.rs、crates/sodactl/src/work_mcp/、docs/operator-requests.md

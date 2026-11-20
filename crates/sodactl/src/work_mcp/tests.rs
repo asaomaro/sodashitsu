@@ -1,4 +1,5 @@
 use super::*;
+use sodashitsu_workspace_files::pane_exec as wire;
 
 fn initialize(id: Value, revision: &str) -> Value {
     json!({
@@ -131,7 +132,7 @@ fn tool_call(id: i64, name: &str, arguments: Value) -> Value {
 
 fn tool_exchange(
     messages: Vec<Value>,
-    handler: impl FnMut(wire::Request) -> (Value, bool),
+    handler: impl FnMut(tool::Input) -> (Value, bool),
 ) -> Vec<Value> {
     let input = messages
         .into_iter()
@@ -185,6 +186,9 @@ fn only_initialized_explicit_tool_calls_can_start_or_cancel() {
             tool_call(11, "remote_work", id_only("cancel")),
         ],
         |command| {
+            let tool::Input::Exec(command) = command else {
+                panic!("expected an exec call")
+            };
             assert_eq!(command.exec_id.to_string(), EXEC_ID);
             assert!(command.expected_input.is_none());
             let kind = command.operation.kind();
@@ -291,4 +295,118 @@ fn malformed_envelope_preserves_only_a_readable_id_and_does_not_dispatch() {
         assert_eq!(reply["error"]["code"], -32600);
     }
     assert_eq!(replies[4], json!({"jsonrpc":"2.0","id":"next","result":{}}));
+}
+
+#[test]
+fn file_calls_reuse_typed_paths_and_cli_search_defaults() {
+    use crate::project_read::FileObservation;
+    use sodashitsu_workspace_files::SearchMode;
+
+    let call = |id, arguments| tool_call(id, "remote_work", arguments);
+    let mut operations = Vec::new();
+    let reply = tool_exchange(
+        vec![
+            initialize(json!(1), PROTOCOL),
+            notice("notifications/initialized"),
+            call(
+                2,
+                json!({"operation":"file","action":"read","path":"docs/task.md"}),
+            ),
+            call(3, json!({"operation":"file","action":"list"})),
+            call(
+                4,
+                json!({"operation":"file","action":"search","query":"同期"}),
+            ),
+            call(
+                5,
+                json!({"operation":"file","action":"search","path":"docs","query":"ABC [X]","mode":"name","case_sensitive":true}),
+            ),
+            call(
+                6,
+                json!({"operation":"file","action":"read","path":"../elsewhere"}),
+            ),
+            call(7, json!({"operation":"file","action":"list","path":"/abs"})),
+            call(
+                8,
+                json!({"operation":"file","action":"read","path":"docs/task.md","claim":"injected"}),
+            ),
+            call(
+                9,
+                json!({"operation":"file","action":"search","query":"日".repeat(86)}),
+            ),
+            call(
+                10,
+                json!({"operation":"file","action":"search","query":"x","case_sensitive":"yes"}),
+            ),
+            call(
+                11,
+                json!({"operation":"file","action":"write","path":"docs/task.md","text":"new"}),
+            ),
+        ],
+        |input| {
+            let tool::Input::File(file) = input else {
+                panic!("expected file observation")
+            };
+            match &file {
+                FileObservation::Read(path) => assert_eq!(path, "docs/task.md"),
+                FileObservation::List(path) => assert!(path.is_root()),
+                FileObservation::Search(filter) if operations.len() == 2 => {
+                    assert!(filter.path().is_root());
+                    assert_eq!(filter.query().as_str(), "同期");
+                    assert_eq!(filter.mode(), SearchMode::Text);
+                    assert!(!filter.case_sensitive());
+                }
+                FileObservation::Search(filter) => {
+                    assert_eq!(filter.path().as_str(), "docs");
+                    assert_eq!(filter.query().as_str(), "ABC [X]");
+                    assert_eq!(filter.mode(), SearchMode::Name);
+                    assert!(filter.case_sensitive());
+                }
+            }
+            operations.push(file);
+            (json!({"fixture":"typed file result"}), false)
+        },
+    );
+    assert_eq!(operations.len(), 4);
+    for frame in &reply[1..5] {
+        assert_eq!(frame["result"]["isError"], false);
+        assert_eq!(tool_value(frame), json!({"fixture":"typed file result"}));
+    }
+    for frame in &reply[5..] {
+        assert_eq!(frame["result"]["isError"], true);
+        assert_eq!(tool_value(frame), json!({"error":"invalid_arguments"}));
+    }
+}
+
+#[test]
+fn a_large_valid_search_reply_keeps_all_text_and_partial_result_markers() {
+    use sodashitsu_workspace_files::{SearchReply, limits, operator_search::REPLY_BYTES};
+
+    let component = "\"".repeat(248);
+    let directory = [component.as_str(); 16].join("/");
+    let snippet = "\u{1}".repeat(limits::SNIPPET_BYTES);
+    let matches: Vec<_> = (0..limits::SEARCH_MATCHES)
+        .map(|i| json!({"path":format!("{directory}/n-{i:03}.txt"),"line":1,"snippet":snippet}))
+        .collect();
+    let expected = json!({"matches":matches,"limited":true,"skipped":7});
+    let bytes = expected.to_string().len();
+    assert!(
+        (REPLY_BYTES * 85 / 100..REPLY_BYTES).contains(&bytes),
+        "{bytes}"
+    );
+    assert!(SearchReply::from_value(expected.clone()).is_ok());
+    let replies = tool_exchange(
+        vec![
+            initialize(json!(1), PROTOCOL),
+            notice("notifications/initialized"),
+            tool_call(
+                2,
+                "remote_work",
+                json!({"operation":"file","action":"search","query":"text"}),
+            ),
+        ],
+        |_| (expected.clone(), false),
+    );
+    assert_eq!(replies.len(), 2);
+    assert_eq!(tool_value(&replies[1]), expected);
 }

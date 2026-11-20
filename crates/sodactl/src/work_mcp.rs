@@ -1,8 +1,7 @@
-use crate::{Failure, project_exec};
+use crate::{Failure, project_exec, project_read};
 use serde_json::{Value, json};
 use sodashitsu_extension_host::lines::{LineItem, LineReader};
 use sodashitsu_protocol::json::{self as document, Limits};
-use sodashitsu_workspace_files::pane_exec as wire;
 use std::{
     ffi::OsString,
     io::{self, Read, Write},
@@ -12,7 +11,7 @@ mod tool;
 
 const PROTOCOL: &str = "2025-11-25";
 const INPUT_BYTES: usize = 128 * 1024;
-const OUTPUT_BYTES: usize = 2 * 1024 * 1024;
+const OUTPUT_BYTES: usize = 3 * 1024 * 1024;
 const LIMITS: Limits = Limits {
     input_bytes: INPUT_BYTES,
     output_bytes: OUTPUT_BYTES,
@@ -84,7 +83,7 @@ impl Session {
     fn handle(
         &mut self,
         item: LineItem,
-        exchange: &mut impl FnMut(wire::Request) -> (Value, bool),
+        exchange: &mut impl FnMut(tool::Input) -> (Value, bool),
     ) -> Option<Value> {
         let input = match item {
             LineItem::Line { text, .. } => document::parse(text.as_bytes(), LIMITS),
@@ -120,7 +119,7 @@ impl Session {
         &mut self,
         method: &str,
         params: Option<Value>,
-        exchange: &mut impl FnMut(wire::Request) -> (Value, bool),
+        exchange: &mut impl FnMut(tool::Input) -> (Value, bool),
     ) -> Result<Value, Fault> {
         if method == "ping" {
             return only_metadata(params.as_ref())
@@ -178,7 +177,7 @@ fn initialize_params(params: &Value) -> bool {
 fn serve(
     mut input: impl Read,
     mut output: impl Write,
-    mut exchange: impl FnMut(wire::Request) -> (Value, bool),
+    mut exchange: impl FnMut(tool::Input) -> (Value, bool),
 ) -> io::Result<()> {
     let mut session = Session::default();
     let mut lines = LineReader::new(INPUT_BYTES).expect("MCP line limit");
@@ -210,7 +209,18 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         .build()
         .map_err(Failure::io)?;
     serve(io::stdin().lock(), io::stdout().lock(), |request| {
-        runtime.block_on(project_exec::receipt(request))
+        runtime.block_on(async move {
+            match request {
+                tool::Input::Exec(request) => project_exec::receipt(request).await,
+                tool::Input::File(query) => match project_read::observe_files(query).await {
+                    Ok(value) => (value, false),
+                    Err(error) => (
+                        json!({"error":{"name":error.name,"message":error.message}}),
+                        true,
+                    ),
+                },
+            }
+        })
     })
     .map_err(Failure::io)
 }
