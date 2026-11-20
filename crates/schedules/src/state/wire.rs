@@ -200,7 +200,7 @@ impl RunState {
             return false;
         }
         match (kind, run.draft.action(), exit_code) {
-            (ResultKind::Sent, Action::Agent { .. }, None)
+            (ResultKind::Sent | ResultKind::Unknown, Action::Agent { .. }, None)
             | (ResultKind::Succeeded, Action::Command { .. }, Some(0))
             | (ResultKind::Interrupted | ResultKind::Failed, _, None) => true,
             (ResultKind::Failed, Action::Command { .. }, Some(code)) => *code != 0,

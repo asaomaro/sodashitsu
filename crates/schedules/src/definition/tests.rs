@@ -218,3 +218,36 @@ fn direct_serde_draft_rejects_duplicate_definition_and_nested_keys() {
         ));
     }
 }
+
+#[test]
+fn agent_schedule_validates_the_text_left_after_nested_paste_markers() {
+    let mut value = fixture();
+    let set_text = |value: &mut Value, text: &str| {
+        value["action"] = json!({"kind":"agent", "pane_id":workspace(), "text":text});
+    };
+    let first = "\x1b[200~";
+    let last = "\x1b[201~";
+    let nested = "\x1b[20\x1b[201~1~";
+    for text in [
+        format!("{first}{nested}{last}"),
+        format!("{first} \t\r\n{last}"),
+        "hello\u{1b}[D".into(),
+        "hello\u{007f}".into(),
+        "hello\0world".into(),
+    ] {
+        set_text(&mut value, &text);
+        assert!(matches!(parse(&value), Err(Error::Invalid)), "{text:?}");
+    }
+    set_text(
+        &mut value,
+        &format!("{first}先頭\n\t{nested}本文\r\n{last} "),
+    );
+    let accepted = parse(&value).unwrap();
+    assert_eq!(accepted.action().input(), "先頭\n\t本文\r\n ");
+
+    let longest = "🧭".repeat(MAX_ACTION_BYTES / 4);
+    set_text(&mut value, &longest);
+    assert_eq!(parse(&value).unwrap().action().input(), longest);
+    set_text(&mut value, &(longest + "x"));
+    assert!(matches!(parse(&value), Err(Error::Limit)));
+}

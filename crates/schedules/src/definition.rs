@@ -10,7 +10,7 @@ use uuid::Uuid;
 // The input may use six JSON bytes per escaped byte of an action.
 pub const MAX_DRAFT_BYTES: usize = 112 * 1024;
 const MAX_LABEL_CHARACTERS: usize = 100;
-const MAX_ACTION_BYTES: usize = 16 * 1024;
+pub const MAX_ACTION_BYTES: usize = 16 * 1024;
 const MAX_TIMEOUT_SECONDS: u32 = 86_400;
 const MAX_INTERVAL_MINUTES: u32 = 525_600;
 const MILLIS_PER_MINUTE: u64 = 60_000;
@@ -155,13 +155,16 @@ impl Draft {
         action: Action,
         timeout_seconds: u32,
     ) -> Result<Self> {
-        Self::validate(RawDraft {
-            label,
-            enabled,
-            trigger,
-            action,
-            timeout_seconds,
-        })
+        Self::validate(
+            RawDraft {
+                label,
+                enabled,
+                trigger,
+                action,
+                timeout_seconds,
+            },
+            true,
+        )
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
@@ -180,10 +183,10 @@ impl Draft {
             return Err(Error::Invalid);
         }
         let raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
-        Self::validate(raw)
+        Self::validate(raw, true)
     }
 
-    fn validate(mut raw: RawDraft) -> Result<Self> {
+    fn validate(mut raw: RawDraft, normalize_input: bool) -> Result<Self> {
         if raw.label.chars().count() > MAX_LABEL_CHARACTERS
             || raw.action.input().len() > MAX_ACTION_BYTES
         {
@@ -201,9 +204,20 @@ impl Draft {
         }
         bound_text_capacity(&mut raw.label, MAX_LABEL_CHARACTERS * 4);
         match &mut raw.action {
-            Action::Agent { text, .. } | Action::Command { command: text, .. } => {
+            Action::Agent { text, .. } => {
+                if normalize_input {
+                    strip_paste_markers(text)?;
+                }
+                if text.trim().is_empty()
+                    || text.chars().any(|character| {
+                        character.is_control() && !matches!(character, '\r' | '\n' | '\t')
+                    })
+                {
+                    return Err(Error::Invalid);
+                }
                 bound_text_capacity(text, MAX_ACTION_BYTES);
             }
+            Action::Command { command, .. } => bound_text_capacity(command, MAX_ACTION_BYTES),
         }
         Ok(Self(raw))
     }
@@ -247,9 +261,27 @@ impl Draft {
     }
 }
 
+fn strip_paste_markers(text: &mut String) -> Result<()> {
+    const BEGIN: &[u8] = b"\x1b[200~";
+    const END: &[u8] = b"\x1b[201~";
+    if text.as_bytes().contains(&0x1b) {
+        // Removing a marker can complete an enclosing marker. A single stack
+        // pass removes both, while preserving the surrounding UTF-8.
+        let mut cleaned = Vec::with_capacity(text.len());
+        for byte in text.bytes() {
+            cleaned.push(byte);
+            if cleaned.ends_with(BEGIN) || cleaned.ends_with(END) {
+                cleaned.truncate(cleaned.len() - BEGIN.len());
+            }
+        }
+        *text = String::from_utf8(cleaned).map_err(|_| Error::Invalid)?;
+    }
+    Ok(())
+}
+
 impl<'de> Deserialize<'de> for Draft {
     fn deserialize<D: Deserializer<'de>>(decoder: D) -> std::result::Result<Self, D::Error> {
-        Self::validate(named(decoder)?).map_err(serde::de::Error::custom)
+        Self::validate(named(decoder)?, false).map_err(serde::de::Error::custom)
     }
 }
 

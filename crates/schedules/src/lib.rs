@@ -1,7 +1,7 @@
 //! Schedule definitions and UTC time for native Sodashitsu.
 mod definition;
 mod state;
-pub use definition::{Action, Draft, Id, MAX_DRAFT_BYTES, Trigger, UtcMillis};
+pub use definition::{Action, Draft, Id, MAX_ACTION_BYTES, MAX_DRAFT_BYTES, Trigger, UtcMillis};
 pub use state::{ACTIVE_LIMIT, MAX_DOCUMENT_BYTES};
 pub use state::{Completion, Document, Job, ResultKind, Run, RunState, StartMode, Started};
 

@@ -628,3 +628,74 @@ fn recover_has_headroom_even_when_only_jobs_fill_the_document() {
     assert_eq!(latest.jobs().len(), 86);
     assert!(Document::parse(&latest.to_json().unwrap()).is_ok());
 }
+
+#[test]
+fn uncertain_agent_delivery_is_preserved_on_restart_without_an_exit_code() {
+    let state = Document::default()
+        .insert(id(1), once("agent", false, 20), at(10))
+        .unwrap()
+        .insert(id(2), interval("shell"), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Manual, 13);
+    let (state, _) = start(&state, 2, 4, StartMode::Manual, 13);
+    let outcome = || Completion::AgentUnknown {
+        output: "候補を確定できない".to_owned(),
+    };
+    assert!(matches!(
+        state.finish(id(4), outcome(), at(14)),
+        Err(Error::Invalid)
+    ));
+
+    let completed = state.finish(id(3), outcome(), at(14)).unwrap();
+    let bytes = completed.to_json().unwrap();
+    let recovered = Document::parse(&bytes).unwrap().recover(at(16)).unwrap();
+    assert!(matches!(
+        recovered.runs().find(|run| run.id() == id(3)).unwrap().state(),
+        RunState::Finished { kind: ResultKind::Unknown, at_ms, exit_code: None, output }
+            if *at_ms == at(14) && output == "候補を確定できない"
+    ));
+    assert!(matches!(
+        recovered
+            .runs()
+            .find(|run| run.id() == id(4))
+            .unwrap()
+            .state(),
+        RunState::Finished {
+            kind: ResultKind::Interrupted,
+            ..
+        }
+    ));
+
+    let copy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    for (path, value) in [
+        ("/runs/0/state/exit_code", serde_json::json!(1)),
+        ("/runs/1/state", copy["runs"][0]["state"].clone()),
+    ] {
+        let mut invalid = copy.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        assert!(matches!(
+            Document::parse(&serde_json::to_vec(&invalid).unwrap()),
+            Err(Error::Invalid)
+        ));
+    }
+}
+
+#[test]
+fn restoration_requires_canonical_agent_text_in_jobs_and_run_history() {
+    let state = Document::default()
+        .insert(id(1), once("agent", false, 20), at(10))
+        .unwrap();
+    let (state, _) = start(&state, 1, 3, StartMode::Manual, 13);
+    let copy: serde_json::Value = serde_json::from_slice(&state.to_json().unwrap()).unwrap();
+    for path in ["/jobs/0/draft/action/text", "/runs/0/draft/action/text"] {
+        let mut invalid = copy.clone();
+        *invalid.pointer_mut(path).unwrap() = serde_json::json!("\x1b[200~body\x1b[201~");
+        assert!(
+            matches!(
+                Document::parse(&serde_json::to_vec(&invalid).unwrap()),
+                Err(Error::Invalid)
+            ),
+            "{path}"
+        );
+    }
+}

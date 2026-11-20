@@ -57,6 +57,7 @@ pub enum StartMode {
 
 pub enum Completion {
     AgentSent { output: String },
+    AgentUnknown { output: String },
     CommandExited { code: i32, output: String },
     Failed { output: String },
     Interrupted { output: String },
@@ -66,6 +67,7 @@ pub enum Completion {
 #[serde(rename_all = "snake_case")]
 pub enum ResultKind {
     Sent,
+    Unknown,
     Succeeded,
     Failed,
     Interrupted,
@@ -89,6 +91,9 @@ impl RunState {
         let (kind, exit_code, mut output) = match (completion, action) {
             (Completion::AgentSent { output }, Action::Agent { .. }) => {
                 (ResultKind::Sent, None, output)
+            }
+            (Completion::AgentUnknown { output }, Action::Agent { .. }) => {
+                (ResultKind::Unknown, None, output)
             }
             (Completion::CommandExited { code, output }, Action::Command { .. }) => {
                 let kind = if code == 0 {
