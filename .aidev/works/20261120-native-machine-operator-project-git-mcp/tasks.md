@@ -12,7 +12,7 @@
   対象: crates/sodactl/src/{project_read,work_mcp}、docs/operator-requests.md。
   点検: 共用の厳密な型と応答相関、最大出力、既存のfileとexec。
   検証: 四操作の正常入力、必須欠落、余分、null、絶対・親パスを試す。形式が正しい未知IDと履歴範囲外は commit_not_found を成功データとして扱う。引用符・バックスラッシュ・改行を含む上限近い差分を既存応答型でエンコード・デコードし、そのパッチを上限内一件のMCP応答に包む。履歴の truncated も維持する。
-- [ ] T3: 両SDKの実PTY・実SSHで固定Gitと拒否を検証する。
+- [x] T3: 両SDKの実PTY・実SSHで固定Gitと拒否を検証する。
   依存: T2
   AC: AC1, AC2, AC3, AC4
   対象: scripts/smoke、scripts/smoke_machine_operator_project_read.py と scripts/smoke_machine_operator_project_exec_mcp.py、server の実ペイン公開競合試験。

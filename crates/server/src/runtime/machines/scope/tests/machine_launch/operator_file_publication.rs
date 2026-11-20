@@ -78,18 +78,10 @@ async fn check_file_publication(oversized: bool, partial: bool, sodactl: Option<
     }
 
     if let Some(binary) = sodactl {
-        let response =
-            after_revocation(&a, &caller, false, mcp_read(binary, &reporter, PATH)).await;
-        assert_eq!(response["id"], "paused-file-read");
-        assert_eq!(response["result"]["isError"], true);
-        let content = response["result"]["content"].as_array().unwrap();
-        assert_eq!(content.len(), 1);
-        assert_eq!(content[0]["type"], "text");
-        let error: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            error,
-            json!({"error": {"name": "ProjectReadError", "message": "stale_pane"}})
-        );
+        let arguments = json!({"operation":"file","action":"read","path":PATH});
+        let call = mcp_tool(binary, &reporter, "paused-file-read", arguments);
+        let response = after_revocation(&a, &caller, false, call).await;
+        assert_tool_error(&response, "ProjectReadError", "stale_pane");
     } else {
         let (ack, body) = after_revocation(
             &a,
@@ -129,7 +121,7 @@ pub(super) async fn after_revocation<T: std::fmt::Debug>(
         .pause_next_project_pane_publication(partial);
     tokio::pin!(response);
     tokio::select! {
-        result = &mut response => panic!("file response reached the pane before revocation: {result:?}"),
+        result = &mut response => panic!("project response reached the pane before revocation: {result:?}"),
         pause = tokio::time::timeout(WAIT, entered) => pause.unwrap().unwrap(),
     }
     auth_command(
@@ -144,12 +136,24 @@ pub(super) async fn after_revocation<T: std::fmt::Debug>(
     response.await
 }
 
-async fn mcp_read(binary: &Path, reporter: &PromptReporter, path: &str) -> Value {
+pub(super) fn assert_tool_error(response: &Value, name: &str, message: &str) {
+    assert_eq!(response["result"]["isError"], true);
+    let content = response["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 1);
+    assert_eq!(content[0]["type"], "text");
+    let error: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(error, json!({"error": {"name":name,"message":message}}));
+}
+
+pub(super) async fn mcp_tool(
+    binary: &Path,
+    reporter: &PromptReporter,
+    id: &str,
+    arguments: Value,
+) -> Value {
     use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
-    use std::{
-        io::Write,
-        process::{Command, Stdio},
-    };
+    use std::process::Stdio;
+    use tokio::{io::AsyncWriteExt, process::Command};
 
     let mut child = Command::new(binary)
         .args(["work", "mcp"])
@@ -164,6 +168,7 @@ async fn mcp_read(binary: &Path, reporter: &PromptReporter, path: &str) -> Value
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .unwrap();
     {
@@ -173,14 +178,18 @@ async fn mcp_read(binary: &Path, reporter: &PromptReporter, path: &str) -> Value
                 "protocolVersion":"2025-11-25","capabilities":{},
                 "clientInfo":{"name":"publication-fixture","version":"1"}}}),
             json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-            json!({"jsonrpc":"2.0","id":"paused-file-read","method":"tools/call","params":{
-                "name":"remote_work","arguments":{"operation":"file","action":"read","path":path}}}),
+            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+                "name":"remote_work","arguments":arguments}}),
         ] {
-            writeln!(stdin, "{frame}").unwrap();
+            stdin
+                .write_all(format!("{frame}\n").as_bytes())
+                .await
+                .unwrap();
         }
     }
-    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+    let output = tokio::time::timeout(Duration::from_secs(10), child.wait_with_output())
         .await
+        .unwrap()
         .unwrap();
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
@@ -190,6 +199,7 @@ async fn mcp_read(binary: &Path, reporter: &PromptReporter, path: &str) -> Value
         .map(|line| serde_json::from_str::<Value>(line).unwrap());
     assert_eq!(replies.next().unwrap()["id"], 1);
     let result = replies.next().unwrap();
+    assert_eq!(result["id"], id);
     assert!(replies.next().is_none());
     result
 }

@@ -1,6 +1,7 @@
 """Use the shipped file and Git commands for B's project from real A PTYs."""
 from contextlib import contextmanager
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -30,10 +31,59 @@ def edit_text(head):
     return head + "\x1b" * (EDIT_LIMIT - len(head.encode()))
 
 
+def git_mcp(sodactl, queries, cwd=None):
+    frames = [
+        {"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": {
+            "protocolVersion": "2025-11-25", "capabilities": {},
+            "clientInfo": {"name": "git-fixture", "version": "1"},
+        }},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    ]
+    for label, query in queries.items():
+        frames.append({"jsonrpc": "2.0", "id": label, "method": "tools/call", "params": {
+            "name": "remote_work", "arguments": {"operation": "git", **query},
+        }})
+    process = subprocess.run(
+        [sodactl, "work", "mcp"], cwd=cwd, encoding="utf-8", capture_output=True, timeout=25,
+        input="".join(json.dumps(frame) + "\n" for frame in frames),
+    )
+    assert process.returncode == 0 and not process.stderr, process.stderr
+    messages = [json.loads(line) for line in process.stdout.splitlines()]
+    assert [message["id"] for message in messages] == ["init", *queries]
+    assert messages[0]["result"]["serverInfo"]["name"] == "sodashitsu-remote-work"
+    observed = {}
+    for message in messages[1:]:
+        response = message["result"]
+        content, = response["content"]
+        assert content["type"] == "text"
+        observed[message["id"]] = [response["isError"], json.loads(content["text"])]
+    return observed
+
+
+def git_mcp_queries(commit_id):
+    return {
+        "status": {"action": "status"},
+        "history": {"action": "history"},
+        "staged": {"action": "diff", "staged": True},
+        "unstaged": {"action": "diff", "path": PATH},
+        "show": {"action": "show", "commit_id": commit_id},
+    }
+
+
+def assert_git_mcp_denied(observed):
+    expected = {"status": "ProjectGitStatusError", "history": "ProjectGitHistoryError",
+                "staged": "ProjectGitDiffError", "unstaged": "ProjectGitDiffError",
+                "show": "ProjectGitCommitDiffError"}
+    assert set(observed) == set(expected)
+    for label, name in expected.items():
+        assert observed[label] == [True, {"error": {"name": name, "message": "stale_pane"}}]
+
+
 def install_engine(root, sodactl, selected_oid, outside_oid):
     engine = root / "bin" / "codex"
     engine.write_text(f"""#!/usr/bin/python3
 import hashlib, json, os, pathlib, subprocess, time
+{inspect.getsource(git_mcp)}
 assert os.isatty(0) and os.isatty(1)
 assert not ('SODA_SESSION' in os.environ or 'SODA_TOKEN' in os.environ)
 env = {{name: os.environ[name] for name in {PANE_VARIABLES!r}}}
@@ -70,8 +120,26 @@ if not local_diff.exists():
 local_diff.write_text('local-only Git change')
 a_patch = subprocess.check_output(['/usr/bin/git', 'diff', '--', str(local_diff)], text=True)
 local_commit = subprocess.check_output(['/usr/bin/git', 'rev-parse', 'HEAD'], text=True).strip()
+nested = pathlib.Path('docs')
+subprocess.run(['/usr/bin/git', 'init', '-q', '-b', 'nested'], cwd=nested, check=True)
+nested_file = nested / {PATH!r}
+if not nested_file.exists():
+    nested_file.write_text('A nested baseline')
+    subprocess.run(['/usr/bin/git', 'add', '--', {PATH!r}], cwd=nested, check=True, capture_output=True)
+    subprocess.run(['/usr/bin/git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.example',
+                    'commit', '-qm', 'A nested fixture'], cwd=nested, check=True, capture_output=True)
+nested_file.write_text('A nested working-tree change')
+nested_commit = subprocess.check_output(['/usr/bin/git', 'rev-parse', 'HEAD'], cwd=nested, text=True).strip()
+queries = {git_mcp_queries(selected_oid)!r}
+queries.update({{'outside':{{'action':'show','commit_id':{outside_oid!r}}},
+                'unknown':{{'action':'show','commit_id':'a' * 40}},
+                'local':{{'action':'show','commit_id':local_commit}},
+                'nested':{{'action':'show','commit_id':nested_commit}},
+                'traversal':{{'action':'diff','path':'../outside.txt'}}}})
 evidence = {{'git': work_call('git', 'status'), 'a_git': a_git, 'a_patch': a_patch,
              'a_commit': local_commit,
+             'nested_commit': nested_commit, 'engine_pid': os.getpid(),
+             'git_mcp': git_mcp({sodactl!r}, queries, cwd=nested),
              'git_history': work_call('git', 'history'),
              'git_history_nested': work_call('git', 'history', cwd='docs'),
              'git_show': work_call('git', 'show', {selected_oid!r}),
@@ -116,6 +184,13 @@ for _ in range(100):
 staged = result.with_suffix('.tmp')
 staged.write_text(json.dumps(evidence))
 staged.replace(result)
+after = pathlib.Path('git-mcp-after-' + pane)
+while not after.with_suffix('.request').is_file():
+    time.sleep(.03)
+checked = git_mcp({sodactl!r}, {git_mcp_queries(selected_oid)!r}, cwd=nested)
+pending = after.with_suffix('.tmp')
+pending.write_text(json.dumps(checked))
+pending.replace(after.with_suffix('.json'))
 os.execv('/bin/cat', ['/bin/cat'])
 """)
     engine.chmod(0o700)
@@ -209,11 +284,13 @@ def check_normal_pane(aurl, owner, root, sodactl):
     shell = local / "normal-shell"
     shell.write_text(f"""#!/usr/bin/python3
 import json, os, pathlib, subprocess
+{inspect.getsource(git_mcp)}
 assert os.isatty(0) and os.isatty(1)
 results = {{}}
 for action, args in [('status', []), ('diff', []), ('history', []), ('show', ['a' * 40])]:
     result = subprocess.run([{sodactl!r}, 'work', 'git', action, *args], capture_output=True, text=True)
     results[action] = {{'code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}}
+results['mcp'] = git_mcp({sodactl!r}, {git_mcp_queries('a' * 40)!r})
 record = pathlib.Path({str(result)!r})
 pending = record.with_suffix('.tmp')
 pending.write_text(json.dumps(results))
@@ -226,6 +303,7 @@ os.execv('/bin/cat', ['/bin/cat'])
     assert status == 201
     ssh.until(result.is_file)
     evidence = json.loads(result.read_text())
+    assert_git_mcp_denied(evidence.pop("mcp"))
     assert set(evidence) == {"status", "diff", "history", "show"}
     for attempt in evidence.values():
         assert attempt["code"] == 1 and not attempt["stdout"]
@@ -275,6 +353,20 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         assert "second scoped task baseline" not in normal_patches[PATH]["patch"]
         assert normal_patches["--staged"]["status"] == "diff" and normal_patches["--staged"]["patch"] == ""
 
+        status_code, _, ordinary_status = ssh.http(
+            burl, "POST", "/api/v1/files/git-status", {"workspace_id": workspace}, bowner,
+        )
+        assert status_code == 200
+        expected_status = {key: ordinary_status[key] for key in ("status", "files")}
+        normal_worktree = {}
+        for label, mode, path in (("staged", "staged", None), ("unstaged", "unstaged", PATH)):
+            status_code, _, ordinary = ssh.http(
+                burl, "POST", "/api/v1/files/git-worktree-diff",
+                {"workspace_id": workspace, "mode": mode, "path": path}, bowner,
+            )
+            assert status_code == 200
+            normal_worktree[label] = {"mode": mode, "path": path,
+                                      "status": ordinary["status"], "patch": ordinary["patch"]}
 
 
         def post(payload, expected):
@@ -340,16 +432,19 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
 
             status = output(calls["git"])
             assert status["status"] == "changes"
+            assert status == expected_status
             assert len(status["files"]) == 4, status
             assert {item["path"]: item["status"] for item in status["files"]} == {
                 PATH: " M", "task.md": "M ", "only-in-b.txt": "??", "--staged": "??",
             }, status
             assert "+local-only Git change" in calls["a_patch"]
             staged = output(calls["git_staged"])
+            assert staged == normal_worktree["staged"]
             assert output(calls["git_staged_nested"]) == staged
             assert staged["mode"] == "staged" and staged["path"] is None
             assert staged["status"] == "diff" and "+fixture request with a staged change" in staged["patch"]
             unstaged = output(calls["git_unstaged"])
+            assert unstaged == normal_worktree["unstaged"]
             assert unstaged["mode"] == "unstaged" and unstaged["path"] == PATH
             assert unstaged["status"] == "diff" and "接続先の内容" in unstaged["patch"]
             all_unstaged = output(calls["git_unstaged_all"])
@@ -367,6 +462,22 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             }
             for patch in (staged["patch"], unstaged["patch"], all_unstaged["patch"]):
                 assert "local-only Git change" not in patch and "outside.txt" not in patch
+            observed = calls["git_mcp"]
+            for label, value in {
+                "status": status, "history": expected_history, "staged": staged,
+                "unstaged": unstaged, "show": normal_patches[None],
+            }.items():
+                assert observed[label] == [False, value], label
+            assert calls["nested_commit"] != calls["a_commit"]
+            for label, oid in {
+                "outside": outside_oid, "unknown": "a" * 40,
+                "local": calls["a_commit"], "nested": calls["nested_commit"],
+            }.items():
+                assert observed[label] == [False, {
+                    "commit_id": oid, "path": None, "status": "commit_not_found", "patch": "",
+                }], label
+            assert observed["traversal"] == [True, {"error": "invalid_arguments"}]
+            assert (work / "docs" / PATH).read_text() == "A nested working-tree change"
             assert output(calls["read"]) == {"path": PATH, "text": BODY}
             root_listing = output(calls["root"])
             assert root_listing["path"] == "" and not root_listing["limited"]
@@ -536,7 +647,11 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             moved.rename(project)
         denied(cli(sodactl, env, PATH), 1)
 
-        _, _, env = runs[3]
+        _, live_location, env = runs[3]
+        live_id = live_location["pane_id"]
+        pid = json.loads((work / f"read-result-{live_id}").read_text())["engine_pid"]
+        started = ssh.process_start(pid)
+        assert started is not None
         good = cli(sodactl, env, PATH)
         assert good.returncode == 0 and json.loads(good.stdout) == {"path": PATH, "text": BODY}
         ticket = edit_cli(sodactl, env, "read", "--edit", "--path", EDIT_PATH)
@@ -575,6 +690,12 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
         ssh.until(disconnected, 18)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
+        after = work / f"git-mcp-after-{live_id}"
+        after.with_suffix(".request").touch()
+        response = after.with_suffix(".json")
+        ssh.until(response.is_file)
+        assert_git_mcp_denied(json.loads(response.read_text()))
+        assert ssh.process_start(pid) == started
         denied(cli_git_show(sodactl, env, selected_oid), 1)
         denied(cli_git_history(sodactl, env), 1)
         denied(cli_git_status(sodactl, env), 1)
@@ -629,7 +750,10 @@ def main():
         (project / "task.md").write_text("fixture request with a staged change\n")
         git(repository, env, "add", "--", "project/task.md")
         (project / PATH).write_text(BODY)
+        outside.write_text("staged outside the project")
+        git(repository, env, "add", "--", outside.name)
         outside.write_text("changed outside the project")
+        (repository / "outside-untracked.txt").write_text("untracked outside the project")
         bstate = root / "B"
         workspace, receipts, btoken = seed(bstate, env, root, project, rust, node, observe=True)
         with ssh.server(bstate, env, root) as (b, burl, restart_token):
@@ -670,6 +794,8 @@ def main():
                       "actual_open_ssh_project_git_commit_diff_a": True, "git_commit_diff_cli_cases": 16,
                       "git_commit_diff_unknown_outside_and_a_equal": True,
                       "git_commit_diff_cwd_independent": True, "git_commit_diff_refuses_closed_and_normal": True,
+                      "actual_open_ssh_project_git_mcp": True, "git_mcp_pty_cases": 4,
+                      "git_mcp_normal_and_revoked_same_process_denied": True,
 
 
                       "git_worktree_diff_refuses_closed_and_normal": True,

@@ -61,3 +61,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out;
 
 error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
+
+### T3の予備検証
+
+実stdioのファイル・Git試験2件が通過した。GitはBの正常結果、B由来の拒否、1バイト公開後のEOFを別接続で再現し、同じJSON-RPC IDでそれぞれ失効または不完全な応答の型付きエラーを確認した。同梱CLI子の終了待ちは10秒で打ち切って回収する。実OpenSSHでは両SDKの4実PTYで通常Bと同梱CLIからの四操作を照合し、Aの別ルートと実cwdの別Git、Bの隣接作業状態と混在コミットを除いた。通常ペインと切断後も同じプロセスで動作しているペインのGit要求は同じIDで拒否した。

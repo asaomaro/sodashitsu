@@ -1,7 +1,10 @@
-use super::{operator_file_publication::after_revocation, *};
+use super::{
+    operator_file_publication::{after_revocation, assert_tool_error, mcp_tool},
+    *,
+};
 use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, Target};
 use sodashitsu_workspace_files::pane_git_status;
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::Command};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf, process::Command};
 
 enum Publication {
     Data,
@@ -11,20 +14,34 @@ enum Publication {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn git_publication_suppresses_data_after_held_login_revocation() {
-    check_git_status_publication(Publication::Data).await;
+    check_git_status_publication(Publication::Data, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn git_publication_suppresses_b_refusal_after_held_login_revocation() {
-    check_git_status_publication(Publication::Refusal).await;
+    check_git_status_publication(Publication::Refusal, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn git_publication_does_not_append_to_a_partial_reply_after_held_login_revocation() {
-    check_git_status_publication(Publication::Partial).await;
+    check_git_status_publication(Publication::Partial, None).await;
 }
 
-async fn check_git_status_publication(publication: Publication) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the built sodactl executable in SODA_TEST_SODACTL_BIN"]
+async fn git_publication_mcp_preserves_rpc_id_before_and_after_partial_write() {
+    let binary = PathBuf::from(std::env::var_os("SODA_TEST_SODACTL_BIN").expect("sodactl path"));
+    assert!(binary.is_absolute());
+    for publication in [
+        Publication::Data,
+        Publication::Refusal,
+        Publication::Partial,
+    ] {
+        check_git_status_publication(publication, Some(&binary)).await;
+    }
+}
+
+async fn check_git_status_publication(publication: Publication, sodactl: Option<&Path>) {
     let a = AgentHttpFixture::new().await;
     let (b, requests) = AgentHttpFixture::with_operator_requests().await;
     let project = b.root.join("project");
@@ -82,18 +99,34 @@ async fn check_git_status_publication(publication: Publication) {
         );
     }
     let partial = matches!(publication, Publication::Partial);
-    let (ack, body) = after_revocation(&a, &caller, partial, observe()).await;
-    assert_eq!(ack, Reply::Running(target));
-    if partial {
-        assert_eq!(&body, b"{");
-        assert!(Reply::parse(&body).is_none());
-    } else {
-        assert_eq!(
-            Reply::parse(&body),
-            Some(Reply::Rejected(Failure::StalePane))
+    if let Some(binary) = sodactl {
+        let call = mcp_tool(
+            binary,
+            &reporter,
+            "paused-git-status",
+            json!({"operation":"git","action":"status"}),
         );
+        let reply = after_revocation(&a, &caller, partial, call).await;
+        let message = if partial {
+            "project file reply is invalid"
+        } else {
+            "stale_pane"
+        };
+        assert_tool_error(&reply, "ProjectGitStatusError", message);
+    } else {
+        let (ack, body) = after_revocation(&a, &caller, partial, observe()).await;
+        assert_eq!(ack, Reply::Running(target));
+        if partial {
+            assert_eq!(&body, b"{");
+            assert!(Reply::parse(&body).is_none());
+        } else {
+            assert_eq!(
+                Reply::parse(&body),
+                Some(Reply::Rejected(Failure::StalePane))
+            );
+        }
+        assert!(pane_git_status::parse_reply(&body).is_none());
     }
-    assert!(pane_git_status::parse_reply(&body).is_none());
     link.stop();
     assert!(owner.wait().await.complete);
     a.finish().await;
