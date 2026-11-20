@@ -426,6 +426,12 @@ async fn held_observation_uses_the_same_physical_slots_without_renewing_login() 
     let f = Fixture::new().await;
     let caller = f.caller();
     let probe = f.cat();
+    let deadline = Instant::now() + IO_TIMEOUT;
+    let mut sample = probe.observation_probe().sample(deadline).unwrap();
+    sample
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let image = sample.into_processes()[0].take_input_image().unwrap();
     let (first, release_first) = Gate::new();
     f.context.resources.gate(first.clone());
     let active_first = f
@@ -446,6 +452,12 @@ async fn held_observation_uses_the_same_physical_slots_without_renewing_login() 
     tokio::time::sleep(Duration::from_millis(3)).await;
     let held = f.context.bind_held(caller, f.request()).unwrap();
     assert!(matches!(f.context.admit(held.clone()), Err(Failure::Busy)));
+    assert!(
+        f.context
+            .confirm_image(image.clone(), Instant::now() + IO_TIMEOUT)
+            .await
+            .is_none()
+    );
     assert_eq!(f.context.resources.in_flight(), 2);
     assert_eq!(
         f.auth.session_last_seen_for_test(&f.session),
@@ -465,12 +477,61 @@ async fn held_observation_uses_the_same_physical_slots_without_renewing_login() 
         .start(probe.observation_probe(), Instant::now() + IO_TIMEOUT)
         .unwrap();
     assert!(matches!(read.wait().await.unwrap(), Read::Snapshot(_)));
+    assert!(
+        f.context
+            .confirm_image(image, Instant::now() + IO_TIMEOUT)
+            .await
+            .is_some()
+    );
     held.check().unwrap();
     let current = f.auth.session_last_seen_for_test(&f.session).unwrap();
     assert_eq!(current, last_seen);
     assert_eq!(current + crate::auth::SESSION_TTL_MS, expiry);
     stop(&probe).await;
     drop(probe);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_positive_image_check_does_not_reach_the_pty() {
+    use sodashitsu_pty::{INPUT_PROOF_FRESHNESS, InputGate, InputWrite};
+    let f = Fixture::new().await;
+    let mut pty = f.cat();
+    let deadline = Instant::now() + IO_TIMEOUT;
+    let mut sampled = pty.observation_probe().sample(deadline).unwrap();
+    sampled.pin_images(deadline).unwrap();
+    let image = sampled.into_processes()[0].take_input_image().unwrap();
+    assert!(image.executable_matches());
+    let (gate, release) = Gate::new();
+    *f.context.resources.confirm_before_lookup.lock().unwrap() = Some(gate.clone());
+    let current = Arc::new(InputGate::default());
+    let context = f.context.clone();
+    assert!(current.prepare_with(move || {
+        let context = context.clone();
+        let image = image.clone();
+        async move { context.confirm_image(image, deadline).await }
+    }));
+    let pending = pty
+        .try_write_split_tracked_when(
+            b"no bytes",
+            b"\r",
+            Duration::from_millis(20),
+            deadline,
+            current,
+            |step| step.perform(),
+        )
+        .unwrap();
+    gate.entered().await;
+    tokio::time::sleep(INPUT_PROOF_FRESHNESS + Duration::from_millis(20)).await;
+    release.send(()).unwrap();
+    assert_eq!(pending.wait().await, InputWrite::Unwritten);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), pty.read())
+            .await
+            .is_err()
+    );
+    stop(&pty).await;
+    drop(pty);
     f.finish().await;
 }
 

@@ -25,6 +25,15 @@ impl Context {
         self.resources.reads()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn confirm_image(
+        &self,
+        image: sodashitsu_pty::ProcessImage,
+        deadline: std::time::Instant,
+    ) -> Option<std::time::Instant> {
+        self.resources.confirm_image(image, deadline).await
+    }
+
     pub(in crate::runtime) fn stop(&self) {
         self.resources.stop();
     }

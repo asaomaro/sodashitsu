@@ -1,5 +1,5 @@
 use super::owned::Master;
-use crate::{Cause, InputGate, InputWrite, InputWriteStep};
+use crate::{Cause, INPUT_PROOF_FRESHNESS, InputGate, InputWrite, InputWriteStep, WritePreflight};
 use std::{
     io,
     sync::{
@@ -119,8 +119,12 @@ async fn write_ready(
     counters: &Counters,
     deadline: Option<Instant>,
 ) -> io::Result<Option<usize>> {
-    write_with(fd, bytes, |fd, bytes| {
-        let tracked_gate = tracked.and_then(|tracked| tracked.gate.as_ref());
+    let tracked_gate = tracked.and_then(|tracked| tracked.gate.as_ref());
+    let prepare = tracked_gate.and_then(|gate| gate.1.get());
+    write_with(fd, bytes, prepare, |fd, bytes, proof| {
+        if matches!(proof, WriteProof::Rejected) {
+            return Ok(None);
+        }
         let mut state = match tracked_gate {
             Some(gate) => match gate.0.lock() {
                 Ok(state) if !state.revoked => Some(state),
@@ -141,7 +145,10 @@ async fn write_ready(
             None => None,
         };
         let mut write = || {
-            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            let now = Instant::now();
+            if deadline.is_some_and(|deadline| now >= deadline)
+                || matches!(proof, WriteProof::Verified(at) if now.duration_since(at) >= INPUT_PROOF_FRESHNESS)
+            {
                 return Ok(None);
             }
             if output_guard.is_some() && rustix::io::ioctl_fionread(fd.get_ref()) != Ok(0) {
@@ -168,14 +175,28 @@ async fn input_deadline(deadline: Option<Instant>) {
         None => std::future::pending().await,
     }
 }
+enum WriteProof {
+    Ordinary,
+    Rejected,
+    Verified(Instant),
+}
+
 async fn write_with<T>(
     fd: &Master,
     bytes: &[u8],
-    mut write: impl FnMut(&Master, &[u8]) -> io::Result<T>,
+    prepare: Option<&WritePreflight>,
+    mut write: impl FnMut(&Master, &[u8], WriteProof) -> io::Result<T>,
 ) -> io::Result<T> {
     loop {
         let mut ready = fd.writable().await?;
-        if let Ok(result) = ready.try_io(|fd| write(fd, bytes)) {
+        let proof = match prepare {
+            Some(prepare) => prepare()
+                .await
+                .map(|at| WriteProof::Verified(Instant::from_std(at)))
+                .unwrap_or(WriteProof::Rejected),
+            None => WriteProof::Ordinary,
+        };
+        if let Ok(result) = ready.try_io(|fd| write(fd, bytes, proof)) {
             match result {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 result => return result,
@@ -370,7 +391,7 @@ mod tests {
         assert_eq!(&bytes, b"RDY!");
         let mut writes = 0;
         let input = b"\xff\0AB";
-        let mut n = write_with(&prepared.writer, input, |fd, bytes| {
+        let mut n = write_with(&prepared.writer, input, None, |fd, bytes, _| {
             writes += 1;
             if writes == 1 {
                 return Err(io::ErrorKind::Interrupted.into());

@@ -175,13 +175,13 @@ impl ObservationSample {
     pub fn processes(&self) -> &[ProcessObservation] {
         &self.processes
     }
-    /// Pin executable paths only for an input observation in its existing bounded worker.
+    /// Pin executable inodes only for input observations in the bounded worker.
     pub fn pin_images(&mut self, deadline: Instant) -> Result<()> {
-        for process in &mut self.processes {
+        for actor in &mut self.processes {
             if Instant::now() >= deadline {
                 return Err(E::Deadline);
             }
-            process.image = Some(Arc::new(process.process.pin_executable()?));
+            actor.image = Some(Arc::new(actor.process.pin_executable()?));
         }
         if Instant::now() >= deadline {
             return Err(E::Deadline);
@@ -201,14 +201,18 @@ impl ObservationSample {
 #[derive(Clone)]
 pub struct ProcessImage {
     process: Arc<proc::Process>,
-    executable: Arc<std::os::fd::OwnedFd>,
+    // Keeping the original inode open prevents a different image reusing its number.
+    _held_executable: Arc<std::os::fd::OwnedFd>,
 }
 
 impl ProcessImage {
-    /// The actor must still be in the sampled group with the pinned executable.
-    pub fn is_current_in(&self, foreground: ForegroundStamp) -> bool {
+    pub fn in_group(&self, foreground: ForegroundStamp) -> bool {
         self.process.in_group(foreground.0)
-            && self.process.matches_pinned_executable(&self.executable)
+    }
+
+    /// Requires a bounded worker. The lookup can access the image's backing filesystem.
+    pub fn executable_matches(&self) -> bool {
+        self.process.check_executable().is_ok()
     }
 }
 
@@ -218,10 +222,10 @@ pub struct ProcessObservation {
     image: Option<Arc<std::os::fd::OwnedFd>>,
 }
 impl ProcessObservation {
-    pub fn take_image(&mut self) -> Option<ProcessImage> {
+    pub fn take_input_image(&mut self) -> Option<ProcessImage> {
         Some(ProcessImage {
             process: self.process.clone(),
-            executable: self.image.take()?,
+            _held_executable: self.image.take()?,
         })
     }
 

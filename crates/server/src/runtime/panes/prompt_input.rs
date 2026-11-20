@@ -86,7 +86,7 @@ impl PromptScope {
         Instant::now() < self.deadline && self.check().is_ok()
     }
 
-    pub(in crate::runtime) async fn observe_idle(&self, hub: &Hub) -> Option<Uuid> {
+    pub(in crate::runtime) async fn observe_idle(&self, hub: &Hub) -> Option<PromptActor> {
         if self.engine != Engine::Claude || !self.eligible() {
             return None;
         }
@@ -103,7 +103,10 @@ impl PromptScope {
         (agent.kind() == Kind::Claude
             && agent.evidence() == Evidence::ScreenIdle
             && self.eligible())
-        .then_some(agent.id())
+        .then(|| PromptActor {
+            id: agent.id(),
+            context,
+        })
     }
 
     fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
@@ -118,9 +121,14 @@ pub(in crate::runtime) struct PromptAgent {
     pub run: BindingRun,
 }
 
+pub(in crate::runtime) struct PromptActor {
+    pub id: Uuid,
+    pub context: Arc<crate::runtime::agents::Context>,
+}
+
 pub(in crate::runtime) struct PromptReadiness {
     pub generation: WaitingGeneration,
-    pub observed: Option<Uuid>,
+    pub observed: Option<PromptActor>,
 }
 
 pub(in crate::runtime::panes) struct Read {
@@ -251,7 +259,7 @@ impl State {
         {
             return Err(Error::Conflict);
         }
-        let (generation, expires) = match job.readiness.observed {
+        let (generation, expires) = match &job.readiness.observed {
             Some(_) if job.scope.engine == Engine::Claude => (
                 slot.report
                     .input_waiting_candidate()

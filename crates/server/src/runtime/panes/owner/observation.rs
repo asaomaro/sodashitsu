@@ -75,7 +75,7 @@ pub(super) struct Observation {
 pub(super) struct IdleActor {
     probe: ObservationProbe,
     foreground: ForegroundStamp,
-    image: ProcessImage,
+    pub image: ProcessImage,
     pub expires: Instant,
 }
 #[cfg(target_os = "linux")]
@@ -84,7 +84,7 @@ impl IdleActor {
         self.probe
             .foreground()
             .is_ok_and(|current| current == self.foreground)
-            && self.image.is_current_in(self.foreground)
+            && self.image.in_group(self.foreground)
     }
 }
 impl Observation {

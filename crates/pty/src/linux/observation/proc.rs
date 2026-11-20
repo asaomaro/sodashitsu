@@ -1,13 +1,13 @@
 use super::{E, Result};
 use rustix::{
     fd::OwnedFd,
-    fs::{self, AtFlags, CWD, Mode, OFlags},
+    fs::{self, AtFlags, Mode, OFlags},
     process::{self, Pid},
 };
 use std::{
     collections::BTreeSet,
     io::Read,
-    os::fd::{AsFd, AsRawFd},
+    os::fd::AsFd,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -241,7 +241,8 @@ impl Process {
         Ok(())
     }
 
-    // Only called by the bounded physical observation worker.
+    /// Keep the inode alive even if the actor execs and its original file is removed.
+    /// This must run in the bounded worker, where following the proc link is allowed.
     pub fn pin_executable(&self) -> Result<OwnedFd> {
         let fd = fs::openat(
             &self.dir,
@@ -255,24 +256,6 @@ impl Process {
         Ok(fd)
     }
 
-    pub fn matches_pinned_executable(&self, fd: &OwnedFd) -> bool {
-        // readlink on these procfs magic links formats the kernel's existing
-        // path for each image. Neither step looks up that path on disk.
-        let mut current = [0; FILE_BYTES];
-        let mut pinned = [0; FILE_BYTES];
-        let fixed = format!("/proc/self/fd/{}", fd.as_raw_fd());
-        let Ok(current_len) = fs::readlinkat_raw(&self.dir, "exe", &mut current[..]) else {
-            return false;
-        };
-        let Ok(pinned_len) = fs::readlinkat_raw(CWD, fixed, &mut pinned[..]) else {
-            return false;
-        };
-        current_len > 0
-            && current_len < FILE_BYTES
-            && current_len == pinned_len
-            && current[..current_len] == pinned[..pinned_len]
-            && !current[..current_len].ends_with(b" (deleted)")
-    }
     pub fn in_group(&self, group: u32) -> bool {
         self.stat.pgrp == group
             && i32::try_from(self.stat.pid)
@@ -280,6 +263,7 @@ impl Process {
                 .and_then(Pid::from_raw)
                 .and_then(|pid| process::getpgid(Some(pid)).ok())
                 .is_some_and(|current| current.as_raw_pid() as u32 == group)
+            && fs::readlinkat_raw(&self.dir, "exe", &mut [0; 1][..]).is_ok()
     }
 
     pub fn children(&self, budget: &mut Budget<'_>) -> Result<Vec<u32>> {

@@ -96,7 +96,10 @@ pub struct ProcessImage {
     _private: (),
 }
 impl ProcessImage {
-    pub fn is_current_in(&self, _foreground: ForegroundStamp) -> bool {
+    pub fn in_group(&self, _foreground: ForegroundStamp) -> bool {
+        false
+    }
+    pub fn executable_matches(&self) -> bool {
         false
     }
 }
@@ -135,7 +138,7 @@ impl ObservationSample {
     }
 }
 impl ProcessObservation {
-    pub fn take_image(&mut self) -> Option<ProcessImage> {
+    pub fn take_input_image(&mut self) -> Option<ProcessImage> {
         None
     }
     pub fn executable_name(&self) -> Option<&str> {

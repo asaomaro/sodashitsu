@@ -152,3 +152,51 @@ Traceback (most recent call last):
     raise Empty
 _queue.Empty
 ```
+
+## 全タスクの点検後の再検証
+
+実PTYのペインで同じパスを別inodeに置き換え、同じPIDと前面グループで実行し直した。デバイス番号とinodeの照合を外すと、旧担当への本文とEnterがカーネルに届いた。
+
+```text
+failures:
+
+---- linux::observation::tests::unchanged_executable_path_does_not_authorize_a_new_inode stdout ----
+
+thread 'linux::observation::tests::unchanged_executable_path_does_not_authorize_a_new_inode' (3455319) panicked at crates/pty/src/linux/observation/tests.rs:265:5:
+assertion `left == right` failed
+  left: Written(10)
+ right: Unwritten
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::observation::tests::unchanged_executable_path_does_not_authorize_a_new_inode
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```
+
+本文の書き込み前とEnter前にそれぞれ物理照合を行い、100msを過ぎた照合を使わない。本文のあと二度目の照合に失敗すると実端末の受信が本文だけで終わる。プロトコル、担当観測、PTYの実行は合計144件成功した。
+
+肯定結果が返る照合を意図的に120ms以上停止した。開始時刻を使う修正を戻すと本文とEnterが届いた。
+
+```text
+failures:
+
+---- runtime::agents::tests::slow_positive_image_check_does_not_reach_the_pty stdout ----
+
+thread 'runtime::agents::tests::slow_positive_image_check_does_not_reach_the_pty' (3467294) panicked at crates/server/src/runtime/agents/tests.rs:527:5:
+assertion `left == right` failed
+  left: Written(9)
+ right: Unwritten
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::agents::tests::slow_positive_image_check_does_not_reach_the_pty
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 875 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

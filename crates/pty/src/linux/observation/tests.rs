@@ -180,7 +180,7 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
     assert!(!before.processes()[0].same_process(&after.processes()[0]));
 
     let foreground = before.foreground();
-    let old_image = before.into_processes()[0].take_image().unwrap();
+    let old_image = before.into_processes()[0].take_input_image().unwrap();
     let receipt = pty
         .try_write_split_tracked_when(
             b"old image",
@@ -190,7 +190,8 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
             Arc::new(crate::InputGate::default()),
             move |write| {
                 if probe.foreground().ok() == Some(foreground)
-                    && old_image.is_current_in(foreground)
+                    && old_image.in_group(foreground)
+                    && old_image.executable_matches()
                 {
                     write.perform()
                 } else {
@@ -207,6 +208,75 @@ async fn same_pid_exec_changes_agent_identity_but_keeps_the_owned_root_pin() {
     );
     finish(&mut pty).await;
 }
+#[tokio::test]
+async fn unchanged_executable_path_does_not_authorize_a_new_inode() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let actor = home.0.join("actor");
+    let replacement = home.0.join("replacement");
+    std::fs::copy("/bin/sh", &actor).unwrap();
+    std::fs::copy("/bin/bash", &replacement).unwrap();
+    let mut pty = Pty::spawn(home.spec(actor.to_str().unwrap(), &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let mut observed = sample(&probe);
+    observed
+        .pin_images(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let foreground = observed.foreground();
+    let image = observed.into_processes()[0].take_input_image().unwrap();
+    let exe_link = format!("/proc/{}/exe", pty.pid());
+    assert_eq!(std::fs::read_link(&exe_link).unwrap(), actor);
+    assert!(image.executable_matches());
+
+    std::fs::rename(&replacement, &actor).unwrap();
+    pty.try_write(b"PS1='REPLACED> '; export PS1; exec \"$HOME/actor\" --noprofile --norc -i\n")
+        .unwrap();
+    until(&mut pty, "REPLACED> ").await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while std::fs::read_link(&exe_link).unwrap() != actor {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(probe.foreground().unwrap(), foreground);
+    assert!(image.in_group(foreground));
+    let original = rustix::fs::fstat(image._held_executable.as_ref()).unwrap();
+    assert_eq!(original.st_nlink, 0);
+    let current = rustix::fs::stat(&actor).unwrap();
+    assert_ne!(
+        (original.st_dev, original.st_ino),
+        (current.st_dev, current.st_ino)
+    );
+
+    let gate = Arc::new(crate::InputGate::default());
+    assert!(gate.prepare_with(move || {
+        let image = image.clone();
+        async move { image.executable_matches().then(Instant::now) }
+    }));
+    let received = pty
+        .try_write_split_tracked_when(
+            b"old actor",
+            b"\n",
+            Duration::from_millis(25),
+            Instant::now() + Duration::from_secs(2),
+            gate,
+            move |write| {
+                if probe.foreground().ok() == Some(foreground) {
+                    write.perform()
+                } else {
+                    Ok(None)
+                }
+            },
+        )
+        .unwrap()
+        .wait()
+        .await;
+    assert_eq!(received, crate::InputWrite::Unwritten);
+    finish(&mut pty).await;
+}
+
 #[tokio::test]
 async fn unchanged_foreground_rejects_a_live_actor_that_left_its_group() {
     let _serial = super::super::SERIAL.lock().await;
@@ -237,8 +307,8 @@ else:
         .into_iter()
         .find(|actor| actor.pid() != pty.pid())
         .unwrap();
-    let image = actor.take_image().unwrap();
-    assert!(image.is_current_in(foreground));
+    let image = actor.take_input_image().unwrap();
+    assert!(image.in_group(foreground));
     let pid = rustix::process::Pid::from_raw(actor.pid() as i32).unwrap();
     rustix::process::kill_process(pid, rustix::process::Signal::USR1).unwrap();
     until(&mut pty, "ACTOR_LEFT").await;
@@ -252,7 +322,7 @@ else:
             Instant::now() + Duration::from_secs(2),
             Arc::new(crate::InputGate::default()),
             move |write| {
-                if probe.foreground().ok() == Some(foreground) && image.is_current_in(foreground) {
+                if probe.foreground().ok() == Some(foreground) && image.in_group(foreground) {
                     write.perform()
                 } else {
                     Ok(None)

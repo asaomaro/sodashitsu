@@ -135,7 +135,7 @@ impl Tracker {
             Selection::Selected(kind, process) => (kind, process),
         };
         let expires = captured + lifetime;
-        let mut image = process.take_image().map(|image| (image, expires));
+        let mut image = process.take_input_image().map(|image| (image, expires));
         let id = match &self.current {
             Some(current)
                 if current.foreground == foreground

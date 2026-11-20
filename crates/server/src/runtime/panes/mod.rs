@@ -8,7 +8,7 @@ mod owner;
 mod question;
 pub(crate) mod render;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use hub::prompt_input::{PromptReadiness, PromptScope};
+pub(in crate::runtime) use hub::prompt_input::{PromptActor, PromptReadiness, PromptScope};
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use question::{QuestionAuthor, QuestionOrigin};
 mod snapshot;

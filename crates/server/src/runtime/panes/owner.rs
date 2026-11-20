@@ -45,7 +45,7 @@ enum Control {
 pub(super) struct PromptInput {
     pub scope: Arc<super::PromptScope>,
     pub current: Arc<InputGate>,
-    pub observed: Option<uuid::Uuid>,
+    pub observed: Option<super::PromptActor>,
     pub bytes: Vec<u8>,
     pub deadline: Instant,
     pub verify: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>,
@@ -615,12 +615,22 @@ impl PromptVerification {
                     return Err(Error::Busy);
                 }
                 input.scope.check()?;
-                let foreground = match input.observed {
-                    Some(id) if terminal.next_deadline().is_none() => {
+                let foreground = match &input.observed {
+                    Some(actor) if terminal.next_deadline().is_none() => {
                         let observed = observation
-                            .idle_claude(id, terminal)
+                            .idle_claude(actor.id, terminal)
                             .ok_or(Error::Conflict)?;
                         if !pty.guard_unwritten_output(&input.current) {
+                            return Err(Error::Conflict);
+                        }
+                        let context = actor.context.clone();
+                        let image = observed.image.clone();
+                        let expires = input.deadline.min(observed.expires);
+                        if !input.current.prepare_with(move || {
+                            let context = context.clone();
+                            let image = image.clone();
+                            async move { context.confirm_image(image, expires).await }
+                        }) {
                             return Err(Error::Conflict);
                         }
                         Some(observed)

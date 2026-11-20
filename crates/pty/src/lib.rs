@@ -19,9 +19,23 @@ pub use unsupported::{
     ProcessObservation, Pty,
 };
 
+/// Maximum age of a physical check at the nonblocking write.
+pub const INPUT_PROOF_FRESHNESS: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Orders revocation with an actual nonblocking tracked write.
 #[derive(Default)]
-pub struct InputGate(std::sync::Mutex<InputState>);
+pub struct InputGate(
+    std::sync::Mutex<InputState>,
+    #[cfg(all(feature = "process", target_os = "linux"))] std::sync::OnceLock<WritePreflight>,
+);
+
+#[cfg(all(feature = "process", target_os = "linux"))]
+type WritePreflight = Box<
+    dyn Fn() -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Option<std::time::Instant>> + Send>,
+        > + Send
+        + Sync,
+>;
 
 #[derive(Default)]
 struct InputState {
@@ -33,6 +47,16 @@ struct InputState {
 }
 
 impl InputGate {
+    /// Run an optional bounded proof after readiness and before locking the write.
+    #[cfg(all(feature = "process", target_os = "linux"))]
+    pub fn prepare_with<F, T>(&self, prepare: F) -> bool
+    where
+        F: Fn() -> T + Send + Sync + 'static,
+        T: std::future::Future<Output = Option<std::time::Instant>> + Send + 'static,
+    {
+        self.1.set(Box::new(move || Box::pin(prepare()))).is_ok()
+    }
+
     pub fn revoke(&self) {
         if let Ok(mut state) = self.0.lock() {
             state.revoked = true;

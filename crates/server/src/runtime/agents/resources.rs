@@ -24,6 +24,8 @@ pub(in crate::runtime) struct Resources {
     #[cfg(all(test, target_os = "linux"))]
     gate: Mutex<Option<Arc<super::tests::Gate>>>,
     #[cfg(all(test, target_os = "linux"))]
+    pub(super) confirm_before_lookup: Mutex<Option<Arc<super::tests::Gate>>>,
+    #[cfg(all(test, target_os = "linux"))]
     after_sample: Mutex<Option<Arc<super::tests::Gate>>>,
     #[cfg(all(test, target_os = "linux"))]
     reads: std::sync::atomic::AtomicUsize,
@@ -49,6 +51,8 @@ impl Resources {
             stopped: AtomicBool::new(false),
             #[cfg(all(test, target_os = "linux"))]
             gate: Mutex::new(None),
+            #[cfg(all(test, target_os = "linux"))]
+            confirm_before_lookup: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
             after_sample: Mutex::new(None),
             #[cfg(all(test, target_os = "linux"))]
@@ -85,6 +89,46 @@ impl Resources {
             resources: self.clone(),
         }))
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn confirm_image(
+        self: &Arc<Self>,
+        image: sodashitsu_pty::ProcessImage,
+        deadline: Instant,
+    ) -> Option<Instant> {
+        let lease = self.reserve().ok()?;
+        let timeout = deadline.checked_duration_since(Instant::now())?;
+        let files = self.files.clone();
+        #[cfg(test)]
+        let before_lookup = self.confirm_before_lookup.lock().ok()?.take();
+        let work = self
+            .pool
+            .start(timeout.min(IO_TIMEOUT), move |ctx| {
+                let _namespace = files;
+                let mut guard = WorkerGuard {
+                    resources: lease.resources.clone(),
+                    complete: false,
+                };
+                ctx.ensure_live()?;
+                // A slow lookup can have chosen the old image before it blocked.
+                let started = Instant::now();
+                #[cfg(test)]
+                if let Some(before_lookup) = before_lookup {
+                    before_lookup.enter(ctx);
+                }
+                let matched = image.executable_matches()
+                    && started.elapsed() < sodashitsu_pty::INPUT_PROOF_FRESHNESS;
+                ctx.ensure_live()?;
+                guard.complete = true;
+                drop(lease);
+                Ok(matched.then_some(started))
+            })
+            .ok()?;
+        match work.wait().await {
+            Outcome::Finished(Ok(matched)) => matched,
+            _ => None,
+        }
+    }
+
     pub(in crate::runtime) fn in_flight(&self) -> usize {
         self.pool.in_flight()
     }

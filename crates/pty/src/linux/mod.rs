@@ -581,6 +581,41 @@ mod tests {
             InputWrite::Unwritten
         );
 
+        let expired_proof = Arc::new(InputGate::default());
+        assert!(
+            expired_proof.prepare_with(|| async { Some(Instant::now() - Duration::from_secs(1)) })
+        );
+        let expired = pty
+            .try_write_split_tracked_when(
+                b"old proof",
+                b"\r",
+                Duration::from_millis(50),
+                Instant::now() + Duration::from_secs(2),
+                expired_proof,
+                |step| step.perform(),
+            )
+            .unwrap();
+        assert_eq!(expired.wait().await, InputWrite::Unwritten);
+
+        let replace = Arc::new(InputGate::default());
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        assert!(replace.prepare_with(move || {
+            let first = calls.fetch_add(1, Ordering::Relaxed) == 0;
+            async move { first.then(Instant::now) }
+        }));
+        let changed = pty
+            .try_write_split_tracked_when(
+                b"replace",
+                b"\r",
+                Duration::from_millis(100),
+                Instant::now() + Duration::from_secs(2),
+                replace,
+                |step| step.perform(),
+            )
+            .unwrap();
+        receive(&mut pty, b"replace").await;
+        assert_eq!(changed.wait().await, InputWrite::Partial(7));
+
         let current = Arc::new(InputGate::default());
         assert!(pty.guard_unwritten_output(&current));
         let last = pty

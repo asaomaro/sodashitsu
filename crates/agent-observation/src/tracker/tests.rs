@@ -174,7 +174,7 @@ async fn ordinary_observation_keeps_uuid_but_cannot_extend_an_input_image() {
         .unwrap();
     let id = ready.agent().unwrap().id();
     let (foreground, image, expires) = tracker.actor_of(id, Kind::Claude, Instant::now()).unwrap();
-    assert!(image.is_current_in(foreground));
+    assert!(image.in_group(foreground));
 
     let normal = observe(&mut tracker, &probe, None);
     assert_eq!(normal.agent().unwrap().id(), id);
