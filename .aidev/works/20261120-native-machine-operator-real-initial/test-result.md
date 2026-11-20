@@ -20,3 +20,7 @@ Linuxの実PTYで本文を読み出してから通常入力を投入した。子
 - 旧版の配布用バイナリでは、両SDKの初回入力とBのsent、Claude CodeのSessionStart・UserPromptSubmit・Notificationを観測した。次のUserPromptSubmitとモデル入力は79秒以内に現れず、実モデル受領の試験が失敗した。
 - 実Codexへの初回引数を省いたコピーでは、15秒間ユーザー入力を受けず失敗した。別のコピーでMCPの設定を維持し案内名だけを変更すると「initial guide must name the configured MCP」で失敗した。
 - 指定したエンジン実行ファイルが無い場合、実入力のsmokeはビルド前に終了コード1を返した。
+
+## 配布用の実行確認 R1
+
+`9bffa304fbf7dfc51659e0cd4a61511efd3ae980` を外部worktreeに置き、独立したtargetと専用HOMEで確認した。Rust計65件、実エンジン入力2系統、既存の実OpenSSHによる連続追加指示とMCP実起動の2系統が通った。Codex・Claude Codeで両SDKからの4件の初回ユーザーメッセージ、各runの設定と一致するMCP名を照合した。Claude Codeは両SDKで公式フックの後に次のユーザーメッセージを受け取り、固定した指示の本文とID、sent、再受付の一意性を確認した。Rustには実PTYでの手入力、待機失効、ペースト形式、時間、結果を含む。通常のsmoke設定52本を復元し、外部worktreeの追跡ファイルは変更なし。Linuxのprocess機能を無効にしたPTYパッケージのcheckも通過した。 [集計](external-real-initial-r1.json) [生出力](external-real-initial-r1.log)

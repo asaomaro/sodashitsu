@@ -170,7 +170,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T7.10 | Codex・Claude Codeに同梱MCPを自動登録 | 受入済 | [検証](../20261120-native-machine-operator-engine-mcp/test-result.md) |
 | T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 受入済 | [検証](../20261120-native-machine-operator-project-skill-mcp/test-result.md) |
 | T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 受入済 | 両SDKの4実PTYと実OpenSSHで共有・版競合・領域差し替え・返信喪失・失効を確認した。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md) |
-| T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 部分受入 | 待機検出とPTY書込みは受入済み。両実エンジンが入力として受領したことを長時間待機も含めて検証する。 [検証1](../20261119-native-agent-input-readiness/test-result.md) [検証2](../20261119-native-machine-operator-prompt-input/test-result.md) |
+| T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 部分受入 | 両SDKでClaude Code・Codexの初回指示と、Claude Codeの現行待機通知中の追加指示が実モデル経路へ届いた。長時間待機とCodexの自動追加入力が残る。 [検証](../20261120-native-machine-operator-real-initial/test-result.md) |
 | T7.14 | 拡張と専用デスクトップの接続 | 未受入 | 表示・通知等をT10の実デスクトップに結線し、認可・切断・終了を確認する。 |
 | T7.15 | プラグインアプリの画面・操作とplugin CLI | 受入済 | T8のpluginCLIに対応。操作の一覧・実行・結果照会まで。[検証](../20261116-native-plugin-applications/test-result.md) |
 | T7.16 | 拡張の成果物登録・取得とVue導線 | 受入済 | [検証](../20261117-native-extension-artifacts/test-result.md) |
@@ -378,3 +378,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T7で、CLIと担当MCPから固定Bの規約・スキル・付属資料を参照できるようにした。** 両SDKと実OpenSSHの4実PTYで、Aのルートとcwd、Bの親・隣接・HOMEに異なる規約やスキルを置き、固定Bの本文と版を両入口で照合した。Aは同じ担当の一覧と読取りを公開完了まで順序付け、Bはエンコード後の最終認可とI/Oの確認でカタログを更新する。配布用 `deb1065` はRust284件・Node.js SDK14件・実OpenSSH4シナリオ・実エンジンのツール検出2件、修正 `a7fb4cd` はRust38件・実OpenSSHと4実PTYが通過。最終独立再レビューの残指摘は0件。作業メモ、実エンジンの対話入力、デスクトップ連携を続ける。 [検証記録](../20261120-native-machine-operator-project-skill-mcp/test-result.md)
 
 **T7で、担当MCPから固定Bの作業メモを受け入れた。** 接続先の元ペインで保存領域を固定し、通常の作業メモと同じ版・サイズ・保存処理を使う。両SDKの実OpenSSHで新規保存と更新の競合を発生させ、別接続の読み取りでBの物理I/O二枠が同時に占有されたことを確認した。領域の差し替えとリンクを拒否し、返信が失われたときは再送せずに読み戻す。メモの受入で詳細67件のうち38件が受入済み。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md)
+
+**T7で、Claude CodeとCodexの初回指示、Claude Codeの待機通知中の追加指示を受け入れた。** RustとNode.js両SDKの4つの実runで、現在のMCP登録と初回指示をモデル入力で照合した。Claude Codeの2件は、公式フックの後に次のモデル入力も受け取った。入力の形式はTypeScript版の現行ペーストモードと1秒後のEnterを参照した。手入力の受付時は古い待機での確定を防ぐ。長時間待機とCodexの自動追加入力を検証に残すため、T7.13と総数38/67は部分受入のままとする。 [検証](../20261120-native-machine-operator-real-initial/test-result.md)
