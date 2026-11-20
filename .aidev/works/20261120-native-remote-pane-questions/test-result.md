@@ -121,3 +121,24 @@ Timeout:  8000ms
 修正後はLinuxの隔離releaseバイナリ `ae722f68`、実OpenSSH、実CLI、Chromiumで34.5秒、1件成功。AとBの固有の質問、30KiBの回答、端末入力への混入なし、確定前の実SSH切断から同じ保留へ回答、確定応答だけを失った後の旧ID拒否、取消と期限、BのCLI切断、Bの画面からAへ戻ったあとの `no_screen`、元ペイン停止時の保留消失を観測した。
 
 横断点検後のChromium試験は47.6秒、1件成功。実ブラウザーの一覧・本文・発信元を質問IDとrunで照合し、Aで片方だけログアウトしたときのBの旧画面消失、旧Cookieでの401、別のA画面の継続、新しい接続での同じBの保留とCLI回答を確認した。元ペインの停止で呼出元のプロセスも消える場合があるため、実ペインと別に生き残るBの認証済み `pane.sock` を追加試験し、実ソケットから `{"status":"cancelled","reason":"pane_ended"}` を一行受信した。質問関連Rust試験19件とVue型検査が成功した。
+
+## 配布版の全試験で見つかった既存試験の競合
+
+隔離した `9b60339c` では、接続先ブラウザー6件とローカル質問ブラウザー7件を通過した後、全Rust試験のうち子プロセスの終了を `/proc` で読む既存試験が一度失敗した。対象となる `runtime/project_exec` と `crates/pty` は今回の変更前後で一致している。単独再実行は成功した。子を起こして `/proc/<pid>/stat` を開き、子を終了してから読み取る別試行では `ESRCH` を再現した。現行Rustではこのerrnoは `ErrorKind::Uncategorized` になる。
+
+```text
+thread 'runtime::project_exec::broker::tests::normal_exit_stops_same_group_pipe_holder_and_reuses_slot' (197428) panicked at crates/server/src/runtime/project_exec/broker/tests.rs:324:21:
+assertion `left == right` failed
+  left: Uncategorized
+ right: NotFound
+
+test result: FAILED. 902 passed; 1 failed; 8 ignored; 0 measured; 0 filtered out; finished in 214.10s
+smoke: fail (exit 101, 3 本)
+```
+
+```text
+procfs read after exit: errno=3 name=ESRCH No such process
+kind=Uncategorized errno=Some(3) previous=false fixed=true
+```
+
+消失を示す `ENOENT` と `ESRCH` の両方を認めるよう、試験の `/proc` の判定を修正した。親プロセスのreap、後続プロセスの停止、次の実行枠の検証は現在も同じ試験で行う。

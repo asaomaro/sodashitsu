@@ -321,7 +321,12 @@ async fn normal_exit_stops_same_group_pipe_holder_and_reuses_slot() {
                 Ok(stat) if stat.rsplit_once(") ").unwrap().1.as_bytes()[0] == b'Z' => break,
                 Ok(_) => tokio::time::sleep(Duration::from_millis(10)).await,
                 Err(error) => {
-                    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+                    // procfs can lose the process between opening stat and reading it.
+                    assert!(
+                        error.kind() == std::io::ErrorKind::NotFound
+                            || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()),
+                        "could not observe the pipe holder: {error}"
+                    );
                     break;
                 }
             }
