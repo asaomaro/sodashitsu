@@ -1515,7 +1515,7 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
         })
         .await
         .unwrap();
-    failed_edit_open_keeps_its_lease_until_physical_join(&a, &caller, Arc::new(run)).await;
+    failed_project_open_keeps_its_lease_until_physical_join(&a, &caller, Arc::new(run)).await;
     let a_file = a
         .config
         .state_dir
@@ -1795,18 +1795,36 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
     b.finish().await;
 }
 
-async fn failed_edit_open_keeps_its_lease_until_physical_join(
+async fn failed_project_open_keeps_its_lease_until_physical_join(
     a: &AgentHttpFixture,
     caller: &CallerGrant,
     run: Arc<crate::runtime::panes::BindingRun>,
 ) {
     use crate::runtime::machines::proxy::OperatorFailure;
     use sodashitsu_machines::control::{Control, OPERATOR_REQUESTS_CAPABILITY};
-    use sodashitsu_tasks::machine_operator::{Claim, project_edit};
+    use sodashitsu_tasks::machine_operator::{Claim, project_edit, project_git_status};
     use sodashitsu_workspace_files as files;
 
     let service = a.server.shared.machines.get().unwrap();
-    for expires_first in [true, false] {
+    enum Request {
+        Save { expires_first: bool },
+        GitStatus,
+    }
+    for operation in [
+        Request::Save {
+            expires_first: true,
+        },
+        Request::Save {
+            expires_first: false,
+        },
+        Request::GitStatus,
+    ] {
+        let expires_first = matches!(
+            operation,
+            Request::Save {
+                expires_first: true
+            }
+        );
         let (entered, joining) = oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
         let ((link, mut owner, mut remote), _) = raw_with_capabilities(
@@ -1837,36 +1855,51 @@ async fn failed_edit_open_keeps_its_lease_until_physical_join(
         let caller = caller.clone();
         let run = run.clone();
         let request_id = || Id::parse(&id().to_string()).unwrap();
-        let request = project_edit::Request {
-            scope: project_edit::Scope {
-                workspace_id: request_id(),
-                request_id: request_id(),
-                run_id: request_id(),
-            },
-            claim: Claim::new([88; 32]).unwrap(),
-            operation: project_edit::Operation::Save {
-                path: files::FilePath::parse("note").unwrap(),
-                document_id: files::Id::parse(&id().to_string()).unwrap(),
-                version: files::Version::of(b"before"),
-                text: files::Text::parse("draft").unwrap(),
-            },
-        };
         let wait = if expires_first {
             Duration::from_millis(350)
         } else {
             WAIT
         };
-        let saving = tokio::spawn(async move {
-            relay
-                .operator_project_edit(
-                    &pin,
-                    &caller,
-                    request,
-                    permit,
-                    tokio::time::Instant::now() + wait,
-                    run,
-                )
-                .await
+        let exchange = tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + wait;
+            let claim = Claim::new([88; 32]).unwrap();
+            match operation {
+                Request::Save { .. } => {
+                    let request = project_edit::Request {
+                        scope: project_edit::Scope {
+                            workspace_id: request_id(),
+                            request_id: request_id(),
+                            run_id: request_id(),
+                        },
+                        claim,
+                        operation: project_edit::Operation::Save {
+                            path: files::FilePath::parse("note").unwrap(),
+                            document_id: files::Id::parse(&id().to_string()).unwrap(),
+                            version: files::Version::of(b"before"),
+                            text: files::Text::parse("draft").unwrap(),
+                        },
+                    };
+                    relay
+                        .operator_project_edit(&pin, &caller, request, permit, deadline, run)
+                        .await
+                        .map(|_| ())
+                }
+                Request::GitStatus => {
+                    let request = project_git_status::Request {
+                        query: project_git_status::Query {
+                            workspace_id: request_id(),
+                            request_id: request_id(),
+                            run_id: request_id(),
+                            read_id: request_id(),
+                        },
+                        claim,
+                    };
+                    relay
+                        .operator_project_git_status(&pin, &caller, request, permit, deadline, run)
+                        .await
+                        .map(|_| ())
+                }
+            }
         });
         assert!(
             matches!(remote.read().await.control(), Ok(Control::Open { realm_id, kind: ChannelKind::OperatorRequests, .. }) if realm_id == realm)
@@ -1874,7 +1907,7 @@ async fn failed_edit_open_keeps_its_lease_until_physical_join(
         if !expires_first {
             link.stop();
         }
-        let result = tokio::time::timeout(WAIT, saving).await.unwrap().unwrap();
+        let result = tokio::time::timeout(WAIT, exchange).await.unwrap().unwrap();
         if expires_first {
             assert!(matches!(
                 result,
@@ -1897,7 +1930,7 @@ async fn failed_edit_open_keeps_its_lease_until_physical_join(
             )
             .await
             .is_err(),
-            "an accepted OPEN still owns the save lease while the physical link is joining"
+            "an accepted OPEN still owns its project lease while the physical link is joining"
         );
         release.send(()).unwrap();
         assert!(owner.wait().await.complete);

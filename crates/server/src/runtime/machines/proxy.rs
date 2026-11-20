@@ -253,6 +253,7 @@ impl Relay {
         let job = Job {
             owner: self.clone(),
             permit: Some(permit),
+            project_read_lease,
             settled: false,
         };
         if *self.stop.borrow() {
@@ -260,16 +261,13 @@ impl Relay {
             return Err(Error::Closed);
         }
         let deadline = Instant::now() + DEADLINE;
-        let deadline = project_read_lease
+        let deadline = job
+            .project_read_lease
             .as_ref()
             .map_or(deadline, |lease| lease.deadline.min(deadline));
         let (reply, observer) = oneshot::channel();
         tokio::spawn(async move {
-            let _project_read_lease = project_read_lease;
-            let settled = forward(
-                &job.owner, scope, caller, request, exchange, deadline, reply,
-            )
-            .await;
+            let settled = forward(&job, scope, caller, request, exchange, deadline, reply).await;
             job.finish(settled);
         });
         Ok(observer)
@@ -278,6 +276,7 @@ impl Relay {
 struct Job {
     owner: Arc<Relay>,
     permit: Option<OwnedSemaphorePermit>,
+    project_read_lease: Option<ProjectReadLease>,
     settled: bool,
 }
 impl Job {
@@ -290,6 +289,7 @@ impl Drop for Job {
         if !self.settled {
             self.owner.complete.store(false, Ordering::Release);
         }
+        drop(self.project_read_lease.take());
         drop(self.permit.take());
         self.owner.changed.notify_waiters();
     }
@@ -322,7 +322,7 @@ async fn cancelled(
 }
 
 async fn forward(
-    owner: &Arc<Relay>,
+    job: &Job,
     scope: Scope,
     caller: CallerGrant,
     request: Request<Body>,
@@ -330,6 +330,7 @@ async fn forward(
     deadline: Instant,
     reply: oneshot::Sender<Outcome>,
 ) -> bool {
+    let owner = &job.owner;
     if let Err(error) = exchange.authorize(owner, &scope, &caller) {
         let _ = reply.send(Err(Failure::Before(error)));
         return true;
@@ -391,7 +392,7 @@ async fn forward(
         Ok(stream) => stream,
         Err(error) => {
             let _ = reply.send(Err(Failure::Before(error)));
-            return !project_save || scope.failed_open_drained(error).await;
+            return job.project_read_lease.is_none() || scope.failed_open_drained(error).await;
         }
     };
     let retired = stream.retired();

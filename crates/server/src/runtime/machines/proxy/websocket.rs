@@ -37,6 +37,7 @@ impl Relay {
         let job = Job {
             owner: self.clone(),
             permit: Some(permit),
+            project_read_lease: None,
             // Ownership of B's stream begins only after the actual A upgrade.
             settled: true,
         };
