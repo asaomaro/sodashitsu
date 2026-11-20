@@ -241,6 +241,44 @@ async fn live_deadline_keeps_captured_output_and_reaps_child() {
 }
 
 #[tokio::test]
+async fn normal_exit_stops_same_group_pipe_holder_and_reuses_slot() {
+    let dir = TestDir::new();
+    let exec = executor(&dir);
+    let mut work = request(&dir.0, "", r#"
+        /bin/sh -c 'printf "%s" "$$" > holder; /usr/bin/touch holding; /bin/sleep 3; /usr/bin/touch leaked' &
+        while [ ! -f holding ]; do /bin/sleep .01; done
+        printf '%s' "$$"; printf 'exit-with-holder' >&2
+        exit 29
+    "#).await;
+    work.timeout = Duration::from_secs(1);
+    let result = exec.start(work).unwrap().wait().await.unwrap();
+    assert_eq!(result.termination, Termination::Exited(29));
+    assert_eq!(result.stderr.text, "exit-with-holder");
+    assert_child_reaped(result.stdout.text.parse().unwrap());
+
+    // The worker is the direct shell's parent. Another process owns the
+    // killed background shell's eventual wait, so a zombie also proves exit.
+    let holder: u32 = fs::read_to_string(dir.0.join("holder"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let stat = format!("/proc/{holder}/stat");
+    match fs::read_to_string(stat) {
+        Ok(stat) => assert_eq!(stat.rsplit_once(") ").unwrap().1.as_bytes()[0], b'Z'),
+        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
+    }
+    assert!(!dir.0.join("leaked").exists());
+    assert_eq!(exec.pool.in_flight(), 0);
+    let again = exec
+        .start(request(&dir.0, "", "exit 0").await)
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    assert_eq!(again.termination, Termination::Exited(0));
+}
+
+#[tokio::test]
 async fn accepted_stop_after_collection_keeps_both_outputs_and_matches_settlement() {
     let dir = TestDir::new();
     let exec = executor(&dir);
