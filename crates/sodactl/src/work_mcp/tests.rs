@@ -154,6 +154,37 @@ fn malformed_frames_are_bounded_and_cannot_turn_into_requests() {
 }
 
 #[test]
+fn oversized_unterminated_frames_report_once_without_dispatching() {
+    let save = tool_call(
+        10,
+        "remote_work",
+        json!({
+            "operation":"edit","action":"save","path":"notes.md","document_id":EXEC_ID,
+            "version":"a".repeat(64),"text":"a".repeat(INPUT_BYTES),
+        }),
+    );
+    let init = initialize(json!(1), PROTOCOL);
+    let ready = notice("notifications/initialized");
+    let prefix = format!("{init}\n{ready}\n");
+    for (tail, invalid) in [
+        (" ".repeat(INPUT_BYTES), false),
+        (format!("{}\r", " ".repeat(INPUT_BYTES)), false),
+        (" ".repeat(INPUT_BYTES + 1), true),
+        (format!("{}\r", " ".repeat(INPUT_BYTES + 1)), true),
+        (save.to_string(), true),
+        (" ".repeat(SAVE_INPUT_BYTES + 1), true),
+    ] {
+        let input = format!("{prefix}{tail}");
+        let replied = responses(input.as_bytes());
+        assert_eq!(replied.len(), 1 + usize::from(invalid));
+        assert_eq!(replied[0]["id"], 1);
+        if invalid {
+            assert_eq!(replied[1], INVALID_FRAME.reply(Value::Null));
+        }
+    }
+}
+
+#[test]
 fn structural_limits_and_utf8_id_bytes_hold_across_frames() {
     let mut deep = json!({});
     for _ in 0..=LIMITS.max_depth {

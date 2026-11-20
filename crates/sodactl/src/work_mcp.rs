@@ -200,6 +200,9 @@ fn serve(
     loop {
         let bytes = input.read(&mut chunk)?;
         if bytes == 0 {
+            if lines.pending_line_bytes() > INPUT_BYTES {
+                write_frame(&mut output, &INVALID_FRAME.reply(Value::Null))?;
+            }
             return Ok(());
         }
         lines.push(&chunk[..bytes]);
@@ -207,12 +210,16 @@ fn serve(
             let Some(reply) = session.handle(item, &mut exchange) else {
                 continue;
             };
-            let response = document::encode(&reply, LIMITS).map_err(io::Error::other)?;
-            output.write_all(response.as_bytes())?;
-            output.write_all(b"\n")?;
-            output.flush()?;
+            write_frame(&mut output, &reply)?;
         }
     }
+}
+
+fn write_frame(output: &mut impl Write, reply: &Value) -> io::Result<()> {
+    let response = document::encode(reply, LIMITS).map_err(io::Error::other)?;
+    output.write_all(response.as_bytes())?;
+    output.write_all(b"\n")?;
+    output.flush()
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {

@@ -69,6 +69,12 @@ impl LineReader {
             n.saturating_add(s.data.len() - s.position)
         })
     }
+    /// Length of the unfinished line after complete items have been drained.
+    /// A trailing CR belongs to the frame terminator if a newline follows.
+    pub fn pending_line_bytes(&self) -> usize {
+        self.tail.len() - usize::from(self.tail.last() == Some(&b'\r'))
+    }
+
     pub fn push(&mut self, chunk: &[u8]) {
         if !chunk.is_empty() {
             self.segments.push_back(Segment {

@@ -174,3 +174,40 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
 
 開発ビルドで共通リーダー5件、MCP14件、実stdio4件に成功。実stdioではログアウトのほか、B側回線の物理回収とAのrun停止が、公開前・一部公開後の読取り/保存を止めることを確認した。試験は確定したBの本文を観測してから認可を失わせた。
+
+配布用コミット 96fee6943f590c110e6fc566d041cfcea00c0f71 で再実行し、Rust125件、Node.js SDK14件、実OpenSSH3シナリオ、実CodexとClaude Codeの検出2件がすべて通過した。配布用の外部worktreeの追跡対象は変更されず、smoke設定を元のSHA-256に復元した。 [生ログ](external-machine-operator-project-edit-mcp-r2.log) [実行証跡](external-machine-operator-project-edit-mcp-r2.json)
+
+    smoke: pass (exit 0, 2 本)
+
+## 最終R2差し戻しの検証
+
+改行を待たずEOFとなった128 KiB超の入力をエラーにする。128 KiBと末尾CRでは無応答、1バイト超過では単一のフレームエラー、絶対上限超過では二重応答なし。上限内の全サイズ保存もLFがなければ交換を開始しない。開発ビルドで共通リーダー5件とMCP15件を確認した。修正のEOF条件を削ると次の負例が失敗し、初期の修正を復元してcmpした。
+
+```text
+   Compiling sodashitsu-extension-host v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-host)
+   Compiling sodashitsu-extension-package v0.1.0 (/workspaces/sodashiitsu-rust/crates/extension-package)
+   Compiling sodactl v0.1.0 (/workspaces/sodashiitsu-rust/crates/sodactl)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.44s
+     Running unittests src/main.rs (target/debug/build/sodactl/db36430f9b56021c/out/sodactl-db36430f9b56021c)
+
+running 1 test
+test work_mcp::tests::oversized_unterminated_frames_report_once_without_dispatching ... FAILED
+
+failures:
+
+---- work_mcp::tests::oversized_unterminated_frames_report_once_without_dispatching stdout ----
+
+thread 'work_mcp::tests::oversized_unterminated_frames_report_once_without_dispatching' (2306647) panicked at crates/sodactl/src/work_mcp/tests.rs:179:9:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    work_mcp::tests::oversized_unterminated_frames_report_once_without_dispatching
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
