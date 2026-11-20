@@ -1325,6 +1325,11 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
         &["add", "--", "project/note", "project/task.md", "outside"],
     );
     fixture_git(root, &["commit", "-m", "initial"]);
+    let initial = fixture_git(root, &["rev-parse", "HEAD"]);
+    fs::write(root.join("outside"), b"outside commit").unwrap();
+    fixture_git(root, &["add", "--", "outside"]);
+    fixture_git(root, &["commit", "-m", "only outside"]);
+
     fs::write(project.join("note"), b"after").unwrap();
     fs::write(root.join("outside"), b"private neighboring change").unwrap();
     fs::write(project.join("added"), b"untracked").unwrap();
@@ -1435,10 +1440,69 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
     assert!(patch.contains("diff --git a/note b/note"));
     assert!(patch.contains("+after"));
     assert!(!patch.contains("outside"));
+    use sodashitsu_tasks::machine_operator::project_git_history as history_wire;
+    let history_body = request.encode().unwrap();
+    let history_http = json_post(history_wire::PATH, &history_body);
+    assert_eq!(
+        f.f.client
+            .post(format!("{}{}", f.f.server.url(), history_wire::PATH))
+            .header("cookie", &f.f.cookie)
+            .header("content-type", "application/json")
+            .body(history_body.clone())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let mut extra: serde_json::Value = serde_json::from_str(&history_body).unwrap();
+    extra["revision"] = serde_json::json!("HEAD");
+    let extra = json_post(history_wire::PATH, &extra.to_string());
+    assert!(
+        connection
+            .operator_http(realm, &extra)
+            .await
+            .starts_with(b"HTTP/1.1 400")
+    );
+    let mut wrong_run = history_wire::Request::parse(history_body.as_bytes()).unwrap();
+    wrong_run.query.run_id = Id::parse(&id().to_string()).unwrap();
+    let wrong_run = json_post(history_wire::PATH, &wrong_run.encode().unwrap());
+    assert!(
+        connection
+            .operator_http(realm, &wrong_run)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    let oversized = json_post(history_wire::PATH, &" ".repeat(REQUEST_BYTES + 1));
+    assert!(
+        connection
+            .operator_http(realm, &oversized)
+            .await
+            .starts_with(b"HTTP/1.1 413")
+    );
+    assert!(
+        connection
+            .operator_http(foreign, &history_http)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    assert!(
+        connection
+            .http(realm, &history_http)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
+    let history = connection.operator_http(realm, &history_http).await;
+    let history = history_wire::Reply::parse_for(&request, successful_http_body(&history)).unwrap();
+    let history = history.history().to_value();
+    let commits = history["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0]["id"], initial);
+    assert_eq!(commits[0]["subject"], "initial");
     let shared = f.shared();
     let one = shared.git_history.reserve_project_git().unwrap();
     let two = shared.git_history.reserve_project_git().unwrap();
-    for request in [&http, &diff_http] {
+    for request in [&http, &diff_http, &history_http] {
         assert!(
             connection
                 .operator_http(realm, request)
@@ -1448,7 +1512,7 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
     }
     drop((one, two));
 
-    for request in [&http, &diff_http] {
+    for request in [&http, &diff_http, &history_http] {
         let (observed, release) = shared
             .extensions
             .tasks()
@@ -1483,37 +1547,41 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&slow_git, fs::Permissions::from_mode(0o700)).unwrap();
     let tasks = shared.extensions.tasks().unwrap();
-    let (spawned, release) = shared.git_history.pause_next_project_git_child(slow_git);
-    let pid = {
-        let query = connection.operator_http(realm, &diff_http);
-        tokio::pin!(query);
-        let pid = tokio::select! {
-            reply = &mut query => panic!("Git unexpectedly returned before spawning the child: {reply:?}"),
-            child = tokio::time::timeout(Duration::from_secs(1), spawned) => child.unwrap().unwrap(),
+    for query in [&diff_http, &history_http] {
+        let (spawned, release) = shared
+            .git_history
+            .pause_next_project_git_child(slow_git.clone());
+        let pid = {
+            let query = connection.operator_http(realm, query);
+            tokio::pin!(query);
+            let pid = tokio::select! {
+                reply = &mut query => panic!("Git unexpectedly returned before spawning the child: {reply:?}"),
+                child = tokio::time::timeout(Duration::from_secs(1), spawned) => child.unwrap().unwrap(),
+            };
+            assert!(query.await.starts_with(b"HTTP/1.1 503"));
+            pid
         };
-        assert!(query.await.starts_with(b"HTTP/1.1 503"));
-        pid
-    };
-    let process_entry = std::path::PathBuf::from(format!("/proc/{pid}"));
-    assert!(process_entry.exists());
-    assert_eq!(tasks.operator_file_slots_for_test(), 1);
-    let spare = shared.git_history.reserve_project_git().unwrap();
-    assert!(matches!(
-        shared.git_history.reserve_project_git(),
-        Err(crate::runtime::Error::Busy)
-    ));
-    drop(spare);
-    release.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
-        while process_entry.exists() || tasks.operator_file_slots_for_test() != 2 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let one = shared.git_history.reserve_project_git().unwrap();
-    let two = shared.git_history.reserve_project_git().unwrap();
-    drop((one, two));
+        let process_entry = std::path::PathBuf::from(format!("/proc/{pid}"));
+        assert!(process_entry.exists());
+        assert_eq!(tasks.operator_file_slots_for_test(), 1);
+        let spare = shared.git_history.reserve_project_git().unwrap();
+        assert!(matches!(
+            shared.git_history.reserve_project_git(),
+            Err(crate::runtime::Error::Busy)
+        ));
+        drop(spare);
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while process_entry.exists() || tasks.operator_file_slots_for_test() != 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let one = shared.git_history.reserve_project_git().unwrap();
+        let two = shared.git_history.reserve_project_git().unwrap();
+        drop((one, two));
+    }
 
     {
         let (observed, release) = tasks.pause_after_next_operator_git_metadata();
@@ -1534,7 +1602,7 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
         fs::remove_dir(&project).unwrap();
         fs::rename(original, &project).unwrap();
     }
-    for request in [&http, &diff_http] {
+    for request in [&http, &diff_http, &history_http] {
         assert!(
             connection
                 .operator_http(realm, request)
@@ -1543,6 +1611,81 @@ async fn operator_project_git_checks_terminal_scope_through_publication() {
             "the observed project replacement retired the request"
         );
     }
+    connection.finish().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_project_git_history_rechecks_an_absent_repository() {
+    use crate::runtime::git_history::tests::fixture_git;
+    use sodashitsu_tasks::{Id, machine_operator::project_git_history as wire};
+    use std::time::Duration;
+
+    let (fixture, requests) = AgentHttpFixture::with_operator_requests().await;
+    let f = Fixture::from_http(fixture).await;
+    let mut connection = f.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await.realm_id;
+    let workspace_id = Id::parse(&f.f.workspace.to_string()).unwrap();
+    let request_id = Id::parse(requests[0]["request_id"].as_str().unwrap()).unwrap();
+    let (claim, location) = connection
+        .launch_operator(realm, workspace_id, request_id)
+        .await;
+    let request = wire::Request {
+        query: wire::Query {
+            workspace_id,
+            request_id,
+            run_id: location.run,
+            read_id: Id::parse(&id().to_string()).unwrap(),
+        },
+        claim,
+    };
+    let http = json_post(wire::PATH, &request.encode().unwrap());
+    let response = connection.operator_http(realm, &http).await;
+    let reply = wire::Reply::parse_for(&request, successful_http_body(&response)).unwrap();
+    assert_eq!(reply.history().to_value()["status"], "not_repository");
+
+    let tasks = f.shared().extensions.tasks().unwrap().clone();
+    let (observed, release) = tasks.pause_next_operator_observation();
+    {
+        let query = connection.operator_http(realm, &http);
+        tokio::pin!(query);
+        tokio::select! {
+            reply = &mut query => panic!("History was published before its repository recheck: {reply:?}"),
+            entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
+        }
+        fixture_git(&f.f.root, &["init", "-b", "main"]);
+        release.send(()).unwrap();
+        assert!(query.await.starts_with(b"HTTP/1.1 409"));
+    }
+    let response = connection.operator_http(realm, &http).await;
+    let reply = wire::Reply::parse_for(&request, successful_http_body(&response)).unwrap();
+    assert_eq!(
+        reply.history().to_value(),
+        serde_json::json!({"status":"history","commits":[],"truncated":false})
+    );
+    let project = f.f.root.join("project");
+    let original = f.f.root.join("old-project");
+    let (observed, release) = tasks.pause_after_next_operator_git_metadata();
+    {
+        let query = connection.operator_http(realm, &http);
+        tokio::pin!(query);
+        tokio::select! {
+            reply = &mut query => panic!("History was published before fixed-project verification: {reply:?}"),
+            entered = tokio::time::timeout(Duration::from_secs(1), observed) => entered.unwrap().unwrap(),
+        }
+        std::fs::rename(&project, &original).unwrap();
+        std::fs::create_dir(&project).unwrap();
+        release.send(()).unwrap();
+        assert!(query.await.starts_with(b"HTTP/1.1 409"));
+    }
+    std::fs::remove_dir(&project).unwrap();
+    std::fs::rename(original, project).unwrap();
+    assert!(
+        connection
+            .operator_http(realm, &http)
+            .await
+            .starts_with(b"HTTP/1.1 404")
+    );
     connection.finish().await;
     f.finish().await;
 }
