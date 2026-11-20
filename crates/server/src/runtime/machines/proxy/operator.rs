@@ -5,7 +5,8 @@ use super::{
 use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_protocol::git_history::REPLY_BYTES;
 use sodashitsu_tasks::machine_operator::{
-    self as wire, Reply, project_edit, project_git_status, project_git_worktree_diff,
+    self as wire, Reply, project_edit, project_git_history, project_git_status,
+    project_git_worktree_diff,
 };
 use std::sync::Arc;
 
@@ -62,6 +63,30 @@ impl Relay {
             .authorize(self, scope, caller)
             .map_err(|_| Unconfirmed)?;
         Ok(data)
+    }
+
+    pub(in crate::runtime) async fn operator_project_git_history(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_git_history::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_git_history::Reply, OperatorFailure> {
+        self.exchange_project_git(
+            scope,
+            caller,
+            project_git_history::PATH,
+            ProjectReadLease {
+                _slot: slot,
+                deadline,
+                run,
+            },
+            || request.encode(),
+            |body| project_git_history::Reply::parse_for(&request, body),
+        )
+        .await
     }
 
     pub(in crate::runtime) async fn operator_project_git_status(

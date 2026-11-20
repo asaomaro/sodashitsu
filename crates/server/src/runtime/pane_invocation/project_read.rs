@@ -4,7 +4,7 @@ use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_
 use sodashitsu_protocol::pane_invocation::project_read as local;
 use sodashitsu_tasks::machine_operator::{self as wire, project_edit, project_list, project_read};
 use sodashitsu_workspace_files::{
-    pane_edit, pane_git_status, pane_git_worktree_diff, pane_listing, pane_search,
+    pane_edit, pane_git_history, pane_git_status, pane_git_worktree_diff, pane_listing, pane_search,
 };
 use std::io::ErrorKind;
 use tokio::net::unix::{ReadHalf, WriteHalf};
@@ -23,6 +23,7 @@ pub(super) async fn serve(
         Operation::ProjectRead => ProjectOperation::Read,
         Operation::ProjectList => ProjectOperation::List,
         Operation::ProjectSearch => ProjectOperation::Search,
+        Operation::ProjectGitHistory => ProjectOperation::GitHistory,
         Operation::ProjectGitStatus => ProjectOperation::GitStatus,
         Operation::ProjectGitWorktreeDiff => ProjectOperation::GitWorktreeDiff,
         Operation::ProjectEditRead => ProjectOperation::Edit(pane_edit::Kind::Read),
@@ -137,6 +138,7 @@ enum ProjectOperation {
     Read,
     List,
     Search,
+    GitHistory,
     GitStatus,
     GitWorktreeDiff,
     Edit(pane_edit::Kind),
@@ -144,6 +146,7 @@ enum ProjectOperation {
 
 enum ProjectQuery {
     Observe(FileRequest),
+    GitHistory,
     GitStatus,
     GitWorktreeDiff(pane_git_worktree_diff::Selection),
     Edit(pane_edit::Request),
@@ -170,6 +173,9 @@ impl ProjectOperation {
                 project_list::Path::parse(path.as_str())
                     .ok()
                     .map(FileRequest::List)
+            }
+            Self::GitHistory => {
+                return pane_git_history::valid_request(line).then_some(ProjectQuery::GitHistory);
             }
             Self::GitStatus => {
                 return pane_git_status::valid_request(line).then_some(ProjectQuery::GitStatus);
@@ -209,6 +215,17 @@ async fn execute(
             }
             _ => None,
         },
+        ProjectQuery::GitHistory => {
+            let reply =
+                access
+                    .git_history(broker, deadline)
+                    .await
+                    .map_err(|error| match error {
+                        Error::Conflict => Failure::Conflict,
+                        _ => failure(error),
+                    })?;
+            pane_git_history::encode_reply(reply.history())
+        }
         ProjectQuery::GitStatus => {
             let reply = access
                 .git_status(broker, deadline)

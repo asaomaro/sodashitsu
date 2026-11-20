@@ -14,9 +14,9 @@ use sodashitsu_protocol::pane_invocation::Target as PaneTarget;
 use sodashitsu_tasks::{
     Id,
     machine_operator::{
-        self as wire, project_edit as edit, project_git_status as git_status,
-        project_git_worktree_diff as git_diff, project_list as list, project_read as read,
-        project_search as search,
+        self as wire, project_edit as edit, project_git_history as git_history,
+        project_git_status as git_status, project_git_worktree_diff as git_diff,
+        project_list as list, project_read as read, project_search as search,
     },
     operator::Location,
 };
@@ -254,6 +254,38 @@ impl Access {
                     .await
             },
         )
+        .await
+    }
+
+    pub(in crate::runtime) async fn git_history(
+        &self,
+        broker: &Broker,
+        deadline: tokio::time::Instant,
+    ) -> Result<git_history::Reply> {
+        self.observe(broker, deadline, async |registration, read_id, deadline| {
+            let claim = wire::Claim::new(*registration.claim.bytes())
+                .map_err(|_| OperatorFailure::Before(Error::Internal))?;
+            let request = git_history::Request {
+                query: git_history::Query {
+                    workspace_id: registration.workspace,
+                    request_id: registration.request,
+                    run_id: registration.location.run,
+                    read_id,
+                },
+                claim,
+            };
+            registration
+                .relay
+                .operator_project_git_history(
+                    &registration.pin,
+                    &registration.caller,
+                    request,
+                    Arc::clone(&self.slot),
+                    deadline,
+                    Arc::clone(&self.scope.run),
+                )
+                .await
+        })
         .await
     }
 

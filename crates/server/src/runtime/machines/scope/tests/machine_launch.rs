@@ -178,6 +178,7 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
         path: None,
     };
     let diff_body = selected.encode_request().unwrap();
+    use sodashitsu_workspace_files::pane_git_history;
     let first_diff = current.project_exchange(Operation::ProjectGitWorktreeDiff, Some(&diff_body));
     tokio::pin!(first_diff);
     assert!(
@@ -191,6 +192,18 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             .await
             .is_err(),
         "Git diff must wait for the reserved PTY to attach"
+    );
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(150),
+            current.project_exchange(
+                Operation::ProjectGitHistory,
+                Some(pane_git_history::REQUEST)
+            ),
+        )
+        .await
+        .is_err(),
+        "Git history must wait for the reserved PTY to attach"
     );
     install.send(()).unwrap();
     let receipt = outcome(&a, grant.id(), &operation).await;
@@ -216,6 +229,18 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             .await
             .is_err(),
         "Git diff must wait for the original finish acknowledgement"
+    );
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(150),
+            current.project_exchange(
+                Operation::ProjectGitHistory,
+                Some(pane_git_history::REQUEST)
+            ),
+        )
+        .await
+        .is_err(),
+        "Git history must wait for the original finish acknowledgement"
     );
     confirm_finish.send(()).unwrap();
     let (ack, result) = first_diff.await;
@@ -476,6 +501,35 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
             Reply::parse(&bytes),
             Some(Reply::Rejected(Failure::InvalidRequest))
         );
+        assert_eq!(
+            normal
+                .project_exchange(Operation::ProjectGitHistory, None)
+                .await
+                .0,
+            Reply::Rejected(Failure::StalePane)
+        );
+        let (ack, bytes) = valid
+            .project_exchange(
+                Operation::ProjectGitHistory,
+                Some(pane_git_history::REQUEST),
+            )
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert!(matches!(
+            pane_git_history::parse_reply(&bytes),
+            Some(sodashitsu_protocol::git_history::History::NotRepository)
+        ));
+        let (ack, bytes) = valid
+            .project_exchange(
+                Operation::ProjectGitHistory,
+                Some(b"{\"version\":1,\"revision\":\"HEAD\"}\n"),
+            )
+            .await;
+        assert_eq!(ack, Reply::Running(target));
+        assert_eq!(
+            Reply::parse(&bytes),
+            Some(Reply::Rejected(Failure::InvalidRequest))
+        );
         let mut duplicate = request.clone();
         duplicate.extend_from_slice(&request);
         let (ack, body) = valid.project_request(Some(&duplicate)).await;
@@ -504,6 +558,17 @@ async fn launch_machine_request_once_in_a_private_local_pty() {
     assert_eq!(read.await.unwrap().unwrap_err(), Error::Closed);
     let (ack, result) = current
         .project_exchange(Operation::ProjectGitWorktreeDiff, Some(&diff_body))
+        .await;
+    assert!(matches!(
+        ack,
+        Reply::Rejected(Failure::StalePane | Failure::Unauthorized)
+    ));
+    assert!(result.is_empty());
+    let (ack, result) = current
+        .project_exchange(
+            Operation::ProjectGitHistory,
+            Some(pane_git_history::REQUEST),
+        )
         .await;
     assert!(matches!(
         ack,
@@ -913,6 +978,58 @@ async fn machine_launch_reports_a_committed_result_after_the_approving_screen_cl
         StatusCode::UNAUTHORIZED,
     )
     .await;
+    use crate::{auth::Command, runtime::auth_command};
+    use sodashitsu_protocol::pane_invocation::{Failure, Operation, Reply, Target as PaneTarget};
+    use sodashitsu_workspace_files::pane_git_history;
+    let marker = a
+        .config
+        .state_dir
+        .join("machine-work")
+        .join(pin.peer().to_string())
+        .join(b.workspace.to_string())
+        .join("launches");
+    let engine = recorded(&marker).await;
+    let target = PaneTarget {
+        pane_id: Uuid::parse_str(engine["pane"].as_str().unwrap()).unwrap(),
+        run_id: Uuid::parse_str(engine["run"].as_str().unwrap()).unwrap(),
+    };
+    let current = prompt_reporter_for_pid(
+        engine["pid"].as_u64().unwrap(),
+        target.pane_id,
+        target.run_id,
+    )
+    .await;
+    let (ack, body) = current
+        .project_exchange(
+            Operation::ProjectGitHistory,
+            Some(pane_git_history::REQUEST),
+        )
+        .await;
+    assert_eq!(ack, Reply::Running(target));
+    assert!(matches!(
+        pane_git_history::parse_reply(&body),
+        Some(sodashitsu_protocol::git_history::History::NotRepository)
+    ));
+    auth_command(
+        &a.server.shared.auth,
+        Command::Logout {
+            session_id: caller.session(),
+        },
+    )
+    .await
+    .unwrap();
+    let (ack, body) = current
+        .project_exchange(
+            Operation::ProjectGitHistory,
+            Some(pane_git_history::REQUEST),
+        )
+        .await;
+    assert!(matches!(
+        ack,
+        Reply::Rejected(Failure::StalePane | Failure::Unauthorized)
+    ));
+    assert!(body.is_empty());
+
     link.stop();
     assert!(owner.wait().await.complete);
     a.finish().await;
@@ -1586,7 +1703,9 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
         })
         .await
         .unwrap();
-    failed_project_open_keeps_its_lease_until_physical_join(&a, &caller, Arc::new(run)).await;
+    let run = Arc::new(run);
+    project_history_requires_the_exact_relay_reply(&a, &caller, Arc::clone(&run)).await;
+    failed_project_open_keeps_its_lease_until_physical_join(&a, &caller, run).await;
     let a_file = a
         .config
         .state_dir
@@ -1866,6 +1985,124 @@ async fn actual_operator_edit_relay_tracks_unsent_and_lost_save_replies() {
     b.finish().await;
 }
 
+async fn project_history_requires_the_exact_relay_reply(
+    a: &AgentHttpFixture,
+    caller: &CallerGrant,
+    run: Arc<crate::runtime::panes::BindingRun>,
+) {
+    use crate::runtime::{bridge::io, machines::proxy::OperatorFailure};
+    use sodashitsu_machines::{
+        control::{Control, OPERATOR_REQUESTS_CAPABILITY},
+        wire::Kind,
+    };
+    use sodashitsu_tasks::machine_operator::{Claim, project_git_history as wire};
+
+    let service = a.server.shared.machines.get().unwrap();
+    for matching in [true, false] {
+        let ((link, mut owner, mut remote), _) = raw_with_capabilities(
+            id(),
+            vec![
+                "workspace-v1".into(),
+                "terminal-v1".into(),
+                OPERATOR_REQUESTS_CAPABILITY.into(),
+            ],
+            |socket| Box::new(socket),
+        );
+        let epoch = Epoch::new(id()).unwrap();
+        let (pin, expected_realm) = tokio::join!(
+            service.scopes.open(caller, &epoch, link.clone()),
+            remote.ready(60_000)
+        );
+        let pin = pin.unwrap();
+        let request_id = || Id::parse(&id().to_string()).unwrap();
+        let query = wire::Query {
+            workspace_id: request_id(),
+            request_id: request_id(),
+            run_id: request_id(),
+            read_id: request_id(),
+        };
+        let request = wire::Request {
+            query,
+            claim: Claim::new([88; 32]).unwrap(),
+        };
+        let expected_request = request.encode().unwrap();
+        let slot = Arc::new(tokio::sync::Semaphore::new(1))
+            .try_acquire_owned()
+            .unwrap();
+        let result = json!({"status":"history","commits":[{
+            "id":"1".repeat(40), "parents":["2".repeat(40)],
+            "subject":"B fixture history","decorations":"refs/heads/main",
+        }],"truncated":false});
+        let reply = json!({
+            "workspace_id":query.workspace_id,"request_id":query.request_id,"run_id":query.run_id,
+            "read_id":if matching { query.read_id } else { request_id() },
+            "result":result,
+        })
+        .to_string();
+        let exchange = service.relay.operator_project_git_history(
+            &pin,
+            caller,
+            request,
+            Arc::new(slot),
+            tokio::time::Instant::now() + WAIT,
+            Arc::clone(&run),
+        );
+        let respond = async {
+            let open = remote.read().await;
+            let Control::Open {
+                request_id,
+                realm_id,
+                kind: ChannelKind::OperatorRequests,
+            } = open.control().unwrap()
+            else {
+                panic!("expected the dedicated operator channel");
+            };
+            assert_eq!(realm_id, expected_realm);
+            let channel = open.channel_id();
+            let opened = Control::Opened { request_id };
+            io::write(
+                &mut remote.socket,
+                &mut remote.encoder,
+                opened.kind(),
+                channel,
+                &opened.encode().unwrap(),
+            )
+            .await
+            .unwrap();
+            let mut received = Vec::new();
+            while !received.ends_with(expected_request.as_bytes()) {
+                let data = remote.read().await;
+                assert_eq!(data.kind(), Kind::Data);
+                assert_eq!(data.channel_id(), channel);
+                received.extend_from_slice(data.payload());
+                assert!(received.len() <= 4096);
+            }
+            assert!(received.starts_with(format!("POST {} HTTP/1.1\r\n", wire::PATH).as_bytes()));
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len(),
+            );
+            io::write(
+                &mut remote.socket,
+                &mut remote.encoder,
+                Kind::Data,
+                channel,
+                response.as_bytes(),
+            )
+            .await
+            .unwrap();
+        };
+        let (response, ()) = tokio::join!(exchange, respond);
+        if matching {
+            assert_eq!(response.ok().unwrap().history().to_value(), result);
+        } else {
+            assert!(matches!(response, Err(OperatorFailure::Unconfirmed)));
+        }
+        link.stop();
+        assert!(owner.wait().await.complete);
+    }
+}
+
 async fn failed_project_open_keeps_its_lease_until_physical_join(
     a: &AgentHttpFixture,
     caller: &CallerGrant,
@@ -1874,7 +2111,7 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
     use crate::runtime::machines::proxy::OperatorFailure;
     use sodashitsu_machines::control::{Control, OPERATOR_REQUESTS_CAPABILITY};
     use sodashitsu_tasks::machine_operator::{
-        Claim, project_edit, project_git_status, project_git_worktree_diff,
+        Claim, project_edit, project_git_history, project_git_status, project_git_worktree_diff,
     };
     use sodashitsu_workspace_files as files;
 
@@ -1882,6 +2119,7 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
     enum Request {
         Save { expires_first: bool },
         GitStatus,
+        GitHistory,
         GitWorktreeDiff,
     }
     for operation in [
@@ -1892,6 +2130,7 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
             expires_first: false,
         },
         Request::GitStatus,
+        Request::GitHistory,
         Request::GitWorktreeDiff,
     ] {
         let expires_first = matches!(
@@ -1900,7 +2139,7 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
                 expires_first: true
             }
         );
-        let times_out = matches!(operation, Request::GitWorktreeDiff);
+        let times_out = matches!(operation, Request::GitHistory | Request::GitWorktreeDiff);
         let (entered, joining) = oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
         let ((link, mut owner, mut remote), _) = raw_with_capabilities(
@@ -1978,6 +2217,21 @@ async fn failed_project_open_keeps_its_lease_until_physical_join(
                         .operator_project_git_worktree_diff(
                             &pin, &caller, request, permit, deadline, run,
                         )
+                        .await
+                        .map(|_| ())
+                }
+                Request::GitHistory => {
+                    let request = project_git_history::Request {
+                        query: project_git_history::Query {
+                            workspace_id: request_id(),
+                            request_id: request_id(),
+                            run_id: request_id(),
+                            read_id: request_id(),
+                        },
+                        claim,
+                    };
+                    relay
+                        .operator_project_git_history(&pin, &caller, request, permit, deadline, run)
                         .await
                         .map(|_| ())
                 }
