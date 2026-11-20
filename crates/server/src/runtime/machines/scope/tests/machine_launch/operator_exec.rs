@@ -296,7 +296,7 @@ async fn relay_reply_must_match_the_execution_id(
             tokio::time::Instant::now() + WAIT,
             Arc::clone(&run),
         );
-        let respond = respond_to_project_git_request(
+        let respond = respond_to_project_request(
             &mut remote,
             realm,
             wire::Kind::Status.path(),

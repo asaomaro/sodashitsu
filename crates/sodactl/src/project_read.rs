@@ -1,5 +1,6 @@
 use crate::Failure;
 use sodashitsu_protocol::pane_invocation::{Operation, project_read};
+use sodashitsu_tasks::machine_operator::project_skill;
 use sodashitsu_workspace_files::{
     FilePath, GitDiffMode, GitObjectId, Id, RelativePath, SearchMode, Text, Version, limits,
     operator_search::Filter, pane_edit, pane_git_commit_diff, pane_git_history, pane_git_status,
@@ -9,6 +10,8 @@ use std::{ffi::OsString, io::Read};
 
 #[cfg(target_os = "linux")]
 pub(super) use linux::{observe_edit, observe_files, observe_git};
+
+mod skill;
 
 #[cfg(target_os = "linux")]
 pub(super) enum FileObservation {
@@ -30,6 +33,7 @@ enum Query<'a> {
     List(RelativePath),
     Search(Filter),
     Edit(pane_edit::Request),
+    Skill(project_skill::Operation),
     GitHistory,
     GitStatus,
     GitCommitDiff(pane_git_commit_diff::Selection),
@@ -39,6 +43,7 @@ enum Query<'a> {
 impl<'a> Query<'a> {
     fn parse(args: &'a [OsString], stdin: impl Read) -> Result<Self, Failure> {
         match args {
+            [skill, rest @ ..] if skill == "skill" => skill::parse(rest).map(Self::Skill),
             [git, history] if git == "git" && history == "history" => Ok(Self::GitHistory),
             [git, status] if git == "git" && status == "status" => Ok(Self::GitStatus),
             [git, diff, options @ ..] if git == "git" && diff == "diff" => Self::git_diff(options),
@@ -272,6 +277,7 @@ impl<'a> Query<'a> {
             Self::List(path) => pane_listing::encode_request(path),
             Self::Search(filter) => pane_search::encode_request(filter),
             Self::Edit(request) => request.encode(),
+            Self::Skill(operation) => project_skill::pane::encode_request(operation).ok(),
             Self::GitHistory => Some(pane_git_history::REQUEST.to_vec()),
             Self::GitStatus => Some(pane_git_status::REQUEST.to_vec()),
             Self::GitCommitDiff(selection) => selection.encode_request(),
@@ -288,6 +294,7 @@ impl<'a> Query<'a> {
             Self::GitStatus => Operation::ProjectGitStatus,
             Self::GitCommitDiff(_) => Operation::ProjectGitCommitDiff,
             Self::GitWorktreeDiff(_) => Operation::ProjectGitWorktreeDiff,
+            Self::Skill(_) => Operation::ProjectSkill,
             Self::Edit(request) => match request.kind() {
                 pane_edit::Kind::Read => Operation::ProjectEditRead,
                 pane_edit::Kind::Save => Operation::ProjectEditSave,
@@ -304,6 +311,7 @@ impl<'a> Query<'a> {
             Self::GitCommitDiff(_) => pane_git_commit_diff::REPLY_LINE_BYTES,
             Self::GitWorktreeDiff(_) => pane_git_worktree_diff::REPLY_LINE_BYTES,
             Self::Edit(request) => request.kind().reply_line_bytes(),
+            Self::Skill(_) => project_skill::pane::REPLY_LINE_BYTES,
             _ => project_read::REPLY_LINE_BYTES,
         }
     }
@@ -332,6 +340,11 @@ impl<'a> Query<'a> {
                 output["path"] = serde_json::json!(selection.path);
                 Some(output)
             }
+            Self::Skill(operation) => Some(
+                project_skill::pane::parse_reply(operation, line)
+                    .ok()?
+                    .to_value(),
+            ),
             Self::Edit(request) => match pane_edit::Reply::parse_for(request, line)? {
                 pane_edit::Reply::Read {
                     path,
@@ -366,6 +379,7 @@ impl Query<'_> {
         Failure {
             name: match self {
                 Self::Edit(_) => "ProjectEditError",
+                Self::Skill(_) => "ProjectSkillError",
                 Self::GitHistory => "ProjectGitHistoryError",
                 Self::GitStatus => "ProjectGitStatusError",
                 Self::GitCommitDiff(_) => "ProjectGitCommitDiffError",
@@ -481,6 +495,68 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_cli_uses_one_typed_pane_operation_and_literal_selectors() {
+        let list = ["skill", "list", "--kind", "claude"].map(OsString::from);
+        let parsed = Query::parse(&list, std::io::empty()).ok().unwrap();
+        assert!(matches!(parsed.operation(), Operation::ProjectSkill));
+        assert!(matches!(
+            project_skill::pane::parse_request(&parsed.encode().unwrap()).unwrap(),
+            project_skill::Operation::List(project_skill::Kind::Claude)
+        ));
+        let catalogue = "10000000-0000-4000-8000-000000000001";
+        let item = "10000000-0000-4000-8000-000000000002";
+        let read = [
+            "skill",
+            "read",
+            "--catalogue-id",
+            catalogue,
+            "--item-id",
+            item,
+            "--path",
+            "refs/a.md",
+        ];
+        let args = read.map(OsString::from);
+        let parsed = Query::parse(&args, std::io::empty()).ok().unwrap();
+        let project_skill::Operation::Read(selected) =
+            project_skill::pane::parse_request(&parsed.encode().unwrap()).unwrap()
+        else {
+            panic!("expected a selected resource");
+        };
+        assert_eq!(selected.catalogue_id().to_string(), catalogue);
+        assert_eq!(selected.item_id().to_string(), item);
+        assert_eq!(selected.path().as_ref().unwrap().as_str(), "refs/a.md");
+
+        for bad in [
+            vec!["skill", "list", "--kind", "other"],
+            vec!["skill", "read", "--catalogue-id", catalogue],
+            vec![
+                "skill",
+                "read",
+                "--catalogue-id",
+                catalogue,
+                "--item-id",
+                item,
+                "--path",
+                "../escape",
+            ],
+            vec![
+                "skill",
+                "read",
+                "--catalogue-id",
+                catalogue,
+                "--item-id",
+                item,
+                "--item-id",
+                item,
+            ],
+        ] {
+            let args: Vec<_> = bad.into_iter().map(OsString::from).collect();
+            assert_eq!(Query::parse(&args, std::io::empty()).err().unwrap().code, 2);
+        }
+    }
+
     use sodashitsu_workspace_files::git_worktree::{Changes, WorktreeDiff};
 
     #[test]

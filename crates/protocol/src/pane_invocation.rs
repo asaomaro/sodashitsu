@@ -98,6 +98,7 @@ pub enum Operation {
     ProjectGitHistory,
     ProjectGitWorktreeDiff,
     ProjectGitCommitDiff,
+    ProjectSkill,
 }
 
 impl Operation {
@@ -117,6 +118,7 @@ impl Operation {
                 | Self::ProjectGitHistory
                 | Self::ProjectGitCommitDiff
                 | Self::ProjectGitWorktreeDiff
+                | Self::ProjectSkill
         )
     }
 }
@@ -145,6 +147,7 @@ impl Request {
             "operator_project_exec_start" if fields.len() == 5 => Operation::ProjectExecStart,
             "operator_project_exec_status" if fields.len() == 5 => Operation::ProjectExecStatus,
             "operator_project_exec_cancel" if fields.len() == 5 => Operation::ProjectExecCancel,
+            "operator_project_skill" if fields.len() == 5 => Operation::ProjectSkill,
             "operator_project_git_status" if fields.len() == 5 => Operation::ProjectGitStatus,
             "operator_project_git_history" if fields.len() == 5 => Operation::ProjectGitHistory,
             "operator_project_git_commit_diff" if fields.len() == 5 => {
@@ -183,6 +186,7 @@ impl Request {
             Operation::ProjectGitHistory => "operator_project_git_history",
             Operation::ProjectGitWorktreeDiff => "operator_project_git_worktree_diff",
             Operation::ProjectGitCommitDiff => "operator_project_git_commit_diff",
+            Operation::ProjectSkill => "operator_project_skill",
         };
         let mut message = value!({
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),
@@ -379,6 +383,7 @@ mod tests {
             Operation::ProjectGitHistory,
             Operation::ProjectGitWorktreeDiff,
             Operation::ProjectGitCommitDiff,
+            Operation::ProjectSkill,
         ] {
             let mut request = fixture();
             request.operation = operation;

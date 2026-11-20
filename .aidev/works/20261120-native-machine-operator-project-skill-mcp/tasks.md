@@ -12,7 +12,7 @@
   対象: crates/tasks/src/machine_operator、crates/server/src/runtime/tasks/operator、bridgeの専用入口。
   点検: Bの依頼・run・実体、権限、保有上限、一覧の差し替えと現行カタログ取得、旧catalogue_id拒否。
   検証: 同一Bの有効な依頼・回線の一覧/読取り、通常認証から専用経路へのアクセス拒否、別担当・期限・物理ルート差し替え、仮想時計で依頼・カタログ期限を進め、保有カウンタの4列（現行ID・件数・バイト・期限）を観測する。全体件数、全体の論理バイト、一件の上限を別々に観測する。容量不足では旧IDが残り、成功で置き換わる。古い一覧と古い読取りを別ケースで応答直前に止め、新しい一覧を確定して古い応答の抑止を確認する。他の担当プロジェクト操作と共有する二枠が、期限または呼出元の取消しの後も物理I/O回収まで保持されることを検証する。
-- [ ] T3: Aの既存ペイン・短命SSHとCLIを接続する。
+- [x] T3: Aの既存ペイン・短命SSHとCLIを接続する。
   依存: T2
   AC: AC1, AC2, AC3, AC4
   対象: crates/server/src/runtime/{operator_requests,pane_invocation,machines/proxy}、crates/sodactl/src/project_read.rs。

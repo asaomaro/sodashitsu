@@ -154,3 +154,47 @@ fn replies_require_the_fixed_origin_operation_workspace_and_selection() {
         ));
     }
 }
+
+#[test]
+fn pane_skill_carries_the_same_selection_in_exactly_one_line() {
+    let selected = selection();
+    let request = Operation::Read(selected.clone());
+    let line = pane::encode_request(&request).unwrap();
+    let Operation::Read(parsed) = pane::parse_request(&line).unwrap() else {
+        panic!("expected the selected item");
+    };
+    assert_eq!(parsed.catalogue_id(), selected.catalogue_id());
+    assert_eq!(parsed.item_id(), selected.item_id());
+    assert_eq!(parsed.path(), selected.path());
+    assert!(pane::parse_request(&line[..line.len() - 1]).is_err());
+    assert!(pane::parse_request(&[line.as_slice(), &line].concat()).is_err());
+
+    let data = Inspection::Read(
+        ReadReply::new(
+            *selected.catalogue_id(),
+            *selected.item_id(),
+            selected.path().clone(),
+            Version::of(b"B text"),
+            Text::parse("B text").unwrap(),
+        )
+        .unwrap(),
+    );
+    let line = pane::encode_reply(&request, &data).unwrap();
+    assert!(matches!(
+        pane::parse_reply(&request, &line).unwrap(),
+        Inspection::Read(result) if result.text().as_str() == "B text"
+    ));
+    assert!(pane::parse_reply(&Operation::List(Kind::Codex), &line).is_err());
+    let mut wrong: serde_json::Value = serde_json::from_slice(&line).unwrap();
+    for key in ["catalogue_id", "item_id", "path"] {
+        let mut wrong = wrong.clone();
+        wrong["result"][key] = if key == "path" {
+            json!("elsewhere.md")
+        } else {
+            json!(candidate(9))
+        };
+        assert!(pane::parse_reply(&request, format!("{wrong}\n").as_bytes()).is_err());
+    }
+    wrong["scope"] = json!("different target");
+    assert!(pane::parse_reply(&request, format!("{wrong}\n").as_bytes()).is_err());
+}

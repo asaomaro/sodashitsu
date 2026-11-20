@@ -21,6 +21,7 @@ base64 = "=0.22.1"
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
 sodashitsu-persist = { workspace = true, features = ["io"] }
 sodashitsu-workspace-files.workspace = true
+sodashitsu-tasks.workspace = true
 
 [dev-dependencies]
 tokio = { version = "=1.54.1", features = ["test-util"] }

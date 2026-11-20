@@ -2,9 +2,12 @@
 pub use super::project_git_status::Query;
 use super::{Claim, encode, parse};
 use crate::{Error, Result, codec};
-use serde_json::json;
+use serde_json::{Value, json};
 use sodashitsu_protocol::json::{self as wire, Limits};
-use sodashitsu_work_inspection::{self as core, InspectReply, Kind, ReadReply, ReadRequest, Role};
+use sodashitsu_work_inspection::{self as core, InspectReply, ReadReply, Role};
+pub use sodashitsu_work_inspection::{Kind, ReadRequest};
+
+pub mod pane;
 
 pub const PATH: &str = "/api/v1/internal/work/operator-project-skill";
 pub const REQUEST_BYTES: usize = core::limits::SMALL_BYTES;
@@ -41,6 +44,25 @@ pub enum Operation {
 }
 
 impl Operation {
+    fn parse(name: &str, selection: Value) -> Result<Self> {
+        match name {
+            "list" => serde_json::from_value(selection)
+                .map(Self::List)
+                .map_err(|_| Error::Invalid),
+            "read" => ReadRequest::from_value(selection)
+                .map(Self::Read)
+                .map_err(inspection_error),
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    fn selection(&self) -> Value {
+        match self {
+            Self::List(kind) => json!(kind),
+            Self::Read(selection) => json!(selection),
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::List(_) => "list",
@@ -59,17 +81,8 @@ impl Request {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let mut value = parse(bytes, REQUEST_BYTES)?;
         codec::bounded_keys(&value, REQUEST_FIELDS, REQUEST_BYTES)?;
-        let operation = match codec::text(&value["operation"])? {
-            "list" => {
-                let kind = serde_json::from_value(value["selection"].take())
-                    .map_err(|_| Error::Invalid)?;
-                Operation::List(kind)
-            }
-            "read" => Operation::Read(
-                ReadRequest::from_value(value["selection"].take()).map_err(inspection_error)?,
-            ),
-            _ => return Err(Error::Invalid),
-        };
+        let selection = value["selection"].take();
+        let operation = Operation::parse(codec::text(&value["operation"])?, selection)?;
         Ok(Self {
             query: Query::parse(&value)?,
             claim: Claim::parse(&value["claim"])?,
@@ -81,10 +94,7 @@ impl Request {
         let mut value = self.query.value();
         value["claim"] = json!(self.claim.0.encode());
         value["operation"] = json!(self.operation.name());
-        value["selection"] = match &self.operation {
-            Operation::List(kind) => json!(kind),
-            Operation::Read(selection) => json!(selection),
-        };
+        value["selection"] = self.operation.selection();
         encode(&value, REQUEST_BYTES)
     }
 }
@@ -95,6 +105,24 @@ pub enum Inspection {
 }
 
 impl Inspection {
+    fn parse(operation: &Operation, result: Value) -> Result<Self> {
+        match operation {
+            Operation::List(_) => InspectReply::from_value(result)
+                .map(Self::Listed)
+                .map_err(inspection_error),
+            Operation::Read(_) => ReadReply::from_value(result)
+                .map(Self::Read)
+                .map_err(inspection_error),
+        }
+    }
+
+    pub fn to_value(&self) -> Value {
+        match self {
+            Self::Listed(result) => json!(result),
+            Self::Read(result) => json!(result),
+        }
+    }
+
     pub fn catalogue_id(&self) -> core::Id {
         match self {
             Self::Listed(result) => *result.catalogue_id(),
@@ -155,15 +183,7 @@ impl Reply {
         if value["operation"].as_str() != Some(request.operation.name()) {
             return Err(Error::Invalid);
         }
-        let result = value["result"].take();
-        let inspection = match &request.operation {
-            Operation::List(_) => {
-                Inspection::Listed(InspectReply::from_value(result).map_err(inspection_error)?)
-            }
-            Operation::Read(_) => {
-                Inspection::Read(ReadReply::from_value(result).map_err(inspection_error)?)
-            }
-        };
+        let inspection = Inspection::parse(&request.operation, value["result"].take())?;
         let reply = Self::new(Query::parse(&value)?, inspection);
         if !reply.matches(request) {
             return Err(Error::Invalid);
@@ -177,10 +197,7 @@ impl Reply {
         }
         let mut value = self.query.value();
         value["operation"] = json!(request.operation.name());
-        value["result"] = match &self.inspection {
-            Inspection::Listed(result) => json!(result),
-            Inspection::Read(result) => json!(result),
-        };
+        value["result"] = self.inspection.to_value();
         wire::encode(&value, REPLY_LIMITS).map_err(|_| Error::Limit)
     }
 }

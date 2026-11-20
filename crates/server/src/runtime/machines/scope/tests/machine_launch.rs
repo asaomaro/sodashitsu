@@ -8,6 +8,7 @@ mod operator_edit_publication;
 mod operator_exec;
 mod operator_file_publication;
 mod operator_git_publication;
+mod operator_skill_publication;
 
 const WAIT: Duration = Duration::from_secs(5);
 const ENGINE: &str = r#"#!/usr/bin/python3
@@ -2250,7 +2251,7 @@ async fn project_history_requires_the_exact_relay_reply(
             tokio::time::Instant::now() + WAIT,
             Arc::clone(&run),
         );
-        let respond = respond_to_project_git_request(
+        let respond = respond_to_project_request(
             &mut remote,
             expected_realm,
             wire::PATH,
@@ -2268,7 +2269,7 @@ async fn project_history_requires_the_exact_relay_reply(
     }
 }
 
-async fn respond_to_project_git_request(
+async fn respond_to_project_request(
     remote: &mut Raw,
     expected_realm: Uuid,
     path: &str,
@@ -2391,7 +2392,7 @@ async fn project_commit_diff_requires_the_exact_relay_reply(
             tokio::time::Instant::now() + WAIT,
             Arc::clone(&run),
         );
-        let respond = respond_to_project_git_request(
+        let respond = respond_to_project_request(
             &mut remote,
             expected_realm,
             wire::PATH,

@@ -6,7 +6,7 @@ use sodashitsu_machines::control::OPERATOR_REQUESTS_CAPABILITY;
 use sodashitsu_protocol::git_history::REPLY_BYTES;
 use sodashitsu_tasks::machine_operator::{
     self as wire, Reply, project_edit, project_exec, project_git_commit_diff, project_git_history,
-    project_git_status, project_git_worktree_diff,
+    project_git_status, project_git_worktree_diff, project_skill,
 };
 use std::sync::Arc;
 
@@ -124,10 +124,11 @@ impl Relay {
         deadline: Instant,
         run: Arc<BindingRun>,
     ) -> std::result::Result<project_git_history::Reply, OperatorFailure> {
-        self.exchange_project_git(
+        self.exchange_project_observation(
             scope,
             caller,
             project_git_history::PATH,
+            REPLY_BYTES,
             ProjectReadLease {
                 _slot: slot,
                 deadline,
@@ -148,10 +149,11 @@ impl Relay {
         deadline: Instant,
         run: Arc<BindingRun>,
     ) -> std::result::Result<project_git_status::Reply, OperatorFailure> {
-        self.exchange_project_git(
+        self.exchange_project_observation(
             scope,
             caller,
             project_git_status::PATH,
+            REPLY_BYTES,
             ProjectReadLease {
                 _slot: slot,
                 deadline,
@@ -172,10 +174,11 @@ impl Relay {
         deadline: Instant,
         run: Arc<BindingRun>,
     ) -> std::result::Result<project_git_commit_diff::Reply, OperatorFailure> {
-        self.exchange_project_git(
+        self.exchange_project_observation(
             scope,
             caller,
             project_git_commit_diff::PATH,
+            REPLY_BYTES,
             ProjectReadLease {
                 _slot: slot,
                 deadline,
@@ -196,10 +199,11 @@ impl Relay {
         deadline: Instant,
         run: Arc<BindingRun>,
     ) -> std::result::Result<project_git_worktree_diff::Reply, OperatorFailure> {
-        self.exchange_project_git(
+        self.exchange_project_observation(
             scope,
             caller,
             project_git_worktree_diff::PATH,
+            REPLY_BYTES,
             ProjectReadLease {
                 _slot: slot,
                 deadline,
@@ -211,11 +215,37 @@ impl Relay {
         .await
     }
 
-    async fn exchange_project_git<T>(
+    pub(in crate::runtime) async fn operator_project_skill(
+        self: &Arc<Self>,
+        scope: &Scope,
+        caller: &CallerGrant,
+        request: project_skill::Request,
+        slot: Arc<OwnedSemaphorePermit>,
+        deadline: Instant,
+        run: Arc<BindingRun>,
+    ) -> std::result::Result<project_skill::Reply, OperatorFailure> {
+        self.exchange_project_observation(
+            scope,
+            caller,
+            project_skill::PATH,
+            project_skill::REPLY_BYTES,
+            ProjectReadLease {
+                _slot: slot,
+                deadline,
+                run,
+            },
+            || request.encode(),
+            |body| project_skill::Reply::parse_for(&request, body),
+        )
+        .await
+    }
+
+    async fn exchange_project_observation<T>(
         self: &Arc<Self>,
         scope: &Scope,
         caller: &CallerGrant,
         path: &'static str,
+        reply_limit: usize,
         lease: ProjectReadLease,
         encode: impl FnOnce() -> sodashitsu_tasks::Result<String>,
         decode: impl FnOnce(&[u8]) -> sodashitsu_tasks::Result<T>,
@@ -224,7 +254,7 @@ impl Relay {
 
         let exchange = Exchange::Operator {
             fence_physical_write: false,
-            limit: REPLY_BYTES,
+            limit: reply_limit,
             mutates: false,
             connection: None,
             run: Some(Arc::clone(&lease.run)),

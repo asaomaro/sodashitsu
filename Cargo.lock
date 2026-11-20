@@ -1892,6 +1892,7 @@ dependencies = [
  "sodashitsu-machines",
  "sodashitsu-persist",
  "sodashitsu-protocol",
+ "sodashitsu-tasks",
  "sodashitsu-workspace-files",
  "tokio",
  "url",

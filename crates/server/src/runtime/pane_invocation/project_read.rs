@@ -2,7 +2,9 @@ use super::*;
 use crate::runtime::machines::proxy::OperatorFailure;
 use crate::runtime::operator_requests::project_read::{Access, FileRequest, wait_for_confirmation};
 use sodashitsu_protocol::pane_invocation::project_read as local;
-use sodashitsu_tasks::machine_operator::{self as wire, project_edit, project_list, project_read};
+use sodashitsu_tasks::machine_operator::{
+    self as wire, project_edit, project_list, project_read, project_skill,
+};
 use sodashitsu_workspace_files::{
     pane_edit, pane_exec, pane_git_commit_diff, pane_git_history, pane_git_status,
     pane_git_worktree_diff, pane_listing, pane_search,
@@ -24,6 +26,7 @@ pub(super) async fn serve(
         Operation::ProjectRead => ProjectOperation::Read,
         Operation::ProjectList => ProjectOperation::List,
         Operation::ProjectSearch => ProjectOperation::Search,
+        Operation::ProjectSkill => ProjectOperation::Skill,
         Operation::ProjectGitHistory => ProjectOperation::GitHistory,
         Operation::ProjectGitStatus => ProjectOperation::GitStatus,
         Operation::ProjectGitCommitDiff => ProjectOperation::GitCommitDiff,
@@ -176,6 +179,7 @@ enum ProjectOperation {
     Read,
     List,
     Search,
+    Skill,
     GitHistory,
     GitStatus,
     GitCommitDiff,
@@ -186,6 +190,7 @@ enum ProjectOperation {
 
 enum ProjectQuery {
     Observe(FileRequest),
+    Skill(project_skill::Operation),
     GitHistory,
     GitStatus,
     GitCommitDiff(pane_git_commit_diff::Selection),
@@ -209,6 +214,7 @@ impl ProjectOperation {
         match self {
             Self::Edit(kind) => kind.request_line_bytes(),
             Self::Exec(kind) => kind.request_line_bytes(),
+            Self::Skill => project_skill::pane::REQUEST_LINE_BYTES,
             Self::GitCommitDiff => pane_git_commit_diff::REQUEST_LINE_BYTES,
             Self::GitWorktreeDiff => pane_git_worktree_diff::REQUEST_LINE_BYTES,
             _ => local::REQUEST_LINE_BYTES,
@@ -227,6 +233,11 @@ impl ProjectOperation {
                 project_list::Path::parse(path.as_str())
                     .ok()
                     .map(FileRequest::List)
+            }
+            Self::Skill => {
+                return project_skill::pane::parse_request(line)
+                    .ok()
+                    .map(ProjectQuery::Skill);
             }
             Self::GitHistory => {
                 return pane_git_history::valid_request(line).then_some(ProjectQuery::GitHistory);
@@ -287,6 +298,17 @@ async fn execute(
             }
             _ => None,
         },
+        ProjectQuery::Skill(operation) => {
+            let reply = access
+                .skill(broker, &operation, deadline)
+                .await
+                .map_err(|error| match error {
+                    Error::NotFound => Failure::NotFound,
+                    Error::Conflict => Failure::Conflict,
+                    _ => failure(error),
+                })?;
+            project_skill::pane::encode_reply(&operation, &reply.inspection).ok()
+        }
         ProjectQuery::GitHistory => {
             let reply =
                 access

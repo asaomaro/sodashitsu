@@ -18,6 +18,7 @@ use sodashitsu_tasks::{
         project_git_commit_diff as commit_diff, project_git_history as git_history,
         project_git_status as git_status, project_git_worktree_diff as git_diff,
         project_list as list, project_read as read, project_search as search,
+        project_skill as skill,
     },
     operator::Location,
 };
@@ -461,6 +462,40 @@ impl Access {
             registration
                 .relay
                 .operator_project_git_worktree_diff(
+                    &registration.pin,
+                    &registration.caller,
+                    request,
+                    Arc::clone(&self.slot),
+                    deadline,
+                    Arc::clone(&self.scope.run),
+                )
+                .await
+        })
+        .await
+    }
+
+    pub(in crate::runtime) async fn skill(
+        &self,
+        broker: &Broker,
+        input: &skill::Operation,
+        deadline: tokio::time::Instant,
+    ) -> Result<skill::Reply> {
+        self.observe(broker, deadline, async |registration, read_id, deadline| {
+            let claim = wire::Claim::new(*registration.claim.bytes())
+                .map_err(|_| OperatorFailure::Before(Error::Internal))?;
+            let request = skill::Request {
+                query: skill::Query {
+                    workspace_id: registration.workspace,
+                    request_id: registration.request,
+                    run_id: registration.location.run,
+                    read_id,
+                },
+                claim,
+                operation: input.clone(),
+            };
+            registration
+                .relay
+                .operator_project_skill(
                     &registration.pin,
                     &registration.caller,
                     request,

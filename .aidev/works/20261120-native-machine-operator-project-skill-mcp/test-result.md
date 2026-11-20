@@ -166,3 +166,67 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 858 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3 — AのUnixとOpenSSHの応答相関
+
+Bの実資料の本文とSHA-256、実Relayでの正しい応答、正しい型で `read_id`・`kind`・`item_id` だけを変えた応答の拒否を確認した。実ソケットの公開直前ログアウトで一覧本文を止め、1バイト公開した読取りは残りのフレームを送らずに閉じた。CLIの入力・stderrと使用法、型付きのUnix応答を確認した。点検R1の指摘2件を修正し、R2の残指摘は0件。
+
+公開ガードを外した負対照では実ソケット2件が失敗した。Relayの相関をワークスペースIDだけにした負対照では `read_id` 検査で1件失敗した。それぞれ変更前のソースへ復元し、`cmp` と正例の再実行で確認した。
+
+```text
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.75s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 2 tests
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_stops_an_incomplete_read_reply_after_logout ... FAILED
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_stops_an_incomplete_read_reply_after_logout stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_stops_an_incomplete_read_reply_after_logout' (2474092) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_file_publication.rs:143:35:
+project response reached the pane before revocation: (Running(Target { pane_id: 6429c76a-052a-4570-86db-1b85f51cd486, run_id: 1e2b8605-7649-4c47-bb88-cb8d071fddd5 }), [123, 34, 111, 112, 101, 114, 97, 116, 105, 111, 110, 34, 58, 34, 114, 101, 97, 100, 34, 44, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 99, 97, 116, 97, 108, 111, 103, 117, 101, 95, 105, 100, 34, 58, 34, 98, 99, 97, 98, 99, 51, 98, 97, 45, 56, 51, 52, 50, 45, 52, 49, 97, 99, 45, 56, 101, 53, 97, 45, 48, 48, 99, 52, 55, 102, 56, 49, 57, 54, 55, 99, 34, 44, 34, 105, 116, 101, 109, 95, 105, 100, 34, 58, 34, 101, 97, 50, 51, 99, 97, 101, 101, 45, 57, 101, 101, 97, 45, 52, 52, 56, 49, 45, 97, 102, 49, 57, 45, 55, 56, 50, 52, 98, 100, 49, 98, 54, 57, 101, 53, 34, 44, 34, 112, 97, 116, 104, 34, 58, 34, 114, 101, 102, 101, 114, 101, 110, 99, 101, 115, 47, 101, 120, 97, 109, 112, 108, 101, 46, 109, 100, 34, 44, 34, 116, 101, 120, 116, 34, 58, 34, 66, 45, 111, 110, 108, 121, 32, 115, 107, 105, 108, 108, 32, 114, 101, 102, 101, 114, 101, 110, 99, 101, 34, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 56, 56, 100, 52, 98, 52, 56, 102, 55, 102, 49, 53, 54, 48, 49, 102, 52, 55, 56, 52, 52, 102, 98, 57, 55, 97, 50, 49, 100, 98, 100, 56, 57, 99, 98, 53, 52, 101, 98, 52, 51, 100, 51, 57, 56, 100, 57, 52, 54, 56, 52, 56, 50, 102, 56, 54, 52, 56, 51, 56, 48, 49, 53, 55, 34, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 49, 125, 10])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout' (2474093) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_file_publication.rs:143:35:
+project response reached the pane before revocation: (Running(Target { pane_id: 0c92fd76-bf53-4aef-8329-d2c935460d0f, run_id: dcc76f0b-80ca-4b15-8898-7652f573a365 }), [123, 34, 111, 112, 101, 114, 97, 116, 105, 111, 110, 34, 58, 34, 108, 105, 115, 116, 34, 44, 34, 114, 101, 115, 117, 108, 116, 34, 58, 123, 34, 99, 97, 116, 97, 108, 111, 103, 117, 101, 95, 105, 100, 34, 58, 34, 53, 48, 51, 98, 50, 102, 48, 50, 45, 57, 49, 97, 53, 45, 52, 101, 99, 55, 45, 98, 56, 99, 50, 45, 55, 56, 56, 100, 52, 55, 51, 97, 98, 51, 97, 102, 34, 44, 34, 100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 115, 34, 58, 91, 93, 44, 34, 100, 117, 112, 108, 105, 99, 97, 116, 101, 115, 34, 58, 48, 44, 34, 101, 120, 112, 105, 114, 101, 115, 95, 97, 116, 34, 58, 49, 55, 57, 53, 49, 54, 53, 57, 52, 48, 53, 55, 56, 44, 34, 107, 105, 110, 100, 34, 58, 34, 99, 111, 100, 101, 120, 34, 44, 34, 112, 97, 114, 116, 105, 97, 108, 34, 58, 102, 97, 108, 115, 101, 44, 34, 114, 117, 108, 101, 115, 34, 58, 91, 93, 44, 34, 115, 107, 105, 108, 108, 115, 34, 58, 91, 123, 34, 100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 34, 58, 34, 66, 45, 111, 110, 108, 121, 32, 115, 107, 105, 108, 108, 34, 44, 34, 100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 95, 100, 101, 102, 97, 117, 108, 116, 34, 58, 102, 97, 108, 115, 101, 44, 34, 105, 100, 34, 58, 34, 50, 52, 48, 57, 99, 52, 57, 54, 45, 100, 54, 53, 102, 45, 52, 100, 52, 102, 45, 57, 100, 48, 57, 45, 55, 102, 57, 57, 101, 50, 52, 50, 49, 53, 49, 53, 34, 44, 34, 110, 97, 109, 101, 34, 58, 34, 115, 99, 111, 112, 101, 100, 34, 44, 34, 110, 97, 109, 101, 95, 100, 101, 102, 97, 117, 108, 116, 34, 58, 102, 97, 108, 115, 101, 44, 34, 110, 111, 110, 115, 116, 97, 110, 100, 97, 114, 100, 95, 110, 97, 109, 101, 34, 58, 102, 97, 108, 115, 101, 44, 34, 112, 97, 116, 104, 34, 58, 34, 115, 99, 111, 112, 101, 100, 47, 83, 75, 73, 76, 76, 46, 109, 100, 34, 44, 34, 115, 111, 117, 114, 99, 101, 34, 58, 123, 34, 97, 110, 99, 101, 115, 116, 111, 114, 34, 58, 48, 44, 34, 114, 111, 108, 101, 34, 58, 34, 112, 114, 111, 106, 101, 99, 116, 34, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 50, 102, 55, 97, 52, 52, 48, 97, 50, 57, 99, 100, 98, 56, 97, 57, 48, 99, 101, 98, 102, 50, 97, 97, 56, 52, 100, 97, 101, 100, 102, 56, 49, 102, 101, 99, 52, 100, 52, 57, 52, 50, 52, 48, 101, 48, 102, 52, 97, 54, 99, 50, 101, 99, 101, 53, 101, 97, 57, 98, 56, 97, 99, 99, 34, 125, 93, 44, 34, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 105, 100, 34, 58, 34, 55, 52, 49, 99, 54, 102, 102, 51, 45, 49, 57, 48, 101, 45, 52, 98, 99, 48, 45, 98, 50, 55, 55, 45, 52, 101, 48, 98, 100, 54, 49, 56, 56, 102, 53, 56, 34, 125, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 49, 125, 10])
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_stops_an_incomplete_read_reply_after_logout
+    runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 859 filtered out; finished in 0.18s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+```text
+   Compiling sodashitsu-tasks v0.1.0 (/workspaces/sodashiitsu-rust/crates/tasks)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.08s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/0b27f09972bd8ab8/out/sodashitsu_server-0b27f09972bd8ab8)
+
+running 1 test
+test runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout ... FAILED
+
+failures:
+
+---- runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout stdout ----
+
+thread 'runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout' (2491946) panicked at crates/server/src/runtime/machines/scope/tests/machine_launch/operator_skill_publication.rs:216:13:
+read_id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::machines::scope::tests::machine_launch::operator_skill_publication::skill_publication_withholds_a_complete_catalogue_after_logout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 860 filtered out; finished in 0.18s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

@@ -814,9 +814,8 @@ impl State {
             | pane_invocation::Operation::ProjectGitHistory
             | pane_invocation::Operation::ProjectGitCommitDiff
             | pane_invocation::Operation::ProjectGitStatus
-            | pane_invocation::Operation::ProjectGitWorktreeDiff => {
-                Reply::Rejected(Failure::InvalidRequest)
-            }
+            | pane_invocation::Operation::ProjectGitWorktreeDiff
+            | pane_invocation::Operation::ProjectSkill => Reply::Rejected(Failure::InvalidRequest),
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
                 let replaces_session = changes_parent
