@@ -46,6 +46,7 @@ smokeCommands:
   - ./scripts/smoke --git-working-tree
   - ./scripts/smoke --work-memory
   - ./scripts/smoke --agent-usage
+  - ./scripts/smoke --agent-conversation
   - ./scripts/smoke --operator-requests
   - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions
