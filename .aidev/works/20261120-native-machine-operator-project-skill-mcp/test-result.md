@@ -307,3 +307,9 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 復元後の同じテストは9件成功し、実CLIのstdio試験も1件成功した。フォーマットと差分検査は通過した。
+
+修正後の `a7fb4cd001c5ece300f235d519aef4013d6c4e0f` は隔離した別worktreeでリリースビルドした。Rust38件はスキル関連9件、追跡する他の担当経路24件、リリース実stdio5件。実OpenSSHと両SDKの4実PTYも再検証し、取得対象・512 KiB・切断後の認可を確認した。 [生ログ](external-machine-operator-project-skill-mcp-r2.log) [実行証跡](external-machine-operator-project-skill-mcp-r2.json)
+
+```text
+smoke: pass (exit 0, 2 本)
+```

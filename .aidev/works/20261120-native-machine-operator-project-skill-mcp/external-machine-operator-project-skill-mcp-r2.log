@@ -1,0 +1,20 @@
+smoke: 20261120-native-machine-operator-project-skill-mcp
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo test --release --locked --quiet -p sodashitsu-server --lib skill -- --test-threads=4 && cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::machines::scope::tests::machine_launch -- --test-threads=4 --skip skill_publication_
+
+running 10 tests
+i.........
+test result: ok. 9 passed; 0 failed; 1 ignored; 0 measured; 852 filtered out; finished in 6.35s
+
+
+running 28 tests
+.........ii.......i...i.....
+test result: ok. 24 passed; 0 failed; 4 ignored; 0 measured; 834 filtered out; finished in 28.09s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && cargo build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl -p sodashitsu-extension-sdk --example operator_request && SODA_TEST_SODACTL_BIN="$CARGO_TARGET_DIR/release/sodactl" cargo test --release --locked --quiet -p sodashitsu-server --lib publication_mcp_ -- --ignored --test-threads=2 && PYTHONPATH="$SODA_TEST_PYTHONPATH" python3 scripts/smoke_machine_operator_project_skill.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/examples/operator_request" "$SODA_TEST_NODE" "$CARGO_TARGET_DIR/release/sodactl"
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 857 filtered out; finished in 30.76s
+
+{"actual_open_ssh_project_skill_mcp": true, "sdk_ptys": ["rust", "node", "rust", "node"], "catalogue_rule_skill_and_asset_match_cli": 4, "escaped_asset_bytes": 524288, "normal_and_foreign_pane_denied": true, "revoked_same_live_pty_and_mcp_process": 4}
+smoke: pass (exit 0, 2 本)
