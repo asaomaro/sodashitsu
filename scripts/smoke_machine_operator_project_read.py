@@ -269,6 +269,10 @@ def exercise(aurl, atoken, astate, burl, btoken, peer, workspace, rows, project,
             }
         assert normal_patches[None]["status"] == "diff"
         assert "+second scoped baseline" in normal_patches[None]["patch"]
+        assert "+second scoped task baseline" in normal_patches[None]["patch"]
+        assert "+second scoped baseline" in normal_patches[PATH]["patch"]
+        assert "task.md" not in normal_patches[PATH]["patch"]
+        assert "second scoped task baseline" not in normal_patches[PATH]["patch"]
         assert normal_patches["--staged"]["status"] == "diff" and normal_patches["--staged"]["patch"] == ""
 
 
@@ -610,8 +614,9 @@ def main():
             "project/" + EDIT_PATH, "project/docs", outside.name)
         git(repository, env, "commit", "-qm", "Initial fixture")
         (project / PATH).write_text("second scoped baseline\n")
+        (project / "task.md").write_text("second scoped task baseline\n")
         outside.write_text("adjacent mixed commit")
-        git(repository, env, "add", "--", "project/" + PATH, outside.name)
+        git(repository, env, "add", "--", "project/" + PATH, "project/task.md", outside.name)
         git(repository, env, "commit", "-qm", "Scoped update")
         git(repository, env, "tag", "scope-v1")
         selected_oid = git(repository, env, "rev-parse", "HEAD").strip().decode("ascii")
