@@ -425,13 +425,36 @@ async fn finite_process_tree_rejects_excess_candidates_and_owned_fixture_finishe
     // All descendants are in this owned leader group; stop/reap owns their actual lifetime.
     finish(&mut pty).await;
 }
+async fn threaded_pane(home: &Home, threads: usize) -> Pty {
+    let script = "import threading,sys,time\nthreads=[threading.Thread(target=lambda: time.sleep(30),daemon=True) for _ in range(int(sys.argv[1]))]\nfor t in threads:t.start()\nprint('THREADS_READY',flush=True)\nsys.stdin.readline()";
+    let count = threads.to_string();
+    let mut pty = Pty::spawn(
+        home.spec("/usr/bin/python3", &["-c", script, &count]),
+        limits(),
+    )
+    .unwrap();
+    until(&mut pty, "THREADS_READY").await;
+    pty
+}
+
+#[tokio::test]
+async fn observation_covers_a_current_threaded_agent_group() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = threaded_pane(&home, 95).await;
+    let observed = pty
+        .observation_probe()
+        .sample(Instant::now() + Duration::from_secs(1));
+    assert_eq!(observed.unwrap().processes().len(), 1);
+    finish(&mut pty).await;
+}
+
 #[tokio::test]
 async fn finite_thread_enumeration_rejects_excess_without_a_global_proc_scan() {
     let _serial = super::super::SERIAL.lock().await;
     let home = Home::new();
-    let script = "import threading,sys,time\nthreads=[threading.Thread(target=lambda: time.sleep(30),daemon=True) for _ in range(70)]\nfor t in threads:t.start()\nprint('THREADS_READY',flush=True)\nsys.stdin.readline()";
-    let mut pty = Pty::spawn(home.spec("/usr/bin/python3", &["-c", script]), limits()).unwrap();
-    until(&mut pty, "THREADS_READY").await;
+    // The Python main thread brings the foreground total to one over the cap.
+    let mut pty = threaded_pane(&home, proc::THREAD_LIMIT).await;
     assert!(matches!(
         pty.observation_probe()
             .sample(Instant::now() + Duration::from_secs(1)),
@@ -439,6 +462,7 @@ async fn finite_thread_enumeration_rejects_excess_without_a_global_proc_scan() {
     ));
     finish(&mut pty).await;
 }
+
 #[tokio::test]
 async fn repeated_samples_keep_only_the_root_pin_after_results_are_dropped() {
     let _serial = super::super::SERIAL.lock().await;

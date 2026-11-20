@@ -63,3 +63,15 @@ assertion `left == right` failed
  right: "running"
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 898 filtered out; finished in 0.57s
 ```
+
+## T5 · 前面グループの有界観測
+
+通常の24 CPU割当で、公式Stop後にも実Codexが観測結果unknownになり、予約が配送されない試行があった。同じ条件の計測で各ペインの私有プロセス群はNode 11、Codex 51、他の子とsodactlが各1の計64スレッドに達した。観測をその場で絞った比較の4 CPUでは、同じ公式報告から両SDKの実Codexに予定本文が届いた。上限128へ変更して、CPU割当を変更せずに配布で再確認する。
+
+`cargo test --offline --locked -p sodashitsu-pty --features process` のライブラリ41件と実相互作用6件が成功した。96スレッドの実グループの観測に成功し、129スレッドはLimitで拒否した。新しい正例を元の64でビルドして試すとLimitで失敗した。
+
+```text
+thread 'linux::observation::tests::observation_covers_a_current_threaded_agent_group' (3881697) panicked at crates/pty/src/linux/observation/tests.rs:448:25:
+called `Result::unwrap()` on an `Err` value: Limit
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.03s
+```

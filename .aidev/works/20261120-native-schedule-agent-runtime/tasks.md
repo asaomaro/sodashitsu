@@ -24,9 +24,15 @@
   AC: AC1, AC2, AC3
   点検: 永続化から物理配送までの順序、認可と共有4枠は独立点検する。
   検証: 通常ログインのRESTで存在する端末ペインと各トリガーを登録。担当固定後の保存を止めている間はPTYのゼロバイト、revisionと履歴の不変を観測する。保存を失敗させてもゼロバイトとし、保存成功後だけ配送を許可する。元のログインの失効後も自動予約を配送する。コマンドとエージェントの実行を合わせて4件保持して、五件目の手動409、自動待機、1件の解放後の自動開始を観測する。不適切な端末・他資格を拒否し、送信済み・失敗・中断・不明を同じ予約実行IDで照合する。
-- [ ] T5: 両エンジンの隔離Linux配布動作を受け入れる。
-  対象: scripts/{smoke,smoke_schedule_agent_runtime.py}、docs/schedules.md、親台帳
-  依存: T1, T2, T3, T4
+- [x] T5: 実Codexの前面グループを有界なスレッド観測で見つける。
+  対象: crates/pty/src/linux/observation/{proc,tests}.rs
+  依存: T4
+  AC: AC2, AC3
+  点検: 物理観測の負荷上限と既存の安全境界を独立点検する。
+  検証: Linuxの隔離PTYで96スレッドを観測し、従来64件でLimitになった生出力を残す。129スレッドは引き続き拒否し、同じ観測・前面・期限を使う。
+- [ ] T6: 両エンジンの隔離Linux配布動作を受け入れる。
+  対象: scripts/{smoke,smoke_schedule_agent_runtime.py,smoke_machine_operator_real_input.py}、docs/schedules.md、.aidev/config.yml、親台帳
+  依存: T1, T2, T3, T4, T5
   AC: AC1, AC2, AC3
   点検: 全体点検で確認する。
   検証: 通常認証のAPIから正規の公式フックを持つ実Claude Codeと実Codexへ同じペインrunで予約。hook会話とモデルの予定入力一回、履歴の実行IDを対応付ける。異常復元の保存イメージでは旧実行IDを中断にし、無配送と正規の次回の新IDを確認する。

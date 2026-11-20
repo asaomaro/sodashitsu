@@ -17,7 +17,8 @@ use std::{
 
 const FILE_BYTES: usize = 4096;
 pub(super) const PROCESS_LIMIT: usize = 32;
-pub(super) const THREAD_LIMIT: usize = 64;
+// Codex with its Node launcher and MCP can use 64 threads with 24 available CPUs.
+pub(super) const THREAD_LIMIT: usize = 128;
 pub(super) const DEPTH_LIMIT: usize = 8;
 pub(super) struct Budget<'a> {
     deadline: Instant,
