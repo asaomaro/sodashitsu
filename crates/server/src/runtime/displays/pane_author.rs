@@ -1,15 +1,69 @@
-use super::{Broker, Closed, Id, State, Status, core_error};
+use super::{
+    Broker, Closed, Id, State, Status, Target, core_error,
+    pane_events::{Events, Row},
+};
 use crate::runtime::{Error, panes::DisplayAuthor};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
-use sodashitsu_display::{Command, Now, Owner, limits};
-use sodashitsu_protocol::pane_invocation::Failure;
-use std::{collections::BTreeSet, future::Future, pin::Pin, sync::Arc};
-use tokio::sync::{OwnedSemaphorePermit, mpsc};
+use sodashitsu_display::{Command, Name, Now, Owner, limits};
+use sodashitsu_protocol::pane_invocation::{
+    Failure,
+    display::{Version, Wait},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    sync::{OwnedSemaphorePermit, mpsc},
+    time::Instant,
+};
 
 type Local<T> = Result<T, Failure>;
 type PendingRuns =
     FuturesUnordered<Pin<Box<dyn Future<Output = (Id, OwnedSemaphorePermit)> + Send>>>;
+
+const WAITERS_PER_PANE: usize = 4;
+const WAITERS_TOTAL: usize = 32;
+
+pub(super) struct PaneRun {
+    pub proof: Arc<DisplayAuthor>,
+    pub events: Events,
+}
+
+#[derive(Default)]
+pub(super) struct Waiters {
+    slots: Mutex<BTreeMap<Id, usize>>,
+}
+
+pub(in crate::runtime) struct WaitSlot {
+    owner: Arc<Waiters>,
+    pane: Id,
+}
+
+impl Drop for WaitSlot {
+    fn drop(&mut self) {
+        let mut slots = self
+            .owner
+            .slots
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(slot) = slots.get_mut(&self.pane) {
+            *slot -= 1;
+            if *slot == 0 {
+                slots.remove(&self.pane);
+            }
+        }
+    }
+}
+
+pub(in crate::runtime) struct WaitReply {
+    pub value: Value,
+    pub policy: Option<Id>,
+}
 
 pub(super) struct WatchRun {
     author: Arc<DisplayAuthor>,
@@ -33,26 +87,54 @@ pub(super) async fn next_ended(rx: &mut mpsc::Receiver<WatchRun>, active: &mut P
 }
 
 impl Broker {
-    /// Hold Source and the run only across one nonblocking socket write.
+    /// Keep Source, policy, service status and the pane run through one nonblocking socket write.
     pub(in crate::runtime) fn publish_for_pane<T>(
         &self,
         author: &DisplayAuthor,
+        policy: Option<Id>,
         write: impl FnOnce() -> T,
-    ) -> Option<T> {
-        if self.clients.status() != Status::Running {
-            return None;
-        }
-        let expected = self.source.current().ok()?;
+    ) -> crate::runtime::Result<T> {
+        let expected = self.source.current()?;
         if !has_terminal(&expected, author.pane) {
-            return None;
+            return Err(Error::NotFound);
         }
-        self.source
-            .with_current(&expected, || author.while_current(write))
-            .ok()
-            .flatten()
+        self.source.with_current(&expected, || {
+            // This is a try-lock. In particular, never wait for the Clients mutex
+            // while holding Source or display state.
+            let checked = || {
+                self.clients
+                    .try_while_running(|| author.while_current(write).ok_or(Error::Closed))
+            };
+            if let Some(policy) = policy {
+                let state = self.state.lock().map_err(|_| Error::Internal)?;
+                if !state.model.script_enabled()
+                    || state
+                        .preferences
+                        .as_ref()
+                        .map(|loaded| loaded.document.version)
+                        != Some(policy)
+                {
+                    return Err(Error::Unauthorized);
+                }
+                return checked();
+            }
+            checked()
+        })?
     }
 
     fn in_pane_run<T>(
+        &self,
+        author: &DisplayAuthor,
+        operation: impl FnOnce(&mut State, Now) -> Local<T>,
+    ) -> Local<T> {
+        self.in_pane_location(author, |state, now| {
+            author
+                .while_current(|| operation(state, now))
+                .ok_or(Failure::StalePane)?
+        })
+    }
+
+    pub(super) fn in_pane_location<T>(
         &self,
         author: &DisplayAuthor,
         operation: impl FnOnce(&mut State, Now) -> Local<T>,
@@ -68,9 +150,7 @@ impl Broker {
             .with_current(&expected, || {
                 let mut state = self.state.lock().map_err(|_| Failure::Unavailable)?;
                 let now = self.now().map_err(|_| Failure::Unavailable)?;
-                author
-                    .while_current(|| operation(&mut state, now))
-                    .ok_or(Failure::StalePane)?
+                operation(&mut state, now)
             })
             .map_err(runtime_failure)?
     }
@@ -87,13 +167,19 @@ impl Broker {
             let result = match command {
                 Command::Features => {
                     let mut features =
-                        vec!["panel", "band", "text", "markdown", "html", "collapse"];
+                        vec!["panel", "band", "text", "markdown", "html", "collapse", "actions", "wait", "events"];
                     if state.model.script_enabled() {
-                        features.push("script-html");
+                        features.extend(["script-html", "send"]);
                     }
+                    let mut wire_limits = limits::wire();
+                    wire_limits["paneWaiters"] = json!(WAITERS_PER_PANE);
+                    wire_limits["totalWaiters"] = json!(WAITERS_TOTAL);
+                    wire_limits["eventRows"] = json!(super::pane_events::MAX_ROWS);
+                    wire_limits["eventBytes"] = json!(super::pane_events::MAX_BYTES);
+                    wire_limits["waitNames"] = json!(sodashitsu_protocol::pane_invocation::display::WAIT_NAMES);
                     Ok(
                         json!({"features": features, "scriptEnabled": state.model.script_enabled(),
-                       "limits": limits::wire(), "epoch": state.model.epoch(),
+                       "limits": wire_limits, "epoch": state.model.epoch(),
                        "renderers": state.views.counts(&BTreeSet::from([author.pane]))}),
                     )
                 }
@@ -102,19 +188,18 @@ impl Broker {
                         .map(|display| {
                             state.installed(display.target());
                             changed = true;
-                            json!({"display": display, "epoch": state.model.epoch(),
+                            let cursor = state.pane_authors[&author.id].events.cursor();
+                            json!({"display": display, "epoch": state.model.epoch(), "cursor": cursor,
                        "renderers": state.views.counts(&BTreeSet::from([author.pane]))})
                         })
                 }
                 Command::List(pane) if pane == author.pane => {
-                    if state.pane_authors.contains_key(&author.id) {
-                        state
-                            .model
-                            .list(author.id, pane, now)
-                            .map(|list| json!({"displays": list}))
+                    if let Some(run) = state.pane_authors.get(&author.id) {
+                        state.model.list(author.id, pane, now)
+                            .map(|list| json!({"displays": list, "cursor": run.events.cursor(), "epoch": state.model.epoch()}))
                             .map_err(display_failure)
                     } else {
-                        Ok(json!({"displays": []}))
+                        Ok(json!({"displays": [], "cursor": 0, "epoch": state.model.epoch()}))
                     }
                 }
                 Command::Close(input) => {
@@ -144,6 +229,89 @@ impl Broker {
         result
     }
 
+    pub(in crate::runtime) fn reserve_pane_wait(&self, pane: Id) -> Local<WaitSlot> {
+        let mut slots = self
+            .pane_waiters
+            .slots
+            .lock()
+            .map_err(|_| Failure::Unavailable)?;
+        if slots.values().sum::<usize>() >= WAITERS_TOTAL {
+            return Err(Failure::Busy);
+        }
+        let used = slots.entry(pane).or_default();
+        if *used >= WAITERS_PER_PANE {
+            return Err(Failure::Busy);
+        }
+        *used += 1;
+        Ok(WaitSlot {
+            owner: self.pane_waiters.clone(),
+            pane,
+        })
+    }
+
+    pub(in crate::runtime) async fn pane_wait(
+        &self,
+        author: &DisplayAuthor,
+        wait: Wait,
+    ) -> Local<WaitReply> {
+        let names: Vec<_> = wait
+            .names
+            .iter()
+            .map(|value| Name::parse(value).map_err(display_failure))
+            .collect::<Local<_>>()?;
+        if names
+            .iter()
+            .enumerate()
+            .any(|(index, name)| names[..index].contains(name))
+        {
+            return Err(Failure::InvalidRequest);
+        }
+        let target = wait
+            .expected
+            .map(|version| pane_target(author.pane, version))
+            .transpose()?;
+        let deadline = Instant::now() + Duration::from_millis(wait.timeout_ms);
+        let mut changed = self.changed.subscribe();
+        let mut cursor = wait.after;
+        loop {
+            let observation = self.in_pane_run(author, |state, now| {
+                let (row, next, dropped) = state
+                    .pane_authors
+                    .get(&author.id)
+                    .map_or((None, 0, 0), |run| run.events.read(cursor, target, &names));
+                if cursor > next {
+                    return Err(Failure::InvalidRequest);
+                }
+                let replaced = target.is_some_and(|target| {
+                    state.targets.get(&target.id()) != Some(&target)
+                        || state
+                            .model
+                            .observe(target, now)
+                            .is_ok_and(|current| current.metadata().owner().id() != author.id)
+                });
+                Ok((row, next, dropped, replaced))
+            })?;
+            let (row, next, dropped, replaced) = observation;
+            if let Some(row) = row {
+                return Ok(wait_result("event", next, dropped, Some(&row)));
+            }
+            if replaced {
+                return Ok(wait_result("changed", next, dropped, None));
+            }
+            if dropped > 0 {
+                return Ok(wait_result("overflow", next, dropped, None));
+            }
+            cursor = next;
+            tokio::select! { biased;
+                _ = author.ended() => return Err(Failure::StalePane),
+                _ = tokio::time::sleep_until(deadline) => {
+                    return Ok(wait_result("timeout", cursor, 0, None));
+                }
+                current = changed.changed() => current.map_err(|_| Failure::Unavailable)?,
+            }
+        }
+    }
+
     fn install_pane(
         &self,
         state: &mut State,
@@ -167,7 +335,13 @@ impl Broker {
         state.model.register_owner(owner).map_err(display_failure)?;
         match state.model.set(author.id, input, now) {
             Ok(display) => {
-                state.pane_authors.insert(author.id, author.clone());
+                state.pane_authors.insert(
+                    author.id,
+                    PaneRun {
+                        proof: author.clone(),
+                        events: Events::default(),
+                    },
+                );
                 watch.send(WatchRun {
                     author: author.clone(),
                     permit,
@@ -206,6 +380,21 @@ impl Broker {
     }
 }
 
+fn wait_result(status: &str, cursor: u64, dropped: u64, row: Option<&Row>) -> WaitReply {
+    WaitReply {
+        value: json!({"status": status, "cursor": cursor, "dropped": dropped, "event": row.map(Row::value)}),
+        policy: row.and_then(Row::policy),
+    }
+}
+
+pub(super) fn pane_target(pane: Id, version: Version) -> Local<Target> {
+    Ok(Target::new(
+        pane,
+        Id::from_uuid(version.id).map_err(display_failure)?,
+        Id::from_uuid(version.version).map_err(display_failure)?,
+    ))
+}
+
 pub(in crate::runtime) fn display_failure(error: sodashitsu_display::Error) -> Failure {
     use sodashitsu_display::Error as E;
     match error {
@@ -233,4 +422,31 @@ pub(super) fn has_terminal(document: &sodashitsu_domain::SessionDocument, pane: 
         .flat_map(|workspace| &workspace.tabs)
         .flat_map(|tab| &tab.panes)
         .any(|entry| entry.id == pane.as_uuid() && entry.content.terminal().is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::http::AgentHttpFixture;
+
+    #[tokio::test]
+    async fn wait_slots_are_per_real_pane_and_globally_bounded_until_drop() {
+        let fixture = AgentHttpFixture::new().await;
+        let broker = &fixture.server.shared.displays;
+        let first = Id::from_uuid(fixture.pane).unwrap();
+        let mut holders = (0..WAITERS_PER_PANE)
+            .map(|_| broker.reserve_pane_wait(first).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(broker.reserve_pane_wait(first).err(), Some(Failure::Busy));
+        for _ in holders.len()..WAITERS_TOTAL {
+            holders.push(broker.reserve_pane_wait(Id::new().unwrap()).unwrap());
+        }
+        let free = Id::new().unwrap();
+        assert_eq!(broker.reserve_pane_wait(free).err(), Some(Failure::Busy));
+        drop(holders.pop());
+        assert!(broker.reserve_pane_wait(free).is_ok());
+        drop(holders);
+        assert!(broker.reserve_pane_wait(first).is_ok());
+        fixture.finish().await;
+    }
 }

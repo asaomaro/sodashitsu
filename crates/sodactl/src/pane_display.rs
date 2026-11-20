@@ -1,7 +1,11 @@
 use super::Failure;
 use std::ffi::OsString;
 
-const USAGE: &str = "Usage: sodactl display --features | list | close NAME | close --all\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed]";
+const USAGE: &str = "Usage: sodactl display --features | list | close NAME | close --all\n       sodactl display send NAME [--json JSON]\n       sodactl display wait [NAME] [--after CURSOR] [--timeout-ms N]\n       sodactl display events [NAME ...] [--after CURSOR]\n       sodactl display set NAME [--kind panel|band] [--format text|markdown|html|script-html]\n                           [--text TEXT | --file PATH] [--title TITLE] [--size N] [--ttl-ms N] [--collapsed] [--wait [--timeout-ms N]]";
+
+#[cfg(target_os = "linux")]
+#[path = "pane_display/events.rs"]
+mod events;
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     if matches!(args, [option] if option == "--help" || option == "-h") {
@@ -23,13 +27,13 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Failure, USAGE};
+    use super::{Failure, USAGE, events};
     use crate::pane_invocation::linux::scope;
     use serde_json::{Map, Value, json};
-    use sodashitsu_display::{Command, limits};
+    use sodashitsu_display::{Command, Data, Name, limits};
     use sodashitsu_protocol::pane_invocation::{
         self, LINE_BYTES, Reply, Request,
-        display::{self, Operation},
+        display::{self, Operation, Version},
     };
     use std::{
         ffi::{OsStr, OsString},
@@ -43,7 +47,7 @@ mod linux {
         net::{UnixStream, unix::SocketAddr},
     };
 
-    fn failure(message: &str) -> Failure {
+    pub(super) fn failure(message: &str) -> Failure {
         Failure {
             name: "DisplayError",
             message: message.into(),
@@ -52,62 +56,210 @@ mod linux {
     }
 
     pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
-        let operation = match args {
-            [cmd] if cmd == "--features" => Operation::Features,
-            [cmd] if cmd == "list" => Operation::List,
-            [cmd, _] if cmd == "close" => Operation::Close,
-            [cmd, _, ..] if cmd == "set" => Operation::Set,
+        let [command, tail @ ..] = args else {
+            return Err(Failure::input(USAGE));
+        };
+        let command = utf8(command)?;
+        let operation = match (command, tail) {
+            ("--features", []) => Operation::Features,
+            ("list", []) => Operation::List,
+            ("close", [_]) => Operation::Close,
+            ("set", [_, ..]) => Operation::Set,
+            ("send", [_, ..]) => Operation::Send,
+            ("wait" | "events", _) => Operation::Wait,
             _ => return Err(Failure::input(USAGE)),
         };
-        let (address, mut request) =
+        let (address, request) =
             scope().ok_or_else(|| failure("a running local pane is required"))?;
-        let body = match operation {
-            Operation::Features | Operation::List => None,
-            Operation::Close => Some(if args[1] == "--all" {
-                json!({"all": true})
-            } else {
-                json!({"name": utf8(&args[1])?})
-            }),
-            Operation::Set => Some(set_params(&args[1..])?),
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(Failure::io)?;
+        let mut client = Client { address, request };
+        if operation == Operation::Wait {
+            return runtime.block_on(events::run(&mut client, command == "events", tail));
+        }
+        let (body, wait) = match operation {
+            Operation::Features | Operation::List => (None, None),
+            Operation::Close => (
+                Some(if tail[0] == "--all" {
+                    json!({"all": true})
+                } else {
+                    json!({"name": utf8(&tail[0])?})
+                }),
+                None,
+            ),
+            Operation::Set => {
+                let (params, wait) = set_params(tail)?;
+                (Some(params), wait)
+            }
+            Operation::Send => return runtime.block_on(send(&mut client, tail)),
+            Operation::Wait => unreachable!("handled"),
         };
         let body = body
             .map(|mut body| {
-                let params = body.as_object_mut().expect("display parameters");
-                params.insert("paneId".into(), json!(request.target.pane_id));
+                body.as_object_mut()
+                    .expect("display parameters")
+                    .insert("paneId".into(), json!(client.request.target.pane_id));
                 Command::from_value(operation.header(), Some(&body))
                     .map_err(|error| Failure::input(error.to_string()))?;
                 body.as_object_mut()
                     .expect("display parameters")
                     .remove("paneId");
-                let mut encoded = body.to_string().into_bytes();
-                encoded.push(b'\n');
-                if encoded.len() > limits::REQUEST_BYTES {
-                    return Err(Failure::input("encoded display request exceeds 4 MiB"));
-                }
-                Ok::<_, Failure>(encoded)
+                encode_body(&body, limits::REQUEST_BYTES)
             })
             .transpose()?;
-        request.operation = pane_invocation::Operation::Display(operation);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(Failure::io)?;
-        let result = runtime.block_on(exchange(&address, &request, body.as_deref()))?;
-        writeln!(io::stdout().lock(), "{result}").map_err(Failure::io)
+        runtime.block_on(async {
+            let result = client
+                .call(operation, body.as_deref(), Duration::from_secs(5))
+                .await?;
+            if let Some(timeout_ms) = wait {
+                events::after_set(&mut client, &result, timeout_ms).await
+            } else {
+                print(&result)
+            }
+        })
     }
 
-    fn utf8(arg: &OsStr) -> Result<&str, Failure> {
+    pub(super) struct Client {
+        address: SocketAddr,
+        request: Request,
+    }
+
+    impl Client {
+        pub(super) fn pane(&self) -> uuid::Uuid {
+            self.request.target.pane_id
+        }
+
+        pub(super) async fn call(
+            &mut self,
+            operation: Operation,
+            body: Option<&[u8]>,
+            budget: Duration,
+        ) -> Result<Value, Failure> {
+            self.request.operation = pane_invocation::Operation::Display(operation);
+            exchange(
+                &self.address,
+                &self.request,
+                body,
+                budget,
+                matches!(
+                    operation,
+                    Operation::Set | Operation::Close | Operation::Send
+                ),
+            )
+            .await
+        }
+    }
+
+    pub(super) fn print(value: &Value) -> Result<(), Failure> {
+        let mut stdout = io::stdout().lock();
+        writeln!(stdout, "{value}")
+            .and_then(|()| stdout.flush())
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::BrokenPipe {
+                    Failure {
+                        name: "DisplayOutputClosed",
+                        message: "display output is closed".into(),
+                        code: 1,
+                    }
+                } else {
+                    Failure::io(error)
+                }
+            })
+    }
+
+    fn encode_body(value: &Value, limit: usize) -> Result<Vec<u8>, Failure> {
+        let mut encoded = value.to_string().into_bytes();
+        encoded.push(b'\n');
+        if encoded.len() > limit {
+            return Err(Failure::input(
+                "encoded display request exceeds its size limit",
+            ));
+        }
+        Ok(encoded)
+    }
+
+    async fn send(client: &mut Client, args: &[OsString]) -> Result<(), Failure> {
+        let name =
+            Name::parse(utf8(&args[0])?).map_err(|error| Failure::input(error.to_string()))?;
+        let raw = match &args[1..] {
+            [] => read_stdin(limits::SEND_BYTES)?,
+            [flag, text] if flag == "--json" => utf8(text)?.as_bytes().to_vec(),
+            _ => return Err(Failure::input(USAGE)),
+        };
+        let value = sodashitsu_protocol::json::parse(
+            &raw,
+            sodashitsu_protocol::json::Limits {
+                input_bytes: limits::SEND_BYTES,
+                output_bytes: limits::SEND_BYTES,
+                max_depth: limits::DATA_DEPTH,
+                max_nodes: limits::DATA_NODES,
+            },
+        )
+        .map_err(|_| Failure::input("display data must be bounded JSON with unique object keys"))?;
+        let data = Data::from_value(&value).map_err(|error| Failure::input(error.to_string()))?;
+        let budget = Duration::from_secs(5);
+        let list = client.call(Operation::List, None, budget).await?;
+        let selected = list["displays"]
+            .as_array()
+            .ok_or_else(|| failure("invalid display list"))?
+            .iter()
+            .find(|item| item["name"].as_str() == Some(name.as_str()));
+        let Some(selected) = selected else {
+            let features = client.call(Operation::Features, None, budget).await?;
+            return Err(failure(
+                if features["scriptEnabled"] == Value::Bool(false) {
+                    "unauthorized"
+                } else {
+                    "not_found"
+                },
+            ));
+        };
+        let version = version_from(selected)?;
+        let body = encode_body(
+            &json!({
+                "name": name, "id": version.id, "version": version.version, "data": data.value(),
+            }),
+            display::SEND_LINE_BYTES,
+        )?;
+        print(&client.call(Operation::Send, Some(&body), budget).await?)
+    }
+
+    pub(super) fn version_from(value: &Value) -> Result<Version, Failure> {
+        let id = |key| {
+            value[key]
+                .as_str()
+                .and_then(pane_invocation::parse_id)
+                .ok_or_else(|| failure("invalid display version receipt"))
+        };
+        Ok(Version {
+            id: id("id")?,
+            version: id("version")?,
+        })
+    }
+
+    pub(super) fn utf8(arg: &OsStr) -> Result<&str, Failure> {
         arg.to_str()
             .ok_or_else(|| Failure::input("display arguments must be UTF-8"))
     }
 
-    fn set_params(args: &[OsString]) -> Result<Value, Failure> {
+    fn set_params(args: &[OsString]) -> Result<(Value, Option<u64>), Failure> {
         let mut params = Map::new();
         params.insert("name".into(), json!(utf8(&args[0])?));
         let mut source = None;
+        let mut wait = false;
+        let mut timeout = None;
         let mut options = args[1..].iter();
         while let Some(option) = options.next() {
             let option = utf8(option)?;
+            if option == "--wait" {
+                if wait {
+                    return Err(Failure::input("duplicate --wait"));
+                }
+                wait = true;
+                continue;
+            }
             if option == "--collapsed" {
                 if params
                     .insert("collapsed".into(), Value::Bool(true))
@@ -130,6 +282,12 @@ mod linux {
                 "--title" => ("title", json!(utf8(arg)?)),
                 "--size" => ("size", json!(unsigned(arg)?)),
                 "--ttl-ms" => ("ttlMs", json!(unsigned(arg)?)),
+                "--timeout-ms" => {
+                    if timeout.replace(events::wait_timeout(arg)?).is_some() {
+                        return Err(Failure::input("duplicate --timeout-ms"));
+                    }
+                    continue;
+                }
                 _ => return Err(Failure::input(USAGE)),
             };
             if params.insert(key.into(), value).is_some() {
@@ -139,18 +297,22 @@ mod linux {
         params.entry("kind").or_insert_with(|| json!("panel"));
         params.entry("format").or_insert_with(|| json!("text"));
         params.insert("content".into(), json!(content(source)?));
-        Ok(Value::Object(params))
+        if timeout.is_some() && !wait {
+            return Err(Failure::input("--timeout-ms requires --wait"));
+        }
+        Ok((
+            Value::Object(params),
+            wait.then(|| timeout.unwrap_or(display::WAIT_DEFAULT_MS)),
+        ))
     }
 
-    fn unsigned(arg: &OsStr) -> Result<u64, Failure> {
+    pub(super) fn unsigned(arg: &OsStr) -> Result<u64, Failure> {
         let arg = utf8(arg)?;
         if arg.is_empty() || !arg.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(Failure::input(
-                "display size and TTL require unsigned integers",
-            ));
+            return Err(Failure::input("expected an unsigned integer"));
         }
         arg.parse()
-            .map_err(|_| Failure::input("display size or TTL is out of range"))
+            .map_err(|_| Failure::input("unsigned integer is out of range"))
     }
 
     fn content(source: Option<(&str, &OsStr)>) -> Result<String, Failure> {
@@ -167,16 +329,27 @@ mod linux {
                 }
                 read_content(file)
             }
-            _ => {
-                let stdin = io::stdin().lock();
-                if stdin.is_terminal() {
-                    return Err(Failure::input(
-                        "pass --text, --file, or pipe display content to stdin",
-                    ));
-                }
-                read_content(stdin)
-            }
+            _ => String::from_utf8(read_stdin(limits::CONTENT_BYTES)?)
+                .map_err(|_| Failure::input("display content must be UTF-8")),
         }
+    }
+
+    fn read_stdin(limit: usize) -> Result<Vec<u8>, Failure> {
+        let stdin = io::stdin().lock();
+        if stdin.is_terminal() {
+            return Err(Failure::input(
+                "pipe display input to stdin or pass an explicit value",
+            ));
+        }
+        let mut bytes = Vec::new();
+        stdin
+            .take(limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(Failure::io)?;
+        if bytes.len() > limit {
+            return Err(Failure::input("display input exceeds its size limit"));
+        }
+        Ok(bytes)
     }
 
     fn read_content(reader: impl Read) -> Result<String, Failure> {
@@ -195,6 +368,8 @@ mod linux {
         address: &SocketAddr,
         request: &Request,
         body: Option<&[u8]>,
+        budget: Duration,
+        effect: bool,
     ) -> Result<Value, Failure> {
         let timeout = Duration::from_secs(3);
         let (mut reader, mut write) = tokio::time::timeout(timeout, async {
@@ -230,32 +405,25 @@ mod linux {
         })
         .await
         .map_err(|_| failure("display acknowledgement timed out"))??;
-        let lost = if body.is_some() {
+        let lost = if effect {
             "outcome_unknown"
         } else {
             "display response unavailable"
         };
         let mut line = Vec::new();
-        tokio::time::timeout(
-            if body.is_some() {
-                Duration::from_secs(5)
-            } else {
-                timeout
-            },
-            async {
-                if let Some(body) = body {
-                    write.write_all(body).await.map_err(|_| failure(lost))?;
-                }
-                (&mut reader)
-                    .take(display::REPLY_BYTES as u64)
-                    .read_until(b'\n', &mut line)
-                    .await
-                    .map_err(|_| failure(lost))?;
-                display::parse_result(&line)
-                    .ok_or_else(|| failure(lost))?
-                    .map_err(|reason| failure(reason.code()))
-            },
-        )
+        tokio::time::timeout(budget, async {
+            if let Some(body) = body {
+                write.write_all(body).await.map_err(|_| failure(lost))?;
+            }
+            (&mut reader)
+                .take(display::REPLY_BYTES as u64)
+                .read_until(b'\n', &mut line)
+                .await
+                .map_err(|_| failure(lost))?;
+            display::parse_result(&line)
+                .ok_or_else(|| failure(lost))?
+                .map_err(|reason| failure(reason.code()))
+        })
         .await
         .map_err(|_| failure(lost))?
     }

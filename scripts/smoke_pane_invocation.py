@@ -417,8 +417,122 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
                 ws.send(1, json.dumps({'id': 0, 'method': 'display_ack', 'params': {
                     'subscription': event['subscription'], 'message_id': event['message_id'],
                 }}).encode())
-                if event['displays'] == expected:
+                displays = event['displays']
+                if expected(displays) if callable(expected) else displays == expected:
+                    return displays
+
+    def display_interactions(ws, viewer, subscription, pane, run, directory, scope, committed):
+        def cli(*args, **options):
+            return display_cli(ws, pane, run, directory, *args, **options)
+
+        def target(item):
+            return {key: item[key] for key in ('pane_id', 'id', 'version')}
+
+        def ready(item):
+            result = viewer.request(3, 'display_frame', {**target(item), 'state': 'ready',
+                                    'subscription': subscription})
+            assert result['result'] == {'registered': True}
+
+        def click(item, value):
+            response, _ = http('/api/v1/displays/action', 'POST',
+                               {**target(item), 'operation_id': str(uuid.uuid4()),
+                                'action': 'choose', 'data': {'value': value}}, expected=202,
+                               scope=(viewer.connection, None))
+            assert response['result'] == {'enqueued': True}
+
+        def wait_raw(after, name):
+            peer = connect(scope[SOCKET])
+            peer.sendall(packet(scope, 'display.wait'))
+            with peer.makefile('rb') as reader:
+                assert json.loads(reader.readline(1025))['result']['run_id'] == run
+            peer.sendall(json.dumps({'after': after, 'names': [name], 'timeout_ms': 3000}).encode() + b'\n')
+            return peer
+
+        def preferences(enabled):
+            headers = (viewer.connection, None)
+            current, _ = http('/api/v1/display-settings/read', 'POST', {}, scope=headers)
+            operation = str(uuid.uuid4())
+            http('/api/v1/display-settings/change', 'POST',
+                 {'operation_id': operation, 'version': current['version'], 'script_html_enabled': enabled},
+                 expected=202, scope=headers)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                state, _ = http('/api/v1/display-settings/read', 'POST', {}, scope=headers)
+                if state['script_html_enabled'] == enabled:
                     return
+                time.sleep(.01)
+            raise AssertionError('display policy did not settle')
+
+        first_cursor = cli('list')['cursor']
+        click(committed, 'first')
+        first = cli('wait', 'receipt', '--after', str(first_cursor), '--timeout-ms', '1000')
+        assert first['status'] == 'event' and first['event']['data'] == {'value': 'first'}
+        with wait_raw(first['cursor'], 'receipt'):
+            pass
+        click(committed, 'second')
+        second = cli('wait', 'receipt', '--after', str(first['cursor']), '--timeout-ms', '1000')
+        assert second['status'] == 'event' and second['event']['data'] == {'value': 'second'}
+        assert second['cursor'] == first['cursor'] + 1
+        assert cli('wait', 'receipt', '--after', str(second['cursor']),
+                   '--timeout-ms', '1000')['status'] == 'timeout'
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            waiting = worker.submit(cli, 'set', 'immediate', '--format', 'html', '--text',
+                                    '<button data-soda-action="choose">Pick</button>',
+                                    '--wait', '--timeout-ms', '4000')
+            items = display_metadata(viewer, lambda items: any(item['name'] == 'immediate' for item in items))
+            current = next(item for item in items if item['name'] == 'immediate')
+            ready(current)
+            click(current, 'first action')
+            response = waiting.result(timeout=5)
+            assert response['status'] == 'event' and response['event']['data'] == {'value': 'first action'}
+            assert response['event']['version'] == current['version']
+        assert cli('close', 'immediate')['closed'] == ['immediate']
+
+        assert cli('send', 'script', '--json', '{}', expected=1)['error']['message'] == 'unauthorized'
+        preferences(True)
+        old = cli('set', 'script', '--format', 'script-html', '--text', '<script></script>')['display']
+        display_metadata(viewer, lambda items: old in items)
+        ready(old)
+        newer = cli('set', 'script', '--format', 'script-html', '--text', '<script>let v = 2;</script>')['display']
+        display_metadata(viewer, lambda items: newer in items)
+        ready(newer)
+        old_target = target(old)
+        del old_target['pane_id']
+        cursor = cli('list')['cursor']
+        with connect(scope[SOCKET]) as peer, peer.makefile('rb') as reader:
+            peer.sendall(packet(scope, 'display.wait'))
+            assert json.loads(reader.readline(1025))['result']['run_id'] == run
+            peer.sendall(json.dumps({'after': cursor, **old_target, 'timeout_ms': 1000}).encode() + b'\n')
+            changed = json.loads(reader.readline(8192))['result']
+            assert changed == {'status': 'changed', 'cursor': cursor, 'dropped': 0, 'event': None}
+        with connect(scope[SOCKET]) as peer, peer.makefile('rb') as reader:
+            peer.sendall(packet(scope, 'display.send'))
+            assert json.loads(reader.readline(1025))['result']['run_id'] == run
+            peer.sendall(json.dumps({'name': 'script', **old_target, 'data': {'value': 'obsolete'}}).encode() + b'\n')
+            error = json.loads(reader.readline(8192))
+            assert error == {'version': 1, 'error': {'code': 'not_found'}}, error
+
+        assert cli('send', 'script', '--json', '{"max":18446744073709551615}') == {'queued': 1}
+        while True:
+            message = viewer.event()
+            if message.get('event') != 'display_message':
+                continue
+            assert message['version'] == newer['version'] and message['id'] == newer['id']
+            assert json.loads(message['data_json']) == {'max': 18446744073709551615}
+            viewer.send(1, json.dumps({'id': 0, 'method': 'display_ack', 'params': {
+                'subscription': message['subscription'], 'message_id': message['message_id'],
+            }}).encode())
+            break
+
+        script_cursor = cli('list')['cursor']
+        click(newer, 'private script action')
+        preferences(False)
+        display_metadata(viewer, [committed])
+        closed = cli('wait', 'script', '--after', str(script_cursor), '--timeout-ms', '1000')
+        assert closed['event']['type'] == 'display.closed' and closed['event']['reason'] == 'script_disabled'
+        assert closed['event']['version'] == newer['version'] and 'data' not in closed['event']
+
     with ExitStack() as stack:
         server, url = start(stack)
         token = record(server.stderr)
@@ -649,6 +763,8 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             ready = viewer.request(3, 'display_frame', {**target, 'state': 'ready',
                                    'subscription': subscribed['result']['subscription']})
             assert ready['result'] == {'registered': True}
+            display_interactions(ws, viewer, subscribed['result']['subscription'],
+                                 a, arun, dirs[0], a_scope, committed)
             with connect(a_scope[SOCKET]) as half, half.makefile('rb') as result:
                 half.sendall(packet(a_scope, 'display.set'))
                 assert json.loads(result.readline(1025))['result']['run_id'] == arun

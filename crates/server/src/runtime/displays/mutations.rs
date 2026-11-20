@@ -30,26 +30,44 @@ impl Broker {
             .operations
             .reserve(secret, id, Domain::Display, intent)?;
         let result=self.with_view_target(&grant,target,true,true,|state,author,now,_,_| {
-            let context = match author {
-                super::ViewAuthor::Extension(context) => context,
-                #[cfg(target_os = "linux")]
-                super::ViewAuthor::Pane(_) => return Err(Error::NotFound),
-            };
             let prepared=state.model.prepare_action(target,id,action,now).map_err(|_|Error::NotFound)?;
-            let at=Timestamp::from_epoch_millis(now.wall_ms()).map_err(|_|Error::Internal)?.to_iso();
-            let mut value=json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),"version":target.version(),"name":prepared.metadata().name(),
-                "operationId":id,"action":prepared.action().name(),"at":at});
-            if let Some(data)=prepared.action().data() {value["data"]=json!(data);}
-            let event=OwnedEvent::from_value(value).map_err(|_|Error::Internal)?;
-            let link=self.link.get().ok_or(Error::Unavailable)?;
-            Ok(link.owned_event_deferred(context.authority.run_id(),event))
+            let metadata = prepared.metadata();
+            let action = prepared.action();
+            match author {
+                super::ViewAuthor::Extension(context) => {
+                    let at=Timestamp::from_epoch_millis(now.wall_ms()).map_err(|_|Error::Internal)?.to_iso();
+                    let mut value=json!({"type":"display.action","paneId":target.pane(),"displayId":target.id(),
+                        "version":target.version(),"name":metadata.name(),"operationId":id,"action":action.name(),"at":at});
+                    if let Some(data)=action.data() {value["data"]=json!(data);}
+                    let event=OwnedEvent::from_value(value).map_err(|_|Error::Internal)?;
+                    let link=self.link.get().ok_or(Error::Unavailable)?;
+                    Ok(Some(link.owned_event_deferred(context.authority.run_id(),event)))
+                }
+                #[cfg(target_os = "linux")]
+                super::ViewAuthor::Pane(author) => {
+                    let mut value = json!({"type":"display.action","pane_id":target.pane(),"id":target.id(),
+                        "version":target.version(),"name":metadata.name(),"operation_id":id,"action":action.name(),"at_ms":now.wall_ms()});
+                    if let Some(data)=action.data() {value["data"]=json!(data);}
+                    let policy = if metadata.format() == sodashitsu_display::Format::ScriptHtml {
+                        Some(state.preferences.as_ref().ok_or(Error::Unauthorized)?.document.version)
+                    } else {
+                        None
+                    };
+                    let run = state.pane_authors.get_mut(&author.id).ok_or(Error::NotFound)?;
+                    run.events.push(target, metadata.name().clone(), value, policy)?;
+                    Ok(None)
+                }
+            }
         });
         let result = result.and_then(|post| {
-            if post.notify() {
-                Ok(())
+            if let Some(post) = post {
+                if !post.notify() {
+                    return Err(Error::Busy);
+                }
             } else {
-                Err(Error::Busy)
+                self.changed.send_replace(());
             }
+            Ok(())
         });
         match result {
             Ok(()) => owner.finish(Completion::success(

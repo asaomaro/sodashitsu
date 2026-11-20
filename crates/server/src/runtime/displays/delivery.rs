@@ -26,39 +26,135 @@ pub(in crate::runtime) struct Outbound {
     subscription: Id,
     message: Id,
 }
+impl super::State {
+    fn live_display_views(&self) -> Vec<uuid::Uuid> {
+        self.views
+            .slots
+            .iter()
+            .filter(|(_, slot)| slot.subscription.is_some() && slot.grant.check().is_ok())
+            .map(|(connection, _)| *connection)
+            .collect()
+    }
+
+    fn queue_display_data(
+        &mut self,
+        prepared: sodashitsu_display::PreparedSend,
+        candidates: Vec<uuid::Uuid>,
+    ) -> Business<usize> {
+        let metadata = prepared.metadata();
+        let target = metadata.target();
+        let data_json = prepared.data().to_json().map_err(core_error)?;
+        // Reserve all message IDs before enqueueing so allocation cannot leave a partial acceptance.
+        let mut messages = Vec::new();
+        for connection in candidates {
+            let Some(subscription) = self
+                .views
+                .slots
+                .get(&connection)
+                .and_then(|slot| slot.subscription.as_ref())
+            else {
+                continue;
+            };
+            if !subscription.current_ready(target)
+                || !subscription.panes.contains(&target.pane())
+                || !subscription.capabilities.accepts(metadata)
+            {
+                continue;
+            }
+            let message_id = Id::new().map_err(core_error)?;
+            let encoded: Arc<str> = json!({
+                "event": "display_message", "subscription": subscription.id, "message_id": message_id,
+                "pane_id": target.pane(), "id": target.id(), "version": target.version(), "data_json": data_json
+            }).to_string().into();
+            messages.push((
+                connection,
+                view::Queued {
+                    target,
+                    message_id,
+                    encoded,
+                },
+            ));
+        }
+        let mut queued = 0;
+        for (connection, message) in messages {
+            if self
+                .views
+                .slots
+                .get_mut(&connection)
+                .and_then(|slot| slot.subscription.as_mut())
+                .is_some_and(|subscription| subscription.enqueue(message))
+            {
+                queued += 1;
+            }
+        }
+        Ok(queued)
+    }
+}
+
 impl Broker {
     pub(super) fn send(
         &self,
         context: &RunContext,
         input: sodashitsu_display::Send,
     ) -> Business<Value> {
-        let pane = input.pane();
-        let queued=self.in_pane(context,pane,Some(sodashitsu_extension_host::registration::Allow::ScriptHtml), |state,owner,now,_document| {
-            let prepared=state.model.prepare_send(owner,input,now).map_err(core_error)?;
-            let target=prepared.metadata().target();
-            let data_json=prepared.data().to_json().map_err(core_error)?;
-            // すべてのmessage ID/encodingを先に用意し、途中の生成失敗で部分受付しない。
-            let mut messages=Vec::new();
-            for (connection,slot) in &state.views.slots {
-                if slot.grant.check().is_err() { continue; }
-                let Some(subscription)=&slot.subscription else {continue;};
-                if !subscription.current_ready(target) || !subscription.panes.contains(&pane)
-                    || !subscription.capabilities.accepts(prepared.metadata()) { continue; }
-                let message_id=Id::new().map_err(core_error)?;
-                let encoded:Arc<str>=json!({"event":"display_message","subscription":subscription.id,"message_id":message_id,
-                    "pane_id":target.pane(),"id":target.id(),"version":target.version(),"data_json":data_json}).to_string().into();
-                messages.push((*connection,view::Queued{target,message_id,encoded}));
-            }
-            let mut queued=0;
-            for (connection,message) in messages {
-                if state.views.slots.get_mut(&connection).and_then(|slot|slot.subscription.as_mut()).is_some_and(|subscription|subscription.enqueue(message)) {queued+=1;}
-            }
-            Ok(queued)
+        let queued = self.in_pane(
+            context,
+            input.pane(),
+            Some(sodashitsu_extension_host::registration::Allow::ScriptHtml),
+            |state, owner, now, _| {
+                let prepared = state
+                    .model
+                    .prepare_send(owner, input, now)
+                    .map_err(core_error)?;
+                state.queue_display_data(prepared, state.live_display_views())
+            },
+        )?;
+        Ok(self.display_data_receipt(queued))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn pane_send(
+        &self,
+        author: &crate::runtime::panes::DisplayAuthor,
+        input: sodashitsu_display::Send,
+        version: sodashitsu_protocol::pane_invocation::display::Version,
+    ) -> std::result::Result<Value, sodashitsu_protocol::pane_invocation::Failure> {
+        use super::pane_author::{display_failure, pane_target};
+        use sodashitsu_protocol::pane_invocation::Failure;
+
+        let target = pane_target(author.pane, version)?;
+        let queued = self.in_pane_location(author, |state, now| {
+            // Checking web grants can take the Clients mutex. Do it before taking the PTY gate.
+            let candidates = state.live_display_views();
+            author
+                .while_current(|| {
+                    if !state.model.script_enabled() {
+                        return Err(Failure::Unauthorized);
+                    }
+                    let current = state.model.observe(target, now).map_err(display_failure)?;
+                    if current.metadata().owner().id() != author.id
+                        || current.metadata().name() != input.name()
+                    {
+                        return Err(Failure::NotFound);
+                    }
+                    let prepared = state
+                        .model
+                        .prepare_send(author.id, input, now)
+                        .map_err(display_failure)?;
+                    state
+                        .queue_display_data(prepared, candidates)
+                        .map_err(|_| Failure::Unavailable)
+                })
+                .ok_or(Failure::StalePane)?
         })?;
+        Ok(self.display_data_receipt(queued))
+    }
+
+    fn display_data_receipt(&self, queued: usize) -> Value {
         if queued > 0 {
             self.changed.send_replace(());
         }
-        Ok(json!({"queued":queued}))
+        json!({"queued": queued})
     }
 }
 impl ViewLease {
@@ -223,24 +319,19 @@ impl ViewLease {
                     .model
                     .observe(target, broker.now().map_err(|_| Error::Internal)?)
                     .ok()
-                    .and_then(|snapshot| {
-                        state
-                            .contexts
-                            .get(&snapshot.metadata().owner().id())
-                            .cloned()
-                    }),
+                    .and_then(|snapshot| state.author(snapshot.metadata().owner().id())),
                 _ => None,
             };
             (flight.kind, flight.fence.clone(), context)
         };
         let expected = broker.source.current()?;
         let bindings = match (&context, kind) {
-            (Some(context), view::MessageKind::Data(target)) => vec![(
+            (Some(ViewAuthor::Extension(context)), view::MessageKind::Data(target)) => vec![(
                 context.clone(),
                 target.pane().to_string(),
                 workspace(&expected, target.pane()).map_err(|_| Error::NotFound)?,
             )],
-            (None, view::MessageKind::Data(_)) => Vec::new(),
+            (_, view::MessageKind::Data(_)) => Vec::new(),
             _ => fence
                 .as_ref()
                 .map(|fence| fence.bindings.clone())
@@ -268,7 +359,16 @@ impl ViewLease {
                                 .all(|target| state.model.observe(*target, now).is_ok())
                     }),
                     view::MessageKind::Data(target) => {
-                        context.is_some() && state.model.observe(target, now).is_ok()
+                        let found = match &context {
+                            Some(ViewAuthor::Extension(_)) => true,
+                            #[cfg(target_os = "linux")]
+                            Some(ViewAuthor::Pane(author)) => {
+                                author.pane == target.pane()
+                                    && super::pane_author::has_terminal(&expected, author.pane)
+                            }
+                            None => false,
+                        };
+                        found && state.model.observe(target, now).is_ok()
                     }
                 };
                 let slot = state
@@ -310,7 +410,10 @@ impl ViewLease {
                     Some(fence) => {
                         hold_pane_authors(&mut fence.pane_authors.values(), || send(encoded))
                     }
-                    None => Some(send(encoded)),
+                    None => match &context {
+                        Some(ViewAuthor::Pane(author)) => author.while_current(|| send(encoded)),
+                        _ => Some(send(encoded)),
+                    },
                 };
                 #[cfg(not(target_os = "linux"))]
                 let receipt = Some(send(encoded));

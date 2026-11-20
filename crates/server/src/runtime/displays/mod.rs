@@ -3,6 +3,8 @@ mod journal;
 mod mutations;
 #[cfg(target_os = "linux")]
 pub(super) mod pane_author;
+#[cfg(target_os = "linux")]
+mod pane_events;
 mod ports;
 mod screen;
 pub(in crate::runtime) use journal::Domain as OperationDomain;
@@ -44,7 +46,7 @@ struct State {
     model: Model,
     contexts: BTreeMap<Id, RunContext>,
     #[cfg(target_os = "linux")]
-    pane_authors: BTreeMap<Id, Arc<super::panes::DisplayAuthor>>,
+    pane_authors: BTreeMap<Id, pane_author::PaneRun>,
     // 本文やmetadataの別保存は持たず、現在Modelを参照する有限indexだけを持つ。
     targets: BTreeMap<Id, Target>,
     views: view::Views,
@@ -62,7 +64,7 @@ impl State {
     fn author(&self, id: Id) -> Option<ViewAuthor> {
         #[cfg(target_os = "linux")]
         if let Some(author) = self.pane_authors.get(&id) {
-            return Some(ViewAuthor::Pane(author.clone()));
+            return Some(ViewAuthor::Pane(author.proof.clone()));
         }
         self.contexts.get(&id).cloned().map(ViewAuthor::Extension)
     }
@@ -95,6 +97,11 @@ impl State {
                     self.targets.remove(&target.id());
                     self.app_faces.remove(&target.id());
                 }
+                #[cfg(target_os = "linux")]
+                if let Some(run) = self.pane_authors.get_mut(&closed.metadata().owner().id()) {
+                    let _ = run.events.closed(&closed);
+                    return None;
+                }
                 self.contexts
                     .get(&closed.metadata().owner().id())
                     .cloned()
@@ -115,6 +122,8 @@ pub(super) struct Broker {
     pane_runs: tokio::sync::mpsc::Sender<pane_author::WatchRun>,
     #[cfg(target_os = "linux")]
     pane_run_slots: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    pane_waiters: Arc<pane_author::Waiters>,
     operations: journal::Journal,
     changed: watch::Sender<()>,
     wake: Arc<Notify>,
@@ -224,6 +233,8 @@ impl Broker {
             pane_run_slots: Arc::new(tokio::sync::Semaphore::new(
                 sodashitsu_display::limits::OWNER_SLOTS,
             )),
+            #[cfg(target_os = "linux")]
+            pane_waiters: Arc::new(pane_author::Waiters::default()),
             operations: journal::Journal::default(),
             changed: watch::channel(()).0,
             wake: Arc::new(Notify::new()),

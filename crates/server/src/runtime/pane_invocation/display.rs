@@ -3,15 +3,19 @@ use super::{
     read_line,
 };
 use crate::runtime::{
-    displays::{Broker, pane_author::display_failure},
+    Error,
+    displays::{
+        Broker,
+        pane_author::{WaitReply, display_failure},
+    },
     panes::DisplayAuthor,
 };
 use serde_json::{Value, json};
 use sodashitsu_display::{Command, Id, limits};
-use sodashitsu_protocol::pane_invocation::display::{self, Operation};
-use std::{io::ErrorKind, sync::Arc};
+use sodashitsu_protocol::pane_invocation::display::{self, Operation, Version, Wait};
+use std::{io::ErrorKind, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncWriteExt, BufReader},
+    io::{AsyncReadExt, AsyncWriteExt, BufReader},
     net::unix::{ReadHalf, WriteHalf},
     time::{Instant, timeout, timeout_at},
 };
@@ -48,13 +52,13 @@ pub(super) async fn serve(
         }
     };
     let has_body = body.is_some();
-    let _permit = match body {
+    let mut permit = Some(match body {
         Some(permit) => {
             drop(initial);
             permit
         }
         None => initial,
-    };
+    });
     if has_body {
         let acknowledged = send_current(
             &outbound,
@@ -62,16 +66,19 @@ pub(super) async fn serve(
             &author,
             &Reply::Running(target).encode(),
             deadline,
+            None,
         )
         .await;
         if !acknowledged {
             return;
         }
     }
+    let mut waiter = None;
     let exchange = async {
-        let command = if has_body {
+        let body = if has_body {
             let limit = match operation {
                 Operation::Set => limits::REQUEST_BYTES,
+                Operation::Send => display::SEND_LINE_BYTES,
                 _ => display::SMALL_BODY_BYTES,
             };
             let line = tokio::select! { biased;
@@ -80,28 +87,47 @@ pub(super) async fn serve(
                     result.map_err(|_| Failure::Unavailable)?.map_err(|_| Failure::InvalidRequest)?
                 }
             };
-            parse(operation, author.pane, &line, limit)?
+            parse_body(operation, author.pane, &line, limit)?
         } else {
-            match operation {
+            let command = match operation {
                 Operation::Features => Command::Features,
                 Operation::List => Command::List(author.pane),
                 _ => return Err(Failure::InvalidRequest),
+            };
+            Body::Command(command)
+        };
+        let value = match body {
+            Body::Command(command) => shared.displays.pane_command(author.clone(), command)?,
+            Body::Send(input, version) => shared.displays.pane_send(&author, input, version)?,
+            Body::Wait(wait) => {
+                waiter = Some(shared.displays.reserve_pane_wait(author.pane)?);
+                drop(permit.take());
+                return tokio::select! { biased;
+                    _ = reader.read_u8() => Ok(None),
+                    reply = shared.displays.pane_wait(&author, wait) => reply.map(Some),
+                };
             }
         };
-        shared.displays.pane_command(author.clone(), command)
+        Ok(Some(WaitReply {
+            value,
+            policy: None,
+        }))
     };
     let result = tokio::select! { biased;
         _ = shutdown.wait_for(|status| *status != Status::Running) => return,
         result = exchange => result,
     };
+    // Both classes retain their own permit until the response is written or cancelled.
+    let _permits = (permit, waiter);
     tokio::select! { biased;
         _ = shutdown.wait_for(|status| *status != Status::Running) => {}
         _ = async {
             match result {
-                Ok(value) => {
-                    let reply = display::encode_result(value);
-                    send_current(&outbound, &shared.displays, &author, &reply, Instant::now() + DEADLINE).await;
+                Ok(Some(result)) => {
+                    let reply = display::encode_result(result.value);
+                    send_current(&outbound, &shared.displays, &author, &reply, Instant::now() + DEADLINE, result.policy).await;
                 }
+                Ok(None) => {}
                 Err(reason) => reject(&mut outbound, reason).await,
             }
         } => {}
@@ -119,6 +145,7 @@ async fn send_current(
     author: &DisplayAuthor,
     mut bytes: &[u8],
     deadline: Instant,
+    policy: Option<Id>,
 ) -> bool {
     timeout_at(deadline, async {
         while !bytes.is_empty() {
@@ -132,9 +159,12 @@ async fn send_current(
                 }
                 outbound.try_write(bytes)
             };
-            match broker.publish_for_pane(author, write) {
-                Some(Ok(written)) if written > 0 => bytes = &bytes[written..],
-                Some(Err(error)) if error.kind() == ErrorKind::WouldBlock => {}
+            match broker.publish_for_pane(author, policy, write) {
+                Ok(Ok(written)) if written > 0 => bytes = &bytes[written..],
+                Ok(Err(error)) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(Error::Busy | Error::Conflict) => {
+                    tokio::time::sleep(Duration::from_millis(1)).await
+                }
                 _ => return false,
             }
         }
@@ -144,7 +174,18 @@ async fn send_current(
     .unwrap_or(false)
 }
 
-fn parse(operation: Operation, pane: Id, line: &[u8], limit: usize) -> Result<Command, Failure> {
+enum Body {
+    Command(Command),
+    Send(sodashitsu_display::Send, Version),
+    Wait(Wait),
+}
+
+fn parse_body(operation: Operation, pane: Id, line: &[u8], limit: usize) -> Result<Body, Failure> {
+    if operation == Operation::Wait {
+        return Wait::parse(line)
+            .map(Body::Wait)
+            .ok_or(Failure::InvalidRequest);
+    }
     let mut params: Value =
         display::parse_body(line, limit, limits::REQUEST_DEPTH, limits::REQUEST_NODES)
             .ok_or(Failure::InvalidRequest)?;
@@ -152,8 +193,19 @@ fn parse(operation: Operation, pane: Id, line: &[u8], limit: usize) -> Result<Co
     if fields.contains_key("paneId") {
         return Err(Failure::InvalidRequest);
     }
+    let version = if operation == Operation::Send {
+        Some(Version::take(fields).ok_or(Failure::InvalidRequest)?)
+    } else {
+        None
+    };
     fields.insert("paneId".into(), json!(pane));
-    Command::from_value(operation.header(), Some(&params)).map_err(display_failure)
+    let command =
+        Command::from_value(operation.header(), Some(&params)).map_err(display_failure)?;
+    match (command, version) {
+        (Command::Send(input), Some(version)) => Ok(Body::Send(input, version)),
+        (command, None) => Ok(Body::Command(command)),
+        _ => Err(Failure::InvalidRequest),
+    }
 }
 
 #[cfg(test)]
@@ -181,13 +233,15 @@ mod tests {
                 .await
                 .unwrap(),
         );
-        let set = parse(
+        let Body::Command(set) = parse_body(
             Operation::Set,
             author.pane,
             b"{\"name\":\"secret\",\"format\":\"text\",\"kind\":\"panel\",\"content\":\"body\"}\n",
             limits::REQUEST_BYTES,
         )
-        .unwrap();
+        .unwrap() else {
+            panic!("expected set");
+        };
         shared.displays.pane_command(author.clone(), set).unwrap();
         let list = shared
             .displays
@@ -198,7 +252,7 @@ mod tests {
         let response = display::encode_result(list);
         let (mut first, mut second) = UnixStream::pair().unwrap();
         let (_, out) = first.split();
-        assert!(send_current(&out, &shared.displays, &author, &ack, deadline).await);
+        assert!(send_current(&out, &shared.displays, &author, &ack, deadline, None).await);
         let mut received = vec![0; ack.len()];
         second.read_exact(&mut received).await.unwrap();
         assert_eq!(received, ack);
@@ -226,7 +280,8 @@ mod tests {
                 &shared.displays,
                 &author,
                 &response,
-                Instant::now() + DEADLINE
+                Instant::now() + DEADLINE,
+                None,
             )
             .await
         );
@@ -236,7 +291,8 @@ mod tests {
                 &shared.displays,
                 &author,
                 &ack,
-                Instant::now() + DEADLINE
+                Instant::now() + DEADLINE,
+                None,
             )
             .await
         );

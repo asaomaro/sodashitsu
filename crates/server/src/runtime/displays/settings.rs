@@ -568,6 +568,12 @@ impl Broker {
                 .model
                 .set_script_policy(loaded.document.script_html_enabled, now)
                 .map_err(|_| Error::Internal)?;
+            #[cfg(target_os = "linux")]
+            if !loaded.document.script_html_enabled {
+                for run in state.pane_authors.values_mut() {
+                    run.events.revoke_scripts();
+                }
+            }
             let events = state.removed(closed);
             state.preferences = Some(loaded);
             events

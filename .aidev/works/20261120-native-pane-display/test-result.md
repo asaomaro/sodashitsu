@@ -48,3 +48,23 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 900 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T3 利用者操作・待機・版付きデータ
+
+実PTYのCLIと通常認証の画面通信で、同じ版の操作の受信、待機だけを切ったあとの既読カーソルからの再開、1秒での期限、`set --wait` の最初の操作、スクリプト許可時の版付きJSONの受信を確認した。許可解除でスクリプト面が消え、解除前の操作データを読めず、同じ版の閉鎖情報を受け取った。Rustの試験で64行・64KiBの履歴、ペイン4本・全体32本の待機枠、および型付きwait要求の境界を検査した。
+
+### 負対照 · 旧版への送信
+
+隔離worktreeでサーバーが送信先のID・版を照合する処理だけを外してビルドし直した。旧版を渡した要求が新版に1件入って次の箇所で失敗した。照合を戻し、本作業とバイト単位で一致することを確認した。
+
+```text
+Traceback (most recent call last):
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 920, in <module>
+    run(Path(temporary), verify_reports, verify_children, verify_binding, verify_memory, verify_usage, verify_display)
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 759, in run
+    display_interactions(ws, viewer, subscribed['result']['subscription'],
+  File "/tmp/soda-native-live-external-omw5fkrr/worktree/scripts/smoke_pane_invocation.py", line 507, in display_interactions
+    assert error == {'version': 1, 'error': {'code': 'not_found'}}, error
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'result': {'queued': 1}, 'version': 1}
+```
