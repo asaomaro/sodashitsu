@@ -75,12 +75,38 @@ def discard_start(listener, marker, errors):
     except Exception as error:
         errors.append(str(error))
 
-for index in range(16):
+def mcp_call(plan):
+    argv = [SODACTL, "work", "mcp"]
+    messages = [json.dumps(message) + "\n" for message in plan["mcp"]]
+    if not plan.get("discard_mcp_receipt"):
+        process = subprocess.run(argv, input="".join(messages), capture_output=True,
+                                 text=True, cwd="paired", timeout=14)
+        return {"code": process.returncode, "stdout": process.stdout,
+                "stderr": process.stderr}
+    # Negotiate with the real MCP child, then lose only the stdout pipe
+    # while its stdin can still submit the authorized start.
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, cwd="paired") as process:
+        process.stdin.write(messages[0])
+        process.stdin.flush()
+        initialized = process.stdout.readline()
+        assert json.loads(initialized)["id"] == plan["mcp"][0]["id"]
+        process.stdout.close()
+        process.stdin.write("".join(messages[1:]))
+        process.stdin.close()
+        process.wait(timeout=14)
+        return {"code": process.returncode, "stdout": initialized,
+                "stderr": process.stderr.read()}
+
+for index in range(32):
     base = Path(f"{prefix}-{index}")
     task = base.with_suffix(".command")
     while not task.is_file():
         time.sleep(.02)
     plan = json.loads(task.read_text())
+    if "mcp" in plan:
+        save(base.with_suffix(".result"), mcp_call(plan))
+        continue
     child_env = os.environ.copy()
     errors = []
     if "lose_receipt_after" in plan:
@@ -123,11 +149,14 @@ class Pane:
         ssh.until(lambda: Path(str(self.prefix) + "-ready").is_file())
 
     def begin(self, *args, lose_receipt_after=None):
-        base = Path(f"{self.prefix}-{self.next}")
-        self.next += 1
         request = {"args": args}
         if lose_receipt_after is not None:
             request["lose_receipt_after"] = str(lose_receipt_after)
+        return self.submit(request)
+
+    def submit(self, request):
+        base = Path(f"{self.prefix}-{self.next}")
+        self.next += 1
         pending = base.with_suffix(".tmp")
         pending.write_text(json.dumps(request))
         pending.replace(base.with_suffix(".command"))
@@ -137,10 +166,14 @@ class Pane:
         return result(self.begin(*args, lose_receipt_after=lose_receipt_after), code)
 
 
-def result(base, code):
+def record_attempt(base):
     report = base.with_suffix(".result")
     ssh.until(report.is_file, 18)
-    attempt = json.loads(report.read_text())
+    return json.loads(report.read_text())
+
+
+def result(base, code):
+    attempt = record_attempt(base)
     assert attempt["code"] == code and not attempt["proxy_errors"], attempt
     if code == 2:
         assert not attempt["stdout"] and set(json.loads(attempt["stderr"])) == {"error"}
@@ -277,22 +310,10 @@ def launch_panes(aurl, owner, scope, connection, workspace, rows, work):
     return runs
 
 
-def disconnect_and_reap(aurl, owner, panes, cwd, peer, observe):
-    live = []
-    earliest_expiry = time.monotonic() + 60
-    for pane in panes:
-        prefix = f"disconnect-{pane.sdk}"
-        identity = str(uuid.uuid4())
-        base = pane.begin(*start_args(shell_script(prefix, hold=90), identity, 60_000))
-        ssh.until(lambda: (cwd / f"{prefix}.ready").is_file())
-        assert not gone(int((cwd / f"{prefix}.pid").read_text()))
-        live.append((pane, identity, prefix, base))
-    assert observe()["status"] == "exited"
-
+def disconnect(aurl, owner, peer):
     catalogue = ssh.cli_command(aurl, owner, ["machine", "list"])
     machine = catalogue["machines"][0]["id"]
     reference = ["--runtime-id", catalogue["runtime_id"], "--operation-id", str(uuid.uuid4())]
-    assert all(not gone(int((cwd / f"{prefix}.pid").read_text())) for _, _, prefix, _ in live)
     receipt = ssh.cli_command(aurl, owner, [
         "machine", "disable", machine, *reference, "--expected-revision", catalogue["revision"],
     ])
@@ -306,6 +327,22 @@ def disconnect_and_reap(aurl, owner, panes, cwd, peer, observe):
     ssh.until(disconnected, 18)
     ssh.until(lambda: peer.done == peer.executions or peer.errors)
     assert not peer.errors
+
+
+def disconnect_and_reap(aurl, owner, panes, cwd, peer, observe):
+    live = []
+    earliest_expiry = time.monotonic() + 60
+    for pane in panes:
+        prefix = f"disconnect-{pane.sdk}"
+        identity = str(uuid.uuid4())
+        base = pane.begin(*start_args(shell_script(prefix, hold=90), identity, 60_000))
+        ssh.until(lambda: (cwd / f"{prefix}.ready").is_file())
+        assert not gone(int((cwd / f"{prefix}.pid").read_text()))
+        live.append((pane, identity, prefix, base))
+    assert observe()["status"] == "exited"
+
+    assert all(not gone(int((cwd / f"{prefix}.pid").read_text())) for _, _, prefix, _ in live)
+    disconnect(aurl, owner, peer)
     ssh.until(lambda: all(gone(int((cwd / f"{prefix}.pid").read_text()))
                           for _, _, prefix, _ in live), 6)
     for _, _, prefix, _ in live:
@@ -355,7 +392,7 @@ def exercise(aurl, atoken, astate, peer, workspace, rows, cwd):
     )
 
 
-def main():
+def run_fixture(exercise_cases):
     ssh.binary, rust, node, sodactl = (str(Path(item).resolve(strict=True)) for item in sys.argv[1:])
     ssh.cli_binary = sodactl
     with tempfile.TemporaryDirectory(prefix="soda-ssh-operator-exec-a-") as temporary:
@@ -383,12 +420,16 @@ def main():
                 with ssh.server(astate, aenv, root) as (a, aurl, atoken):
                     ssh.until(lambda: peer.traces and peer.traces[0].roundtrip or peer.errors, 22)
                     assert not peer.errors
-                    exercise(aurl, atoken, astate, peer, workspace, rows, cwd)
+                    exercise_cases(aurl, atoken, astate, peer, workspace, rows, cwd)
                     ssh.stop_a(a)
             finally:
                 peer.close()
             server.send_signal(signal.SIGTERM)
             assert server.wait(timeout=15) == 0 and server.stderr.read() == b""
+
+
+def main():
+    run_fixture(exercise)
     print(json.dumps({
         "actual_open_ssh_project_exec_a": True,
         "sdk_ptys": ["rust", "node", "rust", "node"],
