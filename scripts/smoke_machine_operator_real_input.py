@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
+from time import sleep
 from urllib.parse import urlsplit
 import json
 import os
@@ -92,7 +93,7 @@ else:
         "projects": {cwd: {"hasTrustDialogAccepted": True}},
         "customApiKeyResponses": {"approved": ["isolated"]},
     }))
-if ENGINE == "claude":
+if ENGINE == "claude" and not SCREEN_ONLY:
     settings = home / ".claude"
     settings.mkdir(mode=0o700)
     runner = home / "hook.sh"
@@ -118,17 +119,63 @@ os.execve(BINARY, [BINARY, *options], env)
 '''
 
 
-def install(engine, binary, model, root, sodactl):
+def install(engine, binary, model, root, sodactl, *, screen_only):
     home = root / "isolated-model-input"
     home.mkdir(mode=0o700)
     engine_path = root / "bin" / engine
-    bindings = dict(ENGINE=engine, BINARY=binary, MODEL=model, FIXTURE_HOME=str(home), SODACTL=sodactl)
+    bindings = dict(ENGINE=engine, BINARY=binary, MODEL=model, FIXTURE_HOME=str(home),
+                    SODACTL=sodactl, SCREEN_ONLY=screen_only)
     engine_path.write_text("#!/usr/bin/python3\n" + "".join(
         f"{key} = {value!r}\n" for key, value in bindings.items()) + WRAPPER)
     engine_path.chmod(0o700)
 
 
-def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd):
+def observe_screens(engine, aurl, owner, screen, locations):
+    def current_state(payload, idle):
+        last = None
+        for _ in range(16):
+            code, _, last = ssh.http(aurl, "POST", "/api/v1/agents/observe", payload, owner)
+            assert code in (200, 429), code
+            if code == 200 and last["status"] == "observed" and (agent := last.get("agent")):
+                assert {key: last[key] for key in payload} == payload
+                assert agent["kind"] == engine
+                if idle and agent["state"] == "idle" and agent["evidence"] == "screen_idle":
+                    return
+                if not idle and agent["state"] != "idle" and agent["evidence"] != "screen_idle":
+                    return
+            sleep(.35)
+        raise AssertionError(f"expected idle={idle} in the current observed {engine}: {last}")
+
+    for sdk, location in locations:
+        payload = {key: location[key] for key in ("workspace_id", "pane_id", "run_id")}
+        code, _, report = ssh.http(aurl, "POST", "/api/v1/agents/reported", payload, owner)
+        assert code == 200 and report["status"] == "unreported"
+        assert {key: report[key] for key in payload} == payload
+        current_state(payload, idle=True)
+        pane, run = payload["pane_id"], payload["run_id"]
+        draft = f"private unsent draft from {sdk}"
+        assert screen.input(pane, run, draft.encode())["accepted_bytes"] == len(draft)
+
+        def has_draft():
+            code, _, detail = ssh.http(aurl, "GET", f"/api/v1/panes/{pane}", cookie=owner)
+            assert code == 200 and detail["run_id"] == run
+            return any(draft in line for line in detail["terminal"]["screen"])
+
+        ssh.until(has_draft, 4)
+        current_state(payload, idle=False)
+        print(json.dumps({"engine": engine, "sdk": sdk, "actual_idle_screen": True,
+                          "typed_draft_suppresses_idle": True, "waiting_report": "unreported"}))
+
+
+def require_no_model_input(hits, reason):
+    try:
+        hits.get(timeout=2)
+    except Empty:
+        return
+    raise AssertionError(reason)
+
+
+def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd, *, screen_only):
     boot = json.loads((astate / "bridge.json").read_text())["server_instance_id"]
     owner, _, scope, _, connection = ssh.check_management(aurl, atoken, boot, peer.instance)
     locations = []
@@ -170,6 +217,10 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd):
             assert observed[pane] == start["registration"], "initial guide must name the configured MCP"
             print(json.dumps({"engine": engine, "sdk": sdk, "actual_initial_model_input": True}))
         assert len(set(observed.values())) == len(locations)
+        if screen_only:
+            observe_screens(engine, aurl, owner, screen, locations)
+            require_no_model_input(hits, "a draft was submitted to the model")
+            return
         if engine != "claude":
             return
         queued = {}
@@ -231,12 +282,7 @@ def check(engine, hits, aurl, atoken, astate, peer, workspace, rows, cwd):
             delivered.add(pane)
             print(json.dumps({"engine": engine, "sdk": sdk, "actual_followup_model_input": True}))
 
-        try:
-            hits.get(timeout=2)
-        except Empty:
-            pass
-        else:
-            raise AssertionError("unexpected repeated model input")
+        require_no_model_input(hits, "unexpected repeated model input")
     finally:
         screen.close()
 
@@ -257,7 +303,7 @@ def latest_user_text(request):
     return ""
 
 
-def run(engine, binary, arguments):
+def run(engine, binary, arguments, *, screen_only):
     hits = Queue()
     class Endpoint(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -286,12 +332,17 @@ def run(engine, binary, arguments):
         worker.start()
         try:
             host = f"http://127.0.0.1:{endpoint.server_port}"
-            run_fixture(partial(check, engine, hits), arguments=arguments,
-                        install=partial(install, engine, binary, host), engine=engine)
+            run_fixture(partial(check, engine, hits, screen_only=screen_only), arguments=arguments,
+                        install=partial(install, engine, binary, host, screen_only=screen_only),
+                        engine=engine)
         finally:
             endpoint.shutdown()
             worker.join()
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], sys.argv[2], sys.argv[3:])
+    args = sys.argv[1:]
+    screen_only = args[0] == "--observe-screen"
+    if screen_only:
+        args = args[1:]
+    run(args[0], args[1], args[2:], screen_only=screen_only)

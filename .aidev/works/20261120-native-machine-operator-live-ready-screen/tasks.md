@@ -6,7 +6,7 @@
   AC: AC1, AC2, AC3
   点検: 既存の除外規則、カーソル、装飾、観測制限、処理量を独立点検する。
   検証: 実VTを使い、両エンジンの旧短形と現行UI、Codexの警告あり・なしで画面由来のIdleを確認する。dimのない同一文字、別カーソル、認証、権限待ち、作業中、別フッターでは画面由来のIdleを出さない。観測の既存試験で前面取得の失敗・交代、画面世代、UUIDと取得上限も再確認する。
-- [ ] T2: 現行の実エンジンと通常のAPIを用いる観測を実OpenSSHの試験に加える。
+- [x] T2: 現行の実エンジンと通常のAPIを用いる観測を実OpenSSHの試験に加える。
   対象: scripts/smoke_machine_operator_real_input.py と scripts/smoke。
   依存: T1
   AC: AC1, AC2, AC3
