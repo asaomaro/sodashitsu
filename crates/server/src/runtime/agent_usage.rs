@@ -100,6 +100,7 @@ impl Broker {
     pub(super) async fn conversation(
         self: &Arc<Self>,
         scope: BindingScope,
+        engine: Engine,
         session: SessionId,
         cursor: Option<Cursor>,
         deadline: Instant,
@@ -108,12 +109,14 @@ impl Broker {
             return Err(Failure::Unauthorized);
         }
         let Parent::Reported {
-            session: current, ..
+            engine: current_engine,
+            session: current_session,
+            ..
         } = scope.check_report()?
         else {
             return Err(Failure::NotFound);
         };
-        if *current != session {
+        if *current_engine != engine || *current_session != session {
             return Err(Failure::Changed);
         }
         let (page, scope) = self

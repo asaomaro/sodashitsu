@@ -48,6 +48,7 @@ pub struct Request {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
     pub run_id: Uuid,
+    pub engine: Engine,
     pub session_id: SessionId,
     pub cursor: Option<Cursor>,
 }
@@ -60,6 +61,7 @@ impl Request {
             workspace_id: Uuid,
             pane_id: Uuid,
             run_id: Uuid,
+            kind: String,
             session_id: String,
             cursor: Option<Cursor>,
         }
@@ -74,11 +76,13 @@ impl Request {
         {
             return Err(wire::Error::InvalidJson);
         }
+        let engine = Engine::parse(&raw.kind).ok_or(wire::Error::InvalidJson)?;
         let session_id = SessionId::parse(&raw.session_id).ok_or(wire::Error::InvalidJson)?;
         Ok(Self {
             workspace_id: raw.workspace_id,
             pane_id: raw.pane_id,
             run_id: raw.run_id,
+            engine,
             session_id,
             cursor: raw.cursor,
         })
@@ -143,13 +147,18 @@ mod tests {
     fn request() -> Value {
         json!({
             "workspace_id":Uuid::from_u128(1),"pane_id":Uuid::from_u128(2),
-            "run_id":Uuid::from_u128(3),"session_id":"session-1"
+            "run_id":Uuid::from_u128(3),"kind":"claude","session_id":"session-1"
         })
     }
 
     #[test]
     fn request_only_accepts_current_identifiers_and_bounded_cursors() {
-        assert!(Request::parse(request()).unwrap().cursor.is_none());
+        let valid = Request::parse(request()).unwrap();
+        assert_eq!(valid.engine, Engine::Claude);
+        assert!(valid.cursor.is_none());
+        let mut missing_kind = request();
+        missing_kind.as_object_mut().unwrap().remove("kind");
+        assert!(Request::parse(missing_kind).is_err());
         let mut at_limit = request();
         at_limit["cursor"] = json!({"offset":FILE_BYTES,"revision":"a".repeat(64)});
         let cursor = Request::parse(at_limit.clone()).unwrap().cursor.unwrap();
@@ -158,6 +167,7 @@ mod tests {
         for (key, invalid) in [
             ("workspace_id", json!(Uuid::nil())),
             ("pane_id", json!("prefix")),
+            ("kind", json!("unknown")),
             ("session_id", json!("../a.jsonl")),
             ("path", json!("/tmp/app.log")),
             ("cursor", Value::Null),

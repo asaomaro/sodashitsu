@@ -12,7 +12,7 @@
 
 ## APIと権限（AC3）
 
-- 現行の `soda.v1` WebSocketへ `agent_conversation` を追加する。通常の `/api/v1/ws` と既存のTerminalClientスコープのWSから利用する。入力は `workspace_id`、`pane_id`、`run_id`、`session_id`、省略可能な `cursor`。出力は照合した種類と会話ID、メッセージの `id` / `role` / `text` / 任意 `at`、読取り済みの位置 `end`、直ちに続きがある場合の `next`、`partial`。
+- 現行の `soda.v1` WebSocketへ `agent_conversation` を追加する。通常の `/api/v1/ws` と既存のTerminalClientスコープのWSから利用する。入力は `workspace_id`、`pane_id`、`run_id`、`kind`、`session_id`、省略可能な `cursor`。現行報告と、種類と会話IDの組を照合してから記録を開く。出力は照合した種類と会話ID、メッセージの `id` / `role` / `text` / 任意 `at`、読取り済みの位置 `end`、直ちに続きがある場合の `next`、`partial`。
 - `invalid_request` は未知キー、不正なUUID・会話ID・ハッシュの形式、行途中の位置。`agent_changed` は元のrunや会話が変わった場合、記録の縮小、カーソルの照合不一致、同じ期限内の再取得が失敗した場合。`agent_not_found` は会話の報告または読める記録が無い場合。`capacity` は画面または全体の処理枠の超過。`agent_cancelled` は接続が有効なまま処理期限に達した場合。内部エラーは `unavailable`。接続、ログイン、接続先スコープ、サーバーが終了した場合は接続を閉じる。権限のない要求は `authentication_required` とする。 [既存のエラーと送信経路](research.md#判明した事実)
 - カーソルの照合を改行境界の検証より先に行う。記録の置換で改行位置も変わった場合は `agent_changed` を返す。
 - サーバーは接続から `CallerGrant` と `ConnectionGrant` を作り、現行の `agents::Context` と `Panes::binding_scope` で実ペイン、ワークスペース、run、報告された種類と会話IDを確認する。Aの現在の接続先スコープは要求をBへ中継する。記録場所とファイルはBが選ぶ。通常ログインで選択していない接続先の会話情報は渡さない。

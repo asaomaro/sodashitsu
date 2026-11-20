@@ -34,7 +34,7 @@ async fn record(f: &AgentHttpFixture, text: &str) -> (Sources, Value) {
     (
         Sources::new(Some(home), None, None),
         json!({
-            "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"session_id":SESSION,
+            "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"claude","session_id":SESSION,
         }),
     )
 }

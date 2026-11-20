@@ -74,7 +74,13 @@ pub(super) fn start(
                 .await?;
             let (page, scope) = shared
                 .agent_usage
-                .conversation(scope, request.session_id, request.cursor, deadline)
+                .conversation(
+                    scope,
+                    request.engine,
+                    request.session_id,
+                    request.cursor,
+                    deadline,
+                )
                 .await?;
             let encoded = page.encode(id).map_err(|_| Failure::Internal)?;
             Ok(Prepared {

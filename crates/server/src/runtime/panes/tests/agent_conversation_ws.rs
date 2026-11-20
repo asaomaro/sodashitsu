@@ -14,8 +14,12 @@ const METHOD: &str = "agent_conversation";
 const QUICK: Duration = Duration::from_secs(3);
 
 async fn report(f: &AgentHttpFixture, id: &str) {
+    report_engine(f, Engine::Claude, id).await;
+}
+
+async fn report_engine(f: &AgentHttpFixture, engine: Engine, id: &str) {
     let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
-    invocation.operation = start(Engine::Claude, id);
+    invocation.operation = start(engine, id);
     assert_eq!(
         invoke(&address, &invocation).await,
         Reply::ReportAccepted(invocation.target)
@@ -38,7 +42,7 @@ async fn fixture() -> AgentHttpFixture {
 }
 
 fn params(f: &AgentHttpFixture, session: &str) -> Value {
-    json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"session_id":session})
+    json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"claude","session_id":session})
 }
 
 fn rejected(reply: Value, code: &str) {
@@ -98,6 +102,44 @@ async fn current_conversation_socket_rejects_missing_and_stale_reports_and_accep
     assert_eq!(eof["result"]["messages"], json!([]));
     assert_eq!(eof["result"]["end"], read["result"]["end"]);
     screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_does_not_read_a_different_engine_with_the_same_id() {
+    let f = fixture().await;
+    let session = "11111111-1111-4111-8111-111111111111";
+    let claude_file = f
+        .root
+        .join(format!(".claude/projects/workspace/{session}.jsonl"));
+    let claude = json!({"sessionId":session,"message":{"role":"user","content":"Claude の会話"}});
+    fs::write(claude_file, format!("{claude}\n")).unwrap();
+    let codex_dir = f.root.join(".codex/sessions/2026/11/20");
+    fs::create_dir_all(&codex_dir).unwrap();
+    let codex_file = codex_dir.join(format!("rollout-2026-11-20T00-00-00-{session}.jsonl"));
+    let meta = json!({"type":"session_meta","payload":{"id":session}});
+    let codex = json!({"type":"response_item","payload":{"role":"user","content":[
+        {"type":"input_text","text":"Codex の会話"}
+    ]}});
+    fs::write(codex_file, format!("{meta}\n{codex}\n")).unwrap();
+
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    report_engine(&f, Engine::Claude, session).await;
+    page(&mut socket, &f, session, "Claude の会話").await;
+
+    // The stale request is sent only after the replacement report is accepted.
+    report_engine(&f, Engine::Codex, session).await;
+    rejected(
+        socket.call(METHOD, Some(params(&f, session))).await,
+        "agent_changed",
+    );
+    let mut current = params(&f, session);
+    current["kind"] = json!("codex");
+    let reply = socket.call(METHOD, Some(current)).await;
+    assert_eq!(reply["result"]["kind"], "codex");
+    assert_eq!(reply["result"]["session_id"], session);
+    assert_eq!(reply["result"]["messages"][0]["text"], "Codex の会話");
+    socket.close().await;
     f.finish().await;
 }
 

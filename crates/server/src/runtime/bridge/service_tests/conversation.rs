@@ -76,7 +76,7 @@ async fn conversation_publication_rejects_detached_b_peer_before_transport_accep
 
     let prepared = shared.agent_usage.publication_fixture();
     let request = json!({"id":1,"method":"agent_conversation","params":{
-        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"session_id":"current-b",
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"claude","session_id":"current-b",
     }});
     socket
         .send(Message::Text(request.to_string().into()))

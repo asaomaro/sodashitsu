@@ -102,3 +102,85 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 934 filtered out
 ```
 
 世代の確認を戻すと、会話切替とrun停止で送信を止める実WSの検証が2件とも成功した。旧要求は `agent_changed` を返し、新しい要求で現在の会話を取得した。
+
+## 外部作業ツリーの準備
+
+起動確認の最初の呼び出しで相対参照 `HEAD` を渡したため、別作業ツリーに残っていた質問の候補 `7a5ef082` が選ばれた。そのコミットには会話の起動確認が含まれないため、コマンドが失敗した。メイン作業ツリーで候補を解決し、完全なコミットID `eadc8991e6922ae8447bc0c67233ad70e1a055a9` を明示して再実行した。
+
+```text
+HEAD is now at 7a5ef082 test(questions): submit from the form with keyboard input
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-conversation
+smoke: fail (exit 2, 3 本)
+```
+
+正しい候補での外部作業ツリーの初回は、既存のGit差分の実行プログラムを使う確認だけが失敗した。同じreleaseバイナリでその一件を単独で実行すると成功した。先行の質問の受け入れ候補のreleaseバイナリでも、同じ一件は成功した。Git差分の実装とfixtureに、この作業の差分は無い。コミットを変えず、外部試験を再実行する。
+
+```text
+---- runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope stdout ----
+
+thread 'runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope' (670346) panicked at crates/server/src/runtime/git_history/diff/tests.rs:204:6:
+called `Result::unwrap()` on an `Err` value: Failed
+
+test result: FAILED. 926 passed; 1 failed; 8 ignored; 0 measured; 0 filtered out; finished in 215.98s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+smoke: fail (exit 101, 3 本)
+```
+
+```text
+# 配布候補で該当テストだけを実行
+test runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 934 filtered out; finished in 0.09s
+
+# 先行の質問の配布候補で該当テストだけを実行
+test runtime::git_history::diff::tests::git_commit_diff_uses_the_first_parent_and_nearest_project_scope ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 926 filtered out; finished in 0.07s
+```
+
+## 配布候補の受け入れ
+
+別作業ツリーを候補 `eadc8991e6922ae8447bc0c67233ad70e1a055a9` に固定し、releaseの会話の読み取り、プロトコル、サーバー、統合試験と起動を確認した。最初に失敗した既存Git差分試験も再実行では成功した。
+
+| 基準 | 判定 | 観測 |
+| --- | --- | --- |
+| AC1 | 合格 | 固定TypeScriptと同じ105件を100件と5件に分け、順序・恒久ID・行途中の拒否、Claudeのツール結果の除外、Codexの入力文を確認した。 |
+| AC2 | 合格 | 開いたFDで、先頭と末尾による続き位置、書き込み途中の次回取得、Unicode、巨大行、2GiB上限、同名Codex候補の報告IDと置換を確認した。 |
+| AC3 | 合格 | 通常ログインと実OpenSSHで実際に異なる本文を取得した。旧runと同runの旧会話、通常ログアウト、接続の終了、AとB両端の失効、FDの実処理が終わる時点の回収を観測した。 |
+
+### 起動確認
+
+```text
+HEAD is now at eadc8991 test(conversation): reject replaced reports at socket acceptance
+smoke: 20261120-native-agent-conversation
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-conversation
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 927 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 216.07s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+ok isolated OpenSSH: A and B records, stale scope closed before body, fresh B context
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && git diff --exit-code HEAD
+smoke: pass (exit 0, 3 本)
+```
+
+### 未検証の範囲
+
+- サーバー試験では既存8件をignoredとした。外部契約の起動確認には隔離ペインで実 `sodactl` に公式形式のfixtureを渡し、実OpenSSHで本物の記録ファイルを読んだ。Claude Code／Codexの実アカウントでフックを発火させる試験と、画面表示はこの作業の検証範囲に含まれない。
+
+## 最終レビュー R1の修正
+
+隔離した同じrun・同じUUIDに、Claude CodeとCodexの異なる実記録を置いた。Claudeの本文を取得した後、Codexの開始報告が受理されてから旧Claudeの要求を送る。要求の種類を受け取っても現在の報告の種類を照合しない場合は、応答が成功になってしまい、`agent_changed` の検査が失敗した。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib current_conversation_does_not_read_a_different_engine_with_the_same_id
+assertion `left == right` failed
+  left: Null
+ right: Object {"code": String("agent_changed")}
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 935 filtered out; finished in 0.04s
+```
+
+要求の `kind` を必須にし、現行の報告と種類・会話IDの組を照合してから読み取るようにした。
+
+修正後は、旧エンジンの要求を本文なしの `agent_changed` とし、現行Codexの要求はCodexの記録を返した。会話に関係するサーバー試験9件が成功した。

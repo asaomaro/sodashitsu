@@ -25,3 +25,7 @@
 - T4 R2 · 指摘0件。
 - cross R1 [should] 同じrunにおける会話の切替が符号化後の同期受付でも旧本文を止めることを、run停止や記録読取り中の失効から独立に確認する。 [conv:regression-negative-control]
 - cross R2 · 指摘0件。
+
+## 最終の独立レビュー R1
+
+- [should] Claude CodeとCodexの会話IDは同じ文字列を取り得る。旧エンジンの要求が報告切替後に到着する場合も、現在の報告の種類と会話IDの組を照合する。要求、設計、API手順を揃え、同じrun・同じIDのエンジン切替を実WSで確認する。 [conv:-]

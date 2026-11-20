@@ -135,10 +135,10 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 ### 現在の会話の本文を読む
 
-通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id`、開始報告の `session_id` を指定します。Claude CodeとCodexに対応します。記録はペインを動かしているサーバーで読みます。
+通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。Claude CodeとCodexに対応します。記録はペインを動かしているサーバーで読みます。
 
 返信の `messages` は古い順で、各行は `id`、`role`、`text`、記録にある場合は `at` を持ちます。`next` があるときは、その値を `params.cursor` に入れて次のページを読みます。`next` が `null` になった後で追記を確認するときは、そのページの `end` を `params.cursor` に入れます。書き込み途中の最終行は改行を待ってから返ります。一部を読み飛ばした場合や本文を切り詰めた場合は `partial` が `true` です。
 
 一回につき抽出後100件、読取り窓1MiB、過大な一行の探索は16MiBまでです。本文は1件8192 UTF-16コード単位までで、枠に収まるところでページを区切ります。実ファイルの上限は2GiBです。同時読取りは1接続につき1件、サーバー全体では利用状況のHTTPと合わせて2件で、期限は4秒です。
 
-`agent_changed` が返った場合は現在のrunと会話報告を確かめ、カーソルを省略して読み直します。`agent_not_found` は現在の報告または対象の記録が無い場合、`capacity` は読取り枠が埋まっている場合です。サーバーが現在の会話IDから読む記録を選びます。
+`agent_changed` が返った場合は現在のrunと会話報告を確かめ、カーソルを省略して読み直します。`agent_not_found` は現在の報告または対象の記録が無い場合、`capacity` は読取り枠が埋まっている場合です。サーバーは種類と会話IDの組を現在の報告と照合して記録を選びます。

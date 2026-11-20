@@ -46,7 +46,7 @@ def report(socket, home, cwd, cli, own_text, pane, run, project):
     run_script = write_report(home, cwd, cli, own_text)
     command = ('./' + run_script.name + '\n').encode()
     assert socket.input(pane, run, command)['accepted_bytes'] == len(command)
-    target = {'workspace_id': project, 'pane_id': pane, 'run_id': run, 'session_id': SESSION}
+    target = {'workspace_id': project, 'pane_id': pane, 'run_id': run, 'kind': 'claude', 'session_id': SESSION}
     for message_id in range(20, 32):
         received = socket.request(message_id, METHOD, target)
         if 'result' in received:
