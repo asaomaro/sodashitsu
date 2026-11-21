@@ -470,3 +470,252 @@ async fn rejects_incomplete_jsonl_wrong_engine_and_session_and_invalid_memory() 
     })
     .await;
 }
+
+fn rewrite_fixture(
+    context: &Context,
+    root: &Temporary,
+    record: &[u8],
+    manifest: &Manifest,
+    folder: &str,
+    output: &mut impl Write,
+) -> Result<()> {
+    let path = root.0.join("native-rewrite.jsonl");
+    fs::write(&path, record).unwrap();
+    let file = BoundedFile::open(
+        context,
+        &path,
+        ReadPolicy::private(TRANSCRIPT_BYTES as usize)?,
+    )?;
+    let result = rewrite_verified_transfer(context, &file, manifest, folder, output);
+    assert_eq!(fs::read(path).unwrap(), record);
+    result
+}
+
+#[tokio::test]
+async fn rehomes_only_the_fixed_claude_and_codex_fields_and_keeps_raw_values() {
+    let home = Temporary::new();
+    run(move |ctx| {
+        let folder = "/agent/work space 作業";
+        let shared = format!(
+            "{{\"cwd\":null,\"content\":\"unchanged\",\"marker\":900719925474099312345}}\n"
+        );
+        let claude_input = format!("\u{feff}{}{shared}\u{00a0}\n", claude());
+        let first_codex = codex();
+        let context_row = json!({"type":"turn_context","payload":{"cwd":"/old","model":"keep"}});
+        let codex_other = json!({"type":"other","payload":{"cwd":"/unrelated"}});
+        let codex_input = format!("{first_codex}{context_row}\n{codex_other}\n");
+
+        for (engine, input) in [(Engine::Claude, claude_input), (Engine::Codex, codex_input)] {
+            let manifest = received_manifest(engine, input.as_bytes(), Vec::new());
+            let mut result = Vec::new();
+            rewrite_fixture(ctx, &home, input.as_bytes(), &manifest, folder, &mut result)?;
+            let text = std::str::from_utf8(&result).unwrap();
+            let lines: Vec<serde_json::Value> = text
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if engine == Engine::Claude {
+                assert_eq!(lines.len(), 2);
+                assert_eq!(lines[0]["cwd"], folder);
+                assert_eq!(lines[0]["message"]["content"], "task");
+                assert!(lines[1]["cwd"].is_null());
+                assert_eq!(lines[1]["content"], "unchanged");
+                assert!(text.contains("900719925474099312345"));
+            } else {
+                assert_eq!(lines.len(), 4);
+                assert_eq!(lines[0]["payload"]["id"], SESSION);
+                assert_eq!(lines[0]["payload"]["cwd"], folder);
+                assert_eq!(lines[1]["payload"]["content"][0]["text"], "remote task");
+                assert_eq!(lines[2]["payload"]["cwd"], folder);
+                assert_eq!(lines[2]["payload"]["model"], "keep");
+                assert_eq!(lines[3]["payload"]["cwd"], "/unrelated");
+            }
+        }
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rewrite_checks_original_bytes_and_complete_utf8_across_window_boundaries() {
+    let home = Temporary::new();
+    run(move |ctx| {
+        let mut raw =
+            format!("{{\"sessionId\":\"{SESSION}\",\"cwd\":\"/old\",\"message\":{{\"content\":\"");
+        raw.push_str(&"x".repeat(CHUNK_BYTES - raw.len() - 1));
+        raw.push_str("動作\"}}\n");
+        assert!(std::str::from_utf8(&raw.as_bytes()[..CHUNK_BYTES]).is_err());
+
+        let mut manifest = received_manifest(Engine::Claude, raw.as_bytes(), Vec::new());
+        let mut output = Vec::new();
+        rewrite_fixture(
+            ctx,
+            &home,
+            raw.as_bytes(),
+            &manifest,
+            "/current",
+            &mut output,
+        )?;
+        let record: serde_json::Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(record["cwd"], "/current");
+        assert!(
+            record["message"]["content"]
+                .as_str()
+                .unwrap()
+                .ends_with("動作")
+        );
+
+        manifest.sha256[0] ^= 1;
+        assert_eq!(
+            rewrite_fixture(
+                ctx,
+                &home,
+                raw.as_bytes(),
+                &manifest,
+                "/current",
+                &mut io::sink()
+            )
+            .unwrap_err()
+            .kind,
+            invalid_record().kind,
+        );
+        manifest.sha256[0] ^= 1;
+        manifest.bytes -= 1;
+        assert_eq!(
+            rewrite_fixture(
+                ctx,
+                &home,
+                raw.as_bytes(),
+                &manifest,
+                "/current",
+                &mut io::sink()
+            )
+            .unwrap_err()
+            .kind,
+            invalid_record().kind,
+        );
+        for (engine, damaged) in [
+            (
+                Engine::Claude,
+                raw.trim_end_matches('\n').to_owned().into_bytes(),
+            ),
+            (Engine::Claude, raw.replace(SESSION, DIFFERENT).into_bytes()),
+            (Engine::Codex, raw.as_bytes().to_vec()),
+            (
+                Engine::Claude,
+                [raw.as_bytes(), b"{\"content\":\"\xff\"}\n"].concat(),
+            ),
+        ] {
+            let manifest = received_manifest(engine, &damaged, Vec::new());
+            assert_eq!(
+                rewrite_fixture(ctx, &home, &damaged, &manifest, "/current", &mut io::sink())
+                    .unwrap_err()
+                    .kind,
+                invalid_record().kind,
+            );
+        }
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_small_valid_transcript_cannot_expand_past_the_native_output_limit() {
+    struct Counter(usize);
+
+    impl Write for Counter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let home = Temporary::new();
+    run(move |ctx| {
+        const LIMIT: usize = 64 * 1024 * 1024;
+        let one = format!("{{\"sessionId\":\"{SESSION}\",\"cwd\":\"/old\"}}\n");
+        let folder = format!("/{}", "a".repeat(4000));
+        let output_size = one.len() + folder.len() - "/old".len();
+        let rows = LIMIT / output_size - 1;
+        let tail_size = LIMIT - rows * output_size;
+        let overhead = b"{\"text\":\"\"}\n".len();
+        for excess in [0, 1] {
+            let filler = "z".repeat(tail_size - overhead + excess);
+            let mut input = one.repeat(rows);
+            input.push_str(&format!("{{\"text\":\"{filler}\"}}\n"));
+            assert!(input.len() < TRANSCRIPT_BYTES as usize);
+            let manifest = received_manifest(Engine::Claude, input.as_bytes(), Vec::new());
+            let mut counter = Counter(0);
+            let result = rewrite_fixture(
+                ctx,
+                &home,
+                input.as_bytes(),
+                &manifest,
+                &folder,
+                &mut counter,
+            );
+            if excess == 0 {
+                result?;
+                assert_eq!(counter.0, LIMIT);
+            } else {
+                assert_eq!(result.unwrap_err().kind, Kind::TooLarge);
+                assert!(counter.0 <= LIMIT);
+            }
+        }
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rewrite_preserves_repeated_members_in_claude_rows_and_codex_payloads() {
+    let home = Temporary::new();
+    run(move |ctx| {
+        let claude = format!(
+            "{{\"sessionId\":\"{SESSION}\",\"cwd\":\"/old\",\"marker\":1,\"marker\":2}}\n"
+        );
+        let codex = format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\",\"marker\":1,\"marker\":2}}}}\n"
+        );
+        for (engine, raw) in [(Engine::Claude, claude), (Engine::Codex, codex)] {
+            let manifest = received_manifest(engine, raw.as_bytes(), Vec::new());
+            let mut output = Vec::new();
+            rewrite_fixture(ctx, &home, raw.as_bytes(), &manifest, "/moved", &mut output)?;
+            let output = String::from_utf8(output).unwrap();
+            assert!(output.contains("\"marker\":1,\"marker\":2"), "{engine:?}: {output}");
+        }
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rewrite_streams_a_record_with_many_members_without_coalescing_them() {
+    let home = Temporary::new();
+    run(move |ctx| {
+        let mut raw = format!("{{\"sessionId\":\"{SESSION}\",\"cwd\":\"/old\",");
+        for _ in 0..40_000 {
+            raw.push_str("\"other\":1,");
+        }
+        raw.push_str("\"end\":0}\n");
+        let manifest = received_manifest(Engine::Claude, raw.as_bytes(), Vec::new());
+        let mut output = Vec::new();
+        rewrite_fixture(
+            ctx,
+            &home,
+            raw.as_bytes(),
+            &manifest,
+            "/current",
+            &mut output,
+        )?;
+        let output = std::str::from_utf8(&output).unwrap();
+        assert_eq!(output.matches("\"other\":1,").count(), 40_000);
+        assert_eq!(output, raw.replace("/old", "/current"));
+        Ok(())
+    })
+    .await;
+}

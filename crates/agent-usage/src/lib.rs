@@ -8,7 +8,7 @@ mod source;
 pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
 #[cfg(target_os = "linux")]
-pub use source::{ResumeRecord, Sources, verify_transfer};
+pub use source::{ResumeRecord, Sources, rewrite_verified_transfer, verify_transfer};
 
 use serde_json::Value;
 use sodashitsu_protocol::{

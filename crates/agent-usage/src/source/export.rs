@@ -1,5 +1,7 @@
 //! Capture complete lines from the exact source that the current pane reports.
+mod rewrite;
 use super::{BoundedFile, FileType, ParentDir, ReadPolicy, Record, Sources, current_uid};
+pub use rewrite::rewrite_verified_transfer;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
@@ -68,7 +70,11 @@ fn capture(
         file.metadata().len,
         &mut transcript,
         |offset, size| file.read_window_stable(context, offset, size),
-        destination,
+        |line| {
+            destination
+                .write_all(line)
+                .map_err(|e| Error::from_io(e, Stage::Prepare))
+        },
     )?;
     let mut warnings = BTreeSet::new();
     if incomplete {
@@ -122,13 +128,9 @@ pub fn verify_transfer(context: &Context, file: &File, manifest: &Manifest) -> R
     };
     let session = manifest.session_id.to_string();
     let mut transcript = Transcript::new(manifest.engine, &session);
-    let incomplete = scan(
-        context,
-        manifest.bytes,
-        &mut transcript,
-        &mut read,
-        &mut io::sink(),
-    )?;
+    let incomplete = scan(context, manifest.bytes, &mut transcript, &mut read, |_| {
+        Ok(())
+    })?;
     if incomplete || manifest.sha256 != <[u8; 32]>::from(transcript.hash.finalize()) {
         return Err(invalid_record());
     }
@@ -149,7 +151,7 @@ fn scan(
     size: u64,
     transcript: &mut Transcript<'_>,
     mut read: impl FnMut(u64, usize) -> Result<Vec<u8>>,
-    destination: &mut impl Write,
+    mut accept: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<bool> {
     let mut offset = 0;
     let mut line = Vec::new();
@@ -158,7 +160,8 @@ fn scan(
         for piece in window.split_inclusive(|byte| *byte == b'\n') {
             context.ensure_live()?;
             if line.is_empty() && piece.ends_with(b"\n") {
-                transcript.line(piece, destination)?;
+                transcript.line(piece)?;
+                accept(piece)?;
                 continue;
             }
             let needed = line.len() + piece.len();
@@ -169,7 +172,8 @@ fn scan(
             }
             line.extend_from_slice(piece);
             if piece.ends_with(b"\n") {
-                transcript.line(&line, destination)?;
+                transcript.line(&line)?;
+                accept(&line)?;
                 line.clear();
             }
         }
@@ -202,7 +206,7 @@ impl<'a> Transcript<'a> {
         }
     }
 
-    fn line(&mut self, line: &[u8], destination: &mut impl Write) -> Result<()> {
+    fn line(&mut self, line: &[u8]) -> Result<()> {
         let text = std::str::from_utf8(line).map_err(|_| invalid_record())?;
         let text = if self.bytes == 0 {
             text.strip_prefix('\u{feff}').unwrap_or(text)
@@ -254,9 +258,6 @@ impl<'a> Transcript<'a> {
                 }
             }
         }
-        destination
-            .write_all(line)
-            .map_err(|e| Error::from_io(e, Stage::Prepare))?;
         self.hash.update(line);
         self.bytes += line.len() as u64;
         Ok(())
