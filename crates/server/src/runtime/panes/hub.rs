@@ -909,10 +909,10 @@ impl State {
         use crate::runtime::agents;
         let owner = if matches!(request.command, Action::Viewer(_)) {
             self.retain_preview_viewers();
-            Some(
-                ViewerOwner::capture(&request.connection, request.attachment.clone())
-                    .map_err(agents::runtime)?,
-            )
+            Some(ViewerOwner::new(
+                request.connection.clone(),
+                request.attachment.clone(),
+            ))
         } else {
             None
         };

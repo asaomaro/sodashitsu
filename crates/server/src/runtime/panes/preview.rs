@@ -22,24 +22,21 @@ pub(in crate::runtime) enum Action {
 }
 
 pub(super) struct ViewerOwner {
-    cancelled: tokio::sync::watch::Receiver<bool>,
+    connection: super::ConnectionGrant,
     actor: Option<WeakActor>,
 }
 
 impl ViewerOwner {
-    pub(super) fn capture(
-        connection: &super::ConnectionGrant,
-        actor: Option<WeakActor>,
-    ) -> crate::runtime::Result<Self> {
-        Ok(Self {
-            cancelled: connection.cancellation()?,
-            actor,
-        })
+    pub(super) fn new(connection: super::ConnectionGrant, actor: Option<WeakActor>) -> Self {
+        Self { connection, actor }
     }
 
     fn current(&self) -> bool {
-        let connected = self.cancelled.has_changed().is_ok() && !*self.cancelled.borrow();
-        connected && self.actor.as_ref().is_none_or(WeakActor::current)
+        // Auth may already be revoked while its logout save is in progress
+        // and the connection's cancellation signal has yet to be delivered.
+        self.connection
+            .publish_with_attachment(self.actor.as_ref(), || ())
+            .is_ok()
     }
 }
 

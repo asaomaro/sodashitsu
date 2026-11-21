@@ -197,3 +197,36 @@ async fn preview_viewers_ws_restarting_the_run_retires_a_committed_but_unpublish
     drop(lease);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_viewers_ws_list_drops_the_revoked_session_while_logout_is_saving() {
+    let f = AgentHttpFixture::new().await;
+    let other = another_cookie(&f).await;
+    let mut survivor = Socket::open(&f, &f.cookie).await;
+    let mut retiring = Socket::open(&f, &other).await;
+    let request = scope(&f, Uuid::new_v4());
+    let remaining =
+        survivor.call("preview_watch", Some(request.clone())).await["result"]["viewer_id"].clone();
+    let revoked =
+        retiring.call("preview_watch", Some(request)).await["result"]["viewer_id"].clone();
+    assert!(remaining.is_string() && revoked.is_string() && remaining != revoked);
+    assert_eq!(
+        list(&f).await,
+        json!({"viewers":[{"id":remaining},{"id":revoked}]})
+    );
+
+    let (entered, release) = f.server.shared.files.pause_next_auth_save();
+    let ((), while_saving) = tokio::join!(logout(&f, &other), async {
+        timeout(WAIT, entered).await.unwrap().unwrap();
+        // The victim's authentication is already gone, but its revocation
+        // notification is sent only after this real save has been released.
+        let current = list(&f).await;
+        release.send(()).unwrap();
+        current
+    });
+    assert_eq!(while_saving, json!({"viewers":[{"id":remaining}]}));
+    assert_eq!(list(&f).await, while_saving);
+    survivor.close().await;
+    drop(retiring);
+    f.finish().await;
+}
