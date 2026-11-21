@@ -8,8 +8,16 @@ pub(super) use source::Source;
 #[cfg(test)]
 pub(super) use source::scope_snapshot;
 mod owner;
-#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod preview;
+#[cfg(target_os = "linux")]
+pub(super) use preview::Pending as PendingPreview;
+#[cfg(all(test, target_os = "linux"))]
+#[derive(Default)]
+pub(super) struct PreviewPublication {
+    pub(super) ready: tokio::sync::Notify,
+    pub(super) resume: tokio::sync::Notify,
+}
 #[cfg(target_os = "linux")]
 mod question;
 pub(crate) mod render;
@@ -146,6 +154,14 @@ enum Job {
         tokio::sync::OwnedSemaphorePermit,
     ),
     #[cfg(target_os = "linux")]
+    PreviewInvocation(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<PendingPreview, sodashitsu_protocol::pane_invocation::Failure>,
+        >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -246,6 +262,8 @@ pub(super) struct Hub {
     agents: Arc<super::agents::Context>,
     #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
+    #[cfg(all(test, target_os = "linux"))]
+    preview_publication: std::sync::Mutex<Option<Arc<PreviewPublication>>>,
     #[cfg(target_os = "linux")]
     report_reads: Arc<tokio::sync::Semaphore>,
     #[cfg(all(test, target_os = "linux"))]
@@ -320,6 +338,7 @@ impl Hub {
         auth: AuthService,
         clients: Arc<Clients>,
         #[cfg(target_os = "linux")] pane_socket: Option<String>,
+        #[cfg(target_os = "linux")] management_port: u16,
     ) -> Result<Self> {
         preflight(&document)?;
         let source = Source::new(document);
@@ -327,7 +346,9 @@ impl Hub {
         let (live, live_jobs) = mpsc::channel(32);
         let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
         #[cfg(target_os = "linux")]
-        let state = state.with_pane_socket(pane_socket);
+        let state = state
+            .with_pane_socket(pane_socket)
+            .with_management_port(management_port);
         #[cfg(all(test, target_os = "linux"))]
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
@@ -346,6 +367,8 @@ impl Hub {
             agents,
             #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
+            #[cfg(all(test, target_os = "linux"))]
+            preview_publication: std::sync::Mutex::new(None),
             #[cfg(target_os = "linux")]
             report_reads: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(all(test, target_os = "linux"))]
@@ -383,6 +406,39 @@ impl Hub {
                 .await
                 .unwrap_or(Reply::Rejected(Failure::Unavailable)),
             Err(error) => Reply::Rejected(error),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_invocation(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<PendingPreview, sodashitsu_protocol::pane_invocation::Failure> {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::PreviewInvocation)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn preview_publication_fixture(&self) -> Arc<PreviewPublication> {
+        let fixture = Arc::new(PreviewPublication::default());
+        assert!(
+            self.preview_publication
+                .lock()
+                .unwrap()
+                .replace(fixture.clone())
+                .is_none()
+        );
+        fixture
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) async fn before_preview_publication(&self) {
+        let fixture = self.preview_publication.lock().unwrap().take();
+        if let Some(fixture) = fixture {
+            fixture.ready.notify_one();
+            fixture.resume.notified().await;
         }
     }
 

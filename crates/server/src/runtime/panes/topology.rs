@@ -591,6 +591,8 @@ mod tests {
         .await
         .unwrap();
     }
+    #[path = "preview_socket.rs"]
+    mod preview_socket;
     #[path = "agent_reports.rs"]
     mod reports;
 

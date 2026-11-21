@@ -316,6 +316,8 @@ impl Server {
             clients.clone(),
             #[cfg(target_os = "linux")]
             Some(invocation_endpoint.name().to_owned()),
+            #[cfg(target_os = "linux")]
+            address.port(),
         )?;
         let access = tls::Access::new(address, tls.as_ref());
         let extensions = extensions::Host::start(

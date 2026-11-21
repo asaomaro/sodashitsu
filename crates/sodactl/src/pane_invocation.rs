@@ -69,6 +69,26 @@ pub(super) mod linux {
         uid: u32,
         deadline: TokioInstant,
     ) -> Result<Reply, Failure> {
+        let line = exchange_bytes(address, request, uid, deadline, LINE_BYTES).await?;
+        match (&request.operation, Reply::parse(&line)) {
+            (Operation::Status, Some(reply @ Reply::Running(target)))
+            | (Operation::AgentReport(_), Some(reply @ Reply::ReportAccepted(target)))
+                if target == request.target =>
+            {
+                Ok(reply)
+            }
+            (_, Some(Reply::Rejected(failure))) => Err(error(failure.code())),
+            _ => Err(error("current pane reply is invalid")),
+        }
+    }
+
+    async fn exchange_bytes(
+        address: &tokio::net::unix::SocketAddr,
+        request: &Request,
+        uid: u32,
+        deadline: TokioInstant,
+        reply_bytes: usize,
+    ) -> Result<Vec<u8>, Failure> {
         if TokioInstant::now() >= deadline {
             return Err(error("current pane request timed out"));
         }
@@ -85,23 +105,24 @@ pub(super) mod linux {
                 .map_err(|_| error("current pane request could not be sent"))?;
             let mut line = Vec::new();
             stream
-                .take(LINE_BYTES as u64 + 1)
+                .take(reply_bytes as u64 + 1)
                 .read_to_end(&mut line)
                 .await
                 .map_err(|_| error("current pane reply could not be read"))?;
-            match (&request.operation, Reply::parse(&line)) {
-                (Operation::Status, Some(reply @ Reply::Running(target)))
-                | (Operation::AgentReport(_), Some(reply @ Reply::ReportAccepted(target)))
-                    if target == request.target =>
-                {
-                    Ok(reply)
-                }
-                (_, Some(Reply::Rejected(failure))) => Err(error(failure.code())),
-                _ => Err(error("current pane reply is invalid")),
+            if line.len() > reply_bytes {
+                return Err(error("current pane reply is invalid"));
             }
+            Ok(line)
         })
         .await
         .map_err(|_| error("current pane request timed out"))?
+    }
+
+    fn runtime() -> Result<tokio::runtime::Runtime, Failure> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| error("current pane client could not start"))
     }
 
     pub(crate) fn call(
@@ -109,17 +130,36 @@ pub(super) mod linux {
         request: &Request,
         deadline: Instant,
     ) -> Result<Reply, Failure> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| error("current pane client could not start"))?;
         let uid = nix::unistd::geteuid().as_raw();
-        runtime.block_on(exchange(
+        runtime()?.block_on(exchange(
             address,
             request,
             uid,
             TokioInstant::from_std(deadline),
         ))
+    }
+
+    pub(crate) fn call_preview(
+        address: &tokio::net::unix::SocketAddr,
+        request: &Request,
+        deadline: Instant,
+    ) -> Result<serde_json::Value, Failure> {
+        use sodashitsu_protocol::web_preview::{PANE_REPLY_BYTES, parse_pane_reply};
+        let uid = nix::unistd::geteuid().as_raw();
+        let line = runtime()?.block_on(exchange_bytes(
+            address,
+            request,
+            uid,
+            TokioInstant::from_std(deadline),
+            PANE_REPLY_BYTES,
+        ))?;
+        if let Some(result) = parse_pane_reply(&line, request.target) {
+            return result.map_err(|failure| error(failure.code()));
+        }
+        if let Some(Reply::Rejected(failure)) = Reply::parse(&line) {
+            return Err(error(failure.code()));
+        }
+        Err(error("current pane preview reply is invalid"))
     }
 
     pub(super) fn run() -> Result<(), Failure> {

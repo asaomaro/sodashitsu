@@ -234,6 +234,8 @@ pub(super) struct State {
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
     #[cfg(target_os = "linux")]
+    preview: super::preview::Registry,
+    #[cfg(target_os = "linux")]
     pane_socket: Option<String>,
     #[cfg(all(test, target_os = "linux"))]
     pub(super) invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
@@ -291,6 +293,8 @@ impl State {
             agents,
             slots,
             #[cfg(target_os = "linux")]
+            preview: super::preview::Registry::new(0),
+            #[cfg(target_os = "linux")]
             pane_socket: None,
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups: Arc::default(),
@@ -307,6 +311,12 @@ impl State {
     #[cfg(target_os = "linux")]
     pub(super) fn with_pane_socket(mut self, name: Option<String>) -> Self {
         self.pane_socket = name;
+        self
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn with_management_port(mut self, port: u16) -> Self {
+        self.preview = super::preview::Registry::new(port);
         self
     }
 
@@ -790,6 +800,15 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::PreviewInvocation(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.preview_invocation(authenticated));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::ProjectInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -872,10 +891,79 @@ impl State {
                     Reply::Rejected(Failure::StalePane)
                 }
             }
-            pane_invocation::Operation::Ask | pane_invocation::Operation::Display(_) => {
-                Reply::Rejected(Failure::InvalidRequest)
-            }
+            pane_invocation::Operation::Ask
+            | pane_invocation::Operation::Display(_)
+            | pane_invocation::Operation::Preview(_) => Reply::Rejected(Failure::InvalidRequest),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn preview_invocation(
+        &mut self,
+        authenticated: crate::runtime::pane_invocation::Authenticated,
+    ) -> std::result::Result<super::PendingPreview, Failure> {
+        let deadline = authenticated.deadline();
+        let request = authenticated.into_request();
+        let pane = request.target;
+        let run = self
+            .invocation_slot(&request)?
+            .handle
+            .as_ref()
+            .ok_or(Failure::StalePane)?
+            .binding_run();
+        let document = self.current().map_err(|_| Failure::Unavailable)?;
+        let workspace_id = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find_map(|workspace| {
+                workspace
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.panes.iter().any(|entry| entry.id == pane.pane_id))
+                    .then_some(workspace.id)
+            })
+            .ok_or(Failure::StalePane)?;
+        let pane_invocation::Operation::Preview(command) = request.operation else {
+            return Err(Failure::InvalidRequest);
+        };
+        let target = sodashitsu_protocol::web_preview::Target {
+            workspace_id,
+            pane_id: pane.pane_id,
+            run_id: pane.run_id,
+        };
+        let clients = self.clients.clone();
+        let result = clients
+            .while_running(|| {
+                // Keep the same lock order as scheduled prompt admission.
+                let Some(_current) = run.lock_current() else {
+                    return Some(Err(Failure::StalePane));
+                };
+                if tokio::time::Instant::now() >= deadline {
+                    return Some(Err(Failure::Unavailable));
+                }
+                Some(Ok(self.preview_command(target, command)))
+            })
+            .ok_or(Failure::Unavailable)??;
+        Ok(super::PendingPreview { run, result })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn preview_command(
+        &mut self,
+        target: sodashitsu_protocol::web_preview::Target,
+        command: sodashitsu_protocol::web_preview::Command,
+    ) -> std::result::Result<
+        sodashitsu_protocol::web_preview::Reply,
+        sodashitsu_protocol::web_preview::Failure,
+    > {
+        let slots = &self.slots;
+        self.preview.retain_current(|target| {
+            slots
+                .get(&target.pane_id)
+                .is_some_and(|slot| slot.active_run(target.run_id))
+        });
+        self.preview.apply(target, command)
     }
 
     #[cfg(target_os = "linux")]

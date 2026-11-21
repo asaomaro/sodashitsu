@@ -1,19 +1,14 @@
 //! Preview candidates are owned by the Hub and only address its current runs.
 use sodashitsu_protocol::web_preview::{
-    App, Command, PANE_APPS, Registration, Reply, Selection, State, Target,
+    App, Command, Failure, PANE_APPS, Registration, Reply, Selection, State, Target,
 };
 use uuid::Uuid;
 
 const SERVER_APPS: usize = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Failure {
-    Invalid,
-    NotFound,
-    Changed,
-    NameExists,
-    Capacity,
-    Unavailable,
+pub(in crate::runtime) struct Pending {
+    pub(in crate::runtime) run: super::BindingRun,
+    pub(in crate::runtime) result: Result<Reply, Failure>,
 }
 
 pub(super) struct Registry {
@@ -49,9 +44,8 @@ impl Registry {
         }
     }
 
-    pub(super) fn retire_run(&mut self, pane_id: Uuid, run_id: Uuid) {
-        self.apps
-            .retain(|app| app.target.pane_id != pane_id || app.target.run_id != run_id);
+    pub(super) fn retain_current(&mut self, mut current: impl FnMut(Target) -> bool) {
+        self.apps.retain(|app| current(app.target));
     }
 
     fn for_target(&self, target: Target) -> impl Iterator<Item = &App> {
@@ -274,7 +268,7 @@ mod tests {
             .unwrap();
         assert_eq!(listed(&mut registry, first).len(), 7);
         let retired = target(2);
-        registry.retire_run(retired.pane_id, retired.run_id);
+        registry.retain_current(|app| app != retired);
         assert!(listed(&mut registry, retired).is_empty());
         assert_eq!(listed(&mut registry, target(3)).len(), PANE_APPS);
         assert_eq!(listed(&mut registry, fifth).len(), 1);

@@ -1,5 +1,8 @@
 //! Fixed preview registration commands for the current pane run.
-use crate::{json as wire, pane_invocation::parse_id};
+use crate::{
+    json::{self as wire, Limits},
+    pane_invocation::{Target as PaneTarget, parse_id},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::num::NonZeroU16;
@@ -32,6 +35,15 @@ impl Method {
             "preview_stop" => Some(Self::Stop),
             "preview_remove" => Some(Self::Remove),
             _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Register => "preview_register",
+            Self::List => "preview_list",
+            Self::Stop => "preview_stop",
+            Self::Remove => "preview_remove",
         }
     }
 }
@@ -77,6 +89,27 @@ pub enum Command {
 }
 
 impl Command {
+    pub fn method(&self) -> Method {
+        match self {
+            Self::Register(_) => Method::Register,
+            Self::List => Method::List,
+            Self::Stop(_) => Method::Stop,
+            Self::Remove(_) => Method::Remove,
+        }
+    }
+
+    pub fn params(&self) -> Value {
+        match self {
+            Self::Register(request) => {
+                json!({"name":request.name,"port":request.port,"replace":request.replace})
+            }
+            Self::List => json!({}),
+            Self::Stop(selection) | Self::Remove(selection) => {
+                json!({"id":selection.id,"expected_generation":selection.expected_generation})
+            }
+        }
+    }
+
     pub fn scoped(method: Method, params: Value) -> wire::Result<(Target, Self)> {
         let Value::Object(mut fields) = params else {
             return Err(wire::Error::InvalidJson);
@@ -167,6 +200,41 @@ pub enum Reply {
     Removed(Uuid),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Invalid,
+    NotFound,
+    Changed,
+    NameExists,
+    Capacity,
+    Unavailable,
+}
+
+impl Failure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid_request",
+            Self::NotFound => "preview_not_found",
+            Self::Changed => "preview_changed",
+            Self::NameExists => "preview_name_exists",
+            Self::Capacity => "capacity",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    fn parse(code: &str) -> Option<Self> {
+        Some(match code {
+            "invalid_request" => Self::Invalid,
+            "preview_not_found" => Self::NotFound,
+            "preview_changed" => Self::Changed,
+            "preview_name_exists" => Self::NameExists,
+            "capacity" => Self::Capacity,
+            "unavailable" => Self::Unavailable,
+            _ => return None,
+        })
+    }
+}
+
 impl Reply {
     pub fn value(self) -> Value {
         match self {
@@ -175,6 +243,55 @@ impl Reply {
             Self::Removed(id) => json!({"id":id,"removed":true}),
         }
     }
+}
+
+const PANE_LIMITS: Limits = Limits {
+    input_bytes: PANE_REPLY_BYTES - 1,
+    output_bytes: PANE_REPLY_BYTES - 1,
+    max_depth: 8,
+    max_nodes: 256,
+};
+
+pub fn encode_pane_reply(
+    target: PaneTarget,
+    reply: Result<Reply, Failure>,
+) -> wire::Result<Vec<u8>> {
+    let response = match reply {
+        Ok(reply) => json!({
+            "version":1,"result":{"pane_id":target.pane_id,"run_id":target.run_id,"body":reply.value()}
+        }),
+        Err(failure) => json!({"version":1,"error":{"code":failure.code()}}),
+    };
+    let mut bytes = wire::encode(&response, PANE_LIMITS)?.into_bytes();
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+pub fn parse_pane_reply(bytes: &[u8], target: PaneTarget) -> Option<Result<Value, Failure>> {
+    let body = bytes.strip_suffix(b"\n")?;
+    if body.contains(&b'\n') {
+        return None;
+    }
+    let Value::Object(mut fields) = wire::parse(body, PANE_LIMITS).ok()? else {
+        return None;
+    };
+    if fields.len() != 2 || fields.remove("version")?.as_u64()? != 1 {
+        return None;
+    }
+    if let Some(Value::Object(mut result)) = fields.remove("result") {
+        if result.len() != 3
+            || parse_id(result.get("pane_id")?.as_str()?)? != target.pane_id
+            || parse_id(result.get("run_id")?.as_str()?)? != target.run_id
+        {
+            return None;
+        }
+        return result.remove("body").filter(Value::is_object).map(Ok);
+    }
+    let error = fields.get("error")?.as_object()?;
+    if error.len() != 1 {
+        return None;
+    }
+    Some(Err(Failure::parse(error.get("code")?.as_str()?)?))
 }
 
 #[cfg(test)]

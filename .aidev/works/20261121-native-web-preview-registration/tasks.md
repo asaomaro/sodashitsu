@@ -23,7 +23,7 @@
       依存: なし
       AC: AC1, AC2
       点検: 空・大小文字・80/81 UTF-16単位、port 0/1/65535/65536、型・余剰項目、bind済み管理portを個別に確認する。同名衝突、置換のID維持と新世代、旧世代の停止・削除拒否、現世代で再停止、停止後の明示置換の状態、1ペインの9件目、4ペインに各8件を入れた後で別ペインの33件目を個別に拒否する。満杯時の置換、停止済みの枠の占有、削除後の1件の新規登録を確認する。最大の8件の一覧が改行込み8192バイト以内であることを試す。
-- [ ] T2: run所有者と現在資格のソケットに候補を結び、配布CLIを追加する。
+- [x] T2: run所有者と現在資格のソケットに候補を結び、配布CLIを追加する。
       対象: `crates/server/src/runtime/mod.rs` のbind済みaddress、 `runtime/panes/hub.rs::{Slot,invoke,invocation_slot}`、`crates/protocol/src/pane_invocation.rs` とサーバーの `runtime/pane_invocation.rs::serve`、 `crates/sodactl/src/pane_invocation.rs` と `preview` コマンド。 [調査A1・A2](research.md#実装アンカー)
       依存: T1
       AC: AC1, AC2

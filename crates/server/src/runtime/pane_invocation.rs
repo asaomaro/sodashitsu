@@ -12,6 +12,7 @@ use tokio::{
     time::Instant,
 };
 mod display;
+mod preview;
 mod project_read;
 mod question;
 #[cfg(test)]
@@ -33,6 +34,10 @@ impl Authenticated {
 
     pub(super) fn expired(&self) -> bool {
         Instant::now() >= self.deadline
+    }
+
+    pub(super) fn deadline(&self) -> Instant {
+        self.deadline
     }
 
     #[cfg(test)]
@@ -162,6 +167,11 @@ async fn connection(
         Some(request) if request.operation.is_operator_project() => {
             let authenticated = Authenticated { request, deadline };
             project_read::serve(shared, reader, outbound, authenticated, initial).await;
+            return;
+        }
+        Some(request) if matches!(&request.operation, Operation::Preview(_)) => {
+            let authenticated = Authenticated { request, deadline };
+            preview::serve(shared, reader, outbound, authenticated, initial).await;
             return;
         }
         Some(

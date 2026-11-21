@@ -1,4 +1,5 @@
 //! The one-request protocol for a local client invoking its current pane.
+use crate::web_preview;
 use crate::{
     agent_report::Event,
     json::{self, Limits},
@@ -87,6 +88,7 @@ pub enum Operation {
     AgentReport(Event),
     Ask,
     Display(display::Operation),
+    Preview(web_preview::Command),
     ProjectRead,
     ProjectList,
     ProjectSearch,
@@ -169,6 +171,13 @@ impl Request {
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
+            name if fields.len() == 6 => Operation::Preview(
+                web_preview::Command::parse(
+                    web_preview::Method::parse(name)?,
+                    fields.get("params")?.clone(),
+                )
+                .ok()?,
+            ),
             name if fields.len() == 5 => Operation::Display(display::Operation::parse(name)?),
             _ => return None,
         };
@@ -185,6 +194,7 @@ impl Request {
             Operation::AgentReport(_) => "agent_report",
             Operation::Ask => "ask",
             Operation::Display(operation) => operation.header(),
+            Operation::Preview(command) => command.method().as_str(),
             Operation::ProjectRead => "operator_project_read",
             Operation::ProjectList => "operator_project_list",
             Operation::ProjectSearch => "operator_project_search",
@@ -206,8 +216,10 @@ impl Request {
             "version": 1, "operation": operation, "pane_id": self.target.pane_id.to_string(),
             "run_id": self.target.run_id.to_string(), "capability": self.capability.encode(),
         });
-        if let Operation::AgentReport(event) = &self.operation {
-            message["event"] = event.encode();
+        match &self.operation {
+            Operation::AgentReport(event) => message["event"] = event.encode(),
+            Operation::Preview(command) => message["params"] = command.params(),
+            _ => {}
         }
         encode(message)
     }
