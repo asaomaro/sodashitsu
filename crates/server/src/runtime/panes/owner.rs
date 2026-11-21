@@ -47,6 +47,7 @@ enum Control {
 pub(super) struct PromptInput {
     pub scope: Arc<super::PromptScope>,
     pub current: Arc<InputGate>,
+    pub notice: Option<super::notifications::WaitingNotice>,
     pub observed: Option<super::PromptActor>,
     pub bytes: Vec<u8>,
     pub deadline: Instant,
@@ -755,6 +756,7 @@ impl PromptVerification {
                     .as_ref()
                     .map_or(input.deadline, |actor| input.deadline.min(actor.expires));
                 let scope = input.scope.clone();
+                let notice = input.notice.clone();
                 let stopped = stop.clone();
                 pty.try_write_split_tracked_when(
                     body,
@@ -773,7 +775,13 @@ impl PromptVerification {
                                     .as_ref()
                                     .is_none_or(observation::IdleActor::current)
                                 {
-                                    step.perform()
+                                    let written = step.perform()?;
+                                    if written.is_some_and(|bytes| bytes > 0)
+                                        && let Some(notice) = &notice
+                                    {
+                                        notice.retire();
+                                    }
+                                    Ok(written)
                                 } else {
                                     Ok(None)
                                 }

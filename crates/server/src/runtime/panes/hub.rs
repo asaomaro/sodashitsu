@@ -1,5 +1,7 @@
 #[path = "topology.rs"]
 mod topology;
+#[cfg(target_os = "linux")]
+use super::notifications::WaitingNotice;
 use super::{
     AuthenticatedJob, Job, Operation, Source,
     owner::{self, Handle},
@@ -64,6 +66,8 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
+    waiting_notice: Option<WaitingNotice>,
+    #[cfg(target_os = "linux")]
     report_generation: Option<Arc<RunSendGate>>,
     #[cfg(target_os = "linux")]
     prompt_session_changed: bool,
@@ -89,6 +93,8 @@ impl Slot {
             capability: None,
             #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
+            #[cfg(target_os = "linux")]
+            waiting_notice: None,
             #[cfg(target_os = "linux")]
             report_generation: None,
             #[cfg(target_os = "linux")]
@@ -143,6 +149,7 @@ impl Slot {
         self.revoke_report();
         self.prompt_session_changed = false;
         self.report = agent_report::Reports::default();
+        self.waiting_notice = None;
     }
 
     async fn retire(&mut self) -> Result<()> {
@@ -714,6 +721,7 @@ impl State {
                 {
                     slot.revoke_prompt();
                     slot.report.clear_input_waiting();
+                    slot.waiting_notice = None;
                 }
                 Ok(json!({"accepted_bytes":accepted}))
             }
@@ -765,6 +773,8 @@ impl State {
             Job::Agent(job) => self.agent_job(job).await,
             #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
+            #[cfg(target_os = "linux")]
+            Job::Notification(job) => self.notification_lookup(job),
             #[cfg(all(test, target_os = "linux"))]
             Job::RetainedAgentReport(pane, reply) => {
                 if let Some(slot) = self.slots.get(&pane) {
@@ -871,6 +881,23 @@ impl State {
             }
             pane_invocation::Operation::AgentReport(event) => {
                 let changes_parent = slot.report.changes_parent(&event);
+                let sees_waiting = matches!(
+                    event,
+                    agent_report::Event::InputActivity {
+                        engine: agent_report::Engine::Claude,
+                        state: agent_report::InputActivity::Waiting,
+                        ..
+                    }
+                );
+                let clears_waiting = changes_parent
+                    || matches!(
+                        event,
+                        agent_report::Event::Start { .. }
+                            | agent_report::Event::InputActivity {
+                                state: agent_report::InputActivity::Resumed,
+                                ..
+                            }
+                    );
                 let replaces_session = changes_parent
                     && !matches!(slot.report.parent(), agent_report::State::Unreported);
                 if changes_parent {
@@ -889,6 +916,18 @@ impl State {
                     );
                 if slot.report.apply(event) {
                     slot.prompt_session_changed |= replaces_session;
+                    if clears_waiting {
+                        slot.waiting_notice = None;
+                    }
+                    if sees_waiting
+                        && slot
+                            .waiting_notice
+                            .as_ref()
+                            .and_then(WaitingNotice::current)
+                            .is_none()
+                    {
+                        slot.waiting_notice = WaitingNotice::new();
+                    }
                     if revokes_prompt {
                         slot.revoke_prompt();
                     }
@@ -901,6 +940,33 @@ impl State {
             | pane_invocation::Operation::Display(_)
             | pane_invocation::Operation::Preview(_) => Reply::Rejected(Failure::InvalidRequest),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn notification_lookup(&self, job: super::notifications::Lookup) {
+        use crate::runtime::agents::Failure;
+        let result = job.scope.publish_run(&job.connection, None, || {
+            if job.reply.is_closed() || std::time::Instant::now() >= job.deadline {
+                return Err(Failure::Cancelled);
+            }
+            let slot = self
+                .slots
+                .get(&job.target.pane_id)
+                .filter(|slot| slot.active_run(job.target.run_id))
+                .ok_or(Failure::Changed)?;
+            let notice = slot
+                .waiting_notice
+                .as_ref()
+                .and_then(WaitingNotice::current);
+            if job
+                .expected
+                .is_some_and(|id| notice.is_none_or(|current| current.notice_id != id))
+            {
+                return Err(Failure::NotFound);
+            }
+            Ok(notice)
+        });
+        let _ = job.reply.send(result);
     }
 
     #[cfg(target_os = "linux")]

@@ -25,6 +25,8 @@ mod import_ws;
 mod install_backend;
 #[path = "../../http/work/memory_tests.rs"]
 mod memory_http;
+#[path = "notification_reports.rs"]
+mod notification_reports;
 #[path = "pane_question_socket.rs"]
 mod pane_question_socket;
 #[path = "pane_question_ws.rs"]

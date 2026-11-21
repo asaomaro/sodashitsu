@@ -1373,8 +1373,13 @@ async fn actual_link_revocation_is_ordered_with_the_pty_body_and_blocks_enter() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
-    use crate::runtime::panes::{Operation as PaneOperation, PromptReadiness, PromptScope};
-    use sodashitsu_protocol::agent_report::{Engine, Event, InputActivity, SessionId, Source};
+    use crate::runtime::panes::{
+        NotificationRequest, Operation as PaneOperation, PromptReadiness, PromptScope,
+    };
+    use sodashitsu_protocol::{
+        agent_report::{Engine, Event, InputActivity, SessionId, Source},
+        notifications::Target,
+    };
     use sodashitsu_pty::InputWrite;
     use sodashitsu_tasks::operator::Location;
 
@@ -1395,6 +1400,19 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .unwrap();
     let panes = &a.server.shared.panes;
     let secret = a.secret();
+    let notice = || {
+        panes.notification(NotificationRequest {
+            target: Target {
+                workspace_id: a.workspace,
+                pane_id: a.pane,
+                run_id: a.run,
+            },
+            connection: grant.clone(),
+            session: secret.clone(),
+            expected: None,
+            deadline: std::time::Instant::now() + WAIT,
+        })
+    };
     let reporters = prompt_reporter(&a, a.pane, a.run).await;
     let ident = |value: Uuid| Id::parse(&value.to_string()).unwrap();
     let document = panes.current().unwrap();
@@ -1472,6 +1490,31 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
     ));
 
     reporters.send(ready()).await;
+    let before_rejection = notice().await.unwrap().unwrap();
+    let unstaged = panes
+        .prompt_agent(scope.clone())
+        .await
+        .unwrap()
+        .waiting
+        .unwrap();
+    assert!(matches!(
+        panes
+            .submit_prompt(
+                scope.clone(),
+                session(),
+                PromptReadiness {
+                    generation: unstaged,
+                    observed: None
+                },
+                b"must not be written\r".to_vec(),
+                std::future::ready(Err(Error::Conflict)),
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(notice().await.unwrap(), Some(before_rejection));
+    reporters.send(ready()).await;
+    assert_eq!(notice().await.unwrap(), Some(before_rejection));
     let now = panes
         .prompt_agent(scope.clone())
         .await
@@ -1496,6 +1539,7 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         tokio::time::timeout(WAIT, pending.wait()).await.unwrap(),
         InputWrite::Written(fixed.len())
     );
+    assert_eq!(notice().await.unwrap(), None);
     assert!(matches!(
         panes
             .submit_prompt(

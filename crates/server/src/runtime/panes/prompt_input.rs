@@ -340,9 +340,10 @@ impl State {
             return;
         }
         match self.prompt_admission(&job) {
-            Ok((handle, deadline, current)) => handle.input_tracked(PromptInput {
+            Ok((handle, deadline, current, notice)) => handle.input_tracked(PromptInput {
                 scope: job.scope,
                 current,
+                notice,
                 observed: job.readiness.observed,
                 bytes: job.bytes,
                 verify: job.verify,
@@ -355,7 +356,15 @@ impl State {
         }
     }
 
-    fn prompt_admission(&mut self, job: &Write) -> Result<(&Handle, Instant, Arc<InputGate>)> {
+    fn prompt_admission(
+        &mut self,
+        job: &Write,
+    ) -> Result<(
+        &Handle,
+        Instant,
+        Arc<InputGate>,
+        Option<crate::runtime::panes::notifications::WaitingNotice>,
+    )> {
         let slot = self.prompt_slot(&job.scope)?;
         if job.scope.scheduled_session().is_some() && job.readiness.observed.is_none() {
             return Err(Error::Conflict);
@@ -388,6 +397,11 @@ impl State {
         slot.active_prompt = Some(Arc::downgrade(&current));
         slot.report.clear_input_waiting();
         let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
-        Ok((handle, job.deadline.min(expires), current))
+        Ok((
+            handle,
+            job.deadline.min(expires),
+            current,
+            slot.waiting_notice.clone(),
+        ))
     }
 }

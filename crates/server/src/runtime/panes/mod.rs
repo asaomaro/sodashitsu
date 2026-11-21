@@ -3,6 +3,10 @@ mod display_author;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use display_author::DisplayAuthor;
 mod hub;
+#[cfg(target_os = "linux")]
+mod notifications;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use notifications::NotificationRequest;
 mod source;
 pub(super) use source::Source;
 #[cfg(test)]
@@ -152,6 +156,8 @@ enum Job {
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
+    #[cfg(target_os = "linux")]
+    Notification(notifications::Lookup),
     #[cfg(target_os = "linux")]
     PromptRead(hub::prompt_input::Read),
     #[cfg(target_os = "linux")]
