@@ -9,6 +9,8 @@ mod displays;
 mod files;
 #[cfg(target_os = "linux")]
 mod machines;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) mod preview_origin;
 mod registrations;
 #[cfg(target_os = "linux")]
 mod schedules;

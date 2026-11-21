@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime::{
     bridge,
+    http::preview_origin::PreviewOrigin,
     machines::{proxy, scope::Pin},
 };
 use axum::{
@@ -129,7 +130,8 @@ async fn websocket(
         {
             return Err(Error::InvalidInput);
         }
-        let prepared = service.relay.prepare_websocket(scope, caller)?;
+        let origin = PreviewOrigin::from_public(&headers, &shared);
+        let prepared = service.relay.prepare_websocket(scope, caller, origin)?;
         Ok(upgrade.on_upgrade(move |socket| prepared.run(socket)))
     })())
 }

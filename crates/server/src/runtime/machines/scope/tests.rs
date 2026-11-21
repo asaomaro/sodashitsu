@@ -1421,7 +1421,9 @@ async fn abandoned_browser_upgrade_releases_reservation_without_opening_a_remote
         service.store.clone(),
         service.manager.clone(),
     );
-    let upgrade = relay.prepare_websocket(scope.unwrap(), grant).unwrap();
+    let upgrade = relay
+        .prepare_websocket(scope.unwrap(), grant, None)
+        .unwrap();
 
     let premature = tokio::time::timeout(Duration::from_millis(40), relay.drained())
         .await
@@ -1461,7 +1463,7 @@ async fn issued_scope_rejects_actual_mux_loss_before_link_notification() {
     let refused = matches!(pin.check(&grant), Err(Error::Closed))
         && matches!(service.scopes.pin(&grant, pin.id()), Err(Error::Closed))
         && matches!(
-            service.relay.prepare_websocket(pin, grant),
+            service.relay.prepare_websocket(pin, grant, None),
             Err(Error::Closed)
         );
     drop(peer);

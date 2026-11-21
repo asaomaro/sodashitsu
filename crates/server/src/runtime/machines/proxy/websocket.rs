@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime::{
     bridge::mux::PhysicalWrite,
+    http::preview_origin::{PreviewOrigin, RELAY_HEADER},
     lifecycle::Window,
     ws::{
         FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, TRANSFER_PARTS_PER_SECOND,
@@ -53,6 +54,7 @@ pub(in crate::runtime) struct Upgrade {
     job: Job,
     scope: Scope,
     caller: CallerGrant,
+    origin: Option<PreviewOrigin>,
 }
 
 impl Relay {
@@ -60,6 +62,7 @@ impl Relay {
         self: &Arc<Self>,
         scope: Scope,
         caller: CallerGrant,
+        origin: Option<PreviewOrigin>,
     ) -> Result<Upgrade> {
         self.check(&scope, &caller)?;
         let permit = self
@@ -75,7 +78,12 @@ impl Relay {
             settled: true,
         };
         self.check(&scope, &caller)?;
-        Ok(Upgrade { job, scope, caller })
+        Ok(Upgrade {
+            job,
+            scope,
+            caller,
+            origin,
+        })
     }
 }
 
@@ -85,9 +93,10 @@ impl Upgrade {
             mut job,
             scope,
             caller,
+            origin,
         } = self;
         job.settled = false;
-        let settled = websocket(&job.owner, scope, caller, socket).await;
+        let settled = websocket(&job.owner, scope, caller, socket, origin).await;
         job.finish(settled);
     }
 }
@@ -97,6 +106,7 @@ async fn websocket(
     scope: Scope,
     caller: CallerGrant,
     socket: WebSocket,
+    origin: Option<PreviewOrigin>,
 ) -> bool {
     if owner.check(&scope, &caller).is_err() {
         return true;
@@ -160,7 +170,7 @@ async fn websocket(
     let result = match boundary.stream.install_send_fence(&boundary.fence) {
         Ok(()) => tokio::select! { biased;
             error = cancelled(owner, &scope, &caller, &Exchange::Http) => Err(error),
-            result = exchange(&mut boundary, socket, deadline, &upgraded, browser) => result,
+            result = exchange(&mut boundary, socket, deadline, &upgraded, browser, origin) => result,
         },
         Err(error) => Err(error),
     };
@@ -366,13 +376,7 @@ async fn next_downstream(
     Ok(result)
 }
 
-async fn exchange(
-    boundary: &mut Boundary,
-    socket: WebSocket,
-    deadline: Instant,
-    upgraded: &AtomicBool,
-    browser: BrowserAuthority<'_>,
-) -> Result<()> {
+fn peer_request(origin: Option<PreviewOrigin>) -> Result<axum::http::Request<()>> {
     let mut request = "ws://machine.invalid/api/v1/ws"
         .into_client_request()
         .map_err(|_| Error::Internal)?;
@@ -380,6 +384,23 @@ async fn exchange(
         header::SEC_WEBSOCKET_PROTOCOL,
         axum::http::HeaderValue::from_static(PROTOCOL),
     );
+    if let Some(origin) = origin {
+        request
+            .headers_mut()
+            .insert(RELAY_HEADER, origin.into_header());
+    }
+    Ok(request)
+}
+
+async fn exchange(
+    boundary: &mut Boundary,
+    socket: WebSocket,
+    deadline: Instant,
+    upgraded: &AtomicBool,
+    browser: BrowserAuthority<'_>,
+    origin: Option<PreviewOrigin>,
+) -> Result<()> {
+    let request = peer_request(origin)?;
     let browser_input_bytes = websocket_input_bytes(browser.scope);
     let browser_questions = allows_questions(browser.scope);
     let config = WebSocketConfig::default()
@@ -560,6 +581,41 @@ async fn exchange(
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn preview_origin_peer_upgrade_uses_only_the_checked_public_origin() {
+        let fixture = crate::runtime::http::AgentHttpFixture::new().await;
+        let shared = &fixture.server.shared;
+        let origin = &shared.access.origin;
+        let mut public = axum::http::HeaderMap::new();
+        public.insert(
+            RELAY_HEADER,
+            axum::http::HeaderValue::from_static("https://forged.test"),
+        );
+        let peer = |headers: &axum::http::HeaderMap| {
+            peer_request(PreviewOrigin::from_public(headers, shared)).unwrap()
+        };
+        assert!(!peer(&public).headers().contains_key(RELAY_HEADER));
+        public.insert(
+            header::ORIGIN,
+            axum::http::HeaderValue::from_static("https://unlisted.test"),
+        );
+        assert!(!peer(&public).headers().contains_key(RELAY_HEADER));
+        public.insert(
+            header::ORIGIN,
+            axum::http::HeaderValue::from_str(origin).unwrap(),
+        );
+        let peer = peer(&public);
+        assert_eq!(peer.headers()[RELAY_HEADER], origin.as_str());
+        assert_eq!(peer.uri().host(), Some("machine.invalid"));
+        assert!(!peer.headers().contains_key(header::ORIGIN));
+        public.append(
+            header::ORIGIN,
+            axum::http::HeaderValue::from_str(origin).unwrap(),
+        );
+        assert!(PreviewOrigin::from_public(&public, shared).is_none());
+        fixture.finish().await;
+    }
 
     #[tokio::test]
     async fn browser_read_cannot_flush_output_after_the_shared_write_deadline() {

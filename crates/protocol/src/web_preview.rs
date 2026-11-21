@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::num::NonZeroU16;
 use uuid::Uuid;
 
+pub mod helper;
 pub mod viewers;
 
 pub const PANE_APPS: usize = 8;
@@ -227,6 +228,7 @@ pub enum Failure {
     NotFound,
     Changed,
     NameExists,
+    Busy,
     Capacity,
     Unavailable,
 }
@@ -238,6 +240,7 @@ impl Failure {
             Self::NotFound => "preview_not_found",
             Self::Changed => "preview_changed",
             Self::NameExists => "preview_name_exists",
+            Self::Busy => "preview_busy",
             Self::Capacity => "capacity",
             Self::Unavailable => "unavailable",
         }
@@ -249,6 +252,7 @@ impl Failure {
             "preview_not_found" => Self::NotFound,
             "preview_changed" => Self::Changed,
             "preview_name_exists" => Self::NameExists,
+            "preview_busy" => Self::Busy,
             "capacity" => Self::Capacity,
             "unavailable" => Self::Unavailable,
             _ => return None,

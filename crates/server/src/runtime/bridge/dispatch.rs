@@ -8,6 +8,7 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
+use http::preview_origin::{PreviewOrigin, RELAY_HEADER};
 use sodashitsu_machines::control::{ChannelKind, Role};
 use std::{
     future::Future,
@@ -96,7 +97,7 @@ fn valid_headers(request: &Request, kind: ChannelKind) -> bool {
         if count > 64 || bytes > 16384 {
             return false;
         }
-        if !matches!(
+        let allowed = matches!(
             name.as_str(),
             "host"
                 | "content-type"
@@ -108,9 +109,8 @@ fn valid_headers(request: &Request, kind: ChannelKind) -> bool {
                 | "sec-websocket-key"
                 | "sec-websocket-version"
                 | "sec-websocket-protocol"
-        ) || value.to_str().is_err()
-            || headers.get_all(name).iter().count() != 1
-        {
+        ) || kind == ChannelKind::Ws && name == RELAY_HEADER;
+        if !allowed || value.to_str().is_err() || headers.get_all(name).iter().count() != 1 {
             return false;
         }
     }
@@ -189,6 +189,15 @@ async fn admit(State(state): State<Admission>, mut request: Request, next: Next)
     }
     if actor.role() != Role::TerminalClient || !path_allowed(request.method(), path, state.kind) {
         return failure(StatusCode::NOT_FOUND);
+    }
+    if state.kind == ChannelKind::Ws {
+        match PreviewOrigin::take_relay(request.headers_mut()) {
+            Ok(Some(origin)) => {
+                request.extensions_mut().insert(origin);
+            }
+            Ok(None) => {}
+            Err(()) => return failure(StatusCode::BAD_REQUEST),
+        }
     }
     let Ok(host) = HeaderValue::from_str(&state.shared.access.authorities[0]) else {
         return failure(StatusCode::SERVICE_UNAVAILABLE);
@@ -323,4 +332,114 @@ pub(super) async fn serve(
         kind == ChannelKind::Ws,
     )
     .await;
+}
+
+#[cfg(test)]
+mod preview_origin_tests {
+    use super::*;
+    use crate::runtime::bridge::service_tests::Fixture;
+    use axum::{Extension, routing::get};
+
+    async fn send(
+        address: std::net::SocketAddr,
+        path: &str,
+        origin: Option<&str>,
+    ) -> (u16, String) {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let headers = origin
+            .map(|origin| format!("{RELAY_HEADER}: {origin}\r\n"))
+            .unwrap_or_default();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: machine.invalid\r\nConnection: upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: soda.v1\r\n{headers}\r\n"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut line = String::new();
+        stream.read_line(&mut line).await.unwrap();
+        let status = line
+            .split_ascii_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let mut bytes = 0;
+        loop {
+            line.clear();
+            assert_ne!(stream.read_line(&mut line).await.unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("content-length: ") {
+                bytes = value.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; bytes];
+        stream.read_exact(&mut body).await.unwrap();
+        (status, String::from_utf8(body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn preview_origin_uses_only_the_current_terminal_ws_ingress() {
+        let fixture = Fixture::new().await;
+        let peer = fixture.peer().await;
+        let shared = fixture.shared();
+        let actor = Actor::authenticated_fixture(&shared.auth, &peer.proof, Role::TerminalClient);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let routes =
+            Router::new()
+                .route(
+                    "/api/v1/ws",
+                    get(
+                        |origin: Option<Extension<PreviewOrigin>>,
+                         headers: axum::http::HeaderMap| async move {
+                            assert!(!headers.contains_key(RELAY_HEADER));
+                            origin
+                                .map(|Extension(value)| {
+                                    value.into_header().to_str().unwrap().to_owned()
+                                })
+                                .unwrap_or_default()
+                        },
+                    ),
+                )
+                .route("/api/v1/state", get(|| async { "state" }))
+                .layer(middleware::from_fn_with_state(
+                    Admission {
+                        shared: view(&shared, actor),
+                        kind: ChannelKind::Ws,
+                    },
+                    admit,
+                ));
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let service = tokio::spawn(async move {
+            axum::serve(listener, routes)
+                .with_graceful_shutdown(async {
+                    let _ = stopped.await;
+                })
+                .await
+                .unwrap();
+        });
+        let origin = "https://operator.test";
+        assert_eq!(
+            send(address, "/api/v1/ws", Some(origin)).await,
+            (200, origin.to_owned())
+        );
+        assert_eq!(
+            send(address, "/api/v1/ws", None).await,
+            (200, String::new())
+        );
+        assert_eq!(
+            send(address, "/api/v1/ws", Some("https://operator.test/"))
+                .await
+                .0,
+            400
+        );
+        assert_eq!(send(address, "/api/v1/state", Some(origin)).await.0, 404);
+        peer.lifetime.close();
+        assert_eq!(send(address, "/api/v1/ws", Some(origin)).await.0, 401);
+        stop.send(()).unwrap();
+        service.await.unwrap();
+        fixture.finish().await;
+    }
 }

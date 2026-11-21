@@ -2,7 +2,7 @@
 
 固定TypeScript版と現在のRustの境界は [調査](research.md#実装と検証のアンカー) に記録した。状態・認証・プロトコルのタスクは独立点検を掛け、各タスクの差分と証拠をローカルにコミットする。UIと検証の追加は実装全体の点検で扱う。
 
-- [ ] T1 · ヘルパー要求・応答と表示Originを型にする。
+- [x] T1 · ヘルパー要求・応答と表示Originを型にする。
       対象は `crates/protocol/src/web_preview` の閉じた型、`runtime/http.rs`、`http/machines/relay.rs`、`machines/proxy/websocket.rs`、`bridge/dispatch.rs`。 [A1・A2](research.md#実装と検証のアンカー)
       依存: なし
       AC: AC1, AC3
