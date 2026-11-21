@@ -427,3 +427,46 @@ async fn a_full_physical_pool_preserves_the_same_upload_position_for_retry() {
     drop(lease);
     f.finish().await;
 }
+
+#[tokio::test]
+async fn upload_lifetime_starts_after_the_registration_wait() {
+    let f = AgentHttpFixture::with_nested_project().await;
+    let broker = &f.server.shared.work_transfer;
+    let source = f.server.shared.panes.source();
+    let (lease, owner) = shared::owner(&f);
+    let deadline = Instant::now() + START_TIME;
+    let prepared = broker
+        .prepare_upload(&owner, source.clone(), start(&f, json!([])), deadline)
+        .await
+        .unwrap();
+    let id = prepared.id;
+    let (pause, entered, release) = shared::pause();
+    *broker.pause_upload_registration.lock().unwrap() = Some(pause);
+    let registered = tokio::task::spawn_blocking({
+        let broker = broker.clone();
+        let owner = owner.clone();
+        move || {
+            let watch = broker
+                .register_upload(&owner, &source, &prepared, deadline, || Ok(()))
+                .unwrap();
+            (prepared, watch)
+        }
+    });
+    time::timeout(WAIT, entered).await.unwrap().unwrap();
+    time::sleep(Duration::from_millis(25)).await;
+    let before_registration = Instant::now();
+    release.send(()).unwrap();
+    let (prepared, watch) = registered.await.unwrap();
+    assert!(watch.expires >= before_registration + LIFETIME);
+    time::pause();
+    let remaining = watch.expires.duration_since(Instant::now());
+    broker.watch_upload(&owner, prepared, watch);
+    time::advance(remaining - Duration::from_millis(1)).await;
+    assert!(broker.uploads.lock().unwrap().contains_key(&id));
+    time::advance(Duration::from_millis(2)).await;
+    shared::slots(broker, CAPACITY as usize).await;
+    assert!(!broker.uploads.lock().unwrap().contains_key(&id));
+    time::resume();
+    drop(lease);
+    f.finish().await;
+}

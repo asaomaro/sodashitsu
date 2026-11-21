@@ -125,6 +125,9 @@ impl Broker {
         start: ImportStart,
         deadline: Instant,
     ) -> Result<PreparedUpload> {
+        if !cfg!(target_env = "gnu") {
+            return Err(Failure::Unsupported);
+        }
         let slot = self.reserve(owner)?;
         let owner_id = owner.id();
         let id = sodashitsu_domain::new_id().map_err(|_| agents::Failure::Internal)?;
@@ -181,20 +184,31 @@ impl Broker {
         if prepared.owner != owner.id() {
             return Err(agents::Failure::NotFound.into());
         }
-        let expires = Instant::now() + LIFETIME;
-        let upload = Upload {
-            owner: owner.id(),
-            expires,
-            incoming: prepared.incoming.clone(),
-            cursor: Cursor::default(),
-        };
-        gate(&upload.incoming.project, source, owner, || {
-            self.store_upload(prepared.id, &upload, deadline, accept)
-        })?;
-        Ok(UploadWatch {
-            id: prepared.id,
-            owner: prepared.owner,
-            expires,
+        #[cfg(all(test, target_env = "gnu"))]
+        let pause = self.pause_upload_registration.lock().unwrap().take();
+        gate(&prepared.incoming.project, source, owner, || {
+            #[cfg(all(test, target_env = "gnu"))]
+            if let Some(pause) = pause {
+                pause.block();
+            }
+            let mut uploads = self.uploads.lock().map_err(|_| agents::Failure::Internal)?;
+            let now = Instant::now();
+            if now >= deadline {
+                return Err(Failure::TimedOut);
+            }
+            let expires = now + LIFETIME;
+            let upload = Upload {
+                owner: owner.id(),
+                expires,
+                incoming: prepared.incoming.clone(),
+                cursor: Cursor::default(),
+            };
+            Self::place_upload(&mut uploads, prepared.id, &upload, accept)?;
+            Ok(UploadWatch {
+                id: prepared.id,
+                owner: prepared.owner,
+                expires,
+            })
         })
     }
 
@@ -207,6 +221,15 @@ impl Broker {
     ) -> Result<()> {
         let mut uploads = self.uploads.lock().map_err(|_| agents::Failure::Internal)?;
         check_time(upload.expires, deadline)?;
+        Self::place_upload(&mut uploads, id, upload, accept)
+    }
+
+    fn place_upload(
+        uploads: &mut BTreeMap<Uuid, Upload>,
+        id: Uuid,
+        upload: &Upload,
+        accept: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let std::collections::btree_map::Entry::Vacant(entry) = uploads.entry(id) else {
             return Err(agents::Failure::Internal.into());
         };
@@ -495,5 +518,5 @@ fn map_expiry<T>(result: Result<T>, expires: Instant, deadline: Instant) -> Resu
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_env = "gnu"))]
 mod tests;

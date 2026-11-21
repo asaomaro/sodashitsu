@@ -15,6 +15,7 @@ mod binding_storage;
 mod conversation_ws;
 #[path = "agent_history_ws.rs"]
 mod history_ws;
+#[cfg(target_env = "gnu")]
 #[path = "agent_import_ws.rs"]
 mod import_ws;
 #[path = "../../http/work/memory_tests.rs"]

@@ -268,38 +268,22 @@ pub(super) async fn reject(
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> std::result::Result<(), ()> {
-    match failure {
-        Failure::Agent(error) => conversation::reject(id, error, socket, shared, lease).await,
-        Failure::Transport => Err(()),
-        Failure::ResultUnknown => {
-            json_send(
-                socket,
-                shared,
-                lease,
-                &json!({"id":id,"error":{"code":"transfer_result_unknown"}}),
-                FRAME_BYTES,
-            )
-            .await
+    let code = match failure {
+        Failure::Agent(error) => {
+            return conversation::reject(id, error, socket, shared, lease).await;
         }
-        Failure::SyncUnknown => {
-            json_send(
-                socket,
-                shared,
-                lease,
-                &json!({"id":id,"error":{"code":"transfer_sync_unknown"}}),
-                FRAME_BYTES,
-            )
-            .await
-        }
-        Failure::TimedOut => {
-            json_send(
-                socket,
-                shared,
-                lease,
-                &json!({"id":id,"error":{"code":"transfer_timeout"}}),
-                FRAME_BYTES,
-            )
-            .await
-        }
-    }
+        Failure::Transport => return Err(()),
+        Failure::ResultUnknown => "transfer_result_unknown",
+        Failure::SyncUnknown => "transfer_sync_unknown",
+        Failure::Unsupported => "transfer_unsupported",
+        Failure::TimedOut => "transfer_timeout",
+    };
+    json_send(
+        socket,
+        shared,
+        lease,
+        &json!({"id":id,"error":{"code":code}}),
+        FRAME_BYTES,
+    )
+    .await
 }

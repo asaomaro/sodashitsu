@@ -43,6 +43,7 @@ pub(super) enum Failure {
     TimedOut,
     ResultUnknown,
     SyncUnknown,
+    Unsupported,
     Transport,
 }
 impl From<agents::Failure> for Failure {
@@ -186,6 +187,8 @@ pub(super) struct Broker {
     uploads: Mutex<BTreeMap<Uuid, import::Upload>>,
     #[cfg(test)]
     pause_upload_start: Mutex<Option<tests::Pause>>,
+    #[cfg(all(test, target_env = "gnu"))]
+    pause_upload_registration: Mutex<Option<tests::Pause>>,
     #[cfg(test)]
     pause_upload_part: Mutex<Option<tests::Pause>>,
     #[cfg(test)]
@@ -216,6 +219,8 @@ impl Broker {
             uploads: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
             pause_upload_start: Mutex::new(None),
+            #[cfg(all(test, target_env = "gnu"))]
+            pause_upload_registration: Mutex::new(None),
             #[cfg(test)]
             pause_upload_part: Mutex::new(None),
             #[cfg(test)]
