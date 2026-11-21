@@ -184,6 +184,8 @@ pub mod git_history;
 #[cfg(feature = "json")]
 pub mod json;
 #[cfg(feature = "json")]
+pub mod notifications;
+#[cfg(feature = "json")]
 pub mod pane_invocation;
 #[cfg(feature = "json")]
 pub mod pane_question;

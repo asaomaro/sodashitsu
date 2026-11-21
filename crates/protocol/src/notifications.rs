@@ -1,0 +1,281 @@
+//! Shared notification decisions in the current native protocol.
+use crate::{json as wire, pane_invocation::parse_id};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use std::collections::HashSet;
+use uuid::Uuid;
+
+pub const MAX_RECORDS: usize = 512;
+pub const RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+const MAX_TIMESTAMP_MS: u64 = (1 << 53) - 1;
+const SCHEMA: u64 = 1;
+pub const LIMITS: wire::Limits = wire::Limits {
+    input_bytes: 196_608,
+    output_bytes: 196_608,
+    max_depth: 8,
+    max_nodes: 8192,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Target {
+    pub workspace_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+}
+
+impl Target {
+    fn extract(fields: &mut Map<String, Value>) -> wire::Result<Self> {
+        Ok(Self {
+            workspace_id: take_id(fields, "workspace_id")?,
+            pane_id: take_id(fields, "pane_id")?,
+            run_id: take_id(fields, "run_id")?,
+        })
+    }
+}
+
+fn take_id(fields: &mut Map<String, Value>, key: &str) -> wire::Result<Uuid> {
+    fields
+        .remove(key)
+        .and_then(|value| value.as_str().and_then(parse_id))
+        .ok_or(wire::Error::InvalidJson)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Waiting,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Deferred,
+    Resolved,
+}
+
+impl Status {
+    fn extract(fields: &mut Map<String, Value>) -> wire::Result<Self> {
+        match fields.remove("status").as_ref().and_then(Value::as_str) {
+            Some("deferred") => Ok(Self::Deferred),
+            Some("resolved") => Ok(Self::Resolved),
+            _ => Err(wire::Error::InvalidJson),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Decision {
+    pub target: Target,
+    pub notice_id: Uuid,
+    pub status: Status,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    Current,
+    State,
+    Subscribe,
+    Update,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    Current(Target),
+    State,
+    Subscribe,
+    Update(Decision),
+}
+
+impl Request {
+    pub fn parse(method: Method, params: Value) -> wire::Result<Self> {
+        let Value::Object(mut fields) = params else {
+            return Err(wire::Error::InvalidJson);
+        };
+        let result = match method {
+            Method::Current => Self::Current(Target::extract(&mut fields)?),
+            Method::State => Self::State,
+            Method::Subscribe => Self::Subscribe,
+            Method::Update => Self::Update(Decision {
+                target: Target::extract(&mut fields)?,
+                notice_id: take_id(&mut fields, "notice_id")?,
+                status: Status::extract(&mut fields)?,
+            }),
+        };
+        if !fields.is_empty() {
+            return Err(wire::Error::InvalidJson);
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Notice {
+    pub notice_id: Uuid,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Record {
+    #[serde(flatten)]
+    target: Target,
+    #[serde(flatten)]
+    notice: Notice,
+    status: Status,
+    at: u64,
+}
+
+impl Record {
+    fn parse(value: Value) -> wire::Result<Self> {
+        let Value::Object(mut fields) = value else {
+            return Err(wire::Error::InvalidJson);
+        };
+        let target = Target::extract(&mut fields)?;
+        let notice_id = take_id(&mut fields, "notice_id")?;
+        let status = Status::extract(&mut fields)?;
+        let at = fields
+            .remove("at")
+            .and_then(|value| value.as_u64())
+            .filter(|at| *at <= MAX_TIMESTAMP_MS)
+            .ok_or(wire::Error::InvalidJson)?;
+        if fields.remove("kind").as_ref().and_then(Value::as_str) != Some("waiting")
+            || !fields.is_empty()
+        {
+            return Err(wire::Error::InvalidJson);
+        }
+        Ok(Self {
+            target,
+            notice: Notice {
+                notice_id,
+                kind: Kind::Waiting,
+            },
+            status,
+            at,
+        })
+    }
+
+    fn retained(&self, now: u64) -> bool {
+        now.saturating_sub(self.at) < RETENTION_MS
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    revision: u64,
+    records: Vec<Record>,
+}
+
+impl Snapshot {
+    pub fn updated(
+        &self,
+        decision: Decision,
+        notice: Notice,
+        now: u64,
+    ) -> wire::Result<(Self, Record)> {
+        if notice.notice_id != decision.notice_id
+            || notice.notice_id.is_nil()
+            || decision.target.workspace_id.is_nil()
+            || decision.target.pane_id.is_nil()
+            || decision.target.run_id.is_nil()
+            || now > MAX_TIMESTAMP_MS
+        {
+            return Err(wire::Error::InvalidJson);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(wire::Error::InvalidJson)?;
+        let mut records = Vec::with_capacity(self.records.len() + 1);
+        let mut status = decision.status;
+        for record in self
+            .records
+            .iter()
+            .copied()
+            .filter(|record| record.retained(now))
+        {
+            if record.notice.notice_id != notice.notice_id {
+                records.push(record);
+            } else {
+                if record.target != decision.target || record.notice != notice {
+                    return Err(wire::Error::InvalidJson);
+                }
+                if record.status == Status::Resolved {
+                    status = Status::Resolved;
+                }
+            }
+        }
+        let record = Record {
+            target: decision.target,
+            notice,
+            status,
+            at: now,
+        };
+        records.push(record);
+        if records.len() > MAX_RECORDS {
+            records.remove(0);
+        }
+        Ok((Self { revision, records }, record))
+    }
+
+    fn current_records(&self, now: u64) -> Vec<&Record> {
+        self.records
+            .iter()
+            .filter(|record| record.retained(now))
+            .collect()
+    }
+
+    pub fn state(&self, now: u64) -> Value {
+        json!({"revision": self.revision.to_string(), "notices": self.current_records(now)})
+    }
+
+    pub fn event(&self, now: u64) -> Value {
+        json!({"event": "notification_changed", "revision": self.revision.to_string(),
+            "notices": self.current_records(now)})
+    }
+
+    pub fn receipt(&self, record: Record) -> Value {
+        json!({"revision": self.revision.to_string(), "record": record})
+    }
+
+    pub fn encode(&self) -> wire::Result<String> {
+        wire::encode(
+            &json!({"schema": SCHEMA, "revision": self.revision.to_string(), "notices": self.records}),
+            LIMITS,
+        )
+    }
+
+    pub fn parse(bytes: &[u8]) -> wire::Result<Self> {
+        let Value::Object(mut fields) = wire::parse(bytes, LIMITS)? else {
+            return Err(wire::Error::InvalidJson);
+        };
+        if fields.remove("schema").and_then(|value| value.as_u64()) != Some(SCHEMA) {
+            return Err(wire::Error::InvalidJson);
+        }
+        let revision = fields
+            .remove("revision")
+            .and_then(|value| {
+                let text = value.as_str()?;
+                let number = text.parse::<u64>().ok()?;
+                (number.to_string() == text).then_some(number)
+            })
+            .ok_or(wire::Error::InvalidJson)?;
+        let Some(Value::Array(raw)) = fields.remove("notices") else {
+            return Err(wire::Error::InvalidJson);
+        };
+        if !fields.is_empty() || raw.len() > MAX_RECORDS || raw.len() as u64 > revision {
+            return Err(wire::Error::InvalidJson);
+        }
+        let mut seen = HashSet::with_capacity(raw.len());
+        let mut records = Vec::with_capacity(raw.len());
+        for value in raw {
+            let record = Record::parse(value)?;
+            if !seen.insert(record.notice.notice_id) {
+                return Err(wire::Error::InvalidJson);
+            }
+            records.push(record);
+        }
+        Ok(Self { revision, records })
+    }
+}
+
+#[cfg(test)]
+mod tests;
