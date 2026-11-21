@@ -13,10 +13,16 @@ fn claude(text: impl Into<String>) -> Vec<u8> {
 }
 
 fn load(bytes: &[u8], engine: Engine, session: &SessionId, offset: u64) -> PageContent {
-    page(engine, session, bytes.len() as u64, offset, |at, len| {
-        let at = at as usize;
-        Ok::<_, std::convert::Infallible>(bytes[at..at + len].to_vec())
-    })
+    page(
+        engine.into(),
+        session,
+        bytes.len() as u64,
+        offset,
+        |at, len| {
+            let at = at as usize;
+            Ok::<_, std::convert::Infallible>(bytes[at..at + len].to_vec())
+        },
+    )
     .unwrap()
 }
 
@@ -145,14 +151,20 @@ fn oversized_search_never_reads_past_sixteen_mib() {
     let session = SessionId::parse("session-1").unwrap();
     for newline in [SCAN_BYTES - 1, SCAN_BYTES] {
         let mut total = 0;
-        let output = page(Engine::Claude, &session, SCAN_BYTES + 8, 0, |at, len| {
-            total += len as u64;
-            let mut bytes = vec![b'x'; len];
-            if (at..at + len as u64).contains(&newline) {
-                bytes[(newline - at) as usize] = b'\n';
-            }
-            Ok::<_, std::convert::Infallible>(bytes)
-        })
+        let output = page(
+            Engine::Claude.into(),
+            &session,
+            SCAN_BYTES + 8,
+            0,
+            |at, len| {
+                total += len as u64;
+                let mut bytes = vec![b'x'; len];
+                if (at..at + len as u64).contains(&newline) {
+                    bytes[(newline - at) as usize] = b'\n';
+                }
+                Ok::<_, std::convert::Infallible>(bytes)
+            },
+        )
         .unwrap();
         assert_eq!(total, SCAN_BYTES);
         assert!(output.partial && output.messages.is_empty());

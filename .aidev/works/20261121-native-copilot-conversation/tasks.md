@@ -23,7 +23,7 @@
       依存: なし
       AC: AC1, AC3
       点検: 固定版の2種の単独キーと同一文字列の両キー、空・非UUID・nil・競合・重複キーを確認する。小文字、大文字、混在およびハイフン無しを区別する。Copilotのwireは開始と固定sourceのみ。現在報告以外の既存の引数・設定・SDKでCopilotを受理しないことと、旧run資格の拒否、別会話報告後に古い会話が現在報告と一致しなくなることを型と報告状態で確認する。送信直前の本文失効はT3で扱う。
-- [ ] T2: 実行先で記録を選び、現在会話を既存のページとして返す。
+- [x] T2: 実行先で記録を選び、現在会話を既存のページとして返す。
       対象: `crates/agent-usage/src/source.rs::Sources/Search/Record`、`source/conversation.rs::Sources::read_record` と新しいCopilotの記録選択、`conversation.rs::record/page`、各関数に隣接するfixture。 [調査 A2](research.md#実装アンカー)
       依存: T1
       AC: AC2, AC3

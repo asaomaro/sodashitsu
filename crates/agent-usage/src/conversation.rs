@@ -1,9 +1,9 @@
-//! Extract one page of Claude or Codex conversation from a bounded record snapshot.
+//! Extract one conversation page from a bounded record snapshot.
 use crate::parse_line;
 use serde_json::Value;
 use sodashitsu_protocol::{
     agent_conversation::{MESSAGE_BYTES, MESSAGE_COUNT, Message, Role},
-    agent_report::{Engine, SessionId},
+    agent_report::{Engine, ReportedEngine, SessionId},
 };
 use std::borrow::Cow;
 
@@ -94,11 +94,34 @@ pub(crate) fn message_text(value: &Value, engine: Engine) -> Option<(Role, Cow<'
 
 fn record(
     value: &Value,
-    engine: Engine,
+    engine: ReportedEngine,
     session: &SessionId,
     position: u64,
 ) -> Option<(Message, bool)> {
-    let (role, text) = message_text(value, engine)?;
+    let (role, text) = match engine {
+        ReportedEngine::Core(engine) => message_text(value, engine)?,
+        ReportedEngine::Copilot => {
+            let role = match value["type"].as_str()? {
+                "user.message" => Role::User,
+                "assistant.message" => Role::Assistant,
+                _ => return None,
+            };
+            let payload = &value["data"];
+            if metadata_marker(&value["parentToolCallId"])
+                || metadata_marker(&payload["parentToolCallId"])
+            {
+                return None;
+            }
+            let text = payload["content"].as_str()?;
+            if text
+                .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
+                .is_empty()
+            {
+                return None;
+            }
+            (role, Cow::Borrowed(text))
+        }
+    };
     let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
     let at = value["timestamp"]
         .as_str()
@@ -121,7 +144,7 @@ fn unfinished_at_eof(window_end: u64, size: u64, remaining: &[u8]) -> bool {
 /// Read a page from an immutable view of a record. The caller verifies the
 /// cursor boundary and supplies checked, exact-length reads from the same FD.
 pub fn page<E>(
-    engine: Engine,
+    engine: ReportedEngine,
     session: &SessionId,
     size: u64,
     offset: u64,

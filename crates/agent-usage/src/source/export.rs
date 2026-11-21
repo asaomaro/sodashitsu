@@ -36,7 +36,7 @@ impl Sources {
         let session = SessionId::parse(&id).ok_or_else(invalid_record)?;
         let (manifest, _) = self.with_conversation_record(
             context,
-            request.engine,
+            request.engine.into(),
             &session,
             TRANSCRIPT_BYTES,
             |search, record| {

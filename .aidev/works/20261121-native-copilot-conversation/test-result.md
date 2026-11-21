@@ -11,3 +11,24 @@ test agent_conversation::tests::copilot_conversation_uses_the_exact_uuid_reporte
 test runtime::panes::hub::topology::tests::reports::copilot_start_belongs_to_the_reporting_run_and_replaces_its_current_session ... ok
 test result: ok. 92 passed; 0 failed; 5 ignored; 0 measured; 907 filtered out; finished in 16.91s
 ```
+
+## T2の旧カーソルに対する回帰の再現
+
+正常な記録からcursorを採り、同名の別inodeに会話IDの異なる開始行を置いた。未修正の有界読取りではカーソル無し・ありの両方が記録無しになった。カーソル付きで変更を期待する試験が失敗した。
+
+```text
+test source::conversation::copilot_tests::copilot_will_not_follow_links_or_read_replacements_with_a_stale_snapshot ... FAILED
+assertion `left == right` failed
+  left: None
+ right: Some(ConditionChanged)
+```
+
+修正後のプロトコルと記録テスト151件が通過した。100件と1件のページ、改行位置、各時刻と役割、両方の子イベント、途中行、時刻と本文の上限、リンクを確認した。置換記録のoffset境界を同じにした試験でも、以前の処理順では失敗、修正後は同じ要求に `ConditionChanged` を返した。
+
+```text
+test result: ok. 62 passed; 0 failed; 0 ignored
+test result: ok. 75 passed; 0 failed; 0 ignored
+test result: ok. 5 passed; 0 failed; 0 ignored
+test result: ok. 9 passed; 0 failed; 0 ignored
+test source::conversation::copilot_tests::copilot_will_not_follow_links_or_read_replacements_with_a_stale_snapshot ... ok
+```

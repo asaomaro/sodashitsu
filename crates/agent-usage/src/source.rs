@@ -2,6 +2,7 @@
 mod claude;
 mod codex;
 mod conversation;
+mod copilot;
 mod export;
 mod history;
 mod native_history;
@@ -33,18 +34,19 @@ const FILE_LIMIT: usize = FILE_BYTES as usize;
 const DIRECTORIES: usize = 512;
 const NAMES: usize = 5000;
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 type AfterOpen = Box<dyn FnOnce(&Context) + Send>;
 
 pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
+    copilot: Option<PathBuf>,
     claude_project_name: Option<OsString>,
     invalid_claude_root: bool,
     invalid_codex_root: bool,
     #[cfg(test)]
     before_conversation_open: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     after_conversation_open: std::sync::Mutex<Option<AfterOpen>>,
     #[cfg(feature = "test-support")]
     after_catalogue_open: std::sync::Mutex<Option<AfterOpen>>,
@@ -58,6 +60,10 @@ impl Sources {
             env::var_os("CODEX_HOME").map(PathBuf::from),
         );
         sources.claude_project_name = env::var_os("CLAUDE_CODE_PROJECT_DIR_NAME");
+        if let Some(home) = env::var_os("COPILOT_HOME").filter(|path| !path.is_empty()) {
+            let home = PathBuf::from(home);
+            sources.copilot = home.is_absolute().then(|| home.join("session-state"));
+        }
         sources
     }
 
@@ -80,6 +86,9 @@ impl Sources {
                 claude.push(root);
             }
         }
+        let copilot = home
+            .as_ref()
+            .map(|path| path.join(".copilot/session-state"));
         let codex = codex_home
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
@@ -87,12 +96,13 @@ impl Sources {
         Self {
             claude,
             codex,
+            copilot,
             claude_project_name: None,
             invalid_claude_root,
             invalid_codex_root,
             #[cfg(test)]
             before_conversation_open: std::sync::Mutex::new(None),
-            #[cfg(feature = "test-support")]
+            #[cfg(any(test, feature = "test-support"))]
             after_conversation_open: std::sync::Mutex::new(None),
             #[cfg(feature = "test-support")]
             after_catalogue_open: std::sync::Mutex::new(None),

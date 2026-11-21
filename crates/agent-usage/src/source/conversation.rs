@@ -1,4 +1,4 @@
-use super::{BoundedFile, FILE_BYTES, Record, Search, Sources, claude, codex};
+use super::{BoundedFile, FILE_BYTES, Record, Search, Sources, claude, codex, copilot};
 use crate::conversation;
 use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
@@ -11,7 +11,7 @@ use std::{fmt::Write, path::Path};
 const CHECKPOINT_BYTES: u64 = 4096;
 
 impl Sources {
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn after_conversation_open_for_test(&self, action: impl FnOnce(&Context) + Send + 'static) {
         *self.after_conversation_open.lock().unwrap() = Some(Box::new(action));
     }
@@ -24,15 +24,16 @@ impl Sources {
         session: &SessionId,
         cursor: Option<&Cursor>,
     ) -> Result<Option<Page>> {
-        let ReportedEngine::Core(engine) = engine else {
-            return Ok(None);
-        };
         let initial = self.read_page(context, engine, session, cursor);
         match initial {
-            Err(error) if matches!(error.kind, Kind::IdentityChanged | Kind::ParentChanged) => self
-                .read_page(context, engine, session, cursor)?
-                .map(Some)
-                .ok_or(error),
+            Err(error)
+                if matches!(engine, ReportedEngine::Core(_))
+                    && matches!(error.kind, Kind::IdentityChanged | Kind::ParentChanged) =>
+            {
+                self.read_page(context, engine, session, cursor)?
+                    .map(Some)
+                    .ok_or(error)
+            }
             result => result,
         }
     }
@@ -40,17 +41,18 @@ impl Sources {
     fn read_page(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         cursor: Option<&Cursor>,
     ) -> Result<Option<Page>> {
-        let (mut result, partial) = self.with_conversation_record(
+        let (selected, partial) = self.with_conversation_record(
             context,
             engine,
             session,
             FILE_BYTES,
             |search, record| self.read_record(context, search, record, engine, session, cursor),
         )?;
+        let mut result = selected.flatten();
         if let Some(page) = &mut result {
             page.partial |= partial;
         }
@@ -60,7 +62,7 @@ impl Sources {
     pub(super) fn with_conversation_record<T>(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         maximum: u64,
         mut use_record: impl FnMut(&mut Search, Record<'_, '_>) -> Result<T>,
@@ -68,7 +70,7 @@ impl Sources {
         context.ensure_live()?;
         let mut search = Search::default();
         let mut read = |search: &mut Search, record: Record<'_, '_>| {
-            #[cfg(feature = "test-support")]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 let action = self.after_conversation_open.lock().unwrap().take();
                 if let Some(action) = action {
@@ -78,7 +80,7 @@ impl Sources {
             use_record(search, record).map(Some)
         };
         let selected = match engine {
-            Engine::Claude => {
+            ReportedEngine::Core(Engine::Claude) => {
                 let name = format!("{}.jsonl", session.as_str());
                 let name = Path::new(&name);
                 if let Some((parent, metadata)) =
@@ -103,11 +105,19 @@ impl Sources {
                     None
                 }
             }
-            Engine::Codex => codex::visit(
+            ReportedEngine::Core(Engine::Codex) => codex::visit(
                 context,
                 &mut search,
                 self.codex.as_deref(),
                 session.as_str(),
+                maximum,
+                read,
+            )?,
+            ReportedEngine::Copilot => copilot::visit(
+                context,
+                &mut search,
+                self.copilot.as_deref(),
+                session,
                 maximum,
                 read,
             )?,
@@ -124,10 +134,10 @@ impl Sources {
         context: &Context,
         search: &mut Search,
         record: Record<'_, '_>,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         cursor: Option<&Cursor>,
-    ) -> Result<Page> {
+    ) -> Result<Option<Page>> {
         let size = record.file.metadata().len;
         let offset = cursor.map_or(0, Cursor::offset);
         if offset > size {
@@ -141,6 +151,14 @@ impl Sources {
         if offset != 0 && record.file.read_window_stable(context, offset - 1, 1)? != b"\n" {
             return Err(Error::new(Kind::InvalidLimit, Stage::Read));
         }
+        if engine == ReportedEngine::Copilot
+            && !copilot::matching_header(context, &record.file, session)?
+        {
+            if !record.still_named(context, search)? {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+            }
+            return Ok(None);
+        }
         let content = conversation::page(engine, session, size, offset, |at, len| {
             record.file.read_window_stable(context, at, len)
         })?;
@@ -153,14 +171,14 @@ impl Sources {
         if !record.still_named(context, search)? {
             return Err(Error::new(Kind::IdentityChanged, Stage::Read));
         }
-        Ok(Page {
-            engine: engine.into(),
+        Ok(Some(Page {
+            engine,
             session_id: session.clone(),
             messages: content.messages,
             end,
             more: content.more,
             partial: content.partial,
-        })
+        }))
     }
 }
 
@@ -187,3 +205,6 @@ fn revision(context: &Context, file: &BoundedFile<'_>, offset: u64) -> Result<St
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod copilot_tests;
