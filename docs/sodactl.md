@@ -92,4 +92,6 @@ CLIは10秒ごとに更新し、最後の更新から30秒で期限が切れま�
 
 準備の結果は依頼IDです。実アプリを転送する前に、担当ヘルパーは同じWebSocketから `preview_helper_ready` で起動情報を登録できます。表示許可を作ったWebSocketは `preview_offer_list` で候補と状態を確認し、`preview_offer_get` で一件の起動情報を取得できます。起動URLのフラグメントにはチケットが含まれます。
 
-表示元が `preview_view_accept` で受理すると、元の依頼WSから `preview_view_status` で `view_opened` を確認できます。受理後は元の依頼WSを閉じても、起動情報の有効期限までは、表示先・ヘルパー・ペイン実行と候補が有効な間、同じ表示を保持します。表示元は `preview_view_close` で終了できます。実アプリへの接続と画面での起動は、後続の転送で扱います。
+表示元が `preview_view_accept` で受理すると、元の依頼WSから `preview_view_status` で `view_opened` を確認できます。受理後は元の依頼WSを閉じても、起動情報の有効期限までは、表示先・ヘルパー・ペイン実行と候補が有効な間、同じ表示を保持します。表示元は `preview_view_close` で終了できます。
+
+担当ヘルパーは同じ制御WebSocketから、現行の依頼のアプリへHTTPを転送できます。`preview_http_begin` で開始し、`preview_http_write`・`preview_http_read` で送受信し、`preview_http_cancel` で終了します。送信先は登録ポートのループバックです。アプリWebSocketと、ブラウザーPCでのゲートウェイ・画面の起動は後続です。
