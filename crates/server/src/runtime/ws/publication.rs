@@ -1,0 +1,231 @@
+//! Hold the current pane authority through WebSocket transport publication.
+use super::{ClientLease, Message, Pin, Shared, Sink, WebSocket, poll_fn};
+use crate::runtime::{
+    agents::{self, Failure},
+    bridge::{
+        mux::{PhysicalWrite, SendFence},
+        realm::{Actor, WeakActor},
+        stream::MuxStream,
+    },
+    lifecycle::ConnectionGrant,
+    panes::BindingScope,
+};
+use std::{
+    sync::{Arc, Mutex},
+    task::Poll,
+    time::Instant,
+};
+
+pub(super) struct Authority {
+    pub(super) scope: Arc<BindingScope>,
+    pub(super) connection: ConnectionGrant,
+    pub(super) actor: Option<WeakActor>,
+    pub(super) deadline: Instant,
+}
+
+impl Authority {
+    fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        let effect = || {
+            if Instant::now() >= self.deadline {
+                return Err(Failure::Cancelled);
+            }
+            Ok(effect())
+        };
+        self.scope
+            .publish_run(&self.connection, self.actor.as_ref(), effect)
+    }
+}
+
+enum State {
+    Idle,
+    Protected(Arc<Authority>),
+    Aborted,
+}
+
+pub(in crate::runtime) struct Output {
+    state: Arc<Mutex<State>>,
+    _fence: Arc<SendFence>,
+}
+
+impl Output {
+    pub(in crate::runtime) fn attach(
+        stream: &MuxStream,
+        actor: &Actor,
+        #[cfg(test)] test: Arc<TestOutput>,
+    ) -> crate::runtime::Result<Self> {
+        let state = Arc::new(Mutex::new(State::Idle));
+        let actor = actor.clone();
+        let fence = Arc::new(SendFence {
+            check: Box::new(move || actor.current()),
+            run_gate: None,
+            physical_write: Some(PhysicalWrite {
+                deadline: None,
+                authorize: Box::new({
+                    let state = state.clone();
+                    move |poll| match &*state.lock().ok()? {
+                        State::Idle => Some(poll()),
+                        State::Protected(authority) => authority.publish(poll).ok(),
+                        State::Aborted => None,
+                    }
+                }),
+            }),
+            #[cfg(test)]
+            after_data_check: Some(Box::new({
+                let state = state.clone();
+                move || {
+                    let protected = state
+                        .lock()
+                        .is_ok_and(|slot| matches!(*slot, State::Protected(_)));
+                    if protected {
+                        test.before_write();
+                    }
+                }
+            })),
+        });
+        stream.install_send_fence(&fence)?;
+        Ok(Self {
+            state,
+            _fence: fence,
+        })
+    }
+
+    fn begin(&self, authority: Arc<Authority>) -> Option<Protected> {
+        let mut state = self.state.lock().ok()?;
+        if !matches!(*state, State::Idle) {
+            return None;
+        }
+        *state = State::Protected(authority);
+        Some(Protected {
+            state: self.state.clone(),
+            finished: false,
+        })
+    }
+}
+
+struct Protected {
+    state: Arc<Mutex<State>>,
+    finished: bool,
+}
+
+impl Protected {
+    fn finish(mut self) {
+        self.finished = true;
+    }
+}
+
+impl Drop for Protected {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock() {
+            *state = if self.finished {
+                State::Idle
+            } else {
+                State::Aborted
+            };
+        }
+    }
+}
+
+pub(super) struct Queued {
+    authority: Arc<Authority>,
+    protected: Option<Protected>,
+}
+
+pub(super) fn queue(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    authority: Authority,
+    encoded: String,
+) -> agents::Result<Result<Queued, ()>> {
+    let authority = Arc::new(authority);
+    let protected = if let Some(output) = &shared.ws_output {
+        let Some(guard) = output.begin(authority.clone()) else {
+            return Ok(Err(()));
+        };
+        Some(guard)
+    } else {
+        None
+    };
+    let send = || Pin::new(socket).start_send(Message::Text(encoded.into()));
+    let sent = if protected.is_some() {
+        // The protected mux channel orders the actual write. Its OwnedIo
+        // checks authentication during polling, outside the authority locks.
+        authority.publish(|| ()).map(|()| send())
+    } else {
+        authority.publish(send)
+    };
+    match sent {
+        Ok(Ok(())) => Ok(Ok(Queued {
+            authority,
+            protected,
+        })),
+        Ok(Err(_)) => Ok(Err(())),
+        Err(error) => {
+            // No part has been queued when the initial authority check fails.
+            if let Some(guard) = protected {
+                guard.finish();
+            }
+            Err(error)
+        }
+    }
+}
+
+impl Queued {
+    pub(super) async fn flush(
+        self,
+        socket: &mut WebSocket,
+        lease: &mut ClientLease,
+    ) -> Result<(), ()> {
+        let flush = poll_fn(|cx| {
+            let mut poll = || Pin::new(&mut *socket).poll_flush(cx).map_err(|_| ());
+            if self.protected.is_some() {
+                // MuxStream queues data. Its writer holds the authority when
+                // polling the physical bridge, without passing through OwnedIo.
+                poll()
+            } else {
+                self.authority.publish(poll).unwrap_or(Poll::Ready(Err(())))
+            }
+        });
+        tokio::select! { biased;
+            _ = lease.cancelled() => return Err(()),
+            result = tokio::time::timeout_at(self.authority.deadline.into(), flush) => result.map_err(|_| ())??,
+        }
+        if let Some(guard) = self.protected {
+            // MuxStream only flushes when the queue and in-flight frame are gone.
+            guard.finish();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+type WritePause = (
+    tokio::sync::oneshot::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::runtime) struct TestOutput(Mutex<Option<WritePause>>);
+
+#[cfg(test)]
+impl TestOutput {
+    pub(in crate::runtime) fn pause(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        assert!(self.0.lock().unwrap().replace((entered, wait)).is_none());
+        (ready, release)
+    }
+
+    fn before_write(&self) {
+        let pause = self.0.lock().unwrap().take();
+        if let Some((entered, release)) = pause {
+            let _ = entered.send(());
+            let _ = release.recv_timeout(std::time::Duration::from_secs(4));
+        }
+    }
+}

@@ -139,7 +139,7 @@ async fn websocket(
             }),
             run_gate: None,
             physical_write: Some(PhysicalWrite {
-                deadline: scope.expires_at(),
+                deadline: Some(scope.expires_at()),
                 authorize: Box::new(move |poll| {
                     let stop = owner.stop.borrow();
                     if *stop {

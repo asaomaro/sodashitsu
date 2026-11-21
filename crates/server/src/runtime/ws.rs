@@ -27,6 +27,8 @@ mod history;
 #[cfg(target_os = "linux")]
 mod preview;
 #[cfg(target_os = "linux")]
+pub(super) mod publication;
+#[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
 mod transfer;

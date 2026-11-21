@@ -42,3 +42,11 @@ R2の残指摘は0件。
 - T3 R2 must 1。Bの多重化接続では物理書込み自身がactorと認証を検査するため、認証の保持中に `poll_flush` すると自分の認証ロックで止まる。ガード下で元接続とrunを照合し、ロック解放後に既存の物理層をポーリングする。実Bの多重化試験では修正前に正常一覧が応答せず外部制限8秒で終了し、修正後は同じ機器realmの別WSで確定済みの一覧を受け取った。関連7試験が通過した。
 
 - cross R1 should 1。両切断後の現状態を確認したうえで、新しいBスコープから停止済みの既存候補を置換する。BのCLIで同じID・新しい世代・登録済み状態とポートを読み、AのCLIは最初の候補を同じ値で返すことを照合する。
+
+- cross R2の残指摘は0件。
+
+## 最終独立レビュー R1
+
+- [must] 元のWS・runを照合した後でガードを解放し、Bのmuxデータへ書き込むまでに失効できる。物理層は現在の機器actorだけを検査するため、WSまたはrunだけが失効すると古い成功本文を送れる。Bの実データ送信まで元の操作範囲を保持し、照合後に別接続からrunを止める対照試験で確認する。根拠は `runtime/ws/preview.rs::deliver`、 `runtime/bridge/dispatch.rs::OwnedIo`、 `runtime/bridge/stream.rs::MuxStream::poll_write`。 [conv:regression-negative-control]
+
+独立コンテキストは確定版 `4e6197ee` の実OpenSSH試験を再実行し、受け入れ3件の被覆と起動結果を再確認した。must 1、should 0、nit 0で差し戻す。

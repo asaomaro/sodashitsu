@@ -211,7 +211,7 @@ async fn writer<W: AsyncWrite + Unpin>(
                         return denied();
                     };
                     let mut poll = || {
-                        if physical.is_some_and(|scope| Instant::now() >= scope.deadline) {
+                        if physical.and_then(|scope| scope.deadline).is_some_and(|deadline| Instant::now() >= deadline) {
                             cancelled = true;
                             return denied();
                         }

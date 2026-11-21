@@ -1016,7 +1016,7 @@ async fn cancelled_outgoing_bytes_are_not_delivered(revocation: WriteRevocation)
                     Duration::from_secs(3)
                 };
             PhysicalWrite {
-                deadline,
+                deadline: Some(deadline),
                 authorize: Box::new(move |write| {
                     let current = live_authority.lock().unwrap();
                     if expires {

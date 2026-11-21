@@ -160,6 +160,10 @@ struct Shared {
     #[cfg(target_os = "linux")]
     actor: Option<bridge::realm::Actor>,
     #[cfg(target_os = "linux")]
+    ws_output: Option<Arc<ws::publication::Output>>,
+    #[cfg(all(test, target_os = "linux"))]
+    ws_output_test: Arc<ws::publication::TestOutput>,
+    #[cfg(target_os = "linux")]
     machines: Arc<std::sync::OnceLock<machines::Handle>>,
     #[cfg(all(test, target_os = "linux"))]
     bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
@@ -415,6 +419,10 @@ impl Server {
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
             #[cfg(target_os = "linux")]
             actor: None,
+            #[cfg(target_os = "linux")]
+            ws_output: None,
+            #[cfg(all(test, target_os = "linux"))]
+            ws_output_test: Arc::default(),
             #[cfg(target_os = "linux")]
             machines: Arc::new(std::sync::OnceLock::new()),
             #[cfg(all(test, target_os = "linux"))]

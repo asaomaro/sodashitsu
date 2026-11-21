@@ -55,7 +55,7 @@ type WritePoll = std::task::Poll<std::io::Result<usize>>;
 type WithWrite = dyn Fn(&mut dyn FnMut() -> WritePoll) -> Option<WritePoll> + Send + Sync;
 
 pub(in crate::runtime) struct PhysicalWrite {
-    pub(in crate::runtime) deadline: Instant,
+    pub(in crate::runtime) deadline: Option<Instant>,
     pub(in crate::runtime) authorize: Box<WithWrite>,
 }
 

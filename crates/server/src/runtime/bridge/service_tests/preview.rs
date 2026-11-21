@@ -124,3 +124,81 @@ async fn preview_revoked_b_lease_does_not_flush_a_buffered_body() {
     drop(connection);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_b_discards_queued_mux_data_after_the_target_run_stops() {
+    let fixture = Fixture::new().await;
+    let f = &fixture.f;
+    let shared = fixture.shared();
+    let ordinary = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let mut connection = fixture.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await;
+    let (mut socket, _) = open(&mut connection, realm.realm_id).await;
+    let (ready, resume) = shared.ws_output_test.pause();
+    let request = json!({
+        "id": 7, "method": "preview_list",
+        "params": { "workspace_id": f.workspace, "pane_id": f.pane, "run_id": f.run }
+    });
+    socket
+        .send(Message::Text(request.to_string().into()))
+        .await
+        .unwrap();
+    timeout(WAIT, ready).await.unwrap().unwrap();
+
+    let stopped = f
+        .client
+        .post(format!("{}/api/v1/panes/{}/stop", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", ordinary.id().to_string())
+        .header("soda-run-id", f.run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), reqwest::StatusCode::OK);
+    resume.send(()).unwrap();
+
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = socket.next().await {
+            match frame {
+                Message::Text(text) => {
+                    let reply: Value = serde_json::from_str(&text).unwrap();
+                    assert_ne!(
+                        reply["id"], 7,
+                        "retired run reply reached the physical B stream"
+                    );
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+
+    let (mut witness, _) = open(&mut connection, realm.realm_id).await;
+    witness
+        .send(Message::Text(request.to_string().into()))
+        .await
+        .unwrap();
+    let rejected = timeout(WAIT, async {
+        loop {
+            let frame = witness.next().await.unwrap().unwrap();
+            if let Message::Text(text) = frame {
+                let reply: Value = serde_json::from_str(&text).unwrap();
+                if reply["id"] == 7 {
+                    break reply;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(rejected["error"], json!({"code":"preview_changed"}));
+    assert!(rejected.get("result").is_none());
+    witness.close(None).await.unwrap();
+    drop(witness);
+    drop(socket);
+    drop(connection);
+    drop(ordinary);
+    fixture.finish().await;
+}

@@ -10,7 +10,6 @@ use sodashitsu_protocol::{
     json::{self as wire, Limits},
     web_preview::{self as preview, Command, PANE_REPLY_BYTES},
 };
-use std::task::Poll;
 use tokio::sync::oneshot;
 
 const DEADLINE: Duration = Duration::from_secs(4);
@@ -184,15 +183,14 @@ pub(super) async fn deliver(
         .await;
     }
     wait_writer(socket, lease).await?;
-    let sent = publish(
-        &prepared.scope,
-        &prepared.connection,
-        prepared.attachment.as_ref(),
-        prepared.deadline,
-        || Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())),
-    );
-    match sent {
-        Ok(Ok(())) => {
+    let authority = publication::Authority {
+        scope: prepared.scope,
+        connection: prepared.connection,
+        actor: prepared.attachment,
+        deadline: prepared.deadline,
+    };
+    match publication::queue(socket, shared, authority, prepared.encoded) {
+        Ok(Ok(queued)) => {
             #[cfg(test)]
             shared
                 .panes
@@ -202,45 +200,11 @@ pub(super) async fn deliver(
                     None,
                 )
                 .await;
-            let flush = poll_fn(|cx| {
-                // B's IO checks its actor again while polling. Release the
-                // publication guards first, including the authentication lock.
-                if publish(
-                    &prepared.scope,
-                    &prepared.connection,
-                    prepared.attachment.as_ref(),
-                    prepared.deadline,
-                    || (),
-                )
-                .is_err()
-                {
-                    return Poll::Ready(Err(()));
-                }
-                Pin::new(&mut *socket).poll_flush(cx).map_err(|_| ())
-            });
-            tokio::select! { biased;
-                _ = lease.cancelled() => Err(()),
-                result = tokio::time::timeout_at(prepared.deadline.into(), flush) => result.map_err(|_| ())?,
-            }
+            queued.flush(socket, lease).await
         }
         Ok(Err(_)) => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
     }
-}
-
-fn publish<T>(
-    scope: &BindingScope,
-    connection: &ConnectionGrant,
-    attachment: Option<&WeakActor>,
-    deadline: Instant,
-    send: impl FnOnce() -> T,
-) -> agents::Result<T> {
-    scope.publish_run(connection, attachment, || {
-        if Instant::now() >= deadline {
-            return Err(Failure::Cancelled);
-        }
-        Ok(send())
-    })
 }
 
 pub(super) async fn reject(

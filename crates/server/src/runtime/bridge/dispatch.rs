@@ -265,6 +265,7 @@ impl AsyncWrite for OwnedIo {
         Pin::new(&mut self.stream).poll_shutdown(cx)
     }
 }
+#[cfg(test)]
 pub(super) fn view(shared: &Arc<Shared>, actor: Actor) -> Arc<Shared> {
     Arc::new(Shared {
         actor: Some(actor),
@@ -286,6 +287,20 @@ pub(super) async fn serve(
     permit: OwnedSemaphorePermit,
     resource: OwnedSemaphorePermit,
 ) {
+    let ws_output = if kind == ChannelKind::Ws {
+        let output = crate::runtime::ws::publication::Output::attach(
+            &stream,
+            &actor,
+            #[cfg(test)]
+            shared.ws_output_test.clone(),
+        );
+        let Ok(output) = output else {
+            return;
+        };
+        Some(Arc::new(output))
+    } else {
+        None
+    };
     let stream = OwnedIo {
         stream,
         read_cancel: cancel(actor.cancelled()),
@@ -294,7 +309,11 @@ pub(super) async fn serve(
         _permit: permit,
         _resource: resource,
     };
-    let shared = view(&shared, actor);
+    let shared = Arc::new(Shared {
+        actor: Some(actor),
+        ws_output,
+        ..shared.as_ref().clone()
+    });
     // Hyper must preserve Connection: upgrade for a WS handshake. HTTP channels
     // remain one request/response; the WS outer guard requires an actual upgrade.
     transport::serve(

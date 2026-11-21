@@ -1,32 +1,56 @@
-# 検証 · 開発Webアプリのプレビュー候補
+# テスト結果 · 開発Webアプリのプレビュー候補
 
-## T1 候補型と有界登録
+## 実行結果
 
-入力の3件と所有状態の2件が通過した。実行先の管理port、同名置換、停止とその再試行、旧世代と別ペインの拒否、ペイン9件目とサーバー33件目の独立した拒否、容量の再利用を確認した。最大エンコードの各候補は772バイトで、8候補の一覧は末尾改行と固定枠を含めた8192バイトに収まる。
+- 隔離worktreeの確定済みコミット `4e6197ee` をLinuxで検証した。実OpenSSHにはプライベートの設定・鍵とループバックを使った。
+- プロトコル78、サーバー単体999、引数1、ペイン6、ランタイム7、連続端末9。計1100成功・失敗0。単体試験のignoreは14件。このうちプレビュー用のBの起動fixtureは配布版smokeから明示実行し、残りは他機能の外部fixtureである。
+- `cargo fmt -- --check` と終了後の隔離worktreeの差分検査が成功した。
 
-名前の空白について固定版と同じNodeのtrim、BOM、U+0085を調べた。旧処理の回帰試験はBOM付きの名前を正規化できず失敗した。修正後は同じ固定版の境界を受け入れた。
+## 受け入れ
+
+- AC1: pass。配布CLIを実PTYで使い、登録・一覧・同名拒否・明示置換・停止・削除の値と世代を確認した。名前・入力型・ポート境界と実サーバーの管理ポート拒否をプロトコルと実ソケットで確認した。登録・置換・停止の期間を通じ、監視した4つの実ループバック待ち受けの接続受付は0件。
+- AC2: pass。同じ実行のソケット・通常WebSocketで一致する一覧を取得した。別ペイン、旧runと旧世代では結果を拒否した。4つの実runの計32件を埋めて別の実runで登録を拒否し、既存run停止後に空いた枠で登録した。再起動で元のペインIDを保持し、旧runと候補を拒否、新runの空一覧と新規登録を確認した。
+- AC3: pass。A/Bで同名・別ポートを登録し、選択したBだけを操作した。確定前と確定後・公開前の2つの実OpenSSH切断で、元WSには対応する結果が届かず、再接続時の一覧には前者の変更がなく後者の変更が1件あった。最新Bスコープから既存IDを置換すると世代が進み、BのCLIで同じ内容、Aでは元の候補を読めた。質問・表示・端末の既存経路を再確認した。
+
+## 対照試験
+
+実BのWebSocketでバッファから失効済み応答が漏れる修正前の出力。
 
 ```text
-assertion `left == right` failed
-  left: Some(Name("\u{feff} Web \u{feff}"))
- right: Some(Name("Web"))
-
-test result: ok. 3 passed; 0 failed; 0 ignored
-test result: ok. 2 passed; 0 failed; 0 ignored
+assertion `left != right` failed: queued preview reached its revoked B socket
+  left: Number(1)
+ right: 1
 ```
 
-## T2 配布CLIと現在ペインのソケット
-
-隔離サーバーの実PTYで、配布CLIから登録・同名拒否・置換・一覧・停止・削除を実行した。実ソケットは管理portを拒否し、8件の一覧を1KiBより長く8192バイト以内で返した。別の実ペインの資格では旧候補IDを削除できず、元の一覧を維持した。
-
-4つの実runの32件で全体枠を埋め、5番目の実runで容量エラーを観測した。最初の実runを停止してから同じ5番目で登録した。新runで旧候補IDに効果は無く、旧資格は `stale_pane`。別の実ソケットでエンコード後かつ0バイトの時点でrunを停止した。修正前は空応答、修正後は `stale_pane` を返した。稼働状態とrunゲートの順を既存の予約経路に合わせた。
+Bの物理IOのポーリングまで認証ロックを保持した版では、正常なBの多重化WebSocketの試験を外部制限8秒で止めた。
 
 ```text
-ok shipped preview CLI: real PTY, lookup generation and replacement/stop/remove
-assertion `left == right` failed: []
-  left: None
- right: Some(Rejected(StalePane))
-test runtime::panes::hub::topology::tests::preview_socket::preview_socket_returns_stale_before_any_bytes_if_the_run_retires_after_encoding ... ok
-test runtime::panes::hub::topology::tests::preview_socket::preview_socket_follows_the_active_run_and_encodes_a_full_list ... ok
-test result: ok. 4 passed; 0 failed; 0 ignored
+running 1 test
+pre-fix test exit 124
+```
+
+両方の修正を含む版は、失効した元WSに応答を送らず、同じ接続先と機器realmの新WSから確定した一覧を読めた。
+
+## 起動確認
+
+```text
+ok preview OpenSSH: separate A/B candidates, no app connection, both physical cut phases
+ok preview restart: previous run and candidate refused, fresh registration accepted
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native pane display smoke passed: real CLI/PTys, two owners, renderer metadata, body admission, stale run and lost receipt
+smoke: pass (exit 0, 7 本)
+```
+
+## 確認範囲
+
+2台の隔離Linuxサーバー間の候補管理を受け入れる。画面からの表示許可、ヘルパーと実アプリのHTTP・WebSocket転送、ブラウザー表示は後続工程。
+
+## 最終レビューR1の対照試験
+
+Bのmuxが応答を取り出した後、物理DATAを書く前に別の通常ログインの操作でrunを止めた。物理書込みの権限照合を外すと元WSへ届き、元に戻すと元WSには届かず、同じ機器realmの別WSで旧runへの照会が拒否された。
+
+```text
+assertion `left != right` failed: retired run reply reached the physical B stream
+  left: Number(7)
+ right: 7
 ```
