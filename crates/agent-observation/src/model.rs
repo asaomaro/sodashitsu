@@ -12,6 +12,9 @@ pub enum Kind {
     Muse,
     Agy,
     Copilot,
+    Bob,
+    Grok,
+    Cursor,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -146,8 +149,7 @@ pub struct Agent {
 }
 impl Agent {
     pub fn new(id: Uuid, kind: Kind, evidence: Evidence) -> Result<Self> {
-        if id.is_nil() || !matches!(kind, Kind::Claude | Kind::Codex) && evidence != Evidence::None
-        {
+        if id.is_nil() {
             return Err(Error::Invalid);
         }
         Ok(Self {

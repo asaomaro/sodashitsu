@@ -210,9 +210,24 @@ fn generic_yes_no_prose_and_incomplete_dialogs_are_unknown() {
 #[test]
 fn other_kinds_never_inherit_claude_or_codex_screen_state() {
     let t = composer(Kind::Codex, None);
-    for kind in [Kind::Muse, Kind::Agy, Kind::Copilot] {
+    for kind in [
+        Kind::Muse,
+        Kind::Agy,
+        Kind::Copilot,
+        Kind::Bob,
+        Kind::Grok,
+        Kind::Cursor,
+    ] {
         assert_eq!(evidence(kind, &t), Evidence::None);
     }
+}
+#[test]
+fn visible_idle_for_an_additional_kind_does_not_make_its_composer_editable() {
+    let mut t = terminal(100, 24);
+    draw(&mut t, &[(20, "❯ ")], (2, 20));
+    let screen = Screen::capture(&t).unwrap();
+    assert_eq!(detect(Kind::Muse, &screen), Evidence::ScreenIdle);
+    assert!(!editable_composer(Kind::Muse, &screen));
 }
 #[test]
 fn old_screen_history_and_osc_title_do_not_authorize_current_idle() {

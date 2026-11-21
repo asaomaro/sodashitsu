@@ -1,0 +1,12 @@
+The rules under agent-detection/ were taken unchanged from the Herdr project
+(https://github.com/herdrdev/herdr), Copyright (c) Ogulcan Celik and Herdr
+contributors, under the Apache License, Version 2.0. See LICENSE.
+
+Herdr revision: da6bcd5969779bfe0396bcf89a8025d4375d611e
+Original paths: distribution/agent-detection/{antigravity,cursor,github-copilot,grok,muse}.toml
+Sodashitsu reference revision: 176b20258b2082fa92b70abebc07e08e3023caef
+
+Sodashitsu's Rust rule evaluator in crates/agent-observation/src/manifests.rs
+adapts the rule semantics previously ported to packages/server/src/agent/ManifestEngine.ts
+from Herdr's src/detect/manifest.rs at the same Herdr revision. Its types, inputs
+and failure handling are specific to Sodashitsu.

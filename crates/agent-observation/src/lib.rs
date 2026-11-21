@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod detect;
 pub mod limits;
+mod manifests;
 mod model;
 mod process;
 mod screen;

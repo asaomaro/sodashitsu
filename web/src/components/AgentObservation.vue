@@ -2,11 +2,15 @@
 import {computed,nextTick,onBeforeUnmount,ref,watch} from 'vue';
 import type {Phase} from '../client';
 import type {AgentClient} from '../agent-client';
+import type {AgentKind} from '../agent-observation';
 const props=defineProps<{open:boolean;phase:Phase;revision:number;owner:AgentClient}>();
 const emit=defineEmits<{close:[]}>();
 const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>(),composing=ref(false),message=ref('');
 const view=computed(()=>{void props.revision;const o=props.owner;return {context:o.context,snapshot:o.snapshot,problem:o.problem,stale:o.stale,waiting:o.waiting,canRefresh:o.canRefresh,reason:o.reason};});
-const kinds={claude:'Claude Code',codex:'Codex',muse:'Muse',agy:'Antigravity',copilot:'Copilot CLI'};
+const kinds: Record<AgentKind,string> = {
+ claude:'Claude Code',codex:'Codex',muse:'Muse',agy:'Antigravity',copilot:'Copilot CLI',
+ bob:'Bob Shell',grok:'Grok CLI',cursor:'Cursor Agent',
+};
 const states={idle:'待機と推定',working:'作業中と推定',blocked:'確認待ちと推定',unknown:'不明'};
 const evidence={screen_idle:'現在の画面の待機表示',screen_working:'現在の画面の作業表示',screen_blocked:'現在の画面の確認待ち表示',none:'状態を推定できる画面の根拠なし'};
 const statuses={observed:'担当を確認しました。',unrecognized:'前面のプログラムを対応するエージェントとして識別できませんでした。',unknown:'担当を確認できませんでした。',not_running:'この実行は停止しています。',stale:'確認結果の期限が切れました。',unsupported:'この環境では担当の観測に対応していません。'};

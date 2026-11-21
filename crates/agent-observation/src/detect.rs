@@ -3,7 +3,7 @@ use crate::{Evidence, Kind, Screen};
 /// Deliberately narrow English screen inference. Missing/contradictory markers are unknown.
 pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
     if !matches!(kind, Kind::Claude | Kind::Codex) {
-        return Evidence::None;
+        return crate::manifests::detect(kind, &screen.lines, "", "");
     }
     let lines = &screen.lines;
     let meaningful: Vec<_> = lines
@@ -87,6 +87,9 @@ fn conflicting_output(lines: &[String]) -> bool {
 
 /// Recognize the foreground input composer after a tracked write may have filled it.
 pub fn editable_composer(kind: Kind, screen: &Screen) -> bool {
+    if !matches!(kind, Kind::Claude | Kind::Codex) {
+        return false;
+    }
     let empty = match detect(kind, screen) {
         Evidence::ScreenIdle => true,
         Evidence::ScreenBlocked | Evidence::ScreenWorking => return false,

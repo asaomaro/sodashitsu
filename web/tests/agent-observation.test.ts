@@ -32,13 +32,11 @@ describe('readonly agent snapshot contract',()=>{
   }
   expect(()=>agentSnapshot({...snapshot(),agent:null})).toThrow(ProtocolError);expect(()=>agentSnapshot({...snapshot(),status:'ready'})).toThrow(ProtocolError);
  });
- it('requires matching evidence/state and restricts screen inferences to Claude/Codex',()=>{
+ it('requires matching evidence and state for each known engine',()=>{
   for(const [evidence,state] of [['screen_idle','idle'],['screen_working','working'],['screen_blocked','blocked'],['none','unknown']] as const){
-   for(const kind of ['claude','codex'])expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,kind,state,evidence}}).agent?.state).toBe(state);
-  }
-  for(const kind of ['muse','agy','copilot']){
-   expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,kind,state:'unknown',evidence:'none'}}).agent?.state).toBe('unknown');
-   expect(()=>agentSnapshot({...snapshot(),agent:{...snapshot().agent,kind}})).toThrow(ProtocolError);
+   for(const kind of ['claude','codex','muse','agy','copilot','bob','grok','cursor']){
+    expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,kind,state,evidence}}).agent?.state).toBe(state);
+   }
   }
   for(const change of [{state:'ready'},{evidence:'hook_idle'},{state:'working'},{id:P},{kind:'node'}])expect(()=>agentSnapshot({...snapshot(),agent:{...snapshot().agent,...change}})).toThrow(ProtocolError);
  });

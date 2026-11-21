@@ -2,7 +2,7 @@
 
 固定TypeScript版の規則とfixtureを再利用する。T1からT3は現行の型・根拠、観測する情報、端末解析に関わるためタスク単位で独立点検する。T4は実入口の試験と文書を対象とし、全体crossで点検する。各タスクを検証してからローカルにコミットする。
 
-- [ ] T1: 固定ルールを取り込み、現在の画面・種類の観測とVueの受取りに結ぶ。
+- [x] T1: 固定ルールを取り込み、現在の画面・種類の観測とVueの受取りに結ぶ。
       対象: 固定TOMLと帰属、`crates/agent-observation/src/{detect,model}`、`web/src/agent-observation.ts`、既存の担当情報Vue、Vueビルドアセット。 [規則仕様](design.md#画面と規則)
       依存: なし
       AC: AC1, AC2, AC3

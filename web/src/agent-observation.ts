@@ -5,7 +5,8 @@ export const AGENT_REQUEST_BYTES = 2048;
 export const AGENT_REPLY_BYTES = 4096;
 export const AGENT_ERROR_BYTES = 512;
 export const AGENT_FRESH_MS = 5000;
-export type AgentKind = 'claude' | 'codex' | 'muse' | 'agy' | 'copilot';
+const agentKinds = ['claude', 'codex', 'muse', 'agy', 'copilot', 'bob', 'grok', 'cursor'] as const;
+export type AgentKind = typeof agentKinds[number];
 export type AgentState = 'idle' | 'working' | 'blocked' | 'unknown';
 export type AgentEvidence = 'screen_idle' | 'screen_working' | 'screen_blocked' | 'none';
 export type AgentStatus = 'observed' | 'unrecognized' | 'unknown' | 'not_running' | 'stale' | 'unsupported';
@@ -45,11 +46,10 @@ export function agentSnapshot(v: unknown): AgentSnapshot {
   let agent: AgentSummary | null = null;
   if (o.agent !== null) {
     const a = object(o.agent, ['id','kind','state','evidence']);
-    const id = uuid(a.id), kind = choice(a.kind, ['claude','codex','muse','agy','copilot']);
+    const id = uuid(a.id), kind = choice(a.kind, agentKinds);
     const state = choice(a.state, ['idle','working','blocked','unknown']);
     const evidence = choice(a.evidence, ['screen_idle','screen_working','screen_blocked','none']);
-    if (Object.values(target).includes(id) || states[evidence] !== state
-      || !['claude','codex'].includes(kind) && evidence !== 'none') fail();
+    if (Object.values(target).includes(id) || states[evidence] !== state) fail();
     agent = Object.freeze({id,kind,state,evidence});
   }
   if ((status === 'observed') !== (agent !== null)) fail();

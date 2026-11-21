@@ -147,14 +147,28 @@ fn status_agent_state_evidence_must_agree_and_other_kinds_remain_unknown() {
     let mut v = serde_json::to_value(reply()).unwrap();
     v["agent"]["state"] = json!("working");
     assert!(Reply::parse(&bytes(v)).is_err());
-    for kind in [Kind::Muse, Kind::Agy, Kind::Copilot] {
-        assert!(Agent::new(Uuid::new_v4(), kind, Evidence::ScreenIdle).is_err());
-        assert_eq!(
-            Agent::new(Uuid::new_v4(), kind, Evidence::None)
-                .unwrap()
-                .state(),
-            State::Unknown
-        );
+    for kind in [
+        Kind::Muse,
+        Kind::Agy,
+        Kind::Copilot,
+        Kind::Bob,
+        Kind::Grok,
+        Kind::Cursor,
+    ] {
+        for evidence in [
+            Evidence::ScreenIdle,
+            Evidence::ScreenBlocked,
+            Evidence::ScreenWorking,
+            Evidence::None,
+        ] {
+            let agent = Agent::new(Uuid::new_v4(), kind, evidence).unwrap();
+            let value = serde_json::to_value(agent).unwrap();
+            let parsed = Agent::parse(value).unwrap();
+            assert_eq!(
+                (parsed.kind(), parsed.state(), parsed.evidence()),
+                (kind, evidence.state(), evidence)
+            );
+        }
     }
 }
 #[test]
