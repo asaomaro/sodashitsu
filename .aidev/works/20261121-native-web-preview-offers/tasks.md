@@ -5,7 +5,7 @@
       依存: なし
       AC: AC1, AC2
       既知の正規例 `http://p0123456789abcdef0123456789abcdef.localhost:5173/.soda-preview/bootstrap#` と英数字43文字のチケットを使う。異なるオリジン、ポート0・80・65536および先頭ゼロ、チケットの文字と長さ、余分な欄を拒否する。結果にチケットを返す入口は表示元向け読取りだけとし、上限を含め独立点検する。
-- [ ] T2 · 既存のHubで、取得済み、登録済み、受理済みの遷移と期限を管理する。
+- [x] T2 · 既存のHubで、取得済み、登録済み、受理済みの遷移と期限を管理する。
       対象: `runtime/panes/preview/preparations.rs::Registry` と `Entry::proof`。 [調査](research.md#固定版で対応する処理)
       依存: T1
       AC: AC1, AC2, AC3

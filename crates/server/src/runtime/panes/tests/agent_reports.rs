@@ -39,6 +39,8 @@ mod pane_questions;
 mod preview_fixture_backend;
 #[path = "preview_helper_ws.rs"]
 mod preview_helper_ws;
+#[path = "preview_offers.rs"]
+mod preview_offers;
 #[path = "preview_preparations.rs"]
 mod preview_preparations;
 #[path = "preview_preparations_ws.rs"]

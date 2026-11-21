@@ -4,7 +4,8 @@ use crate::runtime::{agents, lifecycle::RunSendGate, panes::BindingScope};
 use sodashitsu_protocol::web_preview::{
     App, Failure,
     helper::Lease,
-    preparations::{Job, MAX_REQUESTS, Reply, Request},
+    offers,
+    preparations::{Job as HelperWork, MAX_REQUESTS, Reply, Request},
 };
 use std::{
     sync::Arc,
@@ -12,9 +13,11 @@ use std::{
 };
 use uuid::Uuid;
 
+mod offers_state;
+
 const LIFETIME: Duration = Duration::from_secs(25);
 
-pub(in crate::runtime) struct PreparationJob {
+pub(in crate::runtime) struct Job<Request> {
     pub(in crate::runtime) request: Request,
     pub(in crate::runtime) admission: Arc<RunSendGate>,
     pub(in crate::runtime) connection: super::super::ConnectionGrant,
@@ -22,7 +25,10 @@ pub(in crate::runtime) struct PreparationJob {
     pub(in crate::runtime) deadline: Instant,
 }
 
-pub(in crate::runtime) type ResultReply = agents::Result<Result<(Reply, Option<Proof>), Failure>>;
+pub(in crate::runtime) type PreparationJob = Job<Request>;
+pub(in crate::runtime) type OfferJob = Job<offers::Request>;
+pub(in crate::runtime) type ResultReply<Response = Reply> =
+    agents::Result<Result<(Response, Option<Proof>), Failure>>;
 
 struct Owners {
     pub(super) requester: PreviewConnection,
@@ -31,16 +37,27 @@ struct Owners {
 }
 
 impl Owners {
-    fn publish<T>(&self, effect: impl FnOnce() -> agents::Result<T>) -> agents::Result<T> {
-        self.viewer.scope.publish_preview_owners(
-            [&self.requester, &self.viewer.connection, &self.helper],
-            effect,
-        )
+    fn publish<T>(
+        &self,
+        include_requester: bool,
+        effect: impl FnOnce() -> agents::Result<T>,
+    ) -> agents::Result<T> {
+        if include_requester {
+            self.viewer.scope.publish_preview_owners(
+                [&self.requester, &self.viewer.connection, &self.helper],
+                effect,
+            )
+        } else {
+            self.viewer
+                .scope
+                .publish_preview_pair(&self.viewer.connection, &self.helper, effect)
+        }
     }
 }
 
 pub(in crate::runtime) struct Proof {
     owners: Arc<Owners>,
+    include_requester: bool,
     helper: Arc<Assignment>,
     preparation: Option<Arc<RunSendGate>>,
     expires: Option<Instant>,
@@ -65,7 +82,7 @@ impl Proof {
         clock: impl FnOnce() -> Instant,
         effect: impl FnOnce() -> agents::Result<T>,
     ) -> agents::Result<T> {
-        self.owners.publish(|| {
+        self.owners.publish(self.include_requester, || {
             let _helper = self
                 .helper
                 .live
@@ -117,7 +134,7 @@ struct Entry<Owner> {
     owner_id: Uuid,
     owner: Owner,
     expires: Instant,
-    taken: bool,
+    state: offers_state::Stage,
     live: Arc<RunSendGate>,
 }
 
@@ -127,28 +144,37 @@ impl<Owner> Drop for Entry<Owner> {
     }
 }
 
-struct Requests<Owner>(Vec<Entry<Owner>>);
+struct Requests<Owner> {
+    entries: Vec<Entry<Owner>>,
+}
 
 impl<Owner> Default for Requests<Owner> {
     fn default() -> Self {
-        Self(Vec::new())
+        Self {
+            entries: Vec::new(),
+        }
     }
 }
 
 impl<Owner> Requests<Owner> {
     fn retain(&mut self, now: Instant, mut keep: impl FnMut(&Entry<Owner>) -> bool) {
-        self.0.retain(|entry| entry.expires > now && keep(entry));
+        self.entries
+            .retain(|entry| entry.deadline() > now && keep(entry));
     }
 
     pub(super) fn cancel(&mut self, now: Instant, id: Uuid, owner: Uuid) -> bool {
-        let before = self.0.len();
-        self.0
-            .retain(|entry| !(entry.id == id && entry.owner_id == owner && entry.expires > now));
-        self.0.len() != before
+        let before = self.entries.len();
+        self.entries.retain(|entry| {
+            !(entry.id == id
+                && entry.owner_id == owner
+                && !entry.state.accepted()
+                && entry.deadline() > now)
+        });
+        self.entries.len() != before
     }
 
     pub(super) fn invalidate_app(&mut self, app: Uuid) {
-        self.0.retain(|entry| entry.app.id != app);
+        self.entries.retain(|entry| entry.app.id != app);
     }
 
     fn reserve(
@@ -160,27 +186,29 @@ impl<Owner> Requests<Owner> {
         owner: Owner,
     ) -> Result<&Entry<Owner>, Failure> {
         self.retain(now, |_| true);
-        if self.0.len() >= MAX_REQUESTS {
+        if self.entries.len() >= MAX_REQUESTS {
             return Err(Failure::Capacity);
         }
         let id = new_id()?;
-        self.0.push(Entry {
+        self.entries.push(Entry {
             id,
             app,
             lease,
             owner_id,
             owner,
             expires: now + LIFETIME,
-            taken: false,
+            state: offers_state::Stage::Queued,
             live: Arc::default(),
         });
-        Ok(self.0.last().expect("a newly reserved request"))
+        Ok(self.entries.last().expect("a newly reserved request"))
     }
 
     fn next(&mut self, now: Instant, lease: Lease) -> Option<&mut Entry<Owner>> {
-        self.0
-            .iter_mut()
-            .find(|entry| entry.lease == lease && entry.expires > now && !entry.taken)
+        self.entries.iter_mut().find(|entry| {
+            entry.lease == lease
+                && entry.deadline() > now
+                && matches!(entry.state, offers_state::Stage::Queued)
+        })
     }
 }
 
@@ -201,7 +229,7 @@ impl Registry {
     pub(super) fn retain(&mut self, now: Instant) {
         self.0.retain(now, |entry| {
             entry.owner.helper.live.while_open(|| ()).is_some()
-                && entry.owner.connections.requester.current()
+                && (entry.state.accepted() || entry.owner.connections.requester.current())
         });
     }
 
@@ -214,10 +242,7 @@ impl Registry {
             &[(&job.connection, job.attachment.as_ref())],
             || {
                 let _permit = admission(job)?;
-                let now = Instant::now();
-                if now >= job.deadline {
-                    return Err(agents::Failure::Cancelled);
-                }
+                let now = request_time(job)?;
                 Ok(Ok((
                     Reply::Cancelled(self.0.cancel(now, request_id, job.connection.id())),
                     None,
@@ -241,7 +266,7 @@ impl Registry {
             viewer: current.viewer.clone(),
             helper: current.owner.clone(),
         });
-        closed_owner(owners.publish(|| {
+        closed_owner(owners.publish(true, || {
             let _permit = admission(job)?;
             let _helper = current
                 .active
@@ -262,7 +287,7 @@ impl Registry {
                         helper: current.active.assignment.clone(),
                     },
                 )
-                .map(|entry| (Reply::Prepared(entry.id), Some(entry.proof()))))
+                .map(|entry| (Reply::Prepared(entry.id), Some(entry.proof(true)))))
         }))
     }
 
@@ -282,13 +307,14 @@ impl Registry {
                     viewer: current.viewer.clone(),
                     helper: current.owner.clone(),
                 }),
+                include_requester: false,
                 helper: current.active.assignment.clone(),
                 preparation: None,
                 expires: None,
                 #[cfg(test)]
                 lease: current.active.lease,
             };
-            let result = proof.owners.publish(|| {
+            let result = proof.owners.publish(false, || {
                 let _permit = admission(job)?;
                 let _helper = proof
                     .helper
@@ -301,7 +327,7 @@ impl Registry {
             return closed_owner(result.map(|()| Ok((Reply::Work(None), Some(proof)))));
         };
         let owners = entry.owner.connections.clone();
-        closed_owner(owners.publish(|| {
+        closed_owner(owners.publish(true, || {
             let _permit = admission(job)?;
             let _helper = current
                 .active
@@ -310,48 +336,57 @@ impl Registry {
                 .lock_open()
                 .ok_or(agents::Failure::Changed)?;
             let _preparation = entry.live.lock_open().ok_or(agents::Failure::Changed)?;
-            current_time(job, current.active.assignment.expires().min(entry.expires))?;
-            entry.taken = true;
-            let reply = Reply::Work(Some(Job {
+            current_time(
+                job,
+                current.active.assignment.expires().min(entry.deadline()),
+            )?;
+            entry.state = offers_state::Stage::Taken;
+            let reply = Reply::Work(Some(HelperWork {
                 request_id: entry.id,
                 app: entry.app.clone(),
             }));
-            Ok(Ok((reply, Some(entry.proof()))))
+            Ok(Ok((reply, Some(entry.proof(true)))))
         }))
     }
 }
 
 impl Entry<BoundOwners> {
-    fn proof(&self) -> Proof {
+    fn proof(&self, include_requester: bool) -> Proof {
         Proof {
             owners: self.owner.connections.clone(),
+            include_requester,
             helper: self.owner.helper.clone(),
             preparation: Some(self.live.clone()),
-            expires: Some(self.expires),
+            expires: Some(self.deadline()),
             #[cfg(test)]
             lease: self.lease,
         }
     }
 }
 
-fn closed_owner(result: ResultReply) -> ResultReply {
+fn closed_owner<Response>(result: ResultReply<Response>) -> ResultReply<Response> {
     match result {
         Err(agents::Failure::Unauthorized) => Ok(Err(Failure::NotFound)),
         result => result,
     }
 }
 
-fn admission(job: &PreparationJob) -> agents::Result<impl Drop + '_> {
+fn admission(job: &Job<impl Sized>) -> agents::Result<impl Drop + '_> {
     job.admission.lock_open().ok_or(agents::Failure::Cancelled)
 }
 
-fn current_time(job: &PreparationJob, expires: Instant) -> agents::Result<Instant> {
+fn current_time(job: &Job<impl Sized>, expires: Instant) -> agents::Result<Instant> {
+    let now = request_time(job)?;
+    if now >= expires {
+        return Err(agents::Failure::Changed);
+    }
+    Ok(now)
+}
+
+fn request_time(job: &Job<impl Sized>) -> agents::Result<Instant> {
     let now = Instant::now();
     if now >= job.deadline {
         return Err(agents::Failure::Cancelled);
-    }
-    if now >= expires {
-        return Err(agents::Failure::Changed);
     }
     Ok(now)
 }
@@ -403,7 +438,7 @@ mod tests {
         assert!(pending.next(now, different).is_none());
         let retrieved = pending.next(now, assigned).unwrap();
         assert_eq!(retrieved.id, first_id);
-        retrieved.taken = true;
+        retrieved.state = offers_state::Stage::Taken;
         assert!(pending.next(now, assigned).is_none());
         assert!(!pending.cancel(now, first_id, id(99)));
         for _ in 1..MAX_REQUESTS {

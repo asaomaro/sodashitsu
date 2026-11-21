@@ -289,6 +289,21 @@ impl Registry {
         }
     }
 
+    pub(super) fn apply_offer(
+        &mut self,
+        job: preparations::OfferJob,
+    ) -> preparations::ResultReply<sodashitsu_protocol::web_preview::offers::Reply> {
+        use sodashitsu_protocol::web_preview::offers::Request;
+        let viewer = match job.request {
+            Request::List { viewer_id } => self
+                .viewers
+                .owner(viewer_id, Instant::now())
+                .map(|(_, owner)| owner),
+            _ => None,
+        };
+        self.preparations.offer(&job, viewer)
+    }
+
     pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {
         let now = Instant::now();
         self.viewers

@@ -16,9 +16,12 @@ mod owner;
 mod preview;
 #[cfg(target_os = "linux")]
 pub(super) use preview::preparations::{
-    PreparationJob as PreviewPreparationJob, Proof as PreviewPreparationProof,
-    ResultReply as PreviewPreparationResult,
+    OfferJob as PreviewOfferJob, PreparationJob as PreviewPreparationJob,
+    Proof as PreviewPreparationProof, ResultReply as PreviewPreparationResult,
 };
+#[cfg(target_os = "linux")]
+pub(super) type PreviewOfferResult =
+    preview::preparations::ResultReply<sodashitsu_protocol::web_preview::offers::Reply>;
 #[cfg(target_os = "linux")]
 pub(super) use preview::{
     Action as PreviewAction, HelperJob as PreviewHelperJob, HelperProof as PreviewHelperProof,
@@ -213,6 +216,8 @@ enum Job {
         PreviewPreparationJob,
         oneshot::Sender<PreviewPreparationResult>,
     ),
+    #[cfg(target_os = "linux")]
+    PreviewOffer(PreviewOfferJob, oneshot::Sender<PreviewOfferResult>),
     #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
@@ -507,6 +512,19 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::PreviewPreparation(request, reply))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        receive.await.map_err(|_| Failure::Cancelled)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_offer(&self, request: PreviewOfferJob) -> PreviewOfferResult {
+        use crate::runtime::agents::Failure;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::PreviewOffer(request, reply))
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => Failure::Busy,
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,

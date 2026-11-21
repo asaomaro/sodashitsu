@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-async fn run(
+pub(super) async fn run(
     f: &AgentHttpFixture,
     socket: &Socket,
     cookie: &str,
