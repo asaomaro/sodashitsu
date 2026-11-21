@@ -70,3 +70,49 @@ smoke: fail (exit 1, 7 本)
 ```
 
 固定のcapabilities一覧に、以前から実際に宣言している7番目を足した。同じリリース実体でブリッジの独立試験が通った。修正は試験の期待値だけなので、992件のサーバー試験は初回の結果を採用し、外部worktreeでは配布バイナリを使う変更対象と実ブリッジの各試験を再実行する。
+
+## 外部worktreeの再試行
+
+配布候補 `f509da78` で8コマンド全てが通過した。初回の同一製品コードで実行したRustテストと重複を除き1218件。初回はサーバー単体の13件がignored。Copilotの実CLI、現在の100件と1件、同じUUIDのAとB、旧資格、実SSHの旧WSで本文が来ないことを確認した。Claude CodeとCodexの開始・入力と、既存の会話・引き継ぎ経路も確認した。外部worktreeは試験前後で追跡差分が無い。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-copilot-conversation
+ok Copilot local: both official keys, exact 101-message checkpoints, export and PTY input refused
+ok Copilot run change: old credential and old session denied, fresh record returned
+ok Copilot OpenSSH: same UUID in A and B, pending body stopped, retired scope refused
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_pane_invocation.py target/release/soda target/release/sodactl --agent-reports
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart
+native input activity smoke passed: real CLI in owned PTYs, Claude waiting and both resume events, private wire and stale run denial
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_machine_bridge.py target/release/soda
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_agent_conversation.py target/release/soda target/release/sodactl
+ok isolated OpenSSH: A and B records, stale scope closed before body, fresh B context
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-handoff
+ok handoff CLI: Claude and Codex bytes, ordered memories, cwd, fixed argv and existing history
+ok handoff CLI: archive-only result with the verified receipt and no native history
+ok handoff CLI: A report changed before the export reply; B received no upload
+ok handoff CLI: disconnect-before; archive=0, history=0, no replay
+ok handoff CLI: archive-reply; archive=1, history=0, no replay
+ok handoff CLI: install-reply; archive=1, history=1, no replay
+ok handoff CLI: project-change; archive=0, history=0, no replay
+ok handoff CLI: project-instance-change; archive=1, history=0, no replay
+ok handoff CLI: source-change; archive=0, history=0, no replay
+ok handoff CLI: source-run; archive=0, history=0, no replay
+ok handoff CLI: connection-change; archive=0, history=0, no replay
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-operator-ready-screen
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "codex", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 8 本)
+```
+
+## 検証範囲
+
+Copilotの開始イベントと記録は固定版の形式を隔離ペインで再現した。Copilotの実アカウントやモデルへの接続を使った発火は未検証。試験はLinuxの実PTY・実OpenSSHと、同一マシン内の隔離サーバーに限定した。表示画面、Copilotの利用量、子エージェントの別記録は後続工程。
