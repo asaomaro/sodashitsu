@@ -81,6 +81,243 @@ function trace(page: Page) {
   };
 }
 
+test('served Vue owns each preview permission across real pane and SSH lifetimes', async ({ browser }) => {
+  const child = spawn('/usr/bin/python3', [join(root, 'scripts/machine_question_fixture.py'), binary], {
+    cwd: root,
+    env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SODA_TEST_PYTHONPATH: process.env.SODA_TEST_PYTHONPATH ?? '' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  child.stdin.on('error', () => {});
+  child.stderr.resume();
+  const lines = createInterface({ input: child.stdout });
+  const ready = new Promise<Ready>((resolve, reject) => {
+    lines.once('line', line => {
+      try { resolve(JSON.parse(line) as Ready); } catch { reject(new Error('invalid private fixture readiness')); }
+    });
+    child.once('exit', () => reject(new Error('private preview fixture exited before readiness')));
+    child.once('error', reject);
+  });
+  const exited = new Promise<number | null>(resolve => {
+    child.once('exit', resolve);
+    child.once('error', () => resolve(null));
+  });
+  const command = (value: object) => child.stdin.write(JSON.stringify(value) + '\n');
+  const context = await browser.newContext();
+  let complete = false;
+  try {
+    const fixture = await ready;
+    const asset = await fetch(fixture.url + '/assets/app.js', { signal: AbortSignal.timeout(8000) });
+    expect(asset.ok).toBe(true);
+    expect(Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root, 'web/dist/assets/app.js')))).toBe(true);
+    const sodactl = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
+    async function list(target: 'A' | 'B', run?: string) {
+      const id = randomUUID();
+      const directory = target === 'A' ? fixture.aDirectory : fixture.bDirectory;
+      const result = join(directory, id + '.result'), pending = result + '.tmp';
+      await writeFile(join(directory, id + '.sh'), [
+        '#!/bin/sh',
+        'test -z "${SODA_TOKEN+x}${SODA_SESSION+x}" || exit 90',
+        `${shell(sodactl)} preview viewers > ${shell(pending)} && /bin/mv ${shell(pending)} ${shell(result)}`,
+      ].join('\n'), { mode: 0o700 });
+      command({ action: 'run', target, script: id, run });
+      let value: { viewers: { id: string }[] } | undefined;
+      await expect.poll(async () => {
+        try { value = JSON.parse(await readFile(result, 'utf8')); } catch { return false; }
+        return !!value;
+      }).toBe(true);
+      return value!.viewers.map(row => row.id).sort();
+    }
+    const panel = (page: Page) => page.getByRole('region', { name: 'Webプレビューの表示許可' });
+    const opener = (page: Page) => page.getByRole('button', { name: 'Webプレビュー', exact: true });
+    const permit = (page: Page) => panel(page).getByRole('button', { name: 'このペインでの表示を許可' });
+    async function allow(page: Page) {
+      await opener(page).click();
+      await permit(page).click();
+      await expect(panel(page).getByRole('status')).toContainText('許可済み');
+      return (await panel(page).locator('code').innerText()).trim();
+    }
+    const a = await context.newPage(), peer = await context.newPage(), b = await context.newPage();
+    const bWire = trace(b);
+    let holdNext = false;
+    let holdReply = false;
+    let withheld: Packet | undefined;
+    let held: { frame: Packet; send: () => void } | undefined;
+    let upstream: WebSocketRoute | undefined;
+    const outbound: Packet[] = [], inbound: Packet[] = [];
+    const expireId = 4_000_000_001;
+    await a.routeWebSocket('**/api/v1/ws', socket => {
+      const server = socket.connectToServer();
+      const ids = new Set<number>();
+      socket.onMessage(message => {
+        const frame = typeof message === 'string' ? packet(message) : {};
+        if (frame.method?.startsWith('preview_') && frame.id !== undefined) {
+          ids.add(frame.id);
+          outbound.push(frame);
+          upstream = server;
+        }
+        if (holdNext && frame.method === 'preview_watch') {
+          holdNext = false;
+          held = { frame, send: () => server.send(message) };
+        } else server.send(message);
+      });
+      server.onMessage(message => {
+        if (typeof message === 'string') {
+          const frame = packet(message);
+          if (frame.id === expireId) {
+            inbound.push(frame);
+            return;
+          }
+          if (frame.id !== undefined && ids.has(frame.id)) {
+            inbound.push(frame);
+            if (holdReply) {
+              holdReply = false;
+              withheld = frame;
+              return;
+            }
+          }
+        }
+        socket.send(message);
+      });
+    });
+    await a.goto(fixture.url);
+    await a.getByLabel('ログイントークン').fill(fixture.token);
+    await a.getByRole('button', { name: 'ログイン', exact: true }).click();
+    await expect(a.locator('.connection')).toHaveText('接続済み');
+    await peer.goto(fixture.url);
+    await b.goto(fixture.url);
+    await expect(peer.locator('.connection')).toHaveText('接続済み');
+    await expect(b.locator('.connection')).toHaveText('接続済み');
+    await a.clock.install();
+    await peer.clock.install();
+    const first = await allow(a);
+    const second = await allow(peer);
+    expect(second).not.toBe(first);
+    expect(await list('A')).toEqual([first, second].sort());
+    expect(await list('B')).toEqual([]);
+
+    await a.clock.fastForward(30_010);
+    await expect.poll(() => outbound.filter(frame => frame.method === 'preview_watch').length).toBe(2);
+    const refresh = outbound.filter(frame => frame.method === 'preview_watch')[1];
+    expect(refresh.params).toMatchObject({ expected_viewer: first });
+    await expect.poll(() => inbound.find(frame => frame.id === refresh.id)?.result).toEqual({ viewer_id: first });
+    await expect(panel(a).locator('code')).toHaveText(first);
+    expect(await list('A')).toEqual([first, second].sort());
+
+    await panel(peer).getByRole('button', { name: '許可を取り消す' }).click();
+    await expect(permit(peer)).toBeEnabled();
+    expect(await list('A')).toEqual([first]);
+    await panel(peer).getByRole('button', { name: '閉じる' }).click();
+    await expect(panel(peer)).not.toBeVisible();
+
+    // Withdraw the real permission from its original socket and let Vue
+    // receive the server's error when it attempts the next renewal.
+    const original = outbound.find(frame => frame.method === 'preview_watch')!;
+    upstream!.send(JSON.stringify({ id: expireId, method: 'preview_unwatch', params: original.params }));
+    await expect.poll(() => inbound.find(frame => frame.id === expireId)?.result).toEqual({ removed: true });
+    await a.clock.fastForward(30_010);
+    await expect(panel(a).getByRole('status')).toHaveText('表示許可の期限が切れました。');
+    await expect(permit(a)).toBeEnabled();
+    const stoppedAt = outbound.length;
+    await a.clock.fastForward(65_000);
+    expect(outbound).toHaveLength(stoppedAt);
+    expect(await list('A')).toEqual([]);
+
+    await panel(a).getByRole('button', { name: '閉じる' }).click();
+    holdNext = true;
+    await opener(a).click();
+    await permit(a).click();
+    await expect.poll(() => held?.frame.id).toBeDefined();
+    await panel(a).getByRole('button', { name: '閉じる' }).click();
+    await expect(panel(a)).not.toBeVisible();
+    expect(await list('A')).toEqual([]);
+    held!.send();
+    await expect.poll(() => inbound.find(frame => frame.id === held!.frame.id)?.result)
+      .toEqual({ viewer_id: expect.any(String) });
+    await expect.poll(() => outbound.find(frame => frame.method === 'preview_unwatch' &&
+      JSON.stringify(frame.params) === JSON.stringify(held!.frame.params))?.id).toBeDefined();
+    const revoke = outbound.find(frame => frame.method === 'preview_unwatch' &&
+      JSON.stringify(frame.params) === JSON.stringify(held!.frame.params))!;
+    expect(revoke.id!).toBeGreaterThan(held!.frame.id!);
+    await expect.poll(() => inbound.find(frame => frame.id === revoke.id)?.result).toEqual({ removed: true });
+    expect(await list('A')).toEqual([]);
+    const closedAt = outbound.length;
+    await a.clock.fastForward(65_000);
+    expect(outbound).toHaveLength(closedAt);
+
+    const local = await allow(a);
+    const picker = b.getByRole('dialog', { name: '接続先を切り替える' });
+    const machines = picker.getByLabel('接続先', { exact: true });
+    const workspaces = picker.getByLabel('ワークスペース', { exact: true });
+    async function chooseRemote() {
+      await b.locator('[data-machine-picker]').click();
+      await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
+      await machines.selectOption(fixture.machine);
+      await expect(workspaces.locator(`option[value="${fixture.workspace}"]`)).toHaveCount(1);
+      await workspaces.selectOption(fixture.workspace);
+      await picker.getByRole('button', { name: '切り替える', exact: true }).click();
+      await expect(b.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
+    }
+    await chooseRemote();
+    const oldID = await allow(b);
+    expect(oldID).not.toBe(local);
+    expect(await list('B')).toEqual([oldID]);
+    expect(await list('A')).toEqual([local]);
+    const old = bWire.currentRemote()!;
+    command({ action: 'disconnect' });
+    await expect.poll(() => old.closed).toBe(true);
+    await expect(panel(b)).not.toBeVisible();
+    expect(await list('B')).toEqual([]);
+    const stale = await b.request.get(fixture.url + new URL(old.url).pathname, {
+      headers: {
+        Origin: fixture.url, Connection: 'Upgrade', Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==', 'Sec-WebSocket-Protocol': 'soda.v1',
+      }, timeout: 4000,
+    });
+    expect([403, 404, 409]).toContain(stale.status());
+    await expect(opener(b)).toBeEnabled({ timeout: 15_000 });
+    const current = await allow(b);
+    expect(current).not.toBe(oldID);
+    expect(bWire.currentRemote()?.url).not.toBe(old.url);
+    expect(await list('B')).toEqual([current]);
+    await expect(panel(a).locator('code')).toHaveText(local);
+    expect(await list('A')).toEqual([local]);
+
+    await a.getByRole('button', { name: '停止', exact: true }).click();
+    await a.getByRole('dialog').getByRole('button', { name: '停止する', exact: true }).click();
+    await expect(panel(a)).not.toBeVisible();
+    await expect(opener(a)).toBeDisabled();
+    await a.getByRole('button', { name: '起動', exact: true }).click();
+    await expect(opener(a)).toBeEnabled();
+    const restarted = await a.request.get(`${fixture.url}/api/v1/panes/${fixture.aPane}/status`);
+    expect(restarted.ok()).toBe(true);
+    const { run_id: freshRun } = await restarted.json();
+    expect(freshRun).not.toBe((original.params as { run_id: string }).run_id);
+    expect(await list('A', freshRun)).toEqual([]);
+
+    holdReply = true;
+    await opener(a).click();
+    await permit(a).click();
+    await expect.poll(() => withheld?.result).toEqual({ viewer_id: expect.any(String) });
+    expect(await list('A', freshRun)).toEqual([(withheld!.result as { viewer_id: string }).viewer_id]);
+    const beforeTimeout = outbound.length;
+    await a.clock.fastForward(5_010);
+    await expect(panel(a)).not.toBeVisible();
+    await expect(opener(a)).toBeEnabled();
+    expect(await list('A', freshRun)).toEqual([]);
+    expect(outbound).toHaveLength(beforeTimeout);
+    expect(await list('B')).toEqual([current]);
+    complete = true;
+  } finally {
+    await context.close();
+    if (complete) command({ action: 'stop' });
+    else child.kill('SIGTERM');
+    child.stdin.end();
+    const code = await exited;
+    lines.close();
+    if (complete) expect(code).toBe(0);
+  }
+});
+
 function displayedQuestion(wire: ReturnType<typeof trace>, remote: boolean, title: string): QuestionSummary {
   const results = wire.replies(remote, 'question_read').map(reply => reply.result as QuestionRead | undefined);
   const read = results.find(value => value?.form?.title === title);

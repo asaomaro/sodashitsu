@@ -25,7 +25,7 @@
       依存: T2
       AC: AC1, AC3
       点検では現行pane/runを選んだときの操作の有効化、明示の許可と解除、別パネルと元接続の識別を確認する。登録を保留して閉じる操作では、表示をすぐ失い、受理済み登録の後に同じ画面が解除される。接続のタイムアウト、runと選択機器の交代、30秒の更新、閉じた画面の更新停止、失効後に明示操作なしで再登録しないことを試す。
-- [ ] T4 · 独立の実ブラウザー、実PTY、実OpenSSHと利用文書で受け入れる。
+- [x] T4 · 独立の実ブラウザー、実PTY、実OpenSSHと利用文書で受け入れる。
       対象は `web/tests/machine-pane-questions.spec.ts`・`scripts/machine_question_fixture.py` を使う表示先の隔離試験、 `scripts/smoke` と `docs/sodactl.md`。 [固定版と隔離fixture](research.md#実装アンカー)
       依存: T2, T3
       AC: AC1, AC2, AC3
