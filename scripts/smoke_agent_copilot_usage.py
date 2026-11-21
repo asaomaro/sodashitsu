@@ -8,7 +8,7 @@ from threading import Event
 
 from machine_question_fixture import workspace
 from smoke_agent_conversation import closed_without_reply, login, open_scope
-from smoke_agent_copilot_conversation import line, report
+from smoke_agent_copilot_conversation import deny_scheduled_input, line, report
 from smoke_agent_extra_detection import with_socket
 from smoke_agent_history import observe_retired_scope
 import smoke_machine_ssh as ssh
@@ -120,6 +120,7 @@ def main(soda, cli):
         assert local_usage["premium_requests"] == 7
         assert local_usage["updated_at"] == 1_795_237_200_000
         verify_conversation(local, at, "private conversation A")
+        deny_scheduled_input(url, cookie, at)
         with aevents.open("a", encoding="utf-8") as appended:
             appended.write("\n")
         verify(http_reply(url, cookie, at), at, 243, 60, 100)
