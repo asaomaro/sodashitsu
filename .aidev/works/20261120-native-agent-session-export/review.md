@@ -24,3 +24,6 @@
 - T1 R1 [should] 64KiBの標準base64と終端空片を実JSONの返却型で検証できるようにした。 [conv:-]
 - T1 R1 [should] 作業メモの既存安全名に加え、固定版の転送で予約される COM0、LPT0 も拒否する。 [conv:-]
 - T1 R2 · 指摘0件。
+- T2 R1 [should] 固定版の最後の空白を検証時にだけ除き、原文とSHA-256を維持した。後続の完結行がある場合とU+0085を拒否する。 [conv:regression-negative-control]
+- T2 R1 [should] 64KiBの境界を横切るUTF-8文字の完結行と、次の窓まで続く未完行を実ファイルで観測した。 [conv:-]
+- T2 R2 · 指摘0件。

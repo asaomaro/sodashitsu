@@ -9,10 +9,11 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+serde = { workspace = true, features = ["derive"] }
 sha2 = { version = "=0.11.1", default-features = false }
 sodashitsu-persist = { workspace = true, features = ["io"] }
 

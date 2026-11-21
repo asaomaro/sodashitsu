@@ -2,6 +2,7 @@
 mod claude;
 mod codex;
 mod conversation;
+mod export;
 mod history;
 
 pub use history::ResumeRecord;

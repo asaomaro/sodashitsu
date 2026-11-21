@@ -41,9 +41,36 @@ impl Sources {
         session: &SessionId,
         cursor: Option<&Cursor>,
     ) -> Result<Option<Page>> {
+        let (mut result, partial) =
+            self.with_conversation_record(context, engine, session, |search, record| {
+                self.read_record(context, search, record, engine, session, cursor)
+            })?;
+        if let Some(page) = &mut result {
+            page.partial |= partial;
+        }
+        Ok(result)
+    }
+
+    pub(super) fn with_conversation_record<T>(
+        &self,
+        context: &Context,
+        engine: Engine,
+        session: &SessionId,
+        mut use_record: impl FnMut(&mut Search, Record<'_, '_>) -> Result<T>,
+    ) -> Result<(Option<T>, bool)> {
         context.ensure_live()?;
         let mut search = Search::default();
-        let mut output = match engine {
+        let mut read = |search: &mut Search, record: Record<'_, '_>| {
+            #[cfg(feature = "test-support")]
+            {
+                let action = self.after_conversation_open.lock().unwrap().take();
+                if let Some(action) = action {
+                    action(context);
+                }
+            }
+            use_record(search, record).map(Some)
+        };
+        let selected = match engine {
             Engine::Claude => {
                 let name = format!("{}.jsonl", session.as_str());
                 let name = Path::new(&name);
@@ -57,11 +84,13 @@ impl Sources {
                             action();
                         }
                     }
-                    Record::open(context, &mut search, &parent, name, metadata)?
-                        .map(|record| {
-                            self.read_record(context, &mut search, record, engine, session, cursor)
-                        })
-                        .transpose()?
+                    if let Some(record) =
+                        Record::open(context, &mut search, &parent, name, metadata)?
+                    {
+                        read(&mut search, record)?
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 }
@@ -71,20 +100,16 @@ impl Sources {
                 &mut search,
                 self.codex.as_deref(),
                 session.as_str(),
-                |search, record| {
-                    self.read_record(context, search, record, engine, session, cursor)
-                        .map(Some)
-                },
+                read,
             )?,
         };
         context.ensure_live()?;
-        if let Some(page) = &mut output {
-            page.partial |= search.partial;
-        } else if search.changed {
+        if selected.is_none() && search.changed {
             return Err(Error::new(Kind::IdentityChanged, Stage::Read));
         }
-        Ok(output)
+        Ok((selected, search.partial))
     }
+
     fn read_record(
         &self,
         context: &Context,
@@ -94,13 +119,6 @@ impl Sources {
         session: &SessionId,
         cursor: Option<&Cursor>,
     ) -> Result<Page> {
-        #[cfg(feature = "test-support")]
-        {
-            let action = self.after_conversation_open.lock().unwrap().take();
-            if let Some(action) = action {
-                action(context);
-            }
-        }
         let size = record.file.metadata().len;
         let offset = cursor.map_or(0, Cursor::offset);
         if offset > size {
