@@ -11,6 +11,18 @@ pub(in crate::runtime) struct Pending {
     pub(in crate::runtime) result: Result<Reply, Failure>,
 }
 
+pub(in crate::runtime) struct WsCommand {
+    pub(in crate::runtime) admission: std::sync::Arc<crate::runtime::lifecycle::RunSendGate>,
+    pub(in crate::runtime) target: Target,
+    pub(in crate::runtime) command: Command,
+    pub(in crate::runtime) scope: std::sync::Arc<super::BindingScope>,
+    pub(in crate::runtime) connection: super::ConnectionGrant,
+    pub(in crate::runtime) attachment: Option<crate::runtime::bridge::realm::WeakActor>,
+    pub(in crate::runtime) deadline: std::time::Instant,
+}
+
+pub(super) type WsResult = crate::runtime::agents::Result<Result<Reply, Failure>>;
+
 pub(super) struct Registry {
     management_port: u16,
     apps: Vec<App>,

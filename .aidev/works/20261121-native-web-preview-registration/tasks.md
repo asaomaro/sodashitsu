@@ -28,7 +28,7 @@
       依存: T1
       AC: AC1, AC2
       点検: 既存の接続資格で現在paneを選ぶ。旧run資格、別pane、現在runから旧IDを操作しても状態と容量が変わらないことを確認する。ペイン自体の停止・再開・削除で候補と枠を回収する。CLIの停止・削除は一覧の世代を使い、置換された後の旧世代を送れば固定エラーを返す。
-- [ ] T3: ローカルの通常WSと機器TerminalClientの現在scopeから同じ候補を扱う。
+- [x] T3: ローカルの通常WSと機器TerminalClientの現在scopeから同じ候補を扱う。
       対象: `crates/server/src/runtime/ws`、 `runtime/bridge/dispatch.rs::path_allowed`、 `runtime/panes/mod.rs::Hub`、 `runtime/panes/work_binding.rs::BindingScope::publish_run` とWSで使う接続照合。 [調査A2・A3](research.md#実装アンカー)
       依存: T2
       AC: AC2, AC3

@@ -31,6 +31,8 @@ mod pane_question_socket;
 mod pane_question_ws;
 #[path = "pane_questions.rs"]
 mod pane_questions;
+#[path = "preview_ws.rs"]
+mod preview_ws;
 #[path = "agent_resume_ws.rs"]
 mod resume_ws;
 #[path = "subagent_reports.rs"]

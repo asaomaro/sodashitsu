@@ -25,6 +25,8 @@ mod conversation;
 #[cfg(target_os = "linux")]
 mod history;
 #[cfg(target_os = "linux")]
+mod preview;
+#[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
 mod transfer;
@@ -108,6 +110,14 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentResume,
     #[cfg(target_os = "linux")]
+    PreviewRegister,
+    #[cfg(target_os = "linux")]
+    PreviewList,
+    #[cfg(target_os = "linux")]
+    PreviewStop,
+    #[cfg(target_os = "linux")]
+    PreviewRemove,
+    #[cfg(target_os = "linux")]
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
@@ -147,6 +157,19 @@ enum Method {
     SchedulesSubscribe,
     #[cfg(target_os = "linux")]
     SchedulesUnsubscribe,
+}
+#[cfg(target_os = "linux")]
+impl Method {
+    fn preview(&self) -> Option<sodashitsu_protocol::web_preview::Method> {
+        use sodashitsu_protocol::web_preview::Method as Preview;
+        match self {
+            Self::PreviewRegister => Some(Preview::Register),
+            Self::PreviewList => Some(Preview::List),
+            Self::PreviewStop => Some(Preview::Stop),
+            Self::PreviewRemove => Some(Preview::Remove),
+            _ => None,
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -277,6 +300,22 @@ type HistoryReply = ();
 async fn next_history(_pending: &mut Option<HistoryPending>) -> HistoryReply {
     #[cfg(target_os = "linux")]
     return history::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type PreviewPending = preview::Pending;
+#[cfg(not(target_os = "linux"))]
+type PreviewPending = ();
+#[cfg(target_os = "linux")]
+type PreviewReply = preview::Reply;
+#[cfg(not(target_os = "linux"))]
+type PreviewReply = ();
+
+async fn next_preview(_pending: &mut Option<PreviewPending>) -> PreviewReply {
+    #[cfg(target_os = "linux")]
+    return preview::next(_pending).await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -614,6 +653,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut preview: Option<PreviewPending> = None;
     let mut history: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     #[cfg(target_os = "linux")]
@@ -642,6 +682,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        Preview(PreviewReply),
         History(HistoryReply),
         Transfer(TransferReply),
         Schedules(Option<u64>),
@@ -715,6 +756,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                value=next_preview(&mut preview)=>Event::Preview(value),
                 value=next_history(&mut history)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
@@ -752,6 +794,17 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     .is_err()
                 {
                     break;
+                }
+            }
+            Event::Preview(_reply) => {
+                #[cfg(target_os = "linux")]
+                if preview::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    // A Close write could flush a candidate reply whose grant has ended.
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
                 }
             }
             Event::History(_reply) => {
@@ -870,6 +923,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Message::Close(_) => {
                         drop(questions.take());
                         drop(conversation.take());
+                        drop(preview.take());
                         drop(history.take());
                         drop(transfer.take());
                         #[cfg(target_os = "linux")]
@@ -1035,6 +1089,21 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         Ok(pending) => conversation = Some(pending),
                         Err((id, error)) => {
                             if conversation::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(method) = request.method.preview() {
+                    match preview::start(request, method, &preview, &shared, &lease) {
+                        Ok(pending) => preview = Some(pending),
+                        Err((id, error)) => {
+                            if preview::reject(id, error, &mut socket, &shared, &mut lease)
                                 .await
                                 .is_err()
                             {
@@ -1214,6 +1283,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     }
     drop(questions.take());
     drop(conversation.take());
+    drop(preview.take());
     drop(history.take());
     drop(transfer.take());
     #[cfg(target_os = "linux")]

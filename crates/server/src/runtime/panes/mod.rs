@@ -11,12 +11,20 @@ mod owner;
 #[cfg(target_os = "linux")]
 mod preview;
 #[cfg(target_os = "linux")]
-pub(super) use preview::Pending as PendingPreview;
+pub(super) use preview::{Pending as PendingPreview, WsCommand as WsPreview};
 #[cfg(all(test, target_os = "linux"))]
-#[derive(Default)]
 pub(super) struct PreviewPublication {
+    point: PreviewTestPoint,
     pub(super) ready: tokio::sync::Notify,
     pub(super) resume: tokio::sync::Notify,
+    pub(super) admission: std::sync::OnceLock<Arc<super::lifecycle::RunSendGate>>,
+}
+#[cfg(all(test, target_os = "linux"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreviewTestPoint {
+    BeforeCommit,
+    BeforePublication,
+    BeforeFlush,
 }
 #[cfg(target_os = "linux")]
 mod question;
@@ -161,6 +169,8 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
+    #[cfg(target_os = "linux")]
+    PreviewWs(WsPreview, oneshot::Sender<preview::WsResult>),
     #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
@@ -420,9 +430,27 @@ impl Hub {
             .unwrap_or(Err(Failure::Unavailable))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_ws(&self, request: WsPreview) -> preview::WsResult {
+        use super::agents::Failure;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::PreviewWs(request, reply))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        receive.await.map_err(|_| Failure::Cancelled)?
+    }
+
     #[cfg(all(test, target_os = "linux"))]
-    pub(super) fn preview_publication_fixture(&self) -> Arc<PreviewPublication> {
-        let fixture = Arc::new(PreviewPublication::default());
+    pub(super) fn preview_fixture(&self, point: PreviewTestPoint) -> Arc<PreviewPublication> {
+        let fixture = Arc::new(PreviewPublication {
+            point,
+            ready: Default::default(),
+            resume: Default::default(),
+            admission: Default::default(),
+        });
         assert!(
             self.preview_publication
                 .lock()
@@ -434,9 +462,23 @@ impl Hub {
     }
 
     #[cfg(all(test, target_os = "linux"))]
-    pub(super) async fn before_preview_publication(&self) {
-        let fixture = self.preview_publication.lock().unwrap().take();
+    pub(super) async fn pause_preview(
+        &self,
+        point: PreviewTestPoint,
+        admission: Option<&Arc<super::lifecycle::RunSendGate>>,
+    ) {
+        let fixture = {
+            let mut slot = self.preview_publication.lock().unwrap();
+            if slot.as_ref().is_some_and(|fixture| fixture.point == point) {
+                slot.take()
+            } else {
+                None
+            }
+        };
         if let Some(fixture) = fixture {
+            if let Some(admission) = admission {
+                assert!(fixture.admission.set(admission.clone()).is_ok());
+            }
             fixture.ready.notify_one();
             fixture.resume.notified().await;
         }

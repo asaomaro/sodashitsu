@@ -809,6 +809,26 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::PreviewWs(request, reply) => {
+                if !reply.is_closed() {
+                    let result = request.scope.publish_run(
+                        &request.connection,
+                        request.attachment.as_ref(),
+                        || {
+                            let _admitted = request
+                                .admission
+                                .lock_open()
+                                .ok_or(crate::runtime::agents::Failure::Cancelled)?;
+                            if std::time::Instant::now() >= request.deadline {
+                                return Err(crate::runtime::agents::Failure::Cancelled);
+                            }
+                            Ok(self.preview_command(request.target, request.command))
+                        },
+                    );
+                    let _ = reply.send(result);
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::ProjectInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()

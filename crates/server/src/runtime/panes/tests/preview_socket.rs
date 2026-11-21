@@ -37,7 +37,9 @@ async fn preview_socket_returns_stale_before_any_bytes_if_the_run_retires_after_
     let secret = f.secret();
     let (address, mut request) = child_scope(&f.server, &secret, f.pane).await;
     request.operation = pane_invocation::Operation::Preview(Command::List);
-    let gate = shared.panes.preview_publication_fixture();
+    let gate = shared
+        .panes
+        .preview_fixture(crate::runtime::panes::PreviewTestPoint::BeforePublication);
     let response = send_invocation(&address, &request.encode()).await;
     timeout(Duration::from_secs(1), gate.ready.notified())
         .await

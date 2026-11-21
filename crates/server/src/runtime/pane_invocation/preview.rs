@@ -36,7 +36,13 @@ pub(super) async fn serve(
             return;
         };
         #[cfg(test)]
-        shared.panes.before_preview_publication().await;
+        shared
+            .panes
+            .pause_preview(
+                crate::runtime::panes::PreviewTestPoint::BeforePublication,
+                None,
+            )
+            .await;
         let mut remaining = bytes.as_slice();
         while !remaining.is_empty() {
             if outbound.writable().await.is_err() {
