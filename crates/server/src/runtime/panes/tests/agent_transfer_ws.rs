@@ -246,3 +246,34 @@ async fn agent_transfer_socket_does_not_publish_a_prepared_chunk_to_a_revoked_co
     available(&f, 4).await;
     f.finish().await;
 }
+
+#[tokio::test]
+async fn agent_transfer_socket_receives_its_deadline_while_actual_io_still_owns_the_slot() {
+    let (f, _, _) = fixture().await;
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let entered = Arc::new(Notify::new());
+    let (release, waiting) = std::sync::mpsc::channel();
+    let sources = Sources::new(Some(f.root.clone()), None, None);
+    sources.after_conversation_open_for_test({
+        let entered = entered.clone();
+        move |_| {
+            entered.notify_one();
+            let _ = waiting.recv_timeout(WAIT);
+        }
+    });
+    f.server.shared.agent_usage.fixture_sources(sources);
+    tokio::time::pause();
+    let waiting = socket.send_call(BEGIN, Some(params(&f))).await;
+    entered.notified().await;
+    tokio::time::advance(crate::runtime::work_transfer::START_TIME + Duration::from_secs(1)).await;
+    rejected(socket.reply(waiting).await, "transfer_timeout");
+    assert_eq!(f.server.shared.work_transfer.available_for_test(), 3);
+    assert_eq!(socket.call("ping", None).await["result"]["pong"], true);
+    assert!(begin(&mut socket, &f).await.is_string());
+    assert_eq!(f.server.shared.work_transfer.available_for_test(), 2);
+    release.send(()).unwrap();
+    available(&f, 3).await;
+    tokio::time::resume();
+    socket.close().await;
+    f.finish().await;
+}

@@ -1,4 +1,4 @@
-use super::{BoundedFile, Record, Search, Sources, claude, codex};
+use super::{BoundedFile, FILE_BYTES, Record, Search, Sources, claude, codex};
 use crate::conversation;
 use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
@@ -41,10 +41,13 @@ impl Sources {
         session: &SessionId,
         cursor: Option<&Cursor>,
     ) -> Result<Option<Page>> {
-        let (mut result, partial) =
-            self.with_conversation_record(context, engine, session, |search, record| {
-                self.read_record(context, search, record, engine, session, cursor)
-            })?;
+        let (mut result, partial) = self.with_conversation_record(
+            context,
+            engine,
+            session,
+            FILE_BYTES,
+            |search, record| self.read_record(context, search, record, engine, session, cursor),
+        )?;
         if let Some(page) = &mut result {
             page.partial |= partial;
         }
@@ -56,6 +59,7 @@ impl Sources {
         context: &Context,
         engine: Engine,
         session: &SessionId,
+        maximum: u64,
         mut use_record: impl FnMut(&mut Search, Record<'_, '_>) -> Result<T>,
     ) -> Result<(Option<T>, bool)> {
         context.ensure_live()?;
@@ -87,6 +91,7 @@ impl Sources {
                     if let Some(record) =
                         Record::open(context, &mut search, &parent, name, metadata)?
                     {
+                        record.verify_size(maximum)?;
                         read(&mut search, record)?
                     } else {
                         None
@@ -100,6 +105,7 @@ impl Sources {
                 &mut search,
                 self.codex.as_deref(),
                 session.as_str(),
+                maximum,
                 read,
             )?,
         };

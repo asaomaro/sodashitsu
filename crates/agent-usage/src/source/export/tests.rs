@@ -316,3 +316,26 @@ async fn completed_multibyte_record_spans_windows_and_omits_a_long_incomplete_li
     })
     .await;
 }
+
+#[tokio::test]
+async fn oversized_codex_candidate_is_rejected_before_reading_an_invalid_header() {
+    let home = Temporary::new();
+    let newest = real_record(&home, Engine::Codex);
+    let file = fs::File::create(&newest).unwrap();
+    file.set_len(TRANSCRIPT_BYTES + 1).unwrap();
+    drop(file);
+    let older = newest.parent().unwrap().with_file_name("19");
+    fs::create_dir(&older).unwrap();
+    fs::write(
+        older.join(format!("rollout-2026-11-19T00-00-00-{SESSION}.jsonl")),
+        codex(),
+    )
+    .unwrap();
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let result = sources.export(context, &request(Engine::Codex), &mut io::sink());
+        assert!(matches!(result, Err(error) if error.kind == Kind::TooLarge));
+        Ok(())
+    })
+    .await;
+}

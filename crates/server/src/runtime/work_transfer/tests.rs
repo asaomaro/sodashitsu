@@ -85,6 +85,16 @@ fn failed<T>(result: Result<T>, expected: Failure) {
     assert_eq!(result.err(), Some(expected));
 }
 
+async fn slots(broker: &Broker, expected: usize) {
+    time::timeout(TEST_WAIT, async {
+        while broker.slots.available_permits() != expected {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn transfer_file_is_anonymous_and_visible_to_its_only_connection() {
     let f = AgentHttpFixture::new().await;
@@ -196,10 +206,13 @@ async fn transfer_capacity_retains_disconnected_real_capture_until_physical_sett
             .bytes,
         RECORD
     );
-    assert!(!pending.is_finished());
+    failed(
+        time::timeout(TEST_WAIT, pending).await.unwrap().unwrap(),
+        agents::Failure::Unauthorized.into(),
+    );
+    assert_eq!(broker.slots.available_permits(), 0);
     release.send(()).unwrap();
-    failed(pending.await.unwrap(), agents::Failure::Unauthorized.into());
-    assert_eq!(broker.slots.available_permits(), 1);
+    slots(broker, 1).await;
     let next = register(broker, &active).await;
     assert_ne!(next, ids[0]);
     drop(active_lease);
@@ -215,8 +228,7 @@ async fn transfer_deadlines_keep_real_read_ownership_and_prioritize_session_expi
         let id = register(broker, &active).await;
         time::pause();
         if expiry_first {
-            let mut registered = broker.transfers.lock().unwrap();
-            registered.get_mut(&id).unwrap().expires = Instant::now() + Duration::from_secs(2);
+            time::advance(LIFETIME - Duration::from_secs(2)).await;
         }
         let (hold, entered, release) = pause();
         *broker.pause_read.lock().unwrap() = Some(hold);
@@ -231,14 +243,21 @@ async fn transfer_deadlines_keep_real_read_ownership_and_prioritize_session_expi
         });
         entered.await.unwrap();
         time::advance(Duration::from_secs(5)).await;
-        assert!(!pending.is_finished(), "still owns the blocked read");
-        release.send(()).unwrap();
         let code = if expiry_first {
             agents::Failure::NotFound.into()
         } else {
             Failure::TimedOut
         };
-        failed(pending.await.unwrap(), code);
+        failed(
+            time::timeout(TEST_WAIT, pending).await.unwrap().unwrap(),
+            code,
+        );
+        assert_eq!(broker.pool.in_flight(), 1);
+        assert_eq!(broker.slots.available_permits(), CAPACITY as usize - 1);
+        release.send(()).unwrap();
+        if expiry_first {
+            slots(broker, CAPACITY as usize).await;
+        }
         time::resume();
         drop(lease);
         f.finish().await;
@@ -273,10 +292,13 @@ async fn transfer_start_deadline_discards_unregistered_snapshot_after_physical_c
     time::advance(Duration::from_secs(11)).await;
     assert_eq!(broker.slots.available_permits(), CAPACITY as usize - 1);
     assert!(broker.transfers.lock().unwrap().is_empty());
-    assert!(!pending.is_finished());
+    failed(
+        time::timeout(TEST_WAIT, pending).await.unwrap().unwrap(),
+        Failure::TimedOut,
+    );
+    assert_eq!(broker.slots.available_permits(), CAPACITY as usize - 1);
     release.send(()).unwrap();
-    failed(pending.await.unwrap(), Failure::TimedOut);
-    assert_eq!(broker.slots.available_permits(), CAPACITY as usize);
+    slots(broker, CAPACITY as usize).await;
     assert!(broker.transfers.lock().unwrap().is_empty());
     time::resume();
     assert!(!register(broker, &active).await.is_nil());

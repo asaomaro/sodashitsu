@@ -284,7 +284,7 @@ impl Broker {
         let id = sodashitsu_domain::new_id().map_err(|_| agents::Failure::Internal)?;
         let files = self.files.clone();
         let snapshot = self
-            .io(owner, scope, deadline, move |context| {
+            .snapshot_io(owner, scope, deadline, move |context| {
                 let directory = files
                     .checked_parent(context)
                     .map_err(|_| PersistError::new(Kind::ParentChanged, Stage::Prepare))?;
@@ -448,7 +448,7 @@ impl Broker {
         #[cfg(test)]
         let pause = self.pause_read.lock().unwrap().take();
         let result = self
-            .io(
+            .snapshot_io(
                 owner,
                 None,
                 deadline.min(registered.expires),
@@ -505,7 +505,7 @@ impl Broker {
         .ok_or(agents::Failure::Internal)?
     }
 
-    async fn io<T: Send + 'static>(
+    async fn snapshot_io<T: Send + 'static>(
         &self,
         owner: &Owner,
         scope: Option<&BindingScope>,
@@ -539,23 +539,18 @@ impl Broker {
             outcome = &mut wait => {
                 return match outcome {
                     Outcome::Finished(result) => result.map_err(persist),
-                    Outcome::TimedOut(_) | Outcome::Cancelled(_) => {
-                        cancel.settled().await;
-                        Err(Failure::TimedOut)
-                    }
+                    Outcome::TimedOut(_) | Outcome::Cancelled(_) => Err(Failure::TimedOut),
                     Outcome::CommitInProgress(pending) => {
+                        // Snapshot I/O cannot commit a public write.
                         let _ = pending.wait().await;
                         Err(agents::Failure::Internal.into())
                     }
                 };
             },
         };
+        // The worker owns the snapshot/file and its permit. Returning the
+        // error releases the waiting WS, while the actual I/O retains them.
         cancel.cancel();
-        let outcome = wait.await;
-        if let Outcome::CommitInProgress(pending) = outcome {
-            let _ = pending.wait().await;
-        }
-        cancel.settled().await;
         Err(stop)
     }
 }

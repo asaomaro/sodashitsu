@@ -294,6 +294,13 @@ impl<'a, 'op> Record<'a, 'op> {
         )
     }
 
+    fn verify_size(&self, maximum: u64) -> Result<()> {
+        if self.file.metadata().len > maximum {
+            return Err(Error::new(Kind::TooLarge, sodashitsu_persist::Stage::Read));
+        }
+        Ok(())
+    }
+
     fn still_named(&self, context: &Context, search: &mut Search) -> Result<bool> {
         still_named(
             context,

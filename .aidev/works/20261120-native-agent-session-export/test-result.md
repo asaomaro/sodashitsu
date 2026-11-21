@@ -57,3 +57,51 @@ after: test result: ok. 13 passed; 0 failed
 ```text
 ok isolated OpenSSH: A/B Claude and B Codex snapshots, complete bytes and SHA-256, stale chunk and old ID rejected
 ```
+
+## 物理アタッチの負対照
+
+BのWSとセッションを有効にしたまま、実Peerだけを切断した。アタッチの終了通知を待つ処理と、開始結果を登録する最後の物理アタッチ確認だけを外した版では、受付試験が期待する `authentication_required` が欠落し、別の試験は実I/Oの取消が届かずタイムアウトした。キュー済み応答を閉鎖処理で流さない別のWSリース試験は、両処理を外した場合も通過した。二箇所の確認を戻し、ファイルが候補のコミットと一致することを確認した。
+
+```text
+physical acceptance: left: Null, right: {"code": "authentication_required"}
+physical I/O cancellation: Elapsed(())
+test result: FAILED. 1 passed; 2 failed
+```
+
+## 配布用のコミットから別作業ツリーで検証
+
+配布候補 `c6c40a2a` を外部作業ツリーへ完全なコミットIDで展開し、利用状況と会話記録39件、永続部品74件、プロトコル79件、サーバーライブラリー953件、runtime結合7件が通過した。標準テストの既存除外は9件。releaseのA/B実OpenSSH、fmt、外部の追跡ソースに差分が無いことを確認した。
+
+Codexの実通信を追加した `9dfe581f` に展開し直し、外部のreleaseでA/B ClaudeとB Codexを復元した。前の候補から製品コードの変更はなく、同じバイナリー契約を再利用した。両候補でsmokeが通過し、外部の追跡ソースは変更されなかった。
+
+```text
+c6c40a2a: test result: ok. 953 passed; 0 failed; 9 ignored
+c6c40a2a: test result: ok. 7 passed; 0 failed
+c6c40a2a: smoke: pass (exit 0, 5 本)
+9dfe581f: ok isolated OpenSSH: A/B Claude and B Codex snapshots, complete bytes and SHA-256, stale chunk and old ID rejected
+9dfe581f: smoke: pass (exit 0, 3 本)
+```
+
+## 受け入れの確認
+
+| 受入基準 | 結果 | 観測 |
+| --- | --- | --- |
+| AC1 | PASS | 固定版のClaude・Codexの主会話とメモ、サイズ32MiBと1バイト超、異なる会話ID、完結行、実SHA-256を観測した。 |
+| AC2 | PASS | 実WSの複数片を復元し、末尾空片と範囲外、元を差し替えた後の再読取り、個別メモを検証した。 |
+| AC3 | PASS | 同一ログインの別WS、期限の優先、確定前の報告変更と失効、送信受付失敗・フラッシュ失敗、実I/Oの回収順と容量を個別に観測した。 |
+| AC4 | PASS | AとBを物理OpenSSHでつなぎ、同じ会話IDの別々の本文とダイジェストを照合した。旧応答を止め、新しい接続で旧IDを拒否し、作成し直したスナップショットを復元した。 |
+
+隔離した二台のサーバープロセス・状態ルート・HOMEと、標準のOpenSSHクライアントを使った。正規の `sodactl agent report-hook` を実PTYから呼び出し、試験形式のClaude/Codex記録の実ファイルを読み取った。実アカウント、既存の利用者の状態、後続の受信側登録とVueの表示は今回の対象に含めていない。
+
+## 最終レビューR1の回帰
+
+Codexの最新候補に、サイズ32MiB+1かつ先頭が有効なJSONLでない実ファイルを置き、古い同IDの候補には正しい記録を置いた。以前のコードは先頭を読んで古い候補に進み、上限エラーのアサーションが失敗した。修正後は最新候補の実FDを開いた直後に上限を確認し、先頭を読む前に `TooLarge` を返した。現在の本文と利用状況の既存の探索も同じクレートの試験で確認した。
+
+WSの期限試験では実FDを開いた後で作業を止め、開始の期限を進めた。以前のコードは作業の解放を待って返信し、返信時点で枠が既に4に戻っていた（試験の期待は3）。修正後は停止した作業が枠を持ったまま `transfer_timeout` が届き、同じWSで別の書き出しを開始できる。読み取り中に4秒の要求期限だけが先ならタイムアウト、5分の転送期限が先なら対象無しが、いずれも実I/Oを解放する前に返る。実I/Oの容量・FDは実作業の終了まで保持された。
+
+```text
+Codex before: FAILED. 0 passed; 1 failed
+WS before: assertion left 4, right 3, FAILED. 0 passed; 1 failed
+agent usage: test result: ok. 40 passed; 0 failed
+server transfer: test result: ok. 14 passed; 0 failed
+```

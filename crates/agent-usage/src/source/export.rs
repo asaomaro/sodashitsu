@@ -30,8 +30,12 @@ impl Sources {
     ) -> Result<Option<Manifest>> {
         let id = request.session_id.to_string();
         let session = SessionId::parse(&id).ok_or_else(invalid_record)?;
-        let (manifest, _) =
-            self.with_conversation_record(context, request.engine, &session, |search, record| {
+        let (manifest, _) = self.with_conversation_record(
+            context,
+            request.engine,
+            &session,
+            TRANSCRIPT_BYTES,
+            |search, record| {
                 let file = &record.file;
                 let mut manifest = capture(context, request, &id, file, destination)?;
                 if request.engine == Engine::Claude {
@@ -43,7 +47,8 @@ impl Sources {
                     return Err(Error::new(Kind::IdentityChanged, Stage::Read));
                 }
                 Ok(manifest)
-            })?;
+            },
+        )?;
         Ok(manifest)
     }
 }
@@ -56,9 +61,6 @@ fn capture(
     destination: &mut impl Write,
 ) -> Result<Manifest> {
     let size = file.metadata().len;
-    if size > TRANSCRIPT_BYTES {
-        return Err(Error::new(Kind::TooLarge, Stage::Read));
-    }
     let mut offset = 0;
     let mut line = Vec::new();
     let mut transcript = Transcript::new(request.engine, session);

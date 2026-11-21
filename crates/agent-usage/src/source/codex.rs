@@ -1,4 +1,4 @@
-use super::{ParentDir, Record, Search, record_metadata, unavailable};
+use super::{FILE_BYTES, ParentDir, Record, Search, record_metadata, unavailable};
 use crate::{codex_session_matches, parse_codex};
 use sodashitsu_persist::{Result, operation::Context};
 use sodashitsu_protocol::{
@@ -53,6 +53,7 @@ fn read_candidate<T>(
     parent: &ParentDir<'_>,
     name: &Path,
     session: &str,
+    maximum: u64,
     read: &mut impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
     let Some(metadata) = record_metadata(context, search, parent, name)? else {
@@ -61,6 +62,7 @@ fn read_candidate<T>(
     let Some(record) = Record::open(context, search, parent, name, metadata)? else {
         return Ok(None);
     };
+    record.verify_size(maximum)?;
     let header_size = metadata.len.min(HEADER_BYTES) as usize;
     let Some(header) = search.window(context, &record.file, 0, header_size)? else {
         return Ok(None);
@@ -153,9 +155,14 @@ pub(super) fn read(
     root: Option<&Path>,
     session: &str,
 ) -> Result<Reading> {
-    Ok(visit(context, search, root, session, |search, record| {
-        read_usage(context, search, record)
-    })?
+    Ok(visit(
+        context,
+        search,
+        root,
+        session,
+        FILE_BYTES,
+        |search, record| read_usage(context, search, record),
+    )?
     .unwrap_or_else(unavailable))
 }
 
@@ -164,6 +171,7 @@ pub(super) fn visit<T>(
     search: &mut Search,
     root: Option<&Path>,
     session: &str,
+    maximum: u64,
     mut read: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
     if !uuid_name(session) {
@@ -176,9 +184,15 @@ pub(super) fn visit<T>(
             .rev()
             .filter(|name| candidate_name(name, &suffix))
         {
-            if let Some(result) =
-                read_candidate(context, search, day, Path::new(name), session, &mut read)?
-            {
+            if let Some(result) = read_candidate(
+                context,
+                search,
+                day,
+                Path::new(name),
+                session,
+                maximum,
+                &mut read,
+            )? {
                 return Ok(Some(result));
             }
         }

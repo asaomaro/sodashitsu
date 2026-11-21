@@ -182,16 +182,19 @@ async fn agent_transfer_reclaims_idle_and_cancels_physical_io_when_only_b_attach
     })
     .await
     .unwrap();
-    assert!(
-        !pending.is_finished(),
-        "active I/O keeps the fourth slot unreturned"
-    );
-    release.send(()).unwrap();
     assert_eq!(
-        pending.await.unwrap().err(),
-        Some(Failure::Agent(agents::Failure::Unauthorized))
+        timeout(WAIT, pending).await.unwrap().unwrap().err(),
+        Some(Failure::Agent(agents::Failure::Unauthorized)),
     );
-    assert_eq!(broker.available_for_test(), 4);
+    assert_eq!(broker.available_for_test(), 3);
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while broker.available_for_test() != 4 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
     assert!(shared.clients.is_live_connection(&connection));
     drop(socket);
     timeout(WAIT, server).await.unwrap().unwrap();
