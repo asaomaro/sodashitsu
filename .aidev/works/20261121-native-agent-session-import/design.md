@@ -21,7 +21,7 @@
 - `runtime/ws/transfer.rs` は通常認証とTerminalClientを通し、転送用の応答を接続有効性の下で受け付ける。 `runtime/work_transfer.rs::{Owner,Broker}` が共有枠と接続の寿命、`crates/persist/src/operation.rs` が準備中の取消と受付後の効果を保持する。
 - `runtime/ws.rs::client_message_bytes` と `runtime/machines/proxy/websocket.rs::check_browser_input` は通常上限と機能別の例外を持つ。中継テキストはメソッドを判定できる。
 - `runtime/panes/source.rs::{workspace_version,with_workspace_epochs}` や `runtime/work_binding/transaction.rs::Project::pin` で、設定版を固定して実PJを再確認できる。 `runtime/work_binding/memory/directory.rs::{Area,AreaWitness}` は、設定PJの下で所有者・モードと各物理ディレクトリーを検査する。
-- `crates/persist/src/{file.rs,atomic.rs}` の `initialize_child_inner` と `PreparedWrite::commit_with_final_check` は、それぞれ一時名の照合と作成専用のrename、成功・不明の公開状態の処理を持つ。`crates/workspace-files/src/fs.rs::{managed_root,managed_edit_path,read_inner}` は `.soda-tmp-` を除外し、`.soda` を編集から保護する。短い案内を既存の `POST /api/v1/files/read` で読める。
+- `crates/persist/src/{file.rs,atomic.rs}` の `initialize_child_inner` と `PreparedWrite::commit_with_final_check` は、それぞれ一時名の照合と作成専用のrename、成功・不明の公開状態の処理を持つ。`crates/workspace-files/src/fs.rs::{managed_root,managed_edit_path,read_inner}` は `.soda-tmp-` を除外し、`.soda` をスコープ付きエージェント編集から保護する。短い案内を既存の `POST /api/v1/files/read` で読める。
 
 ## インターフェース / データ構造
 

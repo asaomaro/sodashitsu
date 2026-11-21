@@ -89,3 +89,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 974 filtered out
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## T5 · 通常WSと選択中の中継
+
+通常WSの実サーバー結合5件と実中継の入力フィルター1件が成功。両エンジンの上限片、別WS所有者と不正位置、完成物の既存HTTP確認、PJ設定の変更、同期失敗、公開後完了返信の喪失、他メソッドの大きな入力を観測した。実OpenSSHの悪い片と最大長の確認はT6。

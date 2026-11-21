@@ -26,7 +26,7 @@
       依存: T1, T2, T3
       AC: AC2, AC3
       点検: 状態・期限・所有を独立点検。正しい位置への再送、急いだ完了後の継続、開始10秒・片4秒・完了30秒と転送の5分期限のうち先に到達した期限による異なる応答、実I/O後の失敗と索引、取消した実I/Oの回収前の5件目拒否と実回収後の新規受付、共有枠に検証済み書き出しを含む試験。確定済み処理の結果は参照の欠落で放棄しない。
-- [ ] T5: 通常WSとA中継Bの入力・返信経路を結線する。
+- [x] T5: 通常WSとA中継Bの入力・返信経路を結線する。
       対象: `runtime/ws.rs`、`runtime/ws/transfer.rs`、`runtime/http.rs`、`runtime/http/machines/relay.rs`、`runtime/machines/proxy/websocket.rs`、実WSの結合fixture。 [WSの契約](design.md#インターフェース--データ構造)
       依存: T4
       AC: AC1, AC2, AC3, AC4
@@ -35,4 +35,4 @@
       対象: `scripts/smoke` の既存agent-session-export fixture、`docs/agent-reports.md`、 `test-result.md`。 [隔離実機の確認](design.md#受け入れ基準との対応)
       依存: T5
       AC: AC1, AC2, AC3, AC4
-      点検: crossで確認する。別作業ツリーのコミットからreleaseを作り、Bの保存とAの非保存、Bの全片検証後で公開受付直前に到達した通知を待って物理Peerを切り、再選択したBで旧IDの要求拒否と公開済みの件数不変を別々に観測する。
+      点検: crossで確認する。別作業ツリーのコミットからreleaseを作る。A→Bの実SSHフレームで最大の正しい片を通し、同じ大きさの他メソッドと非canonical片がBに届かないことを観測する。Bの保存とAの非保存を確認し、Bの全片検証後で公開受付直前に到達した通知を待って物理Peerを切り、再選択したBで旧IDの要求拒否と公開済みの件数不変を別々に観測する。

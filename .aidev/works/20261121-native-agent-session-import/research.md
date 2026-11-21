@@ -22,7 +22,7 @@
 - `agent-usage/src/source/export.rs::Transcript` は容量制限のあるJSONLを読み、記録バイトを保ってSHA-256を出す。Claudeの該当ID、Codexの最初のsession_metaと各同種行を照合する。書き出しは改行の無い末尾を捨てる。受取りは宣言された範囲を全部検証し、末尾が欠けていれば拒否する。
 - `runtime/panes/source.rs::{observe_workspace,with_workspace_epochs}` は設定済みPJと更新世代を固定できる。 `runtime/work_binding/transaction.rs::Project` と `sodashitsu_workspace_files::{project_instance,open_project}` はstatとstable handleを照合する。 `runtime/work_binding/memory/directory.rs::Area` は公開先の親三層をnofollowで開き、所有者・モード・各ディレクトリーの同一性を確かめる。
 - `persist/src/file.rs::initialize_child_inner` は完全な段階的な同梱ファイルを持たない空のディレクトリーを公開する。 `persist/src/atomic.rs::PreparedWrite` はファイル一つの非上書き公開、最後の前検査、確定済み・不明の効果を扱う。ここで使われるディレクトリーFD、 `RENAME_NOREPLACE`、 `Context` の公開状態を、複数の完成ファイルを含むディレクトリーに適用できる。
-- `workspace-files/src/fs.rs::{read,read_inner,managed_root,managed_edit_path}` は `.soda` の読取りと `.soda-tmp-` の除外を区別する。既存PJ APIで短い案内ファイルを再取得することで、公開応答を失った場合の確認ができる。32MiB転送本体を既存のテキスト閲覧の上限に収める必要はない。
+- `workspace-files/src/fs.rs::{read,read_inner,managed_root,managed_edit_path}` は `.soda` の読取りと `.soda-tmp-` の除外を区別し、エージェントのスコープ付き編集には別の制限を持つ。既存PJ APIで短い案内ファイルを再取得することで、公開応答を失った場合の確認ができる。32MiB転送本体を既存のテキスト閲覧の上限に収める必要はない。
 - 隔離したディレクトリーで、既に中身のある公開先への `RENAME_NOREPLACE` はEEXISTを返し、先行ファイルと準備済みファイルの両方を保持した。未使用の名前ではrename後に完成した二ファイルを観測し、準備名は消えた。
 
 ## 設計への申し送り

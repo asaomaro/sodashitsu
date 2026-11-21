@@ -60,7 +60,7 @@ async fn begin(socket: &mut Socket, f: &AgentHttpFixture) -> Value {
     reply["result"]["id"].clone()
 }
 
-async fn logout(f: &AgentHttpFixture, cookie: &str) {
+pub(super) async fn logout(f: &AgentHttpFixture, cookie: &str) {
     let response = f
         .client
         .post(format!("{}/api/v1/logout", f.server.url()))

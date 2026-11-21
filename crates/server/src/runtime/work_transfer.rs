@@ -232,6 +232,30 @@ impl Broker {
     }
 
     #[cfg(test)]
+    pub(in crate::runtime) fn fail_upload_sync_for_test(&self) {
+        self.fail_upload_sync
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_import_finish_for_test(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (pause, entered, release) = tests::pause();
+        assert!(
+            self.pause_upload_finish
+                .lock()
+                .unwrap()
+                .replace(pause)
+                .is_none()
+        );
+        (entered, release)
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn available_for_test(&self) -> usize {
         self.slots.available_permits()
     }

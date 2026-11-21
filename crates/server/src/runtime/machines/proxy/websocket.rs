@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::{
     bridge::mux::PhysicalWrite,
-    ws::{FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, is_question_response},
+    ws::{FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, is_large_relay_input},
 };
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
 use futures_util::{Sink, SinkExt, Stream, StreamExt, future::poll_fn};
@@ -21,19 +21,23 @@ const INPUT_BYTES: usize = 16 * 1024;
 pub(in crate::runtime) const PROTOCOL: &str = "soda.v1";
 
 pub(in crate::runtime) fn websocket_input_bytes(scope: &Scope) -> usize {
-    if scope
-        .capabilities()
-        .iter()
-        .any(|cap| cap == PANE_QUESTIONS_CAPABILITY)
-    {
-        QUESTION_RESPONSE_BYTES
+    use sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES;
+    if allows_questions(scope) {
+        QUESTION_RESPONSE_BYTES.max(IMPORT_CHUNK_REQUEST_BYTES)
     } else {
-        INPUT_BYTES
+        IMPORT_CHUNK_REQUEST_BYTES
     }
 }
 
-fn check_browser_input(text: &str, maximum: usize) -> Result<()> {
-    if text.len() <= INPUT_BYTES || (text.len() <= maximum && is_question_response(text)) {
+fn allows_questions(scope: &Scope) -> bool {
+    scope
+        .capabilities()
+        .iter()
+        .any(|cap| cap == PANE_QUESTIONS_CAPABILITY)
+}
+
+fn check_browser_input(text: &str, maximum: usize, allow_questions: bool) -> Result<()> {
+    if text.len() <= INPUT_BYTES || is_large_relay_input(text, maximum, allow_questions) {
         Ok(())
     } else {
         Err(Error::InvalidInput)
@@ -334,6 +338,7 @@ async fn exchange(
         axum::http::HeaderValue::from_static(PROTOCOL),
     );
     let browser_input_bytes = websocket_input_bytes(browser.scope);
+    let browser_questions = allows_questions(browser.scope);
     let config = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
@@ -389,7 +394,7 @@ async fn exchange(
             };
             let message = match message {
                 Message::Text(text) => {
-                    check_browser_input(&text, browser_input_bytes)?;
+                    check_browser_input(&text, browser_input_bytes, browser_questions)?;
                     RemoteMessage::Text(text.as_str().into())
                 }
                 Message::Close(frame) => RemoteMessage::Close(frame.map(|frame| RemoteClose {
@@ -541,6 +546,52 @@ mod tests {
         link.stop();
         assert!(wire.wait().await.complete);
         b.finish().await;
+    }
+
+    #[test]
+    fn relayed_uploads_accept_only_valid_large_chunks() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use serde_json::json;
+        use sodashitsu_protocol::agent_transfer::{CHUNK_BYTES, IMPORT_CHUNK_REQUEST_BYTES};
+
+        let piece = STANDARD.encode(vec![0xff; CHUNK_BYTES]);
+        let id = "11111111-1111-4111-8111-111111111111";
+        let good =
+            json!({"id":1,"method":"work_import_chunk","params":{"id":id,"offset":0,"data":piece}});
+        let text = good.to_string();
+        assert!(text.len() > INPUT_BYTES);
+        for (maximum, questions) in [
+            (IMPORT_CHUNK_REQUEST_BYTES, false),
+            (
+                IMPORT_CHUNK_REQUEST_BYTES.max(QUESTION_RESPONSE_BYTES),
+                true,
+            ),
+        ] {
+            assert_eq!(check_browser_input(&text, maximum, questions), Ok(()));
+            let mut wrong = good.clone();
+            wrong["method"] = json!("ping");
+            assert_eq!(
+                check_browser_input(&wrong.to_string(), maximum, questions),
+                Err(Error::InvalidInput)
+            );
+            let mut wrong = good.clone();
+            wrong["params"]["memory"] = json!("../MEMORY.md");
+            assert_eq!(
+                check_browser_input(&wrong.to_string(), maximum, questions),
+                Err(Error::InvalidInput)
+            );
+            let mut wrong = good.clone();
+            wrong["params"]["data"] = json!(STANDARD.encode(vec![0xff; CHUNK_BYTES + 1]));
+            assert_eq!(
+                check_browser_input(&wrong.to_string(), maximum, questions),
+                Err(Error::InvalidInput)
+            );
+            let padded = format!("{}{}", " ".repeat(IMPORT_CHUNK_REQUEST_BYTES), text);
+            assert_eq!(
+                check_browser_input(&padded, maximum, questions),
+                Err(Error::InvalidInput)
+            );
+        }
     }
 
     #[tokio::test]

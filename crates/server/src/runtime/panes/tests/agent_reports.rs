@@ -15,6 +15,8 @@ mod binding_storage;
 mod conversation_ws;
 #[path = "agent_history_ws.rs"]
 mod history_ws;
+#[path = "agent_import_ws.rs"]
+mod import_ws;
 #[path = "../../http/work/memory_tests.rs"]
 mod memory_http;
 #[path = "pane_question_socket.rs"]

@@ -1,13 +1,13 @@
-//! Move owned export replies through the current authenticated WebSocket.
+//! Move owned transfer replies through the current authenticated WebSocket.
 use super::*;
 use crate::runtime::{
     agents::{self, Failure as AgentFailure},
     bridge::realm::Actor,
     panes::BindingScope,
-    work_transfer::{self, Failure, Owner, Part, Prepared},
+    work_transfer::{self, Failure, Owner, Part, Prepared, PreparedUpload, UploadedPart},
 };
 use sodashitsu_machines::control::Role;
-use sodashitsu_protocol::agent_transfer::{Read, Start};
+use sodashitsu_protocol::agent_transfer::{ImportChunk, ImportFinish, ImportStart, Read, Start};
 use tokio::{sync::oneshot, time::Instant as TransferInstant};
 
 pub(super) const REQUEST_BYTES: usize = 2048;
@@ -28,6 +28,9 @@ pub(super) struct Reply {
 enum Delivery {
     Start(Prepared, BindingScope),
     Read(Part),
+    ImportStart(PreparedUpload),
+    ImportChunk(UploadedPart),
+    ImportFinish,
 }
 
 struct Ready {
@@ -40,6 +43,9 @@ struct Ready {
 enum Action {
     Start(Start),
     Read(Read),
+    ImportStart(ImportStart),
+    ImportChunk(ImportChunk),
+    ImportFinish(ImportFinish),
 }
 
 pub(super) fn start(
@@ -75,6 +81,27 @@ pub(super) fn start(
                 Read::parse(params).map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
             ),
             now + work_transfer::READ_TIME,
+        ),
+        Method::WorkImportStart => (
+            Action::ImportStart(
+                ImportStart::parse(params)
+                    .map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
+            ),
+            now + work_transfer::START_TIME,
+        ),
+        Method::WorkImportChunk => (
+            Action::ImportChunk(
+                ImportChunk::parse(params)
+                    .map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
+            ),
+            now + work_transfer::READ_TIME,
+        ),
+        Method::WorkImportFinish => (
+            Action::ImportFinish(
+                ImportFinish::parse(params)
+                    .map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
+            ),
+            now + work_transfer::FINISH_TIME,
         ),
         _ => return Err((id, Failure::from(AgentFailure::Invalid))),
     };
@@ -118,6 +145,32 @@ pub(super) fn start(
                     let part = shared.work_transfer.read(&owner, &read, deadline).await?;
                     let encoded = part.encode(id, &read)?;
                     (Delivery::Read(part), encoded)
+                }
+                Action::ImportStart(start) => {
+                    let prepared = shared
+                        .work_transfer
+                        .prepare_upload(&owner, shared.panes.source(), start, deadline)
+                        .await?;
+                    let encoded = prepared.encode(id);
+                    (Delivery::ImportStart(prepared), encoded)
+                }
+                Action::ImportChunk(chunk) => {
+                    let part = shared
+                        .work_transfer
+                        .upload_part(&owner, chunk, deadline)
+                        .await?;
+                    let encoded = part.encode(id);
+                    (Delivery::ImportChunk(part), encoded)
+                }
+                Action::ImportFinish(finish) => {
+                    let directory = shared
+                        .work_transfer
+                        .finish_upload(&owner, shared.panes.source(), finish.id, deadline)
+                        .await?;
+                    (
+                        Delivery::ImportFinish,
+                        json!({"id":id,"result":{"directory":directory}}).to_string(),
+                    )
                 }
             };
             Ok(Ready {
@@ -190,6 +243,11 @@ pub(super) async fn deliver(
         Delivery::Read(part) => {
             owner.publish(|| broker.publish_part(owner.id(), &part, deadline, send))
         }
+        Delivery::ImportStart(prepared) => broker
+            .register_upload(&owner, &shared.panes.source(), &prepared, deadline, send)
+            .map(|watch| broker.watch_upload(&owner, prepared, watch)),
+        Delivery::ImportChunk(part) => broker.publish_upload_part(&owner, &part, deadline, send),
+        Delivery::ImportFinish => owner.publish(send),
     };
     match result {
         Ok(()) => {

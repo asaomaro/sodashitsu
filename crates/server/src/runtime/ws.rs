@@ -43,7 +43,8 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
         .as_ref()
         .is_none_or(|actor| actor.role() == sodashitsu_machines::control::Role::TerminalClient)
     {
-        return questions::RESPOND_BYTES;
+        return questions::RESPOND_BYTES
+            .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES);
     }
     ORDINARY_INPUT_BYTES
 }
@@ -70,10 +71,16 @@ fn parse_request(text: &str, limit: usize) -> Option<Request> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn is_question_response(text: &str) -> bool {
-    parse_request(text, QUESTION_RESPONSE_BYTES).is_some_and(|request| {
-        matches!(request.method, Method::QuestionRespond)
-            && questions::response(request.params).is_ok()
+pub(super) fn is_large_relay_input(text: &str, maximum: usize, allow_questions: bool) -> bool {
+    use sodashitsu_protocol::agent_transfer::{IMPORT_CHUNK_REQUEST_BYTES, ImportChunk};
+    parse_request(text, maximum).is_some_and(|request| match request.method {
+        Method::QuestionRespond if allow_questions && text.len() <= QUESTION_RESPONSE_BYTES => {
+            questions::response(request.params).is_ok()
+        }
+        Method::WorkImportChunk if text.len() <= IMPORT_CHUNK_REQUEST_BYTES => request
+            .params
+            .is_some_and(|params| ImportChunk::parse(params).is_ok()),
+        _ => false,
     })
 }
 #[derive(Deserialize)]
@@ -90,6 +97,12 @@ enum Method {
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
+    #[cfg(target_os = "linux")]
+    WorkImportStart,
+    #[cfg(target_os = "linux")]
+    WorkImportChunk,
+    #[cfg(target_os = "linux")]
+    WorkImportFinish,
     PaneSubscribe,
     PaneUnsubscribe,
     Ping,
@@ -862,7 +875,17 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
-                    Method::WorkExportStart | Method::WorkExportRead => transfer::REQUEST_BYTES,
+                    Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
+                        transfer::REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::WorkImportStart => {
+                        sodashitsu_protocol::agent_transfer::IMPORT_START_REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::WorkImportChunk => {
+                        sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES
+                    }
                     _ => 1024,
                 };
                 #[cfg(target_os = "linux")]
@@ -933,9 +956,16 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::WorkExportStart | Method::WorkExportRead
+                    Method::WorkExportStart
+                        | Method::WorkExportRead
+                        | Method::WorkImportStart
+                        | Method::WorkImportChunk
+                        | Method::WorkImportFinish
                 ) {
-                    let admitted = if matches!(request.method, Method::WorkExportRead) {
+                    let admitted = if matches!(
+                        request.method,
+                        Method::WorkExportRead | Method::WorkImportChunk
+                    ) {
                         transfer_reads.take(transfer::READS_PER_SECOND)
                     } else {
                         rate.take(20)
