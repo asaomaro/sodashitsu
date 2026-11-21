@@ -15,7 +15,7 @@
       依存: T1, T2
       AC: AC1, AC2, AC3
       URLを含む出力だけを確かめるのではなく、状態・確認応答・閉鎖が二重確定しないことを点検する。実WSの依頼元、表示元、ヘルパーの資格、異なる物理peerを区別し、取得応答を確定後に止め、依頼元・表示元・ヘルパー・候補世代を個別に失効させ、旧応答を受信しないことを観測する。受理の確定直後に依頼元だけが閉じた場合は、受理成功と表示が維持されることを確認する。Bの物理送信の直前に現行性を再照合する。
-- [ ] T4 · 隔離した配布版でA/Bの実WS、ChromiumとOpenSSHを試験する。
+- [x] T4 · 隔離した配布版でA/Bの実WS、ChromiumとOpenSSHを試験する。
       対象: `web/tests/machine-preview-helper.spec.ts`、`runtime/panes/tests/preview_fixture_backend.rs` と `scripts/smoke --preview-offers`。 [調査](research.md#固定版で対応する処理)
       依存: T2, T3
       AC: AC1, AC2, AC3
