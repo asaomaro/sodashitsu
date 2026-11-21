@@ -28,7 +28,7 @@ T8.07の別作業先への会話の引き継ぎでは、受け取った記録の
 
 ## 受け入れ基準
 
-- [ ] AC1: 固定TypeScript版 `176b20258b2082fa92b70abebc07e08e3023caef` の `packages/server/src/work/SessionTransfer.test.ts:19–24,47–65` にあるClaude「task」とCodex「remote task」を現行アーカイブに保存して登録する。エンジン別の正しいルート、ファイル名、書き換えたcwd、会話の本文、別の項目の保持、元アーカイブの原文を、実ファイルと現行WSの履歴一覧で確認する。
+- [ ] AC1: 固定TypeScript版 `176b20258b2082fa92b70abebc07e08e3023caef` の `packages/server/src/work/SessionTransfer.test.ts:17–19,33–52` にあるClaude「task」とCodex「remote task」を現行アーカイブに保存して登録する。エンジン別の正しいルート、ファイル名、書き換えたcwd、会話の本文、別の項目の保持、元アーカイブの原文を、実ファイルと現行WSの履歴一覧で確認する。
 - [ ] AC2: 同じ固定版のresume argv検証を基に、種類別の固定コマンド、会話ID、PJと案内の場所、空白を含むPJでの引数境界を確認する。隔離した既存の実PTY fixtureで、登録を完了した直後に新しいrunがないことを観測する。その後に独立した再開操作を行い、空白を含む目的のPJと会話IDが種類ごとの引数境界で実PTYのプログラムに届くことを確認する。
-- [ ] AC3: 固定版 `SessionTransfer.test.ts:98–130` と `SessionTransfer.ts::assertAbsent` を基に、既定／設定済みClaudeの別PJ、Codexの過去の日とarchived_sessions、リンク、打切り、異なる設定済みPJから同じ種類とIDを同時登録する場合、公開時衝突を個別に作る。同時登録の試験では、エンジン履歴全体で新規記録が一件であることを別に数える。先行履歴を保持し、未登録時にもPJアーカイブを読める。アーカイブやメタデータの不一致では履歴を書かない。
+- [ ] AC3: 固定版 `SessionTransfer.test.ts:90–94,117–122` と `SessionTransfer.ts::assertAbsent` を基に、既定／設定済みClaudeの別PJ、Codexの過去の日とarchived_sessions、リンク、打切り、異なる設定済みPJから同じ種類とIDを同時登録する場合、公開時衝突を個別に作る。同時登録の試験では、エンジン履歴全体で新規記録が一件であることを別に数える。先行履歴を保持し、未登録時にもPJアーカイブを読める。アーカイブやメタデータの不一致では履歴を書かない。
 - [ ] AC4: 現行のPJアーカイブ用OpenSSH fixtureの正常系で、Aの履歴が増えずBだけに新規履歴ができることを確かめる。公開受付前にBの物理Peerを切る場合と、設定済みPJを変更する場合を別々に止め、どちらもアーカイブが保持され、新規履歴が増えないことを観測する。公開済みの応答のみを失った別のケースでは、再選択したBで会話IDとPJから該当する一件を確認する。

@@ -672,6 +672,33 @@ async fn a_small_valid_transcript_cannot_expand_past_the_native_output_limit() {
 }
 
 #[tokio::test]
+async fn rewritten_codex_header_must_fit_the_existing_history_reader_window() {
+    let home = Temporary::new();
+    run(move |ctx| {
+        let window = super::super::codex::HEADER_BYTES as usize;
+        let base = format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\",\"cwd\":\"/a\",\"extra\":\"\"}}}}\n"
+        );
+        let filler = "x".repeat(window - base.len());
+        let record = base.replace("\"extra\":\"\"", &format!("\"extra\":\"{filler}\""));
+        assert_eq!(record.len(), window);
+        assert!(crate::codex_session_matches(record.as_bytes(), SESSION));
+        let manifest = received_manifest(Engine::Codex, record.as_bytes(), Vec::new());
+        let mut rewritten = Vec::new();
+        rewrite_fixture(ctx, &home, record.as_bytes(), &manifest, "/b", &mut rewritten)?;
+        assert_eq!(rewritten.len(), window);
+        assert!(crate::codex_session_matches(&rewritten, SESSION));
+        let mut enlarged = Vec::new();
+        let error = rewrite_fixture(ctx, &home, record.as_bytes(), &manifest, "/bc", &mut enlarged)
+            .expect_err("a rewritten header past 64 KiB cannot be registered");
+        assert_eq!(error.kind, Kind::Unsupported);
+        assert!(enlarged.is_empty());
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn rewrite_preserves_repeated_members_in_claude_rows_and_codex_payloads() {
     let home = Temporary::new();
     run(move |ctx| {
@@ -679,7 +706,7 @@ async fn rewrite_preserves_repeated_members_in_claude_rows_and_codex_payloads() 
             "{{\"sessionId\":\"{SESSION}\",\"cwd\":\"/old\",\"marker\":1,\"marker\":2}}\n"
         );
         let codex = format!(
-            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\",\"marker\":1,\"marker\":2}}}}\n"
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\"}}}}\n{{\"type\":\"turn_context\",\"payload\":{{\"marker\":1,\"marker\":2}}}}\n"
         );
         for (engine, raw) in [(Engine::Claude, claude), (Engine::Codex, codex)] {
             let manifest = received_manifest(engine, raw.as_bytes(), Vec::new());

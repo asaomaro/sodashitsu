@@ -120,7 +120,13 @@ pub(super) fn install(
     };
     let staged = PreparedStream::prepare(context, target.parent(), target.name(), |file| {
         rewrite_verified_transfer(context, &receipt.record, manifest, project.as_str(), file)
-    })?;
+    });
+    let staged = match staged {
+        Err(error) if error.kind == Kind::Unsupported => {
+            return fallback(InstallResult::Unavailable);
+        }
+        result => result?,
+    };
     match history.presence(context)? {
         NativePresence::Existing => return fallback(InstallResult::Existing),
         NativePresence::Unavailable => return fallback(InstallResult::Unavailable),

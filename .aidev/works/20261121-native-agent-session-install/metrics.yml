@@ -62,3 +62,13 @@ events:
   - { ts: 2026-11-21T03:00:41Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T7, findings: 0 } }
   - { ts: 2026-11-21T03:00:41Z, phase: coding, event: approved, metrics: { tasks_done: 7, unplanned_lookups: 0, task_checks: 6, task_check_findings: 11, task_check_mode: delegated } }
   - { ts: 2026-11-21T03:00:41Z, phase: test, event: start, metrics: { marks: 8 } }
+  - { ts: 2026-11-21T03:04:26Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 6 } }
+  - { ts: 2026-11-21T03:05:22Z, phase: test, event: approved, metrics: { passed: 243, failed: 0 } }
+  - { ts: 2026-11-21T03:05:22Z, phase: review, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-21T03:08:57Z, phase: review, event: sent_back, metrics: { must: 2, should: 1, nit: 1 } }
+  - { ts: 2026-11-21T03:08:57Z, phase: test, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-21T03:08:57Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-21T03:08:57Z, phase: coding, event: start }
+  - { ts: 2026-11-21T03:09:48Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T8, mode: delegated } }
+  - { ts: 2026-11-21T03:11:25Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T8, findings: 0 } }
+  - { ts: 2026-11-21T03:12:02Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T9, mode: delegated } }

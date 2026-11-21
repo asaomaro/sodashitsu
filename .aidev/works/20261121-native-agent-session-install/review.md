@@ -47,3 +47,11 @@ Tasks R2の残指摘は0件。
 - Cross R2の残指摘は0件。
 - T7 R1 must 1。同時刻に通常ファイルから同名のディレクトリーやリンクへ置き換わる場合も、名前と型を合わせて再確認する。通常ファイルから、対象IDを持つディレクトリーと、リンクに変えた実ファイル試験を追加した。
 - T7 R2の残指摘は0件。
+
+## 独立最終レビュー R1
+
+- [must] Codexの変換済み先頭行が既存の64KiBの読取り枠を超えると、登録済みでも一覧と再開から取得できない。公開前に生成した先頭行を既存の読取り条件で検証する。 — 根拠: `crates/agent-usage/src/source/export/rewrite.rs:116`, `crates/agent-usage/src/source/history.rs:254` [conv:-]
+- [must] 設定済みPJに含まれるリンクを `Project::pin` が辿る。履歴登録に限り、設定済みのパス全体をリンク追跡なしで検証する。 — 根拠: `crates/server/src/runtime/work_transfer/native.rs:36`, `crates/workspace-files/src/fs.rs:100` [conv:-]
+- [should] 受領は有効で履歴先だけが書込み不可の場合、準備領域の作成エラーが内部エラーになり、受領場所を返さない。配置前の確定した保存先のアクセスエラーでは `unavailable` と受領場所を返す。 — 根拠: `crates/server/src/runtime/work_transfer/native.rs:121`, `crates/persist/src/atomic.rs:64` [conv:-]
+- [nit] 固定TypeScript版のfixture、正常系、同時登録、保管済み履歴の参照行を修正する。 — 根拠: `requirements.md:31`, `design.md:53`, `packages/server/src/work/SessionTransfer.test.ts:17` [conv:-]
+- T8 R1の残指摘は0件。Codexで最初の1行だけを既存の読取り枠と同じ上限で準備し、履歴の既存パーサーを通ったものを公開候補にする。TS参照行を実際のfixture・検証へ修正した。

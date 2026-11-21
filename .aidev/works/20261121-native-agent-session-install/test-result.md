@@ -147,3 +147,48 @@ smoke: fail (exit 101, 6 本)
 ## 未検証の穴
 
 releaseのサーバーテストの対象外は、別の実SSHスモークが起動する計測サーバー3件と、別の実行環境を指定するNode・Rust SDK・CLIの8件。本作業の対象に含まれる登録と受領の計測サーバーを実OpenSSHのスモークで個別に起動した。対象は隔離したGNU Linux。別OSの確認は上位作業の検証に残る。
+
+## 実行したもの
+
+- `aaa62993` の別作業ツリー。`cargo test --release --offline --locked -p sodashitsu-server --lib --test runtime -- --test-threads=4` はサーバー985件成功、11件対象外、runtime結合7件成功。受領の実OpenSSHも成功。関連ライブラリーの履歴再確認試験の退行で、この候補の全体スモークは差し戻した。
+- `ba82538d` の同じ別作業ツリー。同じ時刻内の追加と、同じstat・件数での名前交換、ファイルから同名のディレクトリー・リンクへの交換を検証した。releaseはagent-usage 57件、persist 72件とcompile-fail 2件、protocol 84件、登録WS 5件、転送23件が成功した。整形検査と実OpenSSHを含む起動確認6本が成功した。
+
+## 起動確認（smoke）
+
+`ba82538d` の標準履歴登録の出力と最終判定。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-install
+ok isolated OpenSSH: Claude and Codex installed only on B; A and B receipt bytes unchanged
+ok isolated OpenSSH: disconnect-before; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: change-project; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: disconnect-after; selected B settles with 1 history and intact receipt
+smoke: pass (exit 0, 6 本)
+```
+
+最終の生出力は `/tmp/soda-native-install-t7-exact-smoke.log`。このラウンドでは失敗が発生していない。
+
+## T8 Codexの先頭行の読取り
+
+修正前の変換では読取り上限を越えた行が成功していた。
+
+```text
+---- source::export::tests::rewritten_codex_header_must_fit_the_existing_history_reader_window stdout ----
+
+thread 'tokio-rt-worker' (1420973) panicked at crates/agent-usage/src/source/export/tests.rs:693:14:
+a rewritten header past 64 KiB cannot be registered: ()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'source::export::tests::rewritten_codex_header_must_fit_the_existing_history_reader_window' (1420972) panicked at crates/agent-usage/src/source/tests.rs:42:42:
+Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+
+
+failures:
+    source::export::tests::rewritten_codex_header_must_fit_the_existing_history_reader_window
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 57 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
+```
+
+修正後はagent-usage 58件と、受領の原文・公開なし・`unavailable`を個別に確認する実WS 1件が成功した。

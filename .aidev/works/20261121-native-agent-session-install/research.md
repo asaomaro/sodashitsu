@@ -13,7 +13,7 @@
 - Claudeの履歴は `CLAUDE_CONFIG_DIR || ~/.claude` の `projects`。設定済みルートと既定ルートの両方で重複を拒否。PJのディレクトリー名は環境指定またはASCII英数以外を `-` にしたPJパス。各行の文字列cwdを書き換えて、`<session-id>.jsonl` を作る。 override は既存のliteral basename規則で検査する必要がある。
 - Codexは `CODEX_HOME || ~/.codex` の `sessions/YYYY/MM/DD`。 `archived_sessions` も含めて重複を拒否。 `rollout-YYYY-MM-DDTHH-MM-SS-<session-id>.jsonl` を作り、 `session_meta` と `turn_context` の `payload.cwd` を現在PJに変更する。現在UTC時刻を使う。履歴の他の内容は保持する。
 - 固定版の `assertAbsent`（同 `:230–245`）は候補名の大小文字を折り、深さはClaude 1/Codex 3、最大10万エントリー・5秒。リンク、読取りエラー、上限に達した場合は登録しない。ルートのENOENTは不在。名前一致だけでも既存履歴として保護する。
-- 固定版の `:150–152` は `["claude","--resume",<id>,<案内の指示>]` または `["codex","resume",<id>,"-C",<現在のPJ>,<案内の指示>]`。下流の起動は文字列をshell実行せずargvを渡す。 `SessionTransfer.test.ts:47–65,98–130` は記録とcwd、同時登録、過去日付とarchived_codex、設定差し替えを確認する。
+- 固定版の `:150–152` は `["claude","--resume",<id>,<案内の指示>]` または `["codex","resume",<id>,"-C",<現在のPJ>,<案内の指示>]`。下流の起動は文字列をshell実行せずargvを渡す。 `SessionTransfer.test.ts:33–52,90–94,117–122` は記録とcwd、同時登録、過去日付とarchived_codex、設定差し替えを確認する。
 
 ## Rustの共有候補
 

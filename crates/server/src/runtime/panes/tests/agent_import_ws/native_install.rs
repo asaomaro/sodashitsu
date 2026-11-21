@@ -166,6 +166,34 @@ fn histories(path: &Path) -> usize {
 const SESSION_FILE: &str = "11111111-1111-4111-8111-111111111111.jsonl";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installation_retains_the_archive_when_the_codex_header_cannot_fit_history() {
+    let f = AgentHttpFixture::with_nested_project().await;
+    let home = engine_home(&f);
+    let mut ws = Socket::open(&f, &f.cookie).await;
+    let base = format!(
+        "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\",\"cwd\":\"/a\",\"extra\":\"\"}}}}\n"
+    );
+    let extra = "x".repeat(CHUNK_BYTES - base.len());
+    let record = base.replace("\"extra\":\"\"", &format!("\"extra\":\"{extra}\""));
+    assert_eq!(record.len(), CHUNK_BYTES);
+    assert!(sodashitsu_agent_usage::codex_session_matches(
+        record.as_bytes(),
+        SESSION
+    ));
+    let record = record.as_bytes();
+    let (request, directory) = receipt(&mut ws, params(&f, "codex", record), "codex", record).await;
+    let outcome = ws.call(INSTALL, Some(request)).await;
+    assert_eq!(
+        outcome["result"],
+        json!({"directory":directory,"status":"unavailable","native_path":null,"resume_argv":null})
+    );
+    assert_eq!(histories(&home), 0);
+    assert_eq!(read_receipt(&f.root.join("project"), &directory), record);
+    ws.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installation_invalidates_a_catalogue_rebuild_that_missed_the_new_entry() {
     let f = AgentHttpFixture::with_nested_project().await;
     engine_home(&f);

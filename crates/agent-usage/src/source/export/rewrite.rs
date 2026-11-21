@@ -1,5 +1,6 @@
 //! Verify the original bytes while writing a native record to a private sink.
 use super::*;
+use crate::{codex_session_matches, source::codex::HEADER_BYTES};
 use serde::{
     Deserializer as _,
     de::{self, MapAccess, Visitor},
@@ -23,9 +24,39 @@ pub fn rewrite_verified_transfer(
         writer: destination,
         remaining: NATIVE_BYTES,
     };
+    let mut codex_header =
+        (manifest.engine == Engine::Codex).then(|| manifest.session_id.to_string());
     scan_archived(context, input, manifest, |line| {
-        rewrite_line(line, manifest.engine, &quoted, &mut output)
+        if let Some(session) = codex_header.take() {
+            let header = rewrite_codex_header(context, line, &quoted, &session)?;
+            raw_bytes(&mut output, &header)
+        } else {
+            rewrite_line(line, manifest.engine, &quoted, &mut output)
+        }
     })
+}
+
+fn rewrite_codex_header(
+    context: &Context,
+    line: &[u8],
+    folder: &RawValue,
+    session: &str,
+) -> Result<Vec<u8>> {
+    let unavailable = || Error::new(Kind::Unsupported, Stage::Prepare);
+    let mut header = Vec::new();
+    let mut bounded = Output {
+        context,
+        writer: &mut header,
+        remaining: HEADER_BYTES as usize,
+    };
+    match rewrite_line(line, Engine::Codex, folder, &mut bounded) {
+        Err(error) if error.kind == Kind::TooLarge => return Err(unavailable()),
+        result => result?,
+    }
+    if !codex_session_matches(&header, session) {
+        return Err(unavailable());
+    }
+    Ok(header)
 }
 
 pub fn verify_archived_transfer(
