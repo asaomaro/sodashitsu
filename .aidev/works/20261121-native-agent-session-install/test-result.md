@@ -261,3 +261,18 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後の登録WSは8件成功。通常の `checkout/../project` は設定済みの同じPJとして履歴に登録でき、`alias/../project` 中のリンクは拒否された。両方の受領原文を確認した。
+
+## 設定パスの再修正後の起動確認
+
+`e07c94bb` の別作業ツリーで登録WSを含め前回から1件増えた345件が成功した。実OpenSSHと整形を含む起動確認8本すべて成功した。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-install
+ok isolated OpenSSH: Claude and Codex installed only on B; A and B receipt bytes unchanged
+ok isolated OpenSSH: disconnect-before; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: change-project; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: disconnect-after; selected B settles with 1 history and intact receipt
+smoke: pass (exit 0, 8 本)
+```
+
+このラウンドの生出力は `/tmp/soda-native-install-r2-exact-smoke.log`。失敗は発生していない。

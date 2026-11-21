@@ -186,7 +186,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.04 | 通常ログインのGit履歴、状態、未コミット差分、コミット差分 | 受入済 | [検証1](../20261118-native-workspace-git-history/test-result.md) [検証2](../20261118-native-workspace-git-working-tree/test-result.md) [検証3](../20261118-native-workspace-git-commit-diff/test-result.md) |
 | T8.05 | エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告 | 受入済 | [検証1](../20261117-native-agent-observation/test-result.md) [検証2](../20261118-native-agent-reports/test-result.md) [検証3](../20261118-native-subagent-reports/test-result.md) |
 | T8.06 | Claude Code・Codexのペイン別利用状況 | 受入済 | [検証](../20261118-native-agent-usage/test-result.md) |
-| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 部分受入 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。履歴の検索と新規ペインでの再開、会話の書き出しと、転送先の設定済みPJでの受取り・保存を受入。標準履歴への登録と送受をまとめるCLI連携を続ける。表示はT9・T13。 [本文](../20261120-native-agent-conversation/test-result.md) [履歴と再開](../20261120-native-agent-session-history/test-result.md) [書き出し](../20261120-native-agent-session-export/test-result.md) [受取り・PJ保存](../20261121-native-agent-session-import/test-result.md) |
+| T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 部分受入 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。履歴の検索と新規ペインでの再開、会話の書き出しと、転送先の設定済みPJでの受取り・保存と、Claude Code・Codexの標準履歴への登録を受入。送受をまとめるCLI連携を続ける。表示はT9・T13。 [本文](../20261120-native-agent-conversation/test-result.md) [履歴と再開](../20261120-native-agent-session-history/test-result.md) [書き出し](../20261120-native-agent-session-export/test-result.md) [受取り・PJ保存](../20261121-native-agent-session-import/test-result.md) [標準履歴への登録](../20261121-native-agent-session-install/test-result.md) |
 | T8.08 | 追加エンジンの検出・会話・利用状況、アカウントの利用枠 | 未受入 | エンジン別の対応機能と取得元を確定し、実入口で確認する。 |
 | T8.09 | システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り | 受入済 | [検証](../20261118-native-machine-connections/test-result.md) |
 | T8.10 | 実PTY内のCLI認証と現行runの紐付け | 受入済 | [検証](../20261118-native-pane-invocation/test-result.md) |
@@ -404,3 +404,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T8.07の会話の書き出しを受け入れた。** 固定TypeScript版の完結行の抽出と検証を、Linuxの匿名FDとRustの実I/Oの枠に結んだ。通常Aと実SSHのBからClaude Code・Codexの本文を64KiBの片で復元し、両端のSHA-256と旧接続への拒否を確認した。最初の配布候補のサーバー953件・結合7件、修正候補 `1b1dd35e` の外部releaseの記録40件・転送14件と実OpenSSH、独立最終R2残指摘0件を記録した。転送先での受取り・保存・標準履歴登録とCLIを続ける。全体43/67項目（64.2%）。 [検証](../20261120-native-agent-session-export/test-result.md)
 
 **T8.07の会話の受取りとPJ保存を受け入れた。** 固定TypeScript版の記録検査と保存先を参照し、通常WSと実OpenSSHでAのClaude Code・Codexの原文をBの指定PJに保存した。受付前のB物理切断とPJ差し替えで未公開、公開後の応答喪失では固定受領先から確認できることを検証した。配布候補 `b2f421c3` のサーバー972件・結合7件、最終候補 `bf6aa43f` の転送・WS・中継・質問28件と実SSH、独立最終R2の残指摘0件を記録した。標準履歴への登録・CLIが残り、全体43/67項目（64.2%）。 [検証](../20261121-native-agent-session-import/test-result.md)
+
+**T8.07の標準履歴への登録を受け入れた。** 固定TypeScript版のエンジン別パス・cwd・案内付き引数を参照し、両エンジンを設定済みPJの標準履歴へ非上書きで登録した。受領アーカイブを残し、実OpenSSHの切断前後、PJの変更、後続の別操作での実PTY再開を確かめた。最終候補 `e07c94bb` は別作業ツリーで対象345件と起動確認8本、最終独立レビューR3の残指摘0件。送受をまとめるCLIが残り、全体43/67項目（64.2%）。 [検証](../20261121-native-agent-session-install/test-result.md)
