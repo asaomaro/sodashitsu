@@ -46,3 +46,11 @@ ok Copilot OpenSSH: same UUID in A and B, two real connections, retired scope re
 test runtime::panes::hub::topology::tests::reports::conversation_ws::copilot_conversation_rechecks_the_report_after_encoding_and_binds_cursor_to_file ... ok
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1003 filtered out
 ```
+
+Crossの修正後は、Bが旧WSの本文を準備したところで実中継を止めて物理切断した。切断を外した対照試験は旧WSで該当IDの本文を受けて失敗した。同じ配布経路で切断を戻すと本文応答が来ないまま既存WSが終わり、旧スコープへの新規接続も拒否した。新しい実接続ではBの本文を再度取得した。
+
+```text
+assert opcode == 1 and json.loads(raw).get('id') != missing_id
+AssertionError
+ok Copilot OpenSSH: same UUID in A and B, pending body stopped, retired scope refused
+```

@@ -6,10 +6,11 @@ import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import uuid
 
 from machine_question_fixture import workspace
-from smoke_agent_conversation import login, open_scope
+from smoke_agent_conversation import closed_without_reply, login, open_scope
 from smoke_agent_extra_detection import restart, terminal_view, with_socket
 from smoke_agent_history import observe_retired_scope
 import smoke_machine_ssh as ssh
@@ -214,19 +215,34 @@ def main(soda, cli):
         page(scope_sock.request(40, METHOD, bt), SESSION, "isolated B", 1, 1, eb[0], False)
         reject(asock, 41, METHOD, bt, "agent_not_found")
         reject(scope_sock, 42, METHOD, fresh, "agent_not_found")
-        previous = peer.transports[-1]
-        previous.close()
+        prepared, release = Event(), Event()
+
+        def hold_result(direction, kind, _channel, payload):
+            if direction == "b" and kind == 11 and b"isolated B-1" in payload and not prepared.is_set():
+                prepared.set()
+                assert release.wait(8), "the isolated response was left paused"
+
+        pending = 43
+        peer.frame_hook = hold_result
+        try:
+            scope_sock.send(1, json.dumps({"id": pending, "method": METHOD, "params": bt}).encode())
+            assert prepared.wait(8), "B did not prepare the current Copilot response"
+            peer.transports[-1].close()
+        finally:
+            release.set()
+            peer.frame_hook = None
+        closed_without_reply(scope_sock, pending)
         active, updated = open_scope(url, cookie, instance, scope["connection_id"])
         stack.callback(active.socket.close)
         observe_retired_scope(url, cookie, scope)
         assert updated["connection_id"] != scope["connection_id"]
-        page(active.request(43, METHOD, bt), SESSION, "isolated B", 1, 1, eb[0], False)
+        page(active.request(44, METHOD, bt), SESSION, "isolated B", 1, 1, eb[0], False)
         assert peer.executions >= 2 and not peer.errors, peer.errors
         ssh.stop_a(a)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors, peer.errors
         ssh.stop_a(b)
-        print("ok Copilot OpenSSH: same UUID in A and B, two real connections, retired scope refused")
+        print("ok Copilot OpenSSH: same UUID in A and B, pending body stopped, retired scope refused")
 
 
 if __name__ == "__main__":
