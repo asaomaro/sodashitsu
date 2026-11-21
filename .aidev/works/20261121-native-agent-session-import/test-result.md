@@ -262,3 +262,78 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後の中継WS試験5件が成功した。先に大きい不正片をAの入力エラーに変えた段階でも、開発ビルドの実SSHで同じ受領ID・位置からの送信とBへの保存を観測した。最終コミットは別作業ツリーのreleaseでもう一度実SSHを通す。
+
+修正候補 `bf6aa43f` を別作業ツリーに展開してreleaseから再検証した。実SSHでAの不正片エラーとBのping応答が届き、Bへ不正本文なし、同じ受領IDとoffsetで修正した片を続けて完成物を読めた。公開受付前の物理切断も再確認した。
+
+```text
+Previous HEAD position was d581048f fix(transfer): start receipt expiry at registration
+HEAD is now at bf6aa43f fix(transfer): preserve uploads after relayed chunk rejection
+smoke: 20261121-native-agent-session-import
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-import
+ok isolated OpenSSH: A Claude/Codex -> B archive, real bytes/notes, method-limited 64KiB input and same-receipt retry
+ok isolated OpenSSH: B verified every byte, physical disconnect before publication, old receipt rejected
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib runtime::work_transfer
+    Finished `release` profile [optimized] target(s) in 0.13s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/b710ea0e79bc4648/out/sodashitsu_server-b710ea0e79bc4648)
+
+running 17 tests
+test runtime::work_transfer::tests::transfer_timer_and_real_connection_drop_remove_idle_spool ... ok
+test runtime::work_transfer::tests::transfer_start_deadline_discards_unregistered_snapshot_after_physical_capture ... ok
+test runtime::work_transfer::import::tests::upload_and_export_share_capacity_until_the_lost_upload_physically_returns ... ok
+test runtime::work_transfer::import::tests::a_failed_partial_write_or_reply_discards_the_receipt_and_file ... ok
+test runtime::work_transfer::tests::transfer_capacity_retains_disconnected_real_capture_until_physical_settlement ... ok
+test runtime::work_transfer::tests::transfer_file_is_anonymous_and_visible_to_its_only_connection ... ok
+test runtime::work_transfer::import::tests::upload_lifetime_starts_after_the_registration_wait ... ok
+test runtime::work_transfer::archive::tests::archive_keeps_the_confirmed_rename_when_sync_fails ... ok
+test runtime::work_transfer::import::tests::a_deadline_after_acceptance_leaves_one_durable_result_to_observe ... ok
+test runtime::work_transfer::import::tests::a_full_physical_pool_preserves_the_same_upload_position_for_retry ... ok
+test runtime::work_transfer::archive::tests::archive_rejects_a_staging_name_replaced_by_another_directory ... ok
+test runtime::work_transfer::import::tests::transport_deadlines_distinguish_requests_from_the_receipt_lifetime ... ok
+test runtime::work_transfer::import::tests::upload_rejects_wrong_owner_and_position_then_continues_at_the_same_offset ... ok
+test runtime::work_transfer::archive::tests::archive_places_all_entries_at_once_and_never_overwrites ... ok
+test runtime::work_transfer::archive::tests::archive_preserves_unknown_staging_content_and_rejects_unaccepted_placement ... ok
+test runtime::work_transfer::tests::transfer_deadlines_keep_real_read_ownership_and_prioritize_session_expiry ... ok
+test runtime::work_transfer::archive::tests::archive_revalidates_same_path_replacement_before_and_after_acceptance ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 967 filtered out; finished in 0.63s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib import_ws::
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/b710ea0e79bc4648/out/sodashitsu_server-b710ea0e79bc4648)
+
+running 6 tests
+test runtime::panes::hub::topology::tests::reports::import_ws::import_openssh_fixture_backend ... ignored, started by the isolated OpenSSH smoke
+test runtime::panes::hub::topology::tests::reports::import_ws::real_upload_websocket_keeps_the_large_input_exception_method_specific ... ok
+test runtime::panes::hub::topology::tests::reports::import_ws::real_upload_websocket_returns_only_the_receipt_after_an_uncertain_sync ... ok
+test runtime::panes::hub::topology::tests::reports::import_ws::real_upload_websocket_does_not_publish_after_workspace_configuration_changes ... ok
+test runtime::panes::hub::topology::tests::reports::import_ws::real_upload_websocket_reports_nothing_after_the_finished_owner_loses_its_connection ... ok
+test runtime::panes::hub::topology::tests::reports::import_ws::real_upload_websocket_archives_both_engines_on_the_selected_project ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 978 filtered out; finished in 0.33s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib runtime::machines::proxy::websocket::tests
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/b710ea0e79bc4648/out/sodashitsu_server-b710ea0e79bc4648)
+
+running 5 tests
+test runtime::machines::proxy::websocket::tests::relay_delivers_a_ready_remote_response_between_refilled_local_errors ... ok
+test runtime::machines::proxy::websocket::tests::websocket_peer_header_budget_applies_before_native_frames ... ok
+test runtime::machines::proxy::websocket::tests::relayed_uploads_accept_only_valid_large_chunks ... ok
+test runtime::machines::proxy::websocket::tests::automatic_pong_cannot_keep_a_blocked_socket_past_the_write_deadline ... ok
+test runtime::machines::proxy::websocket::tests::browser_read_cannot_flush_output_after_the_shared_write_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 979 filtered out; finished in 0.43s
+
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib actual_terminal_client_bridge_answers_the_live_pty
+    Finished `release` profile [optimized] target(s) in 0.10s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/b710ea0e79bc4648/out/sodashitsu_server-b710ea0e79bc4648)
+
+running 1 test
+test runtime::bridge::service_tests::pane_questions::actual_terminal_client_bridge_answers_the_live_pty_through_the_normal_question_ws ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 983 filtered out; finished in 0.21s
+
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 7 本)
+```
