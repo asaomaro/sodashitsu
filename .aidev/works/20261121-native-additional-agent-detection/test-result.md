@@ -80,3 +80,66 @@ error: test failed, to rerun pass `-p sodashitsu-pty --lib`
 ```
 
 修正後はラッパーの対象2件が成功した。裸の指定と絶対パスの指定を認め、相対パスを拒否する。実行ファイルとscriptの同じversionディレクトリーの照合を確認した。
+
+## T3 実OSCと画面の観測
+
+最終の `cargo test --offline --locked -p sodashitsu-terminal -p sodashitsu-agent-observation` は対象103件が成功した。Grokの正確な進捗入力、起動・明示解除と端末リセット、既存の数値進捗、題名の上限と優先度、同期更新と他エンジンの状態を実VTで確認した。
+
+修正前は、OSC内でC0を落とした後に正常な進捗・題名と解釈して観測根拠を作った。実際の失敗を以下に記録する。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-terminal --test native_metadata dropped_osc_controls
+   Compiling alacritty_terminal v0.26.0 (/workspaces/sodashiitsu-rust/third_party/alacritty_terminal)
+   Compiling sodashitsu-terminal v0.1.0 (/workspaces/sodashiitsu-rust/crates/terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.52s
+     Running tests/native_metadata.rs (target/debug/build/sodashitsu-terminal/285c641bafaa63c4/out/native_metadata-285c641bafaa63c4)
+
+running 1 test
+test dropped_osc_controls_do_not_become_observation_hints_or_break_display ... FAILED
+
+failures:
+
+---- dropped_osc_controls_do_not_become_observation_hints_or_break_display stdout ----
+
+thread 'dropped_osc_controls_do_not_become_observation_hints_or_break_display' (1753552) panicked at crates/terminal/tests/native_metadata.rs:110:5:
+assertion `left == right` failed
+  left: Some(Active)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    dropped_osc_controls_do_not_become_observation_hints_or_break_display
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-terminal --test native_metadata`
+```
+
+```text
+$ cargo test --offline --locked -p sodashitsu-agent-observation --lib a_title_with_a_dropped_control
+   Compiling sodashitsu-agent-observation v0.1.0 (/workspaces/sodashiitsu-rust/crates/agent-observation)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.18s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-agent-observation/ee6c4fd82c3c65af/out/sodashitsu_agent_observation-ee6c4fd82c3c65af)
+
+running 1 test
+test detect::tests::a_title_with_a_dropped_control_is_visible_but_is_not_grok_evidence ... FAILED
+
+failures:
+
+---- detect::tests::a_title_with_a_dropped_control_is_visible_but_is_not_grok_evidence stdout ----
+
+thread 'detect::tests::a_title_with_a_dropped_control_is_visible_but_is_not_grok_evidence' (1753639) panicked at crates/agent-observation/src/detect/tests.rs:264:5:
+assertion `left == right` failed
+  left: ScreenBlocked
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    detect::tests::a_title_with_a_dropped_control_is_visible_but_is_not_grok_evidence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
+```

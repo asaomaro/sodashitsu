@@ -230,6 +230,45 @@ fn visible_idle_for_an_additional_kind_does_not_make_its_composer_editable() {
     assert!(!editable_composer(Kind::Muse, &screen));
 }
 #[test]
+fn actual_grok_osc_has_private_screen_evidence_with_original_rule_priority() {
+    let mut t = terminal(100, 24);
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::None);
+    feed(
+        &mut t,
+        &format!("\x1b]2;Action Required{}\x07", "x".repeat(4096)),
+    );
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::None);
+    feed(&mut t, "\x1b[?2026h\x1b]9;4;1;-1\x07");
+    assert!(matches!(Screen::capture(&t), Err(Error::Unavailable)));
+    feed(&mut t, "\x1b[?2026l");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::ScreenWorking);
+    for kind in [Kind::Claude, Kind::Codex, Kind::Cursor] {
+        assert_eq!(evidence(kind, &t), Evidence::None);
+    }
+    feed(&mut t, "\x1b]2;Action Required\x1b\\");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::ScreenBlocked);
+    feed(&mut t, "\x1b]2;\x07\x1b]9;4;0;0\x07");
+    let idle = Screen::capture(&t).unwrap();
+    assert_eq!(detect(Kind::Grok, &idle), Evidence::ScreenIdle);
+    assert!(!editable_composer(Kind::Grok, &idle));
+    feed(&mut t, "\x1b]9;4;1;7\x07");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::None);
+    feed(&mut t, "\x1b]9;4;1;-1\x07\x1bc");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::None);
+}
+#[test]
+fn a_title_with_a_dropped_control_is_visible_but_is_not_grok_evidence() {
+    let mut t = terminal(100, 24);
+    feed(&mut t, "\x1b]0;Action \0Required\x07");
+    assert_eq!(t.metadata().title(), "Action Required");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::None);
+    feed(&mut t, "\x1b[22t\x1b]2;Action Required\x07");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::ScreenBlocked);
+    feed(&mut t, "\x1b[23t");
+    assert_eq!(t.metadata().title(), "Action Required");
+    assert_eq!(evidence(Kind::Grok, &t), Evidence::None);
+}
+#[test]
 fn old_screen_history_and_osc_title_do_not_authorize_current_idle() {
     let mut t = composer(Kind::Codex, None);
     feed(&mut t, "\x1b[24;1H\r\n".repeat(30).as_str());

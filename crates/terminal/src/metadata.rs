@@ -124,6 +124,13 @@ pub enum ProgressState {
     Indeterminate,
     Paused,
 }
+
+/// Exact OSC values used by the foreground observer, separate from numeric progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgressHint {
+    Active,
+    Cleared,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     state: ProgressState,
@@ -162,14 +169,18 @@ impl Progress {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Metadata {
     title: Arc<str>,
+    title_ignored_control: bool,
     progress: Option<Progress>,
+    progress_hint: Option<ProgressHint>,
     cwd: Option<CwdHint>,
 }
 impl Default for Metadata {
     fn default() -> Self {
         Self {
             title: Arc::from(""),
+            title_ignored_control: false,
             progress: None,
+            progress_hint: None,
             cwd: None,
         }
     }
@@ -193,15 +204,30 @@ impl Metadata {
     pub fn cwd(&self) -> Option<&CwdHint> {
         self.cwd.as_ref()
     }
-    pub(crate) fn set_title(&mut self, title: String) {
+    pub fn into_observation_hints(self) -> (Option<Arc<str>>, Option<ProgressHint>) {
+        (
+            (!self.title_ignored_control).then_some(self.title),
+            self.progress_hint,
+        )
+    }
+    pub(crate) fn set_title(&mut self, title: String, ignored_control: bool) {
         if title.len() <= TITLE_BYTES && !title.chars().any(char::is_control) {
             self.title = Arc::from(title);
+            self.title_ignored_control = ignored_control;
         }
     }
     pub(crate) fn set_progress(&mut self, state: u8, percent: Option<u8>) {
         if let Ok(progress) = Progress::new(state, percent) {
+            self.progress_hint = None;
             self.progress = progress;
         }
+    }
+    pub(crate) fn set_progress_hint(&mut self, active: bool) {
+        self.progress_hint = Some(if active {
+            ProgressHint::Active
+        } else {
+            ProgressHint::Cleared
+        });
     }
     pub(crate) fn set_cwd_uri(&mut self, uri: &str) {
         if let Ok(cwd) = CwdHint::from_uri(uri) {

@@ -1,11 +1,14 @@
 use crate::{Error, Result, limits};
-use sodashitsu_terminal::LiveSession;
+use sodashitsu_terminal::{LiveSession, ProgressHint};
+use std::sync::Arc;
 
-/// Private transient glyphs, without history, links, titles or serializable/Debug text.
+/// Private transient evidence without history, links or serializable/Debug text.
 pub struct Screen {
     pub(crate) lines: Vec<String>,
     pub(crate) cursor: (usize, usize),
     pub(crate) dim_cursor_suffix: bool,
+    pub(crate) title: Option<Arc<str>>,
+    pub(crate) progress: Option<ProgressHint>,
 }
 impl Screen {
     pub fn capture(terminal: &LiveSession) -> Result<Self> {
@@ -70,10 +73,13 @@ impl Screen {
             }
             lines.push(line.trim_end_matches(' ').to_owned());
         }
+        let (title, progress) = terminal.metadata().into_observation_hints();
         Ok(Self {
             lines,
             cursor: (x, y - start),
             dim_cursor_suffix: has_cursor_suffix && dim_cursor_suffix,
+            title,
+            progress,
         })
     }
 }

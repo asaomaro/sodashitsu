@@ -9,7 +9,7 @@ pub mod render;
 pub use live::{LiveConfig, LiveSession};
 mod view;
 pub use context::{Appearance, CellPixels, InvalidCellPixels, Palette, QueryContext, Rgb};
-pub use metadata::{CwdHint, InvalidMetadata, Metadata, Progress, ProgressState};
+pub use metadata::{CwdHint, InvalidMetadata, Metadata, Progress, ProgressHint, ProgressState};
 pub use view::{Attributes, BufferView, CellData, CellRef, Color, Projection, View};
 
 use alacritty_terminal::{

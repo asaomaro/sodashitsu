@@ -1,9 +1,20 @@
 use crate::{Evidence, Kind, Screen};
+use sodashitsu_terminal::ProgressHint;
 
 /// Deliberately narrow English screen inference. Missing/contradictory markers are unknown.
 pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
     if !matches!(kind, Kind::Claude | Kind::Codex) {
-        return crate::manifests::detect(kind, &screen.lines, "", "");
+        let progress = match screen.progress {
+            Some(ProgressHint::Active) => "4;1;-1",
+            Some(ProgressHint::Cleared) => "4;0;0",
+            None => "",
+        };
+        return crate::manifests::detect(
+            kind,
+            &screen.lines,
+            screen.title.as_deref().unwrap_or_default(),
+            progress,
+        );
     }
     let lines = &screen.lines;
     let meaningful: Vec<_> = lines

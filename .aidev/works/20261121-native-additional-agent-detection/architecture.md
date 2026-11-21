@@ -15,7 +15,7 @@ flowchart LR
 ```
 
 - `crates/pty` の前面観測は現在の実行ファイルと有限prefixを収集する。ラッパーの文法は実行名との合わせ方を一箇所に置き、観測で使う固定されたBob/Cursorの識別情報を上へ渡す。ライブラリー間の循環を避けるため、PTYはプロトコルkindを参照しない。非Linux側は既存のUnsupported観測に合わせる。
-- `vte` のOSC progress分岐は既存のイベントを使い、明示 `-1` の境界を判定する。`crates/terminal` のイベント受取りでGrokの状態に使える二値を内部メタデータに残す。通常の有効な数値の進捗と端末リセットは既存の端末表示を更新し、該当する場合は内部メタデータを消す。
+- `vte` のOSC progress分岐は既存の数値イベントと、明示された `-1` と `0` の観測イベントを区別する。`crates/terminal` の既存のイベント受取りでGrokの状態に使える二値を内部メタデータに残す。通常の有効な数値の進捗と端末リセットは端末表示を更新し、該当する場合は内部メタデータを消す。
 - `agent-observation` は前面の候補を選び、現在の端末だけを参照する。Claude/Codexの画面判定は `detect.rs` の現在の関数を使う。追加6種は固定規則を種別ごとに用意し、初回だけ構文確認とregexコンパイルを行う。規則の読込みに失敗したときは認識済みのkindを保持し、`state=unknown`、`evidence=none` を返す。
 - `crates/server/src/runtime/panes/owner/observation.rs` が保持するrunと画面のrevisionで、返信の現行性を確認する。通常HTTPと機器中継は現行の同じ要求型・応答型を使う。DTOを見るVueはschemaのkind追加と既存ラベルの補足で結線する。現在のkind一覧とstate/evidenceの対応はRustとTypeScriptで照合する。
 - `editable_composer` と既存の担当指示はClaude Code/Codexの空入力欄を根拠にする。観測用の追加kindや規則は、端末入力許可を発行する経路に渡さない。

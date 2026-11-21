@@ -313,11 +313,12 @@ pub struct Term<T> {
 
     /// Current title of the window.
     title: Option<String>,
+    title_ignored_control: bool,
     report_color_scheme: bool,
 
     /// Stack of saved window titles. When a title is popped from this stack, the `title` for the
     /// term is set.
-    title_stack: Vec<Option<String>>,
+    title_stack: Vec<(Option<String>, bool)>,
 
     /// The stack for the keyboard modes.
     keyboard_mode_stack: Vec<KeyboardModes>,
@@ -443,6 +444,7 @@ impl<T> Term<T> {
             is_focused: Default::default(),
             selection: Default::default(),
             title: Default::default(),
+            title_ignored_control: false,
             report_color_scheme: false,
             mode: Default::default(),
         }
@@ -507,7 +509,7 @@ impl<T> Term<T> {
         let old_config = mem::replace(&mut self.config, options);
 
         let title_event = match &self.title {
-            Some(title) => Event::Title(title.clone()),
+            Some(title) => Event::Title { title: title.clone(), ignored_control: self.title_ignored_control },
             None => Event::ResetTitle,
         };
 
@@ -1435,6 +1437,9 @@ impl<T: EventListener> Handler for Term<T> {
     fn set_progress(&mut self, state: u8, percent: Option<u8>) {
         self.event_proxy.send_event(Event::Progress{state,percent});
     }
+    fn set_progress_hint(&mut self, active: bool) {
+        self.event_proxy.send_event(Event::ProgressHint(active));
+    }
     fn cell_size_pixels(&mut self) { self.event_proxy.send_event(Event::CellSizeQuery); }
     fn private_device_status(&mut self, arg: usize) {
         match arg {
@@ -1949,6 +1954,7 @@ impl<T: EventListener> Handler for Term<T> {
         self.tabs = TabStops::new(self.columns());
         self.title_stack = Vec::new();
         self.title = None;
+        self.title_ignored_control = false;
         self.selection = None;
         self.vi_mode_cursor = Default::default();
         self.keyboard_mode_stack = Default::default();
@@ -2331,13 +2337,18 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn set_title(&mut self, title: Option<String>) {
+        self.set_title_with_control(title, false);
+    }
+
+    fn set_title_with_control(&mut self, title: Option<String>, ignored_control: bool) {
         if title.as_ref().is_some_and(|value| value.len() > TITLE_BYTES || value.chars().any(char::is_control)) { return; }
         trace!("Setting title to '{title:?}'");
 
         self.title.clone_from(&title);
+        self.title_ignored_control = title.is_some() && ignored_control;
 
         let title_event = match title {
-            Some(title) => Event::Title(title),
+            Some(title) => Event::Title { title, ignored_control },
             None => Event::ResetTitle,
         };
 
@@ -2355,16 +2366,16 @@ impl<T: EventListener> Handler for Term<T> {
             );
         }
 
-        self.title_stack.push(self.title.clone());
+        self.title_stack.push((self.title.clone(), self.title_ignored_control));
     }
 
     #[inline]
     fn pop_title(&mut self) {
         trace!("Attempting to pop title from stack...");
 
-        if let Some(popped) = self.title_stack.pop() {
+        if let Some((popped, ignored_control)) = self.title_stack.pop() {
             trace!("Title '{popped:?}' popped from stack");
-            self.set_title(popped);
+            self.set_title_with_control(popped, ignored_control);
         }
     }
 
@@ -3372,7 +3383,7 @@ mod tests {
         term.push_title();
         term.set_title(Some("Next".into()));
         assert_eq!(term.title, Some("Next".into()));
-        assert_eq!(term.title_stack.first().unwrap(), &Some("Test".into()));
+        assert_eq!(term.title_stack.first().unwrap(), &(Some("Test".into()), false));
 
         // Title can be popped from stack and set as the window title.
         term.pop_title();

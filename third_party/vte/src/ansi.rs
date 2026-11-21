@@ -508,6 +508,9 @@ pub trait Timeout: Default {
 pub trait Handler {
     /// OSC to set window title.
     fn set_title(&mut self, _: Option<String>) {}
+    fn set_title_with_control(&mut self, title: Option<String>, _: bool) {
+        self.set_title(title);
+    }
 
     /// Set the cursor style.
     fn set_cursor_style(&mut self, _: Option<CursorStyle>) {}
@@ -549,6 +552,7 @@ pub trait Handler {
     fn set_cwd_uri(&mut self, _: String) {}
     fn set_cwd_path(&mut self, _: String) {}
     fn set_progress(&mut self, _: u8, _: Option<u8>) {}
+    fn set_progress_hint(&mut self, _: bool) {}
     fn soft_reset(&mut self) {}
 
 
@@ -1362,7 +1366,12 @@ where
     }
 
     #[inline]
-    fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
+    fn osc_dispatch_with_control(
+        &mut self,
+        params: &[&[u8]],
+        bell_terminated: bool,
+        ignored_control: bool,
+    ) {
         let terminator = if bell_terminated { "\x07" } else { "\x1b\\" };
 
         fn unhandled(params: &[&[u8]]) {
@@ -1386,7 +1395,7 @@ where
             b"0" | b"2" => {
                 if params.len() >= 2 {
                     if let Some(title) = join_osc_text(&params[1..]) {
-                        self.handler.set_title(Some(title));
+                        self.handler.set_title_with_control(Some(title), ignored_control);
                     }
                 }
             },
@@ -1398,12 +1407,21 @@ where
             b"9" => {
                 if params.get(1) == Some(&b"4".as_slice()) && (3..=4).contains(&params.len()) {
                     let Some(state) = parse_number(params[2]) else { return; };
+                    if !ignored_control && params[2] == b"1" && params.get(3) == Some(&b"-1".as_slice()) {
+                        self.handler.set_progress_hint(true);
+                        return;
+                    }
                     let percent = if params.len() == 4 {
                         let Some(value) = parse_number(params[3]) else { return; };
                         if value > 100 { return; }
                         Some(value)
                     } else { None };
-                    if state <= 4 && (state != 1 || percent.is_some()) { self.handler.set_progress(state,percent); }
+                    if state <= 4 && (state != 1 || percent.is_some()) {
+                        self.handler.set_progress(state, percent);
+                        if !ignored_control && params[2] == b"0" && params.get(3) == Some(&b"0".as_slice()) {
+                            self.handler.set_progress_hint(false);
+                        }
+                    }
                 } else if params.get(1) == Some(&b"9".as_slice()) && params.len() >= 3 {
                     if let Some(path) = join_osc_text(&params[2..]) { self.handler.set_cwd_path(path); }
                 }

@@ -1,5 +1,5 @@
 use sodashitsu_terminal::{
-    Appearance, Config, CwdHint, Progress, ProgressState, QueryContext, Session,
+    Appearance, Config, CwdHint, Progress, ProgressHint, ProgressState, QueryContext, Session,
 };
 use std::path::Path;
 #[test]
@@ -74,6 +74,45 @@ fn progress_domain_is_strict_and_indeterminate_is_distinct_from_percent() {
         Progress::new(4, None).unwrap().unwrap().state(),
         ProgressState::Paused
     );
+}
+#[test]
+fn exact_osc_progress_hints_preserve_the_numeric_progress_contract() {
+    let mut s = Session::new(Config::default()).unwrap();
+    let hint = |session: &Session| session.metadata().into_observation_hints().1;
+    assert_eq!(hint(&s), None);
+    s.write("\x1b]9;4;1;42\x07").unwrap();
+    for invalid in ["1;-2", "01;-1", "1;-01", "1;-\u{0085}1", "1;-1;0", "1"] {
+        s.write(&format!("\x1b]9;4;{invalid}\x07")).unwrap();
+        assert_eq!(hint(&s), None, "{invalid:?}");
+        assert_eq!(s.metadata().progress().unwrap().percent(), Some(42));
+    }
+    s.write("\x1b]9;4;1;-1\x07").unwrap();
+    assert_eq!(hint(&s), Some(ProgressHint::Active));
+    assert_eq!(s.metadata().progress().unwrap().percent(), Some(42));
+    s.write("\x1b]9;4;1;43\x07").unwrap();
+    assert_eq!(hint(&s), None);
+    assert_eq!(s.metadata().progress().unwrap().percent(), Some(43));
+    s.write("\x1b]9;4;0;0\x07").unwrap();
+    assert_eq!(hint(&s), Some(ProgressHint::Cleared));
+    assert!(s.metadata().progress().is_none());
+    s.write("\x1b]9;4;00;00\x07").unwrap();
+    assert_eq!(hint(&s), None);
+    assert!(s.metadata().progress().is_none());
+    s.write("\x1b]9;4;1;-1\x1b\\\x1bc").unwrap();
+    assert_eq!(hint(&s), None);
+    assert!(s.metadata().progress().is_none());
+}
+#[test]
+fn dropped_osc_controls_do_not_become_observation_hints_or_break_display() {
+    let mut s = Session::new(Config::default()).unwrap();
+    let hint = |session: &Session| session.metadata().into_observation_hints().1;
+    s.write("\x1b]9;4;1;-\t1\x07").unwrap();
+    assert_eq!(hint(&s), None);
+    s.write("\x1b]9;4;1;4\x002\x07").unwrap();
+    assert_eq!(s.metadata().progress().unwrap().percent(), Some(42));
+    s.write("\x1b]9;4;0;\t0\x07").unwrap();
+    assert!(s.metadata().progress().is_none());
+    assert_eq!(hint(&s), None);
 }
 #[test]
 fn pending_strings_context_and_unread_replies_restore_without_duplicates() {

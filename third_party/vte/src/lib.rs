@@ -71,6 +71,7 @@ pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
     osc_num_params: usize,
     osc_bytes: usize,
     osc_overflow: bool,
+    osc_ignored_control: bool,
     pending_string: Option<PendingString>,
     ignoring: bool,
     partial_utf8: [u8; 4],
@@ -438,7 +439,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             else { self.osc_bytes += 1; }
         }
         match byte {
-            0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1C..=0x1F => (),
+            0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1C..=0x1F => self.osc_ignored_control = true,
             0x07 => {
                 self.osc_end(performer, byte);
                 self.state = State::Ground
@@ -597,6 +598,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         self.osc_num_params = 0;
         self.osc_bytes = 0;
         self.osc_overflow = false;
+        self.osc_ignored_control = false;
     }
 
     /// Reset escape sequence parameters and intermediates.
@@ -625,7 +627,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         unsafe {
             let num_params = self.osc_num_params;
             let params = &slices[..num_params] as *const [MaybeUninit<&[u8]>] as *const [&[u8]];
-            performer.osc_dispatch(&*params, byte == 0x07);
+            performer.osc_dispatch_with_control(&*params, byte == 0x07, self.osc_ignored_control);
         }
     }
 
@@ -834,6 +836,11 @@ pub trait Perform {
 
     /// Dispatch an operating system command.
     fn osc_dispatch(&mut self, _params: &[&[u8]], _bell_terminated: bool) {}
+
+    /// Dispatch an OSC and indicate whether the parser ignored any C0 control bytes.
+    fn osc_dispatch_with_control(&mut self, params: &[&[u8]], bell_terminated: bool, _: bool) {
+        self.osc_dispatch(params, bell_terminated);
+    }
 
     /// A final character has arrived for a CSI sequence
     ///

@@ -16,6 +16,7 @@ pub enum Event {
     CwdUri(String),
     CwdPath(String),
     Progress { state: u8, percent: Option<u8> },
+    ProgressHint(bool),
     CellSizeQuery,
     ColorSchemeQuery,
     TerminalReset,
@@ -25,7 +26,7 @@ pub enum Event {
     MouseCursorDirty,
 
     /// Window title change.
-    Title(String),
+    Title { title: String, ignored_control: bool },
 
     /// Reset to the default window title.
     ResetTitle,
@@ -73,6 +74,7 @@ impl Debug for Event {
             Event::CwdUri(_) => write!(f, "CwdUri(<redacted>)"),
             Event::CwdPath(_) => write!(f, "CwdPath(<redacted>)"),
             Event::Progress {state,percent} => write!(f,"Progress({state}, {percent:?})"),
+            Event::ProgressHint(active) => write!(f, "ProgressHint({active})"),
             Event::CellSizeQuery => write!(f,"CellSizeQuery"),
             Event::ColorSchemeQuery => write!(f,"ColorSchemeQuery"),
             Event::TerminalReset => write!(f,"TerminalReset"),
@@ -82,7 +84,7 @@ impl Debug for Event {
             Event::TextAreaSizeRequest(_) => write!(f, "TextAreaSizeRequest"),
             Event::ColorRequest(index, _) => write!(f, "ColorRequest({index})"),
             Event::PtyWrite(text) => write!(f, "PtyWrite({text})"),
-            Event::Title(title) => write!(f, "Title({title})"),
+            Event::Title { title, .. } => write!(f, "Title({title})"),
             Event::CursorBlinkingChange => write!(f, "CursorBlinkingChange"),
             Event::MouseCursorDirty => write!(f, "MouseCursorDirty"),
             Event::ResetTitle => write!(f, "ResetTitle"),

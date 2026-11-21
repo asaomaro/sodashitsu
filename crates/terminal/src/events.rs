@@ -64,11 +64,15 @@ impl State {
                     self.responses.push(appearance.report().into());
                 }
             }
-            Event::Title(title) => self.metadata.set_title(title),
-            Event::ResetTitle => self.metadata.set_title(String::new()),
+            Event::Title {
+                title,
+                ignored_control,
+            } => self.metadata.set_title(title, ignored_control),
+            Event::ResetTitle => self.metadata.set_title(String::new(), false),
             Event::CwdUri(uri) => self.metadata.set_cwd_uri(&uri),
             Event::CwdPath(path) => self.metadata.set_cwd_path(&path),
             Event::Progress { state, percent } => self.metadata.set_progress(state, percent),
+            Event::ProgressHint(active) => self.metadata.set_progress_hint(active),
             Event::TerminalReset => self.metadata = Metadata::default(),
             Event::ResourceLimit => self.responses.overflow = true,
             // No OS clipboard/window/process service is invoked by this state library.

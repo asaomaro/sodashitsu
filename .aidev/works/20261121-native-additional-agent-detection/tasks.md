@@ -12,8 +12,8 @@
       依存: T1
       AC: AC1, AC3
       点検: 固定版にある直接名、Museの版付き名前、Bobの最初のNode script、Cursorの同梱Nodeと `exec -a`、許された単一オプションを試す。正規scriptの後ろの通常引数は種類の根拠に使わず、正規ラッパーは元の種類で観測する。無関係なNode scriptの後続引数だけに `bob` や `cursor-agent` が現れる場合はunrecognized。eval、途中で切れたargv、相対パスや親の差異、実行ファイルと名前の競合でラッパーを認識しない。前面の最外側と独立候補の競合を既存の実プロセスで照合する。
-- [ ] T3: 実端末の内部メタデータからGrokの題名と明示進捗を規則へ渡す。
-      対象: `third_party/vte/src/ansi.rs` のOSC分岐、`crates/terminal/src/{events,metadata}.rs`、`crates/agent-observation/src/screen.rs`。 [画面と規則](design.md#画面と規則)
+- [x] T3: 実端末の内部メタデータからGrokの題名と明示進捗を規則へ渡す。
+      対象: `third_party/vte/src/ansi.rs` のOSC分岐、`third_party/alacritty_terminal/src/` のイベント、`crates/terminal/src/{events,metadata}.rs`、`crates/agent-observation/src/screen.rs`。 [画面と規則](design.md#画面と規則)
       依存: T1
       AC: AC2, AC3
       点検: 画面と題名に他の印が無い実VTで `9;4;1;-1` はGrokのworking、`9;4;0;0` はidle、別の有効な進捗と端末リセットはunknownになる。その他の負数・制御文字は印を作らない。表示用の通常数値は従来どおり描画に出て、明示resetで消える。`-1` は通常数値に変換しない。題名の上限と公開DTO、非Grokの画面判定、シンクロナス更新時の観測境界を確認する。
