@@ -94,4 +94,4 @@ CLIは10秒ごとに更新し、最後の更新から30秒で期限が切れま�
 
 表示元が `preview_view_accept` で受理すると、元の依頼WSから `preview_view_status` で `view_opened` を確認できます。受理後は元の依頼WSを閉じても、起動情報の有効期限までは、表示先・ヘルパー・ペイン実行と候補が有効な間、同じ表示を保持します。表示元は `preview_view_close` で終了できます。
 
-担当ヘルパーは同じ制御WebSocketから、現行の依頼のアプリへHTTPを転送できます。`preview_http_begin` で開始し、`preview_http_write`・`preview_http_read` で送受信し、`preview_http_cancel` で終了します。送信先は登録ポートのループバックです。アプリWebSocketと、ブラウザーPCでのゲートウェイ・画面の起動は後続です。
+担当ヘルパーは同じ制御WebSocketから、現行の依頼のアプリへHTTPを転送できます。`preview_http_begin` で開始し、`preview_http_write`・`preview_http_read` で送受信し、`preview_http_cancel` で終了します。送信先は登録ポートのループバックです。アプリWebSocketも `preview_ws_begin`、`preview_ws_write`、`preview_ws_read`、`preview_ws_cancel` で転送でき、上流が選んだサブプロトコルとテキスト・バイナリーを保持します。ブラウザーPCのゲートウェイと画面からの起動は後続です。
