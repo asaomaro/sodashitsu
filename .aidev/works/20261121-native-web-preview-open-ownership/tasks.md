@@ -17,7 +17,7 @@
       依存: T2
       AC: AC1, AC2, AC3
       独立点検で、受理前の元WS閉鎖では状態が変わらず、確定後の応答喪失を準備と取得で分ける。準備は失う前に確定した依頼IDが一件だけと別経路で確認し、取得の確定後は同じ依頼を再配布しないことを、次の取得が空であることと合わせて観測する。候補世代・依頼元・表示元・ヘルパーの終了を保持中の実WSで分け、新旧結果を物理muxの保護まで確かめる。Bの別物理peerの同じOriginと、同一peer別realmの正常系を照合する。
-- [ ] T4 · 隔離した配布版で実Chromiumと実OpenSSHを検証する。
+- [x] T4 · 隔離した配布版で実Chromiumと実OpenSSHを検証する。
       対象は `scripts/smoke --preview-preparations`、`scripts/machine_question_fixture.py`、既存の `web/tests/machine-preview-helper.spec.ts` の検証入口と利用文書。 [A3](research.md#実装と検証のアンカー)
       依存: T2, T3
       AC: AC1, AC2, AC3
