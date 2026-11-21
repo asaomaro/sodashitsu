@@ -17,8 +17,8 @@
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4
       既存の候補・表示元の一覧から完全ID、先頭部分、省略を解決する。起動は一度だけ送る。独立した待ち枠、受付2秒・受理25秒・物理返信2秒/接続29秒・CLI30秒を検査する。起動要求がゼロバイトなら未送信とし、初回の書込み後の切断または成功返信の部分送出後の失効・EOFなら結果不明 `outcome_unknown` とする。各ケースで成功JSONと追送がないことを実ソケットで観測する。受理済みの結果だけの喪失も区別する。同じrunに限る物理try_writeと短い受付を独立点検する。
-- [ ] T4 · 配布Vue、実PTY、Chromium、OpenSSHで入口を受け入れる。
-      対象: `scripts/smoke_web_preview_gateway.py`、`web/tests/preview-gateway-browser.mjs`、`scripts/smoke`、`docs/sodactl.md` / 調査 R1・R2
+- [x] T4 · 配布Vue、実PTY、Chromium、OpenSSHで入口を受け入れる。
+      対象: `web/src/components/PreviewViewer.vue`、`web/src/client.ts`、配布アセット、`web/tests/{client.test.ts,preview-gateway-browser.mjs}`、`scripts/smoke_web_preview_{gateway,registration}.py`、`scripts/smoke`、`docs/sodactl.md` / 調査 R1・R2
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC4
-      A・Bのペイン内で配布CLIを実行し、実ブラウザーで同じ依頼を認可・読取り・受理し、CLIの成功結果と照合する。実ブラウザーの502・本文中断・別iframeだけの成功では元CLIに成功JSONが無いことを観測する。CLI切断、候補差替え、Bの物理切断を別々に試し、現行iframeと上流の回収、別表示とAの端末の継続を照合する。受理後に元CLIの結果だけを失う場合は、同一依頼のアプリWSで再度エコーを観測する。CLIの使い方と起動検証を残し、横断点検に含める。
+      A・Bのペイン内で配布CLIを実行し、実ブラウザーで同じ依頼を認可・読取り・受理し、CLIの成功結果と照合する。非選択中は受理を保留し、再表示すると同じ依頼で続行する。実ブラウザーの502・本文中断・別iframeだけの成功では元CLIに成功JSONが無いことを観測する。CLI切断、候補差替え、Bの物理切断を別々に試し、読取り待ちのiframeと上流の回収、別表示とAの端末の継続を照合する。受理後に元CLIの結果だけを失う場合は、同一依頼のアプリWSで再度エコーを観測する。CLIの使い方と起動検証を残し、横断点検に含める。

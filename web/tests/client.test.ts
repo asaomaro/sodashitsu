@@ -861,7 +861,7 @@ describe('current preview application and navigation', () => {
     expect(await f.c.readPreviewNavigation(connection, view, R, live)).toBe(false);
     observed = true;
     expect(await f.c.readPreviewNavigation(connection, view, R, live)).toBe(true);
-    await f.c.acceptPreview(connection, view, live);
+    expect(await f.c.acceptPreview(connection, view, live, live)).toBe(true);
     await f.c.closePreview(connection, view);
     expect(socket.sent.filter(frame => frame.method.startsWith('preview_')).map(frame => [frame.method, frame.params])).toEqual([
       ['preview_list', target], ['preview_register', { ...target, name: app.name, port: app.port }],
@@ -955,6 +955,36 @@ describe('current preview application and navigation', () => {
     sleep();
     expect(await reading).toMatchObject({ code: 'stale_connection' });
     expect(original.sent.filter(request => request.method === 'preview_view_readiness')).toEqual([]);
+  });
+
+  it('defers a queued preview accept when hidden and preserves an already sent reply', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const socket = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    socket.handler = () => {};
+    let release!: () => void, shown = true;
+    const visible = () => shown;
+    f.setSleep(() => new Promise<void>(resolve => { release = resolve; }));
+    const queued = f.c.acceptPreview(connection, view, live, visible);
+    await tick();
+    shown = false;
+    release();
+    await tick();
+    const early = socket.sent.find(request => request.method === 'preview_view_accept');
+    if (early) socket.reply(early.id, { request_id: view.request_id, status: 'view_opened' });
+    expect(early).toBeUndefined();
+    await expect(queued).resolves.toBe(false);
+
+    shown = true;
+    f.setSleep(async () => {});
+    const sent = f.c.acceptPreview(connection, view, live, visible);
+    await tick();
+    const accept = socket.sent.at(-1)!;
+    expect(accept).toMatchObject({ method: 'preview_view_accept', params: view });
+    shown = false;
+    socket.reply(accept.id, { request_id: view.request_id, status: 'view_opened' });
+    await expect(sent).resolves.toBe(true);
+    expect(socket.sent.filter(request => request.method === 'preview_view_accept')).toHaveLength(1);
   });
 
   it('does not apply a reply or release an old view through the next physical socket', async () => {

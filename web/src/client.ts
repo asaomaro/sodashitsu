@@ -889,15 +889,17 @@ export class Client {
   }
 
   private async previewControl<T>(connection: PreviewConnection, method: PreviewMethod, params: object,
-    parse: (reply: unknown) => T, current?: () => boolean, retainReplyForRelease = false): Promise<T> {
+    parse: (reply: unknown) => T, current?: () => boolean,
+    options?: { retainReplyForRelease?: boolean; beforeDispatch?: () => void }): Promise<T> {
     const beforeSend = () => {
       this.assertPreviewConnection(connection);
       if (current && !current()) throw new OperationError('stale_view');
+      options?.beforeDispatch?.();
     };
     beforeSend();
     const reply = await this.control(method, params, undefined, beforeSend);
     this.assertPreviewConnection(connection);
-    if (!retainReplyForRelease && current && !current()) throw new OperationError('stale_view');
+    if (!options?.retainReplyForRelease && current && !current()) throw new OperationError('stale_view');
     try {
       return parse(reply);
     } catch (error) {
@@ -930,7 +932,7 @@ export class Client {
         app.state !== 'registered') throw new OperationError('stale_view');
     return this.previewControl(connection, 'preview_prepare', {
       ...scope, id: uuid(app.id), expected_generation: uuid(app.generation), viewer_id: uuid(viewer),
-    }, value => uuid(object(value, ['request_id']).request_id), current, true);
+    }, value => uuid(object(value, ['request_id']).request_id), current, { retainReplyForRelease: true });
   }
 
   listPreviewOffers(connection: PreviewConnection, target: PreviewTarget, viewer: UUID,
@@ -955,10 +957,20 @@ export class Client {
       value => previewFlag(value, 'read'), current);
   }
 
-  acceptPreview(connection: PreviewConnection, input: PreviewView, current: () => boolean): Promise<void> {
+  async acceptPreview(connection: PreviewConnection, input: PreviewView, current: () => boolean,
+    visible: () => boolean): Promise<boolean> {
     const view = previewView(input);
-    return this.previewControl(connection, 'preview_view_accept', view,
-      value => previewAccepted(value, view.request_id), current);
+    const deferred = new Error('preview is hidden before dispatch');
+    try {
+      await this.previewControl(connection, 'preview_view_accept', view,
+        value => previewAccepted(value, view.request_id), current, {
+          beforeDispatch: () => { if (!visible()) throw deferred; },
+        });
+      return true;
+    } catch (error) {
+      if (error === deferred) return false;
+      throw error;
+    }
   }
 
   private async releasePreview(connection: PreviewConnection, method: 'preview_cancel_prepare' | 'preview_view_close',

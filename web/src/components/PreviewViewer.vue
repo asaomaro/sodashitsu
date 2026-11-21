@@ -135,7 +135,7 @@ function scheduleOffers(delay = 750): void {
   if (!current() || !viewer.value) return;
   if (opening.value?.stage === 'active') {
     offerTimer = setTimeout(() => { void findOffer(); }, 3_000);
-  } else if (props.visible && (!opening.value || opening.value.stage === 'preparing')) {
+  } else if (props.visible || opening.value?.origin) {
     offerTimer = setTimeout(() => { void findOffer(); }, delay);
   }
 }
@@ -158,8 +158,9 @@ async function findOffer(): Promise<void> {
   const id = viewer.value?.id;
   const before = opening.value;
   const active = before?.stage === 'active';
-  if (!id || !watching(id) || (!props.visible && !active) || polling) return;
-  if (before && (!before.request || (!active && before.stage !== 'preparing'))) return;
+  const mounted = before?.origin !== undefined;
+  if (!id || !watching(id) || (!props.visible && !mounted) || polling) return;
+  if (before && !before.request) return;
   let selected: PreviewOffer | undefined, item = before;
   const same = () => watching(id) && opening.value === before;
   polling = true;
@@ -168,6 +169,13 @@ async function findOffer(): Promise<void> {
     if (!same()) return;
     if (active) {
       if (!offers.some(offer => offer.status === 'view_opened' && offer.request_id === before.request)) {
+        before.released = true;
+        await failOpening(before, failure(new OperationError('preview_not_found')));
+      }
+      return;
+    }
+    if (mounted) {
+      if (!offers.some(offer => offer.request_id === before.request)) {
         before.released = true;
         await failOpening(before, failure(new OperationError('preview_not_found')));
       }
@@ -182,10 +190,10 @@ async function findOffer(): Promise<void> {
     item = before ?? beginOpening(id, undefined, selected.request_id);
     await mountOffer(item);
   } catch (error) {
-    if (active && error instanceof OperationError && ['preview_not_found', 'preview_changed'].includes(error.code)) {
+    if (mounted && error instanceof OperationError && ['preview_not_found', 'preview_changed'].includes(error.code)) {
       before.released = true;
       await failOpening(before, failure(error));
-    } else if (item && !active) await failOpening(item, failure(error));
+    } else if (item && !mounted) await failOpening(item, failure(error));
     else if (same()) feedback.value = failure(error);
   } finally {
     polling = false;
@@ -220,15 +228,16 @@ async function appLoaded(event: Event): Promise<void> {
   item.stage = 'accepting';
   try {
     while (valid()) {
-      if (await client.readPreviewNavigation(connection, view, navigation, valid)) {
+      if (props.visible && await client.readPreviewNavigation(connection, view, navigation, valid)) {
         if (!valid()) return;
-        await client.acceptPreview(connection, view, valid);
-        if (!valid()) return;
-        clearTimeout(openingTimer);
-        item.navigation = undefined;
-        item.stage = 'active';
-        scheduleOffers();
-        return;
+        if (await client.acceptPreview(connection, view, valid, () => props.visible)) {
+          if (!valid()) return;
+          clearTimeout(openingTimer);
+          item.navigation = undefined;
+          item.stage = 'active';
+          scheduleOffers();
+          return;
+        }
       }
       await new Promise(resolve => setTimeout(resolve, 300));
     }

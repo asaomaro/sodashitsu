@@ -138,3 +138,55 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1083 filtered ou
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## 横断点検
+
+- R1 must。固定の管理WSの送信待ちに入った後でも、物理送信直前の表示状態を検査する。非表示で未送信と確定した場合は同じ表示を待機させ、既に送信した場合は同じ依頼の受理結果を使う。[conv:regression-negative-control]
+- R1 should。実PTYで完全UUID、先頭部分、省略、停止した唯一の候補、候補なし、表示許可なし、未接続の表示許可、複数件と他ペインを確認した。拒否ではブラウザーの表示一覧と上流に依頼が出ない。[conv:-]
+- R1 should。CLI終了、候補差替え、Bの物理SSH切断を別々に行い、保留中の各上流ソケットのEOFとiframeの撤去を同じ依頼で確認する。[conv:-]
+
+R2の残指摘は0件。
+
+管理WSの物理送出直前のコールバックだけを外した試験では、送信待ちだった受理が非表示への切替後に送られた。元のファイルへの復元は `cmp` で確認した。
+
+```text
+RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/client.test.ts (93 tests | 1 failed | 92 skipped) 27ms
+   ❯ current preview application and navigation (13)
+     × defers a queued preview accept when hidden and preserves an already sent reply 25ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/client.test.ts > current preview application and navigation > defers a queued preview accept when hidden and preserves an already sent reply
+AssertionError: expected { id: 2, …(2) } to be undefined
+
+- Expected:
+undefined
+
++ Received:
+{
+  "id": 2,
+  "method": "preview_view_accept",
+  "params": {
+    "request_id": "33333333-3333-4333-8333-333333333333",
+    "viewer_id": "11111111-1111-4111-8111-111111111111",
+  },
+}
+
+ ❯ tests/client.test.ts:975:19
+    973|     const early = socket.sent.find(request => request.method === 'prev…
+    974|     if (early) socket.reply(early.id, { request_id: view.request_id, s…
+    975|     expect(early).toBeUndefined();
+       |                   ^
+    976|     await expect(queued).resolves.toBe(false);
+    977|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 92 skipped (93)
+   Start at  07:25:20
+   Duration  548ms (transform 83%, import 11%, tests 6%, worker 1%)
+```

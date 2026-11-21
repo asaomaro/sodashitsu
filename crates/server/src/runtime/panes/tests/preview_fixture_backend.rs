@@ -75,6 +75,24 @@ async fn preview_openssh_fixture_backend() {
             .unwrap();
         release.send(()).unwrap();
         fs::write(root.join(format!("ended-{stage}-wire")), []).unwrap();
+    } else if root.join("pane-open-fixture").exists() {
+        reached(&root.join("arm-pane-open")).await;
+        let gate = server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforePaneOpenPublication);
+        fs::write(root.join("armed-pane-open"), []).unwrap();
+        timeout(Duration::from_secs(8), gate.ready.notified())
+            .await
+            .unwrap();
+        let caller = gate.admission.get().expect("the live pane CLI socket");
+        assert!(caller.while_open(|| ()).is_some());
+        fs::write(root.join("ready-pane-open"), []).unwrap();
+        timeout(Duration::from_secs(3), caller.ended())
+            .await
+            .unwrap();
+        fs::write(root.join("ended-pane-open"), []).unwrap();
+        gate.resume.notify_one();
     } else if root.join("readiness-fixture").exists() {
         reached(&root.join("arm-readiness")).await;
         let gate = server

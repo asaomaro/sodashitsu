@@ -327,11 +327,15 @@ async function vueRegister({ key, name, port }) {
   await panel.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '開く', exact: true }).waitFor();
 }
 
-async function vueClick({ key, name }) {
+async function vueTrack({ key }) {
   const view = views.get(key);
-  const { panel, messages, network } = view;
-  view.actionsFrom = messages.length;
-  view.networkFrom = network.length;
+  view.actionsFrom = view.messages.length;
+  view.networkFrom = view.network.length;
+}
+
+async function vueClick({ key, name }) {
+  await vueTrack({ key });
+  const { panel } = views.get(key);
   const selected = panel.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '開く', exact: true });
   await selected.click({ timeout: 8000 });
 }
@@ -362,6 +366,7 @@ async function vueReady({ key }) {
   assert(authorized && document && read && receipt);
   assert(authorized.at < checked[0].at && checked[0].at < document.at && document.at < read.at && read.at < request.at && request.at < receipt.at);
   Object.assign(views.get(key), { frame, origin });
+  return { request_id: request.params.request_id, status: receipt.result.status };
 }
 
 async function vueOpen(details) {
@@ -382,6 +387,67 @@ async function vueHeld({ key }) {
   await browserUntil(() => network.slice(networkFrom).some(row => row.method === 'POST' && row.status === 204 &&
     row.path === '/.soda-preview/authorize'), 'authorization never reached Chromium');
   assert.equal(await panel.getByText('プレビューを開いています…', { exact: true }).count(), 1);
+  assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
+}
+
+async function vueIncomplete({ key, headOnly = false }) {
+  const { messages, responses, network, actionsFrom, networkFrom } = views.get(key);
+  await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 200),
+    'Chromium did not receive the incomplete response headers');
+  trace.push('received 200 response headers');
+  if (headOnly) return;
+  await browserUntil(() => {
+    const current = network.slice(networkFrom);
+    return current.some(row => row.path === '/' && row.status === 200 &&
+      current.some(failed => failed.path === row.path && failed.origin === row.origin && failed.error));
+  }, 'Chromium did not observe the interrupted document');
+  trace.push('Chromium observed a failed document');
+  const current = () => messages.slice(actionsFrom);
+  await browserUntil(() => responses.some(row => row.method === 'preview_view_readiness' && current().includes(row.request) &&
+    row.result?.read === false), 'no management read remained false');
+  assert(current().every(row => row.method !== 'preview_view_accept'));
+}
+
+async function vuePendingRemoved({ key }) {
+  const { page, panel, messages, actionsFrom } = views.get(key);
+  await panel.locator('iframe').waitFor({ state: 'detached', timeout: 9000 });
+  assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
+  await page.locator('#fixture-other-window').waitFor({ state: 'detached' });
+}
+
+async function vueSelect({ key, pane, visible }) {
+  const { page, panel } = views.get(key);
+  await selectPane(page, pane);
+  assert.equal(await panel.isVisible(), visible);
+}
+
+async function vueRevoke({ key }) {
+  const { panel } = views.get(key);
+  await panel.getByRole('button', { name: '許可を取り消す', exact: true }).click();
+  await panel.getByRole('button', { name: 'このペインでの表示を許可' }).waitFor();
+}
+
+async function vueNoOffer({ key }) {
+  const { messages, responses } = views.get(key);
+  const from = messages.length;
+  await browserUntil(() => responses.some(row => row.method === 'preview_offer_list' &&
+    messages.slice(from).includes(row.request) && row.result?.offers.length === 0),
+    'the permitted view did not observe an empty offer list');
+  assert(messages.every(row => !['preview_offer_get', 'preview_view_readiness', 'preview_view_accept'].includes(row.method)));
+}
+
+async function vueHiddenRead({ key }) {
+  const { page, panel, messages, network, actionsFrom, networkFrom } = views.get(key);
+  await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 200),
+    'the hidden pane has no completed document response');
+  const document = page.locator('iframe.preview-frame').contentFrame().locator('[data-preview-app]');
+  await document.waitFor({ state: 'attached', timeout: 5000 });
+  await document.evaluate(() => new Promise(resolve => {
+    if (window.document.readyState === 'complete') resolve();
+    else window.addEventListener('load', resolve, { once: true });
+  }));
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert(!await panel.isVisible());
   assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
 }
 
@@ -414,6 +480,24 @@ async function vueTrapBootstrap({ key }) {
   await view.trapReady;
 }
 
+async function vueBootstrapPaused({ key }) {
+  const { trap, panel } = views.get(key);
+  await Promise.race([
+    trap, new Promise((_, reject) => setTimeout(() => reject(new Error('bootstrap was not held')), 7000)),
+  ]);
+  assert.equal(await panel.locator('iframe').count(), 1);
+}
+
+async function vueAbortBootstrap({ key }) {
+  const { trap, panel } = views.get(key);
+  const intercepted = await trap;
+  try {
+    await intercepted.abort();
+  } catch (error) {
+    if (await panel.locator('iframe').count()) throw error;
+  }
+}
+
 async function vueForeignSignals({ key }) {
   const { page, panel, messages, responses, actionsFrom, trap } = views.get(key);
   const intercepted = await Promise.race([
@@ -438,7 +522,13 @@ async function vueForeignSignals({ key }) {
 
 async function vueBroken({ key }) {
   const { page, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
-  await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 502), 'app failure never reached Chromium');
+  try {
+    await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 502), 'app failure never reached Chromium');
+  } catch (error) {
+    trace.push(...network.slice(networkFrom).map(row => [row.path, row.status ?? row.error]));
+    throw error;
+  }
+  trace.push('502 observed on the current iframe');
   const { origin } = responses.findLast(row => row.method === 'preview_offer_get');
   const currentNavigation = messages.slice(actionsFrom).find(row => row.method === 'preview_view_readiness').params.navigation_id;
   const otherNavigation = randomUUID();
@@ -522,6 +612,7 @@ async function vueRevokeWhileSwitching({ key, originalPane, otherPane }) {
 
 async function vuePty({ key, marker, target }) {
   const view = views.get(key), { page, messages, managementSockets } = view;
+  await page.bringToFront();
   const socket = managementSockets.find(item => new URL(item.url()).pathname === '/api/v1/ws');
   assert(socket && !socket.isClosed());
   if (view.ptySocket) assert.equal(socket, view.ptySocket);
@@ -529,8 +620,10 @@ async function vuePty({ key, marker, target }) {
   const pane = page.locator(`.pane-surface[data-pane-id="${target.pane_id}"][data-active=true]`);
   const input = pane.getByLabel('端末への入力', { exact: true });
   const start = messages.length;
+  trace.push('typing in the selected pane');
   await input.pressSequentially(`printf '%s%s\\n' '${marker.slice(0, 7)}' '${marker.slice(7)}'`, { delay: 10 });
   await input.press('Enter');
+  trace.push('typed and sent Enter');
   // The accessible xterm rows must contain the shell's result. The typed
   // command deliberately contains the two parts of the marker separately.
   await pane.locator('.xterm-accessibility-tree').getByText(marker, { exact: true }).waitFor({ timeout: 7000 });
@@ -551,7 +644,7 @@ async function vueDenied({ key }) {
 }
 
 const actions = { open, post, sse, ws, pressure, denyOtherOrigin, vuePermit, vueRegister, vueOpen,
-  vueClick, vueReady, vueHeld, vuePolicyBlocked, vueTrapBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
+  vueTrack, vueClick, vueReady, vueHeld, vueIncomplete, vuePendingRemoved, vueSelect, vueRevoke, vueNoOffer, vueHiddenRead, vuePolicyBlocked, vueTrapBootstrap, vueBootstrapPaused, vueAbortBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
   vuePty, vueDenied };
 
 try {

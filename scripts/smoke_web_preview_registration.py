@@ -2,9 +2,11 @@
 from contextlib import ExitStack
 import itertools
 import json
+import os
 from pathlib import Path
 import select
 import shlex
+import signal
 import socket
 import sys
 from tempfile import TemporaryDirectory
@@ -25,21 +27,33 @@ def pane(stack, url, token, project):
 def cli_in_pane(cli, terminal, target, project):
     sequence = itertools.count(1)
 
-    def call(*args, status=0):
+    def call(*args, status=0, defer=False):
         script = project / f"preview-{next(sequence)}.sh"
-        out, err, done = (script.with_suffix(ext) for ext in (".out", ".err", ".done"))
+        out, err, done, pid = (script.with_suffix(ext) for ext in (".out", ".err", ".done", ".pid"))
         command = shlex.join([str(cli), "preview", *args])
-        safe_out, safe_err, safe_done = map(lambda path: shlex.quote(str(path)), (out, err, done))
-        script.write_text(
-            f"#!/bin/sh\n{command} > {safe_out} 2> {safe_err}\nprintf '%s\\n' $? > {safe_done}\n",
-            encoding="utf-8",
-        )
+        safe_out, safe_err, safe_done, safe_pid = (shlex.quote(str(path)) for path in (out, err, done, pid))
+        run = f"{command} > {safe_out} 2> {safe_err}"
+        if defer:
+            run += f" &\nchild=$!\nprintf '%s\\n' \"$child\" > {safe_pid}\nwait \"$child\""
+        script.write_text(f"#!/bin/sh\n{run}\nprintf '%s\\n' $? > {safe_done}\n", encoding="utf-8")
         script.chmod(0o700)
         data = f"./{script.name}\n".encode()
         assert terminal.input(target["pane_id"], target["run_id"], data)["accepted_bytes"] == len(data)
-        ssh.until(lambda: done.exists() and done.stat().st_size > 0, 5)
-        assert int(done.read_text()) == status, (args, err.read_text())
-        return json.loads(out.read_text()) if status == 0 else err.read_text()
+        def finish(status=0, timeout=5):
+            ssh.until(lambda: done.exists() and done.stat().st_size > 0, timeout)
+            assert int(done.read_text()) == status, (args, err.read_text())
+            stdout = out.read_text()
+            if status == 0:
+                return json.loads(stdout)
+            assert not stdout, (args, stdout)
+            return err.read_text()
+
+        def cancel():
+            assert not done.exists(), "pane CLI already exited"
+            ssh.until(lambda: pid.exists() and pid.stat().st_size > 0, 2)
+            os.kill(int(pid.read_text()), signal.SIGTERM)
+
+        return (finish, cancel, done.exists) if defer else finish(status)
 
     return call
 

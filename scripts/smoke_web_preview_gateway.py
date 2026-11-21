@@ -79,8 +79,13 @@ class App(BaseHTTPRequestHandler):
             except Empty:
                 mode = None
             if mode == "hold":
-                self.server.document_started.set()
-                assert self.server.document_release.wait(10), "the fixture never released the document"
+                started, release, abort = self.server.document_started, self.server.document_release, self.server.document_abort
+                self.server.document_peers.put(self.connection)
+                started.set()
+                assert release.wait(10), "the fixture never released the document"
+                if abort.is_set():
+                    self.close_connection = True
+                    return
                 self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html",
                               f"; frame-ancestors {self.server.management_origin}")
                 return
@@ -89,6 +94,18 @@ class App(BaseHTTPRequestHandler):
                 return
             elif mode == "policy":
                 self.response(b"", "text/html", "; frame-ancestors 'none'")
+                return
+            elif mode == "incomplete":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", "1000")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(b"<!doctype html><p data-preview-app>incomplete")
+                self.wfile.flush()
+                self.server.document_started.set()
+                assert self.server.document_release.wait(10), "the incomplete document never disconnected"
+                self.close_connection = True
                 return
             self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html")
         elif self.path == "/events":
@@ -143,6 +160,7 @@ def application():
         server.extra_upgrades, server.extra_closed = Queue(), Queue()
         server.send_final = Event()
         server.documents, server.document_started, server.document_release = Queue(), Event(), Event()
+        server.document_peers, server.document_abort = Queue(), Event()
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -502,7 +520,190 @@ def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
     print("preview Vue smoke: bound DOM and WS, denied loopback, abort, hidden view keeps its socket until revoked, real B SSH cut leaves browser A and its PTY live")
 
 
-def main(soda, cli, backend=None, *, vue=False):
+def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
+                      b_url, b_token, b_target, b_cli, b_app, b_reg, machine, peer, backend, spare):
+    outside = subprocess.run([cli, "preview", "open"], env=env, capture_output=True, timeout=5)
+    assert outside.returncode == 1 and not outside.stdout and b"pane environment" in outside.stderr
+    malformed = subprocess.run([cli, "preview", "open", "!", "--viewer"], env=env, capture_output=True, timeout=5)
+    assert malformed.returncode == 2 and not malformed.stdout
+
+    registered = a_cli("list")["apps"][0]
+    assert "preview_not_found" in a_cli("open", status=1)
+    a_cli("remove", registered["id"])
+    assert "preview_not_found" in a_cli("open", status=1)
+    registered = a_cli("register", "--name", "Gateway A", "--port", str(a_app.server_port))["app"]
+    cookie = login(a_url, a_token)
+    through = stack.enter_context(chromium(root, a_url))
+    local = through("vuePermit", key="a", management=a_url, session=cookie, pane=a_target["pane_id"])["viewer"]
+    assert "preview_gateway_unavailable" in a_cli("open", status=1)
+    stack.enter_context(helper(cli, a_url, local, login(a_url, a_token), env))
+    a_cli("stop", registered["id"])
+    assert a_cli("list")["apps"][0]["state"] == "stopped"
+    assert "preview_not_found" in a_cli("open", status=1)
+    a_cli("register", "--name", "Gateway A", "--port", str(a_app.server_port), "--replace")
+    reports = PreviewReports()
+    peer.frame_hook = reports.observe
+    remote = through("vuePermit", key="b", management=a_url, session=cookie, pane=b_target["pane_id"],
+                     machine=machine, workspace=b_target["workspace_id"])["viewer"]
+    stack.enter_context(helper(cli, a_url, remote, login(a_url, a_token), env, machine))
+    b_owner, _, _ = members(stack, b_url, login(b_url, b_token))
+    assert "preview_not_found" in a_cli("open", "--viewer", remote, status=1)
+    assert "preview_not_found" in b_cli("open", str(uuid4()), status=1)
+
+    alternate = a_cli("register", "--name", "Stopped alternative", "--port", str(a_app.server_port))["app"]
+    a_cli("stop", alternate["id"])
+    assert "preview_app_required" in a_cli("open", status=1)
+    a_cli("remove", alternate["id"])
+    through("vuePermit", key="alternate", management=a_url, session=cookie, pane=a_target["pane_id"])
+    assert "preview_viewer_required" in a_cli("open", status=1)
+    through("vueRevoke", key="alternate")
+    ssh.until(lambda: a_cli("viewers") == {"viewers": [{"id": local}]}, 5)
+    through("vueNoOffer", key="a")
+    assert a_app.requests.empty() and b_app.requests.empty()
+
+    def start(key, command, *args):
+        through("vueTrack", key=key)
+        return command("open", *args, defer=True)
+
+    def accepted(key, command, *args):
+        finish, _, _ = start(key, command, *args)
+        read = through("vueReady", key=key)
+        assert finish() == read
+        through("ws", key=key, action="start")
+
+    @contextmanager
+    def held_b(*args):
+        b_app.document_started, b_app.document_release, b_app.document_abort = Event(), Event(), Event()
+        b_app.management_origin = a_url
+        b_app.documents.put("hold")
+        before = b_app.requests.qsize()
+        try:
+            pending = start("b", b_cli, *args)
+            assert b_app.document_started.wait(8)
+            upstream = b_app.document_peers.get(timeout=3)
+            through("vueHeld", key="b")
+            assert not pending[2]()
+            yield pending, upstream
+            assert b_app.requests.qsize() == before + 1, "revoked navigation opened another upstream"
+        finally:
+            b_app.document_abort.set()
+            b_app.document_release.set()
+
+    def upstream_closed(upstream):
+        assert select.select([upstream], [], [], 5)[0], "the held B upstream stayed attached"
+        try:
+            assert upstream.recv(1, socket.MSG_PEEK) == b""
+        except ConnectionResetError:
+            pass
+
+    a_app.management_origin = a_url
+    a_app.documents.put("hold")
+    finish, _, exited = start("a", a_cli)
+    assert a_app.document_started.wait(8)
+    through("vueHeld", key="a")
+    through("vueSelect", key="a", pane=spare["pane_id"], visible=False)
+    a_app.document_release.set()
+    through("vueHiddenRead", key="a")
+    assert not exited(), "the hidden pane accepted the open"
+    through("vueSelect", key="a", pane=a_target["pane_id"], visible=True)
+    assert finish() == through("vueReady", key="a")
+    through("ws", key="a", action="start")
+    addr_a = a_app.upgrades.get(timeout=3)
+    accepted("b", b_cli, b_reg["id"][:8], "--viewer", remote[:8])
+    addr_b = b_app.upgrades.get(timeout=3)
+    through("vueClose", key="b", ready=True)
+    assert b_app.closed.get(timeout=8) == addr_b
+    accepted("b", b_cli, b_reg["id"], "--viewer", remote)
+    addr_b = b_app.upgrades.get(timeout=3)
+    through("vueClose", key="b", ready=True)
+    assert b_app.closed.get(timeout=8) == addr_b
+
+    if backend:
+        (root / "arm-pane-open").touch()
+        ssh.until(lambda: (root / "armed-pane-open").exists(), 3)
+        finish, cancel, exited = start("b", b_cli)
+        through("vueReady", key="b")
+        ssh.until(lambda: (root / "ready-pane-open").exists(), 3)
+        assert not exited()
+        through("ws", key="b", action="start")
+        addr_b = b_app.upgrades.get(timeout=3)
+        cancel()
+        finish(143)
+        ssh.until(lambda: (root / "ended-pane-open").exists(), 3)
+        through("ws", key="b", action="echo", message="same accepted B after losing the CLI receipt", binary=False)
+        assert b_app.closed.empty() and b_app.upgrades.empty()
+        through("vueClose", key="b", ready=True)
+        assert b_app.closed.get(timeout=8) == addr_b
+
+    pending_requests = b_app.requests.qsize()
+    through("vueTrapBootstrap", key="b")
+    finish, cancel, exited = start("b", b_cli, b_reg["id"])
+    through("vueBootstrapPaused", key="b")
+    assert not exited()
+    cancel()
+    finish(143)
+    through("vueAbortBootstrap", key="b")
+    through("vuePendingRemoved", key="b")
+    assert b_app.requests.qsize() == pending_requests
+
+    b_app.documents.put("fail")
+    finish, cancel, exited = start("b", b_cli, b_reg["id"], "--viewer", remote)
+    sibling = through("vueBroken", key="b")["navigation"]
+    deadline = monotonic() + 5
+    while True:
+        navigation, error = reports.replies.get(timeout=max(0, deadline - monotonic()))
+        if navigation == sibling:
+            assert error == {"code": "preview_not_found"}
+            break
+    through("vueStillWaiting", key="b")
+    assert not exited(), "a sibling iframe settled the original CLI"
+    cancel()
+    finish(143)
+    through("vuePendingRemoved", key="b")
+    peer.frame_hook = None
+
+    with held_b(b_reg["id"]) as ((finish, cancel, _), upstream):
+        cancel()
+        finish(143)
+        upstream_closed(upstream)
+        through("vuePendingRemoved", key="b")
+
+    b_app.document_started, b_app.document_release = Event(), Event()
+    b_app.documents.put("incomplete")
+    finish, _, exited = start("b", b_cli)
+    assert b_app.document_started.wait(8)
+    through("vueHeld", key="b")
+    through("vueIncomplete", key="b", headOnly=True)
+    b_app.document_release.set()
+    through("vueIncomplete", key="b")
+    assert not exited(), "an interrupted body settled the original CLI"
+    through("vueClose", key="b")
+    assert "preview_" in finish(1, 10)
+    through("vuePendingRemoved", key="b")
+
+    with held_b(b_reg["id"]) as ((finish, _, _), upstream):
+        changed = call(b_owner, "preview_register", dict(b_target, name=b_reg["name"], port=b_app.server_port, replace=True))["app"]
+        assert changed["id"] == b_reg["id"] and changed["generation"] != b_reg["generation"]
+        assert "preview_changed" in finish(1, 10)
+        upstream_closed(upstream)
+        through("vuePendingRemoved", key="b")
+
+    with held_b(changed["id"]) as ((finish, _, _), upstream):
+        through("vuePty", key="a", marker="A_PANE_OPEN_BEFORE_CUT", target=a_target)
+        peer.transports[-1].close()
+        upstream_closed(upstream)
+        assert "preview_" in finish(1, 10)
+        through("vuePendingRemoved", key="b")
+    through("ws", key="a", action="echo", message="same accepted A after CLI exit and B link loss", binary=False)
+    through("vuePty", key="a", marker="A_PANE_OPEN_AFTER_CUT", target=a_target)
+    assert a_app.closed.empty() and a_app.upgrades.empty()
+    through("vueClose", key="a", ready=True)
+    assert a_app.closed.get(timeout=8) == addr_a
+    assert not peer.errors, peer.errors
+    print("preview pane smoke: actual PTYs, exact Chromium receipts, sibling and interrupted document, cancellation, generation change, physical B cut with A live")
+
+
+def main(soda, cli, backend=None, *, vue=False, pane_open=False):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -514,13 +715,14 @@ def main(soda, cli, backend=None, *, vue=False):
         a_app, b_app = (stack.enter_context(application()) for _ in range(2))
         b_state.mkdir(mode=0o700)
         if backend:
-            (root / "readiness-fixture").touch()
+            (root / ("pane-open-fixture" if pane_open else "readiness-fixture")).touch()
             b_server = instrumented_backend(backend, root, env, work_b, "preview")
         else:
             b_server = ssh.server(b_state, env, work_b)
         _, b_url, b_token = stack.enter_context(b_server)
         b_term, b_target = pane(stack, b_url, b_token, work_b)
-        b_reg = cli_in_pane(cli, b_term, b_target, work_b)(
+        b_cli = cli_in_pane(cli, b_term, b_target, work_b)
+        b_reg = b_cli(
             "register", "--name", "Gateway B", "--port", str(b_app.server_port),
         )["app"]
         instance = json.loads((b_state / "bridge.json").read_text())["server_instance_id"]
@@ -537,10 +739,15 @@ def main(soda, cli, backend=None, *, vue=False):
             "register", "--name", "Gateway A", "--port", str(a_app.server_port),
         )["app"]
         a_cookie = login(a_url, a_token)
-        if vue:
+        if vue or pane_open:
             spare_work = root / "spare"
             spare_work.mkdir(mode=0o700)
             _, spare = pane(stack, a_url, a_token, spare_work)
+        if pane_open:
+            pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
+                              b_url, b_token, b_target, b_cli, b_app, b_reg, machine, peer, backend, spare)
+            return
+        if vue:
             vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
                         b_target, b_app, machine, peer, spare)
             return
@@ -625,6 +832,9 @@ def main(soda, cli, backend=None, *, vue=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     vue = "--vue" in args
+    pane_open = "--pane-open" in args
     if vue:
         args.remove("--vue")
-    main(*(str(Path(arg).resolve(strict=True)) for arg in args), vue=vue)
+    if pane_open:
+        args.remove("--pane-open")
+    main(*(str(Path(arg).resolve(strict=True)) for arg in args), vue=vue, pane_open=pane_open)
