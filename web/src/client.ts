@@ -44,6 +44,12 @@ export interface Environment {
   binding?: () => object | null;
   sleep: (ms: number) => Promise<void>;
 }
+export interface PreviewViewerTarget {
+  workspace_id: UUID;
+  pane_id: UUID;
+  run_id: UUID;
+  view_id: UUID;
+}
 export interface Hooks {
   phase: (phase: Phase) => void;
   state: (state: Document) => void;
@@ -476,7 +482,9 @@ export class Client {
       catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
   }
-  private control(method: string, params?: unknown, apply?: (result: unknown) => void): Promise<unknown> {
+  private control(
+    method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
+  ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const display = method === 'display_subscribe' || method === 'display_frame';
@@ -486,6 +494,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
+      beforeSend?.();
       const reply = this.request(method, params, apply);
       sent?.();
       const value = await reply;
@@ -808,6 +817,56 @@ export class Client {
 
   async respondQuestion(entry: PendingQuestion, answers?: QuestionAnswers): Promise<void> {
     questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers)));
+  }
+
+  private async previewViewerControl(
+    epoch: number, method: 'preview_watch' | 'preview_unwatch',
+    target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean,
+  ): Promise<unknown> {
+    this.requireReady();
+    const binding = this.env.binding?.();
+    if (epoch !== this.epoch || binding === null) throw new OperationError('stale_connection');
+    const result = await this.control(method, {
+      workspace_id: uuid(target.workspace_id), pane_id: uuid(target.pane_id),
+      run_id: uuid(target.run_id), view_id: uuid(target.view_id),
+      ...(viewer === undefined ? {} : { expected_viewer: uuid(viewer) }),
+    }, undefined, () => {
+      if (binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+      if (canRenew && !canRenew()) throw new OperationError('stale_view');
+    });
+    if (epoch !== this.epoch || binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+    return result;
+  }
+
+  async watchPreviewViewer(
+    epoch: number, target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean,
+  ): Promise<UUID> {
+    const result = await this.previewViewerControl(epoch, 'preview_watch', target, viewer, canRenew);
+    try {
+      const id = uuid(object(result, ['viewer_id']).viewer_id);
+      if (viewer !== undefined && viewer !== id) throw new ProtocolError();
+      return id;
+    } catch (error) {
+      this.lost(epoch);
+      throw error;
+    }
+  }
+
+  async unwatchPreviewViewer(epoch: number, target: PreviewViewerTarget): Promise<void> {
+    try {
+      const result = await this.previewViewerControl(epoch, 'preview_unwatch', target);
+      if (typeof object(result, ['removed']).removed !== 'boolean') throw new ProtocolError();
+    } catch (error) {
+      if (error instanceof OperationError) {
+        if (error.code === 'preview_not_found') return;
+        const status = this.statuses.get(target.pane_id);
+        if (error.code === 'preview_changed' && status &&
+          (status.run_id !== target.run_id || status.status !== 'running')) return;
+      }
+      // An uncertain release is resolved by closing the original connection.
+      this.lost(epoch);
+      throw error;
+    }
   }
 
   async displaySubscribe(panes: UUID[], capabilities: DisplayCapabilities, bound?: (subscription: UUID) => void): Promise<UUID> {

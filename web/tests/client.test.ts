@@ -778,3 +778,49 @@ describe('pane questions on the current workspace socket', () => {
     expect(current.sent.some(frame => frame.method === 'question_respond')).toBe(false);
   });
 });
+
+describe('preview viewer permissions on the original socket', () => {
+  const target = { workspace_id: W, pane_id: P, run_id: R, view_id: C };
+
+  it('retires its exact connection when a changed response leaves removal uncertain', async () => {
+    const f = fixture();
+    await f.selected();
+    const original = f.sockets[0]!, epoch = f.c.appGeneration;
+    original.handler = request => {
+      if (request.method === 'preview_watch') original.reply(request.id, { viewer_id: P });
+      if (request.method === 'preview_unwatch') original.frame({ id: request.id, error: { code: 'preview_changed' } });
+    };
+    await expect(f.c.watchPreviewViewer(epoch, target)).resolves.toBe(P);
+    const outcome = await f.c.unwatchPreviewViewer(epoch, target).catch(error => error);
+    expect(original.closed).toBe(true);
+    expect(outcome).toMatchObject({ code: 'preview_changed' });
+    await tick();
+    expect(f.c.appGeneration).not.toBe(epoch);
+    expect(f.sockets.at(-1)!.sent.some(request => request.method.startsWith('preview_'))).toBe(false);
+  });
+
+  it('drops a queued renewal for a closed view and still sends its release', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const original = f.sockets[0]!, epoch = f.c.appGeneration;
+    original.handler = request => {
+      if (request.method === 'preview_watch') original.reply(request.id, { viewer_id: P });
+      if (request.method === 'preview_unwatch') original.reply(request.id, { removed: true });
+    };
+    await expect(f.c.watchPreviewViewer(epoch, target)).resolves.toBe(P);
+    let send!: () => void;
+    f.setSleep(() => new Promise<void>(resolve => { send = resolve; }));
+    let open = true;
+    const renewal = f.c.watchPreviewViewer(epoch, target, P, () => open).catch(error => error);
+    await tick();
+    open = false;
+    const removal = f.c.unwatchPreviewViewer(epoch, target);
+    f.setSleep(async () => {});
+    send();
+    await removal;
+    expect(original.sent.filter(request => request.method.startsWith('preview_')).map(request => request.method))
+      .toEqual(['preview_watch', 'preview_unwatch']);
+    expect(await renewal).toMatchObject({ code: 'stale_view' });
+    expect(original.closed).toBe(false);
+  });
+});
