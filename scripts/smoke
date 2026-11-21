@@ -83,7 +83,7 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_export.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
-  --agent-session-import|--agent-session-install|--agent-session-handoff|--web-preview-registration)
+  --agent-session-import|--agent-session-install|--agent-session-handoff|--web-preview-registration|--preview-http)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     soda_transfer_test=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --no-run --message-format=json |
       python3 -c 'import json, sys
@@ -97,6 +97,11 @@ for line in sys.stdin:
       --agent-session-install) soda_transfer_script=scripts/smoke_agent_install.py ;;
       --agent-session-handoff) soda_transfer_script=scripts/smoke_agent_handoff.py ;;
       --web-preview-registration) soda_transfer_script=scripts/smoke_web_preview_registration.py ;;
+      --preview-http)
+        "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json web_preview
+        "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_ -- --test-threads=4
+        soda_transfer_script=scripts/smoke_web_preview_http.py
+        ;;
     esac
     python3 "$soda_transfer_script" "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_transfer_test"
     exit 0

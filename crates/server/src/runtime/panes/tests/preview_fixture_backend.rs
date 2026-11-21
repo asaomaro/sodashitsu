@@ -33,7 +33,39 @@ async fn preview_openssh_fixture_backend() {
     fs::write(root.join("ready.tmp"), ready.to_string()).unwrap();
     fs::rename(root.join("ready.tmp"), root.join("ready")).unwrap();
 
-    if root.join("helper-fixture").exists() {
+    if root.join("http-fixture").exists() {
+        reached(&root.join("arm-http")).await;
+        let gate = server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforeHttpData);
+        fs::write(root.join("armed-http"), []).unwrap();
+        timeout(Duration::from_secs(3), gate.ready.notified())
+            .await
+            .unwrap();
+        let actor = gate.actor.get().expect("the actual B HTTP helper");
+        assert!(actor.current());
+        let committed = gate.http_data.get().expect("the stream's body publication");
+        fs::write(
+            root.join("committed-http.tmp"),
+            serde_json::to_vec(committed).unwrap(),
+        )
+        .unwrap();
+        fs::rename(root.join("committed-http.tmp"), root.join("committed-http")).unwrap();
+
+        let (physical, release) = server.shared.ws_output_test.pause_for(committed.connection);
+        gate.resume.notify_one();
+        timeout(Duration::from_secs(3), physical)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::write(root.join("ready-http-wire"), []).unwrap();
+        timeout(Duration::from_secs(3), actor.ended())
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        fs::write(root.join("ended-http-wire"), []).unwrap();
+    } else if root.join("helper-fixture").exists() {
         reached(&root.join("arm-helper")).await;
         let gate = server
             .shared
