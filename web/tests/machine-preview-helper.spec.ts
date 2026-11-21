@@ -235,9 +235,14 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     await expect(panel(a).locator('code')).toHaveText(localViewer);
     await expect(badge(a)).toContainText('ヘルパー接続中');
     expect(JSON.parse(liveA.output()).helper_id).toBe(aReady.helper_id);
-    next.stop();
+    // Keep the physical SSH link and CLI authenticated. Only the browser's B WebSocket retires.
+    await b.close();
+    await expect(next.ended).resolves.toBe(1);
+    expect(next.errors()).toContain('preview_not_found');
+    expect(next.output().trim().split('\n')).toHaveLength(1);
+    await a.clock.fastForward(30_000);
+    await expect(badge(a)).toContainText('ヘルパー接続中');
     liveA.stop();
-    await expect(next.ended).resolves.toBe(0);
     await expect(liveA.ended).resolves.toBe(0);
     complete = true;
   } finally {

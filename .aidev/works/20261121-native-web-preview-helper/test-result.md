@@ -97,3 +97,17 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 隔離した両機器と実PTY、配布モードの `soda` と `sodactl`、実Chromiumを使用した。ChromiumのDevToolsでWebSocket upgrade時のOriginを観測し、別ログインで起動したCLIの応答とA/Bそれぞれで照合した。Bの内部HTTPのURLはAのOriginと異なる。CLIなし・接続中・SIGTERM後の未接続を画面から確認した。認証失敗、Aの表示先をBで指定、二重接続はready行無し。SIGTERMでは成功行を追加せずstderrも空で終了0だった。
 
 B側の成功をエンコードした時点で一時停止し、別のブラウザーWSから接続済みを読んで確定を確認した。物理muxの送出で停止して実SSHを終了させた。CLIは終了1でready無し、旧scopeのupgradeと新scopeからの旧表示先・旧ヘルパーIDの利用を拒否した。新しい表示先とヘルパーは別ID、Aの両IDは維持。A/Bに登録した監視アプリへの接続は0件。既存の表示許可のChromium試験も成功した。ログは `/tmp/soda-native-preview-helper-chromium-r2.log` と `/tmp/soda-native-preview-helper-release-development.log`。初回のfixture起動でPythonのモジュール名とローカル変数が同名だったため、試験内の変数を改名し、同じ配布版で実行して成功した。
+
+全体点検で、切断した要求が実際に割り当てたIDも照合するようにした。送出直前の成功エンベロープをテスト用ゲートで開き、まだCLIへ届いていない実IDを取得する。そのIDで新scopeからの更新を試し、次のヘルパーに別のIDが付くことを確かめた。修正後のRust `preview_` は25件、Chromiumの対象1件は成功した。ログは `/tmp/soda-native-preview-helper-cross-debug.log` と `/tmp/soda-native-preview-helper-chromium-cross-debug.log`。
+
+## 固定コミットの外部worktreeでの配布版検証
+
+`b3c65161` の隔離した外部worktreeで整形、配布版の `--preview-helper`、候補登録の実OpenSSHと再起動、共有通知、実ブリッジ、worktree差分なしの6コマンドが成功した。ヘルパーのプロトコル6件、CLI68件、サーバー25件、通知プロトコル6件、通知サーバー6件の計111 Rust試験が成功した。既存表示許可と手動ヘルパーのChromium 2件、Vueクライアント80件も成功した。対象外にしたプレビュー試験1件は隔離OpenSSH用のサーバーフィクスチャとして起動し、実物理切断を観測した。正式な他OSと、アプリ本体の転送・ブラウザー表示は範囲外。ログは `/tmp/soda-native-preview-helper-exact-b3c65161.log`。
+
+最終レビュー後の追加はT6で扱う。Aでの認証メモ失効とBでの対応する物理WSの終端を別の観測として扱う。
+
+## T6 · 実runと選択機器の表示元だけの終了
+
+二つの認証済み通常WSを維持し、別ペインにも現行ヘルパーを接続した。対象の実PTY run停止後と再起動後に旧ヘルパーIDの更新をそれぞれ拒否し、新しいペイン実行だけに別の表示先IDとヘルパーIDを発行した。別ペインの元IDは同じ接続のまま更新できた。対象Rust試験が成功した。ログは `/tmp/soda-native-preview-helper-t6-run.log`。
+
+実OpenSSHでBを再接続して新しいヘルパーを起動した後は、実ChromiumのB画面だけを閉じた。物理SSHの終了操作を行わず、別ログインのBヘルパーが次回の更新で `preview_not_found` を得て終了1になった。表示元のAとCLIは接続中のままIDを維持した。対象Chromium試験1件が成功した。ログは `/tmp/soda-native-preview-helper-t6-browser.log`。

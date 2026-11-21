@@ -296,3 +296,99 @@ async fn preview_helper_close_releases_its_viewer_before_the_close_frame_is_sent
     viewer.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_helper_rejects_the_previous_lease_after_its_actual_pane_run_restarts() {
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let other_cookie = another_cookie(&f).await;
+    let mut helper = Socket::open(&f, &other_cookie).await;
+    let scope = watch(&f);
+    let old_viewer =
+        viewer.call("preview_watch", Some(scope.clone())).await["result"]["viewer_id"].clone();
+    let old_helper = helper
+        .call(ATTACH, Some(json!({"viewer_id":old_viewer})))
+        .await["result"]["helper_id"]
+        .clone();
+    assert!(old_viewer.is_string() && old_helper.is_string());
+    let old = json!({"viewer_id":old_viewer,"helper_id":old_helper});
+    assert_eq!(helper.call(RENEW, Some(old.clone())).await["result"], old);
+
+    let secret = f.secret();
+    let other = shared
+        .panes
+        .call(
+            secret.clone(),
+            Operation::Create {
+                cwd: f.root.to_str().unwrap().to_owned(),
+                shell: "/bin/cat".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let pane = other["pane_id"].as_str().unwrap().parse().unwrap();
+    let status = shared
+        .panes
+        .call(secret.clone(), Operation::Status(pane))
+        .await
+        .unwrap();
+    let there = json!({"workspace_id":other["workspace_id"],"pane_id":pane,"run_id":status["run_id"],"view_id":Uuid::new_v4()});
+    let mut witness = Socket::open(&f, &f.cookie).await;
+    let mut witness_helper = Socket::open(&f, &other_cookie).await;
+    let there_viewer =
+        witness.call("preview_watch", Some(there)).await["result"]["viewer_id"].clone();
+    let there_helper = witness_helper
+        .call(ATTACH, Some(json!({"viewer_id":there_viewer})))
+        .await["result"]["helper_id"]
+        .clone();
+    let independent = json!({"viewer_id":there_viewer,"helper_id":there_helper});
+    assert!(there_viewer.is_string() && there_helper.is_string());
+
+    let grant = shared
+        .clients
+        .connection(&shared.auth, secret.clone(), viewer.id.parse().unwrap())
+        .unwrap();
+    shared
+        .panes
+        .call(secret.clone(), Operation::Stop(f.pane, f.run, grant))
+        .await
+        .unwrap();
+    rejected(
+        helper.call(RENEW, Some(old.clone())).await,
+        "preview_not_found",
+    );
+    shared
+        .panes
+        .call(secret.clone(), Operation::Start(f.pane))
+        .await
+        .unwrap();
+    let status = shared
+        .panes
+        .call(secret, Operation::Status(f.pane))
+        .await
+        .unwrap();
+    let run = status["run_id"].clone();
+    assert!(run.is_string());
+    assert_ne!(run, f.run.to_string());
+    rejected(helper.call(RENEW, Some(old)).await, "preview_not_found");
+    let mut current = scope;
+    current["run_id"] = run;
+    let new_viewer =
+        viewer.call("preview_watch", Some(current)).await["result"]["viewer_id"].clone();
+    let new_helper = helper
+        .call(ATTACH, Some(json!({"viewer_id":new_viewer})))
+        .await["result"]["helper_id"]
+        .clone();
+    assert!(new_viewer.is_string() && new_viewer != old_viewer);
+    assert!(new_helper.is_string() && new_helper != old_helper);
+    assert_eq!(
+        witness_helper.call(RENEW, Some(independent.clone())).await["result"],
+        independent
+    );
+    witness_helper.close().await;
+    witness.close().await;
+    helper.close().await;
+    viewer.close().await;
+    f.finish().await;
+}
