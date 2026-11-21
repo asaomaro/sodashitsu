@@ -4,12 +4,12 @@ use serde_json::json;
 use sodashitsu_persist::operation::{OperationPool, Outcome};
 use sodashitsu_protocol::agent_usage::State;
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File, FileTimes, OpenOptions},
     io::{Seek, SeekFrom, Write},
     os::unix::fs::symlink,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, UNIX_EPOCH},
 };
 
 const ID: &str = "f273b50f-f048-4947-81e0-68c86d4f239d";
@@ -343,7 +343,15 @@ async fn copilot_usage_checks_append_checkpoints_and_rebuilds_on_observed_rewrit
         let same_size = appended.replace("\"inputTokens\":13", "\"inputTokens\":19");
         assert_ne!(appended, same_size);
         assert_eq!(appended.len(), same_size.len());
+        let previous = fs::metadata(&file).unwrap().modified().unwrap();
         fs::write(&file, &same_size).unwrap();
+        // A same-tick write can keep both timestamps and neither checkpoint
+        // covers this middle row. Give the rewritten version an observable stamp.
+        File::open(&file)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(37)))
+            .unwrap();
+        assert_ne!(fs::metadata(&file).unwrap().modified().unwrap(), previous);
         verify(read(&sources, context)?, 36, false, false);
         Ok(())
     })
