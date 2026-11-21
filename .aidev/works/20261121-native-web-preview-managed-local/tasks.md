@@ -2,8 +2,8 @@
 
 現在の通常管理WSが所有する表示を確認し、共通の管理処理へ結線してから、実上流の経路と回収を検証する。T1からT3は所有、プロトコル、回収に関わるため個別点検する。T4は試験と受入記録のため横断点検に含める。
 
-- [ ] T1 · 自動ヘルパーの起点で表示の所有と現行runを確認する。
-      対象: `runtime/panes/{mod.rs,hub.rs,preview.rs}` の現在表示一覧と `apply_helper`、同じディレクトリの既存preview試験 / 調査 R2、R3
+- [x] T1 · 自動ヘルパーの起点で表示の所有と現行runを確認する。
+      対象: `crates/server/src/runtime/panes/{mod.rs,hub.rs,preview.rs}` の現在表示一覧と `apply_helper`、`tests/preview_helper_ws.rs`、`runtime/{lifecycle.rs,ws/preview.rs}` の接続照合と呼出し / 調査 R2、R3
       依存: なし
       AC: AC1, AC2
       実ログインとWSが取得した現在表示を所有接続と照合し、現行のTarget・Origin・停止を扱える内部参照にする。同じログインの別WS、別ログイン、閉じた元WS、表示許可だけを取り消したWS、他のWSに発行した現在UUID、停止前runのUUIDで確認する。最初の所有照合で拒否する場合と、照合後・attachの手前で元WSやrunを失効させる場合を分け、両方で新規割当て0件を確認する。所有照合の成功だけでも割当ては0件。自動経路のattachを初回照合の同一所有者とrunに限定し、通常CLIの別ログインからの既存attachを保つ。

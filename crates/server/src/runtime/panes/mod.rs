@@ -45,7 +45,7 @@ type PaneOpenResult = std::result::Result<
 #[cfg(target_os = "linux")]
 pub(super) use preview::{
     Action as PreviewAction, HelperJob as PreviewHelperJob, HelperProof as PreviewHelperProof,
-    Pending as PendingPreview, WsCommand as WsPreview,
+    ManagedViewer as ManagedPreviewViewer, Pending as PendingPreview, WsCommand as WsPreview,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(super) struct PreviewPublication {
@@ -268,6 +268,12 @@ enum Job {
     ),
     #[cfg(target_os = "linux")]
     PreviewWs(WsPreview, oneshot::Sender<preview::WsResult>),
+    #[cfg(target_os = "linux")]
+    ManagedPreviewViewer(
+        uuid::Uuid,
+        super::lifecycle::ConnectionGrant,
+        oneshot::Sender<super::agents::Result<ManagedPreviewViewer>>,
+    ),
     #[cfg(target_os = "linux")]
     PreviewHelper(PreviewHelperJob, oneshot::Sender<preview::HelperResult>),
     #[cfg(target_os = "linux")]
@@ -581,6 +587,23 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::PreviewHelper(request, reply))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        receive.await.map_err(|_| Failure::Cancelled)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn managed_preview_viewer(
+        &self,
+        id: uuid::Uuid,
+        owner: super::lifecycle::ConnectionGrant,
+    ) -> super::agents::Result<ManagedPreviewViewer> {
+        use super::agents::Failure;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::ManagedPreviewViewer(id, owner, reply))
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => Failure::Busy,
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,

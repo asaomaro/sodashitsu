@@ -307,6 +307,10 @@ impl ConnectionGrant {
     pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
         Arc::ptr_eq(&self.clients, clients)
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn same_session(&self, other: &Self) -> bool {
+        self.belongs_to(&other.clients) && verifier(&self.secret) == verifier(&other.secret)
+    }
     pub fn check_session(&self, secret: &Secret) -> Result<()> {
         if verifier(secret) != verifier(&self.secret) {
             return Err(Error::Unauthorized);

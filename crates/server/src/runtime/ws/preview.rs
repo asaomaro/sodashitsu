@@ -222,6 +222,7 @@ pub(super) fn start(
                             connection: connection.clone(),
                             attachment: attachment.clone(),
                             deadline,
+                            managed_viewer: None,
                         })
                         .await?;
                     let (envelope, authority) = match response {

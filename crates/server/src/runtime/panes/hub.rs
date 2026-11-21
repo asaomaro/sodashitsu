@@ -834,6 +834,13 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::ManagedPreviewViewer(id, owner, reply) => {
+                if !reply.is_closed() {
+                    self.retain_preview_viewers();
+                    let _ = reply.send(self.preview.managed_viewer(id, owner));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::PreviewHelper(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();

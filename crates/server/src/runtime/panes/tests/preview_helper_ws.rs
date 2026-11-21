@@ -2,6 +2,10 @@ use super::{
     pane_question_ws::{Socket, another_cookie},
     *,
 };
+use crate::runtime::{
+    lifecycle::{ClientLease, RunSendGate},
+    panes::{ManagedPreviewViewer, PreviewHelperJob},
+};
 use sodashitsu_protocol::web_preview::helper::{ATTACH, RENEW};
 
 fn watch(f: &AgentHttpFixture) -> Value {
@@ -11,6 +15,168 @@ fn watch(f: &AgentHttpFixture) -> Value {
 fn rejected(reply: Value, code: &str) {
     assert_eq!(reply["error"], json!({"code":code}), "{reply}");
     assert!(reply.get("result").is_none());
+}
+
+async fn managed_attach(
+    f: &AgentHttpFixture,
+    viewer: Uuid,
+    binding: ManagedPreviewViewer,
+    lease: &ClientLease,
+) -> crate::runtime::panes::preview::HelperResult {
+    use sodashitsu_protocol::web_preview::helper::Request;
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+
+    let shared = &f.server.shared;
+    shared
+        .panes
+        .preview_helper(PreviewHelperJob {
+            request: Request::Attach { viewer_id: viewer },
+            admission: Arc::new(RunSendGate::default()),
+            connection: lease.grant(&shared.auth).unwrap(),
+            attachment: None,
+            deadline: Instant::now() + Duration::from_secs(2),
+            managed_viewer: Some(binding),
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_managed_local_resolves_only_its_live_viewer_before_attach() {
+    use sodashitsu_protocol::web_preview::{Failure, helper::Attached};
+
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let separate_cookie = another_cookie(&f).await;
+    let separate_secret = shared.auth.cookies().parse(Some(&separate_cookie)).unwrap();
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let mut same_login = Socket::open(&f, &f.cookie).await;
+    let separate_login = Socket::open(&f, &separate_cookie).await;
+    let owner_grant = shared
+        .clients
+        .connection(&shared.auth, f.secret(), owner.id.parse().unwrap())
+        .unwrap();
+    let same_grant = shared
+        .clients
+        .connection(&shared.auth, f.secret(), same_login.id.parse().unwrap())
+        .unwrap();
+    let separate_grant = shared
+        .clients
+        .connection(
+            &shared.auth,
+            separate_secret.clone(),
+            separate_login.id.parse().unwrap(),
+        )
+        .unwrap();
+    let internal = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let other_internal = shared
+        .clients
+        .register(&shared.auth, separate_secret)
+        .unwrap();
+    let mut scope = watch(&f);
+    let initial = owner.call("preview_watch", Some(scope.clone())).await;
+    let viewer: Uuid = initial["result"]["viewer_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    scope["expected_viewer"] = json!(viewer);
+    let independent = same_login.call("preview_watch", Some(watch(&f))).await;
+    let independent: Uuid = independent["result"]["viewer_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    for denied in [same_grant.clone(), separate_grant] {
+        assert!(matches!(
+            shared.panes.managed_preview_viewer(viewer, denied).await,
+            Err(agents::Failure::NotFound)
+        ));
+    }
+    let binding = shared
+        .panes
+        .managed_preview_viewer(viewer, owner_grant.clone())
+        .await
+        .unwrap();
+    assert!(matches!(
+        managed_attach(&f, independent, binding.clone(), &internal).await,
+        Ok(Err(Failure::NotFound))
+    ));
+    assert!(matches!(
+        managed_attach(&f, viewer, binding.clone(), &other_internal).await,
+        Ok(Err(Failure::NotFound))
+    ));
+    assert_eq!(
+        owner.call("preview_watch", Some(scope.clone())).await["result"]["helper_connected"],
+        false
+    );
+
+    let (ready, _) = managed_attach(&f, viewer, binding, &internal)
+        .await
+        .unwrap()
+        .unwrap();
+    let ready = Attached::parse(serde_json::to_value(ready).unwrap()).unwrap();
+    assert_eq!(ready.lease.viewer_id, viewer);
+    assert_eq!(ready.origin, f.server.url());
+    assert_eq!(
+        (
+            ready.target.workspace_id,
+            ready.target.pane_id,
+            ready.target.run_id
+        ),
+        (f.workspace, f.pane, f.run)
+    );
+    let revoked = shared
+        .panes
+        .managed_preview_viewer(viewer, owner_grant.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        owner.call("preview_unwatch", Some(scope)).await["result"],
+        json!({"removed":true})
+    );
+    assert!(matches!(
+        managed_attach(&f, viewer, revoked, &internal).await,
+        Ok(Err(Failure::NotFound))
+    ));
+
+    let closing = same_login.call("preview_watch", Some(watch(&f))).await;
+    let closing: Uuid = closing["result"]["viewer_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let binding = shared
+        .panes
+        .managed_preview_viewer(closing, same_grant.clone())
+        .await
+        .unwrap();
+    same_login.close().await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        same_grant.preview_ended(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        shared
+            .panes
+            .managed_preview_viewer(closing, same_grant)
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        managed_attach(&f, closing, binding, &internal).await,
+        Ok(Err(Failure::NotFound))
+    ));
+    drop(internal);
+    drop(other_internal);
+    separate_login.close().await;
+    owner.close().await;
+    f.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -307,6 +473,7 @@ async fn preview_helper_rejects_the_previous_lease_after_its_actual_pane_run_res
     let scope = watch(&f);
     let old_viewer =
         viewer.call("preview_watch", Some(scope.clone())).await["result"]["viewer_id"].clone();
+    let old_viewer_id: Uuid = old_viewer.as_str().unwrap().parse().unwrap();
     let old_helper = helper
         .call(ATTACH, Some(json!({"viewer_id":old_viewer})))
         .await["result"]["helper_id"]
@@ -349,9 +516,21 @@ async fn preview_helper_rejects_the_previous_lease_after_its_actual_pane_run_res
         .clients
         .connection(&shared.auth, secret.clone(), viewer.id.parse().unwrap())
         .unwrap();
+    let managed = shared
+        .panes
+        .managed_preview_viewer(old_viewer_id, grant.clone())
+        .await
+        .unwrap();
+    let internal = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
     shared
         .panes
-        .call(secret.clone(), Operation::Stop(f.pane, f.run, grant))
+        .call(
+            secret.clone(),
+            Operation::Stop(f.pane, f.run, grant.clone()),
+        )
         .await
         .unwrap();
     rejected(
@@ -371,6 +550,18 @@ async fn preview_helper_rejects_the_previous_lease_after_its_actual_pane_run_res
     let run = status["run_id"].clone();
     assert!(run.is_string());
     assert_ne!(run, f.run.to_string());
+    assert!(matches!(
+        shared
+            .panes
+            .managed_preview_viewer(old_viewer_id, grant)
+            .await,
+        Err(agents::Failure::NotFound)
+    ));
+    assert!(matches!(
+        managed_attach(&f, old_viewer_id, managed, &internal).await,
+        Ok(Err(sodashitsu_protocol::web_preview::Failure::NotFound))
+    ));
+    drop(internal);
     rejected(helper.call(RENEW, Some(old)).await, "preview_not_found");
     let mut current = scope;
     current["run_id"] = run;

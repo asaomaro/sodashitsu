@@ -97,6 +97,15 @@ pub(in crate::runtime) struct HelperJob {
     pub(in crate::runtime) connection: super::ConnectionGrant,
     pub(in crate::runtime) attachment: Option<WeakActor>,
     pub(in crate::runtime) deadline: Instant,
+    pub(in crate::runtime) managed_viewer: Option<ManagedViewer>,
+}
+
+#[derive(Clone)]
+pub(in crate::runtime) struct ManagedViewer {
+    id: Uuid,
+    target: Target,
+    origin: PreviewOrigin,
+    owner: PreviewConnection,
 }
 
 pub(in crate::runtime) struct HelperProof {
@@ -192,6 +201,38 @@ impl Registry {
             .map(Reply::Viewer)
     }
 
+    pub(super) fn managed_viewer(
+        &self,
+        id: Uuid,
+        owner: super::ConnectionGrant,
+    ) -> agents::Result<ManagedViewer> {
+        let (target, viewer) = self
+            .viewers
+            .owner(id, Instant::now())
+            .ok_or(agents::Failure::NotFound)?;
+        let origin = viewer.origin.clone().ok_or(agents::Failure::NotFound)?;
+        if owner.id() != viewer.connection.grant.id() || viewer.connection.actor.is_some() {
+            return Err(agents::Failure::NotFound);
+        }
+        let owner = PreviewConnection {
+            grant: owner,
+            actor: None,
+        };
+        viewer
+            .scope
+            .publish_preview_pair(&viewer.connection, &owner, || {
+                if self.viewers.owner(id, Instant::now()).is_none() {
+                    return Err(agents::Failure::NotFound);
+                }
+                Ok(ManagedViewer {
+                    id,
+                    target,
+                    origin,
+                    owner: owner.clone(),
+                })
+            })
+    }
+
     pub(super) fn apply_helper(&mut self, job: HelperJob) -> HelperResult {
         let viewer_id = match job.request {
             helper::Request::Attach { viewer_id } => viewer_id,
@@ -205,25 +246,43 @@ impl Registry {
         let Some(origin) = viewer.origin.as_ref() else {
             return Ok(Err(Failure::NotFound));
         };
+        if let Some(managed) = &job.managed_viewer
+            && (managed.id != viewer_id
+                || managed.target != target
+                || &managed.origin != origin
+                || managed.owner.grant.id() != viewer.connection.grant.id()
+                || managed.owner.grant.id() == job.connection.id()
+                || !managed.owner.grant.same_session(&job.connection)
+                || viewer.connection.actor.is_some()
+                || job.attachment.is_some())
+        {
+            return Ok(Err(Failure::NotFound));
+        }
         let helper = PreviewConnection {
             grant: job.connection,
             actor: job.attachment,
         };
-        let active = viewer
-            .scope
-            .publish_preview_pair(&viewer.connection, &helper, || {
-                let _admitted = job
-                    .admission
-                    .lock_open()
-                    .ok_or(agents::Failure::Cancelled)?;
-                let now = Instant::now();
-                if now >= job.deadline {
-                    return Err(agents::Failure::Cancelled);
-                }
-                Ok(self
-                    .viewers
-                    .update_helper(now, helper.grant.id(), helper.clone(), job.request))
-            });
+        let commit = || {
+            let _admitted = job
+                .admission
+                .lock_open()
+                .ok_or(agents::Failure::Cancelled)?;
+            let now = Instant::now();
+            if now >= job.deadline {
+                return Err(agents::Failure::Cancelled);
+            }
+            Ok(self
+                .viewers
+                .update_helper(now, helper.grant.id(), helper.clone(), job.request))
+        };
+        let active = match &job.managed_viewer {
+            Some(managed) => viewer
+                .scope
+                .publish_preview_owners([&viewer.connection, &helper, &managed.owner], commit),
+            None => viewer
+                .scope
+                .publish_preview_pair(&viewer.connection, &helper, commit),
+        };
         let active = match active {
             Ok(Ok(active)) => active,
             Ok(Err(error)) => return Ok(Err(error)),
