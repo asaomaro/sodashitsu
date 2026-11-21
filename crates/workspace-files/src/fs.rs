@@ -93,12 +93,24 @@ fn project_path_error(error: sodashitsu_persist::Error) -> Error {
 
 /// Pin a checked project root for the lifetime of a single operation.
 pub fn open_project<'a>(context: &'a Context, root: &Path) -> Result<ParentDir<'a>> {
+    open_project_with(context, root, ParentDir::open_with_policy)
+}
+
+/// Pin a project configured with a literal path, without following links.
+pub fn open_project_exact<'a>(context: &'a Context, root: &Path) -> Result<ParentDir<'a>> {
+    open_project_with(context, root, ParentDir::open_exact_with_policy)
+}
+
+fn open_project_with<'a>(
+    context: &'a Context,
+    root: &Path,
+    open: impl FnOnce(&'a Context, &Path, DirectoryPolicy) -> sodashitsu_persist::Result<ParentDir<'a>>,
+) -> Result<ParentDir<'a>> {
     ProjectDirectory::parse(root.to_str().ok_or(Error::Invalid)?)?;
     if managed_root(root) {
         return Err(Error::Invalid);
     }
-    let parent = ParentDir::open_with_policy(context, root, DirectoryPolicy::project())
-        .map_err(project_path_error)?;
+    let parent = open(context, root, DirectoryPolicy::project()).map_err(project_path_error)?;
     if managed_root(parent.path()) {
         return Err(Error::Invalid);
     }

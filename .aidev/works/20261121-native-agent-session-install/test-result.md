@@ -192,3 +192,31 @@ error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ```
 
 修正後はagent-usage 58件と、受領の原文・公開なし・`unavailable`を個別に確認する実WS 1件が成功した。
+
+## T9・T10 設定PJのパスと履歴ディレクトリーの権限
+
+設定したパスを追跡する旧経路と、書込み権限エラーをそのままにしたコードで `cargo test --offline --locked -p sodashitsu-server --lib native_` を実行した。実テストのUIDは1000。
+
+```text
+---- runtime::work_transfer::native::tests::native_history_unwritable_leaf_retains_the_verified_receipt stdout ----
+
+thread 'runtime::work_transfer::native::tests::native_history_unwritable_leaf_retains_the_verified_receipt' (1432428) panicked at crates/server/src/runtime/work_transfer/native/tests.rs:207:6:
+called `Result::unwrap()` on an `Err` value: Error { kind: Io(PermissionDenied), stage: Prepare, os_code: Some(13), effect: None, cleanup_incomplete: false }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::panes::hub::topology::tests::reports::import_ws::native_install::installation_rejects_links_in_the_configured_project_path stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::import_ws::native_install::installation_rejects_links_in_the_configured_project_path' (1432374) panicked at crates/server/src/runtime/panes/tests/agent_import_ws.rs:81:5:
+assertion `left == right` failed: {"id":6,"result":{"directory":".soda/agent-memory/8ecba1bf-900e-4d92-a5a4-992f1ba985a6/handoff-dcf98cdc-9de4-43d2-bbfb-6dac654f2ea5","native_path":"/tmp/soda-agent-http-29490e06-303e-487d-8732-8448d8af890f/engine home/.claude/projects/-tmp-soda-agent-http-29490e06-303e-487d-8732-8448d8af890f-project-port/11111111-1111-4111-8111-111111111111.jsonl","resume_argv":["claude","--resume","11111111-1111-4111-8111-111111111111","作業先は/tmp/soda-agent-http-29490e06-303e-487d-8732-8448d8af890f/project-portです。/tmp/soda-agent-http-29490e06-303e-487d-8732-8448d8af890f/project-port/.soda/agent-memory/8ecba1bf-900e-4d92-a5a4-992f1ba985a6/handoff-dcf98cdc-9de4-43d2-bbfb-6dac654f2ea5/SODASHITSU-HANDOFF.mdと同じフォルダーのメモを読み、現在の環境で作業を再開してください。"],"status":"installed"}}
+  left: Null
+ right: Object {"code": String("agent_not_found")}
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::import_ws::native_install::installation_rejects_links_in_the_configured_project_path
+    runtime::work_transfer::native::tests::native_history_unwritable_leaf_retains_the_verified_receipt
+
+test result: FAILED. 27 passed; 2 failed; 0 ignored; 0 measured; 970 filtered out; finished in 4.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

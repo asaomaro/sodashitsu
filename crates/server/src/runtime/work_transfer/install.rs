@@ -57,11 +57,11 @@ impl Broker {
         let (before_claim, before_sync, fail_sync) = self.native_fixture.take(owner);
         self.wait_io(owner, None, deadline, IoMode::Durable, move |context| {
             let _permits = (transfer, writer);
-            let project = match Project::capture(
+            let project = match Project::capture_exact(
                 context,
                 &source,
                 request.target.workspace_id,
-                Some(&request.target.expected_folder),
+                &request.target.expected_folder,
             ) {
                 Ok(project) => project,
                 Err(error) => return Ok(Err(agents::runtime(error).into())),

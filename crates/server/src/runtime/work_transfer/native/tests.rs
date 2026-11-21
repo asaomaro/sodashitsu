@@ -58,7 +58,7 @@ async fn with_archive(
             })).unwrap();
             private_file(&archive.join(TRANSCRIPT), &record);
             private_file(&archive.join(HANDOFF), "fixture handoff note");
-            let project = Project::capture(context, &source, workspace, project.to_str()).unwrap();
+            let project = Project::capture_exact(context, &source, workspace, project.to_str().unwrap()).unwrap();
             let sources = Sources::new(Some(home.clone()), None, None);
             exercise(context, Input {
                 project: &project, archive: &archive, home: &home,
@@ -260,7 +260,7 @@ async fn install_rechecks_other_pj_history_before_acceptance_and_protects_an_exa
 
 #[tokio::test]
 async fn installed_history_rejects_displaced_ancestors_and_replaced_staging_after_claim() {
-    for changed in ["root", "parent", "staging", "record"] {
+    for changed in ["root", "parent", "staging", "record", "project-link"] {
         let f = AgentHttpFixture::with_nested_project().await;
         let error = with_archive(&f, "claude", move |context, input| {
             let result = install(
@@ -294,6 +294,16 @@ async fn installed_history_rejects_displaced_ancestors_and_replaced_staging_afte
                             let original = input.archive.join(TRANSCRIPT);
                             fs::rename(&original, input.archive.join("old.jsonl")).unwrap();
                             private_file(&original, input.record);
+                        }
+                        "project-link" => {
+                            let original = Path::new(input.project.as_str());
+                            let displaced = original.with_file_name("displaced-project");
+                            fs::rename(original, &displaced).unwrap();
+                            symlink(displaced, original).unwrap();
+                            assert_eq!(
+                                fs::read_to_string(input.archive.join(TRANSCRIPT)).unwrap(),
+                                input.record
+                            );
                         }
                         _ => unreachable!(),
                     }

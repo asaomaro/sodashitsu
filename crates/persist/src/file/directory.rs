@@ -167,15 +167,17 @@ impl<'op> ParentDir<'op> {
 
     /// Open a private absolute directory without following any symlink.
     pub fn open_exact(context: &'op Context, path: &Path) -> Result<Self> {
+        Self::open_exact_with_policy(context, path, DirectoryPolicy::private()?)
+    }
+
+    /// Open a literal absolute directory with the caller's access policy.
+    pub fn open_exact_with_policy(
+        context: &'op Context,
+        path: &Path,
+        policy: DirectoryPolicy,
+    ) -> Result<Self> {
         let file = open_exact_directory(context, path)?;
-        Self::from_directory(
-            context,
-            path,
-            path.to_owned(),
-            file,
-            DirectoryPolicy::private()?,
-            true,
-        )
+        Self::from_directory(context, path, path.to_owned(), file, policy, true)
     }
 
     fn from_directory(

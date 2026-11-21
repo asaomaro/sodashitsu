@@ -18,6 +18,7 @@ pub(in crate::runtime) struct Project {
     epoch: u64,
     directory: ProjectDirectory,
     instance: ProjectInstance,
+    exact: bool,
 }
 
 impl Project {
@@ -26,6 +27,25 @@ impl Project {
         source: &Source,
         workspace: Uuid,
         expected: Option<&str>,
+    ) -> Result<Self> {
+        Self::capture_with(context, source, workspace, expected, false)
+    }
+
+    pub(in crate::runtime) fn capture_exact(
+        context: &Context,
+        source: &Source,
+        workspace: Uuid,
+        expected: &str,
+    ) -> Result<Self> {
+        Self::capture_with(context, source, workspace, Some(expected), true)
+    }
+
+    fn capture_with(
+        context: &Context,
+        source: &Source,
+        workspace: Uuid,
+        expected: Option<&str>,
+        exact: bool,
     ) -> Result<Self> {
         let (document, epoch) = source.workspace_version(workspace)?;
         let configured = document
@@ -39,12 +59,13 @@ impl Project {
             return Err(Error::Conflict);
         }
         let directory = ProjectDirectory::parse(configured).map_err(|_| Error::Conflict)?;
-        let instance = Self::capture_instance(context, &directory)?;
+        let instance = Self::capture_instance(context, &directory, exact)?;
         Ok(Self {
             workspace,
             epoch,
             directory,
             instance,
+            exact,
         })
     }
 
@@ -55,27 +76,43 @@ impl Project {
     fn capture_instance(
         context: &Context,
         directory: &ProjectDirectory,
+        exact: bool,
     ) -> Result<ProjectInstance> {
-        files::project_instance(context, Path::new(directory.as_str())).map_err(|error| match error
-        {
-            files::Error::NotFound | files::Error::Changed | files::Error::Stale => Error::NotFound,
-            files::Error::Invalid => Error::Conflict,
-            files::Error::Unsupported => Error::Unsupported,
-            files::Error::Cancelled | files::Error::TimedOut => Error::Unavailable,
-            _ => Error::Persistence,
-        })
+        Self::open(context, directory, exact)
+            .and_then(|parent| files::pinned_project_instance(context, &parent))
+            .map_err(|error| match error {
+                files::Error::NotFound | files::Error::Changed | files::Error::Stale => {
+                    Error::NotFound
+                }
+                files::Error::Invalid => Error::Conflict,
+                files::Error::Unsupported => Error::Unsupported,
+                files::Error::Cancelled | files::Error::TimedOut => Error::Unavailable,
+                _ => Error::Persistence,
+            })
+    }
+
+    fn open<'a>(
+        context: &'a Context,
+        directory: &ProjectDirectory,
+        exact: bool,
+    ) -> files::Result<ParentDir<'a>> {
+        let path = Path::new(directory.as_str());
+        if exact {
+            files::open_project_exact(context, path)
+        } else {
+            files::open_project(context, path)
+        }
     }
 
     pub(in crate::runtime) fn verify(&self, context: &Context) -> Result<()> {
-        if Self::capture_instance(context, &self.directory)? != self.instance {
+        if Self::capture_instance(context, &self.directory, self.exact)? != self.instance {
             return Err(Error::Conflict);
         }
         Ok(())
     }
 
     pub(in crate::runtime) fn pin<'a>(&self, context: &'a Context) -> Result<ParentDir<'a>> {
-        let dir = files::open_project(context, Path::new(self.directory.as_str()))
-            .map_err(|_| Error::Conflict)?;
+        let dir = Self::open(context, &self.directory, self.exact).map_err(|_| Error::Conflict)?;
         let handle = dir.stable_handle(context).map_err(memory::io_error)?;
         if dir.identity() != self.instance.stat || handle != self.instance.handle {
             return Err(Error::Conflict);

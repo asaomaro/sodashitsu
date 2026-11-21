@@ -194,6 +194,47 @@ async fn installation_retains_the_archive_when_the_codex_header_cannot_fit_histo
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installation_rejects_links_in_the_configured_project_path() {
+    for intermediate in [false, true] {
+        let f = AgentHttpFixture::with_nested_project().await;
+        let home = engine_home(&f);
+        let real = f.root.join("project");
+        let mut ws = Socket::open(&f, &f.cookie).await;
+        let record = transcript("claude");
+        let (mut request, directory) =
+            receipt(&mut ws, params(&f, "claude", &record), "claude", &record).await;
+        let link = f.root.join("project-port");
+        let configured = if intermediate {
+            std::os::unix::fs::symlink(&f.root, &link).unwrap();
+            link.join("project")
+        } else {
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            link
+        };
+        assert_eq!(read_receipt(&configured, &directory), record);
+        let shared = &f.server.shared;
+        let source = shared.panes.source();
+        let previous = source.current().unwrap();
+        let mut next = previous.snapshot().clone();
+        let configured = configured.to_str().unwrap();
+        next.workspaces[0].project_dir = Some(configured.to_owned());
+        source
+            .publish_fixture(
+                &previous,
+                Arc::new(sodashitsu_domain::SessionDocument::new(next).unwrap()),
+                &shared.clients,
+            )
+            .unwrap();
+        request["expected_folder"] = json!(configured);
+        failed(ws.call(INSTALL, Some(request)).await, "agent_not_found");
+        assert_eq!(histories(&home), 0);
+        assert_eq!(read_receipt(&real, &directory), record);
+        ws.close().await;
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installation_invalidates_a_catalogue_rebuild_that_missed_the_new_entry() {
     let f = AgentHttpFixture::with_nested_project().await;
     engine_home(&f);

@@ -55,3 +55,4 @@ Tasks R2の残指摘は0件。
 - [should] 受領は有効で履歴先だけが書込み不可の場合、準備領域の作成エラーが内部エラーになり、受領場所を返さない。配置前の確定した保存先のアクセスエラーでは `unavailable` と受領場所を返す。 — 根拠: `crates/server/src/runtime/work_transfer/native.rs:121`, `crates/persist/src/atomic.rs:64` [conv:-]
 - [nit] 固定TypeScript版のfixture、正常系、同時登録、保管済み履歴の参照行を修正する。 — 根拠: `requirements.md:31`, `design.md:53`, `packages/server/src/work/SessionTransfer.test.ts:17` [conv:-]
 - T8 R1の残指摘は0件。Codexで最初の1行だけを既存の読取り枠と同じ上限で準備し、履歴の既存パーサーを通ったものを公開候補にする。TS参照行を実際のfixture・検証へ修正した。
+- T9 R1の残指摘は0件。設定PJを全経路でリンク非追跡として保持する。通常PJ操作と履歴登録が共通のアクセス・管理領域ポリシーを使う。
