@@ -112,3 +112,6 @@ AssertionError: {'operation': 'vueRevokeWhileSwitching', 'type': 'AssertionError
 T4の該当箇所の独立再点検は残指摘0件。配布Vueを再生成し、管理HTMLと隔離フレームのCSPを5件で確認した。
 
 T5は配布済みVueをChromiumで操作した。候補登録・準備中取消・認可済みで応答保留・他Windowの成功と現行502・同じ表示の復帰・候補失効・権限拒否をブラウザーのDOMと送受信で確認した。Bだけ実OpenSSHを切り、Bのiframeと上流を回収し、Aの同じアプリWS、端末の接続・pane・runで操作を確認した。
+
+- cross R1 should。現行iframeが502になった後、別iframeも認可済みブートストラップから固有UUIDで遷移した。実ブラウザーが送る予約Refererとiframe種別を検査し、他iframeの2xx表示後も現行の読取り結果がfalseで、受理なしを確認した。
+- cross R1 should。ブラウザー観測を同じWSオブジェクトと管理要求で照合し、認可204、期待UUIDの登録、実アプリ200、同じ要求の `read:true`、一件の受理、結果の順序を記録した。

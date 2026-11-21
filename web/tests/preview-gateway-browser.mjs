@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { createInterface } from "node:readline";
 import { chromium } from "@playwright/test";
@@ -258,9 +258,11 @@ async function vuePermit({ key, management, session, machine, workspace, pane, p
     trace.push('set loopback permission');
   }
   const messages = [], responses = [], network = [], managementSockets = [];
+  let sequence = 0;
   page.on('response', response => {
     const url = new URL(response.url());
-    if (url.hostname.endsWith('.localhost')) network.push({ path: url.pathname, method: response.request().method(), status: response.status() });
+    if (url.hostname.endsWith('.localhost')) network.push({ at: ++sequence, origin: url.origin, path: url.pathname,
+      method: response.request().method(), status: response.status() });
   });
   page.on('requestfailed', request => {
     const url = new URL(request.url());
@@ -275,17 +277,19 @@ async function vuePermit({ key, management, session, machine, workspace, pane, p
       if (typeof payload !== 'string') return;
       const request = JSON.parse(payload);
       if (!request.method?.startsWith('preview_') && request.method !== 'pane_input') return;
-      methods.set(request.id, request.method);
-      messages.push({ pathname, ...request });
+      const observed = { ...request, socket, at: ++sequence };
+      methods.set(request.id, observed);
+      messages.push(observed);
     });
     socket.on('framereceived', ({ payload }) => {
       if (typeof payload !== 'string') return;
-      const reply = JSON.parse(payload), method = methods.get(reply.id);
-      if (!method) return;
+      const reply = JSON.parse(payload), request = methods.get(reply.id);
+      if (!request) return;
       methods.delete(reply.id);
+      const { method } = request, at = ++sequence;
       if (method === 'preview_offer_get') {
-        if (reply.result?.origin) responses.push({ method, origin: reply.result.origin });
-      } else responses.push({ method, pathname, ...reply });
+        if (reply.result?.origin) responses.push({ method, origin: reply.result.origin, request, at });
+      } else responses.push({ method, ...reply, request, at });
     });
   });
   await page.goto(management, { timeout: 8000 });
@@ -332,7 +336,7 @@ async function vueClick({ key, name }) {
 }
 
 async function vueReady({ key }) {
-  const { panel, messages, responses, actionsFrom } = views.get(key);
+  const { panel, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
   await panel.getByText('プレビュー表示中', { exact: true }).waitFor({ timeout: 12000 });
   const node = panel.locator('iframe');
   await node.contentFrame().locator('[data-preview-app]').waitFor({ timeout: 5000 });
@@ -342,14 +346,21 @@ async function vueReady({ key }) {
   const current = messages.slice(actionsFrom);
   const accepted = current.filter(message => message.method === 'preview_view_accept');
   assert.equal(accepted.length, 1);
-  const request = accepted.at(-1);
+  const request = accepted[0];
+  const origin = new URL(frame.url()).origin;
+  const navigated = network.slice(networkFrom).filter(row => row.origin === origin);
+  const authorized = navigated.find(row => row.path === '/.soda-preview/authorize' && row.method === 'POST' && row.status === 204);
+  const document = navigated.find(row => row.path === '/' && row.method === 'GET' && row.status === 200);
   const checked = messages.filter(message => message.method === 'preview_view_readiness' &&
-    message.pathname === request.pathname && message.params.request_id === request.params.request_id);
+    message.socket === request.socket && message.params.viewer_id === request.params.viewer_id &&
+    message.params.request_id === request.params.request_id);
   assert(checked.length >= 2);
   assert(checked.every(message => message.params.navigation_id === checked[0].params.navigation_id));
-  assert(responses.some(reply => reply.method === 'preview_view_readiness' && reply.pathname === request.pathname &&
-    checked.some(check => check.id === reply.id) && reply.result?.read === true));
-  Object.assign(views.get(key), { frame, origin: new URL(frame.url()).origin });
+  const read = responses.find(reply => checked.includes(reply.request) && reply.result?.read === true);
+  const receipt = responses.find(reply => reply.request === request && reply.result?.status === 'view_opened');
+  assert(authorized && document && read && receipt);
+  assert(authorized.at < checked[0].at && checked[0].at < document.at && document.at < read.at && read.at < request.at && request.at < receipt.at);
+  Object.assign(views.get(key), { frame, origin });
 }
 
 async function vueOpen(details) {
@@ -411,18 +422,32 @@ async function vueBroken({ key }) {
   await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 502), 'app failure never reached Chromium');
   const { origin } = responses.findLast(row => row.method === 'preview_offer_get');
   const iframe = panel.locator('iframe');
-  await page.evaluate(origin => {
+  const currentNavigation = messages.slice(actionsFrom).find(row => row.method === 'preview_view_readiness').params.navigation_id;
+  const otherNavigation = randomUUID();
+  assert.notEqual(otherNavigation, currentNavigation);
+  const siblingRead = page.waitForRequest(request => request.url() === `${origin}/` && request.frame().url().includes(otherNavigation));
+  await page.evaluate(({ origin, otherNavigation }) => {
     const extra = document.createElement('iframe');
     extra.id = 'fixture-other-window';
     extra.allow = `loopback-network ${origin}`;
-    extra.src = `${origin}/`;
+    extra.referrerPolicy = 'no-referrer';
+    const browserAuthorized = event => {
+      if (event.source !== extra.contentWindow || event.origin !== origin || event.data?.type !== 'soda-preview-authorized') return;
+      window.removeEventListener('message', browserAuthorized);
+      extra.contentWindow.postMessage({ type: 'soda-preview-navigate', navigation_id: otherNavigation }, origin);
+    };
+    window.addEventListener('message', browserAuthorized);
+    extra.src = `${origin}/.soda-preview/bootstrap`;
     document.body.append(extra);
-  }, origin);
+  }, { origin, otherNavigation });
   await page.frameLocator('#fixture-other-window').locator('[data-preview-app]').waitFor();
+  const siblingHeaders = await (await siblingRead).allHeaders();
+  assert.equal(siblingHeaders.referer, `${origin}/.soda-preview/bootstrap?navigation=${otherNavigation}`);
+  assert.equal(siblingHeaders['sec-fetch-dest'], 'iframe');
   const read = messages.slice(actionsFrom).findLast(row => row.method === 'preview_view_readiness');
   assert(read);
   await browserUntil(() => messages.slice(actionsFrom).some(row => row.method === 'preview_view_readiness' && row.id > read.id &&
-    responses.some(reply => reply.id === row.id && reply.method === row.method && reply.result?.read === false)),
+    responses.some(reply => reply.request === row && reply.result?.read === false)),
     'a later read should still be false after the other window loaded');
   assert(!await iframe.isVisible());
   assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
