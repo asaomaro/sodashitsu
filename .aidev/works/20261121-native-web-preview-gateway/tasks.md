@@ -12,7 +12,7 @@
       依存: T1
       AC: AC2, AC4, AC5
       HTTP入力・応答を独立に進め、ヘッダーとCookieの境界、上限、120秒とSSEを確認する。物理アップグレード前に上流で選択したサブプロトコルを照合する。共有64回/秒、有界キューと制御優先、結果不明の書込み、開始を待つブラウザーが消えた後の取消を独立点検する。実際のRPC記録で、HTTPとWSの読取り・書込みが共有枠を消費し、更新・取得・取消が進み、既知の `capacity` は次の窓で最大1回だけ再試行され、書込み結果が不明な場合の再送がないことを照合する。
-- [ ] T3 · 通常の手動ヘルパーの入口と案件単位の寿命に結線する。
+- [x] T3 · 通常の手動ヘルパーの入口と案件単位の寿命に結線する。
       対象: `crates/sodactl/src/web_preview/helper.rs`、`crates/protocol/src/web_preview/preparations.rs` の `preview_helper_active`、`runtime/panes/preview/preparations` と通常/B制御経路 / 固定版 `PreviewService::work`
       依存: T1, T2
       AC: AC1, AC3, AC4, AC5

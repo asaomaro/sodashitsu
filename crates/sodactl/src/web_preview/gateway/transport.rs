@@ -33,16 +33,16 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
-pub(super) use actor::Control;
+pub(in crate::web_preview) use actor::Control;
 
 const HTTP_LIMIT: Duration = Duration::from_secs(120);
 const HTTP_WAIT: Duration = Duration::from_millis(25);
 const WS_WAIT: Duration = Duration::from_millis(50);
 
-pub(super) struct Transport {
-    pub(super) control: Control,
-    pub(super) lease: Lease,
-    pub(super) request_id: Uuid,
+pub(in crate::web_preview) struct Transport {
+    pub(in crate::web_preview) control: Control,
+    pub(in crate::web_preview) lease: Lease,
+    pub(in crate::web_preview) request_id: Uuid,
 }
 
 impl App for Transport {

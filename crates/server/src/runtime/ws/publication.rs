@@ -22,6 +22,7 @@ pub(super) enum Subject {
     Notice(Weak<RunSendGate>),
     PreviewHelper(PreviewHelperProof),
     PreviewPreparation(PreviewPreparationProof),
+    PreviewActive(PreviewPreparationProof),
     PreviewOffer(PreviewPreparationProof),
     PreviewStream(crate::runtime::preview_stream::Publication),
 }
@@ -51,9 +52,9 @@ impl Authority {
                     .publish_report(&self.connection, self.actor.as_ref(), effect)
             }
             Subject::PreviewHelper(proof) => proof.publish(effect),
-            Subject::PreviewPreparation(proof) | Subject::PreviewOffer(proof) => {
-                proof.publish(effect)
-            }
+            Subject::PreviewPreparation(proof)
+            | Subject::PreviewOffer(proof)
+            | Subject::PreviewActive(proof) => proof.publish(effect),
             Subject::PreviewStream(proof) => proof.publish(effect)?,
             Subject::Notice(generation) => {
                 let generation = generation.upgrade().ok_or(Failure::Changed)?;

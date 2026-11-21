@@ -11,7 +11,7 @@ use sodashitsu_protocol::{
     },
     json::{self as wire, Limits},
     pane_invocation::parse_id,
-    web_preview::helper as preview_helper,
+    web_preview::{helper as preview_helper, offers, preparations},
 };
 use std::{
     borrow::Cow,
@@ -63,16 +63,16 @@ pub(super) enum Method {
     ImportInstall,
     PreviewAttach,
     PreviewRenew,
-    #[cfg(test)]
+    PreviewWork,
+    PreviewActive,
+    PreviewReady,
     PreviewHttp(sodashitsu_protocol::web_preview::http::Method),
-    #[cfg(test)]
     PreviewSocket(sodashitsu_protocol::web_preview::app_socket::Method),
 }
 
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
-            #[cfg(test)]
             Self::PreviewHttp(method) => {
                 use sodashitsu_protocol::web_preview::http::{self, Method::*};
                 let name = match method {
@@ -91,7 +91,6 @@ impl Method {
                     },
                 )
             }
-            #[cfg(test)]
             Self::PreviewSocket(method) => {
                 use sodashitsu_protocol::web_preview::{
                     app_socket::{self, Method::*},
@@ -117,6 +116,21 @@ impl Method {
                 preview_helper::ATTACH,
                 preview_helper::REQUEST_BYTES,
                 preview_helper::RESPONSE_BYTES,
+            ),
+            Self::PreviewWork => (
+                preparations::WORK,
+                preparations::REQUEST_BYTES,
+                preparations::RESPONSE_BYTES,
+            ),
+            Self::PreviewActive => (
+                preparations::ACTIVE,
+                preparations::REQUEST_BYTES,
+                preparations::RESPONSE_BYTES,
+            ),
+            Self::PreviewReady => (
+                "preview_helper_ready",
+                offers::REQUEST_BYTES,
+                offers::RESPONSE_BYTES,
             ),
             Self::PreviewRenew => (
                 preview_helper::RENEW,
@@ -149,7 +163,6 @@ impl Method {
     }
     fn max_nodes(self) -> usize {
         match self {
-            #[cfg(test)]
             Self::PreviewHttp(_) | Self::PreviewSocket(_) => {
                 sodashitsu_protocol::web_preview::http::MAX_NODES
             }

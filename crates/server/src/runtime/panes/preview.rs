@@ -288,7 +288,7 @@ impl Registry {
                 };
                 self.preparations.prepare(&job, app.clone(), current)
             }
-            PreparationRequest::Work(lease) => {
+            PreparationRequest::Work(lease) | PreparationRequest::Active(lease) => {
                 let Some(current) = self
                     .viewers
                     .helper(now, lease.viewer_id)
@@ -296,7 +296,11 @@ impl Registry {
                 else {
                     return Ok(Err(Failure::NotFound));
                 };
-                self.preparations.work(&job, current)
+                if matches!(job.request, PreparationRequest::Active(_)) {
+                    self.preparations.active(&job, current)
+                } else {
+                    self.preparations.work(&job, current)
+                }
             }
             PreparationRequest::Cancel { request_id } => self.preparations.cancel(&job, request_id),
         }

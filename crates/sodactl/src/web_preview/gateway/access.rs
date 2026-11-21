@@ -215,7 +215,7 @@ impl Access {
     }
 }
 
-fn valid_parent(value: &str) -> bool {
+pub(in crate::web_preview) fn valid_parent(value: &str) -> bool {
     let Ok(url) = Url::parse(value) else {
         return false;
     };

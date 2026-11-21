@@ -238,3 +238,114 @@ async fn preview_offers_ws_acceptance_survives_requester_logout_before_ack_egres
     drop(owner);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_helper_active_is_scoped_to_the_attached_socket_and_current_offer() {
+    let Wire {
+        f,
+        mut owner,
+        mut viewer,
+        mut helper,
+        request_id,
+        view,
+        watch,
+        lease,
+        helper_cookie,
+        ..
+    } = Wire::new().await;
+    let lookup = "preview_helper_active";
+    let mut impostor = Socket::open(&f, &helper_cookie).await;
+    for denied in [
+        impostor.call(lookup, Some(lease.clone())).await,
+        viewer.call(lookup, Some(lease.clone())).await,
+        owner.call(lookup, Some(lease.clone())).await,
+    ] {
+        assert_eq!(denied["error"], json!({"code":"preview_not_found"}));
+        assert!(denied.get("result").is_none());
+    }
+    let mut invalid = lease.clone();
+    invalid["request_id"] = request_id.clone();
+    assert_eq!(
+        helper.call(lookup, Some(invalid)).await["error"],
+        json!({"code":"invalid_request"})
+    );
+    assert_eq!(
+        helper.call(lookup, Some(lease.clone())).await["result"],
+        json!({"active":[request_id]}),
+    );
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view.clone())).await["result"]["status"],
+        "view_opened"
+    );
+    owner.close().await;
+    assert_eq!(
+        helper.call(lookup, Some(lease.clone())).await["result"],
+        json!({"active":[request_id]}),
+    );
+    assert_eq!(
+        viewer.call("preview_view_close", Some(view)).await["result"],
+        json!({"removed":true})
+    );
+    assert_eq!(
+        helper.call(lookup, Some(lease.clone())).await["result"],
+        json!({"active":[]})
+    );
+    assert_eq!(
+        helper.call("preview_helper_renew", Some(lease)).await["result"]["helper_id"].is_string(),
+        true
+    );
+    assert_eq!(
+        viewer.call("preview_unwatch", Some(watch)).await["result"],
+        json!({"removed":true})
+    );
+    impostor.close().await;
+    viewer.close().await;
+    helper.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_helper_active_withholds_a_stale_candidate_at_publication() {
+    let Wire {
+        f,
+        mut owner,
+        viewer,
+        mut helper,
+        mut register,
+        request_id,
+        lease,
+        ..
+    } = Wire::new().await;
+    assert_eq!(
+        helper
+            .call("preview_helper_active", Some(lease.clone()))
+            .await["result"],
+        json!({"active":[request_id]}),
+    );
+    let gate = f
+        .server
+        .shared
+        .panes
+        .preview_fixture(PreviewTestPoint::BeforePublication);
+    let pending = helper
+        .send_call("preview_helper_active", Some(lease.clone()))
+        .await;
+    timeout(WAIT, gate.ready.notified()).await.unwrap();
+    register["replace"] = json!(true);
+    assert!(
+        owner.call("preview_register", Some(register)).await["result"]["app"]["generation"]
+            .is_string()
+    );
+    gate.resume.notify_one();
+    let denied = helper.reply(pending).await;
+    assert_eq!(denied["error"], json!({"code":"preview_changed"}));
+    assert!(denied.get("result").is_none());
+    assert_eq!(
+        helper.call("preview_helper_active", Some(lease)).await["result"],
+        json!({"active":[]})
+    );
+    helper.close().await;
+    viewer.close().await;
+    owner.close().await;
+    f.finish().await;
+}

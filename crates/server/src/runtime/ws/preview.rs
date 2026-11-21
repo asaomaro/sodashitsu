@@ -258,21 +258,29 @@ pub(super) fn start(
                     use crate::runtime::panes::PreviewPreparationProof;
                     let (response, subject, maximum): (_, fn(PreviewPreparationProof) -> _, _) =
                         match application {
-                            AppOperation::Preparation(request) => (
-                                shared
-                                    .panes
-                                    .preview_preparation(PreviewPreparationJob {
-                                        request,
-                                        admission: operation_admission,
-                                        connection: connection.clone(),
-                                        attachment: attachment.clone(),
-                                        deadline,
-                                    })
-                                    .await?
-                                    .map(|(reply, proof)| (reply.value(), proof)),
-                                publication::Subject::PreviewPreparation,
-                                preparations::RESPONSE_BYTES,
-                            ),
+                            AppOperation::Preparation(request) => {
+                                let subject = if matches!(request, preparations::Request::Active(_))
+                                {
+                                    publication::Subject::PreviewActive
+                                } else {
+                                    publication::Subject::PreviewPreparation
+                                };
+                                (
+                                    shared
+                                        .panes
+                                        .preview_preparation(PreviewPreparationJob {
+                                            request,
+                                            admission: operation_admission,
+                                            connection: connection.clone(),
+                                            attachment: attachment.clone(),
+                                            deadline,
+                                        })
+                                        .await?
+                                        .map(|(reply, proof)| (reply.value(), proof)),
+                                    subject,
+                                    preparations::RESPONSE_BYTES,
+                                )
+                            }
                             AppOperation::Offer(request) => (
                                 shared
                                     .panes

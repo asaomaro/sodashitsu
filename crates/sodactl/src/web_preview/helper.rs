@@ -12,11 +12,14 @@ use sodashitsu_protocol::{
 };
 use std::{
     ffi::OsString,
+    future::Future,
     io::{self, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::time::{Instant, sleep};
+use tokio::time::Instant;
+
+mod session;
 use uuid::Uuid;
 
 const RENEWAL: Duration = Duration::from_secs(10);
@@ -77,22 +80,27 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
             #[cfg(not(unix))]
             tokio::signal::ctrl_c().await
         };
-        tokio::select! { biased;
-            result = stop => result.map_err(Failure::io),
-            result = perform(args) => result,
-        }
+        perform(args, stop).await
     })
 }
 
-async fn perform(args: Args) -> Result<(), Failure> {
-    let server = Server::connect(args.url, args.ca_file).await?;
-    let route = if let Some(machine) = args.machine {
-        server.open_scope(machine).await?.socket_route()
-    } else {
-        "api/v1/ws".to_owned()
+async fn perform(args: Args, stop: impl Future<Output = io::Result<()>>) -> Result<(), Failure> {
+    let connect = async {
+        let server = Server::connect(args.url, args.ca_file).await?;
+        let route = if let Some(machine) = args.machine {
+            server.open_scope(machine).await?.socket_route()
+        } else {
+            "api/v1/ws".to_owned()
+        };
+        Socket::connect(server.request(Http::GET, &route)?, &server.origin()).await
     };
-    let mut socket = Socket::connect(server.request(Http::GET, &route)?, &server.origin()).await?;
-    drive(&mut socket, args.viewer, RENEWAL, |value| {
+    tokio::pin!(stop);
+    let socket = tokio::select! {
+        biased;
+        result = &mut stop => return result.map_err(Failure::io),
+        result = connect => result?,
+    };
+    drive(socket, args.viewer, RENEWAL, stop, |value| {
         let mut output = io::stdout().lock();
         writeln!(output, "{value}").map_err(Failure::io)?;
         output.flush().map_err(Failure::io)
@@ -101,44 +109,27 @@ async fn perform(args: Args) -> Result<(), Failure> {
 }
 
 async fn drive(
-    socket: &mut Socket,
+    mut socket: Socket,
     viewer: Uuid,
     renewal: Duration,
+    stop: impl Future<Output = io::Result<()>>,
     ready: impl FnOnce(Value) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
-    let attached = socket
-        .call(
-            Method::PreviewAttach,
-            json!({"viewer_id":viewer}),
-            Instant::now() + REPLY_TIME,
-        )
-        .await
-        .map_err(error)?;
+    tokio::pin!(stop);
+    let attached = tokio::select! {
+        biased;
+        result = &mut stop => return result.map_err(Failure::io),
+        result = socket.call(Method::PreviewAttach, json!({"viewer_id":viewer}), Instant::now() + REPLY_TIME) => result.map_err(error)?,
+    };
     let attached = Attached::parse(attached).map_err(|_| client::network())?;
-    if attached.lease.viewer_id != viewer
-        || !Url::parse(&attached.origin).is_ok_and(|url| url.has_host())
-    {
+    if attached.lease.viewer_id != viewer || !super::gateway::valid_parent(&attached.origin) {
         return Err(client::network());
     }
     ready(json!({
         "status":"helper_ready", "helper_id":attached.lease.helper_id, "viewer_id":viewer,
         "target":attached.target, "origin":attached.origin,
     }))?;
-    let params = json!(attached.lease);
-    loop {
-        sleep(renewal).await;
-        let renewed = socket
-            .call(
-                Method::PreviewRenew,
-                params.clone(),
-                Instant::now() + REPLY_TIME,
-            )
-            .await
-            .map_err(error)?;
-        if Lease::parse(renewed).ok() != Some(attached.lease) {
-            return Err(client::network());
-        }
-    }
+    session::maintain(socket, attached, renewal, stop).await
 }
 
 fn error(error: CallError) -> Failure {
@@ -200,9 +191,10 @@ mod tests {
         .await;
         let lines = RefCell::new(Vec::new());
         let error = drive(
-            &mut socket.unwrap(),
+            socket.unwrap(),
             viewer,
             Duration::from_millis(1),
+            std::future::pending(),
             |value| {
                 lines.borrow_mut().push(value);
                 Ok(())
@@ -233,9 +225,10 @@ mod tests {
             }).await;
             let lines = RefCell::new(Vec::new());
             let error = drive(
-                &mut socket.unwrap(),
+                socket.unwrap(),
                 viewer,
                 Duration::from_millis(1),
+                std::future::pending(),
                 |value| {
                     lines.borrow_mut().push(value);
                     Ok(())
@@ -273,16 +266,20 @@ mod tests {
             assert!(!matches!(next, Some(Ok(Message::Text(_)))), "helper retried: {next:?}");
         }).await;
         let lines = RefCell::new(Vec::new());
-        let mut socket = socket.unwrap();
-        let error = drive(&mut socket, viewer, Duration::from_millis(1), |value| {
-            lines.borrow_mut().push(value);
-            Ok(())
-        })
+        let error = drive(
+            socket.unwrap(),
+            viewer,
+            Duration::from_millis(1),
+            std::future::pending(),
+            |value| {
+                lines.borrow_mut().push(value);
+                Ok(())
+            },
+        )
         .await
         .unwrap_err();
         assert_eq!(error.code, 1);
         assert_eq!(error.message, "preview_not_found");
-        drop(socket);
         assert_eq!(
             lines.into_inner(),
             vec![
@@ -292,3 +289,6 @@ mod tests {
         server.await.unwrap();
     }
 }
+
+#[cfg(test)]
+mod gateway_tests;

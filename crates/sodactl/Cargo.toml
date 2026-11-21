@@ -15,7 +15,7 @@ sodashitsu-machines.workspace = true
 uuid.workspace = true
 serde = { workspace = true, features = ["derive"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
-tokio = { version = "=1.54.1", features = ["rt", "net", "time", "signal", "macros", "sync"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "signal", "macros", "sync", "io-util"] }
 url = "=2.5.8"
 base64 = "=0.22.1"
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
@@ -26,18 +26,17 @@ sodashitsu-persist = { workspace = true, features = ["io"] }
 sodashitsu-workspace-files.workspace = true
 sodashitsu-tasks.workspace = true
 
-[dev-dependencies]
 getrandom = "=0.4.3"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.12.0", features = ["server", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 subtle = { version = "=2.6.1", default-features = false }
-tokio = { version = "=1.54.1", features = ["io-util", "test-util"] }
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = ["test-util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 sodashitsu-display.workspace = true
 nix = { version = "=0.31.3", features = ["poll", "user"] }
-tokio = { version = "=1.54.1", features = ["io-util"] }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 sodashitsu-extension-package = { workspace = true, features = ["io"] }

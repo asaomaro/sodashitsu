@@ -62,8 +62,15 @@ pub(in crate::runtime) struct Proof {
     helper: Arc<Assignment>,
     preparation: Option<Arc<RunSendGate>>,
     expires: Option<Instant>,
+    active: Vec<ActiveEntry>,
     #[cfg(test)]
     pub(in crate::runtime) lease: Lease,
+}
+
+struct ActiveEntry {
+    requester: Option<PreviewConnection>,
+    gate: Arc<RunSendGate>,
+    deadline: Instant,
 }
 
 impl Proof {
@@ -93,23 +100,44 @@ impl Proof {
         clock: impl FnOnce() -> Instant,
         effect: impl FnOnce() -> agents::Result<T>,
     ) -> agents::Result<T> {
-        self.owners.publish(include_requester, || {
+        let guarded = || {
             let _helper = self
                 .helper
                 .live
                 .lock_open()
                 .ok_or(agents::Failure::Changed)?;
+            let _entries = self
+                .active
+                .iter()
+                .map(|entry| entry.gate.lock_open().ok_or(agents::Failure::Changed))
+                .collect::<agents::Result<Vec<_>>>()?;
             let _preparation = self
                 .preparation
                 .as_ref()
                 .map(|gate| gate.lock_open().ok_or(agents::Failure::Changed))
                 .transpose()?;
             let now = clock();
-            if now >= self.helper.expires() || expires.is_some_and(|expires| now >= expires) {
+            if now >= self.helper.expires()
+                || expires.is_some_and(|expires| now >= expires)
+                || self.active.iter().any(|entry| now >= entry.deadline)
+            {
                 return Err(agents::Failure::Changed);
             }
             effect()
-        })
+        };
+        if self.active.is_empty() {
+            return self.owners.publish(include_requester, guarded);
+        }
+        let mut owners = vec![&self.owners.viewer.connection, &self.owners.helper];
+        owners.extend(
+            self.active
+                .iter()
+                .filter_map(|entry| entry.requester.as_ref()),
+        );
+        self.owners
+            .viewer
+            .scope
+            .publish_preview_group(&owners, guarded)
     }
 
     #[cfg(test)]
@@ -312,19 +340,7 @@ impl Registry {
         }
         let entry = self.0.next(Instant::now(), current.active.lease);
         let Some(entry) = entry else {
-            let proof = Proof {
-                owners: Arc::new(Owners {
-                    requester: current.owner.clone(),
-                    viewer: current.viewer.clone(),
-                    helper: current.owner.clone(),
-                }),
-                include_requester: false,
-                helper: current.active.assignment.clone(),
-                preparation: None,
-                expires: None,
-                #[cfg(test)]
-                lease: current.active.lease,
-            };
+            let proof = helper_proof(current);
             let result = proof.owners.publish(false, || {
                 let _permit = admission(job)?;
                 let _helper = proof
@@ -332,7 +348,7 @@ impl Registry {
                     .live
                     .lock_open()
                     .ok_or(agents::Failure::Changed)?;
-                current_time(job, current.active.assignment.expires())?;
+                current_time(job, proof.helper.expires())?;
                 Ok(())
             });
             return closed_owner(result.map(|()| Ok((Reply::Work(None), Some(proof)))));
@@ -359,6 +375,62 @@ impl Registry {
             Ok(Ok((reply, Some(entry.proof(true)))))
         }))
     }
+
+    pub(super) fn active(
+        &self,
+        job: &PreparationJob,
+        current: super::viewers::CurrentHelper<'_, ViewerOwner, PreviewConnection>,
+    ) -> ResultReply {
+        if job.connection.id() != current.owner.grant.id() {
+            return Ok(Err(Failure::NotFound));
+        }
+        let lease = current.active.lease;
+        let mut proof = helper_proof(current);
+        let mut ids = Vec::new();
+        for entry in &self.0.entries {
+            if entry.lease != lease || entry.state.offer().is_none() {
+                continue;
+            }
+            let include_requester = !entry.state.accepted();
+            if entry.proof(include_requester).publish(|| Ok(())).is_err() {
+                continue;
+            }
+            ids.push(entry.id);
+            proof.active.push(ActiveEntry {
+                requester: include_requester.then(|| entry.owner.connections.requester.clone()),
+                gate: entry.live.clone(),
+                deadline: entry.deadline(),
+            });
+        }
+        closed_owner(
+            proof
+                .publish(|| {
+                    let _permit = admission(job)?;
+                    request_time(job)?;
+                    Ok(())
+                })
+                .map(|()| Ok((Reply::Active(ids), Some(proof)))),
+        )
+    }
+}
+
+fn helper_proof(
+    current: super::viewers::CurrentHelper<'_, ViewerOwner, PreviewConnection>,
+) -> Proof {
+    Proof {
+        owners: Arc::new(Owners {
+            requester: current.owner.clone(),
+            viewer: current.viewer.clone(),
+            helper: current.owner.clone(),
+        }),
+        include_requester: false,
+        helper: current.active.assignment.clone(),
+        preparation: None,
+        expires: None,
+        active: Vec::new(),
+        #[cfg(test)]
+        lease: current.active.lease,
+    }
 }
 
 impl Entry<BoundOwners> {
@@ -369,6 +441,7 @@ impl Entry<BoundOwners> {
             helper: self.owner.helper.clone(),
             preparation: Some(self.live.clone()),
             expires: Some(self.deadline()),
+            active: Vec::new(),
             #[cfg(test)]
             lease: self.lease,
         }

@@ -145,3 +145,54 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 80 filtered out;
 ```
 
 T2の修正箇所の独立再点検は残指摘0件。CLIの81試験が成功した。
+
+### T3の点検
+
+- T3 R1 should。11秒の監視期限をActiveへの応答待ちに限らず、更新・仕事・起動情報の登録を含む全操作の途中に適用した。
+- T3 R1 should。手動ヘルパーは29分の期限を提示して最大30分の判定に時計差の余裕を設ける。登録を拒否された新しい待受だけを閉じる。接続先が30秒遅い照合でも新規2件が通り、撤回した片方だけが閉じた。
+
+監視期限を外し、ヘルパーの提示を30分に戻した出力。
+
+```text
+---- web_preview::helper::session::tests::a_pending_action_cannot_outlive_the_active_snapshot stdout ----
+
+thread 'web_preview::helper::session::tests::a_pending_action_cannot_outlive_the_active_snapshot' (57056) panicked at crates/sodactl/src/web_preview/helper/session.rs:258:9:
+assertion failed: while_current(Some(until), operation).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- web_preview::helper::gateway_tests::helper_publishes_reachable_endpoints_removes_only_a_missing_display_and_finishes_on_signal stdout ----
+
+thread 'web_preview::helper::gateway_tests::helper_publishes_reachable_endpoints_removes_only_a_missing_display_and_finishes_on_signal' (57055) panicked at crates/sodactl/src/web_preview/helper/gateway_tests.rs:93:21:
+assertion failed: (backend_now +
+                1..=backend_now +
+                offers::MAX_LIFETIME_MS).contains(&endpoint.expires_at_ms())
+
+thread 'web_preview::helper::gateway_tests::helper_publishes_reachable_endpoints_removes_only_a_missing_display_and_finishes_on_signal' (57055) panicked at crates/sodactl/src/web_preview/helper/gateway_tests.rs:140:10:
+called `Option::unwrap()` on a `None` value
+```
+
+- T3 R2 should。Activeと初回Readyの期限を制御RPCの受付前から計り、Bが撤回直前に出した応答の通信遅延で期限を延ばさない。
+
+Activeの監視基準を受信時刻に戻した出力。
+
+```text
+running 1 test
+test web_preview::helper::session::tests::a_late_valid_reply_does_not_extend_snapshot_freshness ... FAILED
+
+failures:
+
+---- web_preview::helper::session::tests::a_late_valid_reply_does_not_extend_snapshot_freshness stdout ----
+
+thread 'web_preview::helper::session::tests::a_late_valid_reply_does_not_extend_snapshot_freshness' (61334) panicked at crates/sodactl/src/web_preview/helper/session.rs:306:9:
+assertion failed: session.last_active.elapsed() >= Duration::from_millis(60)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    web_preview::helper::session::tests::a_late_valid_reply_does_not_extend_snapshot_freshness
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 83 filtered out; finished in 0.08s
+
+```
+
+T3の修正箇所の独立再点検は残指摘0件。関連CLI19件、プロトコル21件、実制御WSの追加2件が成功した。

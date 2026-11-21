@@ -61,14 +61,35 @@ impl BindingScope {
         owners: [&super::preview::PreviewConnection; N],
         effect: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
+        let grants = owners.map(|owner| (&owner.grant, owner.actor.as_ref()));
+        self.publish_preview_grants(&grants, effect)
+    }
+
+    pub(super) fn publish_preview_group<T>(
+        &self,
+        owners: &[&super::preview::PreviewConnection],
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let grants: Vec<_> = owners
+            .iter()
+            .map(|owner| (&owner.grant, owner.actor.as_ref()))
+            .collect();
+        self.publish_preview_grants(&grants, effect)
+    }
+
+    fn publish_preview_grants<T>(
+        &self,
+        grants: &[(
+            &ConnectionGrant,
+            Option<&crate::runtime::bridge::realm::WeakActor>,
+        )],
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
         self.target.with_preview_snapshot(|| {
-            ConnectionGrant::publish_preview_owners(
-                &owners.map(|owner| (&owner.grant, owner.actor.as_ref())),
-                || {
-                    let _run = self.run.lock_current().ok_or(Failure::Changed)?;
-                    effect()
-                },
-            )
+            ConnectionGrant::publish_preview_owners(grants, || {
+                let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                effect()
+            })
             .map_err(crate::runtime::agents::runtime)?
         })
     }

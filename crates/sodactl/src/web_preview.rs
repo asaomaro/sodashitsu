@@ -2,7 +2,6 @@
 use super::Failure;
 use std::ffi::OsString;
 
-#[cfg(test)]
 mod gateway;
 mod helper;
 

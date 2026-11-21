@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 pub const PREPARE: &str = "preview_prepare";
 pub const WORK: &str = "preview_helper_work";
+pub const ACTIVE: &str = "preview_helper_active";
 pub const CANCEL: &str = "preview_cancel_prepare";
 pub const MAX_REQUESTS: usize = 16;
 pub const REQUEST_BYTES: usize = 512;
@@ -15,6 +16,7 @@ pub const RESPONSE_BYTES: usize = 1024;
 pub enum Method {
     Prepare,
     Work,
+    Active,
     Cancel,
 }
 
@@ -29,13 +31,16 @@ pub struct Prepare {
 pub enum Request {
     Prepare(Prepare),
     Work(Lease),
+    Active(Lease),
     Cancel { request_id: Uuid },
 }
 
 impl Request {
     pub fn parse(method: Method, params: Value) -> wire::Result<Self> {
-        if method == Method::Work {
-            return Lease::parse(params).map(Self::Work);
+        match method {
+            Method::Work => return Lease::parse(params).map(Self::Work),
+            Method::Active => return Lease::parse(params).map(Self::Active),
+            _ => {}
         }
         let Value::Object(mut fields) = params else {
             return Err(wire::Error::InvalidJson);
@@ -81,6 +86,7 @@ pub struct Job {
 pub enum Reply {
     Prepared(Uuid),
     Work(Option<Job>),
+    Active(Vec<Uuid>),
     Cancelled(bool),
 }
 
@@ -89,9 +95,32 @@ impl Reply {
         match self {
             Self::Prepared(request_id) => json!({"request_id":request_id}),
             Self::Work(job) => json!({"job":job}),
+            Self::Active(active) => json!({"active":active}),
             Self::Cancelled(removed) => json!({"removed":removed}),
         }
     }
+}
+
+/// The helper receives only the IDs of the listener registrations it still owns.
+pub fn parse_active(response: Value) -> wire::Result<Vec<Uuid>> {
+    let Value::Object(mut fields) = response else {
+        return Err(wire::Error::InvalidJson);
+    };
+    let Some(Value::Array(entries)) = fields.remove("active") else {
+        return Err(wire::Error::InvalidJson);
+    };
+    if !fields.is_empty() || entries.len() > MAX_REQUESTS {
+        return Err(wire::Error::InvalidJson);
+    }
+    let mut ids = Vec::with_capacity(entries.len());
+    for value in entries {
+        let id = required_id(value)?;
+        if ids.contains(&id) {
+            return Err(wire::Error::InvalidJson);
+        }
+        ids.push(id);
+    }
+    Ok(ids)
 }
 
 #[cfg(test)]
@@ -206,6 +235,47 @@ mod tests {
             .is_err()
         );
         assert!(Request::parse(Method::Cancel, json!({"request_id":Uuid::nil()})).is_err());
+    }
+
+    #[test]
+    fn active_preview_snapshot_uses_the_same_lease_and_only_unique_ids() {
+        let lease = Lease {
+            viewer_id: id(10),
+            helper_id: id(11),
+        };
+        assert_eq!(
+            Request::parse(Method::Active, json!(lease)).unwrap(),
+            Request::Active(lease)
+        );
+        assert!(
+            Request::parse(
+                Method::Active,
+                json!({"viewer_id":id(10),"helper_id":id(11),"active":[]})
+            )
+            .is_err()
+        );
+        let ids: Vec<_> = (1..=MAX_REQUESTS as u128).map(id).collect();
+        let reply = Reply::Active(ids.clone()).value();
+        assert_eq!(parse_active(reply.clone()).unwrap(), ids);
+        assert!(
+            wire::encode(
+                &json!({"id":u32::MAX,"result":reply}),
+                Limits {
+                    output_bytes: RESPONSE_BYTES,
+                    ..Limits::default()
+                }
+            )
+            .is_ok()
+        );
+        assert!(parse_active(json!({"active":[id(1),id(1)]})).is_err());
+        assert!(parse_active(json!({"active":[Uuid::nil()]})).is_err());
+        assert!(
+            parse_active(
+                json!({"active":(1..=MAX_REQUESTS as u128+1).map(id).collect::<Vec<_>>()})
+            )
+            .is_err()
+        );
+        assert!(parse_active(json!({"active":[],"url":"http://localhost"})).is_err());
     }
 
     #[test]

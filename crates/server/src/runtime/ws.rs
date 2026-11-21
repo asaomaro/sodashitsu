@@ -166,6 +166,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewHelperWork,
     #[cfg(target_os = "linux")]
+    PreviewHelperActive,
+    #[cfg(target_os = "linux")]
     PreviewCancelPrepare,
     #[cfg(target_os = "linux")]
     PreviewHelperReady,
@@ -274,6 +276,7 @@ impl Method {
             Self::PreviewHelperRenew => Helper(helper::Method::Renew),
             Self::PreviewPrepare => Preparation(preparations::Method::Prepare),
             Self::PreviewHelperWork => Preparation(preparations::Method::Work),
+            Self::PreviewHelperActive => Preparation(preparations::Method::Active),
             Self::PreviewCancelPrepare => Preparation(preparations::Method::Cancel),
             Self::PreviewHelperReady => Offer(offers::Method::Ready),
             Self::PreviewOfferList => Offer(offers::Method::List),

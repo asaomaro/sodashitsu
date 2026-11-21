@@ -1,6 +1,9 @@
 mod access;
 mod transport;
 
+pub(super) use access::valid_parent;
+pub(super) use transport::{Control, Transport};
+
 use crate::Failure;
 use access::{AUTHORIZATION_BYTES, Access, Route};
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
