@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, fmt::Write};
 use uuid::Uuid;
 
+mod replies;
+pub use replies::{ExportOffer, ReadPart, UploadReceipt, verify_chunk_ack};
+
 pub const TRANSCRIPT_BYTES: u64 = 32 * 1024 * 1024;
 pub const CHUNK_BYTES: usize = 64 * 1024;
 pub const MEMORY_FILE_BYTES: u64 = 64 * 1024;
@@ -19,11 +22,12 @@ pub const MEMORY_FILES: usize = 32;
 pub const IMPORT_START_REQUEST_BYTES: usize = 16 * 1024;
 pub const IMPORT_CHUNK_REQUEST_BYTES: usize = 88 * 1024;
 pub const MAX_FOLDER_BYTES: usize = 4096;
+pub const TRANSFER_PARTS_PER_SECOND: u32 = 64;
 const ENCODED_CHUNK_BYTES: usize = CHUNK_BYTES.div_ceil(3) * 4;
 const MEMORY_STEM_BYTES: usize = 101;
-const START_REPLY_BYTES: usize = 8192;
-const INSTALL_REPLY_BYTES: usize = 64 * 1024;
-const CHUNK_REPLY_BYTES: usize = ENCODED_CHUNK_BYTES + 128;
+pub const START_REPLY_BYTES: usize = 8192;
+pub const INSTALL_REPLY_BYTES: usize = 64 * 1024;
+pub const CHUNK_REPLY_BYTES: usize = ENCODED_CHUNK_BYTES + 128;
 
 pub struct Start {
     pub workspace_id: Uuid,
@@ -223,6 +227,16 @@ pub enum InstallResult {
 
 impl InstallResult {
     pub fn encode(&self, request: u32, install: &Install) -> wire::Result<String> {
+        wire::encode(
+            &json!({"id":request,"result":self.value(install)?}),
+            Limits {
+                output_bytes: INSTALL_REPLY_BYTES,
+                ..Limits::default()
+            },
+        )
+    }
+
+    pub fn value(&self, install: &Install) -> wire::Result<Value> {
         let directory = install.directory();
         let (status, path, args) = match self {
             Self::Installed { native_path } => {
@@ -258,18 +272,31 @@ impl InstallResult {
             Self::Existing => ("existing", None, None),
             Self::Unavailable => ("unavailable", None, None),
         };
-        wire::encode(
-            &json!({"id":request,"result":{
-                "directory":directory,
-                "status":status,
-                "native_path":path,
-                "resume_argv":args,
-            }}),
-            Limits {
-                output_bytes: INSTALL_REPLY_BYTES,
-                ..Limits::default()
+        Ok(json!({
+            "directory":directory,
+            "status":status,
+            "native_path":path,
+            "resume_argv":args,
+        }))
+    }
+
+    /// Validate the returned location, status and fixed argument vector together.
+    pub fn parse(value: Value, install: &Install) -> wire::Result<Self> {
+        let result = match value["status"].as_str() {
+            Some("installed") => Self::Installed {
+                native_path: value["native_path"]
+                    .as_str()
+                    .ok_or(wire::Error::InvalidJson)?
+                    .to_owned(),
             },
-        )
+            Some("existing") => Self::Existing,
+            Some("unavailable") => Self::Unavailable,
+            _ => return Err(wire::Error::InvalidJson),
+        };
+        if result.value(install)? != value {
+            return Err(wire::Error::InvalidJson);
+        }
+        Ok(result)
     }
 }
 
@@ -296,19 +323,31 @@ impl ImportChunk {
             return Err(wire::Error::InputLimit);
         }
         let position = Read::from_parts(&raw.id, raw.offset, raw.memory)?;
-        let bytes = STANDARD
-            .decode(&raw.data)
-            .map_err(|_| wire::Error::InvalidJson)?;
-        if bytes.is_empty() || STANDARD.encode(&bytes) != raw.data {
+        let bytes = decode_chunk(&raw.data)?;
+        if bytes.is_empty() {
             return Err(wire::Error::InvalidJson);
         }
-        if bytes.len() > CHUNK_BYTES
-            || position.offset + bytes.len() as u64 > Read::maximum(position.memory.is_some())
-        {
+        if position.offset + bytes.len() as u64 > Read::maximum(position.memory.is_some()) {
             return Err(wire::Error::InputLimit);
         }
         Ok(Self { position, bytes })
     }
+}
+
+fn decode_chunk(data: &str) -> wire::Result<Vec<u8>> {
+    if data.len() > ENCODED_CHUNK_BYTES {
+        return Err(wire::Error::InputLimit);
+    }
+    let bytes = STANDARD
+        .decode(data)
+        .map_err(|_| wire::Error::InvalidJson)?;
+    if STANDARD.encode(&bytes) != data {
+        return Err(wire::Error::InvalidJson);
+    }
+    if bytes.len() > CHUNK_BYTES {
+        return Err(wire::Error::InputLimit);
+    }
+    Ok(bytes)
 }
 
 pub struct ImportFinish {

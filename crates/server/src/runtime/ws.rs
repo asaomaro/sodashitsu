@@ -36,7 +36,7 @@ pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMEN
 const TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
 const ORDINARY_INPUT_BYTES: usize = 16 * 1024;
 #[cfg(target_os = "linux")]
-pub(super) const TRANSFER_PARTS_PER_SECOND: u32 = 64;
+pub(super) use sodashitsu_protocol::agent_transfer::TRANSFER_PARTS_PER_SECOND;
 
 pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
     #[cfg(target_os = "linux")]

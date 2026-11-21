@@ -8,6 +8,126 @@ fn id(value: &str) -> Uuid {
 }
 
 #[test]
+fn a_handoff_offer_and_receipt_keep_the_selected_source_and_literal_location() {
+    let value: Value =
+        serde_json::from_str(&manifest().encode_start(1, id(OTHER)).unwrap()).unwrap();
+    let exported = value["result"].clone();
+    let source = Start {
+        workspace_id: id(ID),
+        pane_id: id(OTHER),
+        run_id: id(OTHER),
+        engine: Engine::Claude,
+        session_id: id(ID),
+    };
+    let offered = ExportOffer::parse(exported.clone(), &source).unwrap();
+    assert_eq!(offered.id, id(OTHER));
+    assert_eq!(offered.meta, exported["meta"]);
+    assert_eq!(offered.manifest.sha256, [1; 32]);
+    for (field, invalid) in [
+        ("kind", json!("codex")),
+        ("source_pane_id", json!(ID)),
+        ("session_id", json!(OTHER)),
+    ] {
+        let mut different = exported.clone();
+        different["meta"][field] = invalid;
+        assert!(ExportOffer::parse(different, &source).is_err());
+    }
+    let directory = archive_directory(id(OTHER), id(ID));
+    let receipt = UploadReceipt::parse(json!({"id":ID,"directory":directory}), id(OTHER)).unwrap();
+    assert_eq!(receipt.id, id(ID));
+    assert!(
+        receipt
+            .verify_finish(json!({"directory":directory}))
+            .is_ok()
+    );
+    assert!(
+        receipt
+            .verify_finish(json!({"directory":"../project"}))
+            .is_err()
+    );
+    assert!(UploadReceipt::parse(json!({"id":OTHER,"directory":directory}), id(OTHER)).is_err());
+    assert!(UploadReceipt::parse(json!({"id":ID,"directory":directory}), id(ID)).is_err());
+}
+
+#[test]
+fn handoff_parts_match_the_actual_encoded_length_and_next_offset() {
+    let total = CHUNK_BYTES as u64 + 2;
+    let start = Read::parse(json!({"id":ID,"offset":0})).unwrap();
+    let payload = vec![b'x'; CHUNK_BYTES];
+    let first: Value =
+        serde_json::from_str(&start.encode_reply(1, total, &payload).unwrap()).unwrap();
+    assert_eq!(
+        ReadPart::parse(first["result"].clone(), &start, total)
+            .unwrap()
+            .bytes,
+        payload
+    );
+    let end = Read::parse(json!({"id":ID,"offset":CHUNK_BYTES})).unwrap();
+    let data = json!({"data":"eXo=","done":true});
+    let tail = ReadPart::parse(data.clone(), &end, total).unwrap();
+    assert_eq!(tail.encoded, "eXo=");
+    assert_eq!(tail.bytes, b"yz");
+    assert!(ReadPart::parse(data, &end, total + 1).is_err());
+    for bad in [
+        json!({"data":"eXo=","done":false}),
+        json!({"data":"eXp=","done":true}),
+        json!({"data":"eXo","done":true}),
+        json!({"data":"eQ==","done":true}),
+        json!({"data":"eXo=","done":true,"extra":0}),
+    ] {
+        assert!(ReadPart::parse(bad, &end, total).is_err());
+    }
+    assert!(verify_chunk_ack(json!({"offset":total}), total).is_ok());
+    assert!(verify_chunk_ack(json!({"offset":total - 1}), total).is_err());
+    let zero = Read::parse(json!({"id":ID,"memory":"MEMORY.md","offset":0})).unwrap();
+    let no_bytes = json!({"data":"","done":true});
+    assert!(
+        ReadPart::parse(no_bytes.clone(), &zero, 0)
+            .unwrap()
+            .bytes
+            .is_empty()
+    );
+    assert!(ReadPart::parse(no_bytes, &zero, 1).is_err());
+}
+
+#[test]
+fn handoff_install_results_match_the_exact_archive_and_argv() {
+    let offered: Value =
+        serde_json::from_str(&manifest().encode_start(2, id(OTHER)).unwrap()).unwrap();
+    let request = Install::parse(json!({
+        "workspace_id": ID, "expected_folder": "/tmp/project with spaces",
+        "receipt_id": OTHER, "meta": offered["result"]["meta"],
+    }))
+    .unwrap();
+    let installed = InstallResult::Installed {
+        native_path: "/tmp/native history".into(),
+    };
+    let result = installed.value(&request).unwrap();
+    assert!(matches!(
+        InstallResult::parse(result.clone(), &request).unwrap(),
+        InstallResult::Installed { .. }
+    ));
+    for tampered in [
+        ("directory", json!("../project")),
+        ("native_path", json!("relative/path")),
+        (
+            "resume_argv",
+            json!(["claude", "--resume", OTHER, "other instructions"]),
+        ),
+    ] {
+        let mut invalid = result.clone();
+        invalid[tampered.0] = tampered.1;
+        assert!(InstallResult::parse(invalid, &request).is_err());
+    }
+    for skipped in [InstallResult::Existing, InstallResult::Unavailable] {
+        let mut value = skipped.value(&request).unwrap();
+        assert!(InstallResult::parse(value.clone(), &request).is_ok());
+        value["native_path"] = result["native_path"].clone();
+        assert!(InstallResult::parse(value, &request).is_err());
+    }
+}
+
+#[test]
 fn start_selects_one_report_with_canonical_ids_and_no_paths() {
     let value = json!({
         "workspace_id":ID,"pane_id":ID,"run_id":OTHER,"session_id":OTHER,"kind":"codex",
