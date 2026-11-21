@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::num::NonZeroU16;
 use uuid::Uuid;
 
+pub mod app_socket;
 pub mod helper;
 pub mod http;
 pub mod offers;

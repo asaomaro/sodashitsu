@@ -1,6 +1,6 @@
 # タスク · 許可済みWebプレビューのアプリWebSocket
 
-- [ ] T1 · アプリWebSocketの開始・書込み・読取り・取消の型を定義する。
+- [x] T1 · アプリWebSocketの開始・書込み・読取り・取消の型を定義する。
       対象 `crates/protocol/src/web_preview`
       依存: なし
       AC: AC1, AC2

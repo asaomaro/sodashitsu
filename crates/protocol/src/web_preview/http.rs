@@ -188,7 +188,7 @@ impl Headers {
     }
 }
 
-fn header_name(name: &str) -> bool {
+pub(super) fn header_name(name: &str) -> bool {
     (1..=HEADER_NAME_BYTES).contains(&name.len())
         && name
             .bytes()
@@ -200,16 +200,7 @@ pub struct Chunk(Vec<u8>);
 
 impl Chunk {
     fn parse_upload(data: &str) -> wire::Result<Self> {
-        if data.len() > CHUNK_BYTES.div_ceil(3) * 4 {
-            return Err(wire::Error::InvalidJson);
-        }
-        let bytes = STANDARD
-            .decode(data)
-            .map_err(|_| wire::Error::InvalidJson)?;
-        if bytes.len() > CHUNK_BYTES {
-            return Err(wire::Error::InvalidJson);
-        }
-        Ok(Self(bytes))
+        decode_at_most(data, CHUNK_BYTES).map(Self)
     }
 
     pub fn from_read(bytes: Vec<u8>) -> Option<Self> {
@@ -219,6 +210,19 @@ impl Chunk {
     pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
+}
+
+pub(super) fn decode_at_most(data: &str, limit: usize) -> wire::Result<Vec<u8>> {
+    if data.len() > limit.div_ceil(3) * 4 {
+        return Err(wire::Error::InvalidJson);
+    }
+    let bytes = STANDARD
+        .decode(data)
+        .map_err(|_| wire::Error::InvalidJson)?;
+    if bytes.len() > limit {
+        return Err(wire::Error::InvalidJson);
+    }
+    Ok(bytes)
 }
 
 pub struct Begin {
@@ -303,18 +307,18 @@ impl Request {
     }
 }
 
-fn id(fields: &mut Map<String, Value>, field: &str) -> wire::Result<Uuid> {
+pub(super) fn id(fields: &mut Map<String, Value>, field: &str) -> wire::Result<Uuid> {
     take(fields, field)?
         .as_str()
         .and_then(parse_id)
         .ok_or(wire::Error::InvalidJson)
 }
 
-fn take(fields: &mut Map<String, Value>, field: &str) -> wire::Result<Value> {
+pub(super) fn take(fields: &mut Map<String, Value>, field: &str) -> wire::Result<Value> {
     fields.remove(field).ok_or(wire::Error::InvalidJson)
 }
 
-fn string(value: Value) -> wire::Result<String> {
+pub(super) fn string(value: Value) -> wire::Result<String> {
     match value {
         Value::String(value) => Ok(value),
         _ => Err(wire::Error::InvalidJson),
