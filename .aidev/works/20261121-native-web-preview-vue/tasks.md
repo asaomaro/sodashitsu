@@ -12,7 +12,7 @@
       依存: T1
       AC: AC2, AC3, AC4
       `preview_view_readiness` と `preview_helper_readiness` で一つの現行UUIDを照合する。正しい接続と候補の世代、誤UUID、別役割、期限切れ、現行UUIDを登録した後の読取り完了前の受理拒否と、同じUUIDで完了した後の受理、繰返し、報告枠の回収と通常・Bの送出境界を独立点検する。
-- [ ] T3 · Vueの管理クライアントに、現行対象で使える型と後始末を追加する。
+- [x] T3 · Vueの管理クライアントに、現行対象で使える型と後始末を追加する。
       対象: `web/src/client.ts::previewViewerControl` と閉じた入力・結果型（新規） / 調査 R1、R3
       依存: T2
       AC: AC1, AC2, AC3

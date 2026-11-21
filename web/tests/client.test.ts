@@ -824,3 +824,171 @@ describe('preview viewer permissions on the original socket', () => {
     expect(original.closed).toBe(false);
   });
 });
+
+describe('current preview application and navigation', () => {
+  const target = { workspace_id: W, pane_id: P, run_id: R };
+  const app = { ...target, id: C, generation: V, name: '開発画面', port: 5173, state: 'registered' as const };
+  const view = { viewer_id: P, request_id: W };
+  const origin = `http://p${'1'.repeat(32)}.localhost:54443`;
+  const endpoint = () => ({ request_id: W, origin, url: `${origin}/.soda-preview/bootstrap#${'a'.repeat(43)}`,
+    expires_at_ms: Date.now() + 60_000 });
+  const live = () => true;
+
+  it('uses the current target, candidate generation and exact view for opening', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const connection = f.c.previewConnection(f.c.appGeneration);
+    const socket = f.sockets[0]!;
+    let observed = false;
+    socket.handler = ({ id, method }) => {
+      const replies: Record<string, unknown> = {
+        preview_list: { apps: [app] },
+        preview_register: { app },
+        preview_prepare: { request_id: W },
+        preview_offer_list: { offers: [{ request_id: W, app, status: 'ready' }] },
+        preview_offer_get: endpoint(),
+        preview_view_readiness: { read: observed },
+        preview_view_accept: { request_id: W, status: 'view_opened' },
+        preview_view_close: { removed: true },
+      };
+      socket.reply(id, replies[method]);
+    };
+    expect(await f.c.listPreviewApps(connection, target, live)).toEqual([app]);
+    expect(await f.c.registerPreviewApp(connection, target, ` ${app.name} `, app.port, live)).toEqual(app);
+    expect(await f.c.preparePreview(connection, target, app, view.viewer_id, live)).toBe(view.request_id);
+    expect(await f.c.listPreviewOffers(connection, target, view.viewer_id, live)).toEqual([{ request_id: W, app, status: 'ready' }]);
+    expect(await f.c.getPreviewEndpoint(connection, view, live)).toMatchObject({ origin });
+    expect(await f.c.readPreviewNavigation(connection, view, R, live)).toBe(false);
+    observed = true;
+    expect(await f.c.readPreviewNavigation(connection, view, R, live)).toBe(true);
+    await f.c.acceptPreview(connection, view, live);
+    await f.c.closePreview(connection, view);
+    expect(socket.sent.filter(frame => frame.method.startsWith('preview_')).map(frame => [frame.method, frame.params])).toEqual([
+      ['preview_list', target], ['preview_register', { ...target, name: app.name, port: app.port }],
+      ['preview_prepare', { ...target, id: app.id, expected_generation: app.generation, viewer_id: view.viewer_id }],
+      ['preview_offer_list', { viewer_id: view.viewer_id }], ['preview_offer_get', view],
+      ['preview_view_readiness', { ...view, navigation_id: R }], ['preview_view_readiness', { ...view, navigation_id: R }],
+      ['preview_view_accept', view], ['preview_view_close', view],
+    ]);
+  });
+
+  it.each([
+    ['different request', () => ({ ...endpoint(), request_id: C })],
+    ['different port', () => ({ ...endpoint(), url: endpoint().url.replace(':54443', ':54442') })],
+    ['extra query', () => ({ ...endpoint(), url: endpoint().url.replace('#', '?x=1#') })],
+    ['foreign origin', () => ({ ...endpoint(), origin: 'https://other.example' })],
+    ['extra key', () => ({ ...endpoint(), raw: true })],
+  ] as const)('rejects an endpoint with %s', async (_case, invalid) => {
+    const f = fixture();
+    await f.ready();
+    const socket = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    socket.handler = ({ id }) => socket.reply(id, invalid());
+    await expect(f.c.getPreviewEndpoint(connection, view, live)).rejects.toBeInstanceOf(ProtocolError);
+  });
+
+  it('expires at equality while keeping the original socket for cleanup', async () => {
+    const f = fixture();
+    await f.ready();
+    const socket = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    socket.handler = ({ id, method }) => socket.reply(id,
+      method === 'preview_offer_get' ? { ...endpoint(), expires_at_ms: Date.now() } : { removed: true });
+    await expect(f.c.getPreviewEndpoint(connection, view, live)).rejects.toMatchObject({ code: 'preview_expired' });
+    await f.c.closePreview(connection, view);
+    expect(socket.closed).toBe(false);
+  });
+
+  it('cancels a late preparation before dispatching other ready work for a closed view', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const socket = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    let current = true;
+    socket.handler = ({ id, method }) => { if (method === 'preview_cancel_prepare') socket.reply(id, { removed: true }); };
+    const opening = f.c.preparePreview(connection, target, app, P, () => current);
+    await tick();
+    const prepared = socket.sent.at(-1)!;
+    expect(prepared.method).toBe('preview_prepare');
+    const queued = f.c.readPreviewNavigation(connection, view, R, () => current).catch(error => error);
+    current = false;
+    socket.reply(prepared.id, { request_id: W });
+    await f.c.cancelPreview(connection, await opening);
+    expect(await queued).toMatchObject({ code: 'stale_view' });
+    expect(socket.sent.at(-1)).toMatchObject({ method: 'preview_cancel_prepare', params: { request_id: W } });
+    expect(socket.sent.every(frame => frame.method !== 'preview_view_readiness')).toBe(true);
+  });
+
+  it('drops a pending endpoint and its cleanup when the machine binding changes', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const socket = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    socket.handler = () => {};
+    const opening = f.c.getPreviewEndpoint(connection, view, live).catch(error => error);
+    await tick();
+    const get = socket.sent.at(-1)!;
+    f.setBinding({});
+    socket.reply(get.id, endpoint());
+    expect(await opening).toMatchObject({ code: 'stale_connection' });
+    await f.c.closePreview(connection, view);
+    expect(socket.sent.at(-1)?.method).toBe('preview_offer_get');
+    expect(socket.closed).toBe(false);
+  });
+
+  it('never accepts the preview connection of another client with the same epoch', async () => {
+    const old = fixture(), next = fixture();
+    await old.ready();
+    await next.ready();
+    const connection = old.c.previewConnection(old.c.appGeneration);
+    expect(next.c.appGeneration).toBe(connection.epoch);
+    await expect(next.c.getPreviewEndpoint(connection, view, live)).rejects.toMatchObject({ code: 'stale_connection' });
+    await next.c.closePreview(connection, view);
+    expect(next.sockets[0]!.sent.filter(request => request.method.startsWith('preview_'))).toEqual([]);
+  });
+
+  it('cannot send a readiness request queued before the scope is replaced', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const original = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    let sleep!: () => void;
+    f.setSleep(() => new Promise<void>(resolve => { sleep = resolve; }));
+    const reading = f.c.readPreviewNavigation(connection, view, R, live).catch(error => error);
+    await tick();
+    f.setBinding({});
+    sleep();
+    expect(await reading).toMatchObject({ code: 'stale_connection' });
+    expect(original.sent.filter(request => request.method === 'preview_view_readiness')).toEqual([]);
+  });
+
+  it('does not apply a reply or release an old view through the next physical socket', async () => {
+    const f = fixture();
+    await f.ready();
+    const old = f.sockets[0]!, connection = f.c.previewConnection(f.c.appGeneration);
+    const deliverOldFrame = old.onmessage!;
+    old.handler = () => {};
+    const reading = f.c.getPreviewEndpoint(connection, view, live).catch(error => error);
+    await tick();
+    const get = old.sent.at(-1)!;
+    expect(get.method).toBe('preview_offer_get');
+    old.drop();
+    await tick();
+    const active = f.sockets[1]!;
+    active.frame({ event: 'welcome', connection_id: R });
+    await tick();
+    expect(f.c.phase).toBe('ready');
+    expect(f.c.appGeneration).not.toBe(connection.epoch);
+    const fresh = f.c.previewConnection(f.c.appGeneration);
+    active.handler = () => {};
+    const freshReading = f.c.getPreviewEndpoint(fresh, view, live);
+    await tick();
+    const freshRequest = active.sent.at(-1)!;
+    expect(freshRequest.method).toBe('preview_offer_get');
+    deliverOldFrame(new MessageEvent('message', { data: JSON.stringify({ id: get.id, result: endpoint() }) }));
+    await tick();
+    expect(f.c.phase).toBe('ready');
+    expect(active.closed).toBe(false);
+    active.reply(freshRequest.id, endpoint());
+    await expect(freshReading).resolves.toMatchObject({ request_id: W });
+    expect(await reading).toBeInstanceOf(OperationError);
+    await f.c.closePreview(connection, view);
+    expect(active.sent.filter(request => request.method.startsWith('preview_'))).toEqual([freshRequest]);
+  });
+
+});

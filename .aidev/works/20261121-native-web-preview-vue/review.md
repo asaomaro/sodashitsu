@@ -93,3 +93,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 88 filtered out;
 ```
 
 T2の該当箇所の独立再点検は残指摘0件。プロトコル22件、サーバーの対象2件、CLI89件、通常と送出保留付きの実Chromium・実OpenSSHゲートウェイで確認した。
+
+- T3 R1 should。発行したClientも接続の検査に含める。同じepochの別Clientには取得も取消も出さない。
+- T3 R1 should。制御レーンで待つ間のscope入替えと、実ソケット再接続後の古い応答とを別々に試験した。
+- T3 R2 should。旧ハンドラーを保持し、再接続先で取得を待っている間に旧応答を配信した。旧応答で新接続を閉じず、現行の応答だけに対応することを確認した。
+
+T3の該当箇所の独立再点検は残指摘0件。Vueの型検査とClientの92件が通過した。

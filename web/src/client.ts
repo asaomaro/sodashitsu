@@ -1,3 +1,6 @@
+import { previewAccepted, previewApps, previewEndpoint, previewFlag, previewName, previewOffers, previewRegistered,
+  previewTarget, previewView, type PreviewApp, type PreviewEndpoint, type PreviewMethod, type PreviewOffer,
+  type PreviewTarget, type PreviewView } from './preview';
 import {WORK_SMALL_BYTES,WORK_LARGE_BYTES,workBody,workCatalogue,workErrorCode,workJSON,verifiedWorkRead,workKind,workResource,type WorkCatalogue,type WorkRead,type WorkKind} from './work-inspection';
 import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileList,fileScope,fileSearch,fileWriteStatus,verifiedFileRead,
@@ -44,10 +47,12 @@ export interface Environment {
   binding?: () => object | null;
   sleep: (ms: number) => Promise<void>;
 }
-export interface PreviewViewerTarget {
-  workspace_id: UUID;
-  pane_id: UUID;
-  run_id: UUID;
+export interface PreviewConnection {
+  readonly client: Client;
+  readonly epoch: number;
+  readonly binding: object | undefined;
+}
+export interface PreviewViewerTarget extends PreviewTarget {
   view_id: UUID;
 }
 export interface Hooks {
@@ -821,27 +826,26 @@ export class Client {
 
   private async previewViewerControl(
     epoch: number, method: 'preview_watch' | 'preview_unwatch',
-    target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean,
+    target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean, owner?: PreviewConnection,
   ): Promise<unknown> {
-    this.requireReady();
-    const binding = this.env.binding?.();
-    if (epoch !== this.epoch || binding === null) throw new OperationError('stale_connection');
+    const connection = owner ?? this.previewConnection(epoch);
+    this.assertPreviewConnection(connection);
     const result = await this.control(method, {
       workspace_id: uuid(target.workspace_id), pane_id: uuid(target.pane_id),
       run_id: uuid(target.run_id), view_id: uuid(target.view_id),
       ...(viewer === undefined ? {} : { expected_viewer: uuid(viewer) }),
     }, undefined, () => {
-      if (binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+      this.assertPreviewConnection(connection);
       if (canRenew && !canRenew()) throw new OperationError('stale_view');
     });
-    if (epoch !== this.epoch || binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+    this.assertPreviewConnection(connection);
     return result;
   }
 
   async watchPreviewViewer(
-    epoch: number, target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean,
+    epoch: number, target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean, owner?: PreviewConnection,
   ): Promise<{ id: UUID; helperConnected: boolean }> {
-    const result = await this.previewViewerControl(epoch, 'preview_watch', target, viewer, canRenew);
+    const result = await this.previewViewerControl(epoch, 'preview_watch', target, viewer, canRenew, owner);
     try {
       const reply = object(result, ['viewer_id', 'helper_connected']);
       const id = uuid(reply.viewer_id);
@@ -853,13 +857,13 @@ export class Client {
     }
   }
 
-  async unwatchPreviewViewer(epoch: number, target: PreviewViewerTarget): Promise<void> {
+  async unwatchPreviewViewer(epoch: number, target: PreviewViewerTarget, owner?: PreviewConnection): Promise<void> {
     try {
-      const result = await this.previewViewerControl(epoch, 'preview_unwatch', target);
+      const result = await this.previewViewerControl(epoch, 'preview_unwatch', target, undefined, undefined, owner);
       if (typeof object(result, ['removed']).removed !== 'boolean') throw new ProtocolError();
     } catch (error) {
       if (error instanceof OperationError) {
-        if (error.code === 'preview_not_found') return;
+        if (error.code === 'preview_not_found' || (owner && error.code === 'stale_connection')) return;
         const status = this.statuses.get(target.pane_id);
         if (error.code === 'preview_changed' && status &&
           (status.run_id !== target.run_id || status.status !== 'running')) return;
@@ -868,6 +872,113 @@ export class Client {
       this.lost(epoch);
       throw error;
     }
+  }
+
+  previewConnection(epoch: number): PreviewConnection {
+    this.requireReady();
+    const binding = this.env.binding?.();
+    if (epoch !== this.epoch || binding === null) throw new OperationError('stale_connection');
+    return { client: this, epoch, binding };
+  }
+
+  private assertPreviewConnection(connection: PreviewConnection): void {
+    if (connection.client !== this || connection.epoch !== this.epoch || connection.binding !== this.env.binding?.()) {
+      throw new OperationError('stale_connection');
+    }
+    this.requireReady();
+  }
+
+  private async previewControl<T>(connection: PreviewConnection, method: PreviewMethod, params: object,
+    parse: (reply: unknown) => T, current?: () => boolean, retainReplyForRelease = false): Promise<T> {
+    const beforeSend = () => {
+      this.assertPreviewConnection(connection);
+      if (current && !current()) throw new OperationError('stale_view');
+    };
+    beforeSend();
+    const reply = await this.control(method, params, undefined, beforeSend);
+    this.assertPreviewConnection(connection);
+    if (!retainReplyForRelease && current && !current()) throw new OperationError('stale_view');
+    try {
+      return parse(reply);
+    } catch (error) {
+      if (error instanceof ProtocolError) this.protocol(error);
+      throw error;
+    }
+  }
+
+  listPreviewApps(connection: PreviewConnection, target: PreviewTarget, current: () => boolean): Promise<PreviewApp[]> {
+    const scope = previewTarget(target);
+    return this.previewControl(connection, 'preview_list', scope, value => previewApps(value, scope), current);
+  }
+
+  registerPreviewApp(connection: PreviewConnection, target: PreviewTarget, input: string,
+    port: number, current: () => boolean): Promise<PreviewApp> {
+    const scope = previewTarget(target), name = previewName(input.trim());
+    const portNumber = integer(port, 1, 65535);
+    return this.previewControl(connection, 'preview_register', { ...scope, name, port: portNumber },
+      value => {
+        const app = previewRegistered(value, scope);
+        if (app.name !== name || app.port !== portNumber) throw new ProtocolError();
+        return app;
+      }, current);
+  }
+
+  preparePreview(connection: PreviewConnection, target: PreviewTarget, app: PreviewApp, viewer: UUID,
+    current: () => boolean): Promise<UUID> {
+    const scope = previewTarget(target);
+    if (app.workspace_id !== scope.workspace_id || app.pane_id !== scope.pane_id || app.run_id !== scope.run_id ||
+        app.state !== 'registered') throw new OperationError('stale_view');
+    return this.previewControl(connection, 'preview_prepare', {
+      ...scope, id: uuid(app.id), expected_generation: uuid(app.generation), viewer_id: uuid(viewer),
+    }, value => uuid(object(value, ['request_id']).request_id), current, true);
+  }
+
+  listPreviewOffers(connection: PreviewConnection, target: PreviewTarget, viewer: UUID,
+    current: () => boolean): Promise<PreviewOffer[]> {
+    const scope = previewTarget(target);
+    return this.previewControl(connection, 'preview_offer_list', { viewer_id: uuid(viewer) },
+      value => previewOffers(value, scope), current);
+  }
+
+  async getPreviewEndpoint(connection: PreviewConnection, input: PreviewView, current: () => boolean): Promise<PreviewEndpoint> {
+    const view = previewView(input);
+    const endpoint = await this.previewControl(connection, 'preview_offer_get', view,
+      value => previewEndpoint(value, view.request_id), current);
+    if (endpoint.expires_at_ms <= Date.now()) throw new OperationError('preview_expired');
+    return endpoint;
+  }
+
+  readPreviewNavigation(connection: PreviewConnection, input: PreviewView, navigation: UUID,
+    current: () => boolean): Promise<boolean> {
+    const view = previewView(input);
+    return this.previewControl(connection, 'preview_view_readiness', { ...view, navigation_id: uuid(navigation) },
+      value => previewFlag(value, 'read'), current);
+  }
+
+  acceptPreview(connection: PreviewConnection, input: PreviewView, current: () => boolean): Promise<void> {
+    const view = previewView(input);
+    return this.previewControl(connection, 'preview_view_accept', view,
+      value => previewAccepted(value, view.request_id), current);
+  }
+
+  private async releasePreview(connection: PreviewConnection, method: 'preview_cancel_prepare' | 'preview_view_close',
+    params: object): Promise<void> {
+    try {
+      await this.previewControl(connection, method, params, value => previewFlag(value, 'removed'));
+    } catch (error) {
+      if (error instanceof OperationError && ['preview_not_found', 'stale_connection'].includes(error.code)) return;
+      // A release with no definitive reply is settled by retiring its management socket.
+      if (connection.binding === this.env.binding?.()) this.lost(connection.epoch);
+      throw error;
+    }
+  }
+
+  cancelPreview(connection: PreviewConnection, request: UUID): Promise<void> {
+    return this.releasePreview(connection, 'preview_cancel_prepare', { request_id: uuid(request) });
+  }
+
+  closePreview(connection: PreviewConnection, input: PreviewView): Promise<void> {
+    return this.releasePreview(connection, 'preview_view_close', previewView(input));
   }
 
   async displaySubscribe(panes: UUID[], capabilities: DisplayCapabilities, bound?: (subscription: UUID) => void): Promise<UUID> {
