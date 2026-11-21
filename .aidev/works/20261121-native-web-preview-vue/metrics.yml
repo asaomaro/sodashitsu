@@ -70,3 +70,5 @@ events:
   - { ts: 2026-11-21T21:37:43Z, phase: review, event: approved, metrics: { must: 1, should: 1, nit: 0, ac_total: 4, ac_covered: 4, tasks_no_ac: 0, tasks_ac_none: 0 } }
   - { ts: 2026-11-21T21:37:44Z, phase: deliver, event: start }
   - { ts: 2026-11-21T21:37:44Z, phase: deliver, event: approved, metrics: { files_changed: 32, insertions: 2664, deletions: 227, remote: none } }
+  - { ts: 2026-11-21T21:37:58Z, phase: architecture, event: doccheck, metrics: { stage: report, phase: architecture, findings: 0 } }
+  - { ts: 2026-11-21T21:37:58Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
