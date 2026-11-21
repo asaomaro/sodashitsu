@@ -37,6 +37,9 @@ mod pane_question_ws;
 mod pane_questions;
 #[path = "preview_app_socket.rs"]
 mod preview_app_socket;
+#[cfg(target_os = "linux")]
+#[path = "preview_app_socket_ws.rs"]
+mod preview_app_socket_ws;
 #[path = "preview_fixture_backend.rs"]
 mod preview_fixture_backend;
 #[path = "preview_helper_ws.rs"]

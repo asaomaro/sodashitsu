@@ -108,7 +108,7 @@ async fn preview_http_ws_serves_full_writes_and_fences_a_queued_body_per_authori
         })
         .await
         .unwrap();
-        let evidence = output.http_data.get().unwrap();
+        let evidence = output.stream_data.get().unwrap();
         assert_eq!(&evidence.stream_id.to_string(), stream.as_str().unwrap());
         assert!(
             wire.f

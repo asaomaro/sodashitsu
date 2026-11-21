@@ -49,13 +49,13 @@ pub(super) struct PreviewPublication {
     pub(super) actor: std::sync::OnceLock<super::bridge::realm::WeakActor>,
     pub(super) helper_lease: std::sync::OnceLock<sodashitsu_protocol::web_preview::helper::Lease>,
     pub(super) preparation: std::sync::OnceLock<PreviewPreparationEvidence>,
-    pub(super) http_data: std::sync::OnceLock<PreviewHttpEvidence>,
+    pub(super) stream_data: std::sync::OnceLock<PreviewTransferEvidence>,
 }
 #[cfg(all(test, target_os = "linux"))]
 pub(super) enum PreviewEvidence {
     Helper(sodashitsu_protocol::web_preview::helper::Lease),
     Preparation(PreviewPreparationEvidence),
-    HttpData(PreviewHttpEvidence),
+    TransferData(PreviewTransferEvidence),
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -70,7 +70,7 @@ pub(super) struct PreviewPreparationEvidence {
 
 #[cfg(all(test, target_os = "linux"))]
 #[derive(serde::Serialize)]
-pub(super) struct PreviewHttpEvidence {
+pub(super) struct PreviewTransferEvidence {
     #[serde(skip)]
     pub(super) connection: uuid::Uuid,
     pub(super) stream_id: uuid::Uuid,
@@ -84,6 +84,7 @@ pub(super) enum PreviewTestPoint {
     BeforePreparationPublication,
     BeforeOfferPublication,
     BeforeHttpData,
+    BeforeAppSocketData,
     BeforeFlush,
 }
 #[cfg(target_os = "linux")]
@@ -676,7 +677,7 @@ impl Hub {
             actor: Default::default(),
             helper_lease: Default::default(),
             preparation: Default::default(),
-            http_data: Default::default(),
+            stream_data: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -705,6 +706,7 @@ impl Hub {
                         PreviewTestPoint::BeforePreparationPublication
                             | PreviewTestPoint::BeforeOfferPublication
                             | PreviewTestPoint::BeforeHttpData
+                            | PreviewTestPoint::BeforeAppSocketData
                     ) && fixture.point == PreviewTestPoint::BeforePublication)
             }) {
                 slot.take()
@@ -726,8 +728,8 @@ impl Hub {
                 Some(PreviewEvidence::Preparation(preparation)) => {
                     assert!(fixture.preparation.set(preparation).is_ok());
                 }
-                Some(PreviewEvidence::HttpData(http_data)) => {
-                    assert!(fixture.http_data.set(http_data).is_ok());
+                Some(PreviewEvidence::TransferData(stream_data)) => {
+                    assert!(fixture.stream_data.set(stream_data).is_ok());
                 }
                 None => {}
             }

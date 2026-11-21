@@ -29,10 +29,12 @@ pub(in crate::runtime) const PROTOCOL: &str = "soda.v1";
 
 pub(in crate::runtime) fn websocket_input_bytes(scope: &Scope) -> usize {
     use sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES;
+    let base = IMPORT_CHUNK_REQUEST_BYTES
+        .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     if allows_questions(scope) {
-        QUESTION_RESPONSE_BYTES.max(IMPORT_CHUNK_REQUEST_BYTES)
+        QUESTION_RESPONSE_BYTES.max(base)
     } else {
-        IMPORT_CHUNK_REQUEST_BYTES
+        base
     }
 }
 
@@ -562,6 +564,35 @@ mod tests {
             LARGE_REQUEST_BYTES + 1 - message.len(),
         ));
         assert!(check_browser_input(&message, maximum, false).is_err());
+    }
+
+    #[test]
+    fn preview_app_socket_large_relay_checks_the_specific_typed_write() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use sodashitsu_protocol::web_preview::app_socket::{MESSAGE_BYTES, WRITE_REQUEST_BYTES};
+        let mut request = serde_json::json!({
+            "id":38,
+            "method":"preview_ws_write",
+            "params":{"stream_id":uuid::Uuid::new_v4(),"binary":true,"data":STANDARD.encode(vec![0;MESSAGE_BYTES])},
+        });
+        assert_eq!(
+            check_browser_input(&request.to_string(), WRITE_REQUEST_BYTES, false).unwrap(),
+            None
+        );
+        request["params"]["data"] = serde_json::json!(STANDARD.encode(vec![0; MESSAGE_BYTES + 1]));
+        assert_eq!(
+            check_browser_input(&request.to_string(), WRITE_REQUEST_BYTES, false).unwrap(),
+            Some(38)
+        );
+        for other in [
+            "preview_ws_read",
+            "preview_http_write",
+            "pane_input",
+            "state_read",
+        ] {
+            request["method"] = serde_json::json!(other);
+            assert!(check_browser_input(&request.to_string(), WRITE_REQUEST_BYTES, false).is_err());
+        }
     }
 
     #[tokio::test]

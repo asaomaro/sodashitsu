@@ -23,7 +23,7 @@ pub(super) enum Subject {
     PreviewHelper(PreviewHelperProof),
     PreviewPreparation(PreviewPreparationProof),
     PreviewOffer(PreviewPreparationProof),
-    PreviewHttp(crate::runtime::preview_stream::Publication),
+    PreviewStream(crate::runtime::preview_stream::Publication),
 }
 
 pub(super) struct Authority {
@@ -54,7 +54,7 @@ impl Authority {
             Subject::PreviewPreparation(proof) | Subject::PreviewOffer(proof) => {
                 proof.publish(effect)
             }
-            Subject::PreviewHttp(proof) => proof.publish(effect)?,
+            Subject::PreviewStream(proof) => proof.publish(effect)?,
             Subject::Notice(generation) => {
                 let generation = generation.upgrade().ok_or(Failure::Changed)?;
                 self.scope

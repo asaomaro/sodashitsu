@@ -53,7 +53,8 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
     {
         return questions::RESPOND_BYTES
             .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
-            .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES);
+            .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES)
+            .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     }
     ORDINARY_INPUT_BYTES
 }
@@ -88,7 +89,7 @@ pub(super) fn large_relay_input(
     allow_questions: bool,
 ) -> super::Result<Option<u32>> {
     use sodashitsu_protocol::agent_transfer::{IMPORT_CHUNK_REQUEST_BYTES, ImportChunk};
-    use sodashitsu_protocol::web_preview::http;
+    use sodashitsu_protocol::web_preview::{app_socket, http};
     let request = parse_request(text, maximum).ok_or(Error::InvalidInput)?;
     match request.method {
         Method::QuestionRespond if allow_questions && text.len() <= QUESTION_RESPONSE_BYTES => {
@@ -113,6 +114,20 @@ pub(super) fn large_relay_input(
             let valid = request
                 .params
                 .is_some_and(|params| http::Request::parse(method, params).is_ok());
+            Ok((!valid).then_some(request.id))
+        }
+        method @ (Method::PreviewWsBegin | Method::PreviewWsWrite) => {
+            let method = if matches!(method, Method::PreviewWsBegin) {
+                app_socket::Method::Begin
+            } else {
+                app_socket::Method::Write
+            };
+            if text.len() > method.request_bytes() {
+                return Err(Error::InvalidInput);
+            }
+            let valid = request
+                .params
+                .is_some_and(|params| app_socket::Request::parse(method, params).is_ok());
             Ok((!valid).then_some(request.id))
         }
         _ => Err(Error::InvalidInput),
@@ -172,6 +187,14 @@ enum Method {
     PreviewHttpRead,
     #[cfg(target_os = "linux")]
     PreviewHttpCancel,
+    #[cfg(target_os = "linux")]
+    PreviewWsBegin,
+    #[cfg(target_os = "linux")]
+    PreviewWsWrite,
+    #[cfg(target_os = "linux")]
+    PreviewWsRead,
+    #[cfg(target_os = "linux")]
+    PreviewWsCancel,
     #[cfg(target_os = "linux")]
     NotificationCurrent,
     #[cfg(target_os = "linux")]
@@ -235,9 +258,10 @@ impl Method {
     }
 
     fn preview(&self) -> Option<preview::Method> {
-        use preview::Method::{Candidate, Helper, Http, Offer, Preparation, Viewer};
+        use preview::Method::{AppSocket, Candidate, Helper, Http, Offer, Preparation, Viewer};
         use sodashitsu_protocol::web_preview::{
-            Method as Preview, helper, http, offers, preparations, viewers::Method as Viewers,
+            Method as Preview, app_socket, helper, http, offers, preparations,
+            viewers::Method as Viewers,
         };
         Some(match self {
             Self::PreviewRegister => Candidate(Preview::Register),
@@ -261,6 +285,10 @@ impl Method {
             Self::PreviewHttpWrite => Http(http::Method::Write),
             Self::PreviewHttpRead => Http(http::Method::Read),
             Self::PreviewHttpCancel => Http(http::Method::Cancel),
+            Self::PreviewWsBegin => AppSocket(app_socket::Method::Begin),
+            Self::PreviewWsWrite => AppSocket(app_socket::Method::Write),
+            Self::PreviewWsRead => AppSocket(app_socket::Method::Read),
+            Self::PreviewWsCancel => AppSocket(app_socket::Method::Cancel),
             _ => return None,
         })
     }
@@ -765,7 +793,7 @@ pub(super) async fn run(
     let mut display_acks = Window::new();
     let mut rate = Window::new();
     #[cfg(target_os = "linux")]
-    let mut preview_http_parts = Window::new();
+    let mut preview_parts = Window::new();
     let mut input_rate = Window::new();
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
@@ -1106,6 +1134,14 @@ pub(super) async fn run(
                     Method::PreviewHttpBegin | Method::PreviewHttpWrite => {
                         sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES
                     }
+                    #[cfg(target_os = "linux")]
+                    Method::PreviewWsBegin => {
+                        sodashitsu_protocol::web_preview::app_socket::BEGIN_REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::PreviewWsWrite => {
+                        sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES
+                    }
                     _ => 1024,
                 };
                 #[cfg(target_os = "linux")]
@@ -1219,12 +1255,14 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 let preview_part = matches!(
                     request.method,
-                    Method::PreviewHttpRead | Method::PreviewHttpWrite
+                    Method::PreviewHttpRead
+                        | Method::PreviewHttpWrite
+                        | Method::PreviewWsRead
+                        | Method::PreviewWsWrite
                 );
                 #[cfg(target_os = "linux")]
                 if preview_part
-                    && !preview_http_parts
-                        .take(sodashitsu_protocol::web_preview::http::PARTS_PER_SECOND)
+                    && !preview_parts.take(sodashitsu_protocol::web_preview::http::PARTS_PER_SECOND)
                 {
                     if preview::reject(
                         request.id,
