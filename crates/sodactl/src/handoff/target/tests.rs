@@ -77,7 +77,9 @@ fn selected_machine_state_requires_the_requested_workspace_with_a_configured_pro
     assert!(project_folder(data.to_string().as_bytes(), requested).is_err());
 }
 
-async fn exchange(listener: &TcpListener) -> (String, Vec<String>, Vec<u8>, TcpStream) {
+pub(in crate::handoff) async fn exchange(
+    listener: &TcpListener,
+) -> (String, Vec<String>, Vec<u8>, TcpStream) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut reader = BufReader::new(stream);
     let mut request = String::new();
@@ -109,7 +111,11 @@ async fn exchange(listener: &TcpListener) -> (String, Vec<String>, Vec<u8>, TcpS
     )
 }
 
-async fn respond(mut socket: TcpStream, status: &str, body: serde_json::Value) {
+pub(in crate::handoff) async fn respond(
+    mut socket: TcpStream,
+    status: &str,
+    body: serde_json::Value,
+) {
     let body = body.to_string();
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

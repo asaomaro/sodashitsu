@@ -8,7 +8,7 @@ use crate::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fmt::Write};
+use std::{collections::BTreeSet, fmt::Write, time::Duration};
 use uuid::Uuid;
 
 mod replies;
@@ -23,6 +23,10 @@ pub const IMPORT_START_REQUEST_BYTES: usize = 16 * 1024;
 pub const IMPORT_CHUNK_REQUEST_BYTES: usize = 88 * 1024;
 pub const MAX_FOLDER_BYTES: usize = 4096;
 pub const TRANSFER_PARTS_PER_SECOND: u32 = 64;
+pub const START_TIME: Duration = Duration::from_secs(10);
+pub const READ_TIME: Duration = Duration::from_secs(4);
+pub const FINISH_TIME: Duration = Duration::from_secs(30);
+pub const TRANSFER_LIFETIME: Duration = Duration::from_secs(300);
 const ENCODED_CHUNK_BYTES: usize = CHUNK_BYTES.div_ceil(3) * 4;
 const MEMORY_STEM_BYTES: usize = 101;
 pub const START_REPLY_BYTES: usize = 8192;

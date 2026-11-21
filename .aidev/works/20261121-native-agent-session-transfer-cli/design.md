@@ -12,7 +12,7 @@ sodactl work handoff --url URL [--ca-file ABS]
 ```
 
 - AはURLと `SODA_SESSION` で通常ログインする。sourceのworkspace・pane・runとtargetのmachine・workspaceは一意の現行UUIDを指定する。Bの資格情報は選択用APIの権限で運ぶ。CLIの終了時に両WSを閉じる。
-- 成功JSONには `status`、`machine_id`、`workspace_id`、`project_dir`、`kind`、`session_id`、`receipt_id`、`directory`、`native_path`、`resume_argv` を含む。 `status` は `installed|existing|unavailable`。後半二つでは `native_path` と `resume_argv` はnull。終了コード0。
+- 成功JSONには `status`、`machine_id`、`workspace_id`、`project_dir`、`kind`、`session_id`、`receipt_id`、`directory`、`native_path`、`resume_argv`、書き出し時の `warnings` を含む。 `status` は `installed|existing|unavailable`。後半二つでは `native_path` と `resume_argv` はnull。終了コード0。
 - 受領IDを取得する前の拒否・応答喪失は既存CLIの標準エラーJSONで返す。終了コードは入力2・認証3・その他1。書き出し開始と受領開始で応答を失った場合は、どの要求を確認できなかったかを示す。
 - 受領ID取得後の失敗は同じ機器・PJ・会話・受領場所を含み、`status: failed`、`stage`、`error.code`、`archive_status: not_requested|rejected|unknown|sync_unknown|confirmed`、`install_status: not_requested|rejected|unknown|sync_unknown` を単一のJSONで返す。 `stage` は `export_read|import_chunk|source_report|import_finish|import_install` のいずれか。終了コード1。
 

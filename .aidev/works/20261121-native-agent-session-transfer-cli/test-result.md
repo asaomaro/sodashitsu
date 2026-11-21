@@ -31,3 +31,7 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ## T3 送信元と選択先
 
 `cargo test --offline --locked -p sodactl --bin sodactl handoff::` の8件が成功。通常報告をworkspace・pane・runで照合し、現在の種類と会話IDを確認する。Bの選択直後に状態読取りが旧scopeを拒否する実HTTPの試験で、正しいIDの経路とヘッダー、選択1回と再選択0回を観測した。対象PJは接続先のパス文法で検査し、CLIを実行するOSの絶対パスの規則と分けた。
+
+## T4 CLI入口と受領効果
+
+`cargo test --offline --locked -p sodactl --bin sodactl handoff::` は11件成功。最後の片の後のAの通常HTTPと、送受先の実WSで、Aの報告変更では完了を送らず、Bの受領拒否では登録を送らないことを検証した。確定・登録の効果と終了コードの表も検証した。隔離A/Bと実OpenSSHでCLI通常系（両エンジン、既存ID、未登録）を開発用CLIで先行確認し、配布版と失効をT5で検証する。

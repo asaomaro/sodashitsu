@@ -10,24 +10,26 @@ use super::{
     panes::BindingScope,
     storage::StateFiles,
 };
-pub(super) use import::{FINISH_TIME, PreparedUpload, UploadedPart};
+pub(super) use import::{PreparedUpload, UploadedPart};
 pub(super) use install::ReadyInstall;
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
     Error as PersistError, Kind, Stage,
     operation::{CancelDecision, Context, OperationPool, Outcome},
 };
+pub(super) use sodashitsu_protocol::agent_transfer::{FINISH_TIME, READ_TIME, START_TIME};
 use sodashitsu_protocol::{
     agent_report::State as Report,
-    agent_transfer::{Manifest, Read, Start},
+    agent_transfer::{Manifest, Read, Start, TRANSFER_LIFETIME as LIFETIME},
 };
+#[cfg(test)]
+use std::time::Duration;
 use std::{
     collections::BTreeMap,
     fs::File,
     io::ErrorKind,
     os::unix::fs::FileExt,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore},
@@ -36,10 +38,6 @@ use tokio::{
 use uuid::Uuid;
 
 const CAPACITY: u32 = 4;
-pub(super) const START_TIME: Duration = Duration::from_secs(10);
-pub(super) const READ_TIME: Duration = Duration::from_secs(4);
-const LIFETIME: Duration = Duration::from_secs(300);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Failure {
     Agent(agents::Failure),

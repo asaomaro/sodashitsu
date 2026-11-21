@@ -9,7 +9,7 @@ use tokio_tungstenite::{
 
 const ID: &str = "11111111-1111-4111-8111-111111111111";
 
-async fn pair<Fut: Future<Output = ()> + Send + 'static>(
+pub(in crate::handoff) async fn pair<Fut: Future<Output = ()> + Send + 'static>(
     protocol: bool,
     welcome: Value,
     body: impl FnOnce(WebSocketStream<TcpStream>) -> Fut + Send + 'static,
@@ -49,7 +49,7 @@ async fn pair<Fut: Future<Output = ()> + Send + 'static>(
     (Socket::connect(request, &origin).await, server)
 }
 
-fn welcome() -> Value {
+pub(in crate::handoff) fn welcome() -> Value {
     json!({"event":"welcome","connection_id":ID})
 }
 

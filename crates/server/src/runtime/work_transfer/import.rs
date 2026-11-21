@@ -6,8 +6,6 @@ use sodashitsu_protocol::agent_transfer::{
 };
 use tokio::sync::oneshot;
 
-pub(in crate::runtime) const FINISH_TIME: Duration = Duration::from_secs(30);
-
 struct Incoming {
     file: File,
     project: Project,

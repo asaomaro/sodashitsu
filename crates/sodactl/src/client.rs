@@ -3,6 +3,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, Response, StatusCode, Url, header};
 use serde::Deserialize;
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     io::{self, Write},
     path::PathBuf,
@@ -23,6 +24,27 @@ pub(super) fn unauthorized() -> Failure {
         message: "authentication rejected".into(),
         code: 3,
     }
+}
+
+pub(super) fn option_pairs(
+    args: &[OsString],
+    invalid: impl Fn() -> Failure,
+) -> Result<BTreeMap<&str, &OsString>, Failure> {
+    let (pairs, remainder) = args.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(invalid());
+    }
+    let mut options = BTreeMap::new();
+    for [flag, value] in pairs {
+        let flag = flag
+            .to_str()
+            .filter(|flag| flag.starts_with("--"))
+            .ok_or_else(&invalid)?;
+        if options.insert(flag, value).is_some() {
+            return Err(invalid());
+        }
+    }
+    Ok(options)
 }
 pub(super) fn secret(name: &str) -> Result<String, Failure> {
     let value = std::env::var(name).map_err(|_| Failure::input(format!("{name} is required")))?;

@@ -149,4 +149,4 @@ fn project_folder(state: &[u8], workspace: Uuid) -> Result<String, Failure> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::handoff) mod tests;

@@ -296,4 +296,4 @@ fn parse_reply(text: &str, expected: u32, maximum: usize) -> Result<Option<Value
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::handoff) mod tests;

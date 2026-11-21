@@ -21,7 +21,7 @@
       依存: T1, T2
       AC: AC1, AC2, AC3
       点検: 機器の世代と物理接続、Bの選択済みscopeに属する設定済みPJ、Aの現在run・種類・会話IDを照合する。未報告、同じIDの別workspace、Aの最初の報告の直後・Bのscopeを開いた直後の世代更新を個別に拒否する。Aの書き出しを確定できない段階ではBの受領開始を0回とする。
-- [ ] T4: 配布CLIの通常入口に片転送、受領、登録、効果の出力を結ぶ。
+- [x] T4: 配布CLIの通常入口に片転送、受領、登録、効果の出力を結ぶ。
       対象: `crates/sodactl/src/{main.rs,handoff.rs,handoff/}`。 [実行経路](architecture.md#実行経路)
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC4

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sodashitsu_machines::{Change, ChangeRequest, OperationRef, Record, RemoteDirectory, Target};
 use sodashitsu_protocol::json::{self as strict_json, Limits};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     ffi::OsString,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -130,20 +130,7 @@ impl Args {
         };
         let id = || argument_id(args.get(2).ok_or_else(syntax)?);
         let options = args.get(positional..).ok_or_else(syntax)?;
-        let mut options_map = BTreeMap::new();
-        let (pairs, remainder) = options.as_chunks::<2>();
-        if !remainder.is_empty() {
-            return Err(syntax());
-        }
-        for [flag, value] in pairs {
-            let flag = flag
-                .to_str()
-                .filter(|flag| flag.starts_with("--"))
-                .ok_or_else(syntax)?;
-            if options_map.insert(flag, value).is_some() {
-                return Err(syntax());
-            }
-        }
+        let mut options_map = client::option_pairs(options, syntax)?;
         let mut take = |name: &str| options_map.remove(name).ok_or_else(syntax);
         let text = |value: &'_ OsString| value.to_str().map(str::to_owned).ok_or_else(syntax);
         let url = text(take("--url")?)?;
