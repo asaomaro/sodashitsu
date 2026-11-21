@@ -418,10 +418,9 @@ async function vueForeignSignals({ key }) {
 }
 
 async function vueBroken({ key }) {
-  const { page, panel, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
+  const { page, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
   await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 502), 'app failure never reached Chromium');
   const { origin } = responses.findLast(row => row.method === 'preview_offer_get');
-  const iframe = panel.locator('iframe');
   const currentNavigation = messages.slice(actionsFrom).find(row => row.method === 'preview_view_readiness').params.navigation_id;
   const otherNavigation = randomUUID();
   assert.notEqual(otherNavigation, currentNavigation);
@@ -444,12 +443,17 @@ async function vueBroken({ key }) {
   const siblingHeaders = await (await siblingRead).allHeaders();
   assert.equal(siblingHeaders.referer, `${origin}/.soda-preview/bootstrap?navigation=${otherNavigation}`);
   assert.equal(siblingHeaders['sec-fetch-dest'], 'iframe');
+  return { navigation: otherNavigation };
+}
+
+async function vueStillWaiting({ key }) {
+  const { page, panel, messages, responses, actionsFrom } = views.get(key);
   const read = messages.slice(actionsFrom).findLast(row => row.method === 'preview_view_readiness');
   assert(read);
   await browserUntil(() => messages.slice(actionsFrom).some(row => row.method === 'preview_view_readiness' && row.id > read.id &&
     responses.some(reply => reply.request === row && reply.result?.read === false)),
     'a later read should still be false after the other window loaded');
-  assert(!await iframe.isVisible());
+  assert(!await panel.locator('iframe').isVisible());
   assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
   await page.locator('#fixture-other-window').evaluate(element => element.remove());
 }
@@ -528,7 +532,7 @@ async function vueDenied({ key }) {
 }
 
 const actions = { open, post, sse, ws, pressure, denyOtherOrigin, vuePermit, vueRegister, vueOpen,
-  vueClick, vueReady, vueHeld, vueTrapBootstrap, vueForeignSignals, vueBroken, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
+  vueClick, vueReady, vueHeld, vueTrapBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
   vuePty, vueDenied };
 
 try {

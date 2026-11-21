@@ -1,6 +1,29 @@
 """Small bounded current-protocol client for isolated process smoke tests."""
 import base64, hashlib, json, secrets, socket, struct, urllib.parse
 
+
+def buffered_text_frames(buffer, maximum=4 * 1024 * 1024 + 8192):
+ """Consume complete text frames from the isolated bridge trace."""
+ while len(buffer) >= 2:
+  opcode, mask, size = buffer[0] & 15, bool(buffer[1] & 128), buffer[1] & 127
+  start = 2
+  if size >= 126:
+   start += 2 if size == 126 else 8
+   if len(buffer) < start:
+    return
+   size = int.from_bytes(buffer[2:start], 'big')
+  content = start + (4 if mask else 0)
+  assert size <= maximum
+  if len(buffer) < content + size:
+   return
+  data = bytes(buffer[content:content + size]) if opcode == 1 else None
+  if data is not None and mask:
+   key = buffer[start:content]
+   data = bytes(byte ^ key[index % 4] for index, byte in enumerate(data))
+  del buffer[:content + size]
+  if data is not None:
+   yield json.loads(data)
+
 class WebSocket:
  def __init__(self,url,session,context=None,path="/api/v1/ws"):
   endpoint=urllib.parse.urlsplit(url)

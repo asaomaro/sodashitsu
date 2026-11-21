@@ -16,12 +16,12 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from native_ws import WebSocket
+from native_ws import WebSocket, buffered_text_frames
 from smoke_agent_conversation import closed_without_reply, login, open_scope
 from smoke_agent_history import instrumented_backend, observe_retired_scope
 from smoke_web_preview_app_ws import MAGIC, frame, write_frame
@@ -370,6 +370,46 @@ def terminal_observer(terminal, target):
             failed.result()
 
 
+class PreviewReports:
+    """Observe the actual helper request and B's response inside the SSH fixture."""
+
+    def __init__(self):
+        self.connections = {}
+        self.pending = {}
+        self.replies = Queue()
+        self.lock = Lock()
+
+    def observe(self, direction, kind, channel, payload):
+        with self.lock:
+            if direction == 'a' and kind == 9 and json.loads(payload)['kind'] == 'ws':
+                self.connections[channel] = {
+                    'a': [False, bytearray()], 'b': [False, bytearray()],
+                }
+            if channel not in self.connections:
+                return
+            if kind == 15:
+                self.connections.pop(channel)
+            if kind != 11:
+                return
+            state = self.connections[channel][direction]
+            buffer = state[1]
+            buffer.extend(payload)
+            if not state[0]:
+                end = buffer.find(b'\r\n\r\n')
+                if end == -1:
+                    assert len(buffer) <= 16384
+                    return
+                assert buffer.startswith(b'GET ' if direction == 'a' else b'HTTP/1.1 101 ')
+                del buffer[:end + 4]
+                state[0] = True
+            for row in buffered_text_frames(buffer):
+                key = (channel, row.get('id'))
+                if direction == 'a' and row.get('method') == 'preview_helper_readiness':
+                    self.pending[key] = row['params']['navigation_id']
+                elif direction == 'b' and key in self.pending:
+                    self.replies.put((self.pending.pop(key), row.get('error')))
+
+
 def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
                 b_target, b_app, machine, peer, spare):
     cookie = login(a_url, a_token)
@@ -386,13 +426,6 @@ def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
     finally:
         local.send_signal(SIGCONT)
 
-    a_app.documents.put("fail")
-    through("vueTrapBootstrap", key="a")
-    through("vueClick", key="a", name="Vue app A")
-    through("vueForeignSignals", key="a")
-    through("vueBroken", key="a")
-    through("vueClose", key="a")
-
     a_app.documents.put("hold")
     through("vueClick", key="a", name="Vue app A")
     assert a_app.document_started.wait(8), "the actual browser did not open the real App"
@@ -408,10 +441,21 @@ def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
     through("ws", **a_args, message="same A socket after restoring")
     assert a_app.upgrades.empty() and a_app.closed.empty()
 
+    reports = PreviewReports()
+    peer.frame_hook = reports.observe
     remote = through("vuePermit", key="b", management=a_url, session=cookie, pane=b_target["pane_id"],
                      machine=machine, workspace=b_target["workspace_id"])["viewer"]
     stack.enter_context(helper(cli, a_url, remote, login(a_url, a_token), env, machine))
     through("vueRegister", key="b", name="Vue app B", port=b_app.server_port)
+    b_app.documents.put("fail")
+    through("vueTrapBootstrap", key="b")
+    through("vueClick", key="b", name="Vue app B")
+    through("vueForeignSignals", key="b")
+    sibling = through("vueBroken", key="b")["navigation"]
+    assert reports.replies.get(timeout=5) == (sibling, {"code": "preview_not_found"})
+    through("vueStillWaiting", key="b")
+    through("vueClose", key="b")
+    peer.frame_hook = None
     through("vueOpen", key="b", name="Vue app B")
     through("ws", key="b", action="start")
     addr_b = b_app.upgrades.get(timeout=3)

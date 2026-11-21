@@ -115,3 +115,12 @@ T5は配布済みVueをChromiumで操作した。候補登録・準備中取消�
 
 - cross R1 should。現行iframeが502になった後、別iframeも認可済みブートストラップから固有UUIDで遷移した。実ブラウザーが送る予約Refererとiframe種別を検査し、他iframeの2xx表示後も現行の読取り結果がfalseで、受理なしを確認した。
 - cross R1 should。ブラウザー観測を同じWSオブジェクトと管理要求で照合し、認可204、期待UUIDの登録、実アプリ200、同じ要求の `read:true`、一件の受理、結果の順序を記録した。
+
+- cross R2 should。502と別iframeの試験を実OpenSSHのBへ移した。既存の実SSH試験の観測点で、別iframeのUUIDを載せたヘルパーの要求と、同じ接続・同じIDのBの拒否応答を照合した。その後のブラウザーの現行UUIDがfalseで、受理が送られないことを確認した。
+
+発行Clientを検査しなかったT3の負対照。
+
+```text
+FAIL  tests/client.test.ts > current preview application and navigation > never accepts the preview connection of another client with the same epoch
+AssertionError: expected Error: invalid current protocol to match object { code: 'stale_connection' }
+```

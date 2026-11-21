@@ -8,7 +8,7 @@ import sys
 import threading
 import uuid
 
-from native_ws import WebSocket
+from native_ws import WebSocket, buffered_text_frames
 from smoke_agent_conversation import open_scope
 from smoke_agent_export import CHUNK, SESSION, emit_report, report
 from smoke_agent_history import configure_project, observe_retired_scope
@@ -51,30 +51,10 @@ class UploadTrace:
             assert buffer[:4] == b'GET '
             del buffer[:end + 4]
             state[0] = True
-        while len(buffer) >= 2:
-            opcode = buffer[0] & 15
-            masked = bool(buffer[1] & 128)
-            size = buffer[1] & 127
-            start = 2
-            if size >= 126:
-                start += 2 if size == 126 else 8
-                if len(buffer) < start:
-                    return
-                size = int.from_bytes(buffer[2:start], 'big')
-            content = start + (4 if masked else 0)
-            assert size <= 1024 * 1024
-            if len(buffer) < content + size:
-                return
-            if opcode == 1:
-                raw = bytes(buffer[content:content + size])
-                if masked:
-                    key = buffer[start:content]
-                    raw = bytes(byte ^ key[index % 4] for index, byte in enumerate(raw))
-                frame = json.loads(raw)
-                method = frame.get('method', '')
-                if method.startswith('work_import_'):
-                    self.requests.append((method, frame['params'].get('memory')))
-            del buffer[:content + size]
+        for frame in buffered_text_frames(buffer, 1024 * 1024):
+            method = frame.get('method', '')
+            if method.startswith('work_import_'):
+                self.requests.append((method, frame['params'].get('memory')))
 
     def observed(self):
         with self.lock:
