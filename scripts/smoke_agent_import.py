@@ -198,7 +198,7 @@ def disconnect_at_publication(root, url, cookie, instance, cycle, remote, scope,
 
 
 @contextmanager
-def session_pair(backend=None, fixture='import'):
+def session_pair(backend=None, fixture='import', b_environment=None, a_backend=None):
     with tempfile.TemporaryDirectory(prefix='soda-native-agent-import-') as temp, ExitStack() as stack:
         root = Path(temp)
         home_a, home_b, project_a, project_b = [root / name for name in
@@ -207,6 +207,8 @@ def session_pair(backend=None, fixture='import'):
             directory.mkdir(mode=0o700)
         env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TMPDIR': str(root)}
         env_b = dict(env, HOME=str(home_b))
+        if b_environment:
+            env_b.update(b_environment)
         bstate = root / 'B'
         context = (instrumented_backend(backend, root, env_b, project_b, fixture) if backend else
                    ssh.server(bstate, env_b, project_b))
@@ -219,7 +221,14 @@ def session_pair(backend=None, fixture='import'):
         astate = root / 'A'
         ssh.catalog(astate, bstate)
         aenv = ssh.ssh_environment(root, dict(env, HOME=str(home_a)), peer)
-        a, url, token = stack.enter_context(ssh.server(astate, aenv, project_a))
+        a_control = None
+        if a_backend:
+            a_control = root / 'a-control'
+            a_control.mkdir(mode=0o700)
+            a_context = instrumented_backend(a_backend, a_control, aenv, project_a, 'handoff_source')
+        else:
+            a_context = ssh.server(astate, aenv, project_a)
+        a, url, token = stack.enter_context(a_context)
         aterm, apane, arun, awork = workspace(stack, url, token, project_a)
         configure_project(url, token, awork, project_a)
         cookie = login(url, token)
@@ -230,6 +239,7 @@ def session_pair(backend=None, fixture='import'):
             project_b=project_b, a=a, b=b, url=url, burl=burl, btoken=btoken,
             cookie=cookie, instance=instance, peer=peer, aterm=aterm,
             apane=apane, arun=arun, awork=awork, bwork=bwork, remote=remote, scope=scope,
+            a_control=a_control,
         )
 
 
@@ -262,7 +272,11 @@ def run(cli, backend=None):
 
 def stop_servers(pair, backend):
     assert not pair.peer.errors
-    ssh.stop_a(pair.a)
+    if pair.a_control:
+        (pair.a_control / 'stop').touch()
+        ssh.until(lambda: pair.a.poll() is not None)
+    else:
+        ssh.stop_a(pair.a)
     ssh.until(lambda: pair.peer.done == pair.peer.executions or pair.peer.errors)
     assert not pair.peer.errors
     if not backend:

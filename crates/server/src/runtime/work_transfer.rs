@@ -271,6 +271,24 @@ impl Broker {
         (entered, release)
     }
 
+    #[cfg(all(test, target_env = "gnu"))]
+    pub(in crate::runtime) fn pause_import_part_for_test(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (pause, entered, release) = tests::pause();
+        assert!(
+            self.pause_upload_part
+                .lock()
+                .unwrap()
+                .replace(pause)
+                .is_none()
+        );
+        (entered, release)
+    }
+
     #[cfg(test)]
     pub(in crate::runtime) fn observe_import_peer_for_test(
         &self,

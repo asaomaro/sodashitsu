@@ -35,3 +35,7 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ## T4 CLI入口と受領効果
 
 `cargo test --offline --locked -p sodactl --bin sodactl handoff::` は11件成功。最後の片の後のAの通常HTTPと、送受先の実WSで、Aの報告変更では完了を送らず、Bの受領拒否では登録を送らないことを検証した。確定・登録の効果と終了コードの表も検証した。隔離A/Bと実OpenSSHでCLI通常系（両エンジン、既存ID、未登録）を開発用CLIで先行確認し、配布版と失効をT5で検証する。
+
+## T5 実OpenSSHの先行確認
+
+開発用CLIとテスト用A/Bで、両エンジンの原文・既存履歴・未登録、Aの書き出し応答前の報告更新、Bの公開前切断・受領応答喪失・履歴登録応答喪失・PJ変更、転送中のA報告・run変更とB物理接続変更を確認した。Aのrun切替は、同じ認証セッションのWS接続を使って通常の停止を要求し、開始後の状態APIで新runを確かめた。Bへの実中継を観測し、受領確定と履歴登録の回数を照合した。

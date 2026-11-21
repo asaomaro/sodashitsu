@@ -26,8 +26,8 @@
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC4
       点検: 一回のSHA-256ストリーム、メモの宣言順と両側の毎秒上限を確認する。最後の照合でAの報告かrunが変わっていれば受領確定0回、Bが公開受付前のPJ変更で受領確定を拒否したら登録0回。公開要求の送信前後に応じた受領・登録各状態と終了コード、応答喪失・sync_unknown・JSON形式を別々に観測する。
-- [ ] T5: 実OpenSSHで配布CLIを通し、利用方法と出力を記す。
-      対象: `scripts/smoke_agent_install.py` と計測用B、`docs/agent-reports.md` または現行CLI手順。 [検証の対応](architecture.md#検証の対応)
+- [x] T5: 実OpenSSHで配布CLIを通し、利用方法と出力を記す。
+      対象: `scripts/smoke_agent_handoff.py` と計測用A/B、`docs/agent-reports.md`。 [検証の対応](architecture.md#検証の対応)
       依存: T4
       AC: AC1, AC2, AC3, AC4
       点検: crossで扱う。 `smoke_agent_import.py::session_pair`、 `smoke_agent_export.py::report`、 `smoke_agent_install.py::read_history` を再利用する。両エンジンの64KiB境界をまたぐ原文、Claudeの宣言順に64KiBと短い2件のバイト列、既存ID・未登録、CLIの固定出力を観測する。計測Bで、受領の公開受付前切断は再選択後にアーカイブ0・履歴0件、受領公開後喪失は1・0件、履歴配置後喪失は1・1件になることと、各ケースの確定・登録の要求回数を確認する。

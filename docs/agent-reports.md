@@ -188,3 +188,19 @@ Claudeでは同じプロジェクトの対象Markdownメモを、最大32件、�
 既存の会話IDは `existing` を返します。履歴先が書込み不可の場合や、変換後のCodexの先頭行が既存の64KiBの読取り枠を超える場合は、`unavailable` を返します。いずれの場合も `directory` のアーカイブから会話を確認できます。登録時は、設定されたPJパスの各階層をリンクを辿らずに確認します。新しい標準履歴の作業フォルダー欄を書き換え、受領原文・メモ・既存の履歴を保持します。
 
 登録応答を失った場合、または `transfer_result_unknown` や `transfer_sync_unknown` を受けた場合は、同じ接続先を選び直して `agent_sessions` で会話IDとPJを確認します。受領アーカイブは登録とは独立して読めます。
+
+### CLIで会話を引き継ぐ
+
+`sodactl work handoff` はAの現在のペインの会話を、Aで選んだマシンBの設定済みPJへ送ります。Aにログインした `SODA_SESSION`、現在のworkspace・pane・runのUUID、BのマシンとworkspaceのUUIDを使います。マシンの一覧には `sodactl machine list`、選択先のworkspaceの確認には `sodactl state --machine UUID` を使えます。
+
+```sh
+sodactl work handoff --url "$SODA_URL" \
+  --workspace "$SOURCE_WORKSPACE" --pane "$SOURCE_PANE" --run "$SOURCE_RUN" \
+  --machine "$TARGET_MACHINE" --target-workspace "$TARGET_WORKSPACE"
+```
+
+確認済みHTTPSまたはループバックHTTPを使います。独自CAを使うHTTPSでは `--ca-file` に絶対パスを指定できます。Bの標準履歴登録はGNU Linuxが対象です。
+
+終了コード0のJSONは `installed`、`existing`、`unavailable` のいずれかです。どの場合も `directory` がBの受領場所で、`installed` では `native_path` と案内付きの `resume_argv` も得られます。`warnings` は書き出し時に元記録について返った情報です。エージェントを再開するときは、Bで案内を確認してから別操作で起動します。
+
+エラーは入力2、認証3、その他1です。受領IDを得た後に中断した場合は、1行のJSONに対象と `receipt_id`、`directory`、失敗した `stage`、`archive_status` と `install_status` を返します。`unknown` は公開の成否が不明、`sync_unknown` は配置済みで同期が不明、`confirmed` はアーカイブを確認済みです。同じBの同じPJを選び直し、アーカイブの案内と会話IDで履歴を確認できます。

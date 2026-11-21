@@ -50,17 +50,7 @@ def report(term, home, cwd, cli, pane, run, project, label, engine='claude'):
         ]
     data = ''.join(json.dumps(row) + '\n' for row in rows).encode()
     record.write_bytes(data + b'{"unfinished":')
-    event = cwd / 'session-event.json'
-    event.write_text(json.dumps({'hook_event_name': 'SessionStart', 'session_id': SESSION,
-                                 'source': 'startup'}))
-    runner = cwd / (str(uuid.uuid4()) + '.sh')
-    runner.write_text(
-        '#!/bin/sh\n'
-        f'/bin/cat {shlex.quote(str(event))} | {shlex.quote(str(cli))} agent report-hook --engine {engine}\n'
-    )
-    runner.chmod(0o700)
-    command = f'./{runner.name}\n'.encode()
-    assert term.input(pane, run, command)['accepted_bytes'] == len(command)
+    emit_report(term, cwd, cli, pane, run, engine, SESSION)
     target = {'workspace_id': project, 'pane_id': pane, 'run_id': run,
               'kind': engine, 'session_id': SESSION}
     message_id = 20
@@ -78,6 +68,20 @@ def report(term, home, cwd, cli, pane, run, project, label, engine='claude'):
 
     ssh.until(appeared, 4)
     return target, data, record
+
+
+def emit_report(term, cwd, cli, pane, run, engine, session):
+    event = cwd / 'session-event.json'
+    event.write_text(json.dumps({'hook_event_name': 'SessionStart', 'session_id': session,
+                                 'source': 'startup'}))
+    runner = cwd / (str(uuid.uuid4()) + '.sh')
+    runner.write_text(
+        '#!/bin/sh\n'
+        f'/bin/cat {shlex.quote(str(event))} | {shlex.quote(str(cli))} agent report-hook --engine {engine}\n'
+    )
+    runner.chmod(0o700)
+    command = f'./{runner.name}\n'.encode()
+    assert term.input(pane, run, command)['accepted_bytes'] == len(command)
 
 
 def snapshot(socket, request_id, target, expected):
