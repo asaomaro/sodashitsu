@@ -42,3 +42,21 @@ sodactl display set confirm --format html --wait --timeout-ms 30000 \
 同じペイン実行にいる間は最後に受け取った `cursor` を `--after` で指定して待機を再開できます。CLIの待機接続を閉じても表示は残り、ペイン実行が終わるとその面と履歴は回収されます。待機は1〜60秒、既定30秒、同時4本／ペインと全体32本です。履歴は実行ごとに最大64件・64KiBで、超過したときは古い行から落ちます。
 
 終了コードは成功0、拒否・通信結果が分からない場合1、使い方の誤り2です。 `outcome_unknown` が返った場合は、同じペインから `list` で反映結果を調べられます。スクリプト表示は管理画面の「表示設定」で許可した場合に使えます。 [表示面の設定と上限](display.md)
+
+## 開発Webアプリの候補を登録する
+
+Linux版Sodashitsuで、開発アプリと同じマシンにある起動中のペインから操作します。名前とループバックのポート番号を登録し、JSONで候補のID、世代と状態を受け取れます。
+
+```sh
+sodactl preview register --name Web --port 5173
+sodactl preview list
+sodactl preview register --name Web --port 4173 --replace
+sodactl preview stop 候補ID
+sodactl preview remove 候補ID
+```
+
+同じペイン実行で同名の候補を更新するには `--replace` を指定します。IDは引き続き使え、世代は変わります。停止済みの候補も一覧に残ります。停止・削除する直前に候補が更新された場合は `preview_changed` が返るので、一覧で現状を確認できます。
+
+停止済みを含めて1ペインの実行につき8件、サーバー全体で32件まで登録できます。ペインの実行が終わると、その実行に属する候補は回収されます。サーバー再起動後は新しいペイン実行から登録します。ログイン済みの通常WebSocketと、機器を選んだTerminalClientのWebSocketも、実行先の同じ候補を扱います。
+
+現在は候補の登録と管理まで利用できます。候補登録による開発アプリへの接続は発生しません。

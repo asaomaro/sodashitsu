@@ -1,0 +1,59 @@
+use crate::runtime::{Config, Server, panes::PreviewTestPoint};
+use serde_json::json;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::time::{sleep, timeout};
+
+async fn reached(path: &Path) {
+    timeout(Duration::from_secs(45), async {
+        while !path.is_file() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("waiting for isolated OpenSSH controller");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "started by the isolated OpenSSH preview smoke"]
+async fn preview_openssh_fixture_backend() {
+    let root = PathBuf::from(std::env::var_os("SODA_PREVIEW_FIXTURE").expect("smoke directory"));
+    let mut server = Server::start(Config {
+        state_dir: root.join("B"),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    })
+    .await
+    .unwrap();
+    let token = server.take_initial_token().unwrap();
+    let ready = json!({"url": server.url(), "token": token.expose()});
+    fs::write(root.join("ready.tmp"), ready.to_string()).unwrap();
+    fs::rename(root.join("ready.tmp"), root.join("ready")).unwrap();
+
+    for (stage, point) in [
+        ("before", PreviewTestPoint::BeforeCommit),
+        ("after", PreviewTestPoint::BeforePublication),
+    ] {
+        reached(&root.join(format!("arm-{stage}"))).await;
+        let gate = server.shared.panes.preview_fixture(point);
+        fs::write(root.join(format!("armed-{stage}")), []).unwrap();
+        timeout(Duration::from_secs(3), gate.ready.notified())
+            .await
+            .unwrap();
+        let actor = gate.actor.get().expect("the actual TerminalClient actor");
+        assert!(actor.current());
+        fs::write(root.join(format!("ready-{stage}")), []).unwrap();
+        timeout(Duration::from_secs(3), actor.ended())
+            .await
+            .unwrap();
+        fs::write(root.join(format!("ended-{stage}")), []).unwrap();
+        reached(&root.join(format!("release-{stage}"))).await;
+        gate.resume.notify_one();
+    }
+
+    reached(&root.join("stop")).await;
+    assert!(server.shutdown().await.unwrap().complete);
+}

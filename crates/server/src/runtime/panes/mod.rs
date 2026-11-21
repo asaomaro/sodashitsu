@@ -18,6 +18,7 @@ pub(super) struct PreviewPublication {
     pub(super) ready: tokio::sync::Notify,
     pub(super) resume: tokio::sync::Notify,
     pub(super) admission: std::sync::OnceLock<Arc<super::lifecycle::RunSendGate>>,
+    pub(super) actor: std::sync::OnceLock<super::bridge::realm::WeakActor>,
 }
 #[cfg(all(test, target_os = "linux"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -450,6 +451,7 @@ impl Hub {
             ready: Default::default(),
             resume: Default::default(),
             admission: Default::default(),
+            actor: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -466,6 +468,7 @@ impl Hub {
         &self,
         point: PreviewTestPoint,
         admission: Option<&Arc<super::lifecycle::RunSendGate>>,
+        actor: Option<&super::bridge::realm::WeakActor>,
     ) {
         let fixture = {
             let mut slot = self.preview_publication.lock().unwrap();
@@ -478,6 +481,9 @@ impl Hub {
         if let Some(fixture) = fixture {
             if let Some(admission) = admission {
                 assert!(fixture.admission.set(admission.clone()).is_ok());
+            }
+            if let Some(actor) = actor {
+                assert!(fixture.actor.set(actor.clone()).is_ok());
             }
             fixture.ready.notify_one();
             fixture.resume.notified().await;

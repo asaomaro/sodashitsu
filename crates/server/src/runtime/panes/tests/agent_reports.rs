@@ -31,6 +31,8 @@ mod pane_question_socket;
 mod pane_question_ws;
 #[path = "pane_questions.rs"]
 mod pane_questions;
+#[path = "preview_fixture_backend.rs"]
+mod preview_fixture_backend;
 #[path = "preview_ws.rs"]
 mod preview_ws;
 #[path = "agent_resume_ws.rs"]

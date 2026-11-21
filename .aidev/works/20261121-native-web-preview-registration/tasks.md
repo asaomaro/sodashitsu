@@ -33,7 +33,7 @@
       依存: T2
       AC: AC2, AC3
       点検: ログインと現在workspace・pane・run、機器TerminalClientの境界を確認する。接続に紐づく要求を確定前に止めれば変更無し、確定後かつ応答前に止めれば変更を一回分保持し元WSには成功本文を返さない。固定エラーと新しい接続で見える確定状態を突き合わせる。
-- [ ] T4: 配布版の実経路を検証し候補操作を文書化する。
+- [x] T4: 配布版の実経路を検証し候補操作を文書化する。
       対象: `scripts/smoke`、 `scripts/smoke_pane_invocation.py` と `scripts/smoke_agent_conversation.py::open_scope` を使う新しい隔離試験、 `docs` の操作例。 [調査A4](research.md#実装アンカー)
       依存: T2, T3
       AC: AC1, AC2, AC3

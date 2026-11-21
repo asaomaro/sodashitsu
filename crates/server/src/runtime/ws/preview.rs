@@ -99,6 +99,7 @@ pub(super) fn start(
                 .pause_preview(
                     crate::runtime::panes::PreviewTestPoint::BeforeCommit,
                     Some(&operation_admission),
+                    attachment.as_ref(),
                 )
                 .await;
             let response = shared
@@ -177,6 +178,7 @@ pub(super) async fn deliver(
             shared.panes.pause_preview(
                 crate::runtime::panes::PreviewTestPoint::BeforePublication,
                 None,
+                prepared.attachment.as_ref(),
             ),
         )
         .await;
@@ -194,7 +196,11 @@ pub(super) async fn deliver(
             #[cfg(test)]
             shared
                 .panes
-                .pause_preview(crate::runtime::panes::PreviewTestPoint::BeforeFlush, None)
+                .pause_preview(
+                    crate::runtime::panes::PreviewTestPoint::BeforeFlush,
+                    None,
+                    None,
+                )
                 .await;
             let flush = poll_fn(|cx| {
                 // B's IO checks its actor again while polling. Release the
