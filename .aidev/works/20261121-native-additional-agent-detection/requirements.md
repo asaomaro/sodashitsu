@@ -33,6 +33,6 @@ Rust版の実PTYによる観測はClaude CodeとCodexの画面状態、Muse Code
 
 ## 受け入れ基準
 
-- [ ] AC1: 上記6種の実行名を隔離PTYで起こし、現在runの種類として観測する。Bob ShellとCursor Agentは固定版の実ラッパーを含める。同名を任意のNode引数に置いても `unrecognized` とし、別種類の子を起動した前面で最外側を採る。独立した2候補が競合する場合は `unknown` と `agent=null`。
-- [ ] AC2: 上記6種の固定例を入力し、作業中・承認待ち・明示的な待機と状態根拠の無い画面を検証する。Copilotの承認UIと `◎ Working` の両方が見える場合は優先度の高い `blocked`、合成fixtureの同点は先に定義した規則が勝つ。Museの待機画面を描いたrunを置き換え、新runでMuseが前面として認識された直後は `state=unknown` と `evidence=none`、新しい待機画面を描いた後は `state=idle` となる。
-- [ ] AC3: 配布ビルドの現行観測APIをローカルで6種、実OpenSSHでCopilotの作業中とGrokの明示進捗で検証する。公開欄は `version, workspace_id, pane_id, run_id, observed_at, expires_at, status, agent`、 `agent` は `id, kind, state, evidence`。画面本文・題名・PID・引数の出力が無いことを確かめる。ローカルの旧runで409 `agent_changed`、失効したSSHの旧scopeで非成功と観測結果を返さないことを確認する。上記の既存試験でClaude Code・Codexも確認する。
+- [x] AC1: 上記6種の実行名を隔離PTYで起こし、現在runの種類として観測する。Bob ShellとCursor Agentは固定版の実ラッパーを含める。同名を任意のNode引数に置いても `unrecognized` とし、別種類の子を起動した前面で最外側を採る。独立した2候補が競合する場合は `unknown` と `agent=null`。
+- [x] AC2: 上記6種の固定例を入力し、作業中・承認待ち・明示的な待機と状態根拠の無い画面を検証する。Copilotの承認UIと `◎ Working` の両方が見える場合は優先度の高い `blocked`、合成fixtureの同点は先に定義した規則が勝つ。Museの待機画面を描いたrunを置き換え、新runでMuseが前面として認識された直後は `state=unknown` と `evidence=none`、新しい待機画面を描いた後は `state=idle` となる。
+- [x] AC3: 配布ビルドの現行観測APIをローカルで6種、実OpenSSHでCopilotの作業中とGrokの明示進捗で検証する。公開欄は `version, workspace_id, pane_id, run_id, observed_at, expires_at, status, agent`、 `agent` は `id, kind, state, evidence`。画面本文・題名・PID・引数の出力が無いことを確かめる。ローカルの旧runで409 `agent_changed`、失効したSSHの旧scopeで非成功と観測結果を返さないことを確認する。上記の既存試験でClaude Code・Codexも確認する。

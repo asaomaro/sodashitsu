@@ -29,3 +29,7 @@ R1で種類を直接渡す評価と実PTYの識別、Nodeのscript以降の引�
 ## R1 最終独立レビュー
 
 - [should] 追加ルールに、Claude/Codexが厳密な入力欄を観測するときのカーソル位置・折り返し条件を引き継がない。配布候補の実PTYでは、40行で同じ正しいGrok OSCを受けたままカーソルを移動するだけで判定が変わり、折り返しを作ると再び未知になった。根拠は `crates/agent-observation/src/screen.rs:41–51`。 [conv:-]
+
+## R2 最終独立レビュー
+
+R1の指摘は解消。配布候補 `dca0b599` を80×40の隔離実PTYで確認した。Grokはカーソルが1行目にある状態と折り返し行がある状態で同じIDのworkingを返し、明示reset後に同じIDのidleを返した。Copilotも同じ条件でworkingを返した。Codexは正規の入力欄ならidleを返し、上部カーソルまたは折り返しがあるとunknownを返した。取得上限、同期更新、入力時の厳格な画面取得も照合した。must 0、should 0、nit 0。

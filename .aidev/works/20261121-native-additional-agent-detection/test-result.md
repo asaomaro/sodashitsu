@@ -251,3 +251,55 @@ ok additional observation: six native PTYs, current screen states and new Muse r
 ok additional observation: real Node wrappers and unrelated arguments
 ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
 ```
+
+配布候補 `dca0b599` の初回試行では、ローカル6種・Node・遠隔の新旧スコープ検証後、隔離SSHの終了確認で一度失敗した。同じリリースバイナリと同じ試験を2回単独実行すると、いずれもリレーのエラーは0件、開始2件と正常終了2件が一致した。全コマンドを同じコミットで再実行する。
+
+```text
+ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
+File "scripts/smoke_agent_import.py", line 274, in stop_servers
+    assert not pair.peer.errors
+AssertionError
+smoke: fail (exit 1, 7 本)
+
+standalone same release
+0 [] 2 2
+1 [] 2 2
+```
+
+## 差し戻し後の外部worktreeでの検証
+
+`dca0b599` のリリースビルドで、Grokの上部カーソルと折り返しを含む追加観測、実OpenSSH、既存の観測・入力を再検証した。Rustの対象297件、Vitest 65件、実Chromium 15件が通過した。テスト5件は別経路の隔離サーバー起動用で、通常試験ではignored。実Claude CodeとCodexでは、隔離した入力でRustとNodeの両SDKによる空欄時の待機を確認し、入力済みの下書きでは待機の確定が抑止された。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-extra-detection
+ok additional observation: six native PTYs, current screen states and new Muse run
+ok additional observation: real Node wrappers and unrelated arguments
+ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-core
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-ui
+      Tests  65 passed (65)
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+  15 passed (25.3s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-runtime
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 951 filtered out; finished in 5.47s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 993 filtered out; finished in 0.53s
+test result: ok. 129 passed; 0 failed; 5 ignored; 0 measured; 869 filtered out; finished in 5.93s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1002 filtered out; finished in 0.04s
+native agent runtime smoke passed: actual cookie/owned PTY/VT, bounded private DTO, fixed errors, stop/restart and joined shutdown
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-operator-ready-screen
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "codex", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 7 本)
+```
