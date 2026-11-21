@@ -195,6 +195,8 @@ pub(super) struct Broker {
     #[cfg(test)]
     fail_upload_write: std::sync::atomic::AtomicBool,
     #[cfg(test)]
+    observe_upload_peer: Mutex<Option<tokio::sync::oneshot::Sender<WeakActor>>>,
+    #[cfg(test)]
     pause_upload_after_claim: Mutex<Option<tests::Pause>>,
     #[cfg(test)]
     pause_read: Mutex<Option<tests::Pause>>,
@@ -222,6 +224,8 @@ impl Broker {
             fail_upload_sync: false.into(),
             #[cfg(test)]
             fail_upload_write: false.into(),
+            #[cfg(test)]
+            observe_upload_peer: Mutex::new(None),
             #[cfg(test)]
             pause_upload_after_claim: Mutex::new(None),
             #[cfg(test)]
@@ -253,6 +257,21 @@ impl Broker {
                 .is_none()
         );
         (entered, release)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn observe_import_peer_for_test(
+        &self,
+    ) -> tokio::sync::oneshot::Receiver<WeakActor> {
+        let (notify, observer) = tokio::sync::oneshot::channel();
+        assert!(
+            self.observe_upload_peer
+                .lock()
+                .unwrap()
+                .replace(notify)
+                .is_none()
+        );
+        observer
     }
 
     #[cfg(test)]

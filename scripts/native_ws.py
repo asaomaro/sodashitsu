@@ -22,10 +22,18 @@ class WebSocket:
   while len(result)<count:
    part=self.socket.recv(count-len(result));assert part,'unexpected websocket EOF';result+=part
   return result
- def send(self,opcode,payload):
-  assert len(payload)<=16*1024;mask=secrets.token_bytes(4)
-  head=bytes([0x80|opcode,0x80|len(payload)]) if len(payload)<126 else bytes([0x80|opcode,0x80|126])+struct.pack('!H',len(payload))
-  self.socket.sendall(head+mask+bytes(b^mask[i%4] for i,b in enumerate(payload)))
+ def send(self, opcode, payload, *, maximum=16*1024):
+  length = len(payload)
+  assert length <= maximum
+  mask = secrets.token_bytes(4)
+  if length < 126:
+   header = bytes([0x80 | opcode, 0x80 | length])
+  elif length <= 65535:
+   header = bytes([0x80 | opcode, 0x80 | 126]) + struct.pack('!H', length)
+  else:
+   header = bytes([0x80 | opcode, 0x80 | 127]) + struct.pack('!Q', length)
+  self.socket.sendall(header + mask + bytes(byte ^ mask[index % 4]
+                                          for index, byte in enumerate(payload)))
  def frame(self):
   header=self.exact(2);assert header[0]&0x80 and not header[1]&0x80
   length=header[1]&127
@@ -49,10 +57,10 @@ class WebSocket:
    self.view=header;self.sequence=event['sequence'];self.pending=None
    self.send(1,json.dumps({'id':0,'method':'pane_ack','params':{'pane_id':event['pane_id'],'run_id':event['run_id'],'sequence':event['sequence']}}).encode())
   return event
- def request(self,id,method,params=None):
+ def request(self,id,method,params=None,*,maximum=16*1024):
   request={'id':id,'method':method}
   if params is not None:request['params']=params
-  self.send(1,json.dumps(request).encode())
+  self.send(1,json.dumps(request).encode(),maximum=maximum)
   while True:
    event=self.event()
    if event.get('id')==id:return event

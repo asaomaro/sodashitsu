@@ -400,6 +400,14 @@ impl Broker {
         let original = upload.clone();
         let authority = owner.clone();
         #[cfg(test)]
+        if let Some(observer) = self.observe_upload_peer.lock().unwrap().take() {
+            let actor = owner
+                .attachment()
+                .cloned()
+                .expect("isolated OpenSSH attachment");
+            let _ = observer.send(actor);
+        }
+        #[cfg(test)]
         let pause = self.pause_upload_finish.lock().unwrap().take();
         #[cfg(test)]
         let after_claim = self.pause_upload_after_claim.lock().unwrap().take();

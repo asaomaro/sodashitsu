@@ -31,7 +31,7 @@
       依存: T4
       AC: AC1, AC2, AC3, AC4
       点検: 役割・選択・入力枠を独立点検。通常の二つのWS、最大の正しい片、同じ長さの不正メソッド・不正型、Bの物理Peer、受付後の応答喪失と既存のPJファイル読取り、同期失敗のエラーと完成物を観測する。
-- [ ] T6: A/B実OpenSSHで片転送・保存・切断を検証し、操作手順を記載する。
+- [x] T6: A/B実OpenSSHで片転送・保存・切断を検証し、操作手順を記載する。
       対象: `scripts/smoke` の既存agent-session-export fixture、`docs/agent-reports.md`、 `test-result.md`。 [隔離実機の確認](design.md#受け入れ基準との対応)
       依存: T5
       AC: AC1, AC2, AC3, AC4

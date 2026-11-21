@@ -121,10 +121,10 @@ def observed_resume(socket, id_, params, work):
 
 
 @contextmanager
-def instrumented_backend(binary, root, env, cwd):
-    test_env = dict(env, SODA_HISTORY_FIXTURE=str(root))
+def instrumented_backend(binary, root, env, cwd, fixture='history'):
+    test_env = dict(env, **{f'SODA_{fixture.upper()}_FIXTURE': str(root)})
     command = [
-        binary, 'history_openssh_fixture_backend', '--ignored',
+        binary, f'{fixture}_openssh_fixture_backend', '--ignored',
     ]
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, env=test_env, cwd=cwd) as process:

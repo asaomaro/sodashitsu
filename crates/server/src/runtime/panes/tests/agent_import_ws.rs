@@ -267,3 +267,57 @@ async fn real_upload_websocket_keeps_the_large_input_exception_method_specific()
     assert!(!location(&f, &directory).exists());
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "started by the isolated OpenSSH smoke"]
+async fn import_openssh_fixture_backend() {
+    async fn reached(path: &std::path::Path) {
+        timeout(Duration::from_secs(45), async {
+            while !path.is_file() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("waiting for isolated OpenSSH controller");
+    }
+
+    let root = PathBuf::from(std::env::var_os("SODA_IMPORT_FIXTURE").expect("smoke directory"));
+    let mut server = crate::runtime::Server::start(crate::runtime::Config {
+        state_dir: root.join("B"),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    })
+    .await
+    .unwrap();
+    let token = server.take_initial_token().unwrap();
+    let ready = json!({"url": server.url(), "token": token.expose()});
+    fs::write(root.join("ready.tmp"), ready.to_string()).unwrap();
+    fs::rename(root.join("ready.tmp"), root.join("ready")).unwrap();
+
+    reached(&root.join("arm")).await;
+    let broker = &server.shared.work_transfer;
+    let (entered, release) = broker.pause_import_finish_for_test();
+    let observer = broker.observe_import_peer_for_test();
+    fs::write(root.join("armed"), []).unwrap();
+    timeout(WAIT, entered).await.unwrap().unwrap();
+    let peer = timeout(WAIT, observer).await.unwrap().unwrap();
+    assert!(peer.current());
+    fs::write(root.join("validated"), []).unwrap();
+
+    timeout(Duration::from_secs(12), peer.ended())
+        .await
+        .unwrap();
+    fs::write(root.join("physical-ended"), []).unwrap();
+    reached(&root.join("release")).await;
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while broker.available_for_test() != 4 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    fs::write(root.join("settled"), []).unwrap();
+    reached(&root.join("stop")).await;
+    assert!(server.shutdown().await.unwrap().complete);
+}
