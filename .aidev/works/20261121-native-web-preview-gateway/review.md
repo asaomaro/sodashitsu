@@ -196,3 +196,9 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 83 filtered out;
 ```
 
 T3の修正箇所の独立再点検は残指摘0件。関連CLI19件、プロトコル21件、実制御WSの追加2件が成功した。
+
+### T4の実装観測
+
+A・Bを配布経路の `soda serve` から起動して手動ヘルパーを接続し、開発ビルドで実Chromium・実OpenSSHの起動確認が通過した。最初の試行ではPlaywrightが合成した親応答をChromiumがループバックとみなさず、LNAでフレームを拒否した。実HTTPで親Originを提供し、iframeの許可を案件のOriginに限定して解決した。利用者が操作するVueの起動導線は別作業。
+
+Bの負荷を掛けている間もAの同じ端末WSの確認応答が期限内に返るよう、観測中はその接続を専任スレッドで読み続けている。仮のBテストバックエンドは別用途の停止前処理を待っていたため、A・Bとも製品バイナリに揃えた。

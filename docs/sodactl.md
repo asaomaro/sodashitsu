@@ -84,11 +84,15 @@ sodactl preview helper --url https://soda.example --viewer 表示先UUID --machi
 
 CLIは10秒ごとに更新し、最後の更新から30秒で期限が切れます。Ctrl+Cまたはプロセスへの終了シグナルで接続を閉じます。表示許可の取消、ペイン実行の終了、操舵室か選択機器の切断でも資格が失効します。別機器では、選択機器が表示元WebSocketの終了を受け取った時点か、SSH回線が閉じた時点で資格が失効します。切断後は新しい表示許可を出して改めてCLIを実行してください。
 
+手動ヘルパーは表示の依頼を受け取ると、ブラウザーPCの `127.0.0.1` に、その依頼専用の一時ポートを開きます。表示先が取得するURLのホストはランダムな `p<32桁>.localhost` です。初回のチケットは1回だけ使え、ブラウザーは操舵室のログインとは別のHttpOnly Cookieでアプリを使います。期限は最大29分です。表示を閉じると対応する待受と上流接続を回収します。
+
 ### WebSocketで表示を準備する
 
 現在の候補、表示先とヘルパーが揃うと、操作を始めた認証済みWebSocketから `preview_prepare` を呼び出せます。ペイン実行の `workspace_id`、`pane_id`、`run_id` と候補の `id`、`expected_generation` を指定すると `request_id` が返ります。表示先が複数あるときは `viewer_id` が必要です。対象の表示先にヘルパーがいないときは `preview_gateway_unavailable` が返ります。
 
 割り当てられたヘルパーの同じWebSocketで `preview_helper_work` に `viewer_id` と `helper_id` を送ると、未取得の依頼を一件ずつ受け取れます。取得できる依頼が無ければ `{"job":null}` です。依頼は1台につき16件まで保持します。表示元が受理する前は確定から25秒が上限です。取得済みの依頼と受理済みの表示も同じ枠を消費します。受理前の依頼を取り消すには、元のWebSocketから `preview_cancel_prepare` に `request_id` を送ります。
+
+同じヘルパーのWebSocketで `preview_helper_active` に `viewer_id` と `helper_id` を送ると、起動情報が有効な依頼IDを `{"active":[...]}` で取得できます。手動ヘルパーはこれを使って終了した待受を閉じます。
 
 準備の結果は依頼IDです。実アプリを転送する前に、担当ヘルパーは同じWebSocketから `preview_helper_ready` で起動情報を登録できます。表示許可を作ったWebSocketは `preview_offer_list` で候補と状態を確認し、`preview_offer_get` で一件の起動情報を取得できます。起動URLのフラグメントにはチケットが含まれます。
 

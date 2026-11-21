@@ -83,6 +83,14 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_export.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
+  --preview-gateway)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json web_preview
+    "$soda_cargo" test --release --locked --quiet -p sodactl --bin sodactl
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_ -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    exit 0
+    ;;
   --agent-session-import|--agent-session-install|--agent-session-handoff|--web-preview-registration|--preview-http|--preview-app-ws)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     soda_transfer_test=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --no-run --message-format=json |

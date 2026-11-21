@@ -1,0 +1,398 @@
+"""Chromium and OpenSSH through the shipping manual preview helper."""
+
+import base64
+from concurrent.futures import Future
+from contextlib import ExitStack, contextmanager
+from hashlib import sha1
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import select
+import socket
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Event, Thread
+from time import monotonic, sleep
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from native_ws import WebSocket
+from smoke_agent_conversation import login, open_scope
+from smoke_agent_history import observe_retired_scope
+from smoke_web_preview_app_ws import MAGIC, frame, write_frame
+from smoke_web_preview_http import call, observe_pty
+from smoke_web_preview_registration import cli_in_pane, pane, selection
+import smoke_machine_ssh as ssh
+
+
+class App(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def record(self):
+        self.server.requests.put(self.path)
+        assert self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+        upstream_cookies = self.headers.get("Cookie", "")
+        assert "__Host-soda-preview" not in upstream_cookies and "soda_rust_session" not in upstream_cookies
+
+    def response(self, data, mime):
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.send_header("X-Preview-Response", "fixture")
+        cookie = "session=fixture; Domain=localhost; Path=/"
+        if self.path == "/":
+            cookie += "; Secure; SameSite=None"
+        self.send_header("Set-Cookie", cookie)
+        self.send_header("Set-Cookie", "__Host-soda-preview=forged; Secure; Path=/")
+        self.send_header("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws:")
+        self.end_headers()
+        self.wfile.write(data)
+        self.close_connection = True
+
+    def do_POST(self):
+        self.record()
+        assert self.path == "/echo?fixture=1"
+        assert self.headers.get("Cookie") == "session=fixture"
+        assert self.headers.get("X-Preview-Test") == "fixture"
+        size = int(self.headers["Content-Length"])
+        assert self.rfile.read(size) == b"native preview"
+        self.response(b"native preview", "text/plain")
+
+    def do_GET(self):
+        self.record()
+        if self.path == "/":
+            self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html")
+        elif self.path == "/events":
+            self.events()
+        elif self.path == "/hmr?fixture=1" or self.path.startswith("/hmr?fixture=1&pressure="):
+            self.websocket()
+        else:
+            self.send_error(404)
+
+    def events(self):
+        first, final = b"data: first\n\n", b"data: final\n\n"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(first) + len(final)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(first)
+        assert self.server.send_final.wait(10), "SSE browser did not observe the first event"
+        self.wfile.write(final)
+        self.close_connection = True
+
+    def websocket(self):
+        assert self.headers.get("sec-websocket-protocol") == "first, selected"
+        seen = self.headers["Sec-WebSocket-Key"].encode()
+        verified = base64.b64encode(sha1(seen + MAGIC).digest()).decode()
+        self.send_response_only(101)
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Sec-WebSocket-Accept", verified)
+        self.send_header("Sec-WebSocket-Protocol", "selected")
+        self.end_headers()
+        self.close_connection = True
+        primary = self.path == "/hmr?fixture=1"
+        if primary:
+            self.server.upgrades.put(self.client_address)
+        try:
+            while (message := frame(self.rfile)) is not None:
+                kind, data = message
+                write_frame(self.connection, kind, data)
+                if kind == 8:
+                    break
+        except ConnectionResetError:
+            pass
+        if primary:
+            self.server.closed.put(self.client_address)
+
+
+@contextmanager
+def application():
+    with ThreadingHTTPServer(("127.0.0.1", 0), App) as server:
+        server.requests, server.upgrades, server.closed = Queue(), Queue(), Queue()
+        server.send_final = Event()
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.send_final.set()
+            server.shutdown()
+            thread.join(3)
+            assert not thread.is_alive()
+
+
+def packet(stream, timeout):
+    assert select.select([stream], [], [], timeout)[0], "fixture child did not report"
+    message = stream.readline()
+    assert message, "fixture child ended before its report"
+    return json.loads(message)
+
+
+@contextmanager
+def chromium(root):
+    directory = Path(__file__).resolve().parents[1]
+    browser_cache = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
+    env = dict(HOME=str(root), PATH="/usr/bin:/bin", LANG="C.UTF-8", TMPDIR=str(root),
+               PLAYWRIGHT_BROWSERS_PATH=browser_cache)
+    with subprocess.Popen(
+        ["/usr/bin/node", str(directory / "web/tests/preview-gateway-browser.mjs")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+    ) as child:
+        def send(operation, **args):
+            child.stdin.write(json.dumps(dict(args, operation=operation)).encode() + b"\n")
+            child.stdin.flush()
+            observed = packet(child.stdout, 15)
+            assert observed == {"ok": True}, observed
+        yield send
+        child.stdin.close()
+        assert child.wait(timeout=10) == 0, "Chromium fixture ended unexpectedly"
+
+
+@contextmanager
+def helper(cli, url, viewer, session, env, machine=None):
+    args = [cli, "preview", "helper", "--url", url, "--viewer", viewer]
+    if machine is not None:
+        args.extend(["--machine", machine])
+    child = subprocess.Popen(
+        args, env=dict(env, SODA_SESSION=session.split("=", 1)[1]),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        ready = packet(child.stdout, 12)
+        assert set(ready) == {"status", "helper_id", "viewer_id", "target", "origin"}
+        assert ready["status"] == "helper_ready" and ready["viewer_id"] == viewer
+        yield child
+    finally:
+        if child.poll() is None:
+            child.terminate()
+        output, errors = child.communicate(timeout=8)
+        assert not output, "helper emitted unexpected diagnostics"
+        assert b"localhost" not in errors and b"#" not in errors and b"Set-Cookie" not in errors
+
+
+def members(stack, url, cookie, instance=None):
+    endpoint = "/api/v1/ws"
+    internal = None
+    if instance is not None:
+        requester, internal = open_scope(url, cookie, instance)
+        endpoint = f"/api/v1/machine-channels/{internal['scope_id']}/ws/{internal['connection_id']}"
+    else:
+        requester = WebSocket(url, cookie.split("=", 1)[1], path=endpoint)
+    viewer = WebSocket(url, cookie.split("=", 1)[1], path=endpoint)
+    for member in (requester, viewer):
+        stack.callback(member.socket.close)
+    return requester, viewer, internal
+
+
+def new_offer(requester, viewer, viewer_id, target, app):
+    prepared = call(requester, "preview_prepare", dict(selection(target, app), viewer_id=viewer_id))
+    expected = prepared["request_id"]
+    view = {"request_id": expected, "viewer_id": viewer_id}
+    until = monotonic() + 8
+    while monotonic() < until:
+        offers = call(viewer, "preview_offer_list", {"viewer_id": viewer_id})["offers"]
+        if any(offer["request_id"] == expected and offer["status"] == "ready" for offer in offers):
+            endpoint = call(viewer, "preview_offer_get", view)
+            assert endpoint["request_id"] == expected
+            return view, endpoint
+        sleep(.05)
+    raise AssertionError("manual CLI did not publish its reachable preview endpoint")
+
+
+def preflight(endpoint, app):
+    local = urlsplit(endpoint["url"])
+    for host, request_path, expected in [
+        (f"localhost:{local.port}", "/.soda-preview/bootstrap", 403),
+        (local.netloc, "/", 403),
+        (local.netloc, "/.soda-preview/unexpected", 403),
+    ]:
+        probe = HTTPConnection("127.0.0.1", local.port, timeout=2)
+        try:
+            probe.request("GET", request_path, headers={"Host": host})
+            response = probe.getresponse()
+            assert response.status == expected
+            assert response.getheader("Set-Cookie") is None
+            response.read()
+        finally:
+            probe.close()
+    assert app.requests.empty(), "unauthorized local probe reached an app"
+
+
+def check_consumed(endpoint):
+    local = urlsplit(endpoint["url"])
+    probe = HTTPConnection("127.0.0.1", local.port, timeout=2)
+    try:
+        probe.request("POST", "/.soda-preview/authorize", body=local.fragment, headers={
+            "Host": local.netloc, "Origin": endpoint["origin"], "Content-Type": "text/plain",
+        })
+        rejected = probe.getresponse()
+        assert rejected.status == 403 and rejected.getheader("Set-Cookie") is None
+        rejected.read()
+    finally:
+        probe.close()
+
+
+def stopped(endpoint):
+    try:
+        with socket.create_connection(("127.0.0.1", urlsplit(endpoint["url"]).port), timeout=.1):
+            return False
+    except (ConnectionRefusedError, ConnectionResetError):
+        return True
+
+
+def remove(through, key, app, endpoint, address):
+    ssh.until(lambda: stopped(endpoint), 11)
+    assert app.closed.get(timeout=8) == address
+    through("ws", key=key, action="closed")
+
+
+@contextmanager
+def terminal_observer(terminal, target):
+    # Keep draining and acknowledging terminal frames while Chromium does work.
+    # The same management WebSocket stays subscribed across both B shutdowns.
+    markers = Queue()
+    stopping = Event()
+    failed = Future()
+    terminal.subscribe(target["pane_id"], target["run_id"])
+
+    def drain():
+        try:
+            while not stopping.is_set():
+                try:
+                    marker, seen = markers.get_nowait()
+                except Empty:
+                    if select.select([terminal.socket], [], [], .02)[0]:
+                        terminal.event()
+                    continue
+                observe_pty(terminal, target, marker)
+                seen.set_result(None)
+        except Exception as error:
+            failed.set_exception(error)
+            if 'seen' in locals() and not seen.done():
+                seen.set_exception(error)
+
+    def observe(marker):
+        if failed.done():
+            failed.result()
+        seen = Future()
+        markers.put((marker, seen))
+        seen.result(timeout=5)
+
+    thread = Thread(target=drain, daemon=True)
+    thread.start()
+    try:
+        yield observe
+    finally:
+        stopping.set()
+        thread.join(5)
+        assert not thread.is_alive(), "terminal observer did not stop"
+        if failed.done():
+            failed.result()
+
+
+def main(soda, cli):
+    ssh.binary = str(soda)
+    with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
+        root = Path(temporary)
+        a_state, b_state, work_a, work_b = (root / name for name in ("A", "B", "work-A", "work-B"))
+        for working in (work_a, work_b):
+            working.mkdir(mode=0o700)
+        env = {"HOME": str(root), "TMPDIR": str(root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+
+        a_app, b_app = (stack.enter_context(application()) for _ in range(2))
+        b_state.mkdir(mode=0o700)
+        _, b_url, b_token = stack.enter_context(ssh.server(b_state, env, work_b))
+        b_term, b_target = pane(stack, b_url, b_token, work_b)
+        b_reg = cli_in_pane(cli, b_term, b_target, work_b)(
+            "register", "--name", "Gateway B", "--port", str(b_app.server_port),
+        )["app"]
+        instance = json.loads((b_state / "bridge.json").read_text())["server_instance_id"]
+        peer = ssh.Peer(root, b_state, instance)
+        stack.callback(peer.close)
+        machine_catalog = json.loads(ssh.catalog(a_state, b_state))
+        machine = machine_catalog["machines"][0]["id"]
+        _, a_url, a_token = stack.enter_context(ssh.server(
+            a_state, ssh.ssh_environment(root, env, peer), work_a,
+        ))
+        a_term, a_target = pane(stack, a_url, a_token, work_a)
+        a_reg = cli_in_pane(cli, a_term, a_target, work_a)(
+            "register", "--name", "Gateway A", "--port", str(a_app.server_port),
+        )["app"]
+        a_cookie = login(a_url, a_token)
+        request_a, viewer_a, _ = members(stack, a_url, a_cookie)
+        view_a = call(viewer_a, "preview_watch", dict(a_target, view_id=str(uuid4())))["viewer_id"]
+        stack.enter_context(helper(cli, a_url, view_a, login(a_url, a_token), env))
+        through = stack.enter_context(chromium(root))
+        selection_a, endpoint_a = new_offer(request_a, viewer_a, view_a, a_target, a_reg)
+        preflight(endpoint_a, a_app)
+        through("open", key="a", management=a_url, endpoint=endpoint_a, session=a_cookie)
+        check_consumed(endpoint_a)
+        assert call(viewer_a, "preview_view_accept", selection_a)["status"] == "view_opened"
+        request_a.close()
+        through("post", key="a")
+        through("sse", key="a", action="start", expected="data: first\n\n")
+        assert not a_app.send_final.is_set()
+        a_app.send_final.set()
+        through("sse", key="a", action="next", expected="data: final\n\n")
+        through("sse", key="a", action="next", expected=None)
+        through("ws", key="a", action="start")
+        addr_a = a_app.upgrades.get(timeout=3)
+        through("ws", key="a", action="echo", message="preview 日本語", binary=False)
+        through("ws", key="a", action="echo", message=[0, 255, 1], binary=True)
+
+        request_b, viewer_b, scope_b = members(stack, a_url, a_cookie, instance)
+        view_b = call(viewer_b, "preview_watch", dict(b_target, view_id=str(uuid4())))["viewer_id"]
+        b_helper = stack.enter_context(helper(cli, a_url, view_b, login(a_url, a_token), env, machine))
+        selection_b, endpoint_b = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
+        preflight(endpoint_b, b_app)
+        through("open", key="b", management=a_url, endpoint=endpoint_b)
+        assert call(viewer_b, "preview_view_accept", selection_b)["status"] == "view_opened"
+        through("ws", key="b", action="start")
+        addr_b = b_app.upgrades.get(timeout=3)
+        show_a = stack.enter_context(terminal_observer(a_term, a_target))
+        show_a("A_GATEWAY_BEFORE_REVOKE")
+        through("ws", key="a", action="echo", message="A before revoke", binary=False)
+        assert call(viewer_b, "preview_view_close", selection_b) == {"removed": True}
+        remove(through, "b", b_app, endpoint_b, addr_b)
+        assert b_helper.poll() is None
+        through("ws", key="a", action="echo", message="A after revoke", binary=False)
+        show_a("A_GATEWAY_AFTER_REVOKE")
+
+        new_b, second_b = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
+        through("open", key="b2", management=a_url, endpoint=second_b)
+        assert call(viewer_b, "preview_view_accept", new_b)["status"] == "view_opened"
+        through("ws", key="b2", action="start")
+        addr_b = b_app.upgrades.get(timeout=3)
+        through("sse", key="b2", action="start", expected="data: first\n\n")
+        through("pressure", key="b2")
+        show_a("A_GATEWAY_BEFORE_PHYSICAL")
+        through("ws", key="a", action="echo", message="A before physical cut", binary=False)
+        peer.transports[-1].close()
+        remove(through, "b2", b_app, second_b, addr_b)
+        b_app.send_final.set()
+        observe_retired_scope(a_url, a_cookie, scope_b)
+        through("ws", key="a", action="echo", message="A after physical cut", binary=False)
+        show_a("A_GATEWAY_AFTER_PHYSICAL")
+        assert a_app.closed.empty() and a_app.upgrades.empty()
+        assert call(viewer_a, "preview_view_close", selection_a) == {"removed": True}
+        remove(through, "a", a_app, endpoint_a, addr_a)
+        assert not peer.errors, peer.errors
+    print("preview gateway smoke: real Chromium authorization, POST, early SSE, app messages, isolated OpenSSH withdrawal and physical cut")
+
+
+if __name__ == "__main__":
+    main(*(str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:]))
