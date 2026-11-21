@@ -35,3 +35,38 @@ assertion `left == right` failed: {"id":2,"result":{"notice":{"kind":"waiting","
 - AC1 · 実PTYのClaude Codeフック形式を配布CLIの通知報告に渡す。二本の通常ログインWSで同じID、同じ状態の再報告でも同じID。別の実PTY、異なる会話の報告、見つからない通知、旧run、失効資格を拒否。通常入力と追跡付き実入力の後に空、新しい待機は新ID。
 - AC2 · 先送りの確定時刻は別の接続の取得と購読で同じ。対応済みを先に確定し、後着の先送りでも状態を維持。書き手の受理前に元WSを閉じても保存されず、受理後の終了では別の接続・ファイルが旧IDの確定を一件だけ示した。再接続後は最新確定版を取得した。
 - AC3 · 512件と513件目、時計の戻り、両判断の7日ちょうどの境界を検証。実際のサーバーを同じstateで起動し直した後も確定判断を読める。旧runの更新を拒否し、新runの通知IDには旧記録を適用しない。
+
+## 固定コミットの外部 worktree での配布版検証
+
+`9af1d33a` の外部 worktree で release バイナリをビルドし、`aidev smoke` の8コマンドを実行した。整形、通知プロトコル6件、通知のサーバー試験6件、実PTYと別々にログインした2接続での共有・再起動、予約のプロトコル24件とサーバー24件、プレビュー15件、実PTYのCLI認証、実ブリッジが成功した。プレビューのフィクスチャ専用試験1件は通常のフィルター実行では対象外。外部 worktree に差分は出なかった。
+
+同じ外部 worktree で `cargo test --release --locked -p sodashitsu-server --lib actual_prompt_ -- --test-threads=4` を単独で実行し、`actual_prompt_pane_accepts_only_the_current_waiting_observation` が成功した。追跡付き入力の書き込み前拒否で通知IDを維持し、実PTYへの書き込み成立で解除することを確認した。通常の入力は配布版の通知スモークでも確認した。Rustの合計は76件。実行記録は `/tmp/soda-native-notifications-exact-9af1d33a.log`。
+
+## 最終レビューの差し戻し · WSの異常終了
+
+実WSから不正JSONを送る。Hub受付前の更新と、WSのClose送信前の終了処理をゲートで止める。先に終了処理まで進めた後にHubの試行を解放し、別WSから確定状態を読む。修正前は通常Closeを通過した直後、不正JSON経路で下記のとおり失敗した。
+
+```text
+running 1 test
+test runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_distinguishes_close_before_and_after_pane_admission ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_distinguishes_close_before_and_after_pane_admission stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_distinguishes_close_before_and_after_pane_admission' (3382909) panicked at crates/server/src/runtime/panes/tests/notification_ws.rs:178:9:
+assertion `left == right` failed: malformed request: true
+  left: Object {"notices": Array [Object {"at": Number(1795273449974), "kind": String("waiting"), "notice_id": String("d20542c1-1a7e-4769-aeba-79975a858e7e"), "pane_id": String("b20e56aa-cae6-4969-b71f-f0fa4ed69a9f"), "run_id": String("9339c36b-47f0-481d-9abc-55915a6732f8"), "status": String("deferred"), "workspace_id": String("56c27474-139b-4f53-9388-5ee1c140a4c7")}], "revision": String("1")}
+ right: Object {"notices": Array [], "revision": String("0")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::notification_ws::notification_ws_distinguishes_close_before_and_after_pane_admission
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1030 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+共通終了でpendingを閉じる修正後、`cargo test --offline --locked -p sodashitsu-server --lib notification_ -- --test-threads=4` は10件成功。実WSでは両方の受理前の終了で更新や配信が起こらず、受理後は元通知だけが保存され配信された。詳細ログは `/tmp/soda-native-notifications-final-positive.log`。

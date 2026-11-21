@@ -1367,6 +1367,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     drop(questions.take());
     drop(conversation.take());
     drop(preview.take());
+    #[cfg(target_os = "linux")]
+    notification.clear();
     drop(history.take());
     drop(transfer.take());
     #[cfg(target_os = "linux")]

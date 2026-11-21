@@ -154,28 +154,38 @@ async fn notification_ws_distinguishes_close_before_and_after_pane_admission() {
     announce(&f).await;
     let id = observe(&f, &mut reader).await;
 
-    let mut owner = Socket::open(&f, &f.cookie).await;
-    let (before, resume) = shared.notifications.pause(Point::BeforeAdmission);
-    let (settled, finish) = shared.notifications.pause(Point::AfterAttempt);
-    owner
-        .send_call("notification_update", Some(decision(&f, &id, "deferred")))
-        .await;
-    timeout(WAIT, before).await.unwrap().unwrap();
-    let closing = shared.questions.gate_screen_close();
-    owner.send_close().await;
-    timeout(WAIT, closing.entered.notified()).await.unwrap();
-    resume.send(()).unwrap();
-    timeout(WAIT, settled).await.unwrap().unwrap();
-    let before = state(&mut reader).await;
-    finish.send(()).unwrap();
-    closing.resume.notify_one();
-    drop(owner);
-    assert_eq!(before, json!({"revision":"0","notices":[]}));
-    assert!(
-        timeout(Duration::from_millis(100), reader.value())
-            .await
-            .is_err()
-    );
+    for malformed_request in [false, true] {
+        let mut owner = Socket::open(&f, &f.cookie).await;
+        let (before, resume) = shared.notifications.pause(Point::BeforeAdmission);
+        let (settled, finish) = shared.notifications.pause(Point::AfterAttempt);
+        owner
+            .send_call("notification_update", Some(decision(&f, &id, "deferred")))
+            .await;
+        timeout(WAIT, before).await.unwrap().unwrap();
+        let closing = shared.questions.gate_screen_close();
+        if malformed_request {
+            owner.send_invalid_json().await;
+        } else {
+            owner.send_close().await;
+        }
+        timeout(WAIT, closing.entered.notified()).await.unwrap();
+        resume.send(()).unwrap();
+        timeout(WAIT, settled).await.unwrap().unwrap();
+        let before = state(&mut reader).await;
+        finish.send(()).unwrap();
+        closing.resume.notify_one();
+        drop(owner);
+        assert_eq!(
+            before,
+            json!({"revision":"0","notices":[]}),
+            "malformed request: {malformed_request}"
+        );
+        assert!(
+            timeout(Duration::from_millis(100), reader.value())
+                .await
+                .is_err()
+        );
+    }
 
     let mut owner = Socket::open(&f, &f.cookie).await;
     let (after, resume) = shared.notifications.pause(Point::AfterAdmission);

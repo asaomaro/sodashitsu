@@ -100,6 +100,10 @@ impl Socket {
         self.send_close().await;
     }
 
+    pub(super) async fn send_invalid_json(&mut self) {
+        self.ws.send(Message::Text("{".into())).await.unwrap();
+    }
+
     pub(super) async fn send_close(&mut self) {
         self.ws.close(None).await.unwrap();
     }
