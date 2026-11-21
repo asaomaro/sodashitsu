@@ -177,3 +177,131 @@ fn metadata_rejects_duplicate_names_excessive_files_and_codex_memories() {
         assert!(manifest.encode_start(8, id(ID)).is_err());
     }
 }
+
+#[test]
+fn import_accepts_the_export_manifest_and_returns_a_literal_archive_path() {
+    let mut manifest = manifest();
+    manifest.memories.extend([
+        memory("MEMORY.md".to_owned(), 0),
+        memory("decisions.md".to_owned(), MEMORY_FILE_BYTES),
+    ]);
+    let export: Value = serde_json::from_str(&manifest.encode_start(8, id(ID)).unwrap()).unwrap();
+    let request = json!({
+        "workspace_id": ID,
+        "expected_folder": "/fixture/target project",
+        "meta": export["result"]["meta"],
+    });
+    let start = ImportStart::parse(request.clone()).unwrap();
+    assert_eq!(start.workspace_id, id(ID));
+    assert_eq!(start.expected_folder, "/fixture/target project");
+    assert_eq!(start.manifest.bytes, TRANSCRIPT_BYTES);
+    assert_eq!(start.manifest.sha256, [0x01; 32]);
+    assert_eq!(start.manifest.memories[0].name.as_str(), "MEMORY.md");
+    assert_eq!(start.manifest.memories[0].bytes, 0);
+    assert_eq!(start.manifest.memories[1].name.as_str(), "decisions.md");
+    assert_eq!(start.manifest.warnings.len(), 2);
+    assert_eq!(
+        archive_directory(start.manifest.source_pane_id, id(ID)),
+        format!(".soda/agent-memory/{OTHER}/handoff-{ID}")
+    );
+
+    for (field, value) in [
+        ("kind", json!("codex")),
+        ("source_pane_id", json!("../sensitive")),
+        ("session_id", json!(Uuid::nil())),
+        ("sha256", json!("AB".repeat(32))),
+        ("sha256", json!("€".repeat(22))),
+        ("sha256", json!("01".repeat(31))),
+        ("bytes", json!(TRANSCRIPT_BYTES + 1)),
+        (
+            "memories",
+            json!([{"name":"SODASHITSU-HANDOFF.md","bytes":5}]),
+        ),
+        (
+            "memories",
+            json!([{"name":"memory.md","bytes":10},{"name":"Memory.md","bytes":0}]),
+        ),
+        (
+            "memories",
+            json!([{"name":"extra.md","bytes":MEMORY_FILE_BYTES + 1}]),
+        ),
+        ("warnings", json!(["unexpected"])),
+        ("warnings", json!(["incomplete_tail", "incomplete_tail"])),
+        ("contents", json!([])),
+    ] {
+        let mut bad = request.clone();
+        bad["meta"][field] = value;
+        assert!(ImportStart::parse(bad).is_err(), "{field}");
+    }
+    let mut oversized = request.clone();
+    oversized["meta"]["memories"] = json!(
+        (0..9)
+            .map(|i| json!({"name":format!("N{i}.md"),"bytes":MEMORY_FILE_BYTES}))
+            .collect::<Vec<_>>()
+    );
+    assert!(matches!(
+        ImportStart::parse(oversized),
+        Err(wire::Error::InputLimit)
+    ));
+    for folder in [
+        String::new(),
+        "/tmp/a\0b".to_owned(),
+        "x".repeat(MAX_FOLDER_BYTES + 1),
+    ] {
+        let mut bad = request.clone();
+        bad["expected_folder"] = json!(folder);
+        assert!(ImportStart::parse(bad).is_err());
+    }
+}
+
+#[test]
+fn import_chunk_checks_both_wire_and_decoded_bounds() {
+    let bytes = vec![0xff; CHUNK_BYTES];
+    let data = STANDARD.encode(&bytes);
+    let request = json!({"id":ID,"offset":0,"data":data,"memory":"MEMORY.md"});
+    let parsed = ImportChunk::parse(request.clone()).unwrap();
+    assert_eq!(parsed.position.id, id(ID));
+    assert_eq!(parsed.position.memory.unwrap().as_str(), "MEMORY.md");
+    assert_eq!(parsed.bytes, bytes);
+    let mut bad = request.clone();
+    bad["data"] = json!(STANDARD.encode(vec![0xff; CHUNK_BYTES + 1]));
+    assert!(matches!(
+        ImportChunk::parse(bad),
+        Err(wire::Error::InputLimit)
+    ));
+    let mut bad = request;
+    bad["data"] = json!(STANDARD.encode(vec![0xff; CHUNK_BYTES + 3]));
+    assert!(matches!(
+        ImportChunk::parse(bad),
+        Err(wire::Error::InputLimit)
+    ));
+    for data in ["", "/w", "_w==", "/x==", "/w==\n", "/w===="] {
+        assert!(ImportChunk::parse(json!({"id":ID,"offset":0,"data":data})).is_err());
+    }
+    assert!(ImportChunk::parse(json!({"id":ID,"offset":0,"data":"/w==","memory":null})).is_err());
+    assert!(ImportChunk::parse(json!({"id":ID,"offset":0,"data":"/w==","extra":true})).is_err());
+    assert!(
+        ImportChunk::parse(json!({"id":ID,"offset":TRANSCRIPT_BYTES + 1,"data":"/w=="})).is_err()
+    );
+    assert_eq!(ImportFinish::parse(json!({"id":ID})).unwrap().id, id(ID));
+    assert!(ImportFinish::parse(json!({"id":ID,"path":"/tmp/x"})).is_err());
+}
+
+#[test]
+fn import_chunk_cannot_cross_the_end_of_its_resource() {
+    for (memory, maximum) in [
+        (None, TRANSCRIPT_BYTES),
+        (Some("MEMORY.md"), MEMORY_FILE_BYTES),
+    ] {
+        let mut value = json!({"id":ID,"offset":maximum - 1,"data":"/w=="});
+        if let Some(memory) = memory {
+            value["memory"] = json!(memory);
+        }
+        assert!(ImportChunk::parse(value.clone()).is_ok());
+        value["offset"] = json!(maximum);
+        assert!(matches!(
+            ImportChunk::parse(value),
+            Err(wire::Error::InputLimit)
+        ));
+    }
+}
