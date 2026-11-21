@@ -40,6 +40,11 @@ impl PreviewOrigin {
         self.0
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn as_str(&self) -> &str {
+        self.0.to_str().expect("validated management origin")
+    }
+
     fn parse(value: HeaderValue) -> Option<Self> {
         let text = value.to_str().ok()?;
         let (scheme, authority) = text.split_once("://")?;

@@ -47,6 +47,28 @@ impl BindingScope {
         })
     }
 
+    pub(super) fn publish_preview_pair<T>(
+        &self,
+        first: &super::preview::PreviewConnection,
+        second: &super::preview::PreviewConnection,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_preview_snapshot(|| {
+            first
+                .grant
+                .publish_pair(
+                    first.actor.as_ref(),
+                    &second.grant,
+                    second.actor.as_ref(),
+                    || {
+                        let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                        effect()
+                    },
+                )
+                .map_err(crate::runtime::agents::runtime)?
+        })
+    }
+
     pub(in crate::runtime) fn check_report(&self) -> Result<&State> {
         self.target.with_current(|| self.check_live_report())
     }

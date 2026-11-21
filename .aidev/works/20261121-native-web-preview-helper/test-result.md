@@ -3,3 +3,59 @@
 ## T1 · 要求の形とOriginの入口
 
 プロトコルの `web_preview` 5件が成功した。指定ID以外の欄、Originやポート、nil UUID、合わない2個のIDを拒否した。Aの固定ルートへ中継するupgradeは、許可リスト外、重複および内部ヘッダーだけの公開要求でB向けのOriginを付けない。現行AのOriginだけをBの固定Hostとは別に保持する。Bの実Unix peerを使うmiddlewareの隔離入口で取得した内部型と元ヘッダーの除去を確認し、経路外、不正Origin、閉じたpeerの要求は拒否された。3件を含むRustサーバーのプレビュー関連20件が成功し、OpenSSHフィクスチャ用の1件は通常のフィルター実行から除外された。ログは `/tmp/soda-native-preview-helper-t1-protocol.log` と `/tmp/soda-native-preview-helper-t1-r2d.log`。
+
+## T2 · 現在の表示許可とヘルパーの同時所有
+
+既存のアプリ設定操作から同じworkspaceのプロジェクトを変更する。実WSの同じrunと表示先を更新した後も古いscopeを保持する実装では、CLI側の再登録が次のように失敗した。
+
+```text
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_refreshes_the_viewers_scope_after_a_same_run_project_edit ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_refreshes_the_viewers_scope_after_a_same_run_project_edit stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_refreshes_the_viewers_scope_after_a_same_run_project_edit' (3433112) panicked at crates/server/src/runtime/panes/tests/preview_helper_ws.rs:132:5:
+assertion `left == right` failed: {"error":{"code":"preview_changed"},"id":3}
+  left: Null
+ right: Object {"helper_id": String("89425b1c-595d-46e0-9265-af72804ac2ec"), "origin": String("http://127.0.0.1:45343"), "target": Object {"pane_id": String("837486fa-dd1c-4458-8506-a6eb4e90d66c"), "run_id": String("255d68d2-fb4f-4bac-95d8-869e75e1aa5f"), "workspace_id": String("c077a731-5b87-4f6d-b64f-bb5cebf36e1c")}, "viewer_id": String("9625fd31-6312-497f-844f-e42f08b7f3d4")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_refreshes_the_viewers_scope_after_a_same_run_project_edit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1037 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+```
+
+画面の更新前、ヘルパーが同じIDを使って更新する競合を独立再レビューで追加した。最初の修正だけでは、実runが同一でも認証されたヘルパーの更新が失敗した。
+
+```text
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_renews_before_a_browser_refresh_after_a_same_run_project_edit ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_renews_before_a_browser_refresh_after_a_same_run_project_edit stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_renews_before_a_browser_refresh_after_a_same_run_project_edit' (3438861) panicked at crates/server/src/runtime/panes/tests/preview_helper_ws.rs:127:5:
+assertion `left == right` failed: {"error":{"code":"preview_changed"},"id":2}
+  left: Null
+ right: Object {"helper_id": String("8d6354c4-b0fd-44a4-9532-a0ef48f74911"), "viewer_id": String("bc877f60-0f3a-4420-a358-108b310bd445")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_helper_renews_before_a_browser_refresh_after_a_same_run_project_edit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1038 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+
+```
+
+両修正後にRustの `preview_` 22件が成功した。別ログインで接続したヘルパーは、同じrunの設定変更後に画面を更新する前でも同じIDを更新できた。既存の通常WSの終了、候補、表示先、ブリッジも再確認した。ヘルパーの物理muxの追加試験はT3に置く。ログは `/tmp/soda-native-preview-helper-t2-r2-positive.log`。

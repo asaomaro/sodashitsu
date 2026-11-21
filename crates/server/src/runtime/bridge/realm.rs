@@ -45,6 +45,28 @@ impl WeakActor {
         Actor(self.0.upgrade()?).with_attachment(publish)
     }
 
+    /// A single peer lock orders both realm leases with physical disconnect.
+    pub(in crate::runtime) fn with_shared_attachment<T>(
+        &self,
+        other: &Self,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let first = self.0.upgrade()?;
+        let second = other.0.upgrade()?;
+        if Arc::ptr_eq(&first, &second) {
+            return Actor(first).with_attachment(publish);
+        }
+        if !first.peer.same_connection(&second.peer) {
+            return None;
+        }
+        Actor(first)
+            .with_attachment(|| {
+                let closed = second.closed.borrow();
+                (!*closed && !second.sealed.load(Ordering::Acquire)).then(publish)
+            })
+            .flatten()
+    }
+
     pub(in crate::runtime) async fn ended(&self) {
         let Some(actor) = self.0.upgrade() else {
             return;

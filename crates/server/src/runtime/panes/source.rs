@@ -72,6 +72,17 @@ impl Source {
             .map(|state| (state.document.clone(), state.revision))
             .map_err(|_| Error::Internal)
     }
+    /// Make a nonblocking effect against the currently published native pane
+    /// document. Callers must not consult the separate extension registry here.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn with_current_document<T>(
+        &self,
+        operation: impl FnOnce(&SessionDocument) -> T,
+    ) -> Result<T> {
+        let current = self.0.current.read().map_err(|_| Error::Internal)?;
+        Ok(operation(&current.document))
+    }
+
     pub(in crate::runtime) fn changed(&self) -> watch::Receiver<Arc<SessionDocument>> {
         self.0.changed.subscribe()
     }

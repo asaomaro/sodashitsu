@@ -29,6 +29,10 @@ impl VerifiedUnixPeer {
             .is_some_and(|peer| peer.open.load(Ordering::Acquire))
     }
 
+    pub(super) fn same_connection(&self, other: &Self) -> bool {
+        self.live.ptr_eq(&other.live)
+    }
+
     pub(in crate::runtime) async fn ended(&self) {
         if let Some(mut closed) = self.live.upgrade().map(|peer| peer.closed.subscribe()) {
             let _ = closed.wait_for(|closed| *closed).await;

@@ -255,6 +255,25 @@ impl Target {
             .map_err(runtime)?
     }
 
+    /// Preview is bound to the actual pane/run in native Source and to two WS
+    /// leases. Project configuration does not change either of those owners.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn with_preview_snapshot<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.context
+            .source
+            .with_current_document(|document| {
+                if self.context.resources.stopping() {
+                    return Err(Failure::Cancelled);
+                }
+                self.check_snapshot(document)?;
+                operation()
+            })
+            .map_err(runtime)?
+    }
+
     fn check_authority(&self) -> Result<()> {
         match &self.authority {
             TargetAuthority::Session { caller, held } => self.context.check(caller, *held),

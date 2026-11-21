@@ -825,6 +825,13 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::PreviewHelper(request, reply) => {
+                if !reply.is_closed() {
+                    self.retain_preview_viewers();
+                    let _ = reply.send(self.preview.apply_helper(request));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::ProjectInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -975,10 +982,7 @@ impl State {
         use crate::runtime::agents;
         let owner = if matches!(request.command, Action::Viewer(_)) {
             self.retain_preview_viewers();
-            Some(ViewerOwner::new(
-                request.connection.clone(),
-                request.attachment.clone(),
-            ))
+            Some(ViewerOwner::new(&request))
         } else {
             None
         };

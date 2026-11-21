@@ -247,24 +247,37 @@ impl AuthService {
         owner: &Verifier,
         publish: impl FnOnce() -> T,
     ) -> Option<T> {
+        self.with_current_session_owners(&[owner], publish)
+    }
+
+    #[cfg(feature = "runtime")]
+    pub(crate) fn with_current_session_owners<T>(
+        &self,
+        owners: &[&Verifier],
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
         let state = self.0.shared.state.lock().ok()?;
         let now = self.0.env.now_ms().ok()?;
         if !state.loaded || state.blocked() {
             return None;
         }
-        #[cfg(target_os = "linux")]
-        if state
-            .bridges
-            .get(owner)
-            .is_some_and(|memo| Self::bridge_memo_current(&state, memo, now))
-        {
-            return Some(publish());
-        }
-        state
-            .memo
-            .get(owner)
-            .filter(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
-            .map(|_| publish())
+        owners
+            .iter()
+            .all(|owner| {
+                #[cfg(target_os = "linux")]
+                if state
+                    .bridges
+                    .get(*owner)
+                    .is_some_and(|memo| Self::bridge_memo_current(&state, memo, now))
+                {
+                    return true;
+                }
+                state
+                    .memo
+                    .get(*owner)
+                    .is_some_and(|memo| now.saturating_sub(memo.last_seen) <= SESSION_TTL_MS)
+            })
+            .then(publish)
     }
     pub fn credential_version(&self) -> Option<Uuid> {
         self.0.shared.state.lock().ok().and_then(|s| s.version())

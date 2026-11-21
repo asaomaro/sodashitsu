@@ -16,7 +16,8 @@ mod owner;
 mod preview;
 #[cfg(target_os = "linux")]
 pub(super) use preview::{
-    Action as PreviewAction, Pending as PendingPreview, WsCommand as WsPreview,
+    Action as PreviewAction, HelperJob as PreviewHelperJob, HelperProof as PreviewHelperProof,
+    Pending as PendingPreview, WsCommand as WsPreview,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(super) struct PreviewPublication {
@@ -180,6 +181,8 @@ enum Job {
     ),
     #[cfg(target_os = "linux")]
     PreviewWs(WsPreview, oneshot::Sender<preview::WsResult>),
+    #[cfg(target_os = "linux")]
+    PreviewHelper(PreviewHelperJob, oneshot::Sender<preview::HelperResult>),
     #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
@@ -445,6 +448,19 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::PreviewWs(request, reply))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        receive.await.map_err(|_| Failure::Cancelled)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_helper(&self, request: PreviewHelperJob) -> preview::HelperResult {
+        use super::agents::Failure;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::PreviewHelper(request, reply))
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => Failure::Busy,
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,

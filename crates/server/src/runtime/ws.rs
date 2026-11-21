@@ -128,6 +128,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewUnwatch,
     #[cfg(target_os = "linux")]
+    PreviewHelperAttach,
+    #[cfg(target_os = "linux")]
+    PreviewHelperRenew,
+    #[cfg(target_os = "linux")]
     NotificationCurrent,
     #[cfg(target_os = "linux")]
     NotificationState,
@@ -190,8 +194,10 @@ impl Method {
     }
 
     fn preview(&self) -> Option<preview::Method> {
-        use preview::Method::{Candidate, Viewer};
-        use sodashitsu_protocol::web_preview::{Method as Preview, viewers::Method as Viewers};
+        use preview::Method::{Candidate, Helper, Viewer};
+        use sodashitsu_protocol::web_preview::{
+            Method as Preview, helper, viewers::Method as Viewers,
+        };
         Some(match self {
             Self::PreviewRegister => Candidate(Preview::Register),
             Self::PreviewList => Candidate(Preview::List),
@@ -199,6 +205,8 @@ impl Method {
             Self::PreviewRemove => Candidate(Preview::Remove),
             Self::PreviewWatch => Viewer(Viewers::Watch),
             Self::PreviewUnwatch => Viewer(Viewers::Unwatch),
+            Self::PreviewHelperAttach => Helper(helper::Method::Attach),
+            Self::PreviewHelperRenew => Helper(helper::Method::Renew),
             _ => return None,
         })
     }
@@ -681,7 +689,12 @@ fn category(error: Error) -> &'static str {
         _ => "unavailable",
     }
 }
-pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: ClientLease) {
+pub(super) async fn run(
+    mut socket: WebSocket,
+    shared: Arc<Shared>,
+    mut lease: ClientLease,
+    _preview_origin: Option<super::http::preview_origin::PreviewOrigin>,
+) {
     let display_view = match lease
         .grant(&shared.auth)
         .and_then(|grant| shared.displays.attach_view(grant))
@@ -984,6 +997,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     }
                     Message::Pong(_) => continue,
                     Message::Close(_) => {
+                        #[cfg(target_os = "linux")]
+                        lease.close_preview_lease();
                         drop(questions.take());
                         drop(conversation.take());
                         drop(preview.take());
@@ -1171,7 +1186,21 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 }
                 #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.preview() {
-                    match preview::start(request, method, &preview, &shared, &lease) {
+                    let started = if matches!(method, preview::Method::Helper(_))
+                        && incoming_bytes > sodashitsu_protocol::web_preview::helper::REQUEST_BYTES
+                    {
+                        Err((request.id, super::agents::Failure::Invalid))
+                    } else {
+                        preview::start(
+                            request,
+                            method,
+                            &preview,
+                            &shared,
+                            &lease,
+                            _preview_origin.as_ref(),
+                        )
+                    };
+                    match started {
                         Ok(pending) => preview = Some(pending),
                         Err((id, error)) => {
                             if preview::reject(id, error, &mut socket, &shared, &mut lease)
@@ -1364,6 +1393,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    lease.close_preview_lease();
     drop(questions.take());
     drop(conversation.take());
     drop(preview.take());

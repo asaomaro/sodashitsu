@@ -1,10 +1,13 @@
 //! Preview candidates and viewer permissions are scoped to current runs.
-use crate::runtime::bridge::realm::WeakActor;
+use crate::runtime::{
+    agents, bridge::realm::WeakActor, http::preview_origin::PreviewOrigin, lifecycle::RunSendGate,
+};
 use sodashitsu_protocol::web_preview::{
     App, Command, Failure, PANE_APPS, Registration, Reply, Selection, State, Target,
+    helper::{self, Attached, Lease, Request as HelperRequest},
     viewers::Request as ViewerRequest,
 };
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 use uuid::Uuid;
 
 const SERVER_APPS: usize = 32;
@@ -21,22 +24,42 @@ pub(in crate::runtime) enum Action {
     Viewer(ViewerRequest),
 }
 
+#[derive(Clone)]
+pub(super) struct PreviewConnection {
+    pub(super) grant: super::ConnectionGrant,
+    pub(super) actor: Option<WeakActor>,
+}
+
+impl PreviewConnection {
+    fn current(&self) -> bool {
+        // The auth memo may be revoked before its logout save and signal finish.
+        self.grant
+            .publish_pair(self.actor.as_ref(), &self.grant, self.actor.as_ref(), || ())
+            .is_ok()
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct ViewerOwner {
-    connection: super::ConnectionGrant,
-    actor: Option<WeakActor>,
+    connection: PreviewConnection,
+    scope: Arc<super::BindingScope>,
+    origin: Option<PreviewOrigin>,
 }
 
 impl ViewerOwner {
-    pub(super) fn new(connection: super::ConnectionGrant, actor: Option<WeakActor>) -> Self {
-        Self { connection, actor }
+    pub(super) fn new(request: &WsCommand) -> Self {
+        Self {
+            connection: PreviewConnection {
+                grant: request.connection.clone(),
+                actor: request.attachment.clone(),
+            },
+            scope: request.scope.clone(),
+            origin: request.origin.clone(),
+        }
     }
 
     fn current(&self) -> bool {
-        // Auth may already be revoked while its logout save is in progress
-        // and the connection's cancellation signal has yet to be delivered.
-        self.connection
-            .publish_with_attachment(self.actor.as_ref(), || ())
-            .is_ok()
+        self.connection.current()
     }
 }
 
@@ -48,14 +71,62 @@ pub(in crate::runtime) struct WsCommand {
     pub(in crate::runtime) connection: super::ConnectionGrant,
     pub(in crate::runtime) attachment: Option<crate::runtime::bridge::realm::WeakActor>,
     pub(in crate::runtime) deadline: std::time::Instant,
+    pub(in crate::runtime) origin: Option<PreviewOrigin>,
 }
 
 pub(super) type WsResult = crate::runtime::agents::Result<Result<Reply, Failure>>;
 
+pub(in crate::runtime) struct HelperJob {
+    pub(in crate::runtime) request: HelperRequest,
+    pub(in crate::runtime) admission: Arc<RunSendGate>,
+    pub(in crate::runtime) connection: super::ConnectionGrant,
+    pub(in crate::runtime) attachment: Option<WeakActor>,
+    pub(in crate::runtime) deadline: Instant,
+}
+
+pub(in crate::runtime) struct HelperProof {
+    viewer: PreviewConnection,
+    helper: PreviewConnection,
+    scope: Arc<super::BindingScope>,
+    live: Arc<RunSendGate>,
+    expires: Instant,
+}
+
+impl HelperProof {
+    pub(in crate::runtime) fn scope(&self) -> Arc<super::BindingScope> {
+        self.scope.clone()
+    }
+
+    pub(in crate::runtime) fn publish<T>(
+        &self,
+        effect: impl FnOnce() -> agents::Result<T>,
+    ) -> agents::Result<T> {
+        self.scope
+            .publish_preview_pair(&self.viewer, &self.helper, || {
+                if Instant::now() >= self.expires {
+                    return Err(agents::Failure::Changed);
+                }
+                self.live
+                    .while_open(effect)
+                    .ok_or(agents::Failure::Changed)?
+            })
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub(in crate::runtime) enum HelperReply {
+    Attached(Attached),
+    Renewed(Lease),
+}
+
+pub(in crate::runtime) type HelperResult =
+    agents::Result<Result<(HelperReply, HelperProof), Failure>>;
+
 pub(super) struct Registry {
     management_port: u16,
     apps: Vec<App>,
-    viewers: viewers::Viewers<ViewerOwner>,
+    viewers: viewers::Viewers<ViewerOwner, PreviewConnection>,
 }
 
 impl Registry {
@@ -99,11 +170,69 @@ impl Registry {
             .map(Reply::Viewer)
     }
 
-    pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {
-        self.viewers
-            .retain_current(Instant::now(), |target, owner| {
-                current(target) && owner.current()
+    pub(super) fn apply_helper(&mut self, job: HelperJob) -> HelperResult {
+        let viewer_id = match job.request {
+            helper::Request::Attach { viewer_id } => viewer_id,
+            helper::Request::Renew(lease) => lease.viewer_id,
+        };
+        let now = Instant::now();
+        let Some((target, viewer)) = self.viewers.owner(viewer_id, now) else {
+            return Ok(Err(Failure::NotFound));
+        };
+        let viewer = viewer.clone();
+        let Some(origin) = viewer.origin.as_ref() else {
+            return Ok(Err(Failure::NotFound));
+        };
+        let helper = PreviewConnection {
+            grant: job.connection,
+            actor: job.attachment,
+        };
+        let active = viewer
+            .scope
+            .publish_preview_pair(&viewer.connection, &helper, || {
+                let _admitted = job
+                    .admission
+                    .lock_open()
+                    .ok_or(agents::Failure::Cancelled)?;
+                let now = Instant::now();
+                if now >= job.deadline {
+                    return Err(agents::Failure::Cancelled);
+                }
+                Ok(self
+                    .viewers
+                    .update_helper(now, helper.grant.id(), helper.clone(), job.request))
             });
+        let active = match active {
+            Ok(Ok(active)) => active,
+            Ok(Err(error)) => return Ok(Err(error)),
+            Err(agents::Failure::Unauthorized) => return Ok(Err(Failure::NotFound)),
+            Err(error) => return Err(error),
+        };
+        let reply = match job.request {
+            helper::Request::Attach { .. } => HelperReply::Attached(Attached {
+                lease: active.lease,
+                target,
+                origin: origin.as_str().to_owned(),
+            }),
+            helper::Request::Renew(_) => HelperReply::Renewed(active.lease),
+        };
+        Ok(Ok((
+            reply,
+            HelperProof {
+                viewer: viewer.connection,
+                helper,
+                scope: viewer.scope,
+                live: active.live,
+                expires: active.expires.min(job.deadline),
+            },
+        )))
+    }
+
+    pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {
+        let now = Instant::now();
+        self.viewers
+            .retain_current(now, |target, owner| current(target) && owner.current());
+        self.viewers.retain_helpers(now, PreviewConnection::current);
     }
 
     pub(super) fn retain_current(&mut self, mut current: impl FnMut(Target) -> bool) {

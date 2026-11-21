@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC3
       独立点検で余分な欄・nil UUID・複数値や不正なOriginを拒否し、既存の管理Host判定と通常WSに影響しないことを確かめる。Aの公開ヘッダーの代わりに検証済みOriginだけからB向けの内部upgradeを組み立てる試験と、Bの専用認証middlewareの直後で内部型・元ヘッダーの消去を確認する試験を行う。実リレーのヘルパー応答での往復はT3以降に検証する。
-- [ ] T2 · 表示許可とヘルパーの同時所有をHubに組み込む。
+- [x] T2 · 表示許可とヘルパーの同時所有をHubに組み込む。
       対象は `panes/preview`、`panes/hub`、`lifecycle::ConnectionGrant`、`auth/state.rs`、`bridge::realm` と `panes/work_binding`。 [A2](research.md#実装と検証のアンカー)
       依存: T1
       AC: AC1, AC2, AC3

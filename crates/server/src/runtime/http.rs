@@ -9,7 +9,6 @@ mod displays;
 mod files;
 #[cfg(target_os = "linux")]
 mod machines;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod preview_origin;
 mod registrations;
 #[cfg(target_os = "linux")]
@@ -738,6 +737,7 @@ async fn pane_action(
 async fn websocket(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
+    transferred: Option<axum::Extension<preview_origin::PreviewOrigin>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(secret) = session(&headers, &shared) else {
@@ -770,7 +770,10 @@ async fn websocket(
     if upgrade.selected_protocol().map(|v| v.as_bytes()) != Some(b"soda.v1") {
         return failure(StatusCode::BAD_REQUEST);
     }
-    upgrade.on_upgrade(move |socket| ws::run(socket, shared, lease))
+    let origin = transferred
+        .map(|axum::Extension(origin)| origin)
+        .or_else(|| preview_origin::PreviewOrigin::from_public(&headers, &shared));
+    upgrade.on_upgrade(move |socket| ws::run(socket, shared, lease, origin))
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
     let router = Router::new();

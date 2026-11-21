@@ -63,6 +63,8 @@ pub(super) enum Status {
 struct Entry {
     verifier: Verifier,
     cancelled: watch::Sender<bool>,
+    #[cfg(target_os = "linux")]
+    preview_closing: bool,
 }
 struct State {
     status: Status,
@@ -196,6 +198,8 @@ impl Clients {
             Entry {
                 verifier: verifier(&secret),
                 cancelled,
+                #[cfg(target_os = "linux")]
+                preview_closing: false,
             },
         );
         Ok(ClientLease {
@@ -326,6 +330,38 @@ impl ConnectionGrant {
         }
     }
 
+    /// Qualify both actual WS leases under one session lock without touching either expiry.
+    #[cfg(target_os = "linux")]
+    pub(super) fn publish_pair<T>(
+        &self,
+        actor: Option<&super::bridge::realm::WeakActor>,
+        other: &Self,
+        other_actor: Option<&super::bridge::realm::WeakActor>,
+        effect: impl FnOnce() -> T,
+    ) -> Result<T> {
+        if !other.belongs_to(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        let publish = || {
+            let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
+            let first = self.entry(&state)?;
+            let second = other.entry(&state)?;
+            if first.preview_closing || second.preview_closing {
+                return Err(Error::Unauthorized);
+            }
+            self.auth
+                .with_current_session_owners(&[&first.verifier, &second.verifier], effect)
+                .ok_or(Error::Unauthorized)
+        };
+        match (actor, other_actor) {
+            (Some(first), Some(second)) => first
+                .with_shared_attachment(second, publish)
+                .ok_or(Error::Unauthorized)?,
+            (None, None) if !self.secret.is_bridge() && !other.secret.is_bridge() => publish(),
+            _ => Err(Error::Unauthorized),
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
@@ -374,6 +410,18 @@ impl ClientLease {
             && state.clients.contains_key(&self.id)
             && auth.verify_session(Some(&self.secret))
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn close_preview_lease(&self) {
+        let mut state = self
+            .clients
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(entry) = state.clients.get_mut(&self.id) {
+            entry.preview_closing = true;
+        }
+    }
+
     pub async fn cancelled(&mut self) {
         while !*self.receiver.borrow_and_update() {
             if self.receiver.changed().await.is_err() {

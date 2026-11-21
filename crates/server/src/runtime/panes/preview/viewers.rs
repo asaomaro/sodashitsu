@@ -1,32 +1,58 @@
 //! Short-lived permissions owned by the browser connection and pane run.
-use super::new_id;
+use super::{super::super::lifecycle::RunSendGate, new_id};
 use sodashitsu_protocol::web_preview::{
     Failure, Target,
+    helper::{Lease, Request as HelperRequest},
     viewers::{MAX_VIEWERS, Method, Request, Response, Viewer},
 };
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 const LIFETIME: Duration = Duration::from_secs(90);
+const HELPER_LIFETIME: Duration = Duration::from_secs(30);
 
-struct Entry<Owner> {
+struct Entry<Owner, HelperOwner> {
     id: Uuid,
     owner_id: Uuid,
     owner: Owner,
     target: Target,
     view_id: Uuid,
     expires: Instant,
+    helper: Option<Helper<HelperOwner>>,
 }
 
-pub(super) struct Viewers<Owner>(Vec<Entry<Owner>>);
+struct Helper<Owner> {
+    id: Uuid,
+    owner_id: Uuid,
+    owner: Owner,
+    expires: Instant,
+    live: Arc<RunSendGate>,
+}
 
-impl<Owner> Default for Viewers<Owner> {
+impl<Owner> Drop for Helper<Owner> {
+    fn drop(&mut self) {
+        self.live.close();
+    }
+}
+
+pub(super) struct ActiveHelper {
+    pub(super) lease: Lease,
+    pub(super) expires: Instant,
+    pub(super) live: Arc<RunSendGate>,
+}
+
+pub(super) struct Viewers<Owner, HelperOwner>(Vec<Entry<Owner, HelperOwner>>);
+
+impl<Owner, HelperOwner> Default for Viewers<Owner, HelperOwner> {
     fn default() -> Self {
         Self(Vec::new())
     }
 }
 
-impl<Owner> Viewers<Owner> {
+impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
     pub(super) fn apply(
         &mut self,
         now: Instant,
@@ -56,6 +82,7 @@ impl<Owner> Viewers<Owner> {
             }
             (Method::Watch, Some(index)) => {
                 let entry = &mut self.0[index];
+                entry.owner = owner;
                 entry.expires = now + LIFETIME;
                 Ok(Response::Watching(entry.id))
             }
@@ -72,8 +99,96 @@ impl<Owner> Viewers<Owner> {
                     target: request.target,
                     view_id: request.view_id,
                     expires: now + LIFETIME,
+                    helper: None,
                 });
                 Ok(Response::Watching(id))
+            }
+        }
+    }
+
+    pub(super) fn owner(&self, id: Uuid, now: Instant) -> Option<(Target, &Owner)> {
+        self.0
+            .iter()
+            .find(|entry| entry.id == id && entry.expires > now)
+            .map(|entry| (entry.target, &entry.owner))
+    }
+
+    pub(super) fn update_helper(
+        &mut self,
+        now: Instant,
+        owner_id: Uuid,
+        owner: HelperOwner,
+        request: HelperRequest,
+    ) -> Result<ActiveHelper, Failure> {
+        let (viewer_id, expected) = match request {
+            HelperRequest::Attach { viewer_id } => (viewer_id, None),
+            HelperRequest::Renew(lease) => (lease.viewer_id, Some(lease.helper_id)),
+        };
+        let index = self
+            .0
+            .iter()
+            .position(|entry| entry.id == viewer_id && entry.expires > now)
+            .ok_or(Failure::NotFound)?;
+        let active = self.0[index]
+            .helper
+            .as_ref()
+            .filter(|helper| helper.expires > now);
+        match (expected, active) {
+            (Some(id), Some(helper)) if helper.id == id && helper.owner_id == owner_id => {}
+            (Some(_), _) => return Err(Failure::NotFound),
+            (None, Some(helper)) if helper.owner_id != owner_id => return Err(Failure::Busy),
+            (None, _) => {}
+        }
+        let expires = now + HELPER_LIFETIME;
+        if active.is_some() {
+            self.0[index]
+                .helper
+                .as_mut()
+                .expect("current helper")
+                .expires = expires;
+        } else {
+            let id = new_id()?;
+            for entry in &mut self.0 {
+                if entry
+                    .helper
+                    .as_ref()
+                    .is_some_and(|helper| helper.owner_id == owner_id)
+                {
+                    entry.helper = None;
+                }
+            }
+            self.0[index].helper = Some(Helper {
+                id,
+                owner_id,
+                owner,
+                expires,
+                live: Arc::default(),
+            });
+        }
+        let entry = &self.0[index];
+        let helper = entry.helper.as_ref().expect("assigned helper");
+        Ok(ActiveHelper {
+            lease: Lease {
+                helper_id: helper.id,
+                viewer_id,
+            },
+            expires: helper.expires.min(entry.expires),
+            live: helper.live.clone(),
+        })
+    }
+
+    pub(super) fn retain_helpers(
+        &mut self,
+        now: Instant,
+        mut current: impl FnMut(&HelperOwner) -> bool,
+    ) {
+        for entry in &mut self.0 {
+            if entry
+                .helper
+                .as_ref()
+                .is_some_and(|helper| helper.expires <= now || !current(&helper.owner))
+            {
+                entry.helper = None;
             }
         }
     }
@@ -133,9 +248,91 @@ mod tests {
     }
 
     #[test]
+    fn preview_helpers_expire_and_move_without_reviving_an_old_lease() {
+        let now = Instant::now();
+        let mut viewers: Viewers<_, u128> = Viewers::default();
+        let here = watching(viewers.apply(now, id(1), (), watch(target(2), 2)));
+        let there = watching(viewers.apply(now, id(3), (), watch(target(4), 4)));
+        let attach = |id| HelperRequest::Attach { viewer_id: id };
+        let first = viewers.update_helper(now, id(5), 5, attach(here)).unwrap();
+        let survivor = viewers.update_helper(now, id(6), 6, attach(there)).unwrap();
+        assert!(matches!(
+            viewers.update_helper(now, id(7), 7, attach(here)),
+            Err(Failure::Busy)
+        ));
+        assert!(matches!(
+            viewers.update_helper(now, id(7), 7, HelperRequest::Renew(first.lease)),
+            Err(Failure::NotFound)
+        ));
+        let almost = now + HELPER_LIFETIME - Duration::from_millis(1);
+        let extended = viewers
+            .update_helper(almost, id(5), 5, HelperRequest::Renew(first.lease))
+            .unwrap();
+        assert_eq!(extended.lease, first.lease);
+        let boundary = almost + HELPER_LIFETIME;
+        assert!(matches!(
+            viewers.update_helper(boundary, id(5), 5, HelperRequest::Renew(first.lease)),
+            Err(Failure::NotFound)
+        ));
+        // Cleanup also retires grants retained for a queued publication.
+        viewers.retain_helpers(boundary, |_| true);
+        assert!(first.live.while_open(|| ()).is_none());
+        assert!(survivor.live.while_open(|| ()).is_none());
+        let next = viewers
+            .update_helper(boundary, id(7), 7, attach(here))
+            .unwrap();
+        let moved = viewers
+            .update_helper(boundary, id(7), 7, attach(there))
+            .unwrap();
+        assert_ne!(next.lease.helper_id, moved.lease.helper_id);
+        assert!(next.live.while_open(|| ()).is_none());
+        assert!(moved.live.while_open(|| ()).is_some());
+        viewers.retain_current(boundary, |pane, _| pane == target(2));
+        assert!(moved.live.while_open(|| ()).is_none());
+        assert!(matches!(
+            viewers.update_helper(boundary, id(7), 7, attach(there)),
+            Err(Failure::NotFound)
+        ));
+    }
+
+    #[test]
+    fn preview_helper_capacity_is_bounded_by_the_viewer_capacity() {
+        let now = Instant::now();
+        let mut viewers: Viewers<_, ()> = Viewers::default();
+        let target = target(2);
+        for value in 1..=MAX_VIEWERS as u128 {
+            let viewer_id = watching(viewers.apply(now, id(99), (), watch(target, value)));
+            let ready = viewers
+                .update_helper(
+                    now,
+                    id(value + 100),
+                    (),
+                    HelperRequest::Attach { viewer_id },
+                )
+                .unwrap();
+            assert_eq!(ready.lease.viewer_id, viewer_id);
+        }
+        assert_eq!(
+            viewers.apply(now, id(99), (), watch(target, MAX_VIEWERS as u128 + 1)),
+            Err(Failure::Capacity)
+        );
+        assert!(matches!(
+            viewers.update_helper(
+                now,
+                id(500),
+                (),
+                HelperRequest::Attach { viewer_id: id(501) }
+            ),
+            Err(Failure::NotFound)
+        ));
+        viewers.retain_helpers(now, |_| false);
+        assert_eq!(viewers.list(now, target).len(), MAX_VIEWERS);
+    }
+
+    #[test]
     fn preview_viewers_share_view_ids_only_within_the_same_live_owner() {
         let now = Instant::now();
-        let mut viewers = Viewers::default();
+        let mut viewers: Viewers<_, ()> = Viewers::default();
         let current = watch(target(2), 7);
         let first = watching(viewers.apply(now, id(3), (), current));
         let second = watching(viewers.apply(now, id(4), (), current));
@@ -206,7 +403,7 @@ mod tests {
     #[test]
     fn preview_viewers_capacity_renewal_and_expiry_preserve_the_bounded_reply() {
         let now = Instant::now();
-        let mut viewers = Viewers::default();
+        let mut viewers: Viewers<_, ()> = Viewers::default();
         let target = target(2);
         let owner = id(3);
         let ids: Vec<_> = (1..=MAX_VIEWERS)

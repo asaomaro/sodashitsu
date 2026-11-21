@@ -37,6 +37,8 @@ mod pane_question_ws;
 mod pane_questions;
 #[path = "preview_fixture_backend.rs"]
 mod preview_fixture_backend;
+#[path = "preview_helper_ws.rs"]
+mod preview_helper_ws;
 #[path = "preview_viewers_ws.rs"]
 mod preview_viewers_ws;
 #[path = "preview_ws.rs"]
