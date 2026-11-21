@@ -150,6 +150,47 @@ async fn preview_app_socket_negotiates_and_preserves_full_text_and_binary_messag
     };
     assert_eq!(protocol, "selected");
     proof.unwrap().publish(|| ()).unwrap();
+    let lifetime = wire
+        .f
+        .server
+        .shared
+        .panes
+        .preview_socket
+        .lifetime_for_test(stream_id);
+    let boundary = lifetime.idle_boundary();
+    let unrelated = Socket::open(&wire.f, &wire.f.cookie).await;
+    assert!(matches!(
+        socket_call(
+            &wire.f,
+            &unrelated,
+            &wire.f.cookie,
+            protocol::Method::Read,
+            json!({"stream_id":stream_id})
+        )
+        .await,
+        Ok(Err(PreviewFailure::NotFound))
+    ));
+    assert_eq!(
+        lifetime.idle_deadline(),
+        boundary,
+        "rejected operation renewed the stream"
+    );
+    unrelated.close().await;
+    let (wait, proof) = control(
+        &wire,
+        protocol::Method::Read,
+        json!({"stream_id":stream_id}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(matches!(wait, protocol::Reply::Wait));
+    proof.unwrap().publish(|| ()).unwrap();
+    assert!(
+        lifetime.idle_deadline() > boundary + Duration::from_secs(20),
+        "valid app read did not renew the idle deadline"
+    );
+
     for (index, (bytes, binary)) in [
         ("preview 日本語".as_bytes().to_vec(), false),
         (vec![0, 255, 1], true),
@@ -168,6 +209,7 @@ async fn preview_app_socket_negotiates_and_preserves_full_text_and_binary_messag
             wire.owner.send_close().await;
         }
         let data = STANDARD.encode(bytes);
+        let before_write = lifetime.idle_boundary();
         let (reply, proof) = control(
             &wire,
             protocol::Method::Write,
@@ -180,6 +222,10 @@ async fn preview_app_socket_negotiates_and_preserves_full_text_and_binary_messag
         .unwrap();
         assert_eq!(reply.value(), json!({"written":true}));
         proof.unwrap().publish(|| ()).unwrap();
+        assert!(
+            lifetime.idle_deadline() > before_write + Duration::from_secs(20),
+            "successful app write did not renew the idle deadline"
+        );
         assert_eq!(
             relay_read(&wire, stream_id).await,
             json!({"kind":"data","data":data,"binary":binary})

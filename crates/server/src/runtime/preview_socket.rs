@@ -76,6 +76,11 @@ impl Manager {
         self.pool.contains(id).unwrap()
     }
 
+    #[cfg(test)]
+    pub(super) fn lifetime_for_test(&self, id: Uuid) -> Arc<Lifetime> {
+        self.streams.lock().unwrap()[&id].lifetime.clone()
+    }
+
     pub(super) fn new(pool: Pool) -> Self {
         Self {
             streams: Arc::default(),
