@@ -6,7 +6,7 @@ mod export;
 mod history;
 mod native_history;
 
-pub use export::{rewrite_verified_transfer, verify_transfer};
+pub use export::{rewrite_verified_transfer, verify_archived_transfer, verify_transfer};
 pub use history::ResumeRecord;
 pub use native_history::{NativeHistory, NativePresence, NativeTarget};
 

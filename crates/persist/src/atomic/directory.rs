@@ -112,15 +112,7 @@ impl<'parent, 'op> PreparedDirectory<'parent, 'op> {
             .sync_all()
             .map_err(|e| file::io(e, Stage::Prepare))?;
         self.verify()?;
-        let mut accepted = false;
-        accept(&mut || {
-            self.context.claim_commit()?;
-            accepted = true;
-            Ok(())
-        })?;
-        if !accepted {
-            return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
-        }
+        self.context.accept_commit(accept)?;
         verify_scope()?;
         self.verify()?;
 

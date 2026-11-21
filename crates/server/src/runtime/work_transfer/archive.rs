@@ -56,7 +56,7 @@ pub(super) fn save(
     area.sync_placement(context).map_err(project_error)
 }
 
-fn project_error(error: Error) -> persist::Error {
+pub(super) fn project_error(error: Error) -> persist::Error {
     let kind = match error {
         Error::Conflict | Error::NotFound => Kind::ParentChanged,
         Error::Unavailable => Kind::TimedOut,

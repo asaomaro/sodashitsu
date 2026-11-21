@@ -8,7 +8,7 @@ use sodashitsu_persist::{
 };
 use sodashitsu_protocol::{agent_report::Engine, agent_transfer::Manifest};
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     io::ErrorKind,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},

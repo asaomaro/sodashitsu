@@ -5,6 +5,7 @@ use sodashitsu_persist::{
     operation::Context,
 };
 use sodashitsu_protocol::{
+    agent_transfer::archive_name,
     pane_invocation::parse_id,
     work_memory::{FILE_COUNT, NAME_BYTES, Name, TEXT_BYTES},
 };
@@ -212,7 +213,7 @@ impl<'op> Area<'op> {
         self.chain.get(DEPTH)
     }
 
-    pub(super) fn uid(&self) -> u32 {
+    pub(in crate::runtime) fn uid(&self) -> u32 {
         self.uid
     }
 
@@ -256,6 +257,42 @@ impl<'op> Area<'op> {
             return Err(Error::Conflict);
         }
         staging.verify_current(context).map_err(io_error)
+    }
+
+    pub(in crate::runtime) fn open_handoff(
+        &self,
+        context: &'op Context,
+        id: Uuid,
+    ) -> Result<ParentDir<'op>> {
+        let parent = self.leaf().ok_or(Error::NotFound)?;
+        let name = archive_name(id);
+        let directory =
+            ParentDir::open_child(context, parent, Path::new(&name)).map_err(|error| {
+                if error.kind == Kind::Io(ErrorKind::NotFound) {
+                    Error::NotFound
+                } else {
+                    io_error(error)
+                }
+            })?;
+        self.verify_handoff(context, &directory, id)?;
+        Ok(directory)
+    }
+
+    pub(in crate::runtime) fn verify_handoff(
+        &self,
+        context: &Context,
+        directory: &ParentDir<'_>,
+        id: Uuid,
+    ) -> Result<()> {
+        self.verify(context)?;
+        let parent = self.leaf().ok_or(Error::NotFound)?;
+        let name = archive_name(id);
+        let current = metadata(context, parent, Path::new(&name))?.ok_or(Error::NotFound)?;
+        validate_dir(current, self.uid, DEPTH)?;
+        if current.identity != directory.identity() {
+            return Err(Error::Conflict);
+        }
+        directory.verify_current(context).map_err(io_error)
     }
 
     pub(in crate::runtime) fn sync_placement(&self, context: &Context) -> Result<()> {

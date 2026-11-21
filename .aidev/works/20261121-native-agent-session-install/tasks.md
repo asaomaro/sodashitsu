@@ -21,7 +21,7 @@
       依存: T1
       AC: AC1, AC3
       点検: ファイル範囲と上限を独立点検。既定／設定Claudeと過去・保管Codex、大小文字、打切り、不在の確証不能、列挙中の同一性とディレクトリーの変更、ライブなリンクを別々に検査する。UTC日付を固定し、空白・非ASCII・不正環境値・200バイトちょうどと201バイトで受理・拒否を観測する。既存パスのスキャンをアーカイブからのリンク拒否と区別する。
-- [ ] T4: エンジン履歴を非上書きで配置できるストリーム準備と公開受付を用意する。
+- [x] T4: エンジン履歴を非上書きで配置できるストリーム準備と公開受付を用意する。
       対象: `crates/persist/src/{atomic.rs,atomic/directory.rs,operation.rs}`、 `runtime/work_binding/memory/directory.rs` と新規の標準履歴登録実装。 [物理公開](architecture.md#状態競合)
       依存: T2, T3
       AC: AC1, AC3, AC4

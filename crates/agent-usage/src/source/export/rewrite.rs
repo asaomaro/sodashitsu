@@ -17,15 +17,34 @@ pub fn rewrite_verified_transfer(
     folder: &str,
     destination: &mut impl Write,
 ) -> Result<()> {
-    if input.metadata().len != manifest.bytes || !(1..=TRANSCRIPT_BYTES).contains(&manifest.bytes) {
-        return Err(invalid_record());
-    }
     let quoted = serde_json::value::to_raw_value(folder).map_err(|_| invalid_record())?;
     let mut output = Output {
         context,
         writer: destination,
         remaining: NATIVE_BYTES,
     };
+    scan_archived(context, input, manifest, |line| {
+        rewrite_line(line, manifest.engine, &quoted, &mut output)
+    })
+}
+
+pub fn verify_archived_transfer(
+    context: &Context,
+    input: &BoundedFile<'_>,
+    manifest: &Manifest,
+) -> Result<()> {
+    scan_archived(context, input, manifest, |_| Ok(()))
+}
+
+fn scan_archived(
+    context: &Context,
+    input: &BoundedFile<'_>,
+    manifest: &Manifest,
+    accept: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    if input.metadata().len != manifest.bytes || !(1..=TRANSCRIPT_BYTES).contains(&manifest.bytes) {
+        return Err(invalid_record());
+    }
     let id = manifest.session_id.to_string();
     let mut transcript = Transcript::new(manifest.engine, &id);
     let incomplete = scan(
@@ -33,7 +52,7 @@ pub fn rewrite_verified_transfer(
         manifest.bytes,
         &mut transcript,
         |offset, size| input.read_window_stable(context, offset, size),
-        |line| rewrite_line(line, manifest.engine, &quoted, &mut output),
+        accept,
     )?;
     if incomplete || manifest.sha256 != <[u8; 32]>::from(transcript.hash.finalize()) {
         return Err(invalid_record());

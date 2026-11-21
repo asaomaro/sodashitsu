@@ -1,6 +1,7 @@
 //! Own complete agent snapshots and their real I/O through cancellation.
 mod archive;
 mod import;
+mod native;
 use super::{
     Error, agents,
     bridge::realm::WeakActor,

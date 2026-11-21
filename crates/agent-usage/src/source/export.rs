@@ -1,7 +1,7 @@
 //! Capture complete lines from the exact source that the current pane reports.
 mod rewrite;
 use super::{BoundedFile, FileType, ParentDir, ReadPolicy, Record, Sources, current_uid};
-pub use rewrite::rewrite_verified_transfer;
+pub use rewrite::{rewrite_verified_transfer, verify_archived_transfer};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};

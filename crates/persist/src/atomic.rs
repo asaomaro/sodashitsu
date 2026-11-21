@@ -21,7 +21,7 @@ mod linux {
     use super::*;
     use crate::{
         Error, Kind, Stage, TargetEffect,
-        file::{self, BoundedFile, Identity, ReadPolicy},
+        file::{self, BoundedFile, Identity, Metadata, ReadPolicy},
     };
     use nix::{
         fcntl::{AtFlags, OFlag},
@@ -100,6 +100,7 @@ mod linux {
         data_identity: Option<Identity>,
         data_moved: bool,
         cleaned: bool,
+        report_drop_failure: bool,
     }
     impl<'op> Temporary<'op> {
         fn create(context: &'op Context, parent: &'op ParentDir<'op>) -> Result<Self> {
@@ -114,6 +115,7 @@ mod linux {
                 data_identity: None,
                 data_moved: false,
                 cleaned: false,
+                report_drop_failure: true,
             };
             context.ensure_live()?;
             let fd = nix::fcntl::openat(
@@ -153,6 +155,60 @@ mod linux {
             }
             Ok(())
         }
+        fn rename(
+            &mut self,
+            context: &Context,
+            destination: &ParentDir<'_>,
+            target: &Path,
+            mode: CommitMode,
+            report_unsupported_create: bool,
+        ) -> Result<()> {
+            let previously_none = context.possible_replacement();
+            let result = match mode {
+                CommitMode::Replace => nix::fcntl::renameat(
+                    &self.directory,
+                    Path::new(DATA),
+                    &destination.file,
+                    target,
+                ),
+                CommitMode::CreateOnly => {
+                    #[cfg(target_env = "gnu")]
+                    {
+                        nix::fcntl::renameat2(
+                            &self.directory,
+                            Path::new(DATA),
+                            &destination.file,
+                            target,
+                            nix::fcntl::RenameFlags::RENAME_NOREPLACE,
+                        )
+                    }
+                    #[cfg(not(target_env = "gnu"))]
+                    {
+                        Err(nix::errno::Errno::ENOSYS)
+                    }
+                }
+            };
+            match result {
+                Ok(()) => {}
+                Err(nix::errno::Errno::EEXIST) if mode == CommitMode::CreateOnly => {
+                    context.no_replacement(previously_none);
+                    return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
+                }
+                Err(nix::errno::Errno::EXDEV) => {
+                    context.no_replacement(previously_none);
+                    return Err(Error::new(Kind::Unsupported, Stage::Commit));
+                }
+                Err(error) if report_unsupported_create && unsupported_noreplace(error) => {
+                    context.no_replacement(previously_none);
+                    return Err(Error::new(Kind::Unsupported, Stage::Commit));
+                }
+                Err(e) => return Err(os(e, Stage::Commit)),
+            }
+            self.data_moved = true;
+            context.set_effect(TargetEffect::Replaced);
+            Ok(())
+        }
+
         fn cleanup(&mut self) -> Result<()> {
             if self.cleaned {
                 return Ok(());
@@ -178,6 +234,11 @@ mod linux {
             self.cleaned = true;
             Ok(())
         }
+    }
+
+    fn unsupported_noreplace(error: nix::errno::Errno) -> bool {
+        use nix::errno::Errno;
+        matches!(error, Errno::ENOSYS | Errno::EINVAL | Errno::EOPNOTSUPP)
     }
 
     /// Reclaim an unfinished write in an exclusively owned, private namespace.
@@ -251,11 +312,98 @@ mod linux {
     }
     impl Drop for Temporary<'_> {
         fn drop(&mut self) {
-            if let Err(e) = self.cleanup() {
+            if let Err(e) = self.cleanup()
+                && self.report_drop_failure
+            {
                 self.context.cleanup_failed(e.os_code);
             }
         }
     }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StreamPlacement {
+        Placed { cleanup_incomplete: bool },
+        Existing,
+        Unsupported,
+    }
+
+    /// A privately written, synchronized file whose create-only placement
+    /// is accepted by a caller's current authority.
+    pub struct PreparedStream<'op> {
+        temporary: Temporary<'op>,
+        target: PathBuf,
+        expected: Metadata,
+    }
+
+    impl<'op> PreparedStream<'op> {
+        pub fn prepare(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            target: &Path,
+            content: impl FnOnce(&mut File) -> Result<()>,
+        ) -> Result<Self> {
+            file::basename(target)?;
+            let mut temporary = Temporary::create(context, parent)?;
+            let data = temporary.data.as_mut().expect("private staged file");
+            content(data)?;
+            context.ensure_live()?;
+            data.sync_all()
+                .map_err(|error| file::io(error, Stage::Prepare))?;
+            let expected = file::descriptor_metadata(data)?;
+            if expected.links != 1
+                || expected.uid != file::current_uid()?
+                || expected.mode & 0o7777 != 0o600
+            {
+                return Err(Error::new(Kind::Permissions, Stage::Prepare));
+            }
+            Ok(Self {
+                temporary,
+                target: target.to_owned(),
+                expected,
+            })
+        }
+
+        pub fn publish(
+            mut self,
+            context: &Context,
+            accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+            final_check: impl FnOnce() -> Result<()>,
+        ) -> Result<StreamPlacement> {
+            if !cfg!(target_env = "gnu") {
+                return Err(Error::new(Kind::Unsupported, Stage::Commit));
+            }
+            self.verify(context)?;
+            context.accept_commit(accept)?;
+            final_check()?;
+            self.verify(context)?;
+            match self.temporary.rename(
+                context,
+                self.temporary.parent,
+                &self.target,
+                CommitMode::CreateOnly,
+                true,
+            ) {
+                Ok(()) => {
+                    self.temporary.report_drop_failure = false;
+                    Ok(StreamPlacement::Placed {
+                        cleanup_incomplete: self.temporary.cleanup().is_err(),
+                    })
+                }
+                Err(error) if error.kind == Kind::ConditionChanged => Ok(StreamPlacement::Existing),
+                Err(error) if error.kind == Kind::Unsupported => Ok(StreamPlacement::Unsupported),
+                Err(error) => Err(error),
+            }
+        }
+
+        fn verify(&self, context: &Context) -> Result<()> {
+            self.temporary.verify(context)?;
+            let file = self.temporary.data.as_ref().expect("private staged file");
+            if file::descriptor_metadata(file)? != self.expected {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Commit));
+            }
+            Ok(())
+        }
+    }
+
     pub struct PreparedWrite<'op> {
         temporary: Temporary<'op>,
         destination: &'op ParentDir<'op>,
@@ -412,49 +560,11 @@ mod linux {
                     lease.verify_for(context, self.destination, &self.target)?;
                 }
                 final_check()?;
-                let previously_none = context.possible_replacement();
-                let result = match mode {
-                    CommitMode::Replace => nix::fcntl::renameat(
-                        &self.temporary.directory,
-                        Path::new(DATA),
-                        &self.destination.file,
-                        &self.target,
-                    ),
-                    CommitMode::CreateOnly => {
-                        #[cfg(target_env = "gnu")]
-                        {
-                            nix::fcntl::renameat2(
-                                &self.temporary.directory,
-                                Path::new(DATA),
-                                &self.destination.file,
-                                &self.target,
-                                nix::fcntl::RenameFlags::RENAME_NOREPLACE,
-                            )
-                        }
-                        #[cfg(not(target_env = "gnu"))]
-                        {
-                            Err(nix::errno::Errno::ENOSYS)
-                        }
-                    }
-                };
-                match result {
-                    Ok(()) => {}
-                    Err(nix::errno::Errno::EEXIST) if mode == CommitMode::CreateOnly => {
-                        context.no_replacement(previously_none);
-                        return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
-                    }
-                    Err(nix::errno::Errno::EXDEV) => {
-                        context.no_replacement(previously_none);
-                        return Err(Error::new(Kind::Unsupported, Stage::Commit));
-                    }
-                    Err(e) => return Err(os(e, Stage::Commit)),
-                }
-                self.temporary.data_moved = true;
-                context.set_effect(TargetEffect::Replaced);
-                let cleanup = self.temporary.cleanup();
-                if let Err(e) = cleanup {
-                    context.cleanup_failed(e.os_code);
-                    return Err(e);
+                self.temporary
+                    .rename(context, self.destination, &self.target, mode, false)?;
+                if let Err(error) = self.temporary.cleanup() {
+                    context.cleanup_failed(error.os_code);
+                    return Err(error);
                 }
                 Ok(AtomicReport {
                     replaced: true,
@@ -515,7 +625,7 @@ mod linux {
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::{PreparedWrite, reclaim_staging};
+pub use linux::{PreparedStream, PreparedWrite, StreamPlacement, reclaim_staging};
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{identity_at, os, random_name};
 #[cfg(not(target_os = "linux"))]

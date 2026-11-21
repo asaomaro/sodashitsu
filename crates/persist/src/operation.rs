@@ -242,7 +242,26 @@ impl Context {
         self.claim_commit()?;
         work()
     }
-    pub(crate) fn claim_commit(&self) -> Result<()> {
+    #[cfg(feature = "io")]
+    pub(crate) fn accept_commit(
+        &self,
+        accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+    ) -> Result<()> {
+        self.ensure_live()?;
+        let mut accepted = false;
+        accept(&mut || {
+            self.claim_commit()?;
+            accepted = true;
+            Ok(())
+        })?;
+        if accepted {
+            Ok(())
+        } else {
+            Err(Error::new(Kind::ConditionChanged, Stage::Commit))
+        }
+    }
+
+    fn claim_commit(&self) -> Result<()> {
         let _guard = self.state.wake.lock().unwrap_or_else(|p| p.into_inner());
         if self.state.status() == PREPARING && Instant::now() >= self.state.deadline {
             self.state.status.store(TIMED_OUT, Ordering::Release);

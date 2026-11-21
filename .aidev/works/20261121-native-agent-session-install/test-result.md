@@ -102,3 +102,7 @@ error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ```
 
 修正後のagent-usageは55件成功。既定/設定Claudeと過去/保管Codex、UTC名、UnicodeのPJ名と200/201バイトの境界、不正な明示先、リンク、経路予算、観測済みの子や未存在ルートへの途中追加、物理ルート交換を確認した。
+
+## T4 非上書き配置
+
+`cargo test --offline --locked -p sodashitsu-server --lib runtime::work_transfer::native::tests` の6件が成功。受領原文を維持した両エンジンの登録、別PJの先行履歴の再確認、最終名の先行内容の保持、履歴祖先・ステージ・原文の受付後の交換、履歴探索とアーカイブのリンクの異なる扱いを検証した。配置後の同期失敗では実ファイルが残り、ステージ内の他者のファイルによって掃除だけ失敗したときは、そのファイルを残して同期へ進んだ。
