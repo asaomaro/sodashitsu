@@ -228,11 +228,12 @@ pub(crate) fn open_relative(
     }
 }
 
-fn open_exact_directory(context: &Context, path: &Path) -> Result<File> {
+fn open_exact_directory(context: &Context, path: &Path, allow_parents: bool) -> Result<File> {
     #[cfg(target_os = "linux")]
-    return walk_exact_directory(path, || context.ensure_live());
+    return walk_exact_directory(path, allow_parents, || context.ensure_live());
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = allow_parents;
         absolute(path)?;
         supported(context)?;
         Err(error(Kind::Unsupported, Stage::Open))
@@ -240,7 +241,11 @@ fn open_exact_directory(context: &Context, path: &Path) -> Result<File> {
 }
 
 #[cfg(target_os = "linux")]
-fn walk_exact_directory(path: &Path, check: impl Fn() -> Result<()>) -> Result<File> {
+fn walk_exact_directory(
+    path: &Path,
+    allow_parents: bool,
+    check: impl Fn() -> Result<()>,
+) -> Result<File> {
     use nix::{
         fcntl::{OFlag, open, openat},
         sys::stat::Mode,
@@ -260,8 +265,10 @@ fn walk_exact_directory(path: &Path, check: impl Fn() -> Result<()>) -> Result<F
     let mut names = path.components().peekable();
     names.next();
     while let Some(component) = names.next() {
-        let Component::Normal(name) = component else {
-            return Err(error(Kind::InvalidPath, Stage::Open));
+        let name = match component {
+            Component::Normal(name) => name,
+            Component::ParentDir if allow_parents => std::ffi::OsStr::new(".."),
+            _ => return Err(error(Kind::InvalidPath, Stage::Open)),
         };
         let access = if names.peek().is_some() {
             OFlag::O_PATH
@@ -277,6 +284,20 @@ fn walk_exact_directory(path: &Path, check: impl Fn() -> Result<()>) -> Result<F
     Ok(directory)
 }
 
+fn directory_path(file: &File) -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+            .map_err(|error| io(error, Stage::Stat))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        Err(error(Kind::Unsupported, Stage::Open))
+    }
+}
+
 /// Recheck proof of a named file immediately before using it on an already
 /// owned blocking worker. Open each directory and the entry without links.
 #[cfg(target_os = "linux")]
@@ -290,7 +311,7 @@ pub fn verify_exact_entry(
 
     basename(name)?;
     let open_directory = || {
-        let parent = walk_exact_directory(path, || Ok(()))?;
+        let parent = walk_exact_directory(path, false, || Ok(()))?;
         let metadata = descriptor_metadata(&parent)?;
         if metadata.identity != directory {
             return Err(error(Kind::ParentChanged, Stage::Stat));
@@ -484,6 +505,13 @@ pub(crate) fn read_bounded(
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PathResolution {
+    Canonical,
+    Exact,
+    ExactWithParents,
+}
+
 /// Canonical parent pinned by an open directory descriptor. Paths are redacted in Debug.
 pub struct ParentDir<'op> {
     pub(crate) file: File,
@@ -492,7 +520,7 @@ pub struct ParentDir<'op> {
     canonical: PathBuf,
     identity: Identity,
     policy: DirectoryPolicy,
-    exact: bool,
+    resolution: PathResolution,
     invalidation: Option<&'op AtomicBool>,
 }
 impl std::fmt::Debug for ParentDir<'_> {
@@ -598,7 +626,7 @@ impl<'op> ParentDir<'op> {
             canonical: parent.canonical.join(name),
             identity: meta.identity,
             policy: parent.policy,
-            exact: parent.exact,
+            resolution: parent.resolution,
             invalidation,
         };
         before_child_check();
@@ -646,7 +674,7 @@ impl<'op> ParentDir<'op> {
             canonical: self.canonical.clone(),
             identity: self.identity,
             policy: self.policy,
-            exact: self.exact,
+            resolution: self.resolution,
             invalidation: self.invalidation,
         })
     }
@@ -683,13 +711,21 @@ impl<'op> ParentDir<'op> {
 
     fn verify_identity(&self, context: &Context) -> Result<()> {
         check_context(self.context, context)?;
-        let file = if self.exact {
-            open_exact_directory(context, &self.logical)?
-        } else {
-            if canonicalize(context, &self.logical)? != self.canonical {
-                return Err(error(Kind::ParentChanged, Stage::Stat));
+        let file = match self.resolution {
+            PathResolution::Exact => open_exact_directory(context, &self.logical, false)?,
+            PathResolution::ExactWithParents => {
+                let file = open_exact_directory(context, &self.logical, true)?;
+                if directory_path(&file)? != self.canonical {
+                    return Err(error(Kind::ParentChanged, Stage::Stat));
+                }
+                file
             }
-            open_path(context, &self.canonical, true)?
+            PathResolution::Canonical => {
+                if canonicalize(context, &self.logical)? != self.canonical {
+                    return Err(error(Kind::ParentChanged, Stage::Stat));
+                }
+                open_path(context, &self.canonical, true)?
+            }
         };
         context.ensure_live()?;
         let meta = descriptor_metadata(&file)?;

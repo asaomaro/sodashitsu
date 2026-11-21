@@ -105,7 +105,14 @@ impl<'op> ParentDir<'op> {
     ) -> Result<Self> {
         let canonical = canonicalize(context, path)?;
         let file = open_path(context, &canonical, true)?;
-        Self::from_directory(context, path, canonical, file, policy, false)
+        Self::from_directory(
+            context,
+            path,
+            canonical,
+            file,
+            policy,
+            PathResolution::Canonical,
+        )
     }
 
     /// Open the configured name directly and verify the resulting descriptor.
@@ -127,10 +134,8 @@ impl<'op> ParentDir<'op> {
             fcntl::{OFlag, open},
             sys::stat::Mode,
         };
-        use std::os::fd::AsRawFd;
-
         check_context(self.context, context)?;
-        if self.exact {
+        if self.resolution != PathResolution::Canonical {
             return Err(error(Kind::InvalidPath, Stage::Open));
         }
         let changed = || error(Kind::ParentChanged, Stage::Stat);
@@ -157,8 +162,7 @@ impl<'op> ParentDir<'op> {
         }
         // The pinned canonical path has already passed the caller's path
         // policy. Inspect the descriptor's path to preserve that policy.
-        let canonical = std::fs::read_link(format!("/proc/self/fd/{}", current.as_raw_fd()))
-            .map_err(|error| io(error, Stage::Stat))?;
+        let canonical = directory_path(&current)?;
         if canonical != self.canonical {
             return Err(changed());
         }
@@ -167,17 +171,34 @@ impl<'op> ParentDir<'op> {
 
     /// Open a private absolute directory without following any symlink.
     pub fn open_exact(context: &'op Context, path: &Path) -> Result<Self> {
-        Self::open_exact_with_policy(context, path, DirectoryPolicy::private()?)
+        let file = open_exact_directory(context, path, false)?;
+        Self::from_directory(
+            context,
+            path,
+            path.to_owned(),
+            file,
+            DirectoryPolicy::private()?,
+            PathResolution::Exact,
+        )
     }
 
-    /// Open a literal absolute directory with the caller's access policy.
+    /// Open a configured absolute directory without following symlinks.
+    /// Parent components follow the verified descriptor's parent.
     pub fn open_exact_with_policy(
         context: &'op Context,
         path: &Path,
         policy: DirectoryPolicy,
     ) -> Result<Self> {
-        let file = open_exact_directory(context, path)?;
-        Self::from_directory(context, path, path.to_owned(), file, policy, true)
+        let file = open_exact_directory(context, path, true)?;
+        let canonical = directory_path(&file)?;
+        Self::from_directory(
+            context,
+            path,
+            canonical,
+            file,
+            policy,
+            PathResolution::ExactWithParents,
+        )
     }
 
     fn from_directory(
@@ -186,7 +207,7 @@ impl<'op> ParentDir<'op> {
         canonical: PathBuf,
         file: File,
         policy: DirectoryPolicy,
-        exact: bool,
+        resolution: PathResolution,
     ) -> Result<Self> {
         context.ensure_live()?;
         let meta = descriptor_metadata(&file)?;
@@ -201,7 +222,7 @@ impl<'op> ParentDir<'op> {
             canonical,
             identity: meta.identity,
             policy,
-            exact,
+            resolution,
             invalidation: None,
         };
         parent.verify_current(context)?;

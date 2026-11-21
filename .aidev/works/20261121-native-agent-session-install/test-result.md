@@ -222,3 +222,42 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後は同じコマンドで29件成功。設定PJの末尾と途中のリンク、受付後に同じ実PJへ向くリンクへの交換、読取り可能だが書込み不可の実ディレクトリーを検証した。受領原文と新規履歴0件を確認した。
+
+## 最終レビュー差し戻し後の起動確認
+
+`2a41ff20` を別作業ツリーで検証。agent-usage 58件、persist 72件とcompile-fail 2件、protocol 84件、登録WS 7件、転送24件、workspace-files 80件、作業先固定17件、合計344件が成功。実OpenSSHと整形を含む起動確認8本が成功した。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-install
+ok isolated OpenSSH: Claude and Codex installed only on B; A and B receipt bytes unchanged
+ok isolated OpenSSH: disconnect-before; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: change-project; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: disconnect-after; selected B settles with 1 history and intact receipt
+smoke: pass (exit 0, 8 本)
+```
+
+このラウンドの生出力は `/tmp/soda-native-install-r1-exact-smoke.log`。失敗は発生していない。
+
+## T11 設定PJ内の親要素
+
+固定した通常ディレクトリーを通る `checkout/../project` は、修正前の `cargo test --offline --locked -p sodashitsu-server --lib installation_preserves_configured_parent_components` で拒否された。
+
+```text
+---- runtime::panes::hub::topology::tests::reports::import_ws::native_install::installation_preserves_configured_parent_components_without_skipping_links stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::import_ws::native_install::installation_preserves_configured_parent_components_without_skipping_links' (1465455) panicked at crates/server/src/runtime/panes/tests/agent_import_ws/native_install.rs:265:13:
+assertion `left == right` failed: {"error":{"code":"agent_changed"},"id":5}
+  left: Null
+ right: "installed"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::import_ws::native_install::installation_preserves_configured_parent_components_without_skipping_links
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 999 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+修正後の登録WSは8件成功。通常の `checkout/../project` は設定済みの同じPJとして履歴に登録でき、`alias/../project` 中のリンクは拒否された。両方の受領原文を確認した。

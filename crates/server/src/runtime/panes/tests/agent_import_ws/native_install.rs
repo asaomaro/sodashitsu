@@ -30,6 +30,21 @@ fn read_receipt(project: &Path, directory: &str) -> Vec<u8> {
     fs::read(project.join(directory).join("transcript.jsonl")).unwrap()
 }
 
+fn configure_project(f: &AgentHttpFixture, path: &Path) {
+    let shared = &f.server.shared;
+    let source = shared.panes.source();
+    let previous = source.current().unwrap();
+    let mut next = previous.snapshot().clone();
+    next.workspaces[0].project_dir = Some(path.to_str().unwrap().to_owned());
+    source
+        .publish_fixture(
+            &previous,
+            Arc::new(sodashitsu_domain::SessionDocument::new(next).unwrap()),
+            &shared.clients,
+        )
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ws_registers_history_without_starting_a_run_and_resume_uses_its_own_real_pty() {
     let f = AgentHttpFixture::with_spaced_project().await;
@@ -212,23 +227,53 @@ async fn installation_rejects_links_in_the_configured_project_path() {
             link
         };
         assert_eq!(read_receipt(&configured, &directory), record);
-        let shared = &f.server.shared;
-        let source = shared.panes.source();
-        let previous = source.current().unwrap();
-        let mut next = previous.snapshot().clone();
-        let configured = configured.to_str().unwrap();
-        next.workspaces[0].project_dir = Some(configured.to_owned());
-        source
-            .publish_fixture(
-                &previous,
-                Arc::new(sodashitsu_domain::SessionDocument::new(next).unwrap()),
-                &shared.clients,
-            )
-            .unwrap();
+        configure_project(&f, &configured);
         request["expected_folder"] = json!(configured);
         failed(ws.call(INSTALL, Some(request)).await, "agent_not_found");
         assert_eq!(histories(&home), 0);
         assert_eq!(read_receipt(&real, &directory), record);
+        ws.close().await;
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installation_preserves_configured_parent_components_without_skipping_links() {
+    for link in [false, true] {
+        let f = AgentHttpFixture::with_nested_project().await;
+        let home = engine_home(&f);
+        let checkpoint = f.root.join("checkout");
+        fs::create_dir(&checkpoint).unwrap();
+        let from = if link {
+            let alias = f.root.join("alias");
+            std::os::unix::fs::symlink(&checkpoint, &alias).unwrap();
+            alias
+        } else {
+            checkpoint
+        };
+        let configured = from.join("../project");
+        configure_project(&f, &configured);
+        let record = transcript("codex");
+        let mut request = params(&f, "codex", &record);
+        request["expected_folder"] = json!(configured);
+        let mut ws = Socket::open(&f, &f.cookie).await;
+        let (request, directory) = receipt(&mut ws, request, "codex", &record).await;
+        let outcome = ws.call(INSTALL, Some(request)).await;
+        if link {
+            failed(outcome, "agent_not_found");
+        } else {
+            assert_eq!(outcome["result"]["status"], "installed", "{outcome}");
+            let listed = ws
+                .call("agent_sessions", Some(json!({"kind":"codex"})))
+                .await;
+            assert_eq!(
+                listed["result"]["sessions"][0]["cwd"],
+                json!(configured),
+                "{listed}"
+            );
+        }
+        assert_eq!(histories(&home), usize::from(!link));
+        assert_eq!(read_receipt(&configured, &directory), record);
         ws.close().await;
         f.finish().await;
     }
