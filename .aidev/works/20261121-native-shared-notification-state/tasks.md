@@ -21,7 +21,7 @@
       依存: T1, T2
       AC: AC1, AC2, AC3
       独立点検で2本の通常WSの現行IDの一致、接続あたり購読一つ、更新キュー8件、同時更新と後着先送りの順、保存成功後の更新応答とイベント、置換前失敗のエラーと旧版を確認する。Hubの受理直前に切断した要求は保存も配信も発生せず、受理直後に元WSを閉じてから保存を解放すると、別の接続と保存ファイルで元IDだけが1件確定する。保持境界と再接続で確定版を受け、購読中の遅い受信者を確定済みの最新値に合流させる。
-- [ ] T4 · 隔離配布版で実PTY・CLI・2本の通常WSと復元を受け入れる。
+- [x] T4 · 隔離配布版で実PTY・CLI・2本の通常WSと復元を受け入れる。
       対象は `scripts/smoke --notification-state`、`scripts/machine_question_fixture.py::workspace`、`scripts/smoke_web_preview_registration.py::cli_in_pane` の実PTY内コマンドと `scripts/smoke_agent_extra_detection.py::with_socket` の通常WSを参照する隔離試験、利用文書。 [A1・A3](research.md#実装と検証のアンカー)
       依存: T2, T3
       AC: AC1, AC2, AC3
