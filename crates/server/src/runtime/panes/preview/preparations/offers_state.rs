@@ -5,6 +5,7 @@ use super::{
 };
 use offers::{Endpoint, Reply, Request, Status, Summary, ViewRequest};
 use std::time::Duration;
+use tokio::sync::watch;
 
 pub(super) enum Stage {
     Queued,
@@ -13,13 +14,19 @@ pub(super) enum Stage {
 }
 
 pub(super) struct Offer {
-    endpoint: Endpoint,
-    expires: Instant,
-    accepted: bool,
+    pub(super) endpoint: Endpoint,
+    pub(super) expires: Instant,
+    pub(super) accepted: watch::Sender<bool>,
+}
+
+impl Offer {
+    fn is_accepted(&self) -> bool {
+        *self.accepted.borrow()
+    }
 }
 
 impl Stage {
-    fn offer(&self) -> Option<&Offer> {
+    pub(super) fn offer(&self) -> Option<&Offer> {
         match self {
             Self::Offered(offer) => Some(offer),
             _ => None,
@@ -27,14 +34,14 @@ impl Stage {
     }
 
     pub(super) fn accepted(&self) -> bool {
-        self.offer().is_some_and(|offer| offer.accepted)
+        self.offer().is_some_and(Offer::is_accepted)
     }
 }
 
 impl<Owner> Entry<Owner> {
     pub(super) fn deadline(&self) -> Instant {
         match self.state.offer() {
-            Some(offer) if offer.accepted => offer.expires,
+            Some(offer) if offer.is_accepted() => offer.expires,
             Some(offer) => offer.expires.min(self.expires),
             None => self.expires,
         }
@@ -143,9 +150,9 @@ enum OfferEffect {
 impl Entry<BoundOwners> {
     fn offer_summary(&self) -> Option<Summary> {
         let offer = self.state.offer()?;
-        self.proof(!offer.accepted)
+        self.proof(!offer.is_accepted())
             .publish(|| {
-                let status = if offer.accepted {
+                let status = if offer.is_accepted() {
                     Status::ViewOpened
                 } else {
                     Status::Ready
@@ -198,7 +205,7 @@ impl<Owner> Entry<Owner> {
                 self.state = Stage::Offered(Offer {
                     endpoint: endpoint.clone(),
                     expires,
-                    accepted: false,
+                    accepted: watch::channel(false).0,
                 });
                 OfferEffect::Reply(Reply::Ready)
             }
@@ -215,7 +222,9 @@ impl<Owner> Entry<Owner> {
                 let Stage::Offered(offer) = &mut self.state else {
                     return Ok(Err(Failure::NotFound));
                 };
-                offer.accepted = true;
+                offer
+                    .accepted
+                    .send_if_modified(|accepted| !std::mem::replace(accepted, true));
                 OfferEffect::Reply(Reply::Accepted(self.id))
             }
             Request::Status { .. } => OfferEffect::Reply(Reply::Status {
@@ -296,7 +305,7 @@ mod tests {
             entry.state = Stage::Offered(Offer {
                 endpoint: endpoint(),
                 expires: deadline,
-                accepted: false,
+                accepted: watch::channel(false).0,
             });
             let view = ViewRequest {
                 viewer_id: lease.viewer_id,

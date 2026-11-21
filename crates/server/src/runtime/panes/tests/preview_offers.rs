@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-async fn offer(
+pub(super) async fn offer(
     f: &AgentHttpFixture,
     socket: &Socket,
     cookie: &str,

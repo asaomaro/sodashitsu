@@ -2,7 +2,9 @@ use super::{
     model::{Environment, Shared, State, SystemEnvironment},
     *,
 };
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::Mutex;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use uuid::Uuid;
 #[derive(Clone, Debug, Default)]
@@ -107,9 +109,7 @@ impl AuthService {
     ) -> Result<Self> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| Error::NoRuntime)?;
         let (sender, receiver) = mpsc::channel(MAX_AUTH_INTENTS);
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State::new()),
-        });
+        let shared = Arc::new(Shared::new(State::new()));
         let slots = Arc::new(Semaphore::new(MAX_AUTH_INTENTS));
         let handle = Self(Arc::new(Inner {
             sender,
@@ -190,6 +190,10 @@ impl AuthService {
             _permit: permit,
         });
         drop(state);
+        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        if resetting {
+            self.0.shared.memo_invalidated.send_replace(());
+        }
         Ok(Operation {
             receiver: receive,
             complete: false,
@@ -232,6 +236,12 @@ impl AuthService {
     pub(crate) fn session_last_seen_for_test(&self, secret: &Secret) -> Option<u64> {
         let state = self.0.shared.state.lock().ok()?;
         state.memo.get(&verifier(secret)).map(|memo| memo.last_seen)
+    }
+
+    /// Wake active IO when the in-memory authority disappears before disk save.
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub(crate) fn memo_invalidations(&self) -> tokio::sync::watch::Receiver<()> {
+        self.0.shared.memo_invalidated.subscribe()
     }
 
     /// Cleanup observation only: no grant, session touch, or live-secret tracking.

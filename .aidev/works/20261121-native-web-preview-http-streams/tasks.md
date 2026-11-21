@@ -5,7 +5,7 @@
       依存: なし
       AC: AC1, AC2
       正例は `/echo?fixture=1`。絶対URL、`//`、不正なBase64パディング、余分なホスト・ポート欄を拒否する。32KiBの書込み、256KiBの読取り、ヘッダー32KiBと最大パスをRPCエンベロープまで含めて独立点検する。
-- [ ] T2 · 現行依頼のHTTP転送と寿命を実装する。
+- [x] T2 · 現行依頼のHTTP転送と寿命を実装する。
       対象: `runtime/panes/preview/preparations/offers_state.rs`、`runtime/machines/proxy.rs::request_once` を参照するHTTP/1の新規処理。
       依存: T1
       AC: AC1, AC2, AC3

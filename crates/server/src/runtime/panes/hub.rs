@@ -846,6 +846,13 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::PreviewTransfer(request, reply) => {
+                if !reply.is_closed() {
+                    self.retain_preview_viewers();
+                    let _ = reply.send(self.preview.authorize_http(request));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::ProjectInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()

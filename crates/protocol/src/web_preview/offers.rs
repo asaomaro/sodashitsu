@@ -74,6 +74,10 @@ impl Endpoint {
         })
     }
 
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
     pub fn expires_at_ms(&self) -> u64 {
         self.expires_at_ms
     }

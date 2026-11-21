@@ -72,7 +72,7 @@ struct Entry {
     verifier: Verifier,
     cancelled: watch::Sender<bool>,
     #[cfg(target_os = "linux")]
-    preview_closing: bool,
+    preview_closing: watch::Sender<bool>,
 }
 struct State {
     status: Status,
@@ -207,7 +207,7 @@ impl Clients {
                 verifier: verifier(&secret),
                 cancelled,
                 #[cfg(target_os = "linux")]
-                preview_closing: false,
+                preview_closing: watch::channel(false).0,
             },
         );
         Ok(ClientLease {
@@ -359,7 +359,7 @@ impl ConnectionGrant {
                 .iter()
                 .map(|(grant, _)| {
                     let entry = grant.entry(&state)?;
-                    if entry.preview_closing {
+                    if *entry.preview_closing.borrow() {
                         return Err(Error::Unauthorized);
                     }
                     Ok(&entry.verifier)
@@ -394,6 +394,30 @@ impl ConnectionGrant {
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn memo_invalidations(&self) -> watch::Receiver<()> {
+        self.auth.memo_invalidations()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_ended(&self) {
+        let listeners = (|| {
+            let state = self.clients.state.lock().ok()?;
+            let entry = self.entry(&state).ok()?;
+            Some((
+                entry.preview_closing.subscribe(),
+                entry.cancelled.subscribe(),
+            ))
+        })();
+        let Some((mut closing, mut revoked)) = listeners else {
+            return;
+        };
+        tokio::select! {
+            _ = closing.wait_for(|closed| *closed) => {},
+            _ = revoked.wait_for(|cancelled| *cancelled) => {},
+        }
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub fn owner_current(&self) -> bool {
         self.clients.state.lock().is_ok_and(|state| {
@@ -446,7 +470,7 @@ impl ClientLease {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         if let Some(entry) = state.clients.get_mut(&self.id) {
-            entry.preview_closing = true;
+            entry.preview_closing.send_replace(true);
         }
     }
 

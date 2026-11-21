@@ -15,10 +15,18 @@ mod owner;
 #[cfg(target_os = "linux")]
 mod preview;
 #[cfg(target_os = "linux")]
+pub(super) use preview::preparations::transfer::{
+    TransferJob as PreviewTransferJob, TransferProof as PreviewTransferProof,
+    TransferResult as PreviewTransferResult, TransferSource as PreviewTransferSource,
+};
+#[cfg(target_os = "linux")]
 pub(super) use preview::preparations::{
     OfferJob as PreviewOfferJob, PreparationJob as PreviewPreparationJob,
     Proof as PreviewPreparationProof, ResultReply as PreviewPreparationResult,
 };
+#[cfg(target_os = "linux")]
+pub(super) type PreviewHttpJob =
+    preview::preparations::Job<sodashitsu_protocol::web_preview::http::Request>;
 #[cfg(target_os = "linux")]
 pub(super) type PreviewOfferResult =
     preview::preparations::ResultReply<sodashitsu_protocol::web_preview::offers::Reply>;
@@ -220,6 +228,8 @@ enum Job {
     #[cfg(target_os = "linux")]
     PreviewOffer(PreviewOfferJob, oneshot::Sender<PreviewOfferResult>),
     #[cfg(target_os = "linux")]
+    PreviewTransfer(PreviewTransferJob, oneshot::Sender<PreviewTransferResult>),
+    #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -320,6 +330,8 @@ pub(super) struct Hub {
     agents: Arc<super::agents::Context>,
     #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    preview_http: super::preview_http::Manager,
     #[cfg(all(test, target_os = "linux"))]
     preview_publication: std::sync::Mutex<Option<Arc<PreviewPublication>>>,
     #[cfg(target_os = "linux")]
@@ -428,6 +440,8 @@ impl Hub {
             #[cfg(all(test, target_os = "linux"))]
             preview_publication: std::sync::Mutex::new(None),
             #[cfg(target_os = "linux")]
+            preview_http: super::preview_http::Manager::default(),
+            #[cfg(target_os = "linux")]
             report_reads: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups,
@@ -531,6 +545,59 @@ impl Hub {
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
             })?;
         receive.await.map_err(|_| Failure::Cancelled)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_transfer(
+        &self,
+        request: PreviewTransferJob,
+    ) -> PreviewTransferResult {
+        use crate::runtime::agents::Failure;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::PreviewTransfer(request, reply))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Failure::Busy,
+                mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
+            })?;
+        receive.await.map_err(|_| Failure::Cancelled)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_http(
+        &self,
+        job: PreviewHttpJob,
+    ) -> super::preview_http::ResultReply {
+        use sodashitsu_protocol::web_preview::http::Request;
+        let PreviewHttpJob {
+            request,
+            admission,
+            connection,
+            attachment,
+            deadline,
+        } = job;
+        match request {
+            Request::Begin(request) => match self
+                .preview_transfer(PreviewTransferJob {
+                    request,
+                    admission: admission.clone(),
+                    connection,
+                    attachment,
+                    deadline,
+                })
+                .await?
+            {
+                Ok(source) => self.preview_http.begin(source, &admission, deadline),
+                Err(error) => Ok(Err(error)),
+            },
+            request => self.preview_http.existing(
+                request,
+                &connection,
+                attachment.as_ref(),
+                &admission,
+                deadline,
+            ),
+        }
     }
 
     #[cfg(all(test, target_os = "linux"))]

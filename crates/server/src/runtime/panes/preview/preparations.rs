@@ -14,6 +14,7 @@ use std::{
 use uuid::Uuid;
 
 mod offers_state;
+pub(in crate::runtime::panes) mod transfer;
 
 const LIFETIME: Duration = Duration::from_secs(25);
 
@@ -82,7 +83,17 @@ impl Proof {
         clock: impl FnOnce() -> Instant,
         effect: impl FnOnce() -> agents::Result<T>,
     ) -> agents::Result<T> {
-        self.owners.publish(self.include_requester, || {
+        self.publish_with(self.include_requester, self.expires, clock, effect)
+    }
+
+    fn publish_with<T>(
+        &self,
+        include_requester: bool,
+        expires: Option<Instant>,
+        clock: impl FnOnce() -> Instant,
+        effect: impl FnOnce() -> agents::Result<T>,
+    ) -> agents::Result<T> {
+        self.owners.publish(include_requester, || {
             let _helper = self
                 .helper
                 .live
@@ -94,7 +105,7 @@ impl Proof {
                 .map(|gate| gate.lock_open().ok_or(agents::Failure::Changed))
                 .transpose()?;
             let now = clock();
-            if now >= self.helper.expires() || self.expires.is_some_and(|expires| now >= expires) {
+            if now >= self.helper.expires() || expires.is_some_and(|expires| now >= expires) {
                 return Err(agents::Failure::Changed);
             }
             effect()

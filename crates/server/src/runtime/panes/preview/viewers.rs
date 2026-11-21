@@ -6,9 +6,10 @@ use sodashitsu_protocol::web_preview::{
     viewers::{MAX_VIEWERS, Method, Request, Response, Viewer},
 };
 use std::{
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
+use tokio::sync::watch;
 use uuid::Uuid;
 
 const LIFETIME: Duration = Duration::from_secs(90);
@@ -40,16 +41,19 @@ impl<Owner> Drop for Helper<Owner> {
 
 pub(super) struct Assignment {
     pub(super) live: RunSendGate,
-    deadline: Mutex<Instant>,
+    deadline: watch::Sender<Instant>,
 }
 
 impl Assignment {
     pub(super) fn expires(&self) -> Instant {
-        *self.deadline.lock().expect("preview deadline")
+        *self.deadline.borrow()
     }
 
     pub(super) fn update_deadline(&self, deadline: Instant) {
-        *self.deadline.lock().expect("preview deadline") = deadline;
+        self.deadline.send_replace(deadline);
+    }
+    pub(super) fn deadlines(&self) -> watch::Receiver<Instant> {
+        self.deadline.subscribe()
     }
 }
 
@@ -243,7 +247,7 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 expires,
                 assignment: Arc::new(Assignment {
                     live: RunSendGate::default(),
-                    deadline: Mutex::new(assignment_deadline),
+                    deadline: watch::channel(assignment_deadline).0,
                 }),
             });
         }

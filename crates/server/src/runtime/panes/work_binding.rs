@@ -77,6 +77,10 @@ impl BindingScope {
         self.target.with_current(|| self.check_live_report())
     }
 
+    pub(in crate::runtime) async fn run_ended(&self) {
+        self.run.ended().await;
+    }
+
     pub(in crate::runtime) async fn report_ended(&self) {
         let Some(generation) = self.generation.upgrade() else {
             return;

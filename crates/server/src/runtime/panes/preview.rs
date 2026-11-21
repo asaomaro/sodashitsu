@@ -33,6 +33,19 @@ pub(super) struct PreviewConnection {
 }
 
 impl PreviewConnection {
+    async fn ended(&self) {
+        let peer_end = async {
+            match &self.actor {
+                Some(actor) => actor.ended().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = self.grant.preview_ended() => {},
+            _ = peer_end => {},
+        }
+    }
+
     fn current(&self) -> bool {
         // The auth memo may be revoked before its logout save and signal finish.
         super::ConnectionGrant::publish_preview_owners(&[(&self.grant, self.actor.as_ref())], || ())
@@ -302,6 +315,14 @@ impl Registry {
             _ => None,
         };
         self.preparations.offer(&job, viewer)
+    }
+
+    pub(super) fn authorize_http(
+        &mut self,
+        job: preparations::transfer::TransferJob,
+    ) -> preparations::transfer::TransferResult {
+        self.preparations
+            .authorize_transfer(job, self.management_port)
     }
 
     pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {

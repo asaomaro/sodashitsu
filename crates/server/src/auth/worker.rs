@@ -410,6 +410,8 @@ impl Worker {
                     None
                 }
             };
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            self.shared.memo_invalidated.send_replace(());
             if let Some(data) = data {
                 self.save(data).await?;
             }
@@ -455,10 +457,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
     struct NeverStorage;
     impl AuthStorage for NeverStorage {
         fn load(&self) -> StorageFuture<'_, Option<AuthData>> {
@@ -486,9 +485,7 @@ mod tests {
             },
         );
         state.track(Secret::from_bytes([1; 32]), [7; 32]).unwrap();
-        let shared = Arc::new(Shared {
-            state: Mutex::new(state),
-        });
+        let shared = Arc::new(Shared::new(state));
         let events = Arc::new(AtomicUsize::new(0));
         let (_sender, receiver) = mpsc::channel(1);
         drop(run(

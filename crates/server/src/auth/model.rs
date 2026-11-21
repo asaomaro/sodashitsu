@@ -175,4 +175,16 @@ impl State {
 }
 pub(crate) struct Shared {
     pub state: Mutex<State>,
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub memo_invalidated: tokio::sync::watch::Sender<()>,
+}
+
+impl Shared {
+    pub(crate) fn new(state: State) -> Self {
+        Self {
+            state: Mutex::new(state),
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            memo_invalidated: tokio::sync::watch::channel(()).0,
+        }
+    }
 }
