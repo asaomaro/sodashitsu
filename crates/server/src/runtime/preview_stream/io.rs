@@ -77,8 +77,8 @@ impl PendingOperation {
         *self.0.lock().unwrap() = operation;
     }
 
-    pub(in crate::runtime) fn active(&self) -> bool {
-        self.0.lock().map_or(true, |operation| operation.is_some())
+    pub(in crate::runtime) fn take(&self) -> Option<Operation> {
+        self.0.lock().unwrap().take()
     }
 
     #[cfg(test)]

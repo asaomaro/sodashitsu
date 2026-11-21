@@ -94,16 +94,24 @@ pub(super) async fn drive(
     download: mpsc::Sender<Download>,
 ) -> Exit {
     let (mut sink, mut source) = peer.split();
-    let result = tokio::select! {
-        result = receive(&mut source, download) => Exit::Complete(result),
-        exit = send(&mut sink, &state, &pending, upload) => exit,
+    let received = async {
+        let result = receive(&mut source, download).await;
+        // Snapshot the attempt before dropping the sink future can notify its caller.
+        let unfinished = pending.take();
+        if unfinished
+            .as_ref()
+            .is_some_and(|attempt| attempt.publish(|| ()).is_err())
+        {
+            return (Exit::Interrupted, false);
+        }
+        (Exit::Complete(result), unfinished.is_none())
     };
-    // Finishing the receive half drops any write that was still in flight.
-    if pending.active() {
-        return Exit::Interrupted;
-    }
-    if matches!(result, Exit::Complete(Ok(()))) {
-        // A Close received by tungstenite queues a reply.
+    let (result, may_flush) = tokio::select! {
+        result = received => result,
+        exit = send(&mut sink, &state, &pending, upload) => (exit, false),
+    };
+    if may_flush && matches!(result, Exit::Complete(Ok(()))) {
+        // A Close queues a reply. Avoid flushing a partial frame from an interrupted write.
         let _ = tokio::time::timeout(Duration::from_secs(1), sink.flush()).await;
     }
     result

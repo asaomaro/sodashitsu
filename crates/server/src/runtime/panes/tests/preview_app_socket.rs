@@ -483,3 +483,87 @@ async fn preview_app_socket_and_http_share_the_actual_owner_and_global_slots() {
     drop(http_sockets);
     wire.f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_app_socket_orderly_close_keeps_buffered_data_during_an_unfinished_write() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let wire = Wire::for_port(
+        AgentHttpFixture::new().await,
+        listener.local_addr().unwrap().port(),
+    )
+    .await;
+    let (release, requested) = tokio::sync::oneshot::channel();
+    let app = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut peer = accept_hdr_async(socket, |_: &Request, mut response: Response| {
+            response
+                .headers_mut()
+                .insert("sec-websocket-protocol", "selected".parse().unwrap());
+            Ok(response)
+        })
+        .await
+        .unwrap();
+        requested.await.unwrap();
+        peer.send(Message::Text("app final data".into()))
+            .await
+            .unwrap();
+        peer.close(None).await.unwrap();
+        assert!(peer.next().await.is_none_or(|frame| frame.is_err()));
+    });
+    let opened = control(&wire, protocol::Method::Begin, begin(&wire))
+        .await
+        .unwrap()
+        .unwrap();
+    let protocol::Reply::Begun { stream_id, .. } = opened.0 else {
+        panic!("expected an app socket");
+    };
+    let gate = Arc::new(crate::runtime::lifecycle::RunSendGate::default());
+    let (attempt, entered) = crate::runtime::preview_stream::io::Operation::hold_write_for_test(
+        gate.clone(),
+        Instant::now() + Duration::from_secs(5),
+    );
+    let outgoing = protocol::Request::parse(
+        protocol::Method::Write,
+        json!({
+            "stream_id":stream_id,"data":"AQ==","binary":true
+        }),
+    )
+    .unwrap();
+    let caller = connection(&wire.f, &wire.helper, &wire.helper_cookie);
+    let (written, ()) = tokio::join!(
+        wire.f
+            .server
+            .shared
+            .panes
+            .preview_socket
+            .existing(outgoing, &caller, None, attempt),
+        async {
+            timeout(WAIT, entered.notified()).await.unwrap();
+            release.send(()).unwrap();
+        }
+    );
+    assert!(matches!(written, Ok(Err(PreviewFailure::Unavailable))));
+    gate.close();
+    timeout(WAIT, app).await.unwrap().unwrap();
+    assert!(
+        wire.f
+            .server
+            .shared
+            .panes
+            .preview_socket
+            .slot_for_test(stream_id),
+        "orderly app close lost its buffered data"
+    );
+    assert_eq!(
+        relay_read(&wire, stream_id).await,
+        json!({
+            "kind":"data","data":STANDARD.encode(b"app final data"),"binary":false
+        })
+    );
+    assert_eq!(relay_read(&wire, stream_id).await, json!({"kind":"end"}));
+
+    wire.helper.close().await;
+    wire.viewer.close().await;
+    wire.owner.close().await;
+    wire.f.finish().await;
+}

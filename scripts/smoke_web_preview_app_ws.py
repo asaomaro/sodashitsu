@@ -185,8 +185,8 @@ def main(soda, cli, backend):
             raise AssertionError("oversized app message did not retire its stream")
         assert over_limit.result(timeout=4) == 0
 
-        after = b"A is still available"
-        a_running = executor.submit(app, a_listener, [(1, TEXT), (2, BINARY), (1, after)])
+        accepted_text, after = b"A after requester close", b"A after physical cut"
+        a_running = executor.submit(app, a_listener, [(1, TEXT), (2, BINARY), (1, accepted_text), (1, after)])
         a_stream = open_app(a_helper, a_params)
         echo(a_helper, a_stream, 1, TEXT)
         echo(a_helper, a_stream, 2, BINARY)
@@ -194,6 +194,7 @@ def main(soda, cli, backend):
             "request_id": a_view["request_id"], "status": "view_opened",
         }
         a_requester.close()
+        echo(a_helper, a_stream, 1, accepted_text)
         a_term.subscribe(a_target["pane_id"], a_target["run_id"])
         observe_pty(a_term, a_target, "A_WS_BEFORE_CUT")
 
@@ -220,7 +221,7 @@ def main(soda, cli, backend):
         echo(a_helper, a_stream, 1, after)
         observe_pty(a_term, a_target, "A_WS_AFTER_CUT")
         assert call(a_helper, "preview_ws_cancel", {"stream_id": a_stream}) == {"removed": True}
-        assert a_running.result(timeout=4) == 3
+        assert a_running.result(timeout=4) == 4
 
         requester, viewer, helper, fresh_scope = machine_members(
             stack, url, cookie, instance, scope["connection_id"],
