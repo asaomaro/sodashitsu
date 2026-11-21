@@ -101,13 +101,13 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T5 | 2 | 0 | 0 | 0 | 2 |
 | T6 | 2 | 0 | 0 | 0 | 2 |
 | T7 | 16 | 0 | 0 | 1 | 17 |
-| T8 | 15 | 0 | 0 | 5 | 20 |
+| T8 | 15 | 0 | 1 | 4 | 20 |
 | T9 | 0 | 1 | 0 | 3 | 4 |
 | T10 | 0 | 0 | 0 | 4 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 0 | 0 | 3 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 44 | 4 | 0 | 19 | 67 |
+| 合計 | 44 | 4 | 1 | 18 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -187,7 +187,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.05 | エージェント観測、Claude Code・Codex会話報告、Claude Codeのサブエージェント報告 | 受入済 | [検証1](../20261117-native-agent-observation/test-result.md) [検証2](../20261118-native-agent-reports/test-result.md) [検証3](../20261118-native-subagent-reports/test-result.md) |
 | T8.06 | Claude Code・Codexのペイン別利用状況 | 受入済 | [検証](../20261118-native-agent-usage/test-result.md) |
 | T8.07 | 会話メッセージと過去履歴、別作業先への会話転送 | 受入済 | Claude Code・Codexの現在の本文を通常ログインと実SSHで取得し、会話・run・接続の切替で旧本文を止めることを確認した。履歴の検索と新規ペインでの再開、会話の書き出しと、転送先の設定済みPJでの受取り・保存と、Claude Code・Codexの標準履歴への登録を受入。配布CLIで転送・受領・履歴登録と、run・PJ・物理接続の途中変更を検証した。表示はT9・T13。 [本文](../20261120-native-agent-conversation/test-result.md) [履歴と再開](../20261120-native-agent-session-history/test-result.md) [書き出し](../20261120-native-agent-session-export/test-result.md) [受取り・PJ保存](../20261121-native-agent-session-import/test-result.md) [標準履歴への登録](../20261121-native-agent-session-install/test-result.md) [CLI](../20261121-native-agent-session-transfer-cli/test-result.md) |
-| T8.08 | 追加エンジンの検出・会話・利用状況、アカウントの利用枠 | 未受入 | エンジン別の対応機能と取得元を確定し、実入口で確認する。 |
+| T8.08 | 追加エンジンの検出・会話・利用状況、アカウントの利用枠 | 実装中 | 6種の前面検出に着手。会話・利用状況・利用枠もエンジン別の取得元と実入口を検証する。 [前面検出](../20261121-native-additional-agent-detection/tasks.md) |
 | T8.09 | システムOpenSSH、Rustブリッジ、接続管理と通常端末・読取り | 受入済 | [検証](../20261118-native-machine-connections/test-result.md) |
 | T8.10 | 実PTY内のCLI認証と現行runの紐付け | 受入済 | [検証](../20261118-native-pane-invocation/test-result.md) |
 | T8.11 | ローカルの基本質問と文面編集・並べ替え・表の行別選択 | 受入済 | [検証1](../20261119-native-pane-questions/test-result.md) [検証2](../20261119-native-pane-questions-web/test-result.md) [検証3](../20261119-native-pane-question-structured/test-result.md) |
