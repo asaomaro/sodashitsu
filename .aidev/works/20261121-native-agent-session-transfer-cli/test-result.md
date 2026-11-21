@@ -181,3 +181,36 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 修正後の開発ビルドは実WSの書き出し試験6件が成功した。報告が変わる前に読んだ片を送信せず、同じ書き出しIDから次のメモを読めないことを観測した。
+
+## 最終候補 8e700e27 の再検証
+
+別作業ツリーのreleaseで対象40件が成功した。修正範囲のwork_transfer 24、書き出しWS 6、物理接続への結線3、runtime結合7。起動確認8本では配布CLIの全ケース、元runを止めるか報告を変えた後にBが追加の片を受け取らないこと、既存のA/B双方の書き出しを検証した。先の配布候補のCLI・protocol・domain・受領/登録回帰も上記記録に含む。
+
+```text
+smoke: 20261121-native-agent-session-transfer-cli
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-handoff
+ok handoff CLI: Claude and Codex bytes, ordered memories, cwd, fixed argv and existing history
+ok handoff CLI: archive-only result with the verified receipt and no native history
+ok handoff CLI: A report changed before the export reply; B received no upload
+ok handoff CLI: disconnect-before; archive=0, history=0, no replay
+ok handoff CLI: archive-reply; archive=1, history=0, no replay
+ok handoff CLI: install-reply; archive=1, history=1, no replay
+ok handoff CLI: project-change; archive=0, history=0, no replay
+ok handoff CLI: project-instance-change; archive=1, history=0, no replay
+ok handoff CLI: source-change; archive=0, history=0, no replay
+ok handoff CLI: source-run; archive=0, history=0, no replay
+ok handoff CLI: connection-change; archive=0, history=0, no replay
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib runtime::work_transfer
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 979 filtered out; finished in 1.27s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib agent_transfer_socket
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 997 filtered out; finished in 0.34s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib transfer_ownership::
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1000 filtered out; finished in 0.47s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --test runtime
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-export
+ok isolated OpenSSH: A/B Claude and B Codex snapshots, complete bytes and SHA-256, stale chunk and old ID rejected
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 8 本)
+```
