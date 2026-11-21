@@ -253,6 +253,76 @@ async fn history_rechecks_a_previous_child_that_gains_a_record_during_the_scan()
     .await;
 }
 
+#[tokio::test]
+async fn directory_recheck_does_not_accept_a_replaced_name_with_identical_stat_and_count() {
+    let fixture = Temporary::new();
+    let project = fixture.0.join("project");
+    fs::create_dir(&project).unwrap();
+    let old = project.join("different.jsonl");
+    fs::write(&old, "older history").unwrap();
+    run(move |ctx| {
+        let mut scan = Scan::new();
+        let directory = ParentDir::open_exact(ctx, &project)?;
+        let before = directory.names(ctx, 1, DIRECTORY_NAME_BYTES, scan.cutoff)?;
+        assert_eq!(before.names.len(), 1);
+        let digest = scan.entry_digest(ctx, &directory, &before.names)?;
+        fs::rename(old, project.join(format!("{ID}.jsonl"))).unwrap();
+        // Supply exactly the current stat to model a directory whose stat
+        // did not visibly change during the rename on a coarse clock.
+        let previous = DirectoryWitness {
+            metadata: directory.metadata(ctx)?,
+            count: before.names.len(),
+            digest,
+        };
+        scan.remember(&project, Some(previous))?;
+        assert_eq!(
+            scan.verify_absence(ctx).unwrap_err().kind,
+            Kind::IdentityChanged
+        );
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn directory_recheck_rejects_type_changes_under_the_same_name_and_stat() {
+    for link in [false, true] {
+        let fixture = Temporary::new();
+        let project = fixture.0.join("project");
+        fs::create_dir(&project).unwrap();
+        let entry = project.join("same-name");
+        fs::write(&entry, "ordinary file").unwrap();
+        run(move |ctx| {
+            let mut scan = Scan::new();
+            let dir = ParentDir::open_exact(ctx, &project)?;
+            let before = dir.names(ctx, 1, DIRECTORY_NAME_BYTES, scan.cutoff)?;
+            assert_eq!(before.names.len(), 1);
+            let digest = scan.entry_digest(ctx, &dir, &before.names)?;
+            fs::remove_file(&entry).unwrap();
+            if link {
+                symlink("/elsewhere", &entry).unwrap();
+            } else {
+                fs::create_dir(&entry).unwrap();
+                fs::write(entry.join(format!("{ID}.jsonl")), "competing history").unwrap();
+            }
+            let previous = DirectoryWitness {
+                metadata: dir.metadata(ctx)?,
+                count: before.names.len(),
+                digest,
+            };
+            scan.remember(&project, Some(previous))?;
+            let kind = if link {
+                Kind::ConditionChanged
+            } else {
+                Kind::IdentityChanged
+            };
+            assert_eq!(scan.verify_absence(ctx).unwrap_err().kind, kind);
+            Ok(())
+        })
+        .await;
+    }
+}
+
 #[test]
 fn an_invalid_explicit_root_disables_install_without_changing_the_read_candidates() {
     let home = PathBuf::from("/fixture/home");

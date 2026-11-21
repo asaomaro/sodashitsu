@@ -46,3 +46,19 @@ events:
   - { ts: 2026-11-21T02:39:38Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 2 } }
   - { ts: 2026-11-21T02:44:19Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T5, mode: delegated } }
   - { ts: 2026-11-21T02:45:33Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T5, findings: 1 } }
+  - { ts: 2026-11-21T02:47:22Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-21T02:48:24Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 1 } }
+  - { ts: 2026-11-21T02:48:24Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-21T02:48:57Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-21T02:50:53Z, phase: coding, event: approved, metrics: { tasks_done: 6, unplanned_lookups: 0, task_checks: 5, task_check_findings: 10, task_check_mode: delegated } }
+  - { ts: 2026-11-21T02:50:53Z, phase: test, event: start, metrics: { marks: 6 } }
+  - { ts: 2026-11-21T02:56:46Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 101, commands: 6, failed_index: 5 } }
+  - { ts: 2026-11-21T02:57:49Z, phase: test, event: sent_back, metrics: { reason: directory_metadata_can_be_unchanged } }
+  - { ts: 2026-11-21T02:57:49Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-21T02:57:49Z, phase: coding, event: start }
+  - { ts: 2026-11-21T02:58:48Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T7, mode: delegated } }
+  - { ts: 2026-11-21T02:59:31Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T7, findings: 1 } }
+  - { ts: 2026-11-21T03:00:13Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T7, mode: delegated } }
+  - { ts: 2026-11-21T03:00:41Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T7, findings: 0 } }
+  - { ts: 2026-11-21T03:00:41Z, phase: coding, event: approved, metrics: { tasks_done: 7, unplanned_lookups: 0, task_checks: 6, task_check_findings: 11, task_check_mode: delegated } }
+  - { ts: 2026-11-21T03:00:41Z, phase: test, event: start, metrics: { marks: 8 } }

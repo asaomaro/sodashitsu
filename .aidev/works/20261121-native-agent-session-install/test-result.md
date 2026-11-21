@@ -110,3 +110,40 @@ error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ## T5 WebSocketと物理書込み
 
 陰性対照では配置後のPJ変更に `agent_changed` が返り、設定変更前に取得した一覧では後から登録したCodexが表示されなかった。`/tmp/soda-native-install-t5-stale-reply-negative.log` と `/tmp/soda-native-install-t5-repaired.log` に原出力を記録した。修正後の `cargo test --offline --locked -p sodashitsu-server --lib native_install` は5件成功。Claude/Codexの登録直後の一覧と案内付きargv、登録時のrun不変、空白を含むPJで別途実PTYが起動すること、接続を失効させた後も物理回収まで保持する容量、異なるPJの同一IDの競合、親同期失敗、公開後の応答前のPJ変更、旧一覧を再採用しないことを確認した。
+
+## 受け入れ基準ごとの判定
+
+- AC1 — 両エンジンの固定版の記録を基に、受領原文を保ったまま期待する履歴パスへ登録できた。作業先の欄と原文の他の項目、通常WSとBの一覧、履歴IDを比較した。
+- AC2 — 案内付きの配列は空白を含むPJ・ID・案内を別々の引数として保持した。履歴登録でrunの件数は変わらず、別の再開操作から選ばれたエンジンの実PTYへ現在PJと固定引数が届いた。
+- AC3 — 重複・リンク・途中で不在の確証を失うケース、異なるPJの競合と公開名の衝突、アーカイブの不一致と交換、同期エラーを実ファイルとWSで検証した。確認済みの受領内容、先行履歴、配置済み履歴をそれぞれ観測した。
+- AC4 — 配布版と隔離OpenSSHでAの履歴を保ちBだけに登録した。受付前の物理接続の失効とPJ変更では受領アーカイブを保って新規履歴0件。公開後に応答を失った場合は、再選択したBで同じ会話IDとPJを含む1件を確認した。
+
+## 失敗の証跡
+
+coding中の陰性対照はT1〜T5に記録した。配布候補 `aaa62993` の別作業ツリーからの `aidev smoke` では、既に調べたディレクトリーに同じIDが生じたとき、ファイルシステムの更新時刻が同じままで不在扱いになった。
+
+```text
+---- source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan stdout ----
+
+thread 'tokio-rt-worker' (1381987) panicked at crates/agent-usage/src/source/native_history/tests.rs:246:9:
+assertion `left == right` failed
+  left: Absent
+ right: Unavailable
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan' (1381967) panicked at crates/agent-usage/src/source/tests.rs:42:42:
+Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+
+
+failures:
+    source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan
+
+test result: FAILED. 54 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
+smoke: fail (exit 101, 6 本)
+```
+
+## 未検証の穴
+
+releaseのサーバーテストの対象外は、別の実SSHスモークが起動する計測サーバー3件と、別の実行環境を指定するNode・Rust SDK・CLIの8件。本作業の対象に含まれる登録と受領の計測サーバーを実OpenSSHのスモークで個別に起動した。対象は隔離したGNU Linux。別OSの確認は上位作業の検証に残る。

@@ -1,6 +1,7 @@
 //! Server-selected paths and conservative duplicate detection for native history.
 use super::{ParentDir, Sources};
 use jiff::Timestamp;
+use sha2::{Digest, Sha256};
 use sodashitsu_persist::{
     Error, Kind, Result, Stage,
     file::{FileType, Metadata},
@@ -8,7 +9,7 @@ use sodashitsu_persist::{
 };
 use sodashitsu_protocol::{agent_report::Engine, agent_transfer::Manifest};
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::ErrorKind,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
@@ -21,7 +22,7 @@ const LOOKUP_TIME: Duration = Duration::from_secs(5);
 const LOOKUP_ENTRIES: usize = 100_000;
 const DIRECTORY_ENTRIES: usize = 65_536;
 const DIRECTORY_NAME_BYTES: usize = 1024 * 1024;
-const WITNESS_PATH_BYTES: usize = 8 * 1024 * 1024;
+const WITNESS_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativePresence {
@@ -191,7 +192,7 @@ impl NativeHistory {
     ) -> Result<bool> {
         scan.check(context)?;
         let before = directory.metadata(context)?;
-        let names = directory.names(
+        let mut names = directory.names(
             context,
             scan.remaining.clamp(1, DIRECTORY_ENTRIES),
             DIRECTORY_NAME_BYTES,
@@ -206,14 +207,14 @@ impl NativeHistory {
         if let Some(hook) = scan.after_names.as_mut() {
             hook(directory.path());
         }
+        names.names.sort_unstable();
+        let mut digest = Sha256::new();
         let mut existing = false;
         for name in &names.names {
             scan.check(context)?;
             let name = Path::new(name);
             let info = directory.entry_metadata(context, name)?;
-            if matches!(info.file_type, FileType::Symlink | FileType::Other) {
-                return Err(Error::new(Kind::ConditionChanged, Stage::Read));
-            }
+            hash_entry(&mut digest, name, info.file_type)?;
             if self.matches(name.as_os_str()) {
                 existing = true;
                 break;
@@ -234,7 +235,12 @@ impl NativeHistory {
             return Err(Error::new(Kind::IdentityChanged, Stage::Read));
         }
         if !existing {
-            scan.remember(directory.path(), Some(before))?;
+            let witness = DirectoryWitness {
+                metadata: before,
+                count: names.names.len(),
+                digest: digest.finalize().into(),
+            };
+            scan.remember(directory.path(), Some(witness))?;
         }
         Ok(existing)
     }
@@ -328,11 +334,31 @@ fn initialize<'op>(context: &'op Context, path: &Path) -> Result<Vec<ParentDir<'
 #[cfg(test)]
 type AfterNames = Box<dyn FnMut(&Path)>;
 
+struct DirectoryWitness {
+    metadata: Metadata,
+    count: usize,
+    digest: [u8; 32],
+}
+
+fn hash_entry(digest: &mut Sha256, name: &Path, kind: FileType) -> Result<()> {
+    let kind = match kind {
+        FileType::Regular => b'f',
+        FileType::Directory => b'd',
+        FileType::Symlink | FileType::Other => {
+            return Err(Error::new(Kind::ConditionChanged, Stage::Read));
+        }
+    };
+    digest.update([kind]);
+    digest.update(name.as_os_str().as_bytes());
+    digest.update([0]);
+    Ok(())
+}
+
 struct Scan {
     cutoff: Instant,
     remaining: usize,
     witness_bytes: usize,
-    witnesses: Vec<(PathBuf, Option<Metadata>)>,
+    witnesses: Vec<(PathBuf, Option<DirectoryWitness>)>,
     #[cfg(test)]
     after_names: Option<AfterNames>,
 }
@@ -342,17 +368,19 @@ impl Scan {
         Self {
             cutoff: Instant::now() + LOOKUP_TIME,
             remaining: LOOKUP_ENTRIES,
-            witness_bytes: WITNESS_PATH_BYTES,
+            witness_bytes: WITNESS_BYTES,
             witnesses: Vec::new(),
             #[cfg(test)]
             after_names: None,
         }
     }
 
-    fn remember(&mut self, path: &Path, expected: Option<Metadata>) -> Result<()> {
+    fn remember(&mut self, path: &Path, expected: Option<DirectoryWitness>) -> Result<()> {
+        let size =
+            path.as_os_str().len() + std::mem::size_of::<(PathBuf, Option<DirectoryWitness>)>();
         self.witness_bytes = self
             .witness_bytes
-            .checked_sub(path.as_os_str().len())
+            .checked_sub(size)
             .ok_or_else(|| Error::new(Kind::TooLarge, Stage::Read))?;
         self.witnesses.push((path.to_owned(), expected));
         Ok(())
@@ -361,14 +389,55 @@ impl Scan {
     fn verify_absence(&self, context: &Context) -> Result<()> {
         for (path, expected) in &self.witnesses {
             self.check(context)?;
-            let current = open(context, path)?
-                .map(|directory| directory.metadata(context))
-                .transpose()?;
-            if current != *expected {
-                return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+            let changed = || Error::new(Kind::IdentityChanged, Stage::Read);
+            match (open(context, path)?, expected) {
+                (None, None) => {}
+                (Some(directory), Some(expected)) => {
+                    if directory.metadata(context)? != expected.metadata {
+                        return Err(changed());
+                    }
+                    // A same-tick edit can leave all directory metadata unchanged.
+                    // Bound each reread by its original count, with room to inspect
+                    // one name when the directory was originally empty.
+                    let mut names = directory.names(
+                        context,
+                        expected.count.max(1),
+                        DIRECTORY_NAME_BYTES,
+                        self.cutoff,
+                    )?;
+                    if names.limited || names.names.len() != expected.count {
+                        return Err(changed());
+                    }
+                    names.names.sort_unstable();
+                    if self.entry_digest(context, &directory, &names.names)? != expected.digest
+                        || directory.metadata(context)? != expected.metadata
+                    {
+                        return Err(changed());
+                    }
+                }
+                _ => return Err(changed()),
             }
         }
         self.check(context)
+    }
+
+    fn entry_digest(
+        &self,
+        context: &Context,
+        directory: &ParentDir<'_>,
+        names: &[OsString],
+    ) -> Result<[u8; 32]> {
+        let mut digest = Sha256::new();
+        for name in names {
+            self.check(context)?;
+            let name = Path::new(name);
+            hash_entry(
+                &mut digest,
+                name,
+                directory.entry_metadata(context, name)?.file_type,
+            )?;
+        }
+        Ok(digest.finalize().into())
     }
 
     fn check(&self, context: &Context) -> Result<()> {
