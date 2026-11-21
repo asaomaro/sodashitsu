@@ -1918,10 +1918,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
- "getrandom 0.4.3",
- "http-body-util",
- "hyper",
- "hyper-util",
  "nix",
  "reqwest",
  "rustls",
@@ -1936,10 +1932,10 @@ dependencies = [
  "sodashitsu-machines",
  "sodashitsu-management-client",
  "sodashitsu-persist",
+ "sodashitsu-preview-helper",
  "sodashitsu-protocol",
  "sodashitsu-tasks",
  "sodashitsu-workspace-files",
- "subtle",
  "tokio",
  "tokio-tungstenite",
  "url",
@@ -2101,6 +2097,27 @@ dependencies = [
  "getrandom 0.4.3",
  "nix",
  "tokio",
+]
+
+[[package]]
+name = "sodashitsu-preview-helper"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "sodashitsu-domain",
+ "sodashitsu-management-client",
+ "sodashitsu-protocol",
+ "subtle",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "uuid",
 ]
 
 [[package]]

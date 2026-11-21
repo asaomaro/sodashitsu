@@ -1,0 +1,26 @@
+[package]
+name = "sodashitsu-preview-helper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sodashitsu-domain.workspace = true
+sodashitsu-management-client.workspace = true
+sodashitsu-protocol = { workspace = true, features = ["json"] }
+uuid.workspace = true
+base64 = "=0.22.1"
+futures-util = { version = "=0.3.34", features = ["sink"] }
+getrandom = "=0.4.3"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.12.0", features = ["server", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+subtle = { version = "=2.6.1", default-features = false }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "macros", "sync", "io-util"] }
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
+url = "=2.5.8"
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = ["test-util"] }

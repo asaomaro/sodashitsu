@@ -4,7 +4,7 @@ mod headers;
 use super::{
     App, AppContext, AppRoute, Reply, access::Access, cancelled, common_headers, local, navigation,
 };
-use crate::ws_client::{CallError, Method, Socket};
+use crate::{CallError, PreviewMethod, Rpc};
 use actor::Stream;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
@@ -35,18 +35,18 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
-pub(in crate::web_preview) use actor::Control;
+pub(crate) use actor::Control;
 
 const HTTP_LIMIT: Duration = Duration::from_secs(120);
 const HTTP_WAIT: Duration = Duration::from_millis(25);
 const WS_WAIT: Duration = Duration::from_millis(50);
 
-pub(in crate::web_preview) struct Transport {
-    pub(in crate::web_preview) control: Control,
-    pub(in crate::web_preview) lease: Lease,
-    pub(in crate::web_preview) request_id: Uuid,
+pub(crate) struct Transport {
+    pub(crate) control: Control,
+    pub(crate) lease: Lease,
+    pub(crate) request_id: Uuid,
     #[cfg(test)]
-    pub(in crate::web_preview) request_timeout: Option<Duration>,
+    pub(crate) request_timeout: Option<Duration>,
 }
 
 impl App for Transport {

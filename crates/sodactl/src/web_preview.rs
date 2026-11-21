@@ -2,7 +2,6 @@
 use super::Failure;
 use std::ffi::OsString;
 
-mod gateway;
 mod helper;
 
 pub(super) fn matches(args: &[OsString]) -> bool {

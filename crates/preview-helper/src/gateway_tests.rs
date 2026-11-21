@@ -1,5 +1,5 @@
 use super::*;
-use crate::ws_client::tests::{pair, welcome};
+use crate::fixture::{pair, welcome};
 use futures_util::{SinkExt, StreamExt};
 use sodashitsu_protocol::web_preview::{Target, offers, preparations};
 use std::{
@@ -61,7 +61,7 @@ async fn helper_publishes_reachable_endpoints_removes_only_a_missing_display_and
     let (advertised, mut listeners) = mpsc::channel(2);
     let gone = Arc::new(AtomicBool::new(false));
     let remote = gone.clone();
-    let (socket, peer) = pair(true, welcome(), move |mut socket| async move {
+    let (socket, peer) = pair(welcome(), move |mut socket| async move {
         let mut jobs = [FIRST, SECOND].into_iter();
         let mut active = Vec::new();
         while let Some(Ok(Message::Text(text))) = socket.next().await {
@@ -125,14 +125,18 @@ async fn helper_publishes_reachable_endpoints_removes_only_a_missing_display_and
         Duration::from_millis(300),
         async move { stop_signal.await.map_err(io::Error::other) },
         |value| {
-            let _ = ready.send(value);
+            let _ = ready.send(value.clone());
             Ok(())
         },
     ));
     let value = diagnostic.await.unwrap();
     assert_eq!(
         value,
-        json!({"status":"helper_ready","helper_id":lease.helper_id,"viewer_id":lease.viewer_id,"target":target,"origin":origin})
+        Attached {
+            lease,
+            target,
+            origin: origin.to_owned()
+        }
     );
     let (first_id, first) = timeout(Duration::from_secs(3), listeners.recv())
         .await

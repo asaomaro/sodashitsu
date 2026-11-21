@@ -160,7 +160,9 @@ async fn an_ambiguous_buffered_request_cannot_be_flushed_by_a_later_call() {
         let now = Instant::now();
         let send_by = now + Duration::from_millis(100);
         let mut calling = Box::pin(socket.call_with_start(
-            Method::PreviewHttp(sodashitsu_protocol::web_preview::http::Method::Begin),
+            Method::Preview(sodashitsu_management_client::PreviewMethod::Http(
+                sodashitsu_protocol::web_preview::http::Method::Begin,
+            )),
             json!({}),
             send_by,
             now + Duration::from_secs(2),

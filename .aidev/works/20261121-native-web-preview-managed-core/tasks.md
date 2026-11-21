@@ -7,7 +7,7 @@ T1は認証済みの入出力を受け取る共通WS、T2は既存手動ヘル�
       依存: なし
       AC: AC3, AC4
       現行のwelcome・応答相関、上限、期限検査、錯綜した結果の扱いを任意のupgrade済み入出力で使えるようにする。CLIの実HTTP upgradeとCookie・Originを維持し、既存試験の通常WSと機器経路が返す最初のwelcomeの形を確認し、誤UUIDと期限の等号では対象RPCの物理送出0件を確認する。実ソケットで正しいID・相関不正・確定拒否・送信後の切断を与え、未送信と結果不明を区別する。通常の会話操作のメソッドと大小の応答制限を維持する。
-- [ ] T2 · 既存gatewayとセッションを共有入口へ移す。
+- [x] T2 · 既存gatewayとセッションを共有入口へ移す。
       対象: `crates/preview-helper`、`crates/sodactl/src/web_preview/{gateway*,helper*}`、workspace定義とlockfile / 調査 R1・R2
       依存: T1
       AC: AC1, AC2, AC3

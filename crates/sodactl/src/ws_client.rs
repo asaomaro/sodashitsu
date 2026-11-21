@@ -15,6 +15,10 @@ const OPEN_TIME: Duration = Duration::from_secs(10);
 pub(super) struct Socket(sodashitsu_management_client::Socket<Upgraded>);
 
 impl Socket {
+    pub(super) fn into_transport(self) -> sodashitsu_management_client::Socket<Upgraded> {
+        self.0
+    }
+
     pub(super) async fn connect(request: RequestBuilder, origin: &str) -> Result<Self, Failure> {
         let deadline = Instant::now() + OPEN_TIME;
         before_deadline(deadline, async {

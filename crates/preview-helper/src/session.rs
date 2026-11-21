@@ -1,6 +1,9 @@
 use super::*;
-use crate::web_preview::gateway::{Control, Gateway, Transport};
-use sodashitsu_protocol::web_preview::{Name, Target, preparations};
+use crate::gateway::{Control, Gateway, Transport};
+use sodashitsu_protocol::{
+    pane_invocation::parse_id,
+    web_preview::{Name, Target, preparations},
+};
 use std::{collections::HashMap, future::Future};
 
 const POLL: Duration = Duration::from_millis(500);
@@ -9,11 +12,11 @@ const ACTIVE_WINDOW: Duration = Duration::from_secs(11);
 const GATEWAY_LEASE: Duration = Duration::from_secs(29 * 60);
 
 pub(super) async fn maintain(
-    socket: Socket,
+    socket: impl Rpc,
     attached: Attached,
     renewal: Duration,
     stop: impl Future<Output = io::Result<()>>,
-) -> Result<(), Failure> {
+) -> Result<(), Error> {
     let (control, mut owner) = Control::start(socket);
     let mut session = Session {
         attached,
@@ -29,18 +32,20 @@ pub(super) async fn maintain(
     let mut owner_joined = false;
     let result = tokio::select! {
         biased;
-        result = stop => result.map_err(Failure::io),
+        result = stop => result.map_err(Error::Io),
         result = &mut owner => {
             owner_joined = true;
             match result {
-                Ok(value) => value.map_err(error),
-                Err(_) => Err(client::network()),
+                Ok(value) => value.map_err(Error::Call),
+                Err(_) => Err(Error::Unavailable),
             }
         }
         result = session.run() => result,
     };
     session.control.stop();
-    let closing = session.gateways.into_values().map(Gateway::close);
+    let closing = std::mem::take(&mut session.gateways)
+        .into_values()
+        .map(Gateway::close);
     futures_util::future::join_all(closing).await;
     if !owner_joined {
         let _ = owner.await;
@@ -60,6 +65,12 @@ struct Session {
     last_active: Instant,
 }
 
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.control.stop();
+    }
+}
+
 enum Action {
     Renew,
     Active,
@@ -72,7 +83,7 @@ enum Action {
 }
 
 impl Session {
-    async fn run(&mut self) -> Result<(), Failure> {
+    async fn run(&mut self) -> Result<(), Error> {
         let params = json!(self.attached.lease);
         loop {
             let publish = async {
@@ -91,7 +102,7 @@ impl Session {
             let active_until = self.last_active + ACTIVE_WINDOW;
             let action = tokio::select! {
                 biased;
-                _ = tokio::time::sleep_until(active_until), if !self.gateways.is_empty() => return Err(client::network()),
+                _ = tokio::time::sleep_until(active_until), if !self.gateways.is_empty() => return Err(Error::Unavailable),
                 _ = tokio::time::sleep_until(self.next_active), if !self.gateways.is_empty() => Action::Active,
                 _ = tokio::time::sleep_until(self.next_renew) => Action::Renew,
                 id = publish => Action::Publish(id),
@@ -103,26 +114,26 @@ impl Session {
         }
     }
 
-    async fn execute(&mut self, action: Action, params: Value) -> Result<(), Failure> {
+    async fn execute(&mut self, action: Action, params: Value) -> Result<(), Error> {
         match action {
             Action::Active => self.reconcile(params).await?,
             Action::Renew => {
                 self.next_renew = Instant::now() + self.renewal;
                 let result = self
                     .control
-                    .call(Method::PreviewRenew, params)
+                    .call(PreviewMethod::Renew, params)
                     .await
-                    .map_err(error)?;
+                    .map_err(Error::Call)?;
                 if Lease::parse(result).ok() != Some(self.attached.lease) {
-                    return Err(client::network());
+                    return Err(Error::Unavailable);
                 }
             }
             Action::Work => {
                 self.next_work = Instant::now() + POLL;
-                match self.control.call(Method::PreviewWork, params).await {
+                match self.control.call(PreviewMethod::Work, params).await {
                     Ok(work) => self.pending = job(work, self.attached.target)?,
                     Err(CallError::Rejected(code)) if changed(&code) => {}
-                    Err(other) => return Err(error(other)),
+                    Err(other) => return Err(Error::Call(other)),
                 }
             }
             Action::Publish(id) => {
@@ -139,16 +150,16 @@ impl Session {
         Ok(())
     }
 
-    async fn reconcile(&mut self, params: Value) -> Result<(), Failure> {
+    async fn reconcile(&mut self, params: Value) -> Result<(), Error> {
         let queried_at = Instant::now();
-        let result = self.control.call(Method::PreviewActive, params).await;
+        let result = self.control.call(PreviewMethod::Active, params).await;
         self.next_active = Instant::now() + POLL;
         let result = match result {
             Ok(value) => value,
             Err(CallError::Rejected(code)) if changed(&code) => return Ok(()),
-            Err(other) => return Err(error(other)),
+            Err(other) => return Err(Error::Call(other)),
         };
-        let live = preparations::parse_active(result).map_err(|_| client::network())?;
+        let live = preparations::parse_active(result).map_err(|_| Error::Unavailable)?;
         self.last_active = queried_at;
         let absent: Vec<_> = self
             .gateways
@@ -169,12 +180,12 @@ impl Session {
         &mut self,
         request_id: Uuid,
         navigation_id: Uuid,
-    ) -> Result<(), Failure> {
+    ) -> Result<(), Error> {
         let lease = self.attached.lease;
         let reply = self
             .control
             .call(
-                Method::PreviewHelperReadiness,
+                PreviewMethod::Readiness,
                 json!({
                     "viewer_id":lease.viewer_id,"helper_id":lease.helper_id,"request_id":request_id,
                     "navigation_id":navigation_id,
@@ -184,8 +195,8 @@ impl Session {
         match reply {
             Ok(value) if value == json!({"recorded":true}) => {}
             Err(CallError::Rejected(code)) if changed(&code) => {}
-            Ok(_) => return Err(client::network()),
-            Err(other) => return Err(error(other)),
+            Ok(_) => return Err(Error::Unavailable),
+            Err(other) => return Err(Error::Call(other)),
         }
         if let Some(gateway) = self.gateways.get(&request_id) {
             gateway.confirmed_navigation(navigation_id);
@@ -193,11 +204,11 @@ impl Session {
         Ok(())
     }
 
-    async fn publish(&mut self, request_id: Uuid) -> Result<(), Failure> {
+    async fn publish(&mut self, request_id: Uuid) -> Result<(), Error> {
         if self.gateways.contains_key(&request_id)
             || self.gateways.len() >= preparations::MAX_REQUESTS
         {
-            return Err(client::network());
+            return Err(Error::Unavailable);
         }
         let lease = self.attached.lease;
         let transport = Transport {
@@ -208,12 +219,13 @@ impl Session {
             request_timeout: None,
         };
         let gateway = Gateway::listen(&self.attached.origin, GATEWAY_LEASE, transport).await?;
-        let mut params = serde_json::to_value(gateway.endpoint()).map_err(|_| client::network())?;
+        let mut params =
+            serde_json::to_value(gateway.endpoint()).map_err(|_| Error::Unavailable)?;
         params["request_id"] = json!(request_id);
         params["viewer_id"] = json!(lease.viewer_id);
         params["helper_id"] = json!(lease.helper_id);
         let queried_at = Instant::now();
-        let result = self.control.call(Method::PreviewReady, params).await;
+        let result = self.control.call(PreviewMethod::Ready, params).await;
         match result {
             Ok(value) if value == json!({"ready":true}) => {
                 if self.gateways.is_empty() {
@@ -227,14 +239,14 @@ impl Session {
                 gateway.close().await;
                 Ok(())
             }
-            Ok(_) => Err(client::network()),
-            Err(other) => Err(error(other)),
+            Ok(_) => Err(Error::Unavailable),
+            Err(other) => Err(Error::Call(other)),
         }
     }
 }
 
-fn job(response: Value, target: Target) -> Result<Option<Uuid>, Failure> {
-    let expected = client::network;
+fn job(response: Value, target: Target) -> Result<Option<Uuid>, Error> {
+    let expected = || Error::Unavailable;
     let Value::Object(mut envelope) = response else {
         return Err(expected());
     };
@@ -287,12 +299,12 @@ fn changed(code: &str) -> bool {
 
 async fn while_current<T>(
     deadline: Option<Instant>,
-    action: impl Future<Output = Result<T, Failure>>,
-) -> Result<T, Failure> {
+    action: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
     if let Some(deadline) = deadline {
         tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(deadline) => Err(client::network()),
+            _ = tokio::time::sleep_until(deadline) => Err(Error::Unavailable),
             result = action => result,
         }
     } else {
@@ -303,7 +315,7 @@ async fn while_current<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ws_client::tests::{pair, welcome};
+    use crate::fixture::{pair, welcome};
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
 
@@ -320,7 +332,7 @@ mod tests {
         let independent = Uuid::from_u128(10);
         let (observation, observe) =
             tokio::sync::oneshot::channel::<Box<dyn Fn() -> Option<Uuid> + Send>>();
-        let (socket, peer) = pair(true, welcome(), move |mut socket| async move {
+        let (socket, peer) = pair(welcome(), move |mut socket| async move {
             let observe = observe.await.unwrap();
             for (request_id, navigation_id, reply) in [
                 (
@@ -407,7 +419,7 @@ mod tests {
         session.report_navigation(other, independent).await.unwrap();
         assert_eq!(session.gateways[&other].pending_navigation(), None);
         session.control.stop();
-        for gateway in session.gateways.into_values() {
+        for gateway in std::mem::take(&mut session.gateways).into_values() {
             gateway.close().await;
         }
         let _ = owner.await;
@@ -420,7 +432,7 @@ mod tests {
             viewer_id: Uuid::from_u128(4),
             helper_id: Uuid::from_u128(5),
         };
-        let (socket, peer) = pair(true, welcome(), async |mut socket| {
+        let (socket, peer) = pair(welcome(), async |mut socket| {
             let request = socket.next().await.unwrap().unwrap();
             let request: Value = serde_json::from_str(request.to_text().unwrap()).unwrap();
             assert_eq!(request["method"], preparations::ACTIVE);

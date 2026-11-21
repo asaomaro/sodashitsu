@@ -5,7 +5,7 @@ mod transport;
 pub(super) use access::valid_parent;
 pub(super) use transport::{Control, Transport};
 
-use crate::Failure;
+use crate::Error;
 use access::{AUTHORIZATION_BYTES, Access, Route};
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::{
@@ -77,11 +77,11 @@ impl Gateway {
         parent: &str,
         lease: Duration,
         app: impl App,
-    ) -> Result<Self, Failure> {
+    ) -> Result<Self, Error> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
-            .map_err(Failure::io)?;
-        let port = listener.local_addr().map_err(Failure::io)?.port();
+            .map_err(Error::Io)?;
+        let port = listener.local_addr().map_err(Error::Io)?.port();
         let access = Arc::new(Access::new(port, parent, lease)?);
         let (stop, stopped) = watch::channel(false);
         let requests = Arc::new(Semaphore::new(APP_LIMIT));

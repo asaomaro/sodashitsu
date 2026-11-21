@@ -9,6 +9,7 @@ publish.workspace = true
 serde_json.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-management-client.workspace = true
+sodashitsu-preview-helper.workspace = true
 sodashitsu-extension-host.workspace = true
 sodashitsu-domain.workspace = true
 sodashitsu-apps.workspace = true
@@ -27,11 +28,6 @@ sodashitsu-persist = { workspace = true, features = ["io"] }
 sodashitsu-workspace-files.workspace = true
 sodashitsu-tasks.workspace = true
 
-getrandom = "=0.4.3"
-http-body-util = "=0.1.5"
-hyper = { version = "=1.12.0", features = ["server", "http1"] }
-hyper-util = { version = "=0.1.21", features = ["tokio"] }
-subtle = { version = "=2.6.1", default-features = false }
 [dev-dependencies]
 sodashitsu-management-client = { workspace = true, features = ["test-support"] }
 tokio = { version = "=1.54.1", features = ["test-util"] }

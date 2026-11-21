@@ -1,6 +1,6 @@
 use super::*;
-use crate::web_preview::gateway::{Gateway, access};
-use crate::ws_client::tests::{pair, welcome};
+use crate::fixture::{pair, welcome};
+use crate::gateway::{Gateway, access};
 use std::{
     net::Ipv4Addr,
     sync::{
@@ -172,7 +172,7 @@ impl Local {
 async fn gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket() {
     let request_count = Arc::new(AtomicUsize::new(0));
     let observed = request_count.clone();
-    let (socket, server) = pair(true, welcome(), async move |mut socket| {
+    let (socket, server) = pair(welcome(), async move |mut socket| {
         let mut state = State::default();
         while let Some(Ok(Message::Text(text))) = socket.next().await {
             let message: Value = serde_json::from_str(&text).unwrap();
@@ -268,7 +268,7 @@ async fn gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control
 
 #[tokio::test]
 async fn stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_application_slot() {
-    let (socket, server) = pair(true, welcome(), async |mut socket| {
+    let (socket, server) = pair(welcome(), async |mut socket| {
         let mut step = 0;
         while let Some(Ok(Message::Text(text))) = socket.next().await {
             let message: Value = serde_json::from_str(&text).unwrap();
@@ -352,7 +352,7 @@ async fn stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_appli
 
 #[tokio::test]
 async fn only_a_completed_current_iframe_navigation_reports_its_opaque_id() {
-    let (socket, server) = pair(true, welcome(), async |mut socket| {
+    let (socket, server) = pair(welcome(), async |mut socket| {
         let mut next = 0;
         let mut streams = std::collections::HashMap::new();
         while let Some(Ok(Message::Text(text))) = socket.next().await {

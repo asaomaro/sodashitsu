@@ -17,7 +17,7 @@ const DATA_MIN_INTERVAL: Duration =
     Duration::from_nanos(1_000_000_000 / http::PARTS_PER_SECOND as u64);
 
 #[derive(Clone)]
-pub(in crate::web_preview) struct Control {
+pub(crate) struct Control {
     priority: mpsc::Sender<Pending>,
     data: mpsc::Sender<Pending>,
     starts: mpsc::Sender<Pending>,
@@ -34,7 +34,7 @@ struct Pending {
 }
 
 enum Operation {
-    Helper(Method, Value),
+    Helper(PreviewMethod, Value),
     Begin(Kind, Value, mpsc::OwnedPermit<Cancel>),
     HttpRead(Uuid),
     HttpWrite(Uuid, String, bool),
@@ -61,8 +61,8 @@ struct Cancel {
 }
 
 impl Control {
-    pub(in crate::web_preview) fn start(
-        socket: Socket,
+    pub(crate) fn start(
+        socket: impl Rpc,
     ) -> (Self, tokio::task::JoinHandle<Result<(), CallError>>) {
         let (priority, commands) = mpsc::channel(CONTROL_QUEUE);
         let (data, transfer) = mpsc::channel(DATA_QUEUE);
@@ -89,9 +89,9 @@ impl Control {
         (control, task)
     }
 
-    pub(in crate::web_preview) async fn call(
+    pub(crate) async fn call(
         &self,
-        method: Method,
+        method: PreviewMethod,
         params: Value,
     ) -> Result<Value, CallError> {
         Ok(self
@@ -166,7 +166,7 @@ impl Control {
         result.await.map_err(|_| CallError::Transport)?
     }
 
-    pub(in crate::web_preview) fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.stop.send_replace(true);
     }
 }
@@ -228,36 +228,37 @@ impl Drop for Stream {
 }
 
 impl Operation {
-    fn wire(&self) -> (Method, Value) {
+    fn wire(&self) -> (PreviewMethod, Value) {
         use app_socket::Method as Ws;
         use http::Method as Http;
         match self {
             Self::Helper(method, params) => (*method, params.clone()),
             Self::Begin(Kind::Http, params, _) => {
-                (Method::PreviewHttp(Http::Begin), params.clone())
+                (PreviewMethod::Http(Http::Begin), params.clone())
             }
             Self::Begin(Kind::WebSocket, params, _) => {
-                (Method::PreviewSocket(Ws::Begin), params.clone())
+                (PreviewMethod::AppSocket(Ws::Begin), params.clone())
             }
             Self::HttpRead(id) => (
-                Method::PreviewHttp(Http::Read),
+                PreviewMethod::Http(Http::Read),
                 json!({"stream_id":id,"max_bytes":http::READ_BYTES}),
             ),
             Self::HttpWrite(id, data, end) => (
-                Method::PreviewHttp(Http::Write),
+                PreviewMethod::Http(Http::Write),
                 json!({"stream_id":id,"data":data,"end":end}),
             ),
-            Self::SocketRead(id) => (Method::PreviewSocket(Ws::Read), json!({"stream_id":id})),
+            Self::SocketRead(id) => (PreviewMethod::AppSocket(Ws::Read), json!({"stream_id":id})),
             Self::SocketWrite(id, data, binary) => (
-                Method::PreviewSocket(Ws::Write),
+                PreviewMethod::AppSocket(Ws::Write),
                 json!({"stream_id":id,"data":data,"binary":binary}),
             ),
             Self::Cancel(Kind::Http, id) => {
-                (Method::PreviewHttp(Http::Cancel), json!({"stream_id":id}))
+                (PreviewMethod::Http(Http::Cancel), json!({"stream_id":id}))
             }
-            Self::Cancel(Kind::WebSocket, id) => {
-                (Method::PreviewSocket(Ws::Cancel), json!({"stream_id":id}))
-            }
+            Self::Cancel(Kind::WebSocket, id) => (
+                PreviewMethod::AppSocket(Ws::Cancel),
+                json!({"stream_id":id}),
+            ),
         }
     }
 
@@ -300,7 +301,7 @@ impl Operation {
 }
 
 async fn drive(
-    mut socket: Socket,
+    mut socket: impl Rpc,
     mut priority: mpsc::Receiver<Pending>,
     mut data: mpsc::Receiver<Pending>,
     mut starts: mpsc::Receiver<Pending>,
@@ -365,7 +366,7 @@ async fn drive(
         let result = tokio::select! {
             biased;
             _ = cancelled(&mut stopped) => return Ok(()),
-            result = socket.call_with_start(method, params, start_by, reply_by) => result,
+            result = crate::call_current(&mut socket, method, params, start_by, reply_by) => result,
         };
         if !counted {
             // Using reply receipt as a lower bound also covers delayed writes

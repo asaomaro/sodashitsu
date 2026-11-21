@@ -1,5 +1,5 @@
 use super::*;
-use crate::ws_client::tests::{pair, welcome};
+use crate::fixture::{pair, welcome};
 use std::sync::Arc;
 use tokio::{net::TcpStream, sync::Notify};
 
@@ -25,7 +25,7 @@ async fn abandoned_begin_cancels_its_late_id_on_the_same_socket() {
     let stream_id = Uuid::from_u128(15);
     let fixture_began = began.clone();
     let fixture_release = release.clone();
-    let (ws, fake) = pair(true, welcome(), async move |mut ws| {
+    let (ws, fake) = pair(welcome(), async move |mut ws| {
         let begin = receive(&mut ws).await;
         assert_eq!(begin["method"], "preview_ws_begin");
         fixture_began.notify_one();
@@ -67,7 +67,7 @@ async fn write(control: &Control) -> Result<Answer, CallError> {
 async fn only_definitive_capacity_retries_once_and_control_overtakes_data() {
     let refused = Arc::new(Notify::new());
     let fixture_refused = refused.clone();
-    let (ws, fake) = pair(true, welcome(), async move |mut ws| {
+    let (ws, fake) = pair(welcome(), async move |mut ws| {
         let first = receive(&mut ws).await;
         assert_eq!(first["method"], "preview_ws_write");
         reply(&mut ws, &first, "error", json!({"code":"capacity"})).await;
@@ -75,7 +75,7 @@ async fn only_definitive_capacity_retries_once_and_control_overtakes_data() {
         fixture_refused.notify_one();
         for expected in [
             "preview_helper_renew",
-            "work_export_start",
+            "preview_helper_active",
             "preview_http_cancel",
         ] {
             let next = receive(&mut ws).await;
@@ -103,8 +103,11 @@ async fn only_definitive_capacity_retries_once_and_control_overtakes_data() {
     let client = control.clone();
     let writing = tokio::spawn(async move { write(&client).await.err().unwrap() });
     refused.notified().await;
-    control.call(Method::PreviewRenew, json!({})).await.unwrap();
-    control.call(Method::ExportStart, json!({})).await.unwrap();
+    control.call(PreviewMethod::Renew, json!({})).await.unwrap();
+    control
+        .call(PreviewMethod::Active, json!({}))
+        .await
+        .unwrap();
     control
         .call_on(
             Operation::Cancel(Kind::Http, Uuid::from_u128(8)),
@@ -124,7 +127,7 @@ async fn only_definitive_capacity_retries_once_and_control_overtakes_data() {
 #[tokio::test]
 async fn http_and_websocket_data_share_the_same_64_operations_per_second() {
     let id = Uuid::from_u128(7);
-    let (ws, fake) = pair(true, welcome(), async move |mut ws| {
+    let (ws, fake) = pair(welcome(), async move |mut ws| {
         let start = Instant::now();
         let mut first = start;
         for index in 0..68 {
@@ -172,9 +175,9 @@ async fn an_expired_queued_http_begin_is_never_written_and_the_owner_remains_liv
     let release = Arc::new(Notify::new());
     let fixture_blocked = blocked.clone();
     let fixture_release = release.clone();
-    let (ws, fake) = pair(true, welcome(), async move |mut ws| {
+    let (ws, fake) = pair(welcome(), async move |mut ws| {
         let in_flight = receive(&mut ws).await;
-        assert_eq!(in_flight["method"], "work_export_start");
+        assert_eq!(in_flight["method"], "preview_helper_active");
         fixture_blocked.notify_one();
         fixture_release.notified().await;
         reply(&mut ws, &in_flight, "result", json!({})).await;
@@ -185,7 +188,7 @@ async fn an_expired_queued_http_begin_is_never_written_and_the_owner_remains_liv
     .await;
     let (control, owner) = Control::start(ws.unwrap());
     let client = control.clone();
-    let running = tokio::spawn(async move { client.call(Method::ExportStart, json!({})).await });
+    let running = tokio::spawn(async move { client.call(PreviewMethod::Active, json!({})).await });
     blocked.notified().await;
     let client = control.clone();
     let deadline = Instant::now() + Duration::from_millis(25);
@@ -195,7 +198,7 @@ async fn an_expired_queued_http_begin_is_never_written_and_the_owner_remains_liv
     release.notify_one();
     running.await.unwrap().unwrap();
     assert_eq!(begin.await.unwrap().err().unwrap(), CallError::Unsent);
-    control.call(Method::PreviewRenew, json!({})).await.unwrap();
+    control.call(PreviewMethod::Renew, json!({})).await.unwrap();
     control.stop();
     owner.await.unwrap().unwrap();
     fake.await.unwrap();
@@ -208,7 +211,7 @@ async fn a_burst_of_stream_closures_cannot_close_the_healthy_display() {
     let release = Arc::new(Notify::new());
     let holding = hold.clone();
     let released = release.clone();
-    let (ws, fake) = pair(true, welcome(), async move |mut ws| {
+    let (ws, fake) = pair(welcome(), async move |mut ws| {
         // The peer keeps the same fixed per-second allowance as the real
         // management WS, even with more unretired handles than active sockets.
         let mut window = (Instant::now(), 0);
@@ -305,7 +308,7 @@ async fn a_burst_of_stream_closures_cannot_close_the_healthy_display() {
         .unwrap()
         .0;
     let notifier = control.clone();
-    let renewal = tokio::spawn(async move { notifier.call(Method::PreviewRenew, json!({})).await });
+    let renewal = tokio::spawn(async move { notifier.call(PreviewMethod::Renew, json!({})).await });
     hold.notified().await;
     drop(closing);
     let waiting = control.begin(
@@ -323,4 +326,31 @@ async fn a_burst_of_stream_closures_cannot_close_the_healthy_display() {
     fake.await.unwrap();
     control.stop();
     owner.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_written_preview_request_with_a_lost_reply_never_replays() {
+    let (written, received) = oneshot::channel();
+    let (ws, peer) = pair(welcome(), async move |mut ws| {
+        let first = receive(&mut ws).await;
+        assert_eq!(
+            first,
+            json!({
+                "id":1, "method":"preview_ws_write",
+                "params":{"stream_id":Uuid::from_u128(7),"data":STANDARD.encode([0,255,1]),"binary":true},
+            })
+        );
+        written.send(()).unwrap();
+        assert!(!matches!(ws.next().await, Some(Ok(Message::Text(_)))));
+    })
+    .await;
+    let (control, owner) = Control::start(ws.unwrap());
+    let client = control.clone();
+    let pending = tokio::spawn(async move { write(&client).await.map(|_| ()) });
+    received.await.unwrap();
+    tokio::time::advance(RPC_LIMIT).await;
+    assert_eq!(pending.await.unwrap(), Err(CallError::Transport));
+    assert_eq!(owner.await.unwrap(), Err(CallError::Transport));
+    assert!(matches!(write(&control).await, Err(CallError::Transport)));
+    peer.await.unwrap();
 }

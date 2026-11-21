@@ -1,5 +1,5 @@
 use super::navigation;
-use crate::Failure;
+use crate::Error;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hyper::{HeaderMap, Method, Request, StatusCode, header};
 use sodashitsu_protocol::web_preview::{http, offers::Endpoint};
@@ -51,9 +51,9 @@ struct State {
 }
 
 impl Access {
-    pub(super) fn new(port: u16, parent: &str, lease: Duration) -> Result<Self, Failure> {
+    pub(super) fn new(port: u16, parent: &str, lease: Duration) -> Result<Self, Error> {
         if !valid_parent(parent) || !(Duration::from_secs(1)..=LEASE).contains(&lease) {
-            return Err(Failure::input("invalid preview origin or lease"));
+            return Err(Error::InvalidInput("invalid preview origin or lease"));
         }
         let id = sodashitsu_domain::new_id().map_err(|_| random_failure())?;
         let host = format!("p{}.localhost:{port}", id.simple());
@@ -64,13 +64,13 @@ impl Access {
             .checked_add(lease)
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .and_then(|time| u64::try_from(time.as_millis()).ok())
-            .ok_or_else(|| Failure::input("invalid preview expiration"))?;
+            .ok_or_else(|| Error::InvalidInput("invalid preview expiration"))?;
         let endpoint = Endpoint::new(
             origin.clone(),
             format!("{origin}{BOOTSTRAP}#{ticket}"),
             expiration,
         )
-        .ok_or_else(|| Failure::input("invalid preview endpoint"))?;
+        .ok_or_else(|| Error::InvalidInput("invalid preview endpoint"))?;
         Ok(Self {
             host,
             origin,
@@ -263,7 +263,7 @@ impl Access {
     }
 }
 
-pub(in crate::web_preview) fn valid_parent(value: &str) -> bool {
+pub(crate) fn valid_parent(value: &str) -> bool {
     let Ok(url) = Url::parse(value) else {
         return false;
     };
@@ -310,14 +310,14 @@ pub(super) fn unique(headers: &HeaderMap, name: header::HeaderName) -> Option<Op
     values.next().is_none().then_some(first)
 }
 
-pub(super) fn random_value<const N: usize>() -> Result<String, Failure> {
+pub(super) fn random_value<const N: usize>() -> Result<String, Error> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| random_failure())?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn random_failure() -> Failure {
-    Failure::io(io::Error::other("preview random source unavailable"))
+fn random_failure() -> Error {
+    Error::Io(io::Error::other("preview random source unavailable"))
 }
 
 fn equals(a: &[u8], b: &[u8]) -> bool {

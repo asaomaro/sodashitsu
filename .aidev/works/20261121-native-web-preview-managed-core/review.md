@@ -61,3 +61,39 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
 
 T1 R2の残指摘は0件。共有Socketの4件と配布CLIの90件が通った。既存のHTTP upgradeと実TCPの再利用も検証した。
+
+## T2の点検
+
+- R1 must。注入した `Rpc` が返らないか期限内に応答しない場合も、共有入口とControlの双方で期限に到達したら終了する。準備通知を出さず、管理経路と待受の寿命を延ばさない。[conv:regression-negative-control]
+
+負対照では共有入口の応答期限と `Session` の破棄時の停止を外した。無応答と遅延応答、動作中の管理接続の回収がそれぞれ失敗した。復元後に `cmp` で一致を確認した。
+
+```text
+---- tests::injected_attachment_is_bounded_and_does_not_publish_late_ready stdout ----
+
+thread 'tests::injected_attachment_is_bounded_and_does_not_publish_late_ready' (602198) panicked at crates/preview-helper/src/tests.rs:267:5:
+assertion `left == right` failed
+  left: [(false, 6s, false, true), (false, 6s, true, false)]
+ right: [(true, 5s, false, true), (true, 5s, false, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::injected_transport_is_retired_if_session_work_never_replies stdout ----
+
+thread 'tests::injected_transport_is_retired_if_session_work_never_replies' (602199) panicked at crates/preview-helper/src/tests.rs:284:5:
+assertion failed: matches!(result, Ok(Err(Error::Call(CallError::Transport))))
+
+---- tests::aborting_a_shared_run_closes_the_active_control_socket stdout ----
+
+thread 'tests::aborting_a_shared_run_closes_the_active_control_socket' (602194) panicked at crates/preview-helper/src/tests.rs:171:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+
+failures:
+    tests::aborting_a_shared_run_closes_the_active_control_socket
+    tests::injected_attachment_is_bounded_and_does_not_publish_late_ready
+    tests::injected_transport_is_retired_if_session_work_never_replies
+
+test result: FAILED. 26 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.28s
+```
+
+T2 R2の残指摘は0件。共有クレートは管理クライアント4件とヘルパー29件、CLIは65件が通った。実WebSocketで応答が消えた書込みは1件、確定容量拒否の再試行と合わせた受信は2件だった。

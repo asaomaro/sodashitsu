@@ -61,88 +61,13 @@ pub enum Method {
     ImportChunk,
     ImportFinish,
     ImportInstall,
-    PreviewAttach,
-    PreviewRenew,
-    PreviewWork,
-    PreviewActive,
-    PreviewReady,
-    PreviewHelperReadiness,
-    PreviewHttp(sodashitsu_protocol::web_preview::http::Method),
-    PreviewSocket(sodashitsu_protocol::web_preview::app_socket::Method),
+    Preview(PreviewMethod),
 }
 
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
-            Self::PreviewHttp(method) => {
-                use sodashitsu_protocol::web_preview::http::{self, Method::*};
-                let name = match method {
-                    Begin => "preview_http_begin",
-                    Write => "preview_http_write",
-                    Read => "preview_http_read",
-                    Cancel => "preview_http_cancel",
-                };
-                (
-                    name,
-                    method.request_bytes(),
-                    if *method == Read {
-                        http::RESPONSE_BYTES
-                    } else {
-                        http::SMALL_REQUEST_BYTES
-                    },
-                )
-            }
-            Self::PreviewSocket(method) => {
-                use sodashitsu_protocol::web_preview::{
-                    app_socket::{self, Method::*},
-                    http,
-                };
-                let name = match method {
-                    Begin => "preview_ws_begin",
-                    Write => "preview_ws_write",
-                    Read => "preview_ws_read",
-                    Cancel => "preview_ws_cancel",
-                };
-                (
-                    name,
-                    method.request_bytes(),
-                    if *method == Read {
-                        app_socket::RESPONSE_BYTES
-                    } else {
-                        http::SMALL_REQUEST_BYTES
-                    },
-                )
-            }
-            Self::PreviewAttach => (
-                preview_helper::ATTACH,
-                preview_helper::REQUEST_BYTES,
-                preview_helper::RESPONSE_BYTES,
-            ),
-            Self::PreviewWork => (
-                preparations::WORK,
-                preparations::REQUEST_BYTES,
-                preparations::RESPONSE_BYTES,
-            ),
-            Self::PreviewActive => (
-                preparations::ACTIVE,
-                preparations::REQUEST_BYTES,
-                preparations::RESPONSE_BYTES,
-            ),
-            Self::PreviewHelperReadiness => (
-                "preview_helper_readiness",
-                offers::REQUEST_BYTES,
-                offers::RESPONSE_BYTES,
-            ),
-            Self::PreviewReady => (
-                "preview_helper_ready",
-                offers::REQUEST_BYTES,
-                offers::RESPONSE_BYTES,
-            ),
-            Self::PreviewRenew => (
-                preview_helper::RENEW,
-                preview_helper::REQUEST_BYTES,
-                preview_helper::RESPONSE_BYTES,
-            ),
+            Self::Preview(method) => method.wire(),
             Self::ExportStart => ("work_export_start", SMALL_REQUEST_BYTES, START_REPLY_BYTES),
             Self::ExportRead => ("work_export_read", SMALL_REQUEST_BYTES, CHUNK_REPLY_BYTES),
             Self::ImportStart => (
@@ -169,10 +94,98 @@ impl Method {
     }
     fn max_nodes(self) -> usize {
         match self {
-            Self::PreviewHttp(_) | Self::PreviewSocket(_) => {
+            Self::Preview(PreviewMethod::Http(_) | PreviewMethod::AppSocket(_)) => {
                 sodashitsu_protocol::web_preview::http::MAX_NODES
             }
             _ => DEFAULT_NODES,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum PreviewMethod {
+    Attach,
+    Renew,
+    Work,
+    Active,
+    Ready,
+    Readiness,
+    Http(sodashitsu_protocol::web_preview::http::Method),
+    AppSocket(sodashitsu_protocol::web_preview::app_socket::Method),
+}
+
+impl PreviewMethod {
+    fn wire(&self) -> (&'static str, usize, usize) {
+        match self {
+            Self::Http(method) => {
+                use sodashitsu_protocol::web_preview::http::{self, Method::*};
+                let name = match method {
+                    Begin => "preview_http_begin",
+                    Write => "preview_http_write",
+                    Read => "preview_http_read",
+                    Cancel => "preview_http_cancel",
+                };
+                (
+                    name,
+                    method.request_bytes(),
+                    if *method == Read {
+                        http::RESPONSE_BYTES
+                    } else {
+                        http::SMALL_REQUEST_BYTES
+                    },
+                )
+            }
+            Self::AppSocket(method) => {
+                use sodashitsu_protocol::web_preview::{
+                    app_socket::{self, Method::*},
+                    http,
+                };
+                let name = match method {
+                    Begin => "preview_ws_begin",
+                    Write => "preview_ws_write",
+                    Read => "preview_ws_read",
+                    Cancel => "preview_ws_cancel",
+                };
+                (
+                    name,
+                    method.request_bytes(),
+                    if *method == Read {
+                        app_socket::RESPONSE_BYTES
+                    } else {
+                        http::SMALL_REQUEST_BYTES
+                    },
+                )
+            }
+            Self::Attach => (
+                preview_helper::ATTACH,
+                preview_helper::REQUEST_BYTES,
+                preview_helper::RESPONSE_BYTES,
+            ),
+            Self::Work => (
+                preparations::WORK,
+                preparations::REQUEST_BYTES,
+                preparations::RESPONSE_BYTES,
+            ),
+            Self::Active => (
+                preparations::ACTIVE,
+                preparations::REQUEST_BYTES,
+                preparations::RESPONSE_BYTES,
+            ),
+            Self::Readiness => (
+                "preview_helper_readiness",
+                offers::REQUEST_BYTES,
+                offers::RESPONSE_BYTES,
+            ),
+            Self::Ready => (
+                "preview_helper_ready",
+                offers::REQUEST_BYTES,
+                offers::RESPONSE_BYTES,
+            ),
+            Self::Renew => (
+                preview_helper::RENEW,
+                preview_helper::REQUEST_BYTES,
+                preview_helper::RESPONSE_BYTES,
+            ),
         }
     }
 }

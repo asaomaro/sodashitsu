@@ -1,5 +1,5 @@
 use super::*;
-use crate::web_preview::gateway::access::COOKIE;
+use crate::gateway::access::COOKIE;
 use hyper::HeaderMap;
 use serde_json::Map;
 
