@@ -242,7 +242,7 @@ impl Context {
         self.claim_commit()?;
         work()
     }
-    fn claim_commit(&self) -> Result<()> {
+    pub(crate) fn claim_commit(&self) -> Result<()> {
         let _guard = self.state.wake.lock().unwrap_or_else(|p| p.into_inner());
         if self.state.status() == PREPARING && Instant::now() >= self.state.deadline {
             self.state.status.store(TIMED_OUT, Ordering::Release);

@@ -3,7 +3,7 @@ use super::{
     document::{Binding, Document},
     memory, scope_error, storage,
 };
-use crate::runtime::{Error, Result, lifecycle::Status as RuntimeStatus};
+use crate::runtime::{Error, Result, lifecycle::Status as RuntimeStatus, panes::Source};
 use sodashitsu_persist::{self as persist, Kind, Stage, file::ParentDir, operation::Context};
 use sodashitsu_protocol::{
     agent_report::State,
@@ -13,7 +13,7 @@ use sodashitsu_workspace_files::{self as files, ProjectDirectory, ProjectInstanc
 use std::{path::Path, sync::atomic::Ordering, time::Instant};
 use uuid::Uuid;
 
-pub(super) struct Project {
+pub(in crate::runtime) struct Project {
     workspace: Uuid,
     epoch: u64,
     directory: ProjectDirectory,
@@ -21,6 +21,37 @@ pub(super) struct Project {
 }
 
 impl Project {
+    pub(in crate::runtime) fn capture(
+        context: &Context,
+        source: &Source,
+        workspace: Uuid,
+        expected: Option<&str>,
+    ) -> Result<Self> {
+        let (document, epoch) = source.workspace_version(workspace)?;
+        let configured = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|value| value.id == workspace)
+            .and_then(|value| value.project_dir.as_deref())
+            .ok_or(Error::NotFound)?;
+        if expected.is_some_and(|expected| expected != configured) {
+            return Err(Error::Conflict);
+        }
+        let directory = ProjectDirectory::parse(configured).map_err(|_| Error::Conflict)?;
+        let instance = Self::capture_instance(context, &directory)?;
+        Ok(Self {
+            workspace,
+            epoch,
+            directory,
+            instance,
+        })
+    }
+
+    pub(in crate::runtime) fn as_str(&self) -> &str {
+        self.directory.as_str()
+    }
+
     fn capture_instance(
         context: &Context,
         directory: &ProjectDirectory,
@@ -35,14 +66,14 @@ impl Project {
         })
     }
 
-    fn verify(&self, context: &Context) -> Result<()> {
+    pub(in crate::runtime) fn verify(&self, context: &Context) -> Result<()> {
         if Self::capture_instance(context, &self.directory)? != self.instance {
             return Err(Error::Conflict);
         }
         Ok(())
     }
 
-    pub(super) fn pin<'a>(&self, context: &'a Context) -> Result<ParentDir<'a>> {
+    pub(in crate::runtime) fn pin<'a>(&self, context: &'a Context) -> Result<ParentDir<'a>> {
         let dir = files::open_project(context, Path::new(self.directory.as_str()))
             .map_err(|_| Error::Conflict)?;
         let handle = dir.stable_handle(context).map_err(memory::io_error)?;
@@ -133,22 +164,7 @@ impl Job {
     }
 
     fn project(&self, context: &Context, workspace: Uuid) -> Result<Project> {
-        let (document, epoch) = self.broker.source.workspace_version(workspace)?;
-        let configured = document
-            .snapshot()
-            .workspaces
-            .iter()
-            .find(|value| value.id == workspace)
-            .and_then(|value| value.project_dir.as_deref())
-            .ok_or(Error::NotFound)?;
-        let directory = ProjectDirectory::parse(configured).map_err(|_| Error::Conflict)?;
-        let instance = Project::capture_instance(context, &directory)?;
-        Ok(Project {
-            workspace,
-            epoch,
-            directory,
-            instance,
-        })
+        Project::capture(context, &self.broker.source, workspace, None)
     }
 
     fn inspect(&self, context: &Context, record: Option<&Binding>) -> Result<Completion> {

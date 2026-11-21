@@ -222,6 +222,11 @@ impl<'op> ParentDir<'op> {
         self.verify_current(context)?;
         Ok(metadata)
     }
+    /// Sync entries of the held directory after a successful placement.
+    pub fn sync_entries(&self, context: &Context) -> Result<()> {
+        check_context(self.context, context)?;
+        self.file.sync_all().map_err(|e| io(e, Stage::Commit))
+    }
     /// Read bounded names from a separate, close-on-exec directory description.
     /// A soft cutoff returns a verified partial list. The Context hard deadline
     /// still applies to all IO and the final name/identity verification.
@@ -232,8 +237,26 @@ impl<'op> ParentDir<'op> {
         max_bytes: usize,
         cutoff: Instant,
     ) -> Result<DirectoryNames> {
+        self.names_excluding_directories(context, max_entries, max_bytes, cutoff, |_| false)
+    }
+
+    /// Exclude named directories from the returned count but not the scan
+    /// budget. Matching non-directories remain visible to the caller.
+    pub fn names_excluding_directories(
+        &self,
+        context: &Context,
+        max_entries: usize,
+        max_bytes: usize,
+        cutoff: Instant,
+        exclude: impl Fn(&std::ffi::OsStr) -> bool,
+    ) -> Result<DirectoryNames> {
         check_context(self.context, context)?;
-        if max_entries == 0 || max_entries > 65536 || max_bytes == 0 || max_bytes > 1024 * 1024 {
+        const SCAN_ENTRIES: usize = 65_536;
+        if max_entries == 0
+            || max_entries > SCAN_ENTRIES
+            || max_bytes == 0
+            || max_bytes > 1024 * 1024
+        {
             return Err(error(Kind::InvalidLimit, Stage::Read));
         }
         self.verify_current(context)?;
@@ -241,10 +264,10 @@ impl<'op> ParentDir<'op> {
         {
             use nix::{
                 dir::Dir,
-                fcntl::{OFlag, openat},
-                sys::stat::Mode,
+                fcntl::{AtFlags, OFlag, openat},
+                sys::stat::{Mode, SFlag, fstatat},
             };
-            use std::os::unix::ffi::OsStringExt;
+            use std::os::unix::ffi::{OsStrExt, OsStringExt};
             // Opening trusted '.' gives an independent position and atomic
             // CLOEXEC, without converting a raw fd using unsafe code.
             let descriptor = openat(
@@ -260,6 +283,7 @@ impl<'op> ParentDir<'op> {
                 limited: false,
             };
             let mut bytes = 0usize;
+            let mut scanned = 0;
             let mut entries = directory.iter();
             loop {
                 context.ensure_live()?;
@@ -275,6 +299,25 @@ impl<'op> ParentDir<'op> {
                 let name = entry.file_name().to_bytes();
                 if name == b"." || name == b".." {
                     continue;
+                }
+                if scanned == SCAN_ENTRIES {
+                    result.limited = true;
+                    break;
+                }
+                scanned += 1;
+                let literal = std::ffi::OsStr::from_bytes(name);
+                if exclude(literal) {
+                    match fstatat(&self.file, Path::new(literal), AtFlags::AT_SYMLINK_NOFOLLOW) {
+                        Ok(stat)
+                            if SFlag::from_bits_truncate(stat.st_mode) & SFlag::S_IFMT
+                                == SFlag::S_IFDIR =>
+                        {
+                            continue;
+                        }
+                        Ok(_) => {}
+                        Err(nix::errno::Errno::ENOENT) => continue,
+                        Err(error) => return Err(io(error.into(), Stage::Stat)),
+                    }
                 }
                 if result.names.len() == max_entries || name.len() > max_bytes - bytes {
                     result.limited = true;
@@ -292,7 +335,7 @@ impl<'op> ParentDir<'op> {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = cutoff;
+            let _ = (cutoff, exclude);
             Err(error(Kind::Unsupported, Stage::Read))
         }
     }

@@ -16,8 +16,8 @@
       依存: T1
       AC: AC1, AC2
       点検: データ検証を独立点検。固定版の両エンジンの入力、64KiBとUTF-8境界、未完の末尾、元と一致するSHA-256を検証し、長さ・別会話ID・不正JSONL・UTF-8・SHA-256違いと無関係なメモ領域の取り込みを拒否する。書き出し側の既存結果も確認する。
-- [ ] T3: 設定済みPJに複数の完成ファイルを非上書きで公開する。
-      対象: `crates/persist/src/file` の親FD・操作状態と新規公開処理、`runtime/work_binding/{transaction.rs,memory/directory.rs}`、新規 `work_transfer/import/archive.rs`。 [公開の構造](architecture.md#状態と同期の順)
+- [x] T3: 設定済みPJに複数の完成ファイルを非上書きで公開する。
+      対象: `crates/persist/src/file` の親FD・操作状態と新規公開処理、`runtime/work_binding/{transaction.rs,memory/directory.rs}`、新規 `work_transfer/archive.rs`。 [公開の構造](architecture.md#状態と同期の順)
       依存: T2
       AC: AC1, AC2, AC3
       点検: 保存・物理同一性・所有を独立点検。全ファイルが一度に公開され、既存名への衝突、準備先の差し替え、最初の物理確認から公開受付までと受付後から最後の確認までにそれぞれPJを物理差し替えして旧・新両方に完成物が出ないこと、公開受付前の取消、公開後に親同期だけ失敗した場合、未知ファイルを維持する場合を確認する。既存の作業メモの一覧・本文・件数枠も確認する。

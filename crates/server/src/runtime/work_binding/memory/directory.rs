@@ -4,7 +4,10 @@ use sodashitsu_persist::{
     file::{self, FileType, Identity, Metadata, ParentDir},
     operation::Context,
 };
-use sodashitsu_protocol::work_memory::{FILE_COUNT, NAME_BYTES, Name, TEXT_BYTES};
+use sodashitsu_protocol::{
+    pane_invocation::parse_id,
+    work_memory::{FILE_COUNT, NAME_BYTES, Name, TEXT_BYTES},
+};
 use std::{
     io::ErrorKind,
     os::fd::{AsFd, OwnedFd},
@@ -16,7 +19,7 @@ use uuid::Uuid;
 const DEPTH: usize = 3;
 const STAGING: &str = ".pending";
 
-pub(super) struct Area<'op> {
+pub(in crate::runtime) struct Area<'op> {
     chain: Vec<ParentDir<'op>>,
     names: [PathBuf; DEPTH],
     uid: u32,
@@ -146,7 +149,7 @@ pub(super) fn validate_file(info: Metadata, uid: u32) -> Result<()> {
 }
 
 impl<'op> Area<'op> {
-    pub(super) fn open(
+    pub(in crate::runtime) fn open(
         context: &'op Context,
         project: ParentDir<'op>,
         pane: Uuid,
@@ -205,7 +208,7 @@ impl<'op> Area<'op> {
         })
     }
 
-    pub(super) fn leaf(&self) -> Option<&ParentDir<'op>> {
+    pub(in crate::runtime) fn leaf(&self) -> Option<&ParentDir<'op>> {
         self.chain.get(DEPTH)
     }
 
@@ -213,7 +216,7 @@ impl<'op> Area<'op> {
         self.uid
     }
 
-    pub(super) fn verify(&self, context: &Context) -> Result<()> {
+    pub(in crate::runtime) fn verify(&self, context: &Context) -> Result<()> {
         self.chain[0].verify_current(context).map_err(io_error)?;
         for (index, (parent, child)) in self.chain.iter().zip(self.chain.iter().skip(1)).enumerate()
         {
@@ -255,16 +258,24 @@ impl<'op> Area<'op> {
         staging.verify_current(context).map_err(io_error)
     }
 
+    pub(in crate::runtime) fn sync_placement(&self, context: &Context) -> Result<()> {
+        for directory in self.chain.iter().rev() {
+            directory.sync_entries(context).map_err(io_error)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn list(&self, context: &Context, deadline: Instant) -> Result<Vec<Name>> {
         let Some(dir) = self.leaf() else {
             return Ok(Vec::new());
         };
         let entries = dir
-            .names(
+            .names_excluding_directories(
                 context,
                 FILE_COUNT + 1,
                 (FILE_COUNT + 1) * NAME_BYTES,
                 deadline,
+                archive_entry,
             )
             .map_err(io_error)?;
         if entries.limited {
@@ -289,3 +300,21 @@ impl<'op> Area<'op> {
         Ok(names)
     }
 }
+
+fn archive_entry(name: &std::ffi::OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    if let Some(id) = name.strip_prefix("handoff-") {
+        return parse_id(id).is_some();
+    }
+    name.strip_prefix(".soda-tmp-").is_some_and(|token| {
+        token.len() == 32
+            && token
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+#[cfg(all(test, target_env = "gnu"))]
+mod tests;

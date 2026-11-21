@@ -2,8 +2,8 @@
 mod directory;
 
 use super::{Error, Job, Result, storage, transaction::Completion};
-pub(in crate::runtime) use directory::AreaWitness;
-use directory::{Area, validate_file};
+use directory::validate_file;
+pub(in crate::runtime) use directory::{Area, AreaWitness};
 use sodashitsu_persist::{
     self as persist, Kind, Stage,
     atomic::{CommitMode, PreparedWrite},

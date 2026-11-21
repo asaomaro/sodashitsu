@@ -3,6 +3,7 @@ mod document;
 pub(super) mod memory;
 mod storage;
 mod transaction;
+pub(super) use transaction::Project;
 
 use super::{
     Error, Result, agents,

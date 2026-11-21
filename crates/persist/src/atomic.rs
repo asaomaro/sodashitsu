@@ -1,6 +1,11 @@
 //! Atomic replacement, without fsync durability. Cleanup never removes the target.
 use crate::{Result, file::ParentDir, operation::Context};
 use std::path::Path;
+
+#[cfg(target_os = "linux")]
+mod directory;
+#[cfg(target_os = "linux")]
+pub use directory::PreparedDirectory;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitMode {
     Replace,
@@ -48,6 +53,42 @@ mod linux {
         }
         Ok(text.into())
     }
+    pub(super) fn create_private_staging(
+        context: &Context,
+        parent: &ParentDir<'_>,
+    ) -> Result<(PathBuf, File, Identity)> {
+        file::check_context(parent.context, context)?;
+        parent.verify_current(context)?;
+        let name = random_name(STAGING_PREFIX)?;
+        context.ensure_live()?;
+        mkdirat(&parent.file, &name, Mode::S_IRWXU).map_err(|e| os(e, Stage::Prepare))?;
+        // If opening/stat of a just-created directory fails, ownership cannot
+        // safely be established. Leave it and report incomplete cleanup.
+        let setup = (|| {
+            // Complete ownership after mkdir even if cancellation arrives
+            // before the descriptor is opened. Drop can then clean our entry.
+            let fd = nix::fcntl::openat(
+                &parent.file,
+                &name,
+                OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|e| os(e, Stage::Prepare))?;
+            let directory = File::from(fd);
+            let meta = file::descriptor_metadata(&directory)?;
+            if meta.uid != file::current_uid()? || meta.mode & 0o077 != 0 {
+                return Err(Error::new(Kind::Permissions, Stage::Prepare));
+            }
+            Ok((directory, meta.identity))
+        })();
+        match setup {
+            Ok((directory, identity)) => Ok((name, directory, identity)),
+            Err(e) => {
+                context.cleanup_failed(e.os_code);
+                Err(e)
+            }
+        }
+    }
     /// Holds a private directory and its exact entries until replacement or cleanup.
     struct Temporary<'op> {
         context: &'op Context,
@@ -62,37 +103,7 @@ mod linux {
     }
     impl<'op> Temporary<'op> {
         fn create(context: &'op Context, parent: &'op ParentDir<'op>) -> Result<Self> {
-            file::check_context(parent.context, context)?;
-            parent.verify_current(context)?;
-            let name = random_name(STAGING_PREFIX)?;
-            context.ensure_live()?;
-            mkdirat(&parent.file, &name, Mode::S_IRWXU).map_err(|e| os(e, Stage::Prepare))?;
-            // If opening/stat of a just-created directory fails, ownership cannot
-            // safely be established. Leave it and report incomplete cleanup.
-            let setup = (|| {
-                // Complete ownership after mkdir even if cancellation arrives
-                // before the descriptor is opened. Drop can then clean our entry.
-                let fd = nix::fcntl::openat(
-                    &parent.file,
-                    &name,
-                    OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
-                    Mode::empty(),
-                )
-                .map_err(|e| os(e, Stage::Prepare))?;
-                let directory = File::from(fd);
-                let meta = file::descriptor_metadata(&directory)?;
-                if meta.uid != file::current_uid()? || meta.mode & 0o077 != 0 {
-                    return Err(Error::new(Kind::Permissions, Stage::Prepare));
-                }
-                Ok((directory, meta.identity))
-            })();
-            let (directory, identity) = match setup {
-                Ok(value) => value,
-                Err(e) => {
-                    context.cleanup_failed(e.os_code);
-                    return Err(e);
-                }
-            };
+            let (name, directory, identity) = create_private_staging(context, parent)?;
             let mut temporary = Self {
                 context,
                 parent,
