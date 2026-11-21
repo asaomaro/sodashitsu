@@ -173,6 +173,8 @@ pub mod agent_history;
 #[cfg(feature = "json")]
 pub mod agent_report;
 #[cfg(feature = "json")]
+pub mod agent_transfer;
+#[cfg(feature = "json")]
 pub mod agent_usage;
 pub mod clipboard_image;
 #[cfg(feature = "json")]

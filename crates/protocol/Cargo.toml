@@ -7,10 +7,11 @@ publish.workspace = true
 
 [features]
 default = []
-json = ["dep:serde", "dep:serde_json"]
+json = ["dep:serde", "dep:serde_json", "dep:base64"]
 
 [dependencies]
 uuid = { workspace = true }
+base64 = { version = "=0.22.1", optional = true }
 serde = { workspace = true, optional = true, features = ["derive"] }
 serde_json = { workspace = true, optional = true, features = ["float_roundtrip"] }
 

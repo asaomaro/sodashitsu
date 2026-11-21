@@ -6,7 +6,7 @@
 
 ## タスク
 
-- [ ] T1: 開始、片の読取り、公開メタデータの厳格な型を追加する。
+- [x] T1: 開始、片の読取り、公開メタデータの厳格な型を追加する。
       対象: `crates/protocol/src/agent_transfer.rs`、`crates/protocol/src/lib.rs`、既存の `agent_history` のUUIDと要求型。 [固定TypeScriptの契約](research.md#判明した事実)
       依存: なし
       AC: AC1, AC2
