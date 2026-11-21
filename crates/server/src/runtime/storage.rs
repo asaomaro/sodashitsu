@@ -16,6 +16,8 @@ use std::{
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(target_os = "linux")]
 const SCHEDULE_FILE: &str = "schedules.json";
+#[cfg(target_os = "linux")]
+const NOTIFICATIONS_FILE: &str = "notifications.json";
 struct ServerLease {
     directory: PathBuf,
     identity: Identity,
@@ -167,6 +169,10 @@ pub(super) struct StateFiles {
     domain_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(all(test, target_os = "linux"))]
     schedule_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
+    #[cfg(all(test, target_os = "linux"))]
+    fail_notification_replace: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(all(test, target_os = "linux"))]
+    fail_notification_after_replace: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     domain_prepared_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
@@ -291,6 +297,10 @@ impl StateFiles {
             domain_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(all(test, target_os = "linux"))]
             schedule_pause: Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(all(test, target_os = "linux"))]
+            fail_notification_replace: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            fail_notification_after_replace: Arc::default(),
             #[cfg(test)]
             domain_prepared_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
@@ -482,6 +492,85 @@ impl StateFiles {
         }
         Ok(())
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_notifications(
+        &self,
+    ) -> Result<sodashitsu_protocol::notifications::Snapshot> {
+        use sodashitsu_protocol::notifications::{LIMITS, Snapshot};
+        self.work(false, |ctx, files| {
+            match files.read(ctx, NOTIFICATIONS_FILE, LIMITS.input_bytes)? {
+                Some(bytes) => Snapshot::parse(&bytes).map_err(|_| Error::InvalidState),
+                None => Ok(Snapshot::default()),
+            }
+        })
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_notifications(
+        &self,
+        document: Arc<sodashitsu_protocol::notifications::Snapshot>,
+    ) -> Result<()> {
+        let bytes = document.encode().map_err(|_| Error::InvalidState)?;
+        let serial = self.writer.clone().lock_owned().await;
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |ctx| {
+                let _serial = serial;
+                let save = || -> Result<()> {
+                    let parent = files.lease.parent(ctx)?;
+                    let write = PreparedWrite::prepare(
+                        ctx,
+                        &parent,
+                        Path::new(NOTIFICATIONS_FILE),
+                        bytes.as_bytes(),
+                    )
+                    .map_err(|_| Error::Persistence)?;
+                    #[cfg(test)]
+                    if files
+                        .fail_notification_replace
+                        .swap(false, std::sync::atomic::Ordering::AcqRel)
+                    {
+                        return Err(Error::Persistence);
+                    }
+                    let report = write.commit(ctx, None).map_err(|_| Error::Persistence)?;
+                    if !report.replaced || report.cleanup_incomplete {
+                        return Err(Error::Persistence);
+                    }
+                    #[cfg(test)]
+                    if files
+                        .fail_notification_after_replace
+                        .swap(false, std::sync::atomic::Ordering::AcqRel)
+                    {
+                        return Err(Error::Persistence);
+                    }
+                    Ok(())
+                };
+                Ok(save())
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        let report = settle_domain(operation).await;
+        match report.effect {
+            TargetEffect::Replaced if report.result.is_ok() && !report.cleanup_incomplete => Ok(()),
+            TargetEffect::None if !report.cleanup_incomplete => Err(Error::Persistence),
+            _ => Err(Error::OutcomeUnknown),
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn fail_next_notification_replace(&self) {
+        self.fail_notification_replace
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn fail_after_next_notification_replace(&self) {
+        self.fail_notification_after_replace
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) async fn load_schedules(&self) -> Result<sodashitsu_schedules::Document> {
         use sodashitsu_schedules::{Document, MAX_DOCUMENT_BYTES};

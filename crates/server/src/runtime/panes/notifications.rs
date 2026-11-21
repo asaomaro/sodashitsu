@@ -2,15 +2,12 @@
 use super::{BindingScope, ConnectionGrant, Hub, Job};
 use crate::{
     auth::Secret,
-    runtime::{Error, agents},
+    runtime::{Error, agents, lifecycle::RunSendGate},
 };
 use sodashitsu_agent_observation::Request;
 use sodashitsu_protocol::notifications::{Kind, Notice, Target};
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Weak},
     time::Instant,
 };
 use tokio::sync::oneshot;
@@ -19,7 +16,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub(super) struct WaitingNotice {
     notice: Notice,
-    retired: Arc<AtomicBool>,
+    live: Arc<RunSendGate>,
 }
 
 impl WaitingNotice {
@@ -29,17 +26,72 @@ impl WaitingNotice {
                 notice_id: sodashitsu_domain::new_id().ok()?,
                 kind: Kind::Waiting,
             },
-            retired: Arc::new(AtomicBool::new(false)),
+            live: Arc::default(),
         })
     }
 
     pub(super) fn current(&self) -> Option<Notice> {
-        (!self.retired.load(Ordering::Acquire)).then_some(self.notice)
+        self.live.while_open(|| self.notice)
     }
 
     pub(super) fn retire(&self) {
-        self.retired.store(true, Ordering::Release);
+        self.live.close();
     }
+}
+
+#[derive(Default)]
+pub(super) struct NoticeState {
+    waiting: Option<WaitingNotice>,
+    empty: Option<Arc<RunSendGate>>,
+}
+
+impl NoticeState {
+    pub(super) fn begin_waiting(&mut self) {
+        if self
+            .waiting
+            .as_ref()
+            .and_then(WaitingNotice::current)
+            .is_some()
+        {
+            return;
+        }
+        if let Some(waiting) = WaitingNotice::new() {
+            if let Some(empty) = self.empty.take() {
+                empty.close();
+            }
+            self.waiting = Some(waiting);
+        }
+    }
+
+    pub(super) fn retire_waiting(&mut self) {
+        if let Some(waiting) = self.waiting.take() {
+            waiting.retire();
+        }
+    }
+
+    pub(super) fn waiting(&self) -> Option<WaitingNotice> {
+        self.waiting.clone()
+    }
+
+    pub(super) fn observe(&mut self) -> (Option<Notice>, Weak<RunSendGate>) {
+        if let Some(waiting) = &self.waiting
+            && let Some(notice) = waiting.current()
+        {
+            return (Some(notice), Arc::downgrade(&waiting.live));
+        }
+        (
+            None,
+            Arc::downgrade(self.empty.get_or_insert_with(Arc::default)),
+        )
+    }
+}
+
+pub(in crate::runtime) struct ObservedNotice {
+    pub notice: Option<Notice>,
+    pub generation: Weak<RunSendGate>,
+    pub scope: BindingScope,
+    pub connection: ConnectionGrant,
+    pub deadline: Instant,
 }
 
 pub(in crate::runtime) struct NotificationRequest {
@@ -48,6 +100,7 @@ pub(in crate::runtime) struct NotificationRequest {
     pub session: Secret,
     pub expected: Option<Uuid>,
     pub deadline: Instant,
+    pub admission: Arc<RunSendGate>,
 }
 
 pub(super) struct Lookup {
@@ -56,20 +109,22 @@ pub(super) struct Lookup {
     pub(super) connection: ConnectionGrant,
     pub(super) expected: Option<Uuid>,
     pub(super) deadline: Instant,
-    pub(super) reply: oneshot::Sender<agents::Result<Option<Notice>>>,
+    pub(super) admission: Arc<RunSendGate>,
+    pub(super) reply: oneshot::Sender<agents::Result<ObservedNotice>>,
 }
 
 impl Hub {
     pub(in crate::runtime) async fn notification(
         &self,
         request: NotificationRequest,
-    ) -> agents::Result<Option<Notice>> {
+    ) -> agents::Result<ObservedNotice> {
         let NotificationRequest {
             target,
             connection,
             session,
             expected,
             deadline,
+            admission,
         } = request;
         if !connection.is_normal_for(&self.clients) {
             return Err(agents::Failure::Unauthorized);
@@ -93,6 +148,7 @@ impl Hub {
                 connection,
                 expected,
                 deadline,
+                admission,
                 reply,
             }))
             .map_err(super::queue_error)

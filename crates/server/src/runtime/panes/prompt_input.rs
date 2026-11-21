@@ -401,7 +401,7 @@ impl State {
             handle,
             job.deadline.min(expires),
             current,
-            slot.waiting_notice.clone(),
+            slot.notices.waiting(),
         ))
     }
 }

@@ -6,7 +6,7 @@ mod hub;
 #[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use notifications::NotificationRequest;
+pub(in crate::runtime) use notifications::{NotificationRequest, ObservedNotice};
 mod source;
 pub(super) use source::Source;
 #[cfg(test)]

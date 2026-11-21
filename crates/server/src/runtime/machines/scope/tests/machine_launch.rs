@@ -1400,18 +1400,22 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .unwrap();
     let panes = &a.server.shared.panes;
     let secret = a.secret();
-    let notice = || {
-        panes.notification(NotificationRequest {
-            target: Target {
-                workspace_id: a.workspace,
-                pane_id: a.pane,
-                run_id: a.run,
-            },
-            connection: grant.clone(),
-            session: secret.clone(),
-            expected: None,
-            deadline: std::time::Instant::now() + WAIT,
-        })
+    let notice = || async {
+        panes
+            .notification(NotificationRequest {
+                target: Target {
+                    workspace_id: a.workspace,
+                    pane_id: a.pane,
+                    run_id: a.run,
+                },
+                connection: grant.clone(),
+                session: secret.clone(),
+                expected: None,
+                deadline: std::time::Instant::now() + WAIT,
+                admission: std::sync::Arc::default(),
+            })
+            .await
+            .map(|view| view.notice)
     };
     let reporters = prompt_reporter(&a, a.pane, a.run).await;
     let ident = |value: Uuid| Id::parse(&value.to_string()).unwrap();

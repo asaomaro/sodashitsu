@@ -41,7 +41,7 @@ impl Socket {
         socket
     }
 
-    async fn value(&mut self) -> Value {
+    pub(super) async fn value(&mut self) -> Value {
         let message = tokio::time::timeout(WAIT, self.ws.next())
             .await
             .unwrap()
@@ -104,13 +104,20 @@ impl Socket {
         self.ws.close(None).await.unwrap();
     }
 
-    pub(super) async fn closed_without_reply(mut self, id: u32) {
+    pub(super) async fn closed_without_reply(self, id: u32) {
+        self.closed_without(|value| value["id"] == id).await;
+    }
+
+    pub(super) async fn closed_without(mut self, unexpected: impl Fn(&Value) -> bool) {
         tokio::time::timeout(WAIT, async {
             while let Some(Ok(message)) = self.ws.next().await {
                 match message {
                     Message::Text(text) => {
                         let value: Value = serde_json::from_str(&text).unwrap();
-                        assert_ne!(value["id"], id);
+                        assert!(
+                            !unexpected(&value),
+                            "unexpected frame before close: {value}"
+                        );
                     }
                     Message::Close(_) => break,
                     _ => {}

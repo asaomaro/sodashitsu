@@ -36,13 +36,21 @@ async fn notification_hub_attests_only_the_current_pty_waiting_event() {
         run_id: f.run,
     };
     let qualify = |target, expected, session| {
-        shared.panes.notification(NotificationRequest {
+        let request = NotificationRequest {
             target,
             connection: connection.clone(),
             session,
             expected,
             deadline: Instant::now() + Duration::from_secs(3),
-        })
+            admission: std::sync::Arc::default(),
+        };
+        async move {
+            shared
+                .panes
+                .notification(request)
+                .await
+                .map(|view| view.notice)
+        }
     };
     let observe = |target, expected| qualify(target, expected, secret.clone());
     let (address, mut request) = child_scope(&f.server, &secret, f.pane).await;

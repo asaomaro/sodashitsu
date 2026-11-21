@@ -25,6 +25,8 @@ mod conversation;
 #[cfg(target_os = "linux")]
 mod history;
 #[cfg(target_os = "linux")]
+mod notifications;
+#[cfg(target_os = "linux")]
 mod preview;
 #[cfg(target_os = "linux")]
 pub(super) mod publication;
@@ -126,6 +128,14 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewUnwatch,
     #[cfg(target_os = "linux")]
+    NotificationCurrent,
+    #[cfg(target_os = "linux")]
+    NotificationState,
+    #[cfg(target_os = "linux")]
+    NotificationSubscribe,
+    #[cfg(target_os = "linux")]
+    NotificationUpdate,
+    #[cfg(target_os = "linux")]
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
@@ -168,6 +178,17 @@ enum Method {
 }
 #[cfg(target_os = "linux")]
 impl Method {
+    fn notification(&self) -> Option<sodashitsu_protocol::notifications::Method> {
+        use sodashitsu_protocol::notifications::Method as Notice;
+        Some(match self {
+            Self::NotificationCurrent => Notice::Current,
+            Self::NotificationState => Notice::State,
+            Self::NotificationSubscribe => Notice::Subscribe,
+            Self::NotificationUpdate => Notice::Update,
+            _ => return None,
+        })
+    }
+
     fn preview(&self) -> Option<preview::Method> {
         use preview::Method::{Candidate, Viewer};
         use sodashitsu_protocol::web_preview::{Method as Preview, viewers::Method as Viewers};
@@ -327,6 +348,22 @@ type PreviewReply = ();
 async fn next_preview(_pending: &mut Option<PreviewPending>) -> PreviewReply {
     #[cfg(target_os = "linux")]
     return preview::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type NotificationScreen = notifications::Screen;
+#[cfg(not(target_os = "linux"))]
+type NotificationScreen = ();
+#[cfg(target_os = "linux")]
+type NotificationEvent = notifications::Event;
+#[cfg(not(target_os = "linux"))]
+type NotificationEvent = ();
+
+async fn next_notification(_screen: &mut NotificationScreen) -> NotificationEvent {
+    #[cfg(target_os = "linux")]
+    return _screen.next().await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -665,6 +702,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
     let mut preview: Option<PreviewPending> = None;
+    let mut notification = NotificationScreen::default();
     let mut history: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     #[cfg(target_os = "linux")]
@@ -694,6 +732,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Questions(bool),
         Conversation(ConversationReply),
         Preview(PreviewReply),
+        Notification(NotificationEvent),
         History(HistoryReply),
         Transfer(TransferReply),
         Schedules(Option<u64>),
@@ -768,6 +807,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
                 value=next_preview(&mut preview)=>Event::Preview(value),
+                value=next_notification(&mut notification)=>Event::Notification(value),
                 value=next_history(&mut history)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
@@ -816,6 +856,16 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     .is_err()
                 {
                     // A Close write could flush a candidate reply whose grant has ended.
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
+                }
+            }
+            Event::Notification(_event) => {
+                #[cfg(target_os = "linux")]
+                if notifications::deliver(_event, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
                     shared.work_transfer.owner_left(lease.id());
                     return;
                 }
@@ -937,6 +987,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         drop(questions.take());
                         drop(conversation.take());
                         drop(preview.take());
+                        #[cfg(target_os = "linux")]
+                        notification.clear();
                         drop(history.take());
                         drop(transfer.take());
                         #[cfg(target_os = "linux")]
@@ -983,16 +1035,17 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 };
                 #[cfg(target_os = "linux")]
                 if shared.actor.is_some()
-                    && matches!(
-                        request.method,
-                        Method::DisplaySubscribe
-                            | Method::DisplayFrame
-                            | Method::DisplayAck
-                            | Method::MachinesSubscribe
-                            | Method::MachinesUnsubscribe
-                            | Method::SchedulesSubscribe
-                            | Method::SchedulesUnsubscribe
-                    )
+                    && (request.method.notification().is_some()
+                        || matches!(
+                            request.method,
+                            Method::DisplaySubscribe
+                                | Method::DisplayFrame
+                                | Method::DisplayAck
+                                | Method::MachinesSubscribe
+                                | Method::MachinesUnsubscribe
+                                | Method::SchedulesSubscribe
+                                | Method::SchedulesUnsubscribe
+                        ))
                 {
                     code = 1008;
                     break;
@@ -1128,6 +1181,18 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                                 break;
                             }
                         }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(method) = request.method.notification() {
+                    if let Some(event) = notification.request(request, method, &shared, &lease)
+                        && notifications::deliver(event, &mut socket, &shared, &mut lease)
+                            .await
+                            .is_err()
+                    {
+                        shared.work_transfer.owner_left(lease.id());
+                        return;
                     }
                     continue;
                 }

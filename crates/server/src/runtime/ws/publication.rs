@@ -7,11 +7,11 @@ use crate::runtime::{
         realm::{Actor, WeakActor},
         stream::MuxStream,
     },
-    lifecycle::ConnectionGrant,
+    lifecycle::{ConnectionGrant, RunSendGate},
     panes::BindingScope,
 };
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
     task::Poll,
     time::Instant,
 };
@@ -19,6 +19,7 @@ use std::{
 pub(super) enum Subject {
     Run,
     AgentReport,
+    Notice(Weak<RunSendGate>),
 }
 
 pub(super) struct Authority {
@@ -37,13 +38,20 @@ impl Authority {
             }
             Ok(effect())
         };
-        match self.subject {
+        match &self.subject {
             Subject::Run => self
                 .scope
                 .publish_run(&self.connection, self.actor.as_ref(), effect),
             Subject::AgentReport => {
                 self.scope
                     .publish_report(&self.connection, self.actor.as_ref(), effect)
+            }
+            Subject::Notice(generation) => {
+                let generation = generation.upgrade().ok_or(Failure::Changed)?;
+                self.scope
+                    .publish_run(&self.connection, self.actor.as_ref(), || {
+                        generation.while_open(effect).ok_or(Failure::Changed)?
+                    })
             }
         }
     }

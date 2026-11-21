@@ -22,6 +22,8 @@ mod lifecycle;
 #[cfg(target_os = "linux")]
 mod machines;
 #[cfg(target_os = "linux")]
+mod notifications;
+#[cfg(target_os = "linux")]
 mod operator_requests;
 #[cfg(target_os = "linux")]
 mod pane_invocation;
@@ -153,6 +155,8 @@ struct Shared {
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
     questions: Arc<questions::Broker>,
+    #[cfg(target_os = "linux")]
+    notifications: Arc<notifications::Broker>,
     #[cfg(target_os = "linux")]
     schedules: schedules::Broker,
     access: tls::Access,
@@ -289,6 +293,8 @@ impl Server {
         let guard = ManagerGuard(clients.clone());
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
         #[cfg(target_os = "linux")]
+        let notification_state = files.load_notifications().await?;
+        #[cfg(target_os = "linux")]
         let schedule_store = schedules::Store::load(files.clone(), schedules::now()?).await?;
         #[cfg(target_os = "linux")]
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
@@ -370,6 +376,13 @@ impl Server {
         #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
+        let notifications = notifications::Broker::start(
+            notification_state,
+            files.clone(),
+            panes.clone(),
+            clients.clone(),
+        );
+        #[cfg(target_os = "linux")]
         let work_binding = work_binding::Broker::new(panes.clone(), files.clone(), clients.clone());
         #[cfg(target_os = "linux")]
         let operator_requests = Arc::new(operator_requests::Broker::new(
@@ -387,6 +400,8 @@ impl Server {
             agent_usage,
             #[cfg(target_os = "linux")]
             questions,
+            #[cfg(target_os = "linux")]
+            notifications,
             #[cfg(target_os = "linux")]
             schedules,
             auth,

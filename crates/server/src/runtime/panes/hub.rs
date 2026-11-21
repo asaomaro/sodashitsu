@@ -1,7 +1,7 @@
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
-use super::notifications::WaitingNotice;
+use super::notifications::{NoticeState, ObservedNotice};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
     owner::{self, Handle},
@@ -66,7 +66,7 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report: agent_report::Reports,
     #[cfg(target_os = "linux")]
-    waiting_notice: Option<WaitingNotice>,
+    notices: NoticeState,
     #[cfg(target_os = "linux")]
     report_generation: Option<Arc<RunSendGate>>,
     #[cfg(target_os = "linux")]
@@ -94,7 +94,7 @@ impl Slot {
             #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
-            waiting_notice: None,
+            notices: NoticeState::default(),
             #[cfg(target_os = "linux")]
             report_generation: None,
             #[cfg(target_os = "linux")]
@@ -149,7 +149,7 @@ impl Slot {
         self.revoke_report();
         self.prompt_session_changed = false;
         self.report = agent_report::Reports::default();
-        self.waiting_notice = None;
+        self.notices.retire_waiting();
     }
 
     async fn retire(&mut self) -> Result<()> {
@@ -721,7 +721,7 @@ impl State {
                 {
                     slot.revoke_prompt();
                     slot.report.clear_input_waiting();
-                    slot.waiting_notice = None;
+                    slot.notices.retire_waiting();
                 }
                 Ok(json!({"accepted_bytes":accepted}))
             }
@@ -917,16 +917,10 @@ impl State {
                 if slot.report.apply(event) {
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {
-                        slot.waiting_notice = None;
+                        slot.notices.retire_waiting();
                     }
-                    if sees_waiting
-                        && slot
-                            .waiting_notice
-                            .as_ref()
-                            .and_then(WaitingNotice::current)
-                            .is_none()
-                    {
-                        slot.waiting_notice = WaitingNotice::new();
+                    if sees_waiting {
+                        slot.notices.begin_waiting();
                     }
                     if revokes_prompt {
                         slot.revoke_prompt();
@@ -943,30 +937,36 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
-    fn notification_lookup(&self, job: super::notifications::Lookup) {
+    fn notification_lookup(&mut self, job: super::notifications::Lookup) {
         use crate::runtime::agents::Failure;
         let result = job.scope.publish_run(&job.connection, None, || {
+            let _admission = job.admission.lock_open().ok_or(Failure::Cancelled)?;
             if job.reply.is_closed() || std::time::Instant::now() >= job.deadline {
                 return Err(Failure::Cancelled);
             }
             let slot = self
                 .slots
-                .get(&job.target.pane_id)
+                .get_mut(&job.target.pane_id)
                 .filter(|slot| slot.active_run(job.target.run_id))
                 .ok_or(Failure::Changed)?;
-            let notice = slot
-                .waiting_notice
-                .as_ref()
-                .and_then(WaitingNotice::current);
+            let (notice, generation) = slot.notices.observe();
             if job
                 .expected
                 .is_some_and(|id| notice.is_none_or(|current| current.notice_id != id))
             {
                 return Err(Failure::NotFound);
             }
-            Ok(notice)
+            Ok((notice, generation))
         });
-        let _ = job.reply.send(result);
+        let _ = job
+            .reply
+            .send(result.map(|(notice, generation)| ObservedNotice {
+                notice,
+                generation,
+                scope: job.scope,
+                connection: job.connection,
+                deadline: job.deadline,
+            }));
     }
 
     #[cfg(target_os = "linux")]
