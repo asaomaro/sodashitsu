@@ -63,3 +63,121 @@ ok handoff CLI: project-instance-change; archive=1, history=0, no replay
 ok handoff CLI: archive-reply; archive=1, history=0, no replay
 ok handoff CLI: install-reply; archive=1, history=1, no replay
 ```
+
+## 配布候補 80f06d8c の検証
+
+作業フォルダ外のクリーンな detached worktree を使い、releaseの対象テスト280件が成功した。CLI 109、protocolとdomain 127、work_transfer 24、import_ws 13、runtime結合7。 `import_ws` の計測用B 1件は通常のテストランナーで無視され、実OpenSSHの起動確認から実行した。
+
+## 受け入れ基準ごとの判定
+
+- AC1 合格。A/Bの配布CLIと実OpenSSHで両エンジンの原文、64KiBの境界、64片を超えるClaude転送、メモ2件とその送信順、転送元のバイト列、アーカイブのSHA-256、Bの設定済みPJと固定argvを照合した。
+- AC2 合格。新規・既存・登録不可は単一のJSONと終了0。既存履歴を保持し、登録不可でもBの受領原文を読めた。利用方法と終了コードを利用者向け文書に記した。
+- AC3 合格。Aの開始応答前に報告が変わるとBへの受領開始は0回。最初の片以降のAの報告・run、Bの物理接続の変更で確定と登録は0回。受付前のPJ設定変更は確定1回・登録0回、両公開物0件。公開済み受領を同じパスの別実体へ移すと登録を拒否し、アーカイブ1件・履歴0件。CLIの引数検査とBの選択scopeの結合テストも通過した。
+- AC4 合格。受付前の物理切断では再選択後にアーカイブと履歴は各0件。受領応答と登録応答を個別に失うと、同じ物理接続でそれぞれ1件と0件、1件と1件を読めた。すべて終了1で、要求の再送は0回だった。
+
+## 起動確認
+
+```text
+smoke: 20261121-native-agent-session-transfer-cli
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-handoff
+ok handoff CLI: Claude and Codex bytes, ordered memories, cwd, fixed argv and existing history
+ok handoff CLI: archive-only result with the verified receipt and no native history
+ok handoff CLI: A report changed before the export reply; B received no upload
+ok handoff CLI: disconnect-before; archive=0, history=0, no replay
+ok handoff CLI: archive-reply; archive=1, history=0, no replay
+ok handoff CLI: install-reply; archive=1, history=1, no replay
+ok handoff CLI: project-change; archive=0, history=0, no replay
+ok handoff CLI: project-instance-change; archive=1, history=0, no replay
+ok handoff CLI: source-change; archive=0, history=0, no replay
+ok handoff CLI: source-run; archive=0, history=0, no replay
+ok handoff CLI: connection-change; archive=0, history=0, no replay
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodactl
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.01s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-protocol -p sodashitsu-domain --features sodashitsu-protocol/json
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-install
+ok isolated OpenSSH: Claude and Codex installed only on B; A and B receipt bytes unchanged
+ok isolated OpenSSH: disconnect-before; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: change-project; selected B settles with 0 history and intact receipt
+ok isolated OpenSSH: disconnect-after; selected B settles with 1 history and intact receipt
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib runtime::work_transfer
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 978 filtered out; finished in 1.38s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --lib import_ws::
+test result: ok. 13 passed; 0 failed; 1 ignored; 0 measured; 988 filtered out; finished in 0.71s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-server --test runtime
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-import
+ok isolated OpenSSH: A Claude/Codex -> B archive, real bytes/notes, method-limited 64KiB input and same-receipt retry
+ok isolated OpenSSH: B verified every byte, physical disconnect before publication, old receipt rejected
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-session-export
+ok isolated OpenSSH: A/B Claude and B Codex snapshots, complete bytes and SHA-256, stale chunk and old ID rejected
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 11 本)
+```
+
+## 未検証の穴
+
+起動確認のAはループバックHTTPを使った。HTTPSと独自CAの引数はCLIの既存クライアントを再利用して設定検査を確認した。Claude Code・Codexのプログラム実体を起動する代わりに、固定版と同じ記録、実フック報告、実PTYで両側の効果を検査した。
+
+## 最終R1の指摘を再現
+
+配布候補 `80f06d8c` の実Aと、上流の実中継を計測するBを使った。Bが最初の片を受け取った時点でAの会話報告を更新し、Bへ送られた片の数を調べた。修正前は原文とメモの片を合わせて4回送っていた。
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_handoff.py", line 324, in interrupted
+    assert methods.count('work_import_chunk') == 1, methods
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['work_import_start', 'work_import_chunk', 'work_import_chunk', 'work_import_chunk', 'work_import_chunk']
+```
+
+同じWSの応答受付直前に報告を替える回帰試験も追加した。別作業ツリーの `80f06d8c` に試験だけを置いた状態では、旧片を応答して失敗した。別作業ツリーは検査後に試験を元へ戻し、内容が一致することを確認した。
+
+```text
+$ cargo test --release --offline --locked -p sodashitsu-server --lib agent_transfer_socket_withholds_a_ready_chunk_when_its_report_changes
+   Compiling sodashitsu-server v0.1.0 (/tmp/soda-native-live-external-omw5fkrr/worktree/crates/server)
+    Finished `release` profile [optimized] target(s) in 2m 22s
+     Running unittests src/lib.rs (target/release/build/sodashitsu-server/34b82f8e5a5aa99e/out/sodashitsu_server-34b82f8e5a5aa99e)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::transfer_ws::agent_transfer_socket_withholds_a_ready_chunk_when_its_report_changes ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::transfer_ws::agent_transfer_socket_withholds_a_ready_chunk_when_its_report_changes stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::transfer_ws::agent_transfer_socket_withholds_a_ready_chunk_when_its_report_changes' (1669445) panicked at crates/server/src/runtime/panes/tests/agent_transfer_ws.rs:53:5:
+assertion `left == right` failed
+  left: Null
+ right: Object {"code": String("agent_changed")}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::transfer_ws::agent_transfer_socket_withholds_a_ready_chunk_when_its_report_changes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1002 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+修正後の開発ビルドは実WSの書き出し試験6件が成功した。報告が変わる前に読んだ片を送信せず、同じ書き出しIDから次のメモを読めないことを観測した。

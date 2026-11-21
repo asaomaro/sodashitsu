@@ -31,7 +31,7 @@ pub(super) struct Reply {
 }
 
 enum Delivery {
-    Start(Prepared, BindingScope),
+    Start(Prepared, Arc<BindingScope>),
     Read(Part),
     ImportStart(PreparedUpload),
     ImportChunk(UploadedPart),
@@ -150,10 +150,12 @@ pub(super) fn start(
                     )
                     .map_err(|_| AgentFailure::Invalid)?;
                     let target = shared.agents.bind(caller, target)?;
-                    let scope = shared
-                        .panes
-                        .conversation_scope(target, shared.actor.as_ref())
-                        .await?;
+                    let scope = Arc::new(
+                        shared
+                            .panes
+                            .conversation_scope(target, shared.actor.as_ref())
+                            .await?,
+                    );
                     let prepared = shared
                         .work_transfer
                         .prepare(
@@ -291,9 +293,7 @@ pub(super) async fn deliver(
                     broker.watch(&owner, expiry);
                 })
         }
-        Delivery::Read(part) => {
-            owner.publish(|| broker.publish_part(owner.id(), &part, deadline, send))
-        }
+        Delivery::Read(part) => broker.publish_part(&owner, &part, deadline, send),
         Delivery::ImportStart(prepared) => broker
             .register_upload(&owner, &shared.panes.source(), &prepared, deadline, send)
             .map(|watch| broker.watch_upload(&owner, prepared, watch)),

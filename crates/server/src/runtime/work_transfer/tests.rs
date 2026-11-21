@@ -111,8 +111,8 @@ async fn transfer_file_is_anonymous_and_visible_to_its_only_connection() {
     let part = broker.read(&source, &request, deadline).await.unwrap();
     assert_eq!(part.bytes, RECORD);
     assert!(part.encode(1, &request).unwrap().contains("\"done\":true"));
-    source
-        .publish(|| broker.publish_part(source.id(), &part, deadline, || Ok(())))
+    broker
+        .publish_part(&source, &part, deadline, || Ok(()))
         .unwrap();
     let memory = read(id, 0, Some("MEMORY.md"));
     assert_eq!(
@@ -134,7 +134,7 @@ async fn transfer_file_is_anonymous_and_visible_to_its_only_connection() {
         agents::Failure::NotFound.into(),
     );
     failed(
-        other.publish(|| broker.publish_part(other.id(), &part, deadline, || Ok(()))),
+        broker.publish_part(&other, &part, deadline, || Ok(())),
         agents::Failure::NotFound.into(),
     );
     failed(
@@ -150,7 +150,7 @@ async fn transfer_file_is_anonymous_and_visible_to_its_only_connection() {
     drop(new);
     broker.owner_left(source.id());
     failed(
-        source.publish(|| broker.publish_part(source.id(), &part, deadline, || Ok(()))),
+        broker.publish_part(&source, &part, deadline, || Ok(())),
         agents::Failure::NotFound.into(),
     );
     assert_eq!(broker.slots.available_permits(), CAPACITY as usize - 1);

@@ -320,6 +320,8 @@ def interrupted(cli, backend, case):
         receipt = check_receipt(pair, result, 'claude')
         methods = [method for method, _ in trace.observed()]
         assert methods.count('work_import_start') == 1, methods
+        if case in ('source-change', 'source-run'):
+            assert methods.count('work_import_chunk') == 1, methods
         assert methods.count('work_import_finish') == int(
             opened_archive or case in ('disconnect-before', 'project-change')
         ), methods
@@ -335,7 +337,7 @@ def interrupted(cli, backend, case):
         elif case == 'connection-change':
             expected = ('import_chunk', 'not_requested', 'not_requested')
         else:
-            expected = ('source_report', 'not_requested', 'not_requested')
+            expected = ('export_read', 'not_requested', 'not_requested')
         observed = tuple(result[key] for key in ('stage', 'archive_status', 'install_status'))
         assert observed == expected, result
         if case in ('source-change', 'source-run', 'project-instance-change'):

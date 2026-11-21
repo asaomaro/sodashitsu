@@ -116,6 +116,7 @@ impl Owner {
 struct Snapshot {
     file: File,
     manifest: Manifest,
+    scope: Option<Arc<BindingScope>>,
     _slot: OwnedSemaphorePermit,
 }
 
@@ -390,7 +391,7 @@ impl Broker {
     pub(super) async fn prepare(
         &self,
         owner: &Owner,
-        scope: &BindingScope,
+        scope: &Arc<BindingScope>,
         request: Start,
         sources: Arc<Sources>,
         deadline: Instant,
@@ -404,7 +405,7 @@ impl Broker {
         if *engine != request.engine || session.as_str() != request.session_id.to_string() {
             return Err(agents::Failure::Changed.into());
         }
-        self.create(owner, Some(scope), deadline, move |ctx, file| {
+        self.create(owner, Some(scope.clone()), deadline, move |ctx, file| {
             sources.export(ctx, &request, file)
         })
         .await
@@ -413,7 +414,7 @@ impl Broker {
     async fn create(
         &self,
         owner: &Owner,
-        scope: Option<&BindingScope>,
+        scope: Option<Arc<BindingScope>>,
         deadline: Instant,
         capture: impl FnOnce(&Context, &mut File) -> sodashitsu_persist::Result<Option<Manifest>>
         + Send
@@ -422,8 +423,9 @@ impl Broker {
         let slot = self.reserve(owner)?;
         let id = sodashitsu_domain::new_id().map_err(|_| agents::Failure::Internal)?;
         let files = self.files.clone();
+        let report = scope.clone();
         let snapshot = self
-            .snapshot_io(owner, scope, deadline, move |context| {
+            .snapshot_io(owner, scope.as_deref(), deadline, move |context| {
                 let directory = files
                     .checked_parent(context)
                     .map_err(|_| PersistError::new(Kind::ParentChanged, Stage::Prepare))?;
@@ -437,6 +439,7 @@ impl Broker {
                     Arc::new(Snapshot {
                         file,
                         manifest,
+                        scope: report,
                         _slot: slot,
                     })
                 }))
@@ -564,6 +567,10 @@ impl Broker {
             .ok_or(agents::Failure::NotFound.into())
         })?;
         let snapshot = registered.snapshot.clone();
+        let scope = registered.snapshot.scope.as_deref();
+        if let Some(scope) = scope {
+            scope.check_report()?;
+        }
         let (start, total) = if let Some(name) = &read.memory {
             let mut offset = snapshot.manifest.bytes;
             let row = snapshot
@@ -590,7 +597,7 @@ impl Broker {
         let result = self
             .snapshot_io(
                 owner,
-                None,
+                scope,
                 deadline.min(registered.expires),
                 move |context| {
                     #[cfg(test)]
@@ -621,28 +628,35 @@ impl Broker {
         })
     }
 
-    /// The caller already holds the current connection and physical attachment.
+    /// The source report and connection must still authorize the ready reply.
     pub(super) fn publish_part(
         &self,
-        owner: Uuid,
+        owner: &Owner,
         part: &Part,
         deadline: Instant,
         accept: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        self.update(|transfers| {
-            if transfers.get(&part.id).is_none_or(|entry| {
-                owner != entry.owner
-                    || !Arc::ptr_eq(&entry.snapshot, &part.registered.snapshot)
-                    || Instant::now() >= entry.expires
-            }) {
-                return Err(agents::Failure::NotFound.into());
-            }
-            if Instant::now() >= deadline {
-                return Err(Failure::TimedOut);
-            }
-            accept()
-        })
-        .ok_or(agents::Failure::Internal)?
+        let publish = || {
+            self.update(|transfers| {
+                if transfers.get(&part.id).is_none_or(|entry| {
+                    owner.id() != entry.owner
+                        || !Arc::ptr_eq(&entry.snapshot, &part.registered.snapshot)
+                        || Instant::now() >= entry.expires
+                }) {
+                    return Err(agents::Failure::NotFound.into());
+                }
+                if Instant::now() >= deadline {
+                    return Err(Failure::TimedOut);
+                }
+                accept()
+            })
+            .ok_or(agents::Failure::Internal)?
+        };
+        if let Some(scope) = &part.registered.snapshot.scope {
+            scope.publish_report(owner.connection(), owner.attachment(), || Ok(publish()))?
+        } else {
+            owner.publish(publish)
+        }
     }
 
     async fn snapshot_io<T: Send + 'static>(

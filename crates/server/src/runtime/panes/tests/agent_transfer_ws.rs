@@ -247,6 +247,36 @@ async fn agent_transfer_socket_does_not_publish_a_prepared_chunk_to_a_revoked_co
     f.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_transfer_socket_withholds_a_ready_chunk_when_its_report_changes() {
+    let (f, _, _) = fixture().await;
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let snapshot = begin(&mut socket, &f).await;
+    let (ready, proceed) = f
+        .server
+        .shared
+        .work_transfer
+        .pause_wire_for_test(WireStage::Acceptance);
+    let awaiting = socket
+        .send_call(READ, Some(json!({"id":snapshot,"offset":0})))
+        .await;
+    timeout(WAIT, ready).await.unwrap().unwrap();
+    report(&f, NEXT).await;
+    proceed.send(()).unwrap();
+    rejected(socket.reply(awaiting).await, "agent_changed");
+    let next = socket
+        .call(
+            READ,
+            Some(json!({"id":snapshot,"offset":0,"memory":"MEMORY.md"})),
+        )
+        .await;
+    rejected(next, "agent_changed");
+    assert_eq!(socket.call("ping", None).await["result"]["pong"], true);
+    socket.close().await;
+    available(&f, 4).await;
+    f.finish().await;
+}
+
 #[tokio::test]
 async fn agent_transfer_socket_receives_its_deadline_while_actual_io_still_owns_the_slot() {
     let (f, _, _) = fixture().await;

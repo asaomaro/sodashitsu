@@ -106,11 +106,13 @@ async fn agent_transfer_reclaims_idle_and_cancels_physical_io_when_only_b_attach
     let caller = shared.agents.caller(secret.clone()).unwrap();
     let target = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
     let target = shared.agents.bind(caller, target).unwrap();
-    let scope = shared
-        .panes
-        .conversation_scope(target, Some(&actor))
-        .await
-        .unwrap();
+    let scope = Arc::new(
+        shared
+            .panes
+            .conversation_scope(target, Some(&actor))
+            .await
+            .unwrap(),
+    );
     let params = json!({
         "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"claude","session_id":SESSION,
     });
