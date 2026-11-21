@@ -8,7 +8,7 @@ use sodashitsu_persist::{
 use std::{
     fs,
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink},
     path::PathBuf,
     time::Duration,
 };
@@ -168,6 +168,45 @@ async fn installs_only_the_modified_native_record_and_preserves_the_receipt() {
         assert!(matches!(result, InstallResult::Installed { .. }));
         f.finish().await;
     }
+}
+
+#[tokio::test]
+async fn native_history_unwritable_leaf_retains_the_verified_receipt() {
+    if persist::file::current_uid().unwrap() == 0 {
+        return;
+    }
+    let f = AgentHttpFixture::with_nested_project().await;
+    let result = with_archive(&f, "claude", |context, input| {
+        let native = input
+            .sources
+            .native_history(&input.request.target.manifest, input.project.as_str())
+            .unwrap();
+        let target = native.target(context)?;
+        let parent = target.parent().path();
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = install(
+            context,
+            input.project,
+            input.request,
+            input.sources,
+            |_| panic!("unwritable history must not be accepted"),
+            || panic!("unwritable history must not be placed"),
+            || {},
+            || panic!("unwritable history must not reach the final check"),
+            || panic!("unwritable history must not reach sync"),
+        );
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(history_count(input.home), 0);
+        assert_eq!(
+            fs::read_to_string(input.archive.join(TRANSCRIPT)).unwrap(),
+            input.record
+        );
+        result
+    })
+    .await
+    .unwrap();
+    assert!(matches!(result, InstallResult::Unavailable));
+    f.finish().await;
 }
 
 #[tokio::test]

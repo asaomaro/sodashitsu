@@ -122,7 +122,15 @@ pub(super) fn install(
         rewrite_verified_transfer(context, &receipt.record, manifest, project.as_str(), file)
     });
     let staged = match staged {
-        Err(error) if error.kind == Kind::Unsupported => {
+        Err(error)
+            if error.stage == Stage::Prepare
+                && matches!(
+                    error.kind,
+                    Kind::Unsupported
+                        | Kind::Permissions
+                        | Kind::Io(ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem)
+                ) =>
+        {
             return fallback(InstallResult::Unavailable);
         }
         result => result?,

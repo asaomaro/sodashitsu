@@ -75,3 +75,5 @@ events:
   - { ts: 2026-11-21T03:12:56Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T9, findings: 0 } }
   - { ts: 2026-11-21T03:14:31Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T10, mode: delegated } }
   - { ts: 2026-11-21T03:15:20Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T10, findings: 0 } }
+  - { ts: 2026-11-21T03:16:04Z, phase: coding, event: approved, metrics: { tasks_done: 10, unplanned_lookups: 0, task_checks: 9, task_check_findings: 11, task_check_mode: delegated } }
+  - { ts: 2026-11-21T03:16:04Z, phase: test, event: start, metrics: { marks: 14 } }

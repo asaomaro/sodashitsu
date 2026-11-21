@@ -220,3 +220,5 @@ test result: FAILED. 27 passed; 2 failed; 0 ignored; 0 measured; 970 filtered ou
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+修正後は同じコマンドで29件成功。設定PJの末尾と途中のリンク、受付後に同じ実PJへ向くリンクへの交換、読取り可能だが書込み不可の実ディレクトリーを検証した。受領原文と新規履歴0件を確認した。
