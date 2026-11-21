@@ -5,6 +5,7 @@ mod conversation;
 mod export;
 mod history;
 
+pub use export::verify_transfer;
 pub use history::ResumeRecord;
 
 use crate::READ_BYTES;

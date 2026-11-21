@@ -339,3 +339,134 @@ async fn oversized_codex_candidate_is_rejected_before_reading_an_invalid_header(
     })
     .await;
 }
+
+fn received_manifest(engine: Engine, bytes: &[u8], memories: Vec<Memory>) -> Manifest {
+    let start = request(engine);
+    Manifest {
+        engine,
+        session_id: start.session_id,
+        source_pane_id: start.pane_id,
+        bytes: bytes.len() as u64,
+        sha256: Sha256::digest(bytes).into(),
+        memories,
+        warnings: BTreeSet::new(),
+    }
+}
+
+fn received_memory(name: &str, bytes: &[u8]) -> Memory {
+    Memory {
+        name: MemoryName::parse(name.to_owned()).unwrap(),
+        bytes: bytes.len() as u64,
+    }
+}
+
+#[tokio::test]
+async fn verifies_the_received_window_boundary_and_does_not_mix_record_and_memories() {
+    let home = Temporary::new();
+    run(move |context| {
+        for (engine, base) in [(Engine::Claude, claude()), (Engine::Codex, codex())] {
+            let mut record = base;
+            let line = format!("{{\"type\":\"message\",\"text\":\"");
+            let prefix = record.len() + line.len();
+            record.push_str(&line);
+            record.push_str(&"a".repeat(CHUNK_BYTES - prefix - 1));
+            record.push_str("操舵室\"}\n");
+            assert!(std::str::from_utf8(&record.as_bytes()[..CHUNK_BYTES]).is_err());
+            let note: &[u8] = if engine == Engine::Claude {
+                b"keep tests focused"
+            } else {
+                b""
+            };
+            let memories = if engine == Engine::Claude {
+                vec![
+                    received_memory("MEMORY.md", note),
+                    received_memory("empty.md", b""),
+                ]
+            } else {
+                Vec::new()
+            };
+            let mut manifest = received_manifest(engine, record.as_bytes(), memories);
+            let path = home.0.join(engine.as_str());
+            let mut file = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .unwrap();
+            file.write_all(record.as_bytes()).unwrap();
+            file.write_all(note).unwrap();
+            verify_transfer(context, &file, &manifest)?;
+            manifest.sha256[0] ^= 1;
+            assert_eq!(
+                verify_transfer(context, &file, &manifest).unwrap_err().kind,
+                invalid_record().kind,
+            );
+        }
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rejects_incomplete_jsonl_wrong_engine_and_session_and_invalid_memory() {
+    let home = Temporary::new();
+    run(move |context| {
+        let malformed = [
+            (Engine::Claude, b"{}\n".to_vec()),
+            (
+                Engine::Claude,
+                format!("{}{{\"incomplete\":", claude()).into_bytes(),
+            ),
+            (
+                Engine::Claude,
+                format!("{}{{bad}}\n", claude()).into_bytes(),
+            ),
+            (
+                Engine::Claude,
+                [claude().as_bytes(), b"{\"text\":\"\xff\"}\n"].concat(),
+            ),
+            (
+                Engine::Claude,
+                claude().replace(SESSION, DIFFERENT).into_bytes(),
+            ),
+            (
+                Engine::Codex,
+                codex().replace(SESSION, DIFFERENT).into_bytes(),
+            ),
+            (Engine::Codex, claude().into_bytes()),
+        ];
+        for (index, (engine, record)) in malformed.into_iter().enumerate() {
+            let manifest = received_manifest(engine, &record, Vec::new());
+            let path = home.0.join(index.to_string());
+            fs::write(&path, record).unwrap();
+            let file = File::open(path).unwrap();
+            assert_eq!(
+                verify_transfer(context, &file, &manifest).unwrap_err().kind,
+                invalid_record().kind,
+                "{index}",
+            );
+        }
+        let record = claude();
+        let path = home.0.join("memory-cases");
+        for (memory, declared) in [
+            (&b"bad\0memo"[..], &b"bad memo"[..]),
+            (&b"\xff"[..], &b"x"[..]),
+            (&b"extra data"[..], &b""[..]),
+        ] {
+            let manifest = received_manifest(
+                Engine::Claude,
+                record.as_bytes(),
+                vec![received_memory("MEMORY.md", declared)],
+            );
+            fs::write(&path, [record.as_bytes(), memory].concat()).unwrap();
+            assert_eq!(
+                verify_transfer(context, &File::open(&path).unwrap(), &manifest)
+                    .unwrap_err()
+                    .kind,
+                invalid_record().kind,
+            );
+        }
+        Ok(())
+    })
+    .await;
+}

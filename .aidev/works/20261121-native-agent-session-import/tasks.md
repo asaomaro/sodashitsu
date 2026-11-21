@@ -11,7 +11,7 @@
       依存: なし
       AC: AC1, AC2
       点検: 型と上限を独立点検。実書き出し値を型に通し、上限ちょうどと超過、メモの予約名・重複と順序、種類・UUID・未知キー、非canonicalのbase64を確認する。開始返却用経路の相対パスを確認する。
-- [ ] T2: 匿名FDのデータ範囲を、書き出しと同じJSONLとSHA-256で検証する。
+- [x] T2: 匿名FDのデータ範囲を、書き出しと同じJSONLとSHA-256で検証する。
       対象: `crates/agent-usage/src/{lib.rs,source.rs,source/export.rs}` と記録の既存fixture。 [検証の共有](design.md#依拠する既存の事実)
       依存: T1
       AC: AC1, AC2

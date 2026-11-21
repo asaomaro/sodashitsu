@@ -26,3 +26,33 @@ error: test failed, to rerun pass `-p sodashitsu-protocol --lib`
 ```
 
 修正後のprotocolはライブラリー68件、frames 5件、native JSON 9件が成功。
+
+## T2 · 完成した記録の検証
+
+UTF-8の検査を一時的に置換読取りに変えると、不正バイトを含むオブジェクトの受理を検出した。実装を元に戻し、変更前のファイルと `cmp` で一致を確認した。
+
+```text
+running 1 test
+test source::export::tests::rejects_incomplete_jsonl_wrong_engine_and_session_and_invalid_memory ... FAILED
+
+failures:
+
+---- source::export::tests::rejects_incomplete_jsonl_wrong_engine_and_session_and_invalid_memory stdout ----
+
+thread 'tokio-rt-worker' (1108531) panicked at crates/agent-usage/src/source/export/tests.rs:444:60:
+called `Result::unwrap_err()` on an `Ok` value: ()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'source::export::tests::rejects_incomplete_jsonl_wrong_engine_and_session_and_invalid_memory' (1108530) panicked at crates/agent-usage/src/source/tests.rs:42:42:
+Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+
+
+failures:
+    source::export::tests::rejects_incomplete_jsonl_wrong_engine_and_session_and_invalid_memory
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
+```
+
+修正後のagent-usageは42件成功。両エンジンでUTF-8が64KiBの境界をまたぐ試験、原文のdigest、完結行とメモ範囲を確認した。

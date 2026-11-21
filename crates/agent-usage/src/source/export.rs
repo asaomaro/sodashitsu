@@ -13,7 +13,9 @@ use sodashitsu_protocol::{
 };
 use std::{
     collections::BTreeSet,
+    fs::File,
     io::{self, Write},
+    os::unix::fs::FileExt,
     path::Path,
 };
 
@@ -60,16 +62,99 @@ fn capture(
     file: &BoundedFile<'_>,
     destination: &mut impl Write,
 ) -> Result<Manifest> {
-    let size = file.metadata().len;
+    let mut transcript = Transcript::new(request.engine, session);
+    let incomplete = scan(
+        context,
+        file.metadata().len,
+        &mut transcript,
+        |offset, size| file.read_window_stable(context, offset, size),
+        destination,
+    )?;
+    let mut warnings = BTreeSet::new();
+    if incomplete {
+        warnings.insert(Warning::IncompleteTail);
+    }
+    Ok(Manifest {
+        engine: request.engine,
+        session_id: request.session_id,
+        source_pane_id: request.pane_id,
+        bytes: transcript.bytes,
+        sha256: transcript.hash.finalize().into(),
+        memories: Vec::new(),
+        warnings,
+    })
+}
+
+/// Verify one completed anonymous transfer. The caller owns exclusive access
+/// to the file and retains that ownership through copying the verified bytes.
+pub fn verify_transfer(context: &Context, file: &File, manifest: &Manifest) -> Result<()> {
+    if !(1..=TRANSCRIPT_BYTES).contains(&manifest.bytes)
+        || manifest.memories.len() > MEMORY_FILES
+        || (manifest.engine == Engine::Codex && !manifest.memories.is_empty())
+    {
+        return Err(invalid_record());
+    }
+    let mut memory_bytes = 0;
+    for memory in &manifest.memories {
+        if memory.bytes > MEMORY_FILE_BYTES {
+            return Err(invalid_record());
+        }
+        memory_bytes += memory.bytes;
+    }
+    context.ensure_live()?;
+    if memory_bytes > MEMORY_BYTES
+        || file
+            .metadata()
+            .map_err(|e| Error::from_io(e, Stage::Read))?
+            .len()
+            != manifest.bytes + memory_bytes
+    {
+        return Err(invalid_record());
+    }
+
+    let mut read = |offset, count| {
+        context.ensure_live()?;
+        let mut window = vec![0; count];
+        file.read_exact_at(&mut window, offset)
+            .map_err(|e| Error::from_io(e, Stage::Read))?;
+        context.ensure_live()?;
+        Ok(window)
+    };
+    let session = manifest.session_id.to_string();
+    let mut transcript = Transcript::new(manifest.engine, &session);
+    let incomplete = scan(
+        context,
+        manifest.bytes,
+        &mut transcript,
+        &mut read,
+        &mut io::sink(),
+    )?;
+    if incomplete || manifest.sha256 != <[u8; 32]>::from(transcript.hash.finalize()) {
+        return Err(invalid_record());
+    }
+
+    let mut offset = manifest.bytes;
+    for memory in &manifest.memories {
+        let bytes = read(offset, memory.bytes as usize)?;
+        if std::str::from_utf8(&bytes).is_err() || bytes.contains(&0) {
+            return Err(invalid_record());
+        }
+        offset += memory.bytes;
+    }
+    context.ensure_live()
+}
+
+fn scan(
+    context: &Context,
+    size: u64,
+    transcript: &mut Transcript<'_>,
+    mut read: impl FnMut(u64, usize) -> Result<Vec<u8>>,
+    destination: &mut impl Write,
+) -> Result<bool> {
     let mut offset = 0;
     let mut line = Vec::new();
-    let mut transcript = Transcript::new(request.engine, session);
     while offset < size {
-        let window = file.read_window_stable(
-            context,
-            offset,
-            (size - offset).min(CHUNK_BYTES as u64) as usize,
-        )?;
+        let window = read(offset, (size - offset).min(CHUNK_BYTES as u64) as usize)?;
         for piece in window.split_inclusive(|byte| *byte == b'\n') {
             context.ensure_live()?;
             if line.is_empty() && piece.ends_with(b"\n") {
@@ -93,19 +178,7 @@ fn capture(
     if !transcript.has_session {
         return Err(invalid_record());
     }
-    let mut warnings = BTreeSet::new();
-    if !line.is_empty() {
-        warnings.insert(Warning::IncompleteTail);
-    }
-    Ok(Manifest {
-        engine: request.engine,
-        session_id: request.session_id,
-        source_pane_id: request.pane_id,
-        bytes: transcript.bytes,
-        sha256: transcript.hash.finalize().into(),
-        memories: Vec::new(),
-        warnings,
-    })
+    Ok(!line.is_empty())
 }
 
 struct Transcript<'a> {
