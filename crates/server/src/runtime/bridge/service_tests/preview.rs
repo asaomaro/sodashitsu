@@ -1,3 +1,4 @@
+mod offers_ws;
 mod preparations_ws;
 
 use super::Fixture;

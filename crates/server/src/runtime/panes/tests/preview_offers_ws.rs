@@ -1,0 +1,231 @@
+use super::{
+    pane_question_ws::{Socket, another_cookie},
+    transfer_ws::logout,
+    *,
+};
+use crate::runtime::panes::PreviewTestPoint;
+use std::time::Duration;
+use tokio::time::timeout;
+
+const WAIT: Duration = Duration::from_secs(3);
+
+struct Wire {
+    f: AgentHttpFixture,
+    owner: Socket,
+    viewer: Socket,
+    helper: Socket,
+    owner_cookie: String,
+    viewer_cookie: String,
+    helper_cookie: String,
+    register: Value,
+    watch: Value,
+    request_id: Value,
+    view: Value,
+    endpoint: Value,
+}
+
+impl Wire {
+    async fn new() -> Self {
+        let f = AgentHttpFixture::new().await;
+        let owner_cookie = another_cookie(&f).await;
+        let viewer_cookie = another_cookie(&f).await;
+        let helper_cookie = another_cookie(&f).await;
+        let mut owner = Socket::open(&f, &owner_cookie).await;
+        let mut viewer = Socket::open(&f, &viewer_cookie).await;
+        let mut helper = Socket::open(&f, &helper_cookie).await;
+        let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+        let mut register = target.clone();
+        register["name"] = json!("wire offer");
+        register["port"] = json!(if f.server.address().port() == 5173 {
+            5174
+        } else {
+            5173
+        });
+        let registration = owner.call("preview_register", Some(register.clone())).await;
+        let app = &registration["result"]["app"];
+        let mut watch = target.clone();
+        watch["view_id"] = json!(Uuid::new_v4());
+        let watched = viewer.call("preview_watch", Some(watch.clone())).await;
+        let viewer_id = &watched["result"]["viewer_id"];
+        let attach = helper
+            .call(
+                "preview_helper_attach",
+                Some(json!({"viewer_id":viewer_id})),
+            )
+            .await;
+        let helper_id = &attach["result"]["helper_id"];
+        assert!(helper_id.is_string(), "{attach}");
+        let mut prepare = target;
+        prepare["id"] = app["id"].clone();
+        prepare["expected_generation"] = app["generation"].clone();
+        prepare["viewer_id"] = viewer_id.clone();
+        let prepared = owner.call("preview_prepare", Some(prepare)).await;
+        let request_id = prepared["result"]["request_id"].clone();
+        assert!(request_id.is_string(), "{prepared}");
+        let lease = json!({"viewer_id":viewer_id,"helper_id":helper_id});
+        assert_eq!(
+            helper.call("preview_helper_work", Some(lease)).await["result"],
+            json!({"job":{"request_id":request_id,"app":app}}),
+        );
+        let origin = "http://p0123456789abcdef0123456789abcdef.localhost:54000";
+        let endpoint = json!({
+            "request_id":request_id, "origin":origin,
+            "url":format!("{origin}/.soda-preview/bootstrap#{}", "c".repeat(43)),
+            "expires_at_ms":agents::now().unwrap()+45_000
+        });
+        let mut ready = endpoint.clone();
+        ready["viewer_id"] = viewer_id.clone();
+        ready["helper_id"] = helper_id.clone();
+        let reply = helper.call("preview_helper_ready", Some(ready)).await;
+        assert_eq!(reply["result"], json!({"ready":true}), "{reply}");
+        let view = json!({"viewer_id":viewer_id,"request_id":request_id});
+        Self {
+            f,
+            owner,
+            viewer,
+            helper,
+            owner_cookie,
+            viewer_cookie,
+            helper_cookie,
+            register,
+            watch,
+            request_id,
+            view,
+            endpoint,
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_offers_ws_withholds_the_bootstrap_when_any_current_authority_retires() {
+    enum Retire {
+        Owner,
+        Viewer,
+        Helper,
+        Generation,
+    }
+    for retire in [
+        Retire::Owner,
+        Retire::Viewer,
+        Retire::Helper,
+        Retire::Generation,
+    ] {
+        let Wire {
+            f,
+            mut owner,
+            mut viewer,
+            helper,
+            owner_cookie,
+            viewer_cookie,
+            helper_cookie,
+            mut register,
+            view,
+            endpoint,
+            ..
+        } = Wire::new().await;
+        let mut other = Socket::open(&f, &viewer_cookie).await;
+        for method in [
+            "preview_offer_get",
+            "preview_view_accept",
+            "preview_view_close",
+        ] {
+            let reply = other.call(method, Some(view.clone())).await;
+            assert_eq!(
+                reply["error"],
+                json!({"code":"preview_not_found"}),
+                "{reply}"
+            );
+            assert!(reply.get("result").is_none(), "{reply}");
+        }
+        assert_eq!(
+            viewer.call("preview_offer_get", Some(view.clone())).await["result"],
+            endpoint,
+        );
+        other.close().await;
+        let gate = f
+            .server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforePublication);
+        let pending = viewer.send_call("preview_offer_get", Some(view)).await;
+        timeout(WAIT, gate.ready.notified()).await.unwrap();
+        match retire {
+            Retire::Owner => logout(&f, &owner_cookie).await,
+            Retire::Viewer => logout(&f, &viewer_cookie).await,
+            Retire::Helper => logout(&f, &helper_cookie).await,
+            Retire::Generation => {
+                register["replace"] = json!(true);
+                let replacement = owner.call("preview_register", Some(register)).await;
+                assert!(
+                    replacement["result"]["app"]["generation"].is_string(),
+                    "{replacement}"
+                );
+            }
+        }
+        gate.resume.notify_one();
+        viewer.closed_without_reply(pending).await;
+        drop(owner);
+        drop(helper);
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_offers_ws_acceptance_survives_requester_logout_before_ack_egress() {
+    let Wire {
+        f,
+        owner,
+        mut viewer,
+        helper,
+        owner_cookie,
+        request_id,
+        view,
+        endpoint,
+        watch,
+        ..
+    } = Wire::new().await;
+    assert_eq!(
+        viewer.call("preview_offer_get", Some(view.clone())).await["result"],
+        endpoint,
+    );
+    let gate = f
+        .server
+        .shared
+        .panes
+        .preview_fixture(PreviewTestPoint::BeforePublication);
+    let pending = viewer
+        .send_call("preview_view_accept", Some(view.clone()))
+        .await;
+    timeout(WAIT, gate.ready.notified()).await.unwrap();
+    logout(&f, &owner_cookie).await;
+    gate.resume.notify_one();
+    assert_eq!(
+        viewer.reply(pending).await["result"],
+        json!({"request_id":request_id,"status":"view_opened"}),
+    );
+    assert_eq!(
+        viewer.call("preview_offer_get", Some(view.clone())).await["result"],
+        endpoint,
+    );
+    let caller = viewer
+        .call(
+            "preview_view_status",
+            Some(json!({"request_id":request_id})),
+        )
+        .await;
+    assert_eq!(caller["error"], json!({"code":"preview_not_found"}));
+    let closed = viewer.call("preview_view_close", Some(view.clone())).await;
+    assert_eq!(closed["result"], json!({"removed":true}), "{closed}");
+    assert_eq!(
+        viewer.call("preview_offer_get", Some(view)).await["error"],
+        json!({"code":"preview_not_found"}),
+    );
+    assert_eq!(
+        viewer.call("preview_unwatch", Some(watch)).await["result"],
+        json!({"removed":true}),
+    );
+    viewer.close().await;
+    helper.close().await;
+    drop(owner);
+    f.finish().await;
+}

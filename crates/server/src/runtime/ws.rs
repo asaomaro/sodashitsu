@@ -138,6 +138,18 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewCancelPrepare,
     #[cfg(target_os = "linux")]
+    PreviewHelperReady,
+    #[cfg(target_os = "linux")]
+    PreviewOfferList,
+    #[cfg(target_os = "linux")]
+    PreviewOfferGet,
+    #[cfg(target_os = "linux")]
+    PreviewViewAccept,
+    #[cfg(target_os = "linux")]
+    PreviewViewStatus,
+    #[cfg(target_os = "linux")]
+    PreviewViewClose,
+    #[cfg(target_os = "linux")]
     NotificationCurrent,
     #[cfg(target_os = "linux")]
     NotificationState,
@@ -200,9 +212,9 @@ impl Method {
     }
 
     fn preview(&self) -> Option<preview::Method> {
-        use preview::Method::{Candidate, Helper, Preparation, Viewer};
+        use preview::Method::{Candidate, Helper, Offer, Preparation, Viewer};
         use sodashitsu_protocol::web_preview::{
-            Method as Preview, helper, preparations, viewers::Method as Viewers,
+            Method as Preview, helper, offers, preparations, viewers::Method as Viewers,
         };
         Some(match self {
             Self::PreviewRegister => Candidate(Preview::Register),
@@ -216,6 +228,12 @@ impl Method {
             Self::PreviewPrepare => Preparation(preparations::Method::Prepare),
             Self::PreviewHelperWork => Preparation(preparations::Method::Work),
             Self::PreviewCancelPrepare => Preparation(preparations::Method::Cancel),
+            Self::PreviewHelperReady => Offer(offers::Method::Ready),
+            Self::PreviewOfferList => Offer(offers::Method::List),
+            Self::PreviewOfferGet => Offer(offers::Method::Get),
+            Self::PreviewViewAccept => Offer(offers::Method::Accept),
+            Self::PreviewViewStatus => Offer(offers::Method::Status),
+            Self::PreviewViewClose => Offer(offers::Method::Close),
             _ => return None,
         })
     }

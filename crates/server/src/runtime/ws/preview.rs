@@ -5,12 +5,14 @@ use crate::runtime::{
     bridge::realm::Actor,
     http::preview_origin::PreviewOrigin,
     lifecycle::RunSendGate,
-    panes::{PreviewAction, PreviewHelperJob, PreviewPreparationJob, WsPreview},
+    panes::{PreviewAction, PreviewHelperJob, PreviewOfferJob, PreviewPreparationJob, WsPreview},
 };
 use serde_json::Value;
 use sodashitsu_protocol::{
     json::{self as wire, Limits},
-    web_preview::{self as preview, Command, PANE_REPLY_BYTES, helper, preparations, viewers},
+    web_preview::{
+        self as preview, Command, PANE_REPLY_BYTES, helper, offers, preparations, viewers,
+    },
 };
 use tokio::sync::oneshot;
 
@@ -21,6 +23,7 @@ pub(super) enum Method {
     Viewer(viewers::Method),
     Helper(helper::Method),
     Preparation(preparations::Method),
+    Offer(offers::Method),
 }
 
 impl Method {
@@ -28,6 +31,7 @@ impl Method {
         match self {
             Self::Helper(_) => Some(helper::REQUEST_BYTES),
             Self::Preparation(_) => Some(preparations::REQUEST_BYTES),
+            Self::Offer(_) => Some(offers::REQUEST_BYTES),
             _ => None,
         }
     }
@@ -75,10 +79,14 @@ pub(super) fn start(
         return Err((id, Failure::Busy));
     }
     let params = request.params.ok_or((id, Failure::Invalid))?;
+    enum AppOperation {
+        Preparation(preparations::Request),
+        Offer(offers::Request),
+    }
     enum Operation {
         Scoped(preview::Target, PreviewAction, agents::Target),
         Helper(helper::Request),
-        Preparation(preparations::Request),
+        App(AppOperation),
     }
     let scoped = |parsed: wire::Result<(preview::Target, PreviewAction)>| {
         let (target, command) = parsed.map_err(|_| (id, Failure::Invalid))?;
@@ -110,9 +118,12 @@ pub(super) fn start(
         Method::Helper(method) => Operation::Helper(
             helper::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
         ),
-        Method::Preparation(method) => Operation::Preparation(
+        Method::Preparation(method) => Operation::App(AppOperation::Preparation(
             preparations::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
-        ),
+        )),
+        Method::Offer(method) => Operation::App(AppOperation::Offer(
+            offers::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
+        )),
     };
     let connection = lease
         .grant(&shared.auth)
@@ -211,7 +222,7 @@ pub(super) fn start(
                         authority,
                     })
                 }
-                Operation::Preparation(request) => {
+                Operation::App(application) => {
                     #[cfg(test)]
                     shared
                         .panes
@@ -222,22 +233,46 @@ pub(super) fn start(
                             None,
                         )
                         .await;
-                    let response = shared
-                        .panes
-                        .preview_preparation(PreviewPreparationJob {
-                            request,
-                            admission: operation_admission,
-                            connection: connection.clone(),
-                            attachment: attachment.clone(),
-                            deadline,
-                        })
-                        .await?;
+                    use crate::runtime::panes::PreviewPreparationProof;
+                    let (response, subject, maximum): (_, fn(PreviewPreparationProof) -> _, _) =
+                        match application {
+                            AppOperation::Preparation(request) => (
+                                shared
+                                    .panes
+                                    .preview_preparation(PreviewPreparationJob {
+                                        request,
+                                        admission: operation_admission,
+                                        connection: connection.clone(),
+                                        attachment: attachment.clone(),
+                                        deadline,
+                                    })
+                                    .await?
+                                    .map(|(reply, proof)| (reply.value(), proof)),
+                                publication::Subject::PreviewPreparation,
+                                preparations::RESPONSE_BYTES,
+                            ),
+                            AppOperation::Offer(request) => (
+                                shared
+                                    .panes
+                                    .preview_offer(PreviewOfferJob {
+                                        request,
+                                        admission: operation_admission,
+                                        connection: connection.clone(),
+                                        attachment: attachment.clone(),
+                                        deadline,
+                                    })
+                                    .await?
+                                    .map(|(reply, proof)| (reply.value(), proof)),
+                                publication::Subject::PreviewOffer,
+                                offers::RESPONSE_BYTES,
+                            ),
+                        };
                     let (envelope, authority) = match response {
                         Ok((reply, proof)) => (
-                            json!({"id":id,"result":reply.value()}),
+                            json!({"id":id,"result":reply}),
                             proof.map(|proof| publication::Authority {
                                 scope: proof.scope(),
-                                subject: publication::Subject::PreviewPreparation(proof),
+                                subject: subject(proof),
                                 connection,
                                 actor: attachment,
                                 deadline,
@@ -246,7 +281,7 @@ pub(super) fn start(
                         Err(error) => (json!({"id":id,"error":{"code":error.code()}}), None),
                     };
                     Ok(Prepared {
-                        encoded: encode(&envelope, preparations::RESPONSE_BYTES)?,
+                        encoded: encode(&envelope, maximum)?,
                         authority,
                     })
                 }
@@ -353,7 +388,9 @@ pub(super) async fn deliver(
     wait_writer(socket, lease).await?;
     let requires_preview_owners = matches!(
         authority.subject,
-        publication::Subject::PreviewHelper(_) | publication::Subject::PreviewPreparation(_)
+        publication::Subject::PreviewHelper(_)
+            | publication::Subject::PreviewPreparation(_)
+            | publication::Subject::PreviewOffer(_)
     );
     match publication::queue(socket, shared, authority, prepared.encoded) {
         Ok(Ok(queued)) => {
