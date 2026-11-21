@@ -54,3 +54,15 @@ assertion `left != right` failed: retired run reply reached the physical B strea
   left: Number(7)
  right: 7
 ```
+
+## 物理送信修正後の配布版
+
+確定コミット `33194b08` を同じ隔離worktreeで再検証した。プロトコル78、サーバー単体1001、引数1、ペイン6、ランタイム7、連続端末9。計1102成功、失敗0、サーバー単体のignore14件。実OpenSSHの候補操作、再起動、質問・表示・端末・ブリッジを再実行した。隔離worktreeは終了時に差分がなかった。
+
+```text
+ok preview OpenSSH: separate A/B candidates, no app connection, both physical cut phases
+ok preview restart: previous run and candidate refused, fresh registration accepted
+native pane invocation smoke passed: actual PTYs and CLI, scoped authentication, 16 local slots, normal HTTP/PTY, restart and cleanup
+native pane display smoke passed: real CLI/PTys, two owners, renderer metadata, body admission, stale run and lost receipt
+smoke: pass (exit 0, 7 本)
+```

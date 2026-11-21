@@ -50,3 +50,7 @@ R2の残指摘は0件。
 - [must] 元のWS・runを照合した後でガードを解放し、Bのmuxデータへ書き込むまでに失効できる。物理層は現在の機器actorだけを検査するため、WSまたはrunだけが失効すると古い成功本文を送れる。Bの実データ送信まで元の操作範囲を保持し、照合後に別接続からrunを止める対照試験で確認する。根拠は `runtime/ws/preview.rs::deliver`、 `runtime/bridge/dispatch.rs::OwnedIo`、 `runtime/bridge/stream.rs::MuxStream::poll_write`。 [conv:regression-negative-control]
 
 独立コンテキストは確定版 `4e6197ee` の実OpenSSH試験を再実行し、受け入れ3件の被覆と起動結果を再確認した。must 1、should 0、nit 0で差し戻す。
+
+## 最終独立レビュー R2
+
+確定コミット `33194b08` の修正差分を独立コンテキストで再点検した。Bの送信待ち・送信中のデータと物理ソケットの書込みまで現在の資格とrunが保持される。0バイト時はその接続の応答を破棄し、書きかけの物理フレームがあれば既存の同期処理で回線を閉じる。同じ機器realmの新しいWSで旧runが拒否されることと、対照で旧応答が漏れることを確認した。must 0、should 0、nit 0。
