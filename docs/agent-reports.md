@@ -179,4 +179,12 @@ Claudeでは同じプロジェクトの対象Markdownメモを、最大32件、�
 
 完了応答を失った場合、または `transfer_result_unknown`、 `transfer_sync_unknown` を受けた場合は、同じ接続先とPJを選び直し、開始応答で確保した相対 `directory` の `SODASHITSU-HANDOFF.md` を既存のPJファイルの読取りで開けます。 `transfer_sync_unknown` は配置の成立を確認し、その後の同期確認に失敗した場合です。開始から自動でやり直すと受け取りが重複するため、保存先の確認を先に行います。
 
-このAPIはPJにアーカイブを保存する段階です。Claude CodeとCodexの標準履歴への登録や、送信元と受け取り先の操作をまとめるCLIは別の工程で実装します。
+### 受領した会話を標準履歴に登録する
+
+アーカイブ保存後に、受け取り側の認証済みWebSocketで `work_import_install` に `{workspace_id, expected_folder, receipt_id, meta}` を送ります。`receipt_id` は受け取り開始時の `id`、`meta` は書き出し応答のメタデータです。受け取り時と同じPJを設定した接続先を選びます。要求は16KiB、待機は30秒までです。登録はサーバーごとに同時に1件までで、書き出し・受け取りと共通の4件枠も使います。
+
+`installed` の応答には `directory`、`native_path`、受け取り側で再開に使える引数配列 `resume_argv` が含まれます。配列の最後の引数には、受領フォルダー内の案内とメモを読む指示が入ります。登録だけではエージェントは起動しません。会話を一覧から選ぶ場合は、受け取り側の `agent_sessions` で会話IDとPJを照合した後、別途 `agent_resume` を使えます。
+
+既存の会話IDは `existing`、履歴の配置を確証できない環境では `unavailable` を返します。いずれの場合も `directory` のアーカイブを残します。登録で変更するのは新しい標準履歴の作業フォルダー欄だけです。受領時の記録とメモはそのまま残り、既存の履歴は上書きしません。
+
+登録応答を失った場合、または `transfer_result_unknown` や `transfer_sync_unknown` を受けた場合は、同じ接続先を選び直して `agent_sessions` で会話IDとPJを確認します。受領アーカイブは登録とは独立して読めます。

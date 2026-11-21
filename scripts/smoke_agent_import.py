@@ -1,12 +1,13 @@
 """Move current sessions between real A and B, with isolated OpenSSH."""
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 from pathlib import Path
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 
 from machine_question_fixture import workspace
 from smoke_agent_conversation import closed_without_reply, login, open_scope
@@ -60,6 +61,7 @@ def start_and_copy(a, b, target, source, workspace_id, project, first,
             assert part['done'] == (offset == size)
             request_id += 1
     receipt['request_id'] = request_id
+    receipt['meta'] = meta
     return receipt
 
 
@@ -195,7 +197,8 @@ def disconnect_at_publication(root, url, cookie, instance, cycle, remote, scope,
         renewed.socket.close()
 
 
-def run(cli, backend=None):
+@contextmanager
+def session_pair(backend=None, fixture='import'):
     with tempfile.TemporaryDirectory(prefix='soda-native-agent-import-') as temp, ExitStack() as stack:
         root = Path(temp)
         home_a, home_b, project_a, project_b = [root / name for name in
@@ -205,7 +208,7 @@ def run(cli, backend=None):
         env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TMPDIR': str(root)}
         env_b = dict(env, HOME=str(home_b))
         bstate = root / 'B'
-        context = (instrumented_backend(backend, root, env_b, project_b, 'import') if backend else
+        context = (instrumented_backend(backend, root, env_b, project_b, fixture) if backend else
                    ssh.server(bstate, env_b, project_b))
         b, burl, btoken = stack.enter_context(context)
         _, _, _, bwork = workspace(stack, burl, btoken, project_b)
@@ -222,31 +225,48 @@ def run(cli, backend=None):
         cookie = login(url, token)
         remote, scope = open_scope(url, cookie, instance)
         stack.callback(remote.socket.close)
+        yield SimpleNamespace(
+            root=root, home_a=home_a, home_b=home_b, project_a=project_a,
+            project_b=project_b, a=a, b=b, url=url, burl=burl, btoken=btoken,
+            cookie=cookie, instance=instance, peer=peer, aterm=aterm,
+            apane=apane, arun=arun, awork=awork, bwork=bwork, remote=remote, scope=scope,
+        )
 
+
+def run(cli, backend=None):
+    with session_pair(backend) as pair:
         for index, engine in enumerate(['claude'] if backend else ['claude', 'codex']):
-            target, data, _ = report(aterm, home_a, project_a, cli, apane, arun, awork,
-                                      'A', engine=engine)
-            receipt = start_and_copy(aterm, remote, target, data, bwork, project_b, 80 + index * 10)
-            observe_archive(remote, receipt, project_a, project_b, data, engine)
-            read_receipt(url, cookie, scope, bwork, receipt)
+            target, data, _ = report(pair.aterm, pair.home_a, pair.project_a, cli,
+                                     pair.apane, pair.arun, pair.awork, 'A', engine=engine)
+            receipt = start_and_copy(pair.aterm, pair.remote, target, data, pair.bwork,
+                                     pair.project_b, 80 + index * 10)
+            observe_archive(pair.remote, receipt, pair.project_a, pair.project_b, data, engine)
+            read_receipt(pair.url, pair.cookie, pair.scope, pair.bwork, receipt)
 
         if backend:
-            cycle = start_and_copy(aterm, remote, target, data, bwork, project_b, 90)
-            disconnect_at_publication(root, url, cookie, instance, cycle, remote, scope, peer,
-                                      bwork, project_b, receipt)
+            cycle = start_and_copy(pair.aterm, pair.remote, target, data, pair.bwork,
+                                   pair.project_b, 90)
+            disconnect_at_publication(pair.root, pair.url, pair.cookie, pair.instance, cycle,
+                                      pair.remote, pair.scope, pair.peer, pair.bwork,
+                                      pair.project_b, receipt)
         else:
-            observe_relay_limits(url, cookie, instance, peer, aterm, target, data,
-                                 bwork, project_a, project_b)
-        assert not peer.errors
-        ssh.stop_a(a)
-        ssh.until(lambda: peer.done == peer.executions or peer.errors)
-        assert not peer.errors
+            observe_relay_limits(pair.url, pair.cookie, pair.instance, pair.peer, pair.aterm,
+                                 target, data, pair.bwork, pair.project_a, pair.project_b)
+        stop_servers(pair, backend)
         if not backend:
-            ssh.stop_a(b)
             print('ok isolated OpenSSH: A Claude/Codex -> B archive, real bytes/notes, method-limited 64KiB input and same-receipt retry')
         else:
-            assert peer.executions >= 2
+            assert pair.peer.executions >= 2
             print('ok isolated OpenSSH: B verified every byte, physical disconnect before publication, old receipt rejected')
+
+
+def stop_servers(pair, backend):
+    assert not pair.peer.errors
+    ssh.stop_a(pair.a)
+    ssh.until(lambda: pair.peer.done == pair.peer.executions or pair.peer.errors)
+    assert not pair.peer.errors
+    if not backend:
+        ssh.stop_a(pair.b)
 
 
 if __name__ == '__main__':

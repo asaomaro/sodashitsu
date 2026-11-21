@@ -50,6 +50,7 @@ smokeCommands:
   - ./scripts/smoke --agent-session-history
   - ./scripts/smoke --agent-session-export
   - ./scripts/smoke --agent-session-import
+  - ./scripts/smoke --agent-session-install
   - ./scripts/smoke --operator-requests
   - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions

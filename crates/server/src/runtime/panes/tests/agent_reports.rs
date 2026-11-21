@@ -18,6 +18,9 @@ mod history_ws;
 #[cfg(target_env = "gnu")]
 #[path = "agent_import_ws.rs"]
 mod import_ws;
+#[cfg(target_env = "gnu")]
+#[path = "agent_import_ws/install_backend.rs"]
+mod install_backend;
 #[path = "../../http/work/memory_tests.rs"]
 mod memory_http;
 #[path = "pane_question_socket.rs"]
