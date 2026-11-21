@@ -17,3 +17,8 @@ T1は認証済みの入出力を受け取る共通WS、T2は既存手動ヘル�
       依存: T2
       AC: AC1, AC2, AC3, AC4
       交換可能な管理役を `Rpc` として渡し、実TCPの上流アプリとブラウザー役を使う。不一致UUIDと割当て待機中の停止では準備通知・待受が生じず、割当て後の呼出し元停止と管理経路切断では各接続が閉じる。それぞれを別々に試す。管理側の実WSはT1・T2に含める。保持中の上流EOF・ループバック待受終了と `run` の終了を観測する。`./scripts/smoke --preview-helper-core` から共有クレート・CLIと既存Chromium・OpenSSHを起動する。
+- [x] T4 · 暫定・閉鎖中のゲートウェイをセッション終了まで所有する。
+      対象: `crates/preview-helper/src/{session.rs,gateway.rs,gateway/tests.rs,gateway_tests.rs}` / 最終レビューR1
+      依存: T2, T3
+      AC: AC2, AC3, AC4
+      Readyを保留した実待受で、停止が始まった後に待受終了まで `run` が待つことを確認する。Activeで閉鎖中の処理を破棄した場合も終了待ちを引き継ぐ。対象の修正を外した試験を流してから、復元した実装で合格を確認する。

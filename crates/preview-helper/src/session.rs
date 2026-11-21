@@ -18,17 +18,7 @@ pub(super) async fn maintain(
     stop: impl Future<Output = io::Result<()>>,
 ) -> Result<(), Error> {
     let (control, mut owner) = Control::start(socket);
-    let mut session = Session {
-        attached,
-        control,
-        gateways: HashMap::new(),
-        pending: None,
-        renewal,
-        next_renew: Instant::now() + renewal,
-        next_active: Instant::now() + POLL,
-        next_work: Instant::now() + POLL,
-        last_active: Instant::now(),
-    };
+    let mut session = Session::new(attached, control, renewal);
     let mut owner_joined = false;
     let result = tokio::select! {
         biased;
@@ -42,11 +32,7 @@ pub(super) async fn maintain(
         }
         result = session.run() => result,
     };
-    session.control.stop();
-    let closing = std::mem::take(&mut session.gateways)
-        .into_values()
-        .map(Gateway::close);
-    futures_util::future::join_all(closing).await;
+    session.shutdown().await;
     if !owner_joined {
         let _ = owner.await;
     }
@@ -83,6 +69,27 @@ enum Action {
 }
 
 impl Session {
+    fn new(attached: Attached, control: Control, renewal: Duration) -> Self {
+        let now = Instant::now();
+        Self {
+            attached,
+            control,
+            gateways: HashMap::new(),
+            pending: None,
+            renewal,
+            next_renew: now + renewal,
+            next_active: now + POLL,
+            next_work: now + POLL,
+            last_active: now,
+        }
+    }
+
+    async fn shutdown(&mut self) {
+        self.control.stop();
+        let closing = self.gateways.values_mut().map(Gateway::shutdown);
+        futures_util::future::join_all(closing).await;
+    }
+
     async fn run(&mut self) -> Result<(), Error> {
         let params = json!(self.attached.lease);
         loop {
@@ -161,18 +168,13 @@ impl Session {
         };
         let live = preparations::parse_active(result).map_err(|_| Error::Unavailable)?;
         self.last_active = queried_at;
-        let absent: Vec<_> = self
+        let closing = self
             .gateways
-            .keys()
-            .copied()
-            .filter(|id| !live.contains(id))
-            .collect();
-        let closing: Vec<_> = absent
-            .iter()
-            .filter_map(|id| self.gateways.remove(id))
-            .map(Gateway::close)
-            .collect();
+            .iter_mut()
+            .filter(|(id, _)| !live.contains(id))
+            .map(|(_, gateway)| gateway.shutdown());
         futures_util::future::join_all(closing).await;
+        self.gateways.retain(|id, _| live.contains(id));
         Ok(())
     }
 
@@ -219,8 +221,10 @@ impl Session {
             request_timeout: None,
         };
         let gateway = Gateway::listen(&self.attached.origin, GATEWAY_LEASE, transport).await?;
-        let mut params =
-            serde_json::to_value(gateway.endpoint()).map_err(|_| Error::Unavailable)?;
+        let endpoint = serde_json::to_value(gateway.endpoint());
+        let first = self.gateways.is_empty();
+        self.gateways.insert(request_id, gateway);
+        let mut params = endpoint.map_err(|_| Error::Unavailable)?;
         params["request_id"] = json!(request_id);
         params["viewer_id"] = json!(lease.viewer_id);
         params["helper_id"] = json!(lease.helper_id);
@@ -228,15 +232,17 @@ impl Session {
         let result = self.control.call(PreviewMethod::Ready, params).await;
         match result {
             Ok(value) if value == json!({"ready":true}) => {
-                if self.gateways.is_empty() {
+                if first {
                     self.last_active = queried_at;
                     self.next_active = Instant::now() + POLL;
                 }
-                self.gateways.insert(request_id, gateway);
                 Ok(())
             }
             Err(CallError::Rejected(code)) if changed(&code) || code == "invalid_request" => {
-                gateway.close().await;
+                if let Some(gateway) = self.gateways.get_mut(&request_id) {
+                    gateway.shutdown().await;
+                    self.gateways.remove(&request_id);
+                }
                 Ok(())
             }
             Ok(_) => Err(Error::Unavailable),
@@ -318,6 +324,55 @@ mod tests {
     use crate::fixture::{pair, welcome};
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
+
+    #[tokio::test]
+    async fn cancelling_a_pending_ready_keeps_the_listener_owned_until_shutdown() {
+        use std::net::Ipv4Addr;
+        use tokio::{net::TcpStream, sync::oneshot, time::timeout};
+
+        let request_id = Uuid::from_u128(6);
+        let (bound, address) = oneshot::channel();
+        let (socket, peer) = pair(welcome(), move |mut socket| async move {
+            let request = socket.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(request.to_text().unwrap()).unwrap();
+            assert_eq!(request["method"], "preview_helper_ready");
+            assert_eq!(request["params"]["request_id"], json!(request_id));
+            let origin = request["params"]["origin"].as_str().unwrap();
+            let port: u16 = origin.rsplit_once(':').unwrap().1.parse().unwrap();
+            let address = (Ipv4Addr::LOCALHOST, port);
+            let listener = TcpStream::connect(address).await.unwrap();
+            bound.send(address).unwrap();
+            // Hold Ready until the actual management connection is closed.
+            while socket.next().await.is_some_and(|message| message.is_ok()) {}
+            drop(listener);
+        })
+        .await;
+        let (control, owner) = Control::start(socket.unwrap());
+        let attached = Attached {
+            lease: Lease {
+                viewer_id: Uuid::from_u128(4),
+                helper_id: Uuid::from_u128(5),
+            },
+            origin: "https://browser.test".into(),
+            target: Target {
+                workspace_id: Uuid::from_u128(1),
+                pane_id: Uuid::from_u128(2),
+                run_id: Uuid::from_u128(3),
+            },
+        };
+        let mut session = Session::new(attached, control, RENEWAL);
+        timeout(Duration::from_secs(3), async {
+            let address = tokio::select! {
+                result = session.publish(request_id) => panic!("unexpected Ready reply: {result:?}"),
+                address = address => address.unwrap(),
+            };
+            assert!(session.gateways.contains_key(&request_id), "listener was detached while Ready was pending");
+            session.shutdown().await;
+            assert_eq!(TcpStream::connect(address).await.unwrap_err().kind(), io::ErrorKind::ConnectionRefused);
+            owner.await.unwrap().unwrap();
+            peer.await.unwrap();
+        }).await.unwrap();
+    }
 
     #[tokio::test]
     async fn a_definitive_readiness_reply_retires_only_one_observation() {

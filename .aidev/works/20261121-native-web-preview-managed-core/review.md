@@ -101,3 +101,66 @@ T2 R2の残指摘は0件。共有クレートは管理クライアント4件と�
 ## タスク横断の点検
 
 R1の残指摘は0件。CLIと独立したRust呼出し元で同じセッションを利用し、割当てと終了時に同じ境界を通ることを確認した。独立したRust呼出し元の統合試験4件が通った。
+
+## 最終レビュー R1
+
+- [must] Ready保留中の暫定gatewayとActiveにより閉鎖中のgatewayは、Sessionより先にfutureが破棄された場合に待受のJoinHandleを失う。通常停止の戻りが物理閉鎖を待つよう、どちらも終了までSessionに置く。 — 根拠 `crates/preview-helper/src/session.rs:33–51,164–175,221–241`、`crates/preview-helper/src/gateway.rs:127–143` [conv:-]
+
+T4の負対照では、Ready成功の後に所有させる形と、終了前にJoinHandleを取り出す形を再現した。実ループバックのReady待ちと終了の待ち直しの試験がそれぞれ失敗した。復元後に `cmp` を実行した。
+
+```text
+running 2 tests
+test gateway::tests::cancelling_shutdown_does_not_detach_the_listener_task ... FAILED
+test session::tests::cancelling_a_pending_ready_keeps_the_listener_owned_until_shutdown ... FAILED
+
+failures:
+
+---- gateway::tests::cancelling_shutdown_does_not_detach_the_listener_task stdout ----
+
+thread 'gateway::tests::cancelling_shutdown_does_not_detach_the_listener_task' (639905) panicked at crates/preview-helper/src/gateway/tests.rs:129:5:
+a second shutdown did not wait for the listener task
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- session::tests::cancelling_a_pending_ready_keeps_the_listener_owned_until_shutdown stdout ----
+
+thread 'session::tests::cancelling_a_pending_ready_keeps_the_listener_owned_until_shutdown' (639906) panicked at crates/preview-helper/src/session.rs:366:13:
+listener was detached while Ready was pending
+
+
+failures:
+    gateway::tests::cancelling_shutdown_does_not_detach_the_listener_task
+    session::tests::cancelling_a_pending_ready_keeps_the_listener_owned_until_shutdown
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```
+
+## T4の点検
+
+- R1 should。Activeで閉鎖中の待受を所有表から外す変更だけでも、公開 `run` の停止試験が失敗するようにする。[conv:regression-negative-control]
+
+実WebSocketでActiveが空を返した後、対象のループバック待受を閉鎖直前で保留した。呼出し元を止め、管理接続の終了を待っても `run` は保留された。待受を解放してから初めて `run` が終了し、再接続が拒否された。終了を待つ前に所有表から外す処理だけに戻すと以下で失敗した。復元は `cmp` で確認した。
+
+```text
+running 1 test
+test gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener ... FAILED
+
+failures:
+
+---- gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener stdout ----
+
+thread 'gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener' (643747) panicked at crates/preview-helper/src/gateway_tests.rs:278:9:
+run returned before the closing display listener stopped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 1.06s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```
+
+T4 R2とタスク横断R2の残指摘は0件。単体32件・統合4件が通った。手動CLIと注入した管理接続の双方が同じ `run` で終了を待つ。

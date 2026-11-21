@@ -108,6 +108,36 @@ async fn read_response(mut socket: TcpStream) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
+#[tokio::test]
+async fn cancelling_shutdown_does_not_detach_the_listener_task() {
+    let mut gateway = Gateway::listen(
+        PARENT,
+        Duration::from_secs(30),
+        Arc::new(Fixture::default()),
+    )
+    .await
+    .unwrap();
+    let address = Browser::new(&gateway).address;
+    let running = gateway.task.take().unwrap();
+    let (release, held) = tokio::sync::oneshot::channel();
+    gateway.task = Some(tokio::spawn(async move {
+        held.await.unwrap();
+        running.await.unwrap();
+    }));
+
+    assert!(futures_util::FutureExt::now_or_never(gateway.shutdown()).is_none());
+    assert!(
+        futures_util::FutureExt::now_or_never(gateway.shutdown()).is_none(),
+        "a second shutdown did not wait for the listener task"
+    );
+    release.send(()).unwrap();
+    gateway.shutdown().await;
+    assert_eq!(
+        TcpStream::connect(address).await.unwrap_err().kind(),
+        io::ErrorKind::ConnectionRefused
+    );
+}
+
 fn session(response: &str) -> &str {
     let value = response
         .lines()

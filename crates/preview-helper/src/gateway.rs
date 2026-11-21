@@ -42,6 +42,17 @@ const HEADER_LIMIT: usize = 32 * 1024;
 type Body = UnsyncBoxBody<Bytes, io::Error>;
 type Reply = Response<Body>;
 
+#[cfg(test)]
+pub(super) struct ListenerPause {
+    pub reached: tokio::sync::oneshot::Sender<()>,
+    pub release: tokio::sync::oneshot::Receiver<()>,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PAUSE_LISTENER_SHUTDOWN: std::cell::RefCell<Option<ListenerPause>>;
+}
+
 pub(super) struct Gateway {
     access: Arc<Access>,
     stop: watch::Sender<bool>,
@@ -91,6 +102,11 @@ impl Gateway {
             stopped,
             Arc::new(app),
             requests.clone(),
+            #[cfg(test)]
+            PAUSE_LISTENER_SHUTDOWN
+                .try_with(|pause| pause.take())
+                .ok()
+                .flatten(),
         ));
         Ok(Self {
             access,
@@ -124,11 +140,17 @@ impl Gateway {
         move || access.pending_navigation()
     }
 
-    pub(super) async fn close(mut self) {
+    pub(super) async fn shutdown(&mut self) {
         self.revoke();
-        if let Some(task) = self.task.take() {
+        if let Some(task) = self.task.as_mut() {
             let _ = task.await;
+            self.task = None;
         }
+    }
+
+    #[cfg(test)]
+    pub(super) async fn close(mut self) {
+        self.shutdown().await;
     }
 
     fn revoke(&self) {
@@ -149,6 +171,7 @@ async fn serve(
     stop: watch::Receiver<bool>,
     app: Arc<impl App>,
     requests: Arc<Semaphore>,
+    #[cfg(test)] pause: Option<ListenerPause>,
 ) {
     let sockets = Arc::new(Semaphore::new(CONNECTION_LIMIT as usize));
     let (cancel, closed) = watch::channel(false);
@@ -208,6 +231,11 @@ async fn serve(
                 access.observe_navigation(id, *deadline.borrow());
             }
         });
+    }
+    #[cfg(test)]
+    if let Some(pause) = pause {
+        let _ = pause.reached.send(());
+        let _ = pause.release.await;
     }
     access.close();
     drop(listener);
