@@ -22,6 +22,7 @@ const MAX_FOLDER_BYTES: usize = 4096;
 const ENCODED_CHUNK_BYTES: usize = CHUNK_BYTES.div_ceil(3) * 4;
 const MEMORY_STEM_BYTES: usize = 101;
 const START_REPLY_BYTES: usize = 8192;
+const INSTALL_REPLY_BYTES: usize = 64 * 1024;
 const CHUNK_REPLY_BYTES: usize = ENCODED_CHUNK_BYTES + 128;
 
 pub struct Start {
@@ -165,17 +166,110 @@ impl ImportStart {
             meta: Value,
         }
         let raw: Raw = serde_json::from_value(value).map_err(|_| wire::Error::InvalidJson)?;
-        if raw.expected_folder.is_empty()
-            || raw.expected_folder.len() > MAX_FOLDER_BYTES
-            || raw.expected_folder.chars().any(char::is_control)
+        Self::from_fields(&raw.workspace_id, raw.expected_folder, raw.meta)
+    }
+
+    fn from_fields(workspace_id: &str, expected_folder: String, meta: Value) -> wire::Result<Self> {
+        if expected_folder.is_empty()
+            || expected_folder.len() > MAX_FOLDER_BYTES
+            || expected_folder.chars().any(char::is_control)
         {
             return Err(wire::Error::InvalidJson);
         }
         Ok(Self {
-            workspace_id: parse_id(&raw.workspace_id).ok_or(wire::Error::InvalidJson)?,
-            expected_folder: raw.expected_folder,
-            manifest: Manifest::parse(raw.meta)?,
+            workspace_id: parse_id(workspace_id).ok_or(wire::Error::InvalidJson)?,
+            expected_folder,
+            manifest: Manifest::parse(meta)?,
         })
+    }
+}
+
+pub struct Install {
+    pub target: ImportStart,
+    pub receipt_id: Uuid,
+}
+
+impl Install {
+    pub fn parse(value: Value) -> wire::Result<Self> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            workspace_id: String,
+            expected_folder: String,
+            receipt_id: String,
+            meta: Value,
+        }
+        let raw: Raw = serde_json::from_value(value).map_err(|_| wire::Error::InvalidJson)?;
+        // The current native history backend and its paths are Linux.
+        if !raw.expected_folder.starts_with('/') {
+            return Err(wire::Error::InvalidJson);
+        }
+        Ok(Self {
+            target: ImportStart::from_fields(&raw.workspace_id, raw.expected_folder, raw.meta)?,
+            receipt_id: parse_id(&raw.receipt_id).ok_or(wire::Error::InvalidJson)?,
+        })
+    }
+
+    pub fn directory(&self) -> String {
+        archive_directory(self.target.manifest.source_pane_id, self.receipt_id)
+    }
+}
+
+pub enum InstallResult {
+    Installed { native_path: String },
+    Existing,
+    Unavailable,
+}
+
+impl InstallResult {
+    pub fn encode(&self, request: u32, install: &Install) -> wire::Result<String> {
+        let directory = install.directory();
+        let (status, path, args) = match self {
+            Self::Installed { native_path } => {
+                if !native_path.starts_with('/')
+                    || native_path.len() > MAX_FOLDER_BYTES
+                    || native_path.chars().any(char::is_control)
+                {
+                    return Err(wire::Error::InvalidJson);
+                }
+                let target = &install.target;
+                let id = target.manifest.session_id.to_string();
+                let folder = &target.expected_folder;
+                let note = format!(
+                    "{}/{directory}/SODASHITSU-HANDOFF.md",
+                    folder.trim_end_matches('/')
+                );
+                let prompt = format!(
+                    "作業先は{folder}です。{note}と同じフォルダーのメモを読み、現在の環境で作業を再開してください。"
+                );
+                let args = match target.manifest.engine {
+                    Engine::Claude => vec!["claude".to_owned(), "--resume".to_owned(), id, prompt],
+                    Engine::Codex => vec![
+                        "codex".to_owned(),
+                        "resume".to_owned(),
+                        id,
+                        "-C".to_owned(),
+                        folder.clone(),
+                        prompt,
+                    ],
+                };
+                ("installed", Some(native_path), Some(args))
+            }
+            Self::Existing => ("existing", None, None),
+            Self::Unavailable => ("unavailable", None, None),
+        };
+        wire::encode(
+            &json!({"id":request,"result":{
+                "directory":directory,
+                "status":status,
+                "native_path":path,
+                "resume_argv":args,
+            }}),
+            Limits {
+                output_bytes: INSTALL_REPLY_BYTES,
+                ..Limits::default()
+            },
+        )
     }
 }
 

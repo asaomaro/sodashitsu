@@ -305,3 +305,97 @@ fn import_chunk_cannot_cross_the_end_of_its_resource() {
         ));
     }
 }
+
+#[test]
+fn install_uses_the_existing_export_manifest_and_receipt() {
+    let raw: Value = serde_json::from_str(&manifest().encode_start(23, id(ID)).unwrap()).unwrap();
+    let request = json!({
+        "workspace_id":OTHER,
+        "expected_folder":"/fixture/target project",
+        "receipt_id":ID,
+        "meta":raw["result"]["meta"],
+    });
+    let install = Install::parse(request.clone()).unwrap();
+    assert_eq!(install.target.workspace_id, id(OTHER));
+    assert_eq!(install.target.manifest.session_id, id(ID));
+    assert_eq!(install.target.manifest.sha256, [1; 32]);
+    assert_eq!(install.receipt_id, id(ID));
+    assert_eq!(install.directory(), archive_directory(id(OTHER), id(ID)));
+
+    for (field, value) in [
+        ("receipt_id", json!(Uuid::nil())),
+        ("receipt_id", json!("../target")),
+        (
+            "workspace_id",
+            json!("ABCDEF12-2222-4222-8222-222222222222"),
+        ),
+        ("expected_folder", json!("/tmp/unexpected\nargument")),
+        ("expected_folder", json!("fixture/project")),
+        ("native_path", json!("/etc/secret")),
+        ("resume_argv", json!(["arbitrary", "command"])),
+    ] {
+        let mut bad = request.clone();
+        bad[field] = value;
+        assert!(Install::parse(bad).is_err());
+    }
+    let mut bad = request;
+    bad["meta"]["sha256"] = json!("AA".repeat(32));
+    assert!(Install::parse(bad).is_err());
+}
+
+#[test]
+fn install_replies_keep_instructions_and_project_names_in_fixed_argument_boundaries() {
+    let project = "/fixture/target project";
+    for engine in [Engine::Claude, Engine::Codex] {
+        let mut original = manifest();
+        original.engine = engine;
+        let raw: Value = serde_json::from_str(&original.encode_start(2, id(ID)).unwrap()).unwrap();
+        let request = Install::parse(json!({
+            "workspace_id":OTHER, "expected_folder":project, "receipt_id":ID,
+            "meta":raw["result"]["meta"]
+        }))
+        .unwrap();
+        let pathname = "/fixture/engine history/session.jsonl";
+        let result = InstallResult::Installed {
+            native_path: pathname.to_owned(),
+        };
+        let frame: Value = serde_json::from_str(&result.encode(98, &request).unwrap()).unwrap();
+        assert_eq!(frame["id"], 98);
+        let result = &frame["result"];
+        assert_eq!(result["status"], "installed");
+        assert_eq!(result["directory"], request.directory());
+        assert_eq!(result["native_path"], pathname);
+        let args = result["resume_argv"].as_array().unwrap();
+        let prefix = match engine {
+            Engine::Claude => json!(["claude", "--resume", ID]),
+            Engine::Codex => json!(["codex", "resume", ID, "-C", project]),
+        };
+        assert_eq!(
+            &args[..args.len() - 1],
+            prefix.as_array().unwrap().as_slice()
+        );
+        let prompt = args.last().unwrap().as_str().unwrap();
+        assert!(prompt.contains(project));
+        assert!(prompt.contains(&format!(
+            "{project}/{}/SODASHITSU-HANDOFF.md",
+            request.directory()
+        )));
+        for (status, reply) in [
+            ("existing", InstallResult::Existing),
+            ("unavailable", InstallResult::Unavailable),
+        ] {
+            let frame: Value = serde_json::from_str(&reply.encode(98, &request).unwrap()).unwrap();
+            assert_eq!(
+                frame["result"],
+                json!({"directory":request.directory(),
+                "status":status,"native_path":null,"resume_argv":null})
+            );
+        }
+        for native_path in ["relative", "scheme://path", "/tmp/bad\0path"] {
+            let bad = InstallResult::Installed {
+                native_path: native_path.to_owned(),
+            };
+            assert!(bad.encode(98, &request).is_err());
+        }
+    }
+}
