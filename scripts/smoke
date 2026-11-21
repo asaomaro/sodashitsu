@@ -24,6 +24,14 @@ case "${1:-}" in
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-schedules
     exit 0
     ;;
+  --agent-copilot-usage)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json agent_usage
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-agent-usage
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib usage -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_agent_copilot_usage.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    exit 0
+    ;;
   --agent-copilot-conversation)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json copilot
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-agent-usage copilot

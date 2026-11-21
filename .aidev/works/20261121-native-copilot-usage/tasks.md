@@ -25,7 +25,7 @@
       依存: T2
       AC: AC3
       点検: 通常ログインWSと現在のTerminalClientで同じ現在ペインの集計を読み、通常のローカルHTTPの数値と一致させる。Summaryの機器actorは `agent_not_found`、失効scopeは旧WSの切断と再接続拒否を確認する。物理I/O中の報告切替と公開直前のrun変更で `agent_changed`。異なる2 UUIDを同時に保留し、第3のUUIDに `capacity`、1件解除後に同じ要求で現在値を返す。相関IDを保ったエラー応答に `result` や数値を含めない。安定した会話・入力経路と、任意の機器HTTPからの利用状況拒否を確認する。
-- [ ] T4: 通常ログインと実OpenSSH、配布版で利用結果を検証し利用手順を記す。
+- [x] T4: 通常ログインと実OpenSSH、配布版で利用結果を検証し利用手順を記す。
       対象: `scripts/smoke_agent_copilot_conversation.py` と `scripts/smoke_pane_invocation.py` に倣う隔離試験 `scripts/smoke_agent_copilot_usage.py`、`scripts/smoke --agent-copilot-usage`、 `docs/agent-reports.md`。 [調査A5](research.md#実装アンカー)
       依存: T2, T3
       AC: AC1, AC2, AC3

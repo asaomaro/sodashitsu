@@ -164,7 +164,7 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot` です。記録はペインを動かしているサーバーで読みます。
 
-Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT_HOME`、またはサーバーの `$HOME/.copilot` を使います。その下の `session-state/<会話UUID>/events.jsonl` の開始イベントを照合し、現在の主会話の発言を読みます。 `COPILOT_HOME` を使うときは、Copilot CLIとサーバーに同じ場所を設定してください。
+Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT_HOME`、またはサーバーの `$HOME/.copilot` を使います。その下の `session-state/<会話UUID>/events.jsonl` の開始イベントを照合し、現在の主会話の発言を読みます。 `COPILOT_HOME` を使うときは、Copilot CLIとサーバーに同じ場所を設定してください。 同じ記録を使うトークン、AICとプレミアム回数の取得方法は [現在のペインの利用状況](agent-usage.md) にあります。
 
 返信の `messages` は古い順で、各行は `id`、`role`、`text`、記録にある場合は `at` を持ちます。`next` があるときは、その値を `params.cursor` に入れて次のページを読みます。`next` が `null` になった後で追記を確認するときは、そのページの `end` を `params.cursor` に入れます。書き込み途中の最終行は改行を待ってから返ります。一部を読み飛ばした場合や本文を切り詰めた場合は `partial` が `true` です。
 
