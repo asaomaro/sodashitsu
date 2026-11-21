@@ -393,11 +393,14 @@ async function vuePolicyBlocked({ key }) {
   const current = () => messages.slice(actionsFrom);
   const checks = () => responses.filter(row => row.method === 'preview_view_readiness' && current().includes(row.request));
   await browserUntil(() => checks().length >= 2, 'the blocked iframe did not reach a management read');
-  const read = checks().at(-1).result?.read;
-  trace.push(`upstream 200 denied by frame-ancestors, reported read=${read}`);
-  assert.equal(read, false);
+  await panel.getByText('プレビューアプリの応答を確認できませんでした。', { exact: true }).waitFor({ timeout: 27_000 });
+  assert(checks().every(reply => reply.result?.read === false));
   assert(current().every(row => row.method !== 'preview_view_accept'));
-  assert(!await panel.locator('iframe').isVisible());
+  assert.equal(await panel.locator('iframe').count(), 0);
+  const first = checks()[0].request;
+  await browserUntil(() => current().some(row => row.method === 'preview_view_close' && row.socket === first.socket &&
+    row.params.request_id === first.params.request_id && row.params.viewer_id === first.params.viewer_id),
+    'the failed view did not close the same request');
 }
 
 async function vueTrapBootstrap({ key }) {

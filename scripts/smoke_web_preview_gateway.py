@@ -177,7 +177,8 @@ def chromium(root, management=None):
         def send(operation, **args):
             child.stdin.write(json.dumps(dict(args, operation=operation)).encode() + b"\n")
             child.stdin.flush()
-            observed = packet(child.stdout, 40 if operation == "vueDenied" else 30 if operation == "pressure" else 15)
+            slow = operation in {"vueDenied", "vuePolicyBlocked"}
+            observed = packet(child.stdout, 40 if slow else 30 if operation == "pressure" else 15)
             assert observed.pop("ok"), observed
             return observed
         try:
@@ -435,7 +436,6 @@ def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
     a_app.documents.put("policy")
     through("vueClick", key="a", name="Vue app A")
     through("vuePolicyBlocked", key="a")
-    through("vueClose", key="a")
 
     a_app.management_origin = a_url
     a_app.documents.put("hold")

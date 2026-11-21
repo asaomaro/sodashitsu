@@ -132,3 +132,9 @@ AssertionError: expected Error: invalid current protocol to match object { code:
 - [must] 空のHTTP 200に上流 `frame-ancestors 'none'` が付く場合、Chromiumが `ERR_BLOCKED_BY_RESPONSE` とエラー文書を観測した後も、`read:true` と `view_opened` に進む。上流CSPを保持したまま、親の埋込みを拒む応答で受理しない。 — 根拠: `crates/sodactl/src/web_preview/gateway/transport.rs` の `observe_response`、`web/src/components/PreviewViewer.vue` の `appLoaded` [conv:e2e-observe-browser]
 
 R1の修正。最終アプリ応答の強制CSPで親Originを許さない場合と、インライン出力以外のContent-Dispositionでは、物理書出しを読取り完了として報告しない。アプリのヘッダーは転送する。修正前の実Chromiumでの誤受理と、条件だけを外して失敗したゲートウェイ試験を `test-result.md` に記録した。
+
+## 最終レビュー R2
+
+- [should] Chromiumで埋込み拒否を観測しても、試験が最初の読取り確認後に表示を閉じるため、遅れて届いた読取り完了・受理を見落とし得る。同じ画面で失敗表示が確定するまで待ち、読取り完了と受理が無いことを確認する。 — 根拠: `web/tests/preview-gateway-browser.mjs` の `vuePolicyBlocked` [conv:e2e-observe-browser]
+
+R2の修正。拒否を観測した後、製品の期限まで現行の依頼を保持した。失敗画面、同一WS上の同一依頼の閉鎖、全回の `read:false`、受理なし、iframeの回収を一続きに観測する。
