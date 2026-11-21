@@ -47,6 +47,17 @@ async fn preview_preparations_ws_close_before_commit_and_revoke_after_commit() {
     request["expected_generation"] = app["generation"].clone();
 
     let mut original = Socket::open(&f, &owner_cookie).await;
+    let mut stale = request.clone();
+    stale["run_id"] = json!(Uuid::new_v4());
+    assert_eq!(
+        original.call(PREPARE, Some(stale.clone())).await["error"],
+        json!({"code":"preview_changed"}),
+    );
+    stale["workspace_id"] = json!(Uuid::new_v4());
+    assert_eq!(
+        original.call(PREPARE, Some(stale)).await["error"],
+        json!({"code":"preview_not_found"}),
+    );
     let before = shared.panes.preview_fixture(PreviewTestPoint::BeforeCommit);
     let id = original.send_call(PREPARE, Some(request.clone())).await;
     timeout(WAIT, before.ready.notified()).await.unwrap();

@@ -40,6 +40,13 @@ assertion failed: across_renewal.can_publish_at(old_deadline)
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1049 filtered out; finished in 0.04s
 ```
 
+配布バイナリの別プロセスで、正当なワークスペースに属するペインの旧runを指定すると、修正前は `preview_changed` の代わりに `preview_not_found` が返った。
+
+```text
+$ python3 /tmp/soda-native-preview-prepare-release-cases.py target/release/soda
+AssertionError: {'error': {'code': 'preview_not_found'}, 'id': 5}
+```
+
 ## 起動確認（smoke）
 
 結果を検証後に記録する。

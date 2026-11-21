@@ -834,8 +834,8 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::PreviewPreparation(request, reply) => {
                 if !reply.is_closed() {
-                    self.retain_preview_viewers();
-                    let _ = reply.send(self.preview.apply_preparation(request));
+                    let result = self.preview_preparation_command(request);
+                    let _ = reply.send(result);
                 }
             }
             #[cfg(target_os = "linux")]
@@ -1012,6 +1012,39 @@ impl State {
                     ),
                 })
             })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn preview_preparation_command(
+        &mut self,
+        request: super::PreviewPreparationJob,
+    ) -> super::PreviewPreparationResult {
+        use crate::runtime::agents;
+        use sodashitsu_protocol::web_preview::preparations::Request;
+        if let Request::Prepare(prepare) = request.request
+            && self
+                .slots
+                .get(&prepare.target.pane_id)
+                .is_some_and(|slot| !slot.active_run(prepare.target.run_id))
+        {
+            let document = self.current().map_err(agents::runtime)?;
+            let belongs_to_workspace = document
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == prepare.target.workspace_id)
+                .into_iter()
+                .flat_map(|workspace| &workspace.tabs)
+                .flat_map(|tab| &tab.panes)
+                .any(|pane| pane.id == prepare.target.pane_id && pane.content.terminal().is_some());
+            return Err(if belongs_to_workspace {
+                agents::Failure::Changed
+            } else {
+                agents::Failure::NotFound
+            });
+        }
+        self.retain_preview_viewers();
+        self.preview.apply_preparation(request)
     }
 
     #[cfg(target_os = "linux")]
