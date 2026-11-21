@@ -94,6 +94,8 @@ pub(super) enum PreviewTestPoint {
     BeforePreparationPublication,
     BeforeOfferPublication,
     BeforeReadinessPublication,
+    BeforePaneOpenPublication,
+    AfterPaneOpenPrefix,
     BeforeHttpData,
     BeforeAppSocketData,
     BeforeFlush,
@@ -720,6 +722,15 @@ impl Hub {
                 .is_none()
         );
         fixture
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn preview_fixture_pending(&self, point: PreviewTestPoint) -> bool {
+        self.preview_publication
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|fixture| fixture.point == point)
     }
 
     #[cfg(all(test, target_os = "linux"))]

@@ -363,6 +363,10 @@ impl PendingPaneOpen {
 }
 
 impl PaneOpenReceipt {
+    pub(in crate::runtime) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
         self.proof
             .publish_with(true, Some(self.deadline), Instant::now, || Ok(effect()))

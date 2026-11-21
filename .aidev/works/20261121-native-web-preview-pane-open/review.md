@@ -31,6 +31,10 @@ R1 should 3。期待UUIDと読取りの拒否三条件、起動ゼロバイト�
 - T2 R1 must。元ペインの閉鎖で失効し、管理応答をまだキューに入れていないと確定した場合は、該当RPCだけを `preview_changed` として閉じる。同じヘルパーWSの受理済み依頼が継続することを確認した。
 - T2 R1 should。受理待ちの失敗確定前に、古い期限の証明で失敗した時点の受理通知を確かめる。物理返信は受理済みの依頼用の期限で検査する。
 - T2 R2 should。受理開始後で通知前の状態と待機側の期限を同じ依頼ゲートで直列化した。実管理WSの受理を有効時刻の確認後に保留し、期限を越えても先に確定した受理が失われないことを確認する。
+- T3 R1 must。CLIの各物理書込みと受信完了、サーバーの明示拒否の物理書込みで絶対期限を検査する。[conv:-]
+- T3 R1 should。有効な `preview open` のペイン資格不足を終了1とし、構文の誤りを終了2とする。[conv:-]
+- T3 R2 should。同時に読書きできるUnix接続に対し、期限の等号でCLIの要求・成功判定とサーバーの明示拒否を止める試験を追加した。[conv:regression-negative-control]
+- T3 R2 should。実Unix接続16件を予約し、17件目の拒否、通常の一覧、切断後の再利用を同じサーバーで確認した。[conv:-]
 
 以下は、依頼ゲートと未送出時の拒否分岐を外した際の負対照。
 
@@ -72,3 +76,65 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 T2の該当箇所の独立再点検は残指摘0件。
 
 サーバーのプレビュー試験65件が通過した。実OpenSSH用の別プロセスfixtureはこの単体実行では1件除外された。
+
+T3の該当箇所の独立再点検は残指摘0件。サーバー68件が通過した。期限時の非ブロッキング書込み、受信完了、拒否応答の検査を一つずつ外した負対照を以下に記す。元のファイルへの復元は `cmp` で確認した。
+
+CLIの書込み
+
+```text
+running 1 test
+
+thread 'pane_invocation::linux::tests::ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline' (432261) panicked at crates/sodactl/src/pane_invocation.rs:383:13:
+request was sent at the deadline
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test pane_invocation::linux::tests::ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline ... FAILED
+
+failures:
+
+failures:
+    pane_invocation::linux::tests::ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+CLIの受信
+
+```text
+running 1 test
+
+thread 'pane_invocation::linux::tests::ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline' (432503) panicked at crates/sodactl/src/pane_invocation.rs:388:29:
+called `Result::unwrap_err()` on an `Ok` value: [99, 111, 109, 112, 108, 101, 116, 101, 32, 114, 101, 112, 108, 121, 10]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test pane_invocation::linux::tests::ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline ... FAILED
+
+failures:
+
+failures:
+    pane_invocation::linux::tests::ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+サーバーの拒否応答
+
+```text
+running 1 test
+
+thread 'runtime::pane_invocation::preview::tests::a_writable_unix_socket_does_not_publish_a_rejection_at_the_deadline' (435084) panicked at crates/server/src/runtime/pane_invocation/preview.rs:249:9:
+rejection was published at the deadline
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test runtime::pane_invocation::preview::tests::a_writable_unix_socket_does_not_publish_a_rejection_at_the_deadline ... FAILED
+
+failures:
+
+failures:
+    runtime::pane_invocation::preview::tests::a_writable_unix_socket_does_not_publish_a_rejection_at_the_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1083 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

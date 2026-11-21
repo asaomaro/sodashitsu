@@ -19,6 +19,7 @@ mod question;
 pub(in crate::runtime) mod test_reporter;
 
 const CONNECTIONS: usize = 16;
+const PREVIEW_WAITERS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(2);
 
 /// The constructor is confined to the socket handler after checking its peer.
@@ -82,6 +83,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
     let initial = Arc::new(Semaphore::new(CONNECTIONS));
     let mut complete = true;
     let display_bodies = Arc::new(Semaphore::new(4));
+    let preview_waiting = Arc::new(Semaphore::new(PREVIEW_WAITERS));
     while shared.clients.status() == Status::Running {
         tokio::select! {
             biased;
@@ -99,7 +101,7 @@ async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
                 match accepted {
                     Ok((socket, permit)) => {
                         let deadline = Instant::now() + DEADLINE;
-                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone()));
+                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone(), preview_waiting.clone()));
                     }
                     Err(_) => {
                         complete = false;
@@ -139,6 +141,7 @@ async fn connection(
     deadline: Instant,
     initial: OwnedSemaphorePermit,
     display_bodies: Arc<Semaphore>,
+    preview_waiting: Arc<Semaphore>,
 ) {
     let mut status = shared.clients.subscribe();
     if shared.clients.status() != Status::Running {
@@ -172,6 +175,19 @@ async fn connection(
         Some(request) if matches!(&request.operation, Operation::Preview(_)) => {
             let authenticated = Authenticated { request, deadline };
             preview::serve(shared, reader, outbound, authenticated, initial).await;
+            return;
+        }
+        Some(request) if matches!(&request.operation, Operation::PreviewOpen(_)) => {
+            let authenticated = Authenticated { request, deadline };
+            preview::serve_open(
+                shared,
+                reader,
+                outbound,
+                authenticated,
+                initial,
+                preview_waiting,
+            )
+            .await;
             return;
         }
         Some(

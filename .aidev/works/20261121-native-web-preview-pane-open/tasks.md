@@ -12,7 +12,7 @@
       依存: T1
       AC: AC1, AC2, AC3
       現行runが同じ場合に候補と許可・ヘルパーを選ぶ。元接続と現在の依頼を照合する。期待UUID未登録・読取り未完了・別UUIDだけの読取りを拒否し、同一の依頼・期待UUIDの読取り後だけ受理する。管理WSと同じ16件枠を使う。仕事取得、起動情報、active、受理・転送の物理公開を元ゲートの閉鎖で止める。受理後に元接続を失っても別の証明で表示を維持する。受付前の失効、取消と受理の競合、受理直前の候補差替えを試験し、独立点検する。
-- [ ] T3 · ペインソケットの長い待ちと配布CLIの `preview open` を実装する。
+- [x] T3 · ペインソケットの長い待ちと配布CLIの `preview open` を実装する。
       対象: `crates/server/src/runtime/{pane_invocation.rs,pane_invocation/preview.rs}`、`crates/sodactl/src/{main.rs,pane_invocation.rs,web_preview.rs}` / 調査 R1・R2
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4

@@ -730,3 +730,230 @@ async fn pane_preview_open_cancelled_before_helper_queue_keeps_its_other_view_li
     owner.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pane_preview_open_physical_receipt_rechecks_the_live_scope() {
+    use sodashitsu_protocol::{pane_invocation, web_preview};
+    use tokio::io::AsyncReadExt;
+
+    for point in [
+        PreviewTestPoint::BeforePaneOpenPublication,
+        PreviewTestPoint::AfterPaneOpenPrefix,
+    ] {
+        let Wire {
+            f,
+            mut owner,
+            mut viewer,
+            mut helper,
+            lease,
+            request_id: other,
+            mut endpoint,
+            ..
+        } = Wire::new().await;
+        let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+        let listed = owner.call("preview_list", Some(target)).await;
+        let app = &listed["result"]["apps"][0];
+        let args = web_preview::pane_open::Request::parse(json!({
+            "id":app["id"],"expected_generation":app["generation"],"viewer_id":lease["viewer_id"],
+        }))
+        .unwrap();
+        let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+        invocation.operation = pane_invocation::Operation::PreviewOpen(args);
+        let gate = f.server.shared.panes.preview_fixture(point);
+        let mut peer = send_invocation(&address, &invocation.encode()).await;
+        let request = timeout(WAIT, async {
+            loop {
+                let work = helper
+                    .call("preview_helper_work", Some(lease.clone()))
+                    .await;
+                assert!(work.get("error").is_none(), "{work}");
+                if work["result"]["job"]["request_id"].is_string() {
+                    assert_eq!(work["result"]["job"]["app"], *app);
+                    break work["result"]["job"]["request_id"].clone();
+                }
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+        })
+        .await
+        .unwrap();
+        endpoint["request_id"] = request.clone();
+        endpoint["helper_id"] = lease["helper_id"].clone();
+        endpoint["viewer_id"] = lease["viewer_id"].clone();
+        assert_eq!(
+            helper.call("preview_helper_ready", Some(endpoint)).await["result"],
+            json!({"ready":true})
+        );
+        let view = json!({"request_id":request,"viewer_id":lease["viewer_id"]});
+        let mut read = view.clone();
+        read["navigation_id"] = json!(Uuid::new_v4());
+        assert_eq!(
+            viewer
+                .call("preview_view_readiness", Some(read.clone()))
+                .await["result"],
+            json!({"read":false})
+        );
+        read["helper_id"] = lease["helper_id"].clone();
+        assert_eq!(
+            helper.call("preview_helper_readiness", Some(read)).await["result"],
+            json!({"recorded":true})
+        );
+        assert_eq!(
+            viewer.call("preview_view_accept", Some(view.clone())).await["result"],
+            json!({"request_id":request,"status":"view_opened"})
+        );
+        timeout(WAIT, gate.ready.notified()).await.unwrap();
+        if matches!(point, PreviewTestPoint::BeforePaneOpenPublication) {
+            drop(peer);
+            gate.resume.notify_one();
+            assert_eq!(
+                viewer.call("preview_offer_get", Some(view)).await["result"]["request_id"],
+                request
+            );
+            assert_eq!(
+                helper.call("preview_helper_active", Some(lease)).await["result"],
+                json!({"active":[other,request]})
+            );
+        } else {
+            let expected = web_preview::encode_pane_reply(
+                invocation.target,
+                Ok(web_preview::Reply::ViewOpened(
+                    web_preview::pane_open::Opened(request.as_str().unwrap().parse().unwrap()),
+                )),
+            )
+            .unwrap();
+            let mut prefix = vec![0; expected.len() / 2];
+            timeout(WAIT, peer.read_exact(&mut prefix))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(prefix, expected[..prefix.len()]);
+            assert_eq!(
+                viewer.call("preview_view_close", Some(view)).await["result"],
+                json!({"removed":true})
+            );
+            gate.resume.notify_one();
+            let mut tail = Vec::new();
+            timeout(WAIT, peer.read_to_end(&mut tail))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(
+                tail.is_empty(),
+                "closed view published the rest of the receipt"
+            );
+        }
+        helper.close().await;
+        viewer.close().await;
+        owner.close().await;
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pane_preview_open_waiters_leave_the_short_intake_available_and_release_capacity() {
+    use sodashitsu_protocol::{pane_invocation, web_preview};
+    use tokio::io::AsyncReadExt;
+
+    let Wire {
+        f,
+        mut owner,
+        mut viewer,
+        mut helper,
+        lease,
+        view,
+        ..
+    } = Wire::new().await;
+    assert_eq!(
+        viewer.call("preview_view_close", Some(view)).await["result"],
+        json!({"removed":true})
+    );
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = owner.call("preview_list", Some(target)).await;
+    let app = &listed["result"]["apps"][0];
+    let args = web_preview::pane_open::Request::parse(json!({
+        "id":app["id"],"expected_generation":app["generation"],"viewer_id":lease["viewer_id"],
+    }))
+    .unwrap();
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = pane_invocation::Operation::PreviewOpen(args);
+    let line = invocation.encode();
+
+    let mut waiting = Vec::new();
+    let mut jobs = std::collections::HashSet::new();
+    while waiting.len() < 16 {
+        waiting.push(send_invocation(&address, &line).await);
+        let work = timeout(WAIT, async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let reply = helper
+                    .call("preview_helper_work", Some(lease.clone()))
+                    .await;
+                assert!(reply.get("error").is_none(), "{reply}");
+                if let Some(id) = reply["result"]["job"]["request_id"].as_str() {
+                    return id.to_owned();
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(jobs.insert(work));
+    }
+
+    let mut excess = send_invocation(&address, &line).await;
+    let mut rejection = Vec::new();
+    timeout(WAIT, excess.read_to_end(&mut rejection))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        pane_invocation::Reply::parse(&rejection),
+        Some(pane_invocation::Reply::Rejected(
+            pane_invocation::Failure::Busy
+        ))
+    );
+    assert_eq!(
+        helper
+            .call("preview_helper_work", Some(lease.clone()))
+            .await["result"],
+        json!({"job":null})
+    );
+
+    invocation.operation = pane_invocation::Operation::Preview(web_preview::Command::List);
+    let mut short = send_invocation(&address, &invocation.encode()).await;
+    let mut reply = Vec::new();
+    timeout(WAIT, short.read_to_end(&mut reply))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        web_preview::parse_pane_reply(&reply, invocation.target)
+            .unwrap()
+            .unwrap()["apps"][0],
+        *app,
+    );
+
+    drop(waiting.pop().unwrap());
+    timeout(WAIT, async {
+        loop {
+            let retry = send_invocation(&address, &line).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let reply = helper
+                .call("preview_helper_work", Some(lease.clone()))
+                .await;
+            assert!(reply.get("error").is_none(), "{reply}");
+            if let Some(id) = reply["result"]["job"]["request_id"].as_str() {
+                assert!(jobs.insert(id.to_owned()));
+                waiting.push(retry);
+                break;
+            }
+            drop(retry);
+        }
+    })
+    .await
+    .unwrap();
+    drop(waiting);
+    helper.close().await;
+    viewer.close().await;
+    owner.close().await;
+    f.finish().await;
+}

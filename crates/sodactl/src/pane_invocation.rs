@@ -33,11 +33,9 @@ pub(super) mod linux {
         os::{linux::net::SocketAddrExt, unix::net::SocketAddr},
         time::{Duration, Instant},
     };
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::UnixStream,
-        time::Instant as TokioInstant,
-    };
+    #[cfg(test)]
+    use tokio::io::AsyncWriteExt;
+    use tokio::{io::AsyncReadExt, net::UnixStream, time::Instant as TokioInstant};
 
     const DEADLINE: Duration = Duration::from_secs(3);
 
@@ -69,7 +67,7 @@ pub(super) mod linux {
         uid: u32,
         deadline: TokioInstant,
     ) -> Result<Reply, Failure> {
-        let line = exchange_bytes(address, request, uid, deadline, LINE_BYTES).await?;
+        let line = exchange_bytes(address, request, uid, deadline, LINE_BYTES, None).await?;
         match (&request.operation, Reply::parse(&line)) {
             (Operation::Status, Some(reply @ Reply::Running(target)))
             | (Operation::AgentReport(_), Some(reply @ Reply::ReportAccepted(target)))
@@ -88,6 +86,7 @@ pub(super) mod linux {
         uid: u32,
         deadline: TokioInstant,
         reply_bytes: usize,
+        first_write: Option<&mut bool>,
     ) -> Result<Vec<u8>, Failure> {
         if TokioInstant::now() >= deadline {
             return Err(error("current pane request timed out"));
@@ -99,23 +98,58 @@ pub(super) mod linux {
             if !stream.peer_cred().is_ok_and(|peer| peer.uid() == uid) {
                 return Err(error("current pane socket owner does not match"));
             }
-            stream
-                .write_all(&request.encode())
-                .await
-                .map_err(|_| error("current pane request could not be sent"))?;
-            let mut line = Vec::new();
-            stream
-                .take(reply_bytes as u64 + 1)
-                .read_to_end(&mut line)
-                .await
-                .map_err(|_| error("current pane reply could not be read"))?;
-            if line.len() > reply_bytes {
-                return Err(error("current pane reply is invalid"));
-            }
-            Ok(line)
+            send_request(&stream, &request.encode(), deadline, first_write).await?;
+            receive_reply(&mut stream, reply_bytes, deadline).await
         })
         .await
         .map_err(|_| error("current pane request timed out"))?
+    }
+
+    async fn send_request(
+        stream: &UnixStream,
+        mut remaining: &[u8],
+        deadline: TokioInstant,
+        mut first_write: Option<&mut bool>,
+    ) -> Result<(), Failure> {
+        let write_error = || error("current pane request could not be sent");
+        while !remaining.is_empty() {
+            stream.writable().await.map_err(|_| write_error())?;
+            if TokioInstant::now() >= deadline {
+                return Err(error("current pane request timed out"));
+            }
+            match stream.try_write(remaining) {
+                Ok(0) => return Err(write_error()),
+                Ok(written) => {
+                    if let Some(first_write) = first_write.take() {
+                        *first_write = true;
+                    }
+                    remaining = &remaining[written..];
+                }
+                Err(failure) if failure.kind() == io::ErrorKind::WouldBlock => {}
+                Err(_) => return Err(write_error()),
+            }
+        }
+        Ok(())
+    }
+
+    async fn receive_reply(
+        stream: &mut UnixStream,
+        reply_bytes: usize,
+        deadline: TokioInstant,
+    ) -> Result<Vec<u8>, Failure> {
+        let mut line = Vec::new();
+        stream
+            .take(reply_bytes as u64 + 1)
+            .read_to_end(&mut line)
+            .await
+            .map_err(|_| error("current pane reply could not be read"))?;
+        if TokioInstant::now() >= deadline {
+            return Err(error("current pane request timed out"));
+        }
+        if line.len() > reply_bytes {
+            return Err(error("current pane reply is invalid"));
+        }
+        Ok(line)
     }
 
     fn runtime() -> Result<tokio::runtime::Runtime, Failure> {
@@ -144,7 +178,7 @@ pub(super) mod linux {
         request: &Request,
         deadline: Instant,
     ) -> Result<serde_json::Value, Failure> {
-        use sodashitsu_protocol::web_preview::{PANE_REPLY_BYTES, parse_pane_reply};
+        use sodashitsu_protocol::web_preview::PANE_REPLY_BYTES;
         let uid = nix::unistd::geteuid().as_raw();
         let line = runtime()?.block_on(exchange_bytes(
             address,
@@ -152,14 +186,42 @@ pub(super) mod linux {
             uid,
             TokioInstant::from_std(deadline),
             PANE_REPLY_BYTES,
+            None,
         ))?;
-        if let Some(result) = parse_pane_reply(&line, request.target) {
-            return result.map_err(|failure| error(failure.code()));
-        }
-        if let Some(Reply::Rejected(failure)) = Reply::parse(&line) {
-            return Err(error(failure.code()));
-        }
-        Err(error("current pane preview reply is invalid"))
+        preview_reply(&line, request.target)
+            .unwrap_or_else(|| Err(error("current pane preview reply is invalid")))
+    }
+
+    fn preview_reply(line: &[u8], target: Target) -> Option<Result<serde_json::Value, Failure>> {
+        use sodashitsu_protocol::web_preview::parse_pane_reply;
+        parse_pane_reply(line, target)
+            .map(|result| result.map_err(|failure| error(failure.code())))
+            .or_else(|| match Reply::parse(line) {
+                Some(Reply::Rejected(failure)) => Some(Err(error(failure.code()))),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn call_preview_open(
+        address: &tokio::net::unix::SocketAddr,
+        request: &Request,
+        deadline: Instant,
+    ) -> Result<sodashitsu_protocol::web_preview::pane_open::Opened, Failure> {
+        use sodashitsu_protocol::web_preview::{PANE_REPLY_BYTES, pane_open::Opened};
+        let uid = nix::unistd::geteuid().as_raw();
+        let mut started = false;
+        let reply = runtime()?.block_on(exchange_bytes(
+            address,
+            request,
+            uid,
+            TokioInstant::from_std(deadline),
+            PANE_REPLY_BYTES,
+            Some(&mut started),
+        ));
+        let unknown = || error("outcome_unknown");
+        let line = reply.map_err(|failure| if started { unknown() } else { failure })?;
+        let body = preview_reply(&line, request.target).ok_or_else(unknown)??;
+        Opened::parse(&body).ok_or_else(unknown)
     }
 
     pub(super) fn run() -> Result<(), Failure> {
@@ -301,6 +363,100 @@ pub(super) mod linux {
                 result.unwrap_err().message,
                 "current pane request timed out"
             );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ready_unix_sockets_cannot_send_or_complete_at_the_exact_deadline() {
+            let (mut client, mut server) = UnixStream::pair().unwrap();
+            let cutoff = TokioInstant::now() + Duration::from_secs(30);
+            client.writable().await.unwrap();
+            server.write_all(b"complete reply\n").await.unwrap();
+            server.shutdown().await.unwrap();
+            client.readable().await.unwrap();
+            tokio::time::advance(Duration::from_secs(30)).await;
+            assert_eq!(TokioInstant::now(), cutoff);
+
+            let mut started = false;
+            let sent = send_request(&client, b"request\n", cutoff, Some(&mut started)).await;
+            let read = receive_reply(&mut client, LINE_BYTES, cutoff).await;
+            drop(client);
+            let mut request = Vec::new();
+            server.read_to_end(&mut request).await.unwrap();
+            assert!(
+                request.is_empty() && !started,
+                "request was sent at the deadline"
+            );
+            assert_eq!(sent.unwrap_err().message, "current pane request timed out");
+            assert_eq!(read.unwrap_err().message, "current pane request timed out");
+        }
+
+        #[tokio::test]
+        async fn preview_open_distinguishes_an_unsent_request_and_a_lost_or_partial_receipt() {
+            use sodashitsu_protocol::web_preview::{self as preview, Selection, pane_open};
+            let (listener, mut request) = fixture();
+            let new_id = || sodashitsu_domain::new_id().unwrap();
+            request.operation = Operation::PreviewOpen(pane_open::Request {
+                app: Selection {
+                    id: new_id(),
+                    expected_generation: new_id(),
+                },
+                viewer_id: None,
+            });
+            let opened = pane_open::Opened(new_id());
+            let good =
+                preview::encode_pane_reply(request.target, Ok(preview::Reply::ViewOpened(opened)))
+                    .unwrap();
+            let mismatched = Target {
+                run_id: new_id(),
+                ..request.target
+            };
+            for (line, expected) in [
+                (good.clone(), Ok(opened)),
+                (good[..good.len() / 2].to_vec(), Err("outcome_unknown")),
+                (Vec::new(), Err("outcome_unknown")),
+                (
+                    preview::encode_pane_reply(mismatched, Ok(preview::Reply::ViewOpened(opened)))
+                        .unwrap(),
+                    Err("outcome_unknown"),
+                ),
+                (
+                    preview::encode_pane_reply(request.target, Err(preview::Failure::Changed))
+                        .unwrap(),
+                    Err("preview_changed"),
+                ),
+            ] {
+                let address = listener.local_addr().unwrap();
+                let encoded = request.encode();
+                let responder = async {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut sent = vec![0; encoded.len()];
+                    stream.read_exact(&mut sent).await.unwrap();
+                    assert_eq!(sent, encoded);
+                    stream.write_all(&line).await.unwrap();
+                };
+                let invocation = Request::parse(&encoded).unwrap();
+                let task = tokio::task::spawn_blocking(move || {
+                    call_preview_open(&address, &invocation, Instant::now() + DEADLINE)
+                });
+                let (_, result) = tokio::join!(responder, task);
+                assert_eq!(
+                    result.unwrap().map_err(|failure| failure.message),
+                    expected.map_err(str::to_owned)
+                );
+            }
+            assert!(
+                tokio::time::timeout(Duration::from_millis(25), listener.accept())
+                    .await
+                    .is_err()
+            );
+            let address = listener.local_addr().unwrap();
+            drop(listener);
+            let unsent = tokio::task::spawn_blocking(move || {
+                call_preview_open(&address, &request, Instant::now() + DEADLINE).unwrap_err()
+            })
+            .await
+            .unwrap();
+            assert_eq!(unsent.message, "current pane socket is unavailable");
         }
     }
 }
