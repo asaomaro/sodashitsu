@@ -43,15 +43,26 @@ pub(in crate::web_preview) struct Transport {
     pub(in crate::web_preview) control: Control,
     pub(in crate::web_preview) lease: Lease,
     pub(in crate::web_preview) request_id: Uuid,
+    #[cfg(test)]
+    pub(in crate::web_preview) request_timeout: Option<Duration>,
 }
 
 impl App for Transport {
     async fn serve(&self, request: Request<Incoming>, context: AppContext) -> Reply {
-        match context.route {
+        let http = matches!(context.route, AppRoute::Http(_));
+        let mut reply = match context.route {
             AppRoute::Http(ref path) => self.http(request, path.clone(), context).await,
             AppRoute::Socket(ref path) => self.websocket(request, path.clone(), context).await,
         }
-        .unwrap_or_else(|error| local(status(error), Bytes::new()))
+        .unwrap_or_else(|error| local(status(error), Bytes::new()));
+        if http {
+            // The cutoff owns the application exchange until Hyper closes the socket.
+            reply.headers_mut().insert(
+                header::CONNECTION,
+                header::HeaderValue::from_static("close"),
+            );
+        }
+        reply
     }
 }
 
@@ -78,11 +89,14 @@ impl Transport {
         path: http::Path,
         context: AppContext,
     ) -> Result<Reply, CallError> {
-        let start = Instant::now();
+        let limit = HTTP_LIMIT;
+        #[cfg(test)]
+        let limit = self.request_timeout.unwrap_or(limit);
+        let deadline = Instant::now() + limit;
+        context.deadline.send_replace(Some(deadline));
         let verb = http::Verb::parse(request.method().as_str()).ok_or_else(invalid)?;
         let request_headers = headers::for_upstream(request.headers()).ok_or_else(invalid)?;
         let mut stop = context.stop;
-        let deadline = start + HTTP_LIMIT;
         let mut stream = tokio::select! {
             biased;
             _ = cancelled(&mut stop) => return Err(CallError::Unsent),
@@ -103,7 +117,8 @@ impl Transport {
             let forward = http_response(
                 &stream,
                 parent.parent(),
-                start,
+                deadline,
+                &context.deadline,
                 &mut response,
                 verb,
                 app_slot.clone(),
@@ -331,7 +346,8 @@ type Head = oneshot::Sender<Result<Reply, CallError>>;
 async fn http_response(
     stream: &Stream,
     parent: &str,
-    start: Instant,
+    deadline: Instant,
+    connection: &tokio::sync::watch::Sender<Option<Instant>>,
     response: &mut Option<Head>,
     verb: http::Verb,
     permit: Arc<OwnedSemaphorePermit>,
@@ -341,7 +357,7 @@ async fn http_response(
     let first = tokio::select! {
         biased;
         _ = head.closed() => return Err(CallError::Unsent),
-        result = tokio::time::timeout_at(start + HTTP_LIMIT, poll_http_head(stream)) => {
+        result = tokio::time::timeout_at(deadline, poll_http_head(stream)) => {
             result.map_err(|_| CallError::Transport)??
         }
     };
@@ -357,6 +373,18 @@ async fn http_response(
                 .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("text/event-stream"))
         });
     let (body, download) = response_body(permit);
+    if sse
+        && !connection.send_if_modified(|cutoff| {
+            if cutoff.is_some_and(|at| Instant::now() < at) {
+                *cutoff = None;
+                true
+            } else {
+                false
+            }
+        })
+    {
+        return Err(CallError::Unsent);
+    }
     let empty = verb == http::Verb::Head
         || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED);
     let mut reply = if empty {
@@ -388,7 +416,7 @@ async fn http_response(
     if sse {
         forward.await
     } else {
-        tokio::time::timeout_at(start + HTTP_LIMIT, forward)
+        tokio::time::timeout_at(deadline, forward)
             .await
             .map_err(|_| CallError::Transport)?
     }

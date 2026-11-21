@@ -258,3 +258,55 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 84 filtered out;
 ```
 
 横断修正の独立再点検は残指摘0件。CLI85件が成功した。実ChromiumとOpenSSHで、Bの23ソケットを個別に照合して閉鎖し、同じ手動ヘルパーに属するB2が応答を続けた。その後、HTTPとアプリWSを混在させたB2を実SSH切断で回収し、Aの同じアプリWS・端末WSが接続を維持した。
+
+## 最終レビュー R1
+
+- [should] 汎用枠を待つ開始が共通データキューの受信を止め、取消が続く間、既存の別ストリームの独立したデータ枠を使えなくなる。開始待ちの分離と、既存の読取りと開始待ちが重なる対照が必要。 [conv:-]
+- [should] SSE以外のHTTPの120秒期限が応答生成にだけ掛かり、ブラウザーへの物理書込みに届かない。TCPが詰まった際に期限後の送出を止め、物理ソケットとアプリ枠を回収する必要がある。 [conv:-]
+
+開始の前に古い共通キューへ戻した出力。汎用枠待ちの開始が入り、健全なストリームへの応答より先に開始が送られた。
+
+```text
+running 1 test
+test web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display stdout ----
+
+thread 'web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display' (134989) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:273:31:
+unexpected management RPC preview_ws_begin
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display' (134989) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:320:37:
+called `Result::unwrap()` on an `Err` value: Transport
+
+
+failures:
+    web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 85 filtered out; finished in 3.58s
+
+```
+
+物理期限を外した出力。停止していた実TCPを期限後に再開すると、保留していたHTTP応答が届いた。
+
+```text
+running 1 test
+test web_preview::gateway::transport::tests::stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_application_slot ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::tests::stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_application_slot stdout ----
+
+thread 'web_preview::gateway::transport::tests::stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_application_slot' (135320) panicked at crates/sodactl/src/web_preview/gateway/transport/tests.rs:331:5:
+assertion failed: received.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    web_preview::gateway::transport::tests::stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_application_slot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 85 filtered out; finished in 0.44s
+
+```

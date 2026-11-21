@@ -193,6 +193,7 @@ async fn gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control
             control: control.clone(),
             lease,
             request_id: Uuid::from_u128(39),
+            request_timeout: Some(Duration::from_millis(1000)),
         },
     )
     .await
@@ -222,6 +223,7 @@ async fn gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control
         assert!(
             content.contains("content-security-policy: frame-ancestors https://soda.example.test")
         );
+        sleep(Duration::from_millis(1050)).await;
         tcp.write_all(b"7\r\npreview\r\n0\r\n\r\n").await.unwrap();
         let mut tail = String::new();
         tcp.read_to_string(&mut tail).await.unwrap();
@@ -247,6 +249,90 @@ async fn gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control
     tokio::time::timeout(Duration::from_secs(5), run)
         .await
         .unwrap();
+    gateway.close().await;
+    control.stop();
+    owner.await.unwrap().unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_application_slot() {
+    let (socket, server) = pair(true, welcome(), async |mut socket| {
+        let mut step = 0;
+        while let Some(Ok(Message::Text(text))) = socket.next().await {
+            let message: Value = serde_json::from_str(&text).unwrap();
+            let result = match message["method"].as_str().unwrap() {
+                "preview_http_begin" => json!({"stream_id":HTTP_STREAM}),
+                "preview_http_write" => json!({"written":true}),
+                "preview_http_read" => {
+                    step += 1;
+                    match step {
+                        1 => json!({"kind":"head","status":200,"headers":{"content-type":"text/plain"}}),
+                        2 => json!({"kind":"data","data":STANDARD.encode(b"pending browser bytes")}),
+                        _ => json!({"kind":"end"}),
+                    }
+                }
+                "preview_http_cancel" => json!({"removed":true}),
+                unexpected => panic!("unexpected RPC {unexpected}"),
+            };
+            if socket.send(Message::Text(json!({"id":message["id"],"result":result}).to_string().into())).await.is_err() {
+                break;
+            }
+        }
+    }).await;
+    let (control, owner) = Control::start(socket.unwrap());
+    let lease = Lease {
+        viewer_id: Uuid::from_u128(40),
+        helper_id: Uuid::from_u128(41),
+    };
+    let limit = Duration::from_millis(400);
+    let gateway = Gateway::listen(
+        PARENT,
+        access::LEASE,
+        Transport {
+            control: control.clone(),
+            lease,
+            request_id: Uuid::from_u128(39),
+            request_timeout: Some(limit),
+        },
+    )
+    .await
+    .unwrap();
+    let browser = Local::attach(&gateway).await;
+    let writes = &gateway.access.write_barrier;
+    writes.hold.store(true, Ordering::Relaxed);
+    let mut tcp = TcpStream::connect(browser.address).await.unwrap();
+    tcp.write_all(
+        format!(
+            "GET /stalled HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\n\r\n",
+            browser.host, browser.cookie,
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(limit, writes.reached.notified())
+        .await
+        .unwrap();
+    assert_eq!(
+        gateway.requests.available_permits(),
+        super::super::APP_LIMIT - 1
+    );
+    sleep(limit + Duration::from_millis(25)).await;
+    writes.release();
+
+    let mut received = Vec::new();
+    let read = tokio::time::timeout(Duration::from_millis(500), tcp.read_to_end(&mut received))
+        .await
+        .unwrap();
+    if let Err(error) = read {
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
+    assert!(received.is_empty());
+    assert_eq!(
+        gateway.requests.available_permits(),
+        super::super::APP_LIMIT
+    );
     gateway.close().await;
     control.stop();
     owner.await.unwrap().unwrap();

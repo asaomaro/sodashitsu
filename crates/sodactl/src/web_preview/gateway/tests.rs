@@ -320,6 +320,7 @@ async fn closing_after_consume_blocks_the_socket_and_never_restores_the_ticket()
         socket: accepted.unwrap().0,
         access: gateway.access.clone(),
         _permit: permit,
+        deadline: watch::channel(None).1,
     };
     let cookie = gateway.access.authorize(browser.ticket.as_bytes()).unwrap();
     assert!(

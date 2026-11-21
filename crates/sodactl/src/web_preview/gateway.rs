@@ -30,6 +30,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     sync::{OwnedSemaphorePermit, Semaphore, watch},
     task::JoinHandle,
+    time::Instant,
 };
 
 const CONNECTION_LIMIT: u32 = 64;
@@ -43,6 +44,8 @@ pub(super) struct Gateway {
     access: Arc<Access>,
     stop: watch::Sender<bool>,
     task: Option<JoinHandle<()>>,
+    #[cfg(test)]
+    requests: Arc<Semaphore>,
 }
 
 pub(super) trait App: Send + Sync + 'static {
@@ -63,6 +66,7 @@ pub(super) struct AppContext {
     access: Arc<Access>,
     stop: watch::Receiver<bool>,
     permit: OwnedSemaphorePermit,
+    deadline: watch::Sender<Option<Instant>>,
 }
 
 impl Gateway {
@@ -77,11 +81,20 @@ impl Gateway {
         let port = listener.local_addr().map_err(Failure::io)?.port();
         let access = Arc::new(Access::new(port, parent, lease)?);
         let (stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(serve(listener, access.clone(), stopped, Arc::new(app)));
+        let requests = Arc::new(Semaphore::new(APP_LIMIT));
+        let task = tokio::spawn(serve(
+            listener,
+            access.clone(),
+            stopped,
+            Arc::new(app),
+            requests.clone(),
+        ));
         Ok(Self {
             access,
             stop,
             task: Some(task),
+            #[cfg(test)]
+            requests,
         })
     }
 
@@ -113,9 +126,9 @@ async fn serve(
     access: Arc<Access>,
     stop: watch::Receiver<bool>,
     app: Arc<impl App>,
+    requests: Arc<Semaphore>,
 ) {
     let sockets = Arc::new(Semaphore::new(CONNECTION_LIMIT as usize));
-    let requests = Arc::new(Semaphore::new(APP_LIMIT));
     let (cancel, closed) = watch::channel(false);
     let mut stop = stop;
     loop {
@@ -132,10 +145,12 @@ async fn serve(
         let Ok(permit) = sockets.clone().try_acquire_owned() else {
             continue;
         };
+        let (deadline, watch_deadline) = watch::channel(None);
         let io = GuardedSocket {
             socket,
             access: access.clone(),
             _permit: permit,
+            deadline: watch_deadline.clone(),
         };
         let closed = closed.clone();
         let app = app.clone();
@@ -149,6 +164,7 @@ async fn serve(
                     closed.clone(),
                     app.as_ref(),
                     &requests,
+                    deadline.clone(),
                 );
                 async { Ok::<_, std::convert::Infallible>(handled.await) }
             });
@@ -160,6 +176,7 @@ async fn serve(
             tokio::select! {
                 biased;
                 _ = cancelled(&mut cancelled_socket) => {}
+                _ = elapsed(watch_deadline) => {}
                 _ = conn.serve_connection(TokioIo::new(io), service).with_upgrades() => {}
             }
         });
@@ -174,12 +191,30 @@ async fn cancelled(stopped: &mut watch::Receiver<bool>) {
     let _ = stopped.wait_for(|closed| *closed).await;
 }
 
+async fn elapsed(mut deadlines: watch::Receiver<Option<Instant>>) {
+    loop {
+        let cutoff = *deadlines.borrow_and_update();
+        let expiry = async {
+            match cutoff {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            result = deadlines.changed() => if result.is_err() { return },
+            _ = expiry => return,
+        }
+    }
+}
+
 async fn handle(
     request: Request<Incoming>,
     access: Arc<Access>,
     stop: watch::Receiver<bool>,
     app: &impl App,
     requests: &Arc<Semaphore>,
+    deadline: watch::Sender<Option<Instant>>,
 ) -> Reply {
     let route = match access.route(&request) {
         Route::Bootstrap => return bootstrap(access.parent()),
@@ -205,6 +240,7 @@ async fn handle(
             access,
             stop,
             permit,
+            deadline,
         },
     )
     .await
@@ -294,6 +330,7 @@ struct GuardedSocket {
     socket: TcpStream,
     access: Arc<Access>,
     _permit: OwnedSemaphorePermit,
+    deadline: watch::Receiver<Option<Instant>>,
 }
 
 fn closed_io<T>() -> Poll<io::Result<T>> {
@@ -303,16 +340,32 @@ fn closed_io<T>() -> Poll<io::Result<T>> {
     )))
 }
 
+impl GuardedSocket {
+    fn poll_current<T>(
+        &mut self,
+        operation: impl FnOnce(&mut TcpStream, &Access) -> Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
+        let deadline = self.deadline.borrow();
+        self.access
+            .publish(|| {
+                if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                    return closed_io();
+                }
+                operation(&mut self.socket, &self.access)
+            })
+            .unwrap_or_else(closed_io)
+    }
+}
+
 impl AsyncRead for GuardedSocket {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let this = self.as_mut().get_mut();
-        this.access
-            .publish(|| Pin::new(&mut this.socket).poll_read(cx, buf))
-            .unwrap_or_else(closed_io)
+        self.as_mut()
+            .get_mut()
+            .poll_current(|socket, _| Pin::new(socket).poll_read(cx, buf))
     }
 }
 
@@ -322,23 +375,19 @@ impl AsyncWrite for GuardedSocket {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let this = self.as_mut().get_mut();
-        this.access
-            .publish(|| {
-                #[cfg(test)]
-                if this.access.write_barrier.blocked() {
-                    return Poll::Pending;
-                }
-                Pin::new(&mut this.socket).poll_write(cx, buf)
-            })
-            .unwrap_or_else(closed_io)
+        self.as_mut().get_mut().poll_current(|socket, _access| {
+            #[cfg(test)]
+            if _access.write_barrier.blocked(cx) {
+                return Poll::Pending;
+            }
+            Pin::new(socket).poll_write(cx, buf)
+        })
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = self.as_mut().get_mut();
-        this.access
-            .publish(|| Pin::new(&mut this.socket).poll_flush(cx))
-            .unwrap_or_else(closed_io)
+        self.as_mut()
+            .get_mut()
+            .poll_current(|socket, _| Pin::new(socket).poll_flush(cx))
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

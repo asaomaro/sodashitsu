@@ -20,6 +20,7 @@ const DATA_MIN_INTERVAL: Duration =
 pub(in crate::web_preview) struct Control {
     priority: mpsc::Sender<Pending>,
     data: mpsc::Sender<Pending>,
+    starts: mpsc::Sender<Pending>,
     cancellation: mpsc::Sender<Cancel>,
     stop: watch::Sender<bool>,
     data_slots: Arc<Semaphore>,
@@ -65,11 +66,13 @@ impl Control {
     ) -> (Self, tokio::task::JoinHandle<Result<(), CallError>>) {
         let (priority, commands) = mpsc::channel(CONTROL_QUEUE);
         let (data, transfer) = mpsc::channel(DATA_QUEUE);
+        let (starts, starting) = mpsc::channel(DATA_QUEUE);
         let (cancellation, cancelling) = mpsc::channel(CANCEL_SLOTS);
         let (stop, stopped) = watch::channel(false);
         let control = Self {
             priority,
             data,
+            starts,
             cancellation,
             stop,
             data_slots: Arc::new(Semaphore::new(DATA_QUEUE)),
@@ -78,6 +81,7 @@ impl Control {
             socket,
             commands,
             transfer,
+            starting,
             cancelling,
             stopped,
             control.clone(),
@@ -110,7 +114,7 @@ impl Control {
         let Answer { mut value, opened } = self
             .submit(
                 Operation::Begin(kind, params, cancellation),
-                &self.data,
+                &self.starts,
                 start_by,
             )
             .await?;
@@ -299,6 +303,7 @@ async fn drive(
     mut socket: Socket,
     mut priority: mpsc::Receiver<Pending>,
     mut data: mpsc::Receiver<Pending>,
+    mut starts: mpsc::Receiver<Pending>,
     mut cancellations: mpsc::Receiver<Cancel>,
     mut stopped: watch::Receiver<bool>,
     control: Control,
@@ -320,21 +325,14 @@ async fn drive(
                     _data_slot: None,
                     start_by: None,
                 },
+                Some(pending) = starts.recv() => pending,
             }
-        };
-        let resume = if waiting
-            .as_ref()
-            .is_some_and(|pending| !pending.operation.counted())
-        {
-            next_control
-        } else {
-            next_data
         };
         let (pending, retried) = tokio::select! {
             biased;
             _ = cancelled(&mut stopped) => return Ok(()),
             pending = control_turn => (pending, false),
-            _ = sleep_until(resume), if retry.is_some() || waiting.is_some() => {
+            _ = sleep_until(next_data), if retry.is_some() || waiting.is_some() => {
                 if let Some(pending) = retry.take() {
                     (pending, true)
                 } else {
@@ -342,8 +340,7 @@ async fn drive(
                 }
             }
             Some(pending) = data.recv(), if waiting.is_none() && retry.is_none() => {
-                let allowed_at = if pending.operation.counted() { next_data } else { next_control };
-                if Instant::now() < allowed_at {
+                if Instant::now() < next_data {
                     waiting = Some(pending);
                     continue;
                 }

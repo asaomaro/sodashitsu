@@ -273,6 +273,19 @@ async fn a_burst_of_stream_closures_cannot_close_the_healthy_display() {
                 unexpected => panic!("unexpected management RPC {unexpected}"),
             }
         }
+        let waiting = receive(&mut ws).await;
+        charge(&mut window);
+        assert_eq!(waiting["method"], "preview_ws_begin");
+        assert_eq!(waiting["params"]["test"], "queued during cleanup");
+        reply(
+            &mut ws,
+            &waiting,
+            "result",
+            json!({
+                "stream_id":Uuid::from_u128(BURST as u128 + 2), "protocol":""
+            }),
+        )
+        .await;
     })
     .await;
     let (control, owner) = Control::start(ws.unwrap());
@@ -295,10 +308,18 @@ async fn a_burst_of_stream_closures_cannot_close_the_healthy_display() {
     let renewal = tokio::spawn(async move { notifier.call(Method::PreviewRenew, json!({})).await });
     hold.notified().await;
     drop(closing);
+    let waiting = control.begin(
+        Kind::WebSocket,
+        json!({"test":"queued during cleanup"}),
+        None,
+    );
+    tokio::pin!(waiting);
+    assert!(futures_util::poll!(waiting.as_mut()).is_pending());
     release.notify_one();
     renewal.await.unwrap().unwrap();
     assert_eq!(healthy.read().await.unwrap()["kind"], "wait");
     healthy.finish();
+    waiting.await.unwrap().0.finish();
     fake.await.unwrap();
     control.stop();
     owner.await.unwrap().unwrap();

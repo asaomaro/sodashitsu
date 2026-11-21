@@ -158,6 +158,8 @@ impl Session {
             control: self.control.clone(),
             lease,
             request_id,
+            #[cfg(test)]
+            request_timeout: None,
         };
         let gateway = Gateway::listen(&self.attached.origin, GATEWAY_LEASE, transport).await?;
         let mut params = serde_json::to_value(gateway.endpoint()).map_err(|_| client::network())?;

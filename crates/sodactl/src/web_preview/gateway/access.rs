@@ -281,16 +281,23 @@ fn equals(a: &[u8], b: &[u8]) -> bool {
 pub(super) struct WriteBarrier {
     pub(super) hold: std::sync::atomic::AtomicBool,
     pub(super) reached: tokio::sync::Notify,
+    wake: futures_util::task::AtomicWaker,
 }
 
 #[cfg(test)]
 impl WriteBarrier {
-    pub(super) fn blocked(&self) -> bool {
-        let holding = self.hold.load(std::sync::atomic::Ordering::Relaxed);
+    pub(super) fn blocked(&self, cx: &std::task::Context<'_>) -> bool {
+        self.wake.register(cx.waker());
+        let holding = self.hold.load(std::sync::atomic::Ordering::Acquire);
         if holding {
             self.reached.notify_one();
         }
         holding
+    }
+
+    pub(super) fn release(&self) {
+        self.hold.store(false, std::sync::atomic::Ordering::Release);
+        self.wake.wake();
     }
 }
 
