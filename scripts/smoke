@@ -13,9 +13,11 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
-  --preview-helper|--preview-preparations)
+  --preview-helper|--preview-preparations|--preview-offers)
     soda_preview_preparations=0
+    soda_preview_offers=0
     if [ "$1" = --preview-preparations ]; then soda_preview_preparations=1; fi
+    if [ "$1" = --preview-offers ]; then soda_preview_offers=1; fi
     pnpm --dir web exec vitest run tests/client.test.ts
     pnpm --dir web build
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json web_preview
@@ -30,7 +32,7 @@ for line in sys.stdin:
         print(event["executable"])')
     test -x "$soda_preview_test"
     SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
-      SODA_PREVIEW_TEST_BACKEND="$soda_preview_test" SODA_PREVIEW_PREPARATIONS="$soda_preview_preparations" \
+      SODA_PREVIEW_TEST_BACKEND="$soda_preview_test" SODA_PREVIEW_PREPARATIONS="$soda_preview_preparations" SODA_PREVIEW_OFFERS="$soda_preview_offers" \
       pnpm --dir web exec playwright test --config playwright.machine.config.ts --grep 'served Vue .*preview'
     exit 0
     ;;

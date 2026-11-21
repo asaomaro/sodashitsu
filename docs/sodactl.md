@@ -90,4 +90,6 @@ CLIは10秒ごとに更新し、最後の更新から30秒で期限が切れま�
 
 割り当てられたヘルパーの同じWebSocketで `preview_helper_work` に `viewer_id` と `helper_id` を送ると、未取得の依頼を一件ずつ受け取れます。取得できる依頼が無ければ `{"job":null}` です。依頼は1台につき16件まで保持し、確定から25秒で失効します。取得済みの依頼も枠を消費します。取り消すには、元のWebSocketから `preview_cancel_prepare` に `request_id` を送ります。
 
-準備の結果は依頼IDです。開発アプリへの接続とブラウザーへの表示は、後続の転送で扱います。
+準備の結果は依頼IDです。実アプリを転送する前に、担当ヘルパーは同じWebSocketから `preview_helper_ready` で起動情報を登録できます。表示許可を作ったWebSocketは `preview_offer_list` で候補と状態を確認し、`preview_offer_get` で一件の起動情報を取得できます。起動URLのフラグメントにはチケットが含まれます。
+
+表示元が `preview_view_accept` で受理すると、元の依頼WSから `preview_view_status` で `view_opened` を確認できます。受理後は元の依頼WSを閉じても、表示先・ヘルパー・ペイン実行と候補が有効な間は同じ表示を保持します。表示元は `preview_view_close` で終了できます。実アプリへの接続と画面での起動は、後続の転送で扱います。

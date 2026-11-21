@@ -67,8 +67,10 @@ def main():
         if helper_backend:
             from smoke_agent_history import instrumented_backend
             (root / 'helper-fixture').touch()
-            if len(sys.argv) > 3 and sys.argv[3] == 'preparations':
-                (root / 'preparations-fixture').touch()
+            if len(sys.argv) > 3:
+                mode = sys.argv[3]
+                assert mode in ('preparations', 'offers')
+                (root / f'{mode}-fixture').touch()
             for target in ('A', 'B'):
                 listener = stack.enter_context(socket.socket())
                 listener.bind(('127.0.0.1', 0))
@@ -110,7 +112,7 @@ def main():
                     run = str(uuid.UUID(command['run']))
                 assert terminal.input(pane, run, ('./' + script + '\n').encode())['accepted_bytes'] > 0
             elif action == 'register-preparations':
-                assert (root / 'preparations-fixture').is_file()
+                assert any((root / f'{mode}-fixture').is_file() for mode in ('preparations', 'offers'))
                 sodactl = Path(ssh.binary).with_name('sodactl').resolve(strict=True)
                 for target, terminal, pane, run in (
                     ('A', aterminal, apane, arun), ('B', bterminal, bpane, brun),

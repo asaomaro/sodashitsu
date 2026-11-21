@@ -60,6 +60,7 @@ pub(super) enum PreviewTestPoint {
     BeforeCommit,
     BeforePublication,
     BeforePreparationPublication,
+    BeforeOfferPublication,
     BeforeFlush,
 }
 #[cfg(target_os = "linux")]
@@ -566,8 +567,11 @@ impl Hub {
             let mut slot = self.preview_publication.lock().unwrap();
             if slot.as_ref().is_some_and(|fixture| {
                 fixture.point == point
-                    || (point == PreviewTestPoint::BeforePreparationPublication
-                        && fixture.point == PreviewTestPoint::BeforePublication)
+                    || (matches!(
+                        point,
+                        PreviewTestPoint::BeforePreparationPublication
+                            | PreviewTestPoint::BeforeOfferPublication
+                    ) && fixture.point == PreviewTestPoint::BeforePublication)
             }) {
                 slot.take()
             } else {

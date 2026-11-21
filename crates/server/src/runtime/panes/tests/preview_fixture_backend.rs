@@ -95,13 +95,24 @@ async fn preview_openssh_fixture_backend() {
         }
     }
 
-    if root.join("preparations-fixture").exists() {
-        reached(&root.join("arm-preparation")).await;
-        let gate = server
-            .shared
-            .panes
-            .preview_fixture(PreviewTestPoint::BeforePreparationPublication);
-        fs::write(root.join("armed-preparation"), []).unwrap();
+    for (fixture, stage, point) in [
+        (
+            "preparations-fixture",
+            "preparation",
+            PreviewTestPoint::BeforePreparationPublication,
+        ),
+        (
+            "offers-fixture",
+            "offer",
+            PreviewTestPoint::BeforeOfferPublication,
+        ),
+    ] {
+        if !root.join(fixture).exists() {
+            continue;
+        }
+        reached(&root.join(format!("arm-{stage}"))).await;
+        let gate = server.shared.panes.preview_fixture(point);
+        fs::write(root.join(format!("armed-{stage}")), []).unwrap();
         timeout(Duration::from_secs(3), gate.ready.notified())
             .await
             .unwrap();
@@ -109,27 +120,27 @@ async fn preview_openssh_fixture_backend() {
         assert!(actor.current());
         let committed = gate.preparation.get().expect("the committed B preparation");
         fs::write(
-            root.join("committed-preparation.tmp"),
+            root.join(format!("committed-{stage}.tmp")),
             serde_json::to_vec(committed).unwrap(),
         )
         .unwrap();
         fs::rename(
-            root.join("committed-preparation.tmp"),
-            root.join("committed-preparation"),
+            root.join(format!("committed-{stage}.tmp")),
+            root.join(format!("committed-{stage}")),
         )
         .unwrap();
-        reached(&root.join("arm-preparation-wire")).await;
+        reached(&root.join(format!("arm-{stage}-wire"))).await;
         let (physical, release) = server.shared.ws_output_test.pause_for(committed.connection);
         gate.resume.notify_one();
         timeout(Duration::from_secs(3), physical)
             .await
             .unwrap()
             .unwrap();
-        fs::write(root.join("ready-preparation-wire"), []).unwrap();
+        fs::write(root.join(format!("ready-{stage}-wire")), []).unwrap();
         timeout(Duration::from_secs(3), actor.ended())
             .await
             .unwrap();
-        fs::write(root.join("ended-preparation-wire"), []).unwrap();
+        fs::write(root.join(format!("ended-{stage}-wire")), []).unwrap();
         release.send(()).unwrap();
     }
 

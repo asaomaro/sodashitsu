@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -72,8 +73,10 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
   const instrumented = process.env.SODA_PREVIEW_TEST_BACKEND;
   test.skip(!instrumented, 'requires isolated physical-write gates');
   const preparations = process.env.SODA_PREVIEW_PREPARATIONS === '1';
+  const offers = process.env.SODA_PREVIEW_OFFERS === '1';
   const args = [join(root, 'scripts/machine_question_fixture.py'), binary, instrumented!];
   if (preparations) args.push('preparations');
+  if (offers) args.push('offers');
   const backend = spawn('/usr/bin/python3', args, {
     cwd: root,
     env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SODA_TEST_PYTHONPATH: process.env.SODA_TEST_PYTHONPATH ?? '' },
@@ -91,6 +94,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     void exited.then(() => reject(new Error(`preview fixture exited before readiness ${backendErrors}`)), reject);
   });
   const context = await browser.newContext();
+  let helperContext: BrowserContext | undefined;
   const processes: ChildProcess[] = [];
   let complete = false;
   try {
@@ -340,9 +344,124 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
       await requesterA.close();
       await remote.close();
     }
+    if (offers) {
+      backend.stdin.write(JSON.stringify({ action: 'register-preparations' }) + '\n');
+      const remote = await context.newPage();
+      const remoteOrigins = await observeUpgrade(context, remote);
+      await remote.goto(fixture.url);
+      await expect(remote.locator('.connection')).toHaveText('接続済み');
+      await selectB(remote);
+
+      helperContext = await browser.newContext();
+      await helperContext.addCookies([{
+        name: 'soda_rust_session', value: session!, url: fixture.url, httpOnly: true,
+      }]);
+      const helperPage = await helperContext.newPage();
+      const helperOrigins = await observeUpgrade(helperContext, helperPage);
+      await helperPage.goto(fixture.url);
+      await expect(helperPage.locator('.connection')).toHaveText('接続済み');
+      await selectB(helperPage);
+
+      const scopeUrl = (rows: Map<string, string>) => [...rows.keys()].filter(url => url.includes('/machine-channels/')).at(-1);
+      const remoteRoute = () => scopeUrl(remoteOrigins);
+      const helperRoute = () => scopeUrl(helperOrigins);
+      await expect.poll(remoteRoute).toBeDefined();
+      await expect.poll(helperRoute).toBeDefined();
+
+      async function issue(
+        page: Page, route: string, helperPage: Page, helperRoute: string, target: Target, key: string,
+      ) {
+        const requester = await previewSocket(page, route, `${key}-owner`);
+        const viewer = await previewSocket(page, route, `${key}-viewer`);
+        const helper = await previewSocket(helperPage, helperRoute, `${key}-helper`);
+        let app: App | undefined;
+        await expect.poll(async () => {
+          const result = await requester.call('preview_list', target);
+          app = result.result?.apps?.find(candidate => candidate.name === 'Prepared PTY app');
+          return app?.id;
+        }).toEqual(expect.any(String));
+        const watched = await viewer.call('preview_watch', { ...target, view_id: randomUUID() });
+        const viewer_id = watched.result?.viewer_id;
+        expect(viewer_id).toEqual(expect.any(String));
+        const attached = await helper.call('preview_helper_attach', { viewer_id });
+        const lease = { viewer_id, helper_id: attached.result?.helper_id };
+        expect(lease.helper_id).toEqual(expect.any(String));
+        const prepared = await requester.call('preview_prepare', {
+          ...target, id: app!.id, expected_generation: app!.generation, viewer_id,
+        });
+        const request_id = prepared.result?.request_id;
+        expect(request_id).toEqual(expect.any(String));
+        expect((await helper.call('preview_helper_work', lease)).result?.job).toEqual({ request_id, app });
+        const origin = `http://p${randomUUID().replaceAll('-', '')}.localhost:54000`;
+        const endpoint = {
+          request_id, origin, url: `${origin}/.soda-preview/bootstrap#${randomBytes(32).toString('base64url')}`,
+          expires_at_ms: Date.now() + 120_000,
+        };
+        expect((await helper.call('preview_helper_ready', { ...endpoint, ...lease })).result).toEqual({ ready: true });
+        return { requester, viewer, helper, lease, endpoint, view: { viewer_id, request_id } };
+      }
+
+      const aRoute = localUrl()!;
+      const activeA = await issue(a, aRoute, a, aRoute, targetA, 'offer-a');
+      expect((await activeA.viewer.call('preview_offer_get', activeA.view)).result).toEqual(activeA.endpoint);
+      expect((await activeA.viewer.call('preview_view_accept', activeA.view)).result)
+        .toEqual({ request_id: activeA.view.request_id, status: 'view_opened' });
+      expect((await activeA.requester.call('preview_view_status', { request_id: activeA.view.request_id })).result)
+        .toEqual({ request_id: activeA.view.request_id, status: 'view_opened' });
+      await activeA.requester.close();
+
+      const oldRoute = remoteRoute()!;
+      const oldHelperRoute = helperRoute()!;
+      const oldB = await issue(remote, oldRoute, helperPage, oldHelperRoute, targetB, 'offer-b-old');
+      expect((await oldB.requester.call('preview_offer_get', oldB.view)).error)
+        .toEqual({ code: 'preview_not_found' });
+      await mark('arm-offer');
+      await reached('armed-offer');
+      const sentAt = performance.now();
+      const oldResponse = oldB.viewer.call('preview_offer_get', oldB.view);
+      void oldResponse.catch(() => {});
+      await reached('committed-offer');
+      const committed = JSON.parse(await readFile(join(fixture.gates, 'committed-offer'), 'utf8')) as {
+        request_id: string; viewer_id: string; helper_id: string;
+      };
+      expect(committed).toEqual({ request_id: oldB.view.request_id, ...oldB.lease });
+      await mark('arm-offer-wire');
+      await reached('ready-offer-wire');
+      backend.stdin.write(JSON.stringify({ action: 'disconnect' }) + '\n');
+      await reached('ended-offer-wire');
+      expect(performance.now() - sentAt).toBeLessThan(4_000);
+      await expect(oldResponse).resolves.toEqual({ closed: true });
+
+      await expect(open(remote)).toBeEnabled({ timeout: 15_000 });
+      await expect(open(helperPage)).toBeEnabled({ timeout: 15_000 });
+      await expect.poll(remoteRoute).not.toBe(oldRoute);
+      await expect.poll(helperRoute).not.toBe(oldHelperRoute);
+      const freshRoute = remoteRoute()!;
+      const probe = await previewSocket(remote, freshRoute, 'offer-b-new-probe');
+      expect((await probe.call('preview_offer_get', oldB.view)).error).toEqual({ code: 'preview_not_found' });
+      expect((await probe.call('preview_helper_renew', oldB.lease)).error).toEqual({ code: 'preview_not_found' });
+      await probe.close();
+      const freshB = await issue(remote, freshRoute, helperPage, helperRoute()!, targetB, 'offer-b-new');
+      expect(freshB.view.request_id).not.toBe(committed.request_id);
+      expect(freshB.lease.viewer_id).not.toBe(committed.viewer_id);
+      expect(freshB.lease.helper_id).not.toBe(committed.helper_id);
+      expect((await freshB.viewer.call('preview_offer_get', freshB.view)).result).toEqual(freshB.endpoint);
+      expect((await freshB.viewer.call('preview_view_accept', freshB.view)).result)
+        .toEqual({ request_id: freshB.view.request_id, status: 'view_opened' });
+      expect((await freshB.viewer.call('preview_view_close', freshB.view)).result).toEqual({ removed: true });
+      expect((await activeA.viewer.call('preview_offer_get', activeA.view)).result).toEqual(activeA.endpoint);
+      expect((await activeA.viewer.call('preview_view_close', activeA.view)).result).toEqual({ removed: true });
+      await freshB.helper.close();
+      await freshB.viewer.close();
+      await freshB.requester.close();
+      await activeA.helper.close();
+      await activeA.viewer.close();
+      await remote.close();
+    }
     complete = true;
   } finally {
     for (const process of processes) if (process.exitCode === null) process.kill('SIGTERM');
+    await helperContext?.close();
     await context.close();
     if (complete) backend.stdin.write(JSON.stringify({ action: 'stop' }) + '\n');
     else backend.kill('SIGTERM');

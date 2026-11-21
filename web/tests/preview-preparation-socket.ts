@@ -1,7 +1,10 @@
 import type { Page } from '@playwright/test';
 
 interface Reply {
-  result?: { request_id?: string; helper_id?: string; apps?: App[]; job?: { request_id: string; app: App } | null };
+  result?: {
+    request_id?: string; viewer_id?: string; helper_id?: string; apps?: App[];
+    job?: { request_id: string; app: App } | null;
+  };
   error?: { code: string };
   closed?: true;
 }
