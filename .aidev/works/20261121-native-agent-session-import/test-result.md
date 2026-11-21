@@ -60,3 +60,32 @@ error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ## T3 · 指定PJへの作成専用公開
 
 実サーバーfixtureの公開試験5件と作業メモ1件が成功。公開名の衝突で既存バイトを維持し、最初の物理確認と公開受付の間、公開受付と最後の確認の間で旧PJと新PJに完成物が出ないことを確認した。準備名の差し替えと未知データは残し、親同期だけ失敗させた場合は公開された具体的な3ファイルとReplaced効果を得た。作業メモ200件とhandoff及び準備の共存、201件目拒否、本文を確認した。persistのioテストは72件とdoctest 2件成功。サーバーのcheckは成功し、アーカイブの入口はT4で接続する。
+
+## T4 · 索引、共有枠、期限
+
+転送試験16件が成功。早すぎる完了と片の検証失敗の後は元の位置に送信でき、物理片の途中でI/Oが失敗すると受取りを失効させた。共有4枠には書き出しと受取りが2件ずつ入り、切断後の物理I/O回収前の5件目を拒否し、回収後に新たに開始できた。実時間を進めて開始10秒、片4秒、完了30秒、受領後5分を区別した。公開受付後は期限で応答が不明になっても同じ公開先に一件残った。
+
+プール登録失敗時の復元だけを外すと、同じ位置を保持できないことをテストが検出した。変更を戻して元の内容と一致した。
+
+```text
+running 1 test
+test runtime::work_transfer::import::tests::a_full_physical_pool_preserves_the_same_upload_position_for_retry ... FAILED
+
+failures:
+
+---- runtime::work_transfer::import::tests::a_full_physical_pool_preserves_the_same_upload_position_for_retry stdout ----
+
+thread 'runtime::work_transfer::import::tests::a_full_physical_pool_preserves_the_same_upload_position_for_retry' (1135500) panicked at crates/server/src/runtime/work_transfer/import/tests.rs:405:9:
+assertion `left == right` failed
+  left: 4
+ right: 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::work_transfer::import::tests::a_full_physical_pool_preserves_the_same_upload_position_for_retry
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 974 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

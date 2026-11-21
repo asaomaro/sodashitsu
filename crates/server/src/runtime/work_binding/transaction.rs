@@ -83,7 +83,7 @@ impl Project {
         Ok(dir)
     }
 
-    fn target(&self) -> (Uuid, u64) {
+    pub(in crate::runtime) fn target(&self) -> (Uuid, u64) {
         (self.workspace, self.epoch)
     }
 }

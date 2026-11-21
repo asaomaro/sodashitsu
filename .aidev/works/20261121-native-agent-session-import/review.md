@@ -41,3 +41,5 @@ Tasks R2の残指摘は0件。
 - T2 R2の残指摘は0件。
 - T3 R1 should 1。既存の私有一時名生成を共有した。LinuxのmkdiratはFDを返さないため、作成からopenまでを含む同UIDの限界を仕様と構造に明記した。
 - T3 R2の残指摘は0件。
+- T4 R1 should 2。物理プールに登録できなかった場合は旧位置を元のWSに戻す。既知の配置後に同期が失敗した場合を `transfer_sync_unknown`、効果不明または受付後の時間切れを `transfer_result_unknown` とした。
+- T4 R2の残指摘は0件。

@@ -19,7 +19,7 @@ impl Pause {
     }
 }
 
-fn pause() -> (Pause, oneshot::Receiver<()>, oneshot::Sender<()>) {
+pub(super) fn pause() -> (Pause, oneshot::Receiver<()>, oneshot::Sender<()>) {
     let (entered, arrived) = oneshot::channel();
     let (send, release) = oneshot::channel();
     (Pause { entered, release }, arrived, send)
@@ -30,7 +30,7 @@ const RECORD: &[u8] = b"fixed transcript";
 const MEMORY: &[u8] = b"selected note";
 const TEST_WAIT: Duration = Duration::from_secs(4);
 
-fn owner(fixture: &AgentHttpFixture) -> (ClientLease, Owner) {
+pub(super) fn owner(fixture: &AgentHttpFixture) -> (ClientLease, Owner) {
     let shared = &fixture.server.shared;
     let lease = shared
         .clients
@@ -59,7 +59,7 @@ fn capture(_: &Context, file: &mut File) -> sodashitsu_persist::Result<Option<Ma
     }))
 }
 
-async fn register(broker: &Arc<Broker>, owner: &Owner) -> Uuid {
+pub(super) async fn register(broker: &Arc<Broker>, owner: &Owner) -> Uuid {
     let deadline = Instant::now() + START_TIME;
     let prepared = broker.create(owner, None, deadline, capture).await.unwrap();
     let reply: Value = serde_json::from_str(&prepared.encode(1).unwrap()).unwrap();
@@ -81,11 +81,11 @@ fn read(id: Uuid, offset: u64, name: Option<&str>) -> Read {
     Read::parse(value).unwrap()
 }
 
-fn failed<T>(result: Result<T>, expected: Failure) {
+pub(super) fn failed<T>(result: Result<T>, expected: Failure) {
     assert_eq!(result.err(), Some(expected));
 }
 
-async fn slots(broker: &Broker, expected: usize) {
+pub(super) async fn slots(broker: &Broker, expected: usize) {
     time::timeout(TEST_WAIT, async {
         while broker.slots.available_permits() != expected {
             tokio::task::yield_now().await;

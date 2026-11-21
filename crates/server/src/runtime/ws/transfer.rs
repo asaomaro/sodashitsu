@@ -213,6 +213,26 @@ pub(super) async fn reject(
     match failure {
         Failure::Agent(error) => conversation::reject(id, error, socket, shared, lease).await,
         Failure::Transport => Err(()),
+        Failure::ResultUnknown => {
+            json_send(
+                socket,
+                shared,
+                lease,
+                &json!({"id":id,"error":{"code":"transfer_result_unknown"}}),
+                FRAME_BYTES,
+            )
+            .await
+        }
+        Failure::SyncUnknown => {
+            json_send(
+                socket,
+                shared,
+                lease,
+                &json!({"id":id,"error":{"code":"transfer_sync_unknown"}}),
+                FRAME_BYTES,
+            )
+            .await
+        }
         Failure::TimedOut => {
             json_send(
                 socket,

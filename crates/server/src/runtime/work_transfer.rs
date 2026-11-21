@@ -1,5 +1,6 @@
 //! Own complete agent snapshots and their real I/O through cancellation.
 mod archive;
+mod import;
 use super::{
     Error, agents,
     bridge::realm::WeakActor,
@@ -7,10 +8,11 @@ use super::{
     panes::BindingScope,
     storage::StateFiles,
 };
+pub(super) use import::{FINISH_TIME, PreparedUpload, UploadedPart};
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
     Error as PersistError, Kind, Stage,
-    operation::{Context, OperationPool, Outcome},
+    operation::{CancelDecision, Context, OperationPool, Outcome},
 };
 use sodashitsu_protocol::{
     agent_report::State as Report,
@@ -39,6 +41,8 @@ const LIFETIME: Duration = Duration::from_secs(300);
 pub(super) enum Failure {
     Agent(agents::Failure),
     TimedOut,
+    ResultUnknown,
+    SyncUnknown,
     Transport,
 }
 impl From<agents::Failure> for Failure {
@@ -49,6 +53,11 @@ impl From<agents::Failure> for Failure {
 type Result<T> = std::result::Result<T, Failure>;
 
 fn persist(error: PersistError) -> Failure {
+    match error.effect {
+        sodashitsu_persist::TargetEffect::Replaced => return Failure::SyncUnknown,
+        sodashitsu_persist::TargetEffect::Unknown => return Failure::ResultUnknown,
+        sodashitsu_persist::TargetEffect::None => {}
+    }
     match error.kind {
         Kind::Cancelled | Kind::TimedOut => Failure::TimedOut,
         Kind::PoolFull => agents::Failure::Busy.into(),
@@ -162,12 +171,31 @@ type WirePause = (
     tokio::sync::oneshot::Receiver<()>,
 );
 
+#[derive(Clone, Copy)]
+enum IoMode {
+    Snapshot,
+    Durable,
+}
+
 pub(super) struct Broker {
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
     pool: OperationPool,
     slots: Arc<Semaphore>,
     transfers: Mutex<BTreeMap<Uuid, Registered>>,
+    uploads: Mutex<BTreeMap<Uuid, import::Upload>>,
+    #[cfg(test)]
+    pause_upload_start: Mutex<Option<tests::Pause>>,
+    #[cfg(test)]
+    pause_upload_part: Mutex<Option<tests::Pause>>,
+    #[cfg(test)]
+    pause_upload_finish: Mutex<Option<tests::Pause>>,
+    #[cfg(test)]
+    fail_upload_sync: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    fail_upload_write: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pause_upload_after_claim: Mutex<Option<tests::Pause>>,
     #[cfg(test)]
     pause_read: Mutex<Option<tests::Pause>>,
     #[cfg(test)]
@@ -183,6 +211,19 @@ impl Broker {
                 .expect("valid transfer I/O capacity"),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             transfers: Mutex::new(BTreeMap::new()),
+            uploads: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            pause_upload_start: Mutex::new(None),
+            #[cfg(test)]
+            pause_upload_part: Mutex::new(None),
+            #[cfg(test)]
+            pause_upload_finish: Mutex::new(None),
+            #[cfg(test)]
+            fail_upload_sync: false.into(),
+            #[cfg(test)]
+            fail_upload_write: false.into(),
+            #[cfg(test)]
+            pause_upload_after_claim: Mutex::new(None),
             #[cfg(test)]
             pause_read: Mutex::new(None),
             #[cfg(test)]
@@ -228,6 +269,11 @@ impl Broker {
             std::mem::take(&mut *transfers)
         };
         drop(existing);
+        let uploads = {
+            let mut uploads = self.uploads.lock().map_err(|_| Error::Internal)?;
+            std::mem::take(&mut *uploads)
+        };
+        drop(uploads);
         let _all = self
             .slots
             .acquire_many(CAPACITY)
@@ -242,6 +288,14 @@ impl Broker {
             return Err(agents::Failure::Unauthorized.into());
         }
         owner.publish(|| Ok(()))
+    }
+
+    fn reserve(&self, owner: &Owner) -> Result<OwnedSemaphorePermit> {
+        self.current(owner)?;
+        self.slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| agents::Failure::Busy.into())
     }
 
     pub(super) async fn prepare(
@@ -276,12 +330,7 @@ impl Broker {
         + Send
         + 'static,
     ) -> Result<Prepared> {
-        self.current(owner)?;
-        let slot = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| agents::Failure::Busy)?;
+        let slot = self.reserve(owner)?;
         let id = sodashitsu_domain::new_id().map_err(|_| agents::Failure::Internal)?;
         let files = self.files.clone();
         let snapshot = self
@@ -388,6 +437,7 @@ impl Broker {
     }
 
     pub(super) fn owner_left(&self, owner: Uuid) {
+        self.remove_owner_uploads(owner);
         let removed = self.update(|transfers| {
             let ids: Vec<_> = transfers
                 .iter()
@@ -513,6 +563,18 @@ impl Broker {
         deadline: Instant,
         work: impl FnOnce(&Context) -> sodashitsu_persist::Result<T> + Send + 'static,
     ) -> Result<T> {
+        self.wait_io(owner, scope, deadline, IoMode::Snapshot, work)
+            .await
+    }
+
+    async fn wait_io<T: Send + 'static>(
+        &self,
+        owner: &Owner,
+        scope: Option<&BindingScope>,
+        deadline: Instant,
+        mode: IoMode,
+        work: impl FnOnce(&Context) -> sodashitsu_persist::Result<T> + Send + 'static,
+    ) -> Result<T> {
         let now = Instant::now();
         if now >= deadline {
             return Err(Failure::TimedOut);
@@ -541,6 +603,9 @@ impl Broker {
                 return match outcome {
                     Outcome::Finished(result) => result.map_err(persist),
                     Outcome::TimedOut(_) | Outcome::Cancelled(_) => Err(Failure::TimedOut),
+                    Outcome::CommitInProgress(_) if matches!(mode, IoMode::Durable) => {
+                        Err(Failure::ResultUnknown)
+                    }
                     Outcome::CommitInProgress(pending) => {
                         // Snapshot I/O cannot commit a public write.
                         let _ = pending.wait().await;
@@ -549,10 +614,25 @@ impl Broker {
                 };
             },
         };
-        // The worker owns the snapshot/file and its permit. Returning the
-        // error releases the waiting WS, while the actual I/O retains them.
-        cancel.cancel();
-        Err(stop)
+        // A timed-out caller may inspect an accepted write using the receipt.
+        // The physical worker holds the file and permit through settlement.
+        match cancel.cancel() {
+            CancelDecision::CommitInProgress
+                if matches!(mode, IoMode::Durable) && stop == Failure::TimedOut =>
+            {
+                Err(Failure::ResultUnknown)
+            }
+            CancelDecision::Finished
+                if matches!(mode, IoMode::Durable) && stop == Failure::TimedOut =>
+            {
+                match wait.await {
+                    Outcome::Finished(result) => result.map_err(persist),
+                    Outcome::CommitInProgress(_) => Err(Failure::ResultUnknown),
+                    _ => Err(stop),
+                }
+            }
+            _ => Err(stop),
+        }
     }
 }
 
