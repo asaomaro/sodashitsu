@@ -124,6 +124,7 @@ pub(super) fn start(
                             crate::runtime::panes::PreviewTestPoint::BeforeCommit,
                             Some(&operation_admission),
                             attachment.as_ref(),
+                            None,
                         )
                         .await;
                     let response = shared
@@ -162,6 +163,7 @@ pub(super) fn start(
                             crate::runtime::panes::PreviewTestPoint::BeforeCommit,
                             Some(&operation_admission),
                             attachment.as_ref(),
+                            None,
                         )
                         .await;
                     let response = shared
@@ -253,12 +255,22 @@ pub(super) async fn deliver(
     };
     #[cfg(test)]
     {
+        let helper_lease = matches!(&authority.subject, publication::Subject::PreviewHelper(_))
+            .then(|| {
+                let mut envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
+                let response = envelope["result"].take();
+                helper::Attached::parse(response.clone())
+                    .map(|reply| reply.lease)
+                    .or_else(|_| helper::Lease::parse(response))
+                    .unwrap()
+            });
         let _ = tokio::time::timeout_at(
             authority.deadline.into(),
             shared.panes.pause_preview(
                 crate::runtime::panes::PreviewTestPoint::BeforePublication,
                 None,
                 authority.actor.as_ref(),
+                helper_lease,
             ),
         )
         .await;
@@ -272,6 +284,7 @@ pub(super) async fn deliver(
                 .panes
                 .pause_preview(
                     crate::runtime::panes::PreviewTestPoint::BeforeFlush,
+                    None,
                     None,
                     None,
                 )

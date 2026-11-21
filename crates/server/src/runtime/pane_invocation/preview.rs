@@ -42,6 +42,7 @@ pub(super) async fn serve(
                 crate::runtime::panes::PreviewTestPoint::BeforePublication,
                 None,
                 None,
+                None,
             )
             .await;
         let mut remaining = bytes.as_slice();

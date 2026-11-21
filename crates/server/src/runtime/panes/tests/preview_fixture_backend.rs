@@ -48,7 +48,17 @@ async fn preview_openssh_fixture_backend() {
             .get()
             .expect("the real helper TerminalClient actor");
         assert!(actor.current());
-        fs::write(root.join("assigned-helper"), []).unwrap();
+        let assigned = gate.helper_lease.get().expect("the committed helper lease");
+        fs::write(
+            root.join("assigned-helper.tmp"),
+            serde_json::to_vec(assigned).unwrap(),
+        )
+        .unwrap();
+        fs::rename(
+            root.join("assigned-helper.tmp"),
+            root.join("assigned-helper"),
+        )
+        .unwrap();
         reached(&root.join("arm-wire")).await;
         let (physical, release) = server.shared.ws_output_test.pause();
         gate.resume.notify_one();

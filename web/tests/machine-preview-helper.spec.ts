@@ -198,6 +198,9 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     await reached('armed-helper');
     const cut = helper(oldViewer, true);
     await reached('assigned-helper');
+    const cutLease = JSON.parse(await readFile(join(fixture.gates, 'assigned-helper'), 'utf8')) as Pick<Helper, 'viewer_id' | 'helper_id'>;
+    expect(cutLease).toEqual({ viewer_id: oldViewer, helper_id: expect.any(String) });
+    expect(cutLease.helper_id).not.toBe(bReady.helper_id);
     await b.clock.fastForward(30_000);
     await expect(badge(b)).toContainText('ヘルパー接続中', { timeout: 1600 });
     expect(cut.output()).toBe('');
@@ -218,7 +221,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     const freshViewer = await permit(b);
     expect(freshViewer).not.toBe(oldViewer);
     const freshUrl = remoteUrl()!;
-    const expired = await request(b, freshUrl, 'preview_helper_renew', { viewer_id: oldViewer, helper_id: bReady.helper_id });
+    const expired = await request(b, freshUrl, 'preview_helper_renew', cutLease);
     expect(expired.error).toEqual({ code: 'preview_not_found' });
     const renewedOld = helper(oldViewer, true);
     await expect(renewedOld.ended).resolves.toBe(1);
@@ -226,7 +229,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     const next = helper(freshViewer, true);
     const nextReady = await next.ready();
     expect(nextReady.viewer_id).toBe(freshViewer);
-    expect(nextReady.helper_id).not.toBe(bReady.helper_id);
+    expect(nextReady.helper_id).not.toBe(cutLease.helper_id);
     expect(nextReady.origin).toBe(bOrigins.get(freshUrl));
     await a.clock.fastForward(30_000);
     await expect(panel(a).locator('code')).toHaveText(localViewer);
