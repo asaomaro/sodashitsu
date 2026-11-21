@@ -6,7 +6,7 @@ use sodashitsu_protocol::web_preview::{
     viewers::{MAX_VIEWERS, Method, Request, Response, Viewer},
 };
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -29,19 +29,33 @@ struct Helper<Owner> {
     owner_id: Uuid,
     owner: Owner,
     expires: Instant,
-    live: Arc<RunSendGate>,
+    assignment: Arc<Assignment>,
 }
 
 impl<Owner> Drop for Helper<Owner> {
     fn drop(&mut self) {
-        self.live.close();
+        self.assignment.live.close();
+    }
+}
+
+pub(super) struct Assignment {
+    pub(super) live: RunSendGate,
+    deadline: Mutex<Instant>,
+}
+
+impl Assignment {
+    pub(super) fn expires(&self) -> Instant {
+        *self.deadline.lock().expect("preview deadline")
+    }
+
+    pub(super) fn update_deadline(&self, deadline: Instant) {
+        *self.deadline.lock().expect("preview deadline") = deadline;
     }
 }
 
 pub(super) struct ActiveHelper {
     pub(super) lease: Lease,
-    pub(super) expires: Instant,
-    pub(super) live: Arc<RunSendGate>,
+    pub(super) assignment: Arc<Assignment>,
 }
 
 pub(super) struct CurrentHelper<'a, Viewer, Owner> {
@@ -90,6 +104,11 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 let entry = &mut self.0[index];
                 entry.owner = owner;
                 entry.expires = now + LIFETIME;
+                if let Some(helper) = &entry.helper {
+                    helper
+                        .assignment
+                        .update_deadline(helper.expires.min(entry.expires));
+                }
                 Ok(Response::Watching {
                     viewer_id: entry.id,
                     helper_connected: entry
@@ -126,11 +145,13 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
         now: Instant,
         target: Target,
         expected: Option<Uuid>,
+        mut belongs_to_scope: impl FnMut(&Owner) -> bool,
     ) -> Result<Uuid, Failure> {
         let mut choices = self.0.iter().filter(|entry| {
             entry.target == target
                 && entry.expires > now
                 && expected.is_none_or(|id| entry.id == id)
+                && belongs_to_scope(&entry.owner)
         });
         let viewer = choices.next().ok_or(Failure::NotFound)?;
         if choices.next().is_some() {
@@ -160,8 +181,7 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                     helper_id: binding.id,
                     viewer_id,
                 },
-                expires: binding.expires.min(entry.expires),
-                live: binding.live.clone(),
+                assignment: binding.assignment.clone(),
             },
         })
     }
@@ -200,12 +220,11 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
             (None, _) => {}
         }
         let expires = now + HELPER_LIFETIME;
+        let assignment_deadline = expires.min(self.0[index].expires);
         if active.is_some() {
-            self.0[index]
-                .helper
-                .as_mut()
-                .expect("current helper")
-                .expires = expires;
+            let helper = self.0[index].helper.as_mut().expect("current helper");
+            helper.expires = expires;
+            helper.assignment.update_deadline(assignment_deadline);
         } else {
             let id = new_id()?;
             for entry in &mut self.0 {
@@ -222,7 +241,10 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 owner_id,
                 owner,
                 expires,
-                live: Arc::default(),
+                assignment: Arc::new(Assignment {
+                    live: RunSendGate::default(),
+                    deadline: Mutex::new(assignment_deadline),
+                }),
             });
         }
         let entry = &self.0[index];
@@ -232,8 +254,7 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 helper_id: helper.id,
                 viewer_id,
             },
-            expires: helper.expires.min(entry.expires),
-            live: helper.live.clone(),
+            assignment: helper.assignment.clone(),
         })
     }
 
@@ -336,8 +357,8 @@ mod tests {
         ));
         // Cleanup also retires grants retained for a queued publication.
         viewers.retain_helpers(boundary, |_| true);
-        assert!(first.live.while_open(|| ()).is_none());
-        assert!(survivor.live.while_open(|| ()).is_none());
+        assert!(first.assignment.live.while_open(|| ()).is_none());
+        assert!(survivor.assignment.live.while_open(|| ()).is_none());
         let next = viewers
             .update_helper(boundary, id(7), 7, attach(here))
             .unwrap();
@@ -345,14 +366,37 @@ mod tests {
             .update_helper(boundary, id(7), 7, attach(there))
             .unwrap();
         assert_ne!(next.lease.helper_id, moved.lease.helper_id);
-        assert!(next.live.while_open(|| ()).is_none());
-        assert!(moved.live.while_open(|| ()).is_some());
+        assert!(next.assignment.live.while_open(|| ()).is_none());
+        assert!(moved.assignment.live.while_open(|| ()).is_some());
         viewers.retain_current(boundary, |pane, _| pane == target(2));
-        assert!(moved.live.while_open(|| ()).is_none());
+        assert!(moved.assignment.live.while_open(|| ()).is_none());
         assert!(matches!(
             viewers.update_helper(boundary, id(7), 7, attach(there)),
             Err(Failure::NotFound)
         ));
+    }
+
+    #[test]
+    fn preview_viewer_refresh_updates_the_existing_helper_deadline() {
+        let now = Instant::now();
+        let mut viewers: Viewers<_, ()> = Viewers::default();
+        let original = watch(target(2), 3);
+        let viewer_id = watching(viewers.apply(now, id(1), (), original));
+        let later = now + LIFETIME - Duration::from_secs(1);
+        let initial = viewers
+            .update_helper(later, id(5), (), HelperRequest::Attach { viewer_id })
+            .unwrap();
+        assert_eq!(initial.assignment.expires(), now + LIFETIME);
+        let mut refresh = original;
+        refresh.expected_viewer = Some(viewer_id);
+        assert_eq!(
+            watching(viewers.apply(later, id(1), (), refresh)),
+            viewer_id
+        );
+        let current = viewers.helper(later, viewer_id).unwrap();
+        assert_eq!(current.active.lease, initial.lease);
+        assert!(Arc::ptr_eq(&current.active.assignment, &initial.assignment));
+        assert_eq!(initial.assignment.expires(), later + HELPER_LIFETIME);
     }
 
     #[test]

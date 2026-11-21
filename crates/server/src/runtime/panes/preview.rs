@@ -89,8 +89,8 @@ pub(in crate::runtime) struct HelperProof {
     viewer: PreviewConnection,
     helper: PreviewConnection,
     scope: Arc<super::BindingScope>,
-    live: Arc<RunSendGate>,
-    expires: Instant,
+    assignment: Arc<viewers::Assignment>,
+    deadline: Instant,
 }
 
 impl HelperProof {
@@ -104,8 +104,12 @@ impl HelperProof {
     ) -> agents::Result<T> {
         self.scope
             .publish_preview_pair(&self.viewer, &self.helper, || {
-                let _assignment = self.live.lock_open().ok_or(agents::Failure::Changed)?;
-                if Instant::now() >= self.expires {
+                let _assignment = self
+                    .assignment
+                    .live
+                    .lock_open()
+                    .ok_or(agents::Failure::Changed)?;
+                if Instant::now() >= self.assignment.expires().min(self.deadline) {
                     return Err(agents::Failure::Changed);
                 }
                 effect()
@@ -226,8 +230,8 @@ impl Registry {
                 viewer: viewer.connection,
                 helper,
                 scope: viewer.scope,
-                live: active.live,
-                expires: active.expires.min(job.deadline),
+                assignment: active.assignment,
+                deadline: job.deadline,
             },
         )))
     }
@@ -250,7 +254,19 @@ impl Registry {
                 if app.port.get() == self.management_port {
                     return Ok(Err(Failure::Invalid));
                 }
-                let viewer = match self.viewers.select(now, request.target, request.viewer_id) {
+                let viewer =
+                    self.viewers
+                        .select(now, request.target, request.viewer_id, |viewer| {
+                            super::ConnectionGrant::publish_preview_owners(
+                                &[
+                                    (&job.connection, job.attachment.as_ref()),
+                                    (&viewer.connection.grant, viewer.connection.actor.as_ref()),
+                                ],
+                                || (),
+                            )
+                            .is_ok()
+                        });
+                let viewer = match viewer {
                     Ok(viewer) => viewer,
                     Err(error) => return Ok(Err(error)),
                 };

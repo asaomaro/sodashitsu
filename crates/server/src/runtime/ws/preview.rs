@@ -330,6 +330,7 @@ pub(super) async fn deliver(
                 envelope["result"]["request_id"].as_str().map(|request_id| {
                     point = PreviewTestPoint::BeforePreparationPublication;
                     PreviewEvidence::Preparation(PreviewPreparationEvidence {
+                        connection: authority.connection.id(),
                         request_id: request_id.parse().unwrap(),
                         lease: proof.lease,
                     })

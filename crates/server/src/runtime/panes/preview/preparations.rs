@@ -1,5 +1,5 @@
 //! Bounded application requests for an exact helper assignment.
-use super::{PreviewConnection, ViewerOwner, new_id};
+use super::{PreviewConnection, ViewerOwner, new_id, viewers::Assignment};
 use crate::runtime::{agents, lifecycle::RunSendGate, panes::BindingScope};
 use sodashitsu_protocol::web_preview::{
     App, Failure,
@@ -41,9 +41,9 @@ impl Owners {
 
 pub(in crate::runtime) struct Proof {
     owners: Arc<Owners>,
-    helper: Arc<RunSendGate>,
+    helper: Arc<Assignment>,
     preparation: Option<Arc<RunSendGate>>,
-    expires: Instant,
+    expires: Option<Instant>,
     #[cfg(test)]
     pub(in crate::runtime) lease: Lease,
 }
@@ -66,13 +66,18 @@ impl Proof {
         effect: impl FnOnce() -> agents::Result<T>,
     ) -> agents::Result<T> {
         self.owners.publish(|| {
-            let _helper = self.helper.lock_open().ok_or(agents::Failure::Changed)?;
+            let _helper = self
+                .helper
+                .live
+                .lock_open()
+                .ok_or(agents::Failure::Changed)?;
             let _preparation = self
                 .preparation
                 .as_ref()
                 .map(|gate| gate.lock_open().ok_or(agents::Failure::Changed))
                 .transpose()?;
-            if clock() >= self.expires {
+            let now = clock();
+            if now >= self.helper.expires() || self.expires.is_some_and(|expires| now >= expires) {
                 return Err(agents::Failure::Changed);
             }
             effect()
@@ -80,14 +85,24 @@ impl Proof {
     }
 
     #[cfg(test)]
+    pub(in crate::runtime) fn shorten_assignment_deadline_for_test(&self, deadline: Instant) {
+        self.helper.update_deadline(deadline);
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn can_publish_at(&self, time: Instant) -> bool {
+        self.publish_at(|| time, || Ok(())).is_ok()
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn assert_expiry_after_gates_are_held(&self) {
         let result = self.publish_at(
             || {
-                assert!(self.helper.locked_for_test());
+                assert!(self.helper.live.locked_for_test());
                 if let Some(preparation) = &self.preparation {
                     assert!(preparation.locked_for_test());
                 }
-                self.expires
+                self.expires.unwrap_or_else(|| self.helper.expires())
             },
             || -> agents::Result<()> { panic!("expired preparation was published") },
         );
@@ -171,7 +186,7 @@ impl<Owner> Requests<Owner> {
 
 struct BoundOwners {
     connections: Arc<Owners>,
-    helper: Arc<RunSendGate>,
+    helper: Arc<Assignment>,
 }
 
 pub(super) struct Registry(Requests<BoundOwners>);
@@ -185,7 +200,7 @@ impl Default for Registry {
 impl Registry {
     pub(super) fn retain(&mut self, now: Instant) {
         self.0.retain(now, |entry| {
-            entry.owner.helper.while_open(|| ()).is_some()
+            entry.owner.helper.live.while_open(|| ()).is_some()
                 && entry.owner.connections.requester.current()
         });
     }
@@ -230,10 +245,11 @@ impl Registry {
             let _permit = admission(job)?;
             let _helper = current
                 .active
+                .assignment
                 .live
                 .lock_open()
                 .ok_or(agents::Failure::Changed)?;
-            let now = current_time(job, current.active.expires)?;
+            let now = current_time(job, current.active.assignment.expires())?;
             Ok(self
                 .0
                 .reserve(
@@ -243,15 +259,10 @@ impl Registry {
                     job.connection.id(),
                     BoundOwners {
                         connections: owners.clone(),
-                        helper: current.active.live.clone(),
+                        helper: current.active.assignment.clone(),
                     },
                 )
-                .map(|entry| {
-                    (
-                        Reply::Prepared(entry.id),
-                        Some(entry.proof(current.active.expires)),
-                    )
-                }))
+                .map(|entry| (Reply::Prepared(entry.id), Some(entry.proof()))))
         }))
     }
 
@@ -271,16 +282,20 @@ impl Registry {
                     viewer: current.viewer.clone(),
                     helper: current.owner.clone(),
                 }),
-                helper: current.active.live.clone(),
+                helper: current.active.assignment.clone(),
                 preparation: None,
-                expires: current.active.expires,
+                expires: None,
                 #[cfg(test)]
                 lease: current.active.lease,
             };
             let result = proof.owners.publish(|| {
                 let _permit = admission(job)?;
-                let _helper = proof.helper.lock_open().ok_or(agents::Failure::Changed)?;
-                current_time(job, current.active.expires)?;
+                let _helper = proof
+                    .helper
+                    .live
+                    .lock_open()
+                    .ok_or(agents::Failure::Changed)?;
+                current_time(job, current.active.assignment.expires())?;
                 Ok(())
             });
             return closed_owner(result.map(|()| Ok((Reply::Work(None), Some(proof)))));
@@ -290,28 +305,29 @@ impl Registry {
             let _permit = admission(job)?;
             let _helper = current
                 .active
+                .assignment
                 .live
                 .lock_open()
                 .ok_or(agents::Failure::Changed)?;
             let _preparation = entry.live.lock_open().ok_or(agents::Failure::Changed)?;
-            current_time(job, current.active.expires.min(entry.expires))?;
+            current_time(job, current.active.assignment.expires().min(entry.expires))?;
             entry.taken = true;
             let reply = Reply::Work(Some(Job {
                 request_id: entry.id,
                 app: entry.app.clone(),
             }));
-            Ok(Ok((reply, Some(entry.proof(current.active.expires)))))
+            Ok(Ok((reply, Some(entry.proof()))))
         }))
     }
 }
 
 impl Entry<BoundOwners> {
-    fn proof(&self, expires: Instant) -> Proof {
+    fn proof(&self) -> Proof {
         Proof {
             owners: self.owner.connections.clone(),
             helper: self.owner.helper.clone(),
             preparation: Some(self.live.clone()),
-            expires: self.expires.min(expires),
+            expires: Some(self.expires),
             #[cfg(test)]
             lease: self.lease,
         }

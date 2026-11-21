@@ -112,6 +112,28 @@ async fn preview_preparations_hub_binds_a_named_view_to_three_actual_current_ws_
     };
     assert!(reserved.publish(|| Ok(())).is_ok());
     reserved.assert_expiry_after_gates_are_held();
+    let old_deadline = Instant::now() + Duration::from_secs(5);
+    reserved.shorten_assignment_deadline_for_test(old_deadline);
+    let Ok(Ok((PreparationReply::Prepared(extra), Some(across_renewal)))) =
+        run(&f, &requester, &f.cookie, request(Some(viewer_id))).await
+    else {
+        panic!("second prepared reply denied")
+    };
+    assert!(!across_renewal.can_publish_at(old_deadline));
+    let renewed = helper.call(helper::RENEW, Some(json!(lease))).await;
+    assert_eq!(renewed["result"], json!(lease));
+    assert!(across_renewal.can_publish_at(old_deadline));
+    across_renewal.assert_expiry_after_gates_are_held();
+    assert!(matches!(
+        run(
+            &f,
+            &requester,
+            &f.cookie,
+            Request::Cancel { request_id: extra }
+        )
+        .await,
+        Ok(Ok((PreparationReply::Cancelled(true), None)))
+    ));
     rejected(
         run(&f, &alternate, &another, Request::Work(lease)).await,
         PreviewFailure::NotFound,

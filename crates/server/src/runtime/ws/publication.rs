@@ -98,11 +98,12 @@ impl Output {
             after_data_check: Some(Box::new({
                 let state = state.clone();
                 move || {
-                    let protected = state
-                        .lock()
-                        .is_ok_and(|slot| matches!(*slot, State::Protected(_)));
-                    if protected {
-                        test.before_write();
+                    let connection = state.lock().ok().and_then(|slot| match &*slot {
+                        State::Protected(authority) => Some(authority.connection.id()),
+                        _ => None,
+                    });
+                    if let Some(connection) = connection {
+                        test.before_write(connection);
                     }
                 }
             })),
@@ -224,6 +225,7 @@ impl Queued {
 
 #[cfg(test)]
 type WritePause = (
+    Option<uuid::Uuid>,
     tokio::sync::oneshot::Sender<()>,
     std::sync::mpsc::Receiver<()>,
 );
@@ -240,15 +242,51 @@ impl TestOutput {
         tokio::sync::oneshot::Receiver<()>,
         std::sync::mpsc::Sender<()>,
     ) {
+        self.arm(None)
+    }
+
+    pub(in crate::runtime) fn pause_for(
+        &self,
+        connection: uuid::Uuid,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        self.arm(Some(connection))
+    }
+
+    fn arm(
+        &self,
+        connection: Option<uuid::Uuid>,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
         let (entered, ready) = tokio::sync::oneshot::channel();
         let (release, wait) = std::sync::mpsc::channel();
-        assert!(self.0.lock().unwrap().replace((entered, wait)).is_none());
+        assert!(
+            self.0
+                .lock()
+                .unwrap()
+                .replace((connection, entered, wait))
+                .is_none()
+        );
         (ready, release)
     }
 
-    fn before_write(&self) {
-        let pause = self.0.lock().unwrap().take();
-        if let Some((entered, release)) = pause {
+    fn before_write(&self, connection: uuid::Uuid) {
+        let pause = {
+            let mut slot = self.0.lock().unwrap();
+            if slot
+                .as_ref()
+                .is_some_and(|(expected, _, _)| expected.is_none_or(|id| id == connection))
+            {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, entered, release)) = pause {
             let _ = entered.send(());
             let _ = release.recv_timeout(std::time::Duration::from_secs(4));
         }

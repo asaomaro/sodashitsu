@@ -119,7 +119,7 @@ async fn preview_openssh_fixture_backend() {
         )
         .unwrap();
         reached(&root.join("arm-preparation-wire")).await;
-        let (physical, release) = server.shared.ws_output_test.pause();
+        let (physical, release) = server.shared.ws_output_test.pause_for(committed.connection);
         gate.resume.notify_one();
         timeout(Duration::from_secs(3), physical)
             .await

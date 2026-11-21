@@ -50,6 +50,17 @@ async fn preview_preparations_ws_b_fences_work_after_another_realm_ws_closes() {
     let (mut outsider, _) = foreign
         .open_websocket_with_origin(foreign_realm.realm_id, Some(origin))
         .await;
+    send(&mut outsider, 10, "preview_watch", &watch).await;
+    let foreign_viewer = received(&mut outsider, 10).await["result"]["viewer_id"].clone();
+    assert!(foreign_viewer.is_string() && foreign_viewer != viewer_id);
+    let mut explicit_foreign = request.clone();
+    explicit_foreign["viewer_id"] = foreign_viewer.clone();
+    send(&mut requester, 10, PREPARE, &explicit_foreign).await;
+    assert_eq!(
+        received(&mut requester, 10).await["error"],
+        json!({"code":"preview_not_found"}),
+    );
+
     for (id, method, params) in [(1, PREPARE, &request), (2, WORK, &lease)] {
         send(&mut outsider, id, method, params).await;
         assert_eq!(
@@ -58,7 +69,23 @@ async fn preview_preparations_ws_b_fences_work_after_another_realm_ws_closes() {
         );
     }
 
-    send(&mut requester, 2, PREPARE, &request).await;
+    let (mut foreign_helper, _) = foreign.open_websocket(foreign_realm.realm_id).await;
+    send(
+        &mut foreign_helper,
+        1,
+        ATTACH,
+        &json!({"viewer_id":foreign_viewer}),
+    )
+    .await;
+    assert!(received(&mut foreign_helper, 1).await["result"]["helper_id"].is_string());
+    send(&mut requester, 11, PREPARE, &explicit_foreign).await;
+    assert_eq!(
+        received(&mut requester, 11).await["error"],
+        json!({"code":"preview_not_found"}),
+    );
+    let mut implicit = request.clone();
+    implicit.as_object_mut().unwrap().remove("viewer_id");
+    send(&mut requester, 2, PREPARE, &implicit).await;
     let first = received(&mut requester, 2).await["result"]["request_id"].clone();
     assert!(first.is_string());
     send(&mut helper, 2, WORK, &lease).await;
@@ -115,6 +142,7 @@ async fn preview_preparations_ws_b_fences_work_after_another_realm_ws_closes() {
 
     drop(next_requester);
     drop(replacement);
+    drop(foreign_helper);
     drop(outsider);
     drop(viewer);
     drop(helper);

@@ -44,6 +44,8 @@ pub(super) enum PreviewEvidence {
 #[cfg(all(test, target_os = "linux"))]
 #[derive(serde::Serialize)]
 pub(super) struct PreviewPreparationEvidence {
+    #[serde(skip)]
+    pub(super) connection: uuid::Uuid,
     pub(super) request_id: uuid::Uuid,
     #[serde(flatten)]
     pub(super) lease: sodashitsu_protocol::web_preview::helper::Lease,
