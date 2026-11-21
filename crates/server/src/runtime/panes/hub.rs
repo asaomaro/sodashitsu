@@ -819,6 +819,15 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::PreviewOpenInvocation(authenticated, live, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let _ = reply.send(self.preview_open_invocation(authenticated, live));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::PreviewWs(request, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.preview_ws_command(request));
@@ -1083,9 +1092,55 @@ impl State {
     ) -> std::result::Result<super::PendingPreview, Failure> {
         let deadline = authenticated.deadline();
         let request = authenticated.into_request();
+        let (run, target) = self.preview_invocation_target(&request)?;
+        let pane_invocation::Operation::Preview(command) = request.operation else {
+            return Err(Failure::InvalidRequest);
+        };
+        if matches!(command, sodashitsu_protocol::web_preview::Command::Viewers) {
+            self.retain_preview_viewers();
+        }
+        let clients = self.clients.clone();
+        let result = clients
+            .while_running(|| {
+                // Keep the same lock order as scheduled prompt admission.
+                let Some(_current) = run.lock_current() else {
+                    return Some(Err(Failure::StalePane));
+                };
+                if tokio::time::Instant::now() >= deadline {
+                    return Some(Err(Failure::Unavailable));
+                }
+                Some(Ok(self.preview_command(target, command)))
+            })
+            .ok_or(Failure::Unavailable)??;
+        Ok(super::PendingPreview { run, result })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn preview_open_invocation(
+        &mut self,
+        authenticated: crate::runtime::pane_invocation::Authenticated,
+        live: std::sync::Arc<crate::runtime::lifecycle::RunSendGate>,
+    ) -> super::PaneOpenResult {
+        let deadline = authenticated.deadline().into_std();
+        let request = authenticated.into_request();
+        let (_, target) = self.preview_invocation_target(&request)?;
+        let pane_invocation::Operation::PreviewOpen(open) = request.operation else {
+            return Err(Failure::InvalidRequest);
+        };
+        self.retain_preview_viewers();
+        // The viewer scope locks the current run when reserving the request.
+        Ok(self.preview.prepare_pane_open(target, open, live, deadline))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn preview_invocation_target(
+        &mut self,
+        request: &pane_invocation::Request,
+    ) -> std::result::Result<(super::BindingRun, sodashitsu_protocol::web_preview::Target), Failure>
+    {
         let pane = request.target;
         let run = self
-            .invocation_slot(&request)?
+            .invocation_slot(request)?
             .handle
             .as_ref()
             .ok_or(Failure::StalePane)?
@@ -1103,31 +1158,14 @@ impl State {
                     .then_some(workspace.id)
             })
             .ok_or(Failure::StalePane)?;
-        let pane_invocation::Operation::Preview(command) = request.operation else {
-            return Err(Failure::InvalidRequest);
-        };
-        if matches!(command, sodashitsu_protocol::web_preview::Command::Viewers) {
-            self.retain_preview_viewers();
-        }
-        let target = sodashitsu_protocol::web_preview::Target {
-            workspace_id,
-            pane_id: pane.pane_id,
-            run_id: pane.run_id,
-        };
-        let clients = self.clients.clone();
-        let result = clients
-            .while_running(|| {
-                // Keep the same lock order as scheduled prompt admission.
-                let Some(_current) = run.lock_current() else {
-                    return Some(Err(Failure::StalePane));
-                };
-                if tokio::time::Instant::now() >= deadline {
-                    return Some(Err(Failure::Unavailable));
-                }
-                Some(Ok(self.preview_command(target, command)))
-            })
-            .ok_or(Failure::Unavailable)??;
-        Ok(super::PendingPreview { run, result })
+        Ok((
+            run,
+            sodashitsu_protocol::web_preview::Target {
+                workspace_id,
+                pane_id: pane.pane_id,
+                run_id: pane.run_id,
+            },
+        ))
     }
 
     #[cfg(target_os = "linux")]

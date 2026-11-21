@@ -1,11 +1,10 @@
 //! The handoff and acknowledgement share the original preparation slot.
 use super::{
-    BoundOwners, Entry, Failure, Instant, OfferJob, Registry, ResultReply, ViewerOwner, admission,
-    agents, closed_owner, offers, request_time,
+    Acceptance, BoundOwners, Entry, Failure, Instant, OfferJob, Registry, Requester, ResultReply,
+    ViewerOwner, admission, agents, closed_owner, offers, request_time,
 };
 use offers::{Endpoint, Reply, Request, Status, Summary, ViewRequest};
 use std::time::Duration;
-use tokio::sync::watch;
 use uuid::Uuid;
 
 pub(super) enum Stage {
@@ -17,19 +16,12 @@ pub(super) enum Stage {
 pub(super) struct Offer {
     pub(super) endpoint: Endpoint,
     pub(super) expires: Instant,
-    pub(super) accepted: watch::Sender<bool>,
     navigation: Option<Navigation>,
 }
 
 struct Navigation {
     id: Uuid,
     read: bool,
-}
-
-impl Offer {
-    fn is_accepted(&self) -> bool {
-        *self.accepted.borrow()
-    }
 }
 
 impl Stage {
@@ -39,16 +31,12 @@ impl Stage {
             _ => None,
         }
     }
-
-    pub(super) fn accepted(&self) -> bool {
-        self.offer().is_some_and(Offer::is_accepted)
-    }
 }
 
 impl<Owner> Entry<Owner> {
     pub(super) fn deadline(&self) -> Instant {
         match self.state.offer() {
-            Some(offer) if offer.is_accepted() => offer.expires,
+            Some(offer) if self.accepted() => offer.expires,
             Some(offer) => offer.expires.min(self.expires),
             None => self.expires,
         }
@@ -86,9 +74,9 @@ impl Registry {
         if !entry.has_caller(job) {
             return Ok(Err(Failure::NotFound));
         }
-        let include_requester =
-            matches!(job.request, Request::Status { .. }) || !entry.state.accepted();
+        let include_requester = matches!(job.request, Request::Status { .. }) || !entry.accepted();
         let owners = entry.owner.connections.clone();
+        let require_read = matches!(&owners.requester, Requester::Pane(_));
         let helper = entry.owner.helper.clone();
         let live = entry.live.clone();
         let decision = owners.publish(include_requester, || {
@@ -100,7 +88,7 @@ impl Registry {
                 if now >= helper.expires() {
                     return Ok(Err(Failure::NotFound));
                 }
-                entry.offer_operation(&job.request, now)
+                entry.offer_operation(&job.request, now, require_read)
             };
             if matches!(decision, Ok(Ok(OfferEffect::Close))) {
                 #[cfg(test)]
@@ -116,7 +104,7 @@ impl Registry {
             }
             Ok(Ok(OfferEffect::Reply(reply))) => {
                 let include_requester =
-                    matches!(job.request, Request::Status { .. }) || !entry.state.accepted();
+                    matches!(job.request, Request::Status { .. }) || !entry.accepted();
                 Ok(Ok((reply, Some(entry.proof(include_requester)))))
             }
             Ok(Err(failure)) => Ok(Err(failure)),
@@ -161,10 +149,10 @@ enum OfferEffect {
 
 impl Entry<BoundOwners> {
     fn offer_summary(&self) -> Option<Summary> {
-        let offer = self.state.offer()?;
-        self.proof(!offer.is_accepted())
+        self.state.offer()?;
+        self.proof(!self.accepted())
             .publish(|| {
-                let status = if offer.is_accepted() {
+                let status = if self.accepted() {
                     Status::ViewOpened
                 } else {
                     Status::Ready
@@ -184,7 +172,7 @@ impl Entry<BoundOwners> {
             Request::Ready { lease, .. } | Request::HelperReadiness { lease, .. } => {
                 self.lease == lease && self.owner.connections.helper.grant.id() == caller
             }
-            Request::Status { .. } => self.owner_id == caller,
+            Request::Status { .. } => self.owner_id == Some(caller),
             Request::Get(view)
             | Request::Accept(view)
             | Request::Close(view)
@@ -204,6 +192,7 @@ impl<Owner> Entry<Owner> {
         &mut self,
         request: &Request,
         now: Instant,
+        require_read: bool,
     ) -> agents::Result<Result<OfferEffect, Failure>> {
         if now >= self.deadline() {
             return Ok(Err(Failure::NotFound));
@@ -218,7 +207,6 @@ impl<Owner> Entry<Owner> {
                 self.state = Stage::Offered(Offer {
                     endpoint: endpoint.clone(),
                     expires,
-                    accepted: watch::channel(false).0,
                     navigation: None,
                 });
                 OfferEffect::Reply(Reply::Ready)
@@ -236,7 +224,7 @@ impl<Owner> Entry<Owner> {
                 let Stage::Offered(offer) = &mut self.state else {
                     return Ok(Err(Failure::NotFound));
                 };
-                if offer.navigation.is_none() && !offer.is_accepted() {
+                if offer.navigation.is_none() && self.accepted.borrow().is_none() {
                     offer.navigation = Some(Navigation {
                         id: *navigation_id,
                         read: false,
@@ -272,18 +260,30 @@ impl<Owner> Entry<Owner> {
                 if offer
                     .navigation
                     .as_ref()
-                    .is_some_and(|navigation| !navigation.read)
+                    .map_or(require_read, |navigation| !navigation.read)
                 {
                     return Ok(Err(Failure::NotFound));
                 }
-                offer
-                    .accepted
-                    .send_if_modified(|accepted| !std::mem::replace(accepted, true));
+                #[cfg(test)]
+                if let Some((reached, resume)) = self.pause_acceptance.lock().unwrap().take() {
+                    reached.send(()).unwrap();
+                    resume.recv_timeout(Duration::from_secs(3)).unwrap();
+                }
+                self.accepted.send_if_modified(|accepted| {
+                    if accepted.is_some() {
+                        return false;
+                    }
+                    *accepted = Some(Acceptance {
+                        at: now,
+                        expires: offer.expires,
+                    });
+                    true
+                });
                 OfferEffect::Reply(Reply::Accepted(self.id))
             }
             Request::Status { .. } => OfferEffect::Reply(Reply::Status {
                 request_id: self.id,
-                accepted: self.state.accepted(),
+                accepted: self.accepted(),
             }),
             Request::Close(_) if self.state.offer().is_some() => OfferEffect::Close,
             _ => return Ok(Err(Failure::NotFound)),
@@ -351,7 +351,7 @@ mod tests {
         let mut requests = Requests::default();
         for index in 0..MAX_REQUESTS {
             let id = requests
-                .reserve(began, app(), lease, requester, ())
+                .reserve(began, app(), lease, Some(requester), ())
                 .unwrap()
                 .id;
             let entry = requests.entries.last_mut().unwrap();
@@ -359,7 +359,6 @@ mod tests {
             entry.state = Stage::Offered(Offer {
                 endpoint: endpoint(),
                 expires: deadline,
-                accepted: watch::channel(false).0,
                 navigation: None,
             });
             let view = ViewRequest {
@@ -368,21 +367,23 @@ mod tests {
             };
             let boundary = entry.deadline();
             assert!(matches!(
-                entry.offer_operation(&Request::Get(view), boundary),
+                entry.offer_operation(&Request::Get(view), boundary, false),
                 Ok(Err(Failure::NotFound))
             ));
             assert!(matches!(
-                entry.offer_operation(&Request::Accept(view), boundary),
+                entry.offer_operation(&Request::Accept(view), boundary, false),
                 Ok(Err(Failure::NotFound))
             ));
             assert!(accepted(entry.offer_operation(
                 &Request::Accept(view),
-                boundary - Duration::from_millis(1)
+                boundary - Duration::from_millis(1),
+                false,
             )));
             assert_eq!(entry.deadline(), deadline);
             assert!(accepted(entry.offer_operation(
                 &Request::Accept(view),
-                deadline - Duration::from_millis(1)
+                deadline - Duration::from_millis(1),
+                false,
             )));
             assert_eq!(entry.deadline(), deadline);
         }
@@ -391,7 +392,7 @@ mod tests {
                 early - Duration::from_millis(1),
                 app(),
                 lease,
-                requester,
+                Some(requester),
                 ()
             ),
             Err(Failure::Capacity)
@@ -399,7 +400,7 @@ mod tests {
         let id = requests.entries[1].id;
         assert!(!requests.cancel(last_prep, id, requester));
         let reclaimed = requests
-            .reserve(last_prep, app(), lease, requester, ())
+            .reserve(last_prep, app(), lease, Some(requester), ())
             .unwrap()
             .id;
         assert_eq!(requests.entries.len(), MAX_REQUESTS);

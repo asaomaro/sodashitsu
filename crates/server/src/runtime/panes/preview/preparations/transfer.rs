@@ -1,5 +1,5 @@
 //! An authorized preview stream follows the same offer through acknowledgement.
-use super::{Failure, Instant, Job, Proof, Registry, admission, agents, request_time};
+use super::{Acceptance, Failure, Instant, Job, Proof, Registry, admission, agents, request_time};
 use sodashitsu_protocol::web_preview::helper::Lease;
 use std::{num::NonZeroU16, sync::Arc};
 use tokio::{sync::watch, time::sleep_until};
@@ -21,7 +21,7 @@ pub(in crate::runtime) struct TransferSource {
 
 pub(in crate::runtime) struct TransferProof {
     proof: Proof,
-    accepted: watch::Receiver<bool>,
+    accepted: watch::Receiver<Option<Acceptance>>,
     pending_until: Instant,
     offered_until: Instant,
 }
@@ -35,6 +35,16 @@ impl TransferProof {
         self.proof.owners.helper.grant.id()
     }
 
+    pub(in crate::runtime) fn pane_requester(
+        &self,
+    ) -> Option<Arc<crate::runtime::lifecycle::RunSendGate>> {
+        self.accepted
+            .borrow()
+            .is_none()
+            .then(|| self.proof.pane_requester())
+            .flatten()
+    }
+
     fn expiration(&self, pending: bool) -> Instant {
         if pending {
             self.pending_until.min(self.offered_until)
@@ -44,7 +54,7 @@ impl TransferProof {
     }
 
     pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
-        let pending = !*self.accepted.borrow();
+        let pending = self.accepted.borrow().is_none();
         let mut effect = Some(effect);
         let mut publish = |pending| {
             self.proof.publish_with(
@@ -57,7 +67,7 @@ impl TransferProof {
         let initial = publish(pending);
         // Acceptance can finish while the old three-owner proof is waiting.
         // Retry under the now-current two owners only if the poll never ran.
-        if pending && initial.is_err() && *self.accepted.borrow() {
+        if pending && initial.is_err() && self.accepted.borrow().is_some() {
             return publish(false);
         }
         initial
@@ -70,7 +80,7 @@ impl TransferProof {
         let owners = &self.proof.owners;
         let mut auth = owners.helper.grant.memo_invalidations();
         loop {
-            let pending = !*accepted.borrow_and_update();
+            let pending = accepted.borrow_and_update().is_none();
             let expires = self
                 .expiration(pending)
                 .min(*helper_deadline.borrow_and_update());
@@ -109,7 +119,7 @@ impl Registry {
         let Some(offer) = entry.state.offer() else {
             return Ok(Err(Failure::NotFound));
         };
-        let pending = !entry.state.accepted();
+        let pending = !entry.accepted();
         let admitted = entry.owner.connections.publish(pending, || {
             let _permit = admission(&job)?;
             let _helper = entry
@@ -131,7 +141,7 @@ impl Registry {
                 offer.endpoint.origin().to_owned(),
                 Arc::new(TransferProof {
                     proof: entry.proof(pending),
-                    accepted: offer.accepted.subscribe(),
+                    accepted: entry.accepted.subscribe(),
                     pending_until: entry.expires,
                     offered_until: offer.expires,
                 }),

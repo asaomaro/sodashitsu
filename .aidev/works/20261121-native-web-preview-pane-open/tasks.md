@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2
       現行のペイン封筒で起動の候補UUID・世代・任意の表示先を確認する。閉じた成功JSONと相関、他の権限・余分なキー・誤UUIDの拒否を単体検証し、独立点検する。
-- [ ] T2 · 共通依頼表にペイン接続の所有権と受理待ちをつなぐ。
+- [x] T2 · 共通依頼表にペイン接続の所有権と受理待ちをつなぐ。
       対象: `crates/server/src/runtime/panes/{hub.rs,preview.rs,preview/preparations.rs,preview/preparations/{offers_state,transfer}.rs}` / 調査 R2
       依存: T1
       AC: AC1, AC2, AC3

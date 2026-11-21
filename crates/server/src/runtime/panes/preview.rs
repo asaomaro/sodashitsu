@@ -5,6 +5,7 @@ use crate::runtime::{
 use sodashitsu_protocol::web_preview::{
     App, Command, Failure, PANE_APPS, Registration, Reply, Selection, State, Target,
     helper::{self, Attached, Lease, Request as HelperRequest},
+    pane_open,
     preparations::Request as PreparationRequest,
     viewers::Request as ViewerRequest,
 };
@@ -256,17 +257,10 @@ impl Registry {
         let now = Instant::now();
         match job.request {
             PreparationRequest::Prepare(request) => {
-                let index = match self.select(request.target, request.app) {
-                    Ok(index) => index,
+                let app = match self.prepare_app(request.target, request.app) {
+                    Ok(app) => app,
                     Err(error) => return Ok(Err(error)),
                 };
-                let app = &self.apps[index];
-                if app.state != State::Registered {
-                    return Ok(Err(Failure::NotFound));
-                }
-                if app.port.get() == self.management_port {
-                    return Ok(Err(Failure::Invalid));
-                }
                 let viewer =
                     self.viewers
                         .select(now, request.target, request.viewer_id, |viewer| {
@@ -286,7 +280,7 @@ impl Registry {
                 let Some(current) = self.viewers.helper(now, viewer) else {
                     return Ok(Err(Failure::GatewayUnavailable));
                 };
-                self.preparations.prepare(&job, app.clone(), current)
+                self.preparations.prepare(&job, app, current)
             }
             PreparationRequest::Work(lease) | PreparationRequest::Active(lease) => {
                 let Some(current) = self
@@ -304,6 +298,36 @@ impl Registry {
             }
             PreparationRequest::Cancel { request_id } => self.preparations.cancel(&job, request_id),
         }
+    }
+
+    pub(super) fn prepare_pane_open(
+        &mut self,
+        target: Target,
+        request: pane_open::Request,
+        live: Arc<RunSendGate>,
+        deadline: Instant,
+    ) -> Result<preparations::PendingPaneOpen, Failure> {
+        let app = self.prepare_app(target, request.app)?;
+        let now = Instant::now();
+        let viewer = self
+            .viewers
+            .select(now, target, request.viewer_id, ViewerOwner::current)?;
+        let current = self
+            .viewers
+            .helper(now, viewer)
+            .ok_or(Failure::GatewayUnavailable)?;
+        self.preparations.prepare_pane(live, app, current, deadline)
+    }
+
+    fn prepare_app(&self, target: Target, selection: Selection) -> Result<App, Failure> {
+        let app = &self.apps[self.select(target, selection)?];
+        if app.state != State::Registered {
+            return Err(Failure::NotFound);
+        }
+        if app.port.get() == self.management_port {
+            return Err(Failure::Invalid);
+        }
+        Ok(app.clone())
     }
 
     pub(super) fn apply_offer(

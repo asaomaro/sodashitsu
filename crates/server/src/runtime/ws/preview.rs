@@ -533,6 +533,12 @@ pub(super) async fn deliver(
             | publication::Subject::PreviewOffer(_)
             | publication::Subject::PreviewStream(_)
     );
+    let pane_requester = match &authority.subject {
+        publication::Subject::PreviewPreparation(proof)
+        | publication::Subject::PreviewOffer(proof) => proof.pane_requester(),
+        publication::Subject::PreviewStream(proof) => proof.pane_requester(),
+        _ => None,
+    };
     match publication::queue(socket, shared, authority, prepared.encoded) {
         Ok(Ok(queued)) => {
             #[cfg(test)]
@@ -548,6 +554,13 @@ pub(super) async fn deliver(
             queued.flush(socket, lease).await
         }
         Ok(Err(_)) => Err(()),
+        // No bytes of this reply were queued. A local caller's cancellation
+        // must not retire the helper's connection for other preview requests.
+        Err(Failure::Changed)
+            if pane_requester.is_some_and(|live| live.while_open(|| ()).is_none()) =>
+        {
+            reject(reply.id, Failure::Changed, socket, shared, lease).await
+        }
         Err(_) if requires_preview_owners => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
     }

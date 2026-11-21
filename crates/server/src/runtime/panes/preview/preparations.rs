@@ -5,12 +5,14 @@ use sodashitsu_protocol::web_preview::{
     App, Failure,
     helper::Lease,
     offers,
+    pane_open::Opened,
     preparations::{Job as HelperWork, MAX_REQUESTS, Reply, Request},
 };
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use tokio::sync::watch;
 use uuid::Uuid;
 
 mod offers_state;
@@ -32,9 +34,31 @@ pub(in crate::runtime) type ResultReply<Response = Reply> =
     agents::Result<Result<(Response, Option<Proof>), Failure>>;
 
 struct Owners {
-    pub(super) requester: PreviewConnection,
+    requester: Requester,
     pub(super) viewer: ViewerOwner,
     pub(super) helper: PreviewConnection,
+}
+
+#[derive(Clone)]
+enum Requester {
+    Web(PreviewConnection),
+    Pane(Arc<RunSendGate>),
+}
+
+impl Requester {
+    fn current(&self) -> bool {
+        match self {
+            Self::Web(connection) => connection.current(),
+            Self::Pane(live) => live.while_open(|| ()).is_some(),
+        }
+    }
+
+    async fn ended(&self) {
+        match self {
+            Self::Web(connection) => connection.ended().await,
+            Self::Pane(live) => live.ended().await,
+        }
+    }
 }
 
 impl Owners {
@@ -43,15 +67,24 @@ impl Owners {
         include_requester: bool,
         effect: impl FnOnce() -> agents::Result<T>,
     ) -> agents::Result<T> {
-        if include_requester {
-            self.viewer.scope.publish_preview_owners(
-                [&self.requester, &self.viewer.connection, &self.helper],
-                effect,
-            )
-        } else {
-            self.viewer
+        match (&self.requester, include_requester) {
+            (Requester::Web(requester), true) => self
+                .viewer
                 .scope
-                .publish_preview_pair(&self.viewer.connection, &self.helper, effect)
+                .publish_preview_owners([requester, &self.viewer.connection, &self.helper], effect),
+            (Requester::Pane(live), true) => self.viewer.scope.publish_preview_pair(
+                &self.viewer.connection,
+                &self.helper,
+                || {
+                    let _request = live.lock_open().ok_or(agents::Failure::Changed)?;
+                    effect()
+                },
+            ),
+            (_, false) => self.viewer.scope.publish_preview_pair(
+                &self.viewer.connection,
+                &self.helper,
+                effect,
+            ),
         }
     }
 }
@@ -68,7 +101,7 @@ pub(in crate::runtime) struct Proof {
 }
 
 struct ActiveEntry {
-    requester: Option<PreviewConnection>,
+    requester: Option<Requester>,
     gate: Arc<RunSendGate>,
     deadline: Instant,
 }
@@ -76,6 +109,13 @@ struct ActiveEntry {
 impl Proof {
     pub(in crate::runtime) fn scope(&self) -> Arc<BindingScope> {
         self.owners.viewer.scope.clone()
+    }
+
+    pub(in crate::runtime) fn pane_requester(&self) -> Option<Arc<RunSendGate>> {
+        match &self.owners.requester {
+            Requester::Pane(live) if self.include_requester => Some(live.clone()),
+            _ => None,
+        }
     }
 
     pub(in crate::runtime) fn publish<T>(
@@ -132,12 +172,24 @@ impl Proof {
         owners.extend(
             self.active
                 .iter()
-                .filter_map(|entry| entry.requester.as_ref()),
+                .filter_map(|entry| match &entry.requester {
+                    Some(Requester::Web(connection)) => Some(connection),
+                    _ => None,
+                }),
         );
-        self.owners
-            .viewer
-            .scope
-            .publish_preview_group(&owners, guarded)
+        self.owners.viewer.scope.publish_preview_group(&owners, || {
+            let _pane_requests = self
+                .active
+                .iter()
+                .filter_map(|entry| match &entry.requester {
+                    Some(Requester::Pane(live)) => {
+                        Some(live.lock_open().ok_or(agents::Failure::Changed))
+                    }
+                    _ => None,
+                })
+                .collect::<agents::Result<Vec<_>>>()?;
+            guarded()
+        })
     }
 
     #[cfg(test)]
@@ -170,11 +222,157 @@ struct Entry<Owner> {
     id: Uuid,
     app: App,
     lease: Lease,
-    owner_id: Uuid,
+    owner_id: Option<Uuid>,
     owner: Owner,
     expires: Instant,
     state: offers_state::Stage,
+    accepted: watch::Sender<Option<Acceptance>>,
     live: Arc<RunSendGate>,
+    #[cfg(test)]
+    pause_acceptance: Arc<PauseAcceptance>,
+}
+
+#[cfg(test)]
+type PauseAcceptance = std::sync::Mutex<
+    Option<(
+        tokio::sync::oneshot::Sender<()>,
+        std::sync::mpsc::Receiver<()>,
+    )>,
+>;
+
+#[derive(Clone, Copy)]
+struct Acceptance {
+    at: Instant,
+    expires: Instant,
+}
+
+pub(in crate::runtime) struct PendingPaneOpen {
+    request_id: Uuid,
+    accepted: watch::Receiver<Option<Acceptance>>,
+    proof: Proof,
+    pending_until: Instant,
+    #[cfg(test)]
+    pause_before_pending_proof: Option<(
+        tokio::sync::oneshot::Sender<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    )>,
+    #[cfg(test)]
+    pause_acceptance: Arc<PauseAcceptance>,
+}
+
+pub(in crate::runtime) struct PaneOpenReceipt {
+    pub(in crate::runtime) opened: Opened,
+    proof: Proof,
+    deadline: Instant,
+}
+
+impl PendingPaneOpen {
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_acceptance_for_test(
+        &mut self,
+        until: Instant,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        self.pending_until = until;
+        let (reached, wait) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        assert!(
+            self.pause_acceptance
+                .lock()
+                .unwrap()
+                .replace((reached, resume))
+                .is_none()
+        );
+        (wait, release)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_before_pending_proof(
+        &mut self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (reached, wait) = tokio::sync::oneshot::channel();
+        let (release, resume) = tokio::sync::oneshot::channel();
+        assert!(
+            self.pause_before_pending_proof
+                .replace((reached, resume))
+                .is_none()
+        );
+        (wait, release)
+    }
+
+    pub(in crate::runtime) async fn wait(mut self) -> Result<PaneOpenReceipt, Failure> {
+        let owners = &self.proof.owners;
+        let helper = &self.proof.helper;
+        let gate = self
+            .proof
+            .preparation
+            .as_ref()
+            .expect("a prepared pane request");
+        let mut helper_deadline = helper.deadlines();
+        let mut auth = owners.helper.grant.memo_invalidations();
+        loop {
+            if let Some(accepted) = *self.accepted.borrow_and_update() {
+                return Ok(PaneOpenReceipt {
+                    opened: Opened(self.request_id),
+                    deadline: accepted.expires.min(accepted.at + Duration::from_secs(2)),
+                    proof: self.proof,
+                });
+            }
+            #[cfg(test)]
+            if let Some((reached, resume)) = self.pause_before_pending_proof.take() {
+                reached.send(()).unwrap();
+                resume.await.unwrap();
+                // Simulate resuming after the original preparation cutoff.
+                self.proof.expires = Some(Instant::now());
+            }
+            let failure = if self.proof.publish(|| Ok(())).is_err() {
+                Some(Failure::Changed)
+            } else {
+                let helper_until = *helper_deadline.borrow_and_update();
+                tokio::select! { biased;
+                    _ = owners.requester.ended() => Some(Failure::Changed),
+                    _ = owners.viewer.scope.run_ended() => Some(Failure::Changed),
+                    _ = owners.viewer.connection.ended() => Some(Failure::Changed),
+                    _ = owners.helper.ended() => Some(Failure::Changed),
+                    _ = helper.live.ended() => Some(Failure::Changed),
+                    _ = gate.ended() => Some(Failure::Changed),
+                    result = self.accepted.changed() => result.err().map(|_| Failure::Changed),
+                    result = helper_deadline.changed() => result.err().map(|_| Failure::Changed),
+                    result = auth.changed() => result.err().map(|_| Failure::Changed),
+                    _ = tokio::time::sleep_until(self.pending_until.into()) => Some(Failure::NotFound),
+                    _ = tokio::time::sleep_until(helper_until.into()) => None,
+                }
+            };
+            if let Some(failure) = failure {
+                // An Accept can already hold the entry gate and have observed
+                // a valid time before its notification becomes visible.
+                let committed = gate
+                    .while_open(|| self.accepted.borrow().is_some())
+                    .unwrap_or_else(|| self.accepted.borrow().is_some());
+                if !committed {
+                    return Err(failure);
+                }
+            }
+        }
+    }
+}
+
+impl PaneOpenReceipt {
+    pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        self.proof
+            .publish_with(true, Some(self.deadline), Instant::now, || Ok(effect()))
+    }
+}
+
+impl<Owner> Entry<Owner> {
+    fn accepted(&self) -> bool {
+        self.accepted.borrow().is_some()
+    }
 }
 
 impl<Owner> Drop for Entry<Owner> {
@@ -205,8 +403,8 @@ impl<Owner> Requests<Owner> {
         let before = self.entries.len();
         self.entries.retain(|entry| {
             !(entry.id == id
-                && entry.owner_id == owner
-                && !entry.state.accepted()
+                && entry.owner_id == Some(owner)
+                && !entry.accepted()
                 && entry.deadline() > now)
         });
         self.entries.len() != before
@@ -221,7 +419,7 @@ impl<Owner> Requests<Owner> {
         now: Instant,
         app: App,
         lease: Lease,
-        owner_id: Uuid,
+        owner_id: Option<Uuid>,
         owner: Owner,
     ) -> Result<&Entry<Owner>, Failure> {
         self.retain(now, |_| true);
@@ -237,7 +435,10 @@ impl<Owner> Requests<Owner> {
             owner,
             expires: now + LIFETIME,
             state: offers_state::Stage::Queued,
+            accepted: watch::channel(None).0,
             live: Arc::default(),
+            #[cfg(test)]
+            pause_acceptance: Arc::default(),
         });
         Ok(self.entries.last().expect("a newly reserved request"))
     }
@@ -268,7 +469,7 @@ impl Registry {
     pub(super) fn retain(&mut self, now: Instant) {
         self.0.retain(now, |entry| {
             entry.owner.helper.live.while_open(|| ()).is_some()
-                && (entry.state.accepted() || entry.owner.connections.requester.current())
+                && (entry.accepted() || entry.owner.connections.requester.current())
         });
     }
 
@@ -298,10 +499,10 @@ impl Registry {
         current: super::viewers::CurrentHelper<'_, ViewerOwner, PreviewConnection>,
     ) -> ResultReply {
         let owners = Arc::new(Owners {
-            requester: PreviewConnection {
+            requester: Requester::Web(PreviewConnection {
                 grant: job.connection.clone(),
                 actor: job.attachment.clone(),
-            },
+            }),
             viewer: current.viewer.clone(),
             helper: current.owner.clone(),
         });
@@ -320,7 +521,7 @@ impl Registry {
                     now,
                     app,
                     current.active.lease,
-                    job.connection.id(),
+                    Some(job.connection.id()),
                     BoundOwners {
                         connections: owners.clone(),
                         helper: current.active.assignment.clone(),
@@ -328,6 +529,52 @@ impl Registry {
                 )
                 .map(|entry| (Reply::Prepared(entry.id), Some(entry.proof(true)))))
         }))
+    }
+
+    pub(super) fn prepare_pane(
+        &mut self,
+        live: Arc<RunSendGate>,
+        app: App,
+        current: super::viewers::CurrentHelper<'_, ViewerOwner, PreviewConnection>,
+        deadline: Instant,
+    ) -> Result<PendingPaneOpen, Failure> {
+        let owners = Arc::new(Owners {
+            requester: Requester::Pane(live),
+            viewer: current.viewer.clone(),
+            helper: current.owner.clone(),
+        });
+        owners
+            .publish(true, || {
+                let helper = &current.active.assignment;
+                let _helper = helper.live.lock_open().ok_or(agents::Failure::Changed)?;
+                let now = Instant::now();
+                if now >= deadline || now >= helper.expires() {
+                    return Ok(Err(Failure::Changed));
+                }
+                Ok(self
+                    .0
+                    .reserve(
+                        now,
+                        app,
+                        current.active.lease,
+                        None,
+                        BoundOwners {
+                            connections: owners.clone(),
+                            helper: helper.clone(),
+                        },
+                    )
+                    .map(|entry| PendingPaneOpen {
+                        request_id: entry.id,
+                        accepted: entry.accepted.subscribe(),
+                        proof: entry.proof(true),
+                        pending_until: entry.expires,
+                        #[cfg(test)]
+                        pause_before_pending_proof: None,
+                        #[cfg(test)]
+                        pause_acceptance: entry.pause_acceptance.clone(),
+                    }))
+            })
+            .unwrap_or(Err(Failure::Changed))
     }
 
     pub(super) fn work(
@@ -391,7 +638,7 @@ impl Registry {
             if entry.lease != lease || entry.state.offer().is_none() {
                 continue;
             }
-            let include_requester = !entry.state.accepted();
+            let include_requester = !entry.accepted();
             if entry.proof(include_requester).publish(|| Ok(())).is_err() {
                 continue;
             }
@@ -419,7 +666,7 @@ fn helper_proof(
 ) -> Proof {
     Proof {
         owners: Arc::new(Owners {
-            requester: current.owner.clone(),
+            requester: Requester::Web(current.owner.clone()),
             viewer: current.viewer.clone(),
             helper: current.owner.clone(),
         }),
@@ -515,7 +762,7 @@ mod tests {
         let app = sample(7);
         let requester = id(8);
         let first = pending
-            .reserve(now, app.clone(), assigned, requester, ())
+            .reserve(now, app.clone(), assigned, Some(requester), ())
             .unwrap();
         let first_id = first.id;
         let proof = first.live.clone();
@@ -527,13 +774,13 @@ mod tests {
         assert!(!pending.cancel(now, first_id, id(99)));
         for _ in 1..MAX_REQUESTS {
             pending
-                .reserve(now, app.clone(), different, requester, ())
+                .reserve(now, app.clone(), different, Some(requester), ())
                 .unwrap();
         }
         let last = now + LIFETIME - Duration::from_millis(1);
         pending.retain(last, |_| true);
         assert!(matches!(
-            pending.reserve(last, app.clone(), assigned, requester, ()),
+            pending.reserve(last, app.clone(), assigned, Some(requester), ()),
             Err(Failure::Capacity)
         ));
         assert!(proof.while_open(|| ()).is_some());
@@ -542,7 +789,7 @@ mod tests {
         pending.retain(boundary, |_| true);
         assert!(proof.while_open(|| ()).is_none());
         let replacement = pending
-            .reserve(boundary, app, assigned, requester, ())
+            .reserve(boundary, app, assigned, Some(requester), ())
             .unwrap();
         assert_ne!(replacement.id, first_id);
     }
@@ -556,11 +803,17 @@ mod tests {
             helper_id: id(5),
         };
         let owner = id(8);
-        let record = pending.reserve(now, sample(1), lease, owner, ()).unwrap();
+        let record = pending
+            .reserve(now, sample(1), lease, Some(owner), ())
+            .unwrap();
         let (cancelled, cancelled_proof) = (record.id, record.live.clone());
-        let record = pending.reserve(now, sample(2), lease, owner, ()).unwrap();
+        let record = pending
+            .reserve(now, sample(2), lease, Some(owner), ())
+            .unwrap();
         let changed = record.live.clone();
-        let record = pending.reserve(now, sample(3), lease, owner, ()).unwrap();
+        let record = pending
+            .reserve(now, sample(3), lease, Some(owner), ())
+            .unwrap();
         let preserved = record.live.clone();
         assert!(pending.cancel(now, cancelled, owner));
         assert!(!pending.cancel(now, cancelled, owner));

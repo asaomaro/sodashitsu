@@ -177,6 +177,10 @@ impl Publication {
         self.authority.scope()
     }
 
+    pub(in crate::runtime) fn pane_requester(&self) -> Option<Arc<RunSendGate>> {
+        self.authority.pane_requester()
+    }
+
     pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
         if let Some(lifetime) = self.lifetime.as_ref() {
             lifetime.guard(effect)

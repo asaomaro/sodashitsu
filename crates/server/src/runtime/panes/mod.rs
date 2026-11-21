@@ -35,6 +35,14 @@ pub(super) type PreviewSocketJob =
 pub(super) type PreviewOfferResult =
     preview::preparations::ResultReply<sodashitsu_protocol::web_preview::offers::Reply>;
 #[cfg(target_os = "linux")]
+type PaneOpenResult = std::result::Result<
+    std::result::Result<
+        preview::preparations::PendingPaneOpen,
+        sodashitsu_protocol::web_preview::Failure,
+    >,
+    sodashitsu_protocol::pane_invocation::Failure,
+>;
+#[cfg(target_os = "linux")]
 pub(super) use preview::{
     Action as PreviewAction, HelperJob as PreviewHelperJob, HelperProof as PreviewHelperProof,
     Pending as PendingPreview, WsCommand as WsPreview,
@@ -233,6 +241,13 @@ enum Job {
         oneshot::Sender<
             std::result::Result<PendingPreview, sodashitsu_protocol::pane_invocation::Failure>,
         >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
+    PreviewOpenInvocation(
+        super::pane_invocation::Authenticated,
+        Arc<super::lifecycle::RunSendGate>,
+        oneshot::Sender<PaneOpenResult>,
         tokio::sync::OwnedSemaphorePermit,
     ),
     #[cfg(target_os = "linux")]
@@ -515,6 +530,20 @@ impl Hub {
         self.queue_invocation(authenticated, Job::PreviewInvocation)?
             .await
             .unwrap_or(Err(Failure::Unavailable))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_open_invocation(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+        live: Arc<super::lifecycle::RunSendGate>,
+    ) -> PaneOpenResult {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, |request, reply, permit| {
+            Job::PreviewOpenInvocation(request, live, reply, permit)
+        })?
+        .await
+        .unwrap_or(Err(Failure::Unavailable))
     }
 
     #[cfg(target_os = "linux")]

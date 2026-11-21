@@ -473,3 +473,260 @@ async fn preview_readiness_loses_an_old_physical_reply_when_the_offer_is_replace
     owner.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pane_preview_open_transfers_ownership_only_after_the_matching_navigation() {
+    pane_preview_open_receipt(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pane_preview_open_timeout_waits_for_an_admitted_acceptance() {
+    pane_preview_open_receipt(false).await;
+}
+
+async fn pane_preview_open_receipt(stale_proof: bool) {
+    use crate::runtime::{lifecycle::RunSendGate, pane_invocation::Authenticated};
+    use sodashitsu_protocol::{
+        pane_invocation,
+        web_preview::{Failure, Selection, pane_open},
+    };
+    use std::{sync::Arc, time::Instant};
+
+    let Wire {
+        f,
+        mut owner,
+        mut viewer,
+        mut helper,
+        lease,
+        request_id: other,
+        endpoint,
+        ..
+    } = Wire::new().await;
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = owner.call("preview_list", Some(target)).await;
+    let app = listed["result"]["apps"][0].clone();
+    let id = |value: &Value| value.as_str().unwrap().parse::<Uuid>().unwrap();
+    let args = pane_open::Request {
+        app: Selection {
+            id: id(&app["id"]),
+            expected_generation: id(&app["generation"]),
+        },
+        viewer_id: Some(id(&lease["viewer_id"])),
+    };
+    let open = |request| async {
+        let (_, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+        invocation.operation = pane_invocation::Operation::PreviewOpen(args);
+        f.server
+            .shared
+            .panes
+            .preview_open_invocation(
+                Authenticated::for_test(invocation, (Instant::now() + WAIT).into()),
+                request,
+            )
+            .await
+            .unwrap()
+            .unwrap_or_else(|failure| panic!("{}", failure.code()))
+    };
+    let withdrawn = Arc::new(RunSendGate::default());
+    let waiting = open(withdrawn.clone()).await;
+    withdrawn.close();
+    assert!(matches!(
+        timeout(WAIT, waiting.wait()).await.unwrap(),
+        Err(Failure::Changed)
+    ));
+    assert_eq!(
+        helper
+            .call("preview_helper_work", Some(lease.clone()))
+            .await["result"],
+        json!({"job":null})
+    );
+
+    let caller = Arc::new(RunSendGate::default());
+    let mut waiting = open(caller.clone()).await;
+    let work = helper
+        .call("preview_helper_work", Some(lease.clone()))
+        .await;
+    assert_eq!(work["result"]["job"]["app"], app);
+    let request = work["result"]["job"]["request_id"].clone();
+    assert!(request.is_string());
+    assert_ne!(request, other);
+    let mut ready = endpoint;
+    ready["request_id"] = request.clone();
+    ready["viewer_id"] = lease["viewer_id"].clone();
+    ready["helper_id"] = lease["helper_id"].clone();
+    assert_eq!(
+        helper.call("preview_helper_ready", Some(ready)).await["result"],
+        json!({"ready":true})
+    );
+    let view = json!({"viewer_id":lease["viewer_id"],"request_id":request});
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view.clone())).await["error"]["code"],
+        "preview_not_found"
+    );
+    let mut expected = view.clone();
+    expected["navigation_id"] = json!(Uuid::new_v4());
+    assert_eq!(
+        viewer
+            .call("preview_view_readiness", Some(expected.clone()))
+            .await["result"],
+        json!({"read":false})
+    );
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view.clone())).await["error"]["code"],
+        "preview_not_found"
+    );
+    let mut wrong = expected.clone();
+    wrong["helper_id"] = lease["helper_id"].clone();
+    wrong["navigation_id"] = json!(Uuid::new_v4());
+    assert_eq!(
+        helper.call("preview_helper_readiness", Some(wrong)).await["error"]["code"],
+        "preview_not_found"
+    );
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view.clone())).await["error"]["code"],
+        "preview_not_found"
+    );
+    expected["helper_id"] = lease["helper_id"].clone();
+    assert_eq!(
+        helper
+            .call("preview_helper_readiness", Some(expected))
+            .await["result"],
+        json!({"recorded":true})
+    );
+    let accept_request = if stale_proof {
+        Some(waiting.pause_before_pending_proof())
+    } else {
+        None
+    };
+    let (reply, receipt) = if let Some((checked_unaccepted, resume)) = accept_request {
+        let receipt = tokio::spawn(waiting.wait());
+        timeout(WAIT, checked_unaccepted).await.unwrap().unwrap();
+        let reply = viewer.call("preview_view_accept", Some(view.clone())).await;
+        resume.send(()).unwrap();
+        (reply, receipt)
+    } else {
+        let cutoff = Instant::now() + Duration::from_millis(400);
+        let (serializing_accept, release) = waiting.pause_acceptance_for_test(cutoff);
+        let mut waiter = Box::pin(waiting.wait());
+        assert!(futures_util::poll!(&mut waiter).is_pending());
+        let mut receipt = tokio::spawn(waiter);
+        let accept = viewer
+            .send_call("preview_view_accept", Some(view.clone()))
+            .await;
+        timeout(WAIT, serializing_accept).await.unwrap().unwrap();
+        assert!(Instant::now() < cutoff);
+        tokio::time::sleep_until((cutoff + Duration::from_millis(50)).into()).await;
+        let raced = timeout(Duration::from_millis(100), &mut receipt).await;
+        release.send(()).unwrap();
+        assert!(
+            raced.is_err(),
+            "the deadline beat an already admitted acceptance"
+        );
+        (viewer.reply(accept).await, receipt)
+    };
+    assert_eq!(
+        reply["result"],
+        json!({"request_id":request,"status":"view_opened"})
+    );
+    let receipt = timeout(WAIT, receipt)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_or_else(|failure| panic!("{}", failure.code()));
+    assert_eq!(receipt.opened.0, id(&request));
+    assert_eq!(receipt.publish(|| 12).unwrap(), 12);
+    caller.close();
+    assert!(
+        receipt
+            .publish(|| panic!("closed pane received its old receipt"))
+            .is_err()
+    );
+    assert_eq!(
+        helper.call("preview_helper_active", Some(lease)).await["result"],
+        json!({"active":[other,request]})
+    );
+    assert_eq!(
+        viewer.call("preview_offer_get", Some(view.clone())).await["result"]["request_id"],
+        request
+    );
+    assert_eq!(
+        viewer.call("preview_view_close", Some(view)).await["result"],
+        json!({"removed":true})
+    );
+    helper.close().await;
+    viewer.close().await;
+    owner.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pane_preview_open_cancelled_before_helper_queue_keeps_its_other_view_live() {
+    use crate::runtime::{lifecycle::RunSendGate, pane_invocation::Authenticated};
+    use sodashitsu_protocol::{
+        pane_invocation,
+        web_preview::{Failure, pane_open},
+    };
+    use std::{sync::Arc, time::Instant};
+
+    let Wire {
+        f,
+        mut owner,
+        mut viewer,
+        mut helper,
+        request_id: other,
+        view,
+        lease,
+        ..
+    } = Wire::new().await;
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view.clone())).await["result"]["status"],
+        "view_opened"
+    );
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = owner.call("preview_list", Some(target)).await;
+    let app = &listed["result"]["apps"][0];
+    let args = pane_open::Request::parse(json!({
+        "id":app["id"],"expected_generation":app["generation"],"viewer_id":lease["viewer_id"],
+    }))
+    .unwrap();
+    let (_, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = pane_invocation::Operation::PreviewOpen(args);
+    let caller = Arc::new(RunSendGate::default());
+    let panes = &f.server.shared.panes;
+    let waiting = panes
+        .preview_open_invocation(
+            Authenticated::for_test(invocation, (Instant::now() + WAIT).into()),
+            caller.clone(),
+        )
+        .await
+        .unwrap()
+        .unwrap_or_else(|failure| panic!("{}", failure.code()));
+
+    let gate = panes.preview_fixture(PreviewTestPoint::BeforePublication);
+    let issued = helper
+        .send_call("preview_helper_work", Some(lease.clone()))
+        .await;
+    timeout(WAIT, gate.ready.notified()).await.unwrap();
+    caller.close();
+    gate.resume.notify_one();
+    assert_eq!(
+        helper.reply(issued).await["error"],
+        json!({"code":"preview_changed"})
+    );
+    assert!(matches!(
+        timeout(WAIT, waiting.wait()).await.unwrap(),
+        Err(Failure::Changed)
+    ));
+    assert_eq!(
+        helper.call("preview_helper_active", Some(lease)).await["result"],
+        json!({"active":[other]})
+    );
+    assert_eq!(
+        viewer.call("preview_offer_get", Some(view)).await["result"]["request_id"],
+        other
+    );
+    helper.close().await;
+    viewer.close().await;
+    owner.close().await;
+    f.finish().await;
+}
