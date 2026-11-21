@@ -1,0 +1,3 @@
+# 判断 · Vueの手動Webプレビュー
+
+管理画面はiframeの別オリジンの状態コードを読めない。Chromiumで、Resource TimingにTiming-Allow-Originを付けても200と502のステータスが同じ0になることを観測した。アプリのHTMLへのスクリプト追加や再取得に頼らず、完全一致する管理画面とブートストラップの信号と、現在のURLを変えずに送れる同一Originの予約Refererを用いる。根拠は[調査](research.md)。
