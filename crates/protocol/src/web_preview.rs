@@ -12,6 +12,7 @@ pub mod app_socket;
 pub mod helper;
 pub mod http;
 pub mod offers;
+pub mod pane_open;
 pub mod preparations;
 pub mod viewers;
 
@@ -227,6 +228,7 @@ pub enum Reply {
     App(App),
     List(Vec<App>),
     Removed(Uuid),
+    ViewOpened(pane_open::Opened),
     Viewers(Vec<viewers::Viewer>),
     Viewer(viewers::Response),
 }
@@ -281,6 +283,7 @@ impl Reply {
             Self::App(app) => json!({"app":app}),
             Self::List(apps) => json!({"apps":apps}),
             Self::Removed(id) => json!({"id":id,"removed":true}),
+            Self::ViewOpened(opened) => opened.value(),
             Self::Viewers(viewers) => json!({"viewers":viewers}),
             Self::Viewer(response) => response.value(),
         }

@@ -960,7 +960,10 @@ impl State {
             }
             pane_invocation::Operation::Ask
             | pane_invocation::Operation::Display(_)
-            | pane_invocation::Operation::Preview(_) => Reply::Rejected(Failure::InvalidRequest),
+            | pane_invocation::Operation::Preview(_)
+            | pane_invocation::Operation::PreviewOpen(_) => {
+                Reply::Rejected(Failure::InvalidRequest)
+            }
         }
     }
 

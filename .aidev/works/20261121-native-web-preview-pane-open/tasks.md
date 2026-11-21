@@ -2,7 +2,7 @@
 
 型、既存依頼表、ペインソケットとCLI、実ブラウザーの順に結線する。公開プロトコルと権限を変えるT1〜T3はタスク点検、結合試験のみのT4は横断点検で確認する。
 
-- [ ] T1 · ペイン用の起動要求と受理結果を型で閉じる。
+- [x] T1 · ペイン用の起動要求と受理結果を型で閉じる。
       対象: `crates/protocol/src/{pane_invocation.rs,web_preview.rs,web_preview/pane_open.rs}` / 調査 R2
       依存: なし
       AC: AC1, AC2

@@ -89,6 +89,7 @@ pub enum Operation {
     Ask,
     Display(display::Operation),
     Preview(web_preview::Command),
+    PreviewOpen(web_preview::pane_open::Request),
     ProjectRead,
     ProjectList,
     ProjectSearch,
@@ -171,6 +172,9 @@ impl Request {
             "agent_report" if fields.len() == 6 => {
                 Operation::AgentReport(Event::parse(fields.get("event")?)?)
             }
+            web_preview::pane_open::METHOD if fields.len() == 6 => Operation::PreviewOpen(
+                web_preview::pane_open::Request::parse(fields.get("params")?.clone()).ok()?,
+            ),
             name if fields.len() == 6 => Operation::Preview(
                 web_preview::Command::parse(
                     web_preview::Method::parse(name)?,
@@ -195,6 +199,7 @@ impl Request {
             Operation::Ask => "ask",
             Operation::Display(operation) => operation.header(),
             Operation::Preview(command) => command.method().as_str(),
+            Operation::PreviewOpen(_) => web_preview::pane_open::METHOD,
             Operation::ProjectRead => "operator_project_read",
             Operation::ProjectList => "operator_project_list",
             Operation::ProjectSearch => "operator_project_search",
@@ -219,6 +224,7 @@ impl Request {
         match &self.operation {
             Operation::AgentReport(event) => message["event"] = event.encode(),
             Operation::Preview(command) => message["params"] = command.params(),
+            Operation::PreviewOpen(request) => message["params"] = request.params(),
             _ => {}
         }
         encode(message)
