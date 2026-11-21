@@ -128,20 +128,22 @@ def app(listener, port, path, body, first, final=None, send_final=None, wait_clo
         return path
 
 
-def prepare_cut(root, socket, stream):
-    (root / "arm-http").touch()
-    ssh.until(lambda: (root / "armed-http").exists(), 3)
-    committed = root / "committed-http"
+def prepare_cut(root, socket, stream, *, stage="http", method="preview_http_read", emitted=None):
+    (root / f"arm-{stage}").touch()
+    ssh.until(lambda: (root / f"armed-{stage}").exists(), 3)
+    if emitted is not None:
+        emitted.set()
+    committed = root / f"committed-{stage}"
     deadline = monotonic() + 3
     while monotonic() < deadline:
         request_id = next(call.numbers)
-        request = {"id": request_id, "method": "preview_http_read", "params": {"stream_id": stream}}
+        request = {"id": request_id, "method": method, "params": {"stream_id": stream}}
         started = monotonic()
         socket.send(1, json.dumps(request).encode())
         while monotonic() < deadline:
             if committed.exists():
                 assert json.loads(committed.read_text()) == {"stream_id": stream}
-                ssh.until(lambda: (root / "ready-http-wire").exists(), 3)
+                ssh.until(lambda: (root / f"ready-{stage}-wire").exists(), 3)
                 return request_id, started
             if select.select([socket.socket], [], [], 0.01)[0]:
                 event = socket.event()

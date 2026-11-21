@@ -33,25 +33,35 @@ async fn preview_openssh_fixture_backend() {
     fs::write(root.join("ready.tmp"), ready.to_string()).unwrap();
     fs::rename(root.join("ready.tmp"), root.join("ready")).unwrap();
 
-    if root.join("http-fixture").exists() {
-        reached(&root.join("arm-http")).await;
-        let gate = server
-            .shared
-            .panes
-            .preview_fixture(PreviewTestPoint::BeforeHttpData);
-        fs::write(root.join("armed-http"), []).unwrap();
+    if let Some((stage, point)) = [
+        ("http", PreviewTestPoint::BeforeHttpData),
+        ("app-socket", PreviewTestPoint::BeforeAppSocketData),
+    ]
+    .into_iter()
+    .find(|(stage, _)| root.join(format!("{stage}-fixture")).exists())
+    {
+        reached(&root.join(format!("arm-{stage}"))).await;
+        let gate = server.shared.panes.preview_fixture(point);
+        fs::write(root.join(format!("armed-{stage}")), []).unwrap();
         timeout(Duration::from_secs(3), gate.ready.notified())
             .await
             .unwrap();
-        let actor = gate.actor.get().expect("the actual B HTTP helper");
+        let actor = gate.actor.get().expect("the actual B preview helper");
         assert!(actor.current());
-        let committed = gate.http_data.get().expect("the stream's body publication");
+        let committed = gate
+            .stream_data
+            .get()
+            .expect("the stream's data publication");
         fs::write(
-            root.join("committed-http.tmp"),
+            root.join(format!("committed-{stage}.tmp")),
             serde_json::to_vec(committed).unwrap(),
         )
         .unwrap();
-        fs::rename(root.join("committed-http.tmp"), root.join("committed-http")).unwrap();
+        fs::rename(
+            root.join(format!("committed-{stage}.tmp")),
+            root.join(format!("committed-{stage}")),
+        )
+        .unwrap();
 
         let (physical, release) = server.shared.ws_output_test.pause_for(committed.connection);
         gate.resume.notify_one();
@@ -59,12 +69,12 @@ async fn preview_openssh_fixture_backend() {
             .await
             .unwrap()
             .unwrap();
-        fs::write(root.join("ready-http-wire"), []).unwrap();
+        fs::write(root.join(format!("ready-{stage}-wire")), []).unwrap();
         timeout(Duration::from_secs(3), actor.ended())
             .await
             .unwrap();
         release.send(()).unwrap();
-        fs::write(root.join("ended-http-wire"), []).unwrap();
+        fs::write(root.join(format!("ended-{stage}-wire")), []).unwrap();
     } else if root.join("helper-fixture").exists() {
         reached(&root.join("arm-helper")).await;
         let gate = server
