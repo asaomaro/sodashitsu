@@ -26,3 +26,36 @@ AssertionError: {'operation': 'vueHiddenRead', 'type': 'AssertionError', 'trace'
 ```text
 AssertionError: {'operation': 'vuePendingRemoved', 'type': 'TimeoutError', 'trace': []}
 ```
+
+## 同一表示先の次の依頼での差し戻し
+
+実Chromeで最初の依頼を受理し、アプリのWSでエコーを確認した。同じ許可を使う同じ実PTYから次の起動を依頼すると、2件目の上流HTTP接続は作られず、CLIは約25秒で終了1になった。最初のWSではその後もエコーを受けた。
+
+```text
+repeated CLI exit 1: {"error":{"message":"preview_not_found","name":"PaneInvocationError"}}
+second same-pane CLI timed out with no second HTTP request while the existing browser app WS stayed live
+```
+
+新しい同一表示先のChromium試験を旧配布候補 `4d0a1059` のバイナリに対して実行すると、2件目の現在の受理が成立しない。
+
+```text
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_web_preview_gateway.py", line 871, in <module>
+    main(*(str(Path(arg).resolve(strict=True)) for arg in args), vue=vue, pane_open=pane_open)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_web_preview_gateway.py", line 778, in main
+    pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_web_preview_gateway.py", line 615, in pane_open_gateway
+    second = accepted("a", a_cli, registered["id"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_web_preview_gateway.py", line 570, in accepted
+    read = through("vueReady", key=key)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_web_preview_gateway.py", line 200, in send
+    assert observed.pop("ok"), observed
+           ^^^^^^^^^^^^^^^^^^
+AssertionError: {'operation': 'vueReady', 'type': 'AssertionError', 'trace': []}
+```
+
+修正後の実Chromeで1・2件目の依頼IDを各CLI成功に照合し、選択中のiframeが変わっても、元の2ソケットでエコーを確認した。3件目を認可前に取り消しても2つの上流が継続した。選択中の2件目を閉じるとその接続だけが閉じ、1件目が元のiframeで表示された。
+
+B側の実OpenSSHでは、2件の `preview_helper_active` をキュー投入前に保留した。片方を閉じると、該当呼出しに `preview_changed` が返り、続く同じチャネルの一覧に残った依頼IDだけが載った。残ったiframeと上流WSでエコーを受け、新しい接続が出ないことを確認した。

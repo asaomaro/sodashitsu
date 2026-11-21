@@ -402,6 +402,8 @@ class PreviewReports:
         self.connections = {}
         self.pending = {}
         self.replies = Queue()
+        self.pending_active = set()
+        self.active = Queue()
         self.lock = Lock()
 
     def observe(self, direction, kind, channel, payload):
@@ -431,8 +433,13 @@ class PreviewReports:
                 key = (channel, row.get('id'))
                 if direction == 'a' and row.get('method') == 'preview_helper_readiness':
                     self.pending[key] = row['params']['navigation_id']
+                elif direction == 'a' and row.get('method') == 'preview_helper_active':
+                    self.pending_active.add(key)
                 elif direction == 'b' and key in self.pending:
                     self.replies.put((self.pending.pop(key), row.get('error')))
+                elif direction == 'b' and key in self.pending_active:
+                    self.pending_active.remove(key)
+                    self.active.put((channel, row))
 
 
 def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
@@ -570,6 +577,7 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
         read = through("vueReady", key=key)
         assert finish() == read
         through("ws", key=key, action="start")
+        return read["request_id"]
 
     @contextmanager
     def held_b(*args):
@@ -606,9 +614,39 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
     through("vueHiddenRead", key="a")
     assert not exited(), "the hidden pane accepted the open"
     through("vueSelect", key="a", pane=a_target["pane_id"], visible=True)
-    assert finish() == through("vueReady", key="a")
+    receipt = finish()
+    assert receipt == through("vueReady", key="a")
     through("ws", key="a", action="start")
     addr_a = a_app.upgrades.get(timeout=3)
+    through("vueKeepFrame", key="a", saved="a-first")
+    second = accepted("a", a_cli, registered["id"])
+    addr_second = a_app.upgrades.get(timeout=3)
+    assert receipt["request_id"] != second and addr_a != addr_second
+    through("vueKeepFrame", key="a", saved="a-second")
+    through("vueChooseDisplay", key="a", saved="a-first", request=receipt["request_id"])
+    through("ws", key="a-first", action="echo", message="first after selecting it", binary=False)
+    through("ws", key="a-second", action="echo", message="second while hidden", binary=False)
+
+    before = a_app.requests.qsize()
+    through("vueTrapBootstrap", key="a")
+    finish, cancel, exited = start("a", a_cli)
+    through("vueBootstrapPaused", key="a", frames=3)
+    assert not exited()
+    cancel()
+    finish(143)
+    through("vueAbortBootstrap", key="a")
+    through("vuePendingRemoved", key="a", remaining=2)
+    assert a_app.requests.qsize() == before
+    through("ws", key="a-first", action="echo", message="first after third CLI cancellation", binary=False)
+    through("ws", key="a-second", action="echo", message="second after third CLI cancellation", binary=False)
+    assert a_app.upgrades.empty() and a_app.closed.empty()
+    through("vueChooseDisplay", key="a", saved="a-second", request=second)
+    through("vueClose", key="a", ready=True, remaining=1, request=second)
+    assert a_app.closed.get(timeout=8) == addr_second
+    through("vueChooseDisplay", key="a", saved="a-first")
+    through("ws", key="a-first", action="echo", message="first after closing only the second", binary=False)
+    assert a_app.upgrades.empty() and a_app.closed.empty()
+
     accepted("b", b_cli, b_reg["id"][:8], "--viewer", remote[:8])
     addr_b = b_app.upgrades.get(timeout=3)
     through("vueClose", key="b", ready=True)
@@ -634,6 +672,37 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
         assert b_app.closed.empty() and b_app.upgrades.empty()
         through("vueClose", key="b", ready=True)
         assert b_app.closed.get(timeout=8) == addr_b
+
+        survivor_b = accepted("b", b_cli)
+        surviving_upstream = b_app.upgrades.get(timeout=3)
+        through("vueKeepFrame", key="b", saved="b-survivor")
+        closing_b = accepted("b", b_cli)
+        closing_upstream = b_app.upgrades.get(timeout=3)
+        assert survivor_b != closing_b and surviving_upstream != closing_upstream
+        (root / "arm-active-close").touch()
+        active_ready = root / "ready-active-close"
+        ssh.until(active_ready.exists, 3)
+        held = json.loads(active_ready.read_text())
+        assert set(held["active"]) == {survivor_b, closing_b}
+        through("vueClose", key="b", ready=True, remaining=1, request=closing_b)
+        (root / "release-active-close").touch()
+        assert b_app.closed.get(timeout=8) == closing_upstream
+        deadline = monotonic() + 5
+        while True:
+            channel, row = reports.active.get(timeout=max(0, deadline - monotonic()))
+            if row["id"] == held["id"]:
+                assert row == {"id": held["id"], "error": {"code": "preview_changed"}}
+                break
+        while True:
+            next_channel, row = reports.active.get(timeout=max(0, deadline - monotonic()))
+            if row.get("result") == {"active": [survivor_b]}:
+                assert next_channel == channel
+                break
+        through("vueChooseDisplay", key="b", saved="b-survivor")
+        through("ws", key="b", action="echo", message="same B app after the held reply is refused", binary=False)
+        assert b_app.closed.empty() and b_app.upgrades.empty()
+        through("vueClose", key="b", ready=True, request=survivor_b)
+        assert b_app.closed.get(timeout=8) == surviving_upstream
 
     pending_requests = b_app.requests.qsize()
     through("vueTrapBootstrap", key="b")
@@ -700,7 +769,9 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
     through("vueClose", key="a", ready=True)
     assert a_app.closed.get(timeout=8) == addr_a
     assert not peer.errors, peer.errors
-    print("preview pane smoke: actual PTYs, exact Chromium receipts, sibling and interrupted document, cancellation, generation change, physical B cut with A live")
+    print("preview pane smoke: actual PTYs, exact Chromium receipts, retained displays, sibling and interrupted document, cancellation, generation change, physical B cut with A live")
+    if backend:
+        print("preview pane smoke: accepted B survives lost CLI receipt and a different B view closes while Active is held before queueing")
 
 
 def main(soda, cli, backend=None, *, vue=False, pane_open=False):

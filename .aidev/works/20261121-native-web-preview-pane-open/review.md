@@ -190,3 +190,9 @@ undefined
    Start at  07:25:20
    Duration  548ms (transform 83%, import 11%, tests 6%, worker 1%)
 ```
+
+## 同じ表示先の複数依頼の点検
+
+- T5 R1 must。ヘルパーのまとめ応答と表示を一件閉じる操作が重なる場合も確かめる。現行コードには一覧専用の `Subject::PreviewActive` があり、キュー投入前の失効を `preview_changed` として同じWSに返す。Bの実OpenSSHとChromiumで返信をキュー投入前に保留し、一件だけを閉じた後にそのエラーと次の正しい一覧を同じチャネルで観測する試験を追加した。物理送出後に結果が不明な場合の失効は、手動ヘルパーの設計どおり接続を閉じる。[conv:regression-negative-control]
+
+T5 R2の残指摘は0件。一覧のキュー投入前は現行の失効応答が使われることを差分の再点検で確認した。

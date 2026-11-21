@@ -8,6 +8,7 @@
 - `packages/server/src/composeServer.ts` の `paneOps.register`。認証済みのソケットの自ペインを対象とし、接続のabortを依頼の回収へ結び付ける。
 - `packages/server/src/preview/PreviewService.ts::open`、`ack`、`clientGone`。候補の状態・世代、現在の表示元と担当ヘルパー、除外ポート、16件・25秒を適用する。受理後にだけ `view_opened` を返す。元接続の終了は未受理依頼を回収する。
 - `packages/web/src/components/WebPreview.vue::poll`。表示が有効な間は起動情報の候補・Origin・ブートストラップパス・期限を照合する。選ばれていない場合は表示の受理を延期する。固定版のACKは画面への引渡しであり、Rust版の配布Vueは前作業で現在のナビゲーションUUIDと書出しまで検証する。 [Rust版の実試験](../20261121-native-web-preview-vue/test-result.md)
+- 同じ `WebPreview.vue` の `poll`、`closeDisplay` とテンプレートは、受理済みiframeを依頼IDごとに保持し、新しい表示を選ぶ。表示の選択は `v-show` を使い、閉じる操作は選択中のIDだけを送る。Rust側の依頼一覧とヘルパーは、同じ表示先で複数の依頼IDと個別の起動情報を既に扱える。
 
 ## R2 · Rustの変更の起点
 

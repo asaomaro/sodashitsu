@@ -464,6 +464,12 @@ pub(super) async fn deliver(
         };
         let mut point = PreviewTestPoint::BeforePublication;
         let evidence = match &authority.subject {
+            publication::Subject::PreviewActive(_) => {
+                let mut envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
+                let active = preparations::parse_active(envelope["result"].take()).unwrap();
+                point = PreviewTestPoint::BeforeActivePublication;
+                Some(PreviewEvidence::Active(reply.id, active))
+            }
             publication::Subject::PreviewHelper(_) => {
                 let mut envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
                 let response = envelope["result"].take();

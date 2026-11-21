@@ -342,17 +342,21 @@ async function vueClick({ key, name }) {
 
 async function vueReady({ key }) {
   const { panel, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
+  const current = () => messages.slice(actionsFrom);
+  await browserUntil(() => responses.some(row => row.method === 'preview_view_accept' &&
+    row.result?.status === 'view_opened' && current().includes(row.request)), 'the current preview was not accepted', 12_000);
   await panel.getByText('プレビュー表示中', { exact: true }).waitFor({ timeout: 12000 });
-  const node = panel.locator('iframe');
+  const accepted = current().filter(message => message.method === 'preview_view_accept');
+  assert.equal(accepted.length, 1);
+  const request = accepted[0];
+  const { origin } = responses.find(row => row.method === 'preview_offer_get' && row.request.params.request_id === request.params.request_id);
+  const node = panel.locator(`iframe[src^="${origin}/"]`);
+  await node.waitFor({ state: 'visible', timeout: 5000 });
   await node.contentFrame().locator('[data-preview-app]').waitFor({ timeout: 5000 });
   const appFrame = await node.elementHandle();
   const frame = await appFrame.contentFrame();
   assert(frame && new URL(frame.url()).pathname === '/' && !new URL(frame.url()).hash);
-  const current = messages.slice(actionsFrom);
-  const accepted = current.filter(message => message.method === 'preview_view_accept');
-  assert.equal(accepted.length, 1);
-  const request = accepted[0];
-  const origin = new URL(frame.url()).origin;
+  assert.equal(new URL(frame.url()).origin, origin);
   const navigated = network.slice(networkFrom).filter(row => row.origin === origin);
   const authorized = navigated.find(row => row.path === '/.soda-preview/authorize' && row.method === 'POST' && row.status === 204);
   const document = navigated.find(row => row.path === '/' && row.method === 'GET' && row.status === 200);
@@ -369,6 +373,20 @@ async function vueReady({ key }) {
   return { request_id: request.params.request_id, status: receipt.result.status };
 }
 
+async function vueKeepFrame({ key, saved }) {
+  views.set(saved, { frame: views.get(key).frame });
+}
+
+async function vueChooseDisplay({ key, saved, request }) {
+  const view = views.get(key), { frame } = views.get(saved);
+  if (request) await view.panel.getByLabel('表示するアプリ').selectOption(request);
+  assert(view.page.frames().includes(frame), 'the selected display replaced its original iframe');
+  const node = await frame.frameElement();
+  await node.waitForElementState('visible', { timeout: 5000 });
+  assert.equal(await frame.locator('[data-preview-app]').textContent(), 'fixture app');
+  view.frame = frame;
+}
+
 async function vueOpen(details) {
   await vueClick(details);
   await vueReady(details);
@@ -376,7 +394,7 @@ async function vueOpen(details) {
 
 async function browserUntil(observe, message, time = 7000) {
   const deadline = performance.now() + time;
-  while (!observe()) {
+  while (!await observe()) {
     assert(performance.now() < deadline, message);
     await new Promise(resolve => setTimeout(resolve, 40));
   }
@@ -408,9 +426,9 @@ async function vueIncomplete({ key, headOnly = false }) {
   assert(current().every(row => row.method !== 'preview_view_accept'));
 }
 
-async function vuePendingRemoved({ key }) {
+async function vuePendingRemoved({ key, remaining = 0 }) {
   const { page, panel, messages, actionsFrom } = views.get(key);
-  await panel.locator('iframe').waitFor({ state: 'detached', timeout: 9000 });
+  await browserUntil(async () => await panel.locator('iframe').count() === remaining, 'retired preview iframe remains attached', 9000);
   assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
   await page.locator('#fixture-other-window').waitFor({ state: 'detached' });
 }
@@ -480,12 +498,12 @@ async function vueTrapBootstrap({ key }) {
   await view.trapReady;
 }
 
-async function vueBootstrapPaused({ key }) {
+async function vueBootstrapPaused({ key, frames = 1 }) {
   const { trap, panel } = views.get(key);
   await Promise.race([
     trap, new Promise((_, reject) => setTimeout(() => reject(new Error('bootstrap was not held')), 7000)),
   ]);
-  assert.equal(await panel.locator('iframe').count(), 1);
+  assert.equal(await panel.locator('iframe').count(), frames);
 }
 
 async function vueAbortBootstrap({ key }) {
@@ -494,7 +512,8 @@ async function vueAbortBootstrap({ key }) {
   try {
     await intercepted.abort();
   } catch (error) {
-    if (await panel.locator('iframe').count()) throw error;
+    const { origin } = new URL(intercepted.request().url());
+    if (await panel.locator(`iframe[src^="${origin}/"]`).count()) throw error;
   }
 }
 
@@ -567,16 +586,16 @@ async function vueStillWaiting({ key }) {
   await page.locator('#fixture-other-window').evaluate(element => element.remove());
 }
 
-async function vueClose({ key, prepared = false, ready = false }) {
+async function vueClose({ key, prepared = false, ready = false, remaining = 0, request }) {
   const { panel, messages, responses, actionsFrom } = views.get(key);
   if (prepared) await browserUntil(() => responses.some(row => row.method === 'preview_prepare' && row.result?.request_id &&
     messages.slice(actionsFrom).some(request => request.id === row.id && request.method === row.method)), 'prepare did not finish');
   const method = prepared ? 'preview_cancel_prepare' : 'preview_view_close';
   const from = messages.length;
   await panel.getByRole('button', { name: ready ? 'プレビューを閉じる' : '開くのを取り消す', exact: true }).click();
-  await browserUntil(() => messages.slice(from).some(row => row.method === method &&
-    responses.some(reply => reply.method === method && reply.id === row.id && reply.result?.removed)), 'preview close was not confirmed');
-  assert.equal(await panel.locator('iframe').count(), 0);
+  await browserUntil(() => messages.slice(from).some(row => row.method === method && (!request || row.params.request_id === request) &&
+    responses.some(reply => reply.request === row && reply.result?.removed)), 'preview close was not confirmed');
+  assert.equal(await panel.locator('iframe').count(), remaining);
 }
 
 async function vueHide({ key, visible, pane }) {
@@ -644,7 +663,7 @@ async function vueDenied({ key }) {
 }
 
 const actions = { open, post, sse, ws, pressure, denyOtherOrigin, vuePermit, vueRegister, vueOpen,
-  vueTrack, vueClick, vueReady, vueHeld, vueIncomplete, vuePendingRemoved, vueSelect, vueRevoke, vueNoOffer, vueHiddenRead, vuePolicyBlocked, vueTrapBootstrap, vueBootstrapPaused, vueAbortBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
+  vueTrack, vueClick, vueReady, vueKeepFrame, vueChooseDisplay, vueHeld, vueIncomplete, vuePendingRemoved, vueSelect, vueRevoke, vueNoOffer, vueHiddenRead, vuePolicyBlocked, vueTrapBootstrap, vueBootstrapPaused, vueAbortBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
   vuePty, vueDenied };
 
 try {

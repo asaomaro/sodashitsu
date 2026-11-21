@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { type Client, type PreviewConnection, type PreviewViewerTarget, OperationError } from '../client';
 import type { PreviewApp, PreviewOffer } from '../preview';
 import type { UUID } from '../protocol';
@@ -19,19 +19,27 @@ const feedback = ref('');
 const apps = shallowRef<PreviewApp[]>([]);
 const name = ref('');
 const port = ref<number>();
-const frame = ref<HTMLIFrameElement>();
 
 type Stage = 'preparing' | 'bootstrap' | 'registering' | 'navigating' | 'accepting' | 'active';
 interface Opening {
   viewer: UUID;
   request?: UUID;
   candidate?: PreviewApp;
+  name?: string;
   stage: Stage;
   released: boolean;
   origin?: string;
   navigation?: UUID;
 }
 const opening = shallowRef<Opening>();
+const displays = shallowReactive(new Map<UUID, Opening>());
+const selectedDisplay = ref<UUID>();
+const frames = new WeakMap<Opening, HTMLIFrameElement>();
+const mountedViews = computed(() => {
+  const pending = opening.value;
+  const accepted = [...displays.values()];
+  return pending?.origin ? [...accepted, pending] : accepted;
+});
 let closed = false;
 let requested = false;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -82,7 +90,7 @@ async function failOpening(item: Opening, message: string): Promise<void> {
 }
 
 function beginOpening(id: UUID, candidate?: PreviewApp, request?: UUID): Opening {
-  const item = shallowReactive<Opening>({ viewer: id, candidate, request, stage: 'preparing', released: false });
+  const item = shallowReactive<Opening>({ viewer: id, candidate, request, name: candidate?.name, stage: 'preparing', released: false });
   opening.value = item;
   feedback.value = '';
   openingTimer = setTimeout(() => {
@@ -133,11 +141,22 @@ async function openApp(app: PreviewApp): Promise<void> {
 function scheduleOffers(delay = 750): void {
   clearTimeout(offerTimer);
   if (!current() || !viewer.value) return;
-  if (opening.value?.stage === 'active') {
-    offerTimer = setTimeout(() => { void findOffer(); }, 3_000);
-  } else if (props.visible || opening.value?.origin) {
-    offerTimer = setTimeout(() => { void findOffer(); }, delay);
+  if (props.visible || opening.value?.origin || displays.size) {
+    offerTimer = setTimeout(() => { void findOffer(); }, props.visible ? delay : 3_000);
   }
+}
+
+function bindFrame(item: Opening, node: unknown): void {
+  if (node instanceof HTMLIFrameElement) frames.set(item, node);
+  else frames.delete(item);
+}
+
+function detachDisplay(id: UUID): Opening | undefined {
+  const item = displays.get(id);
+  if (!item) return;
+  displays.delete(id);
+  if (selectedDisplay.value === id) selectedDisplay.value = [...displays.keys()].at(-1);
+  return item;
 }
 
 async function mountOffer(item: Opening): Promise<void> {
@@ -149,50 +168,58 @@ async function mountOffer(item: Opening): Promise<void> {
   item.origin = endpoint.origin;
   item.stage = 'bootstrap';
   await nextTick();
-  if (!owns(item) || !frame.value) return;
+  const node = frames.get(item);
+  if (!owns(item) || !node) return;
   if (endpoint.expires_at_ms <= Date.now()) throw new OperationError('preview_expired');
-  frame.value.src = endpoint.url;
+  node.src = endpoint.url;
 }
 
 async function findOffer(): Promise<void> {
   const id = viewer.value?.id;
   const before = opening.value;
-  const active = before?.stage === 'active';
   const mounted = before?.origin !== undefined;
-  if (!id || !watching(id) || (!props.visible && !mounted) || polling) return;
+  if (!id || !watching(id) || (!props.visible && !mounted && !displays.size) || polling) return;
   if (before && !before.request) return;
-  let selected: PreviewOffer | undefined, item = before;
+  const accepted = [...displays.keys()];
+  let item = before;
   const same = () => watching(id) && opening.value === before;
+  const lost = new OperationError('preview_not_found');
+  let listed = false;
   polling = true;
   try {
     const offers = await client.listPreviewOffers(connection, target, id, same);
     if (!same()) return;
-    if (active) {
-      if (!offers.some(offer => offer.status === 'view_opened' && offer.request_id === before.request)) {
-        before.released = true;
-        await failOpening(before, failure(new OperationError('preview_not_found')));
+    listed = true;
+    for (const request of accepted) {
+      if (!offers.some(offer => offer.status === 'view_opened' && offer.request_id === request) && detachDisplay(request)) {
+        feedback.value = failure(lost);
       }
-      return;
     }
     if (mounted) {
       if (!offers.some(offer => offer.request_id === before.request)) {
         before.released = true;
-        await failOpening(before, failure(new OperationError('preview_not_found')));
+        await failOpening(before, failure(lost));
       }
       return;
     }
     if (!props.visible) return;
-    selected = offers.find(offer => offer.status === 'ready' && (!before || offer.request_id === before.request));
+    const selected: PreviewOffer | undefined = offers.find(offer =>
+      offer.status === 'ready' && (!before || offer.request_id === before.request));
     if (!selected) return;
     if (before?.candidate && (selected.app.id !== before.candidate.id || selected.app.generation !== before.candidate.generation)) {
       throw new OperationError('preview_changed');
     }
     item = before ?? beginOpening(id, undefined, selected.request_id);
+    item.name = selected.app.name;
     await mountOffer(item);
   } catch (error) {
-    if (mounted && error instanceof OperationError && ['preview_not_found', 'preview_changed'].includes(error.code)) {
-      before.released = true;
-      await failOpening(before, failure(error));
+    if (!listed && same() && error instanceof OperationError && ['preview_not_found', 'preview_changed'].includes(error.code)) {
+      for (const request of accepted) detachDisplay(request);
+      if (mounted) {
+        before.released = true;
+        await failOpening(before, failure(error));
+      } else if (item) await failOpening(item, failure(error));
+      else feedback.value = failure(error);
     } else if (item && !mounted) await failOpening(item, failure(error));
     else if (same()) feedback.value = failure(error);
   } finally {
@@ -202,14 +229,14 @@ async function findOffer(): Promise<void> {
 }
 
 async function bootstrapAuthorized(event: MessageEvent): Promise<void> {
-  const item = opening.value, node = frame.value;
+  const item = opening.value, node = item && frames.get(item);
   if (!item || !item.request || !item.origin || item.stage !== 'bootstrap' || !owns(item) || !node?.contentWindow ||
       event.source !== node.contentWindow || event.origin !== item.origin || !event.data ||
       typeof event.data !== 'object' || event.data.type !== 'soda-preview-authorized' || Object.keys(event.data).length !== 1) return;
   const navigation = crypto.randomUUID();
   item.stage = 'registering';
   item.navigation = navigation;
-  const valid = () => owns(item) && frame.value === node && item.navigation === navigation;
+  const valid = () => owns(item) && frames.get(item) === node && item.navigation === navigation;
   try {
     await client.readPreviewNavigation(connection, { viewer_id: item.viewer, request_id: item.request }, navigation, valid);
     if (!valid()) return;
@@ -220,11 +247,11 @@ async function bootstrapAuthorized(event: MessageEvent): Promise<void> {
   }
 }
 
-async function appLoaded(event: Event): Promise<void> {
-  const item = opening.value, node = frame.value;
-  if (!item || !item.request || !item.navigation || item.stage !== 'navigating' || event.target !== node || !owns(item)) return;
+async function appLoaded(item: Opening, event: Event): Promise<void> {
+  const node = frames.get(item);
+  if (!item.request || !item.navigation || item.stage !== 'navigating' || event.target !== node || !owns(item)) return;
   const navigation = item.navigation, view = { viewer_id: item.viewer, request_id: item.request };
-  const valid = () => owns(item) && frame.value === node && item.navigation === navigation;
+  const valid = () => owns(item) && frames.get(item) === node && item.navigation === navigation;
   item.stage = 'accepting';
   try {
     while (valid()) {
@@ -235,6 +262,9 @@ async function appLoaded(event: Event): Promise<void> {
           clearTimeout(openingTimer);
           item.navigation = undefined;
           item.stage = 'active';
+          displays.set(view.request_id, item);
+          selectedDisplay.value = view.request_id;
+          opening.value = undefined;
           scheduleOffers();
           return;
         }
@@ -252,11 +282,22 @@ async function closeApp(): Promise<void> {
   scheduleOffers();
 }
 
+async function closeDisplay(): Promise<void> {
+  const request = selectedDisplay.value;
+  const item = request === undefined ? undefined : detachDisplay(request);
+  if (!item) return;
+  try { await releaseOpening(item); }
+  catch (error) { if (current()) feedback.value = failure(error); }
+  scheduleOffers();
+}
+
 async function release(): Promise<void> {
   clearTimeout(refreshTimer);
   clearTimeout(offerTimer);
   viewer.value = null;
   apps.value = [];
+  displays.clear();
+  selectedDisplay.value = undefined;
   const hadPermission = requested;
   requested = false;
   try { await clearOpening(); }
@@ -298,8 +339,8 @@ async function revoke(): Promise<void> {
 watch(() => props.visible, visible => {
   if (visible) {
     if (viewer.value) void loadApps(viewer.value.id).catch(() => {});
+    scheduleOffers(0);
   }
-  if (opening.value?.stage !== 'active') scheduleOffers(0);
 });
 onMounted(() => window.addEventListener('message', bootstrapAuthorized));
 onBeforeUnmount(() => {
@@ -336,13 +377,23 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <div v-if="opening" class="preview-toolbar">
-        <span role="status">{{ opening.stage === 'active' ? 'プレビュー表示中' : 'プレビューを開いています…' }}</span>
-        <button class="quiet" @click="closeApp">{{ opening.stage === 'active' ? 'プレビューを閉じる' : '開くのを取り消す' }}</button>
+        <span role="status">プレビューを開いています…</span>
+        <button class="quiet" @click="closeApp">開くのを取り消す</button>
       </div>
-      <iframe v-if="opening?.origin" :key="opening.request" ref="frame" v-show="opening.stage === 'active'"
+      <div v-if="displays.size" class="preview-toolbar">
+        <span role="status">プレビュー表示中</span>
+        <label v-if="displays.size > 1">表示するアプリ
+          <select v-model="selectedDisplay">
+            <option v-for="[request, item] in displays" :key="request" :value="request">{{ item.name }} · {{ request.slice(0, 8) }}</option>
+          </select>
+        </label>
+        <button class="quiet" @click="closeDisplay">プレビューを閉じる</button>
+      </div>
+      <iframe v-for="item in mountedViews" :key="item.request" :ref="node => bindFrame(item, node)"
+        v-show="item.stage === 'active' && selectedDisplay === item.request"
         class="preview-frame" title="Webプレビューアプリ" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
-        referrerpolicy="no-referrer" :allow="`local-network-access ${opening.origin}; local-network ${opening.origin}; loopback-network ${opening.origin}`"
-        @load="appLoaded" />
+        referrerpolicy="no-referrer" :allow="`local-network-access ${item.origin}; local-network ${item.origin}; loopback-network ${item.origin}`"
+        @load="event => appLoaded(item, event)" />
     </template>
   </section>
 </template>

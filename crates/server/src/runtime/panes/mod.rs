@@ -59,6 +59,7 @@ pub(super) struct PreviewPublication {
     pub(super) preparation: std::sync::OnceLock<PreviewPreparationEvidence>,
     pub(super) stream_data: std::sync::OnceLock<PreviewTransferEvidence>,
     pub(super) readiness_connection: std::sync::OnceLock<uuid::Uuid>,
+    pub(super) active_offers: std::sync::OnceLock<(u32, Vec<uuid::Uuid>)>,
 }
 #[cfg(all(test, target_os = "linux"))]
 pub(super) enum PreviewEvidence {
@@ -66,6 +67,7 @@ pub(super) enum PreviewEvidence {
     Preparation(PreviewPreparationEvidence),
     TransferData(PreviewTransferEvidence),
     Readiness(uuid::Uuid),
+    Active(u32, Vec<uuid::Uuid>),
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -92,6 +94,7 @@ pub(super) enum PreviewTestPoint {
     BeforeCommit,
     BeforePublication,
     BeforePreparationPublication,
+    BeforeActivePublication,
     BeforeOfferPublication,
     BeforeReadinessPublication,
     BeforePaneOpenPublication,
@@ -713,6 +716,7 @@ impl Hub {
             preparation: Default::default(),
             stream_data: Default::default(),
             readiness_connection: Default::default(),
+            active_offers: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -748,6 +752,7 @@ impl Hub {
                     || (matches!(
                         point,
                         PreviewTestPoint::BeforePreparationPublication
+                            | PreviewTestPoint::BeforeActivePublication
                             | PreviewTestPoint::BeforeOfferPublication
                             | PreviewTestPoint::BeforeReadinessPublication
                             | PreviewTestPoint::BeforeHttpData
@@ -778,6 +783,9 @@ impl Hub {
                 }
                 Some(PreviewEvidence::Readiness(connection)) => {
                     assert!(fixture.readiness_connection.set(connection).is_ok());
+                }
+                Some(PreviewEvidence::Active(id, offers)) => {
+                    assert!(fixture.active_offers.set((id, offers)).is_ok());
                 }
                 None => {}
             }

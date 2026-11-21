@@ -93,6 +93,36 @@ async fn preview_openssh_fixture_backend() {
             .unwrap();
         fs::write(root.join("ended-pane-open"), []).unwrap();
         gate.resume.notify_one();
+
+        reached(&root.join("arm-active-close")).await;
+        let gate = server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforeActivePublication);
+        timeout(Duration::from_secs(3), gate.ready.notified())
+            .await
+            .unwrap();
+        let actor = gate.actor.get().expect("the live B helper actor");
+        assert!(actor.current());
+        let (id, active) = gate.active_offers.get().unwrap();
+        fs::write(
+            root.join("ready-active-close.tmp"),
+            json!({"id":id, "active":active}).to_string(),
+        )
+        .unwrap();
+        fs::rename(
+            root.join("ready-active-close.tmp"),
+            root.join("ready-active-close"),
+        )
+        .unwrap();
+        timeout(
+            Duration::from_secs(3),
+            reached(&root.join("release-active-close")),
+        )
+        .await
+        .unwrap();
+        assert!(actor.current());
+        gate.resume.notify_one();
     } else if root.join("readiness-fixture").exists() {
         reached(&root.join("arm-readiness")).await;
         let gate = server
