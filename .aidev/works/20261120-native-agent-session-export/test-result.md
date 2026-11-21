@@ -49,3 +49,11 @@ before: FAILED. 0 passed; 1 failed
 $ CARGO_INCREMENTAL=0 cargo test --offline --locked -p sodashitsu-server --lib transfer_
 after: test result: ok. 13 passed; 0 failed
 ```
+
+## T5と全体点検
+
+隔離したAとBを実OpenSSHでつなぎ、同一会話IDの別々のClaude記録、現在のCodex報告に切り替えたBの記録を実WSの片から復元した。それぞれで書込み途中の末尾を含まず、独立SHA-256が一致した。Claudeのメモを名前から取得し、Codexの全体メモは索引にも内容にも現れず、除外を示す警告が返った。旧SSHの通信をチャンク応答が進む直前に閉じて本文を止め、選び直したBで旧IDを拒否し、新規IDでBの本来の本文を返した。
+
+```text
+ok isolated OpenSSH: A/B Claude and B Codex snapshots, complete bytes and SHA-256, stale chunk and old ID rejected
+```

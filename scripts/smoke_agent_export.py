@@ -23,16 +23,32 @@ READ = 'work_export_read'
 NOTE = 'keep tests focused'
 
 
-def report(term, home, cwd, cli, pane, run, project, label):
-    records = home / '.claude/projects/fixture'
-    memory = records / 'memory'
-    memory.mkdir(mode=0o700, parents=True)
-    (memory / 'MEMORY.md').write_text(NOTE)
-    (memory / 'SODASHITSU-HANDOFF.md').write_text('do not include')
-    record = records / f'{SESSION}.jsonl'
-    data = (json.dumps({'sessionId': SESSION, 'cwd': str(cwd), 'message': {
-        'role': 'user', 'content': f'ISOLATED_EXPORT_{label}' + 'x' * CHUNK,
-    }}) + '\n').encode()
+def report(term, home, cwd, cli, pane, run, project, label, engine='claude'):
+    if engine == 'claude':
+        records = home / '.claude/projects/fixture'
+        memory = records / 'memory'
+        memory.mkdir(mode=0o700, parents=True)
+        (memory / 'MEMORY.md').write_text(NOTE)
+        (memory / 'SODASHITSU-HANDOFF.md').write_text('do not include')
+        record = records / f'{SESSION}.jsonl'
+        rows = [{'sessionId': SESSION, 'cwd': str(cwd), 'message': {
+            'role': 'user', 'content': f'ISOLATED_EXPORT_{label}' + 'x' * CHUNK,
+        }}]
+    else:
+        codex = home / '.codex'
+        records = codex / 'sessions/2026/11/20'
+        records.mkdir(mode=0o700, parents=True)
+        memory = codex / 'memories'
+        memory.mkdir(mode=0o700)
+        (memory / 'SECRET.md').write_text('other projects are outside this export')
+        record = records / f'rollout-2026-11-20T00-00-00-{SESSION}.jsonl'
+        rows = [
+            {'type': 'session_meta', 'payload': {'id': SESSION, 'cwd': str(cwd),
+             'originator': 'codex-tui', 'source': 'cli'}},
+            {'type': 'response_item', 'payload': {'type': 'message', 'role': 'user',
+             'content': [{'type': 'input_text', 'text': 'remote task ' + 'y' * CHUNK}]}},
+        ]
+    data = ''.join(json.dumps(row) + '\n' for row in rows).encode()
     record.write_bytes(data + b'{"unfinished":')
     event = cwd / 'session-event.json'
     event.write_text(json.dumps({'hook_event_name': 'SessionStart', 'session_id': SESSION,
@@ -40,13 +56,13 @@ def report(term, home, cwd, cli, pane, run, project, label):
     runner = cwd / (str(uuid.uuid4()) + '.sh')
     runner.write_text(
         '#!/bin/sh\n'
-        f'/bin/cat {shlex.quote(str(event))} | {shlex.quote(str(cli))} agent report-hook --engine claude\n'
+        f'/bin/cat {shlex.quote(str(event))} | {shlex.quote(str(cli))} agent report-hook --engine {engine}\n'
     )
     runner.chmod(0o700)
     command = f'./{runner.name}\n'.encode()
     assert term.input(pane, run, command)['accepted_bytes'] == len(command)
     target = {'workspace_id': project, 'pane_id': pane, 'run_id': run,
-              'kind': 'claude', 'session_id': SESSION}
+              'kind': engine, 'session_id': SESSION}
     message_id = 20
 
     def appeared():
@@ -54,9 +70,9 @@ def report(term, home, cwd, cli, pane, run, project, label):
         reply = term.request(message_id, 'agent_conversation', target)
         message_id += 1
         if 'result' in reply:
-            assert reply['result']['session_id'] == SESSION
+            assert reply['result']['session_id'] == SESSION and reply['result']['kind'] == engine
             return True
-        assert reply.get('error') == {'code': 'agent_not_found'}, reply
+        assert reply.get('error', {}).get('code') in ('agent_not_found', 'agent_changed'), reply
         time.sleep(.12)
         return False
 
@@ -69,16 +85,20 @@ def snapshot(socket, request_id, target, expected):
     assert 'result' in result, result.get('error')
     item = result['result']
     meta = item['meta']
-    assert meta['kind'] == 'claude' and meta['session_id'] == SESSION
+    assert meta['kind'] == target['kind'] and meta['session_id'] == SESSION
     assert meta['source_pane_id'] == target['pane_id']
     assert meta['bytes'] == len(expected)
     assert meta['sha256'] == hashlib.sha256(expected).hexdigest()
-    assert meta['warnings'] == ['incomplete_tail']
-    assert meta['memories'] == [{'name': 'MEMORY.md', 'bytes': len(NOTE)}]
+    if target['kind'] == 'claude':
+        assert meta['warnings'] == ['incomplete_tail']
+        assert meta['memories'] == [{'name': 'MEMORY.md', 'bytes': len(NOTE)}]
+    else:
+        assert meta['warnings'] == ['incomplete_tail', 'codex_global_memory_excluded']
+        assert meta['memories'] == []
     return item['id']
 
 
-def parts(socket, first, id_, expected):
+def parts(socket, first, id_, expected, expect_note=True):
     output = bytearray()
     message = first
     while True:
@@ -94,7 +114,10 @@ def parts(socket, first, id_, expected):
             break
     assert output == expected
     note = socket.request(message, READ, {'id': id_, 'offset': 0, 'memory': 'MEMORY.md'})
-    assert base64.b64decode(note['result']['data'], validate=True).decode() == NOTE
+    if expect_note:
+        assert base64.b64decode(note['result']['data'], validate=True).decode() == NOTE
+    else:
+        assert note['error']['code'] == 'agent_not_found'
     empty = socket.request(message + 1, READ, {'id': id_, 'offset': len(output)})
     assert empty['result'] == {'data': '', 'done': True}
     return message + 2
@@ -163,12 +186,18 @@ def main():
         assert newest != bid
         parts(fresh, 82, newest, bdata)
 
+        codex_target, codex_data, _ = report(bterm, home_b, cwd_b, cli, bpane, brun, bwork,
+                                              'B', engine='codex')
+        codex_id = snapshot(fresh, 90, codex_target, codex_data)
+        assert codex_id != newest
+        parts(fresh, 91, codex_id, codex_data, expect_note=False)
+
         assert not peer.errors and peer.executions >= 2
         ssh.stop_a(a)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
         ssh.stop_a(b)
-        print('ok isolated OpenSSH: separate A/B snapshots, complete bytes and SHA-256, stale chunk and old ID rejected')
+        print('ok isolated OpenSSH: A/B Claude and B Codex snapshots, complete bytes and SHA-256, stale chunk and old ID rejected')
 
 
 if __name__ == '__main__':
