@@ -1,6 +1,6 @@
 # タスク · 許可済みWebプレビューのHTTP転送
 
-- [ ] T1 · 準備・表示・ヘルパーの既存IDを使い、HTTP操作と送受信の閉じた型を定義する。
+- [x] T1 · 準備・表示・ヘルパーの既存IDを使い、HTTP操作と送受信の閉じた型を定義する。
       対象: `crates/protocol/src/web_preview`。[調査](research.md#固定版で対応する処理)
       依存: なし
       AC: AC1, AC2

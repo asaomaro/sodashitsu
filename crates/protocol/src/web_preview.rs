@@ -9,6 +9,7 @@ use std::num::NonZeroU16;
 use uuid::Uuid;
 
 pub mod helper;
+pub mod http;
 pub mod offers;
 pub mod preparations;
 pub mod viewers;
