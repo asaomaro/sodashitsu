@@ -27,3 +27,7 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
 
 修正後のsocket試験5件が成功。実HTTP Upgrade、subprotocol、現在のwelcome、制御フレームと状態通知、正しいIDとサイズ、実Close、期限前に保留した処理を期限後に再pollしないことを確認した。
+
+## T3 送信元と選択先
+
+`cargo test --offline --locked -p sodactl --bin sodactl handoff::` の8件が成功。通常報告をworkspace・pane・runで照合し、現在の種類と会話IDを確認する。Bの選択直後に状態読取りが旧scopeを拒否する実HTTPの試験で、正しいIDの経路とヘッダー、選択1回と再選択0回を観測した。対象PJは接続先のパス文法で検査し、CLIを実行するOSの絶対パスの規則と分けた。

@@ -253,7 +253,7 @@ struct Row {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Scope {
+pub(super) struct Scope {
     scope_id: String,
     runtime_id: String,
     machine_id: String,
@@ -262,13 +262,43 @@ struct Scope {
     connection_id: String,
     capabilities: Vec<String>,
 }
-struct Server {
+impl Scope {
+    pub(super) fn socket_route(&self) -> String {
+        format!(
+            "api/v1/machine-channels/{}/ws/{}",
+            self.scope_id, self.connection_id
+        )
+    }
+}
+
+pub(super) struct Server {
     http: Client,
     url: Url,
     session: String,
 }
 impl Server {
-    fn request(&self, method: Method, route: &str) -> Result<RequestBuilder, Failure> {
+    #[cfg(test)]
+    pub(super) fn fixture(http: Client, url: Url) -> Self {
+        Self {
+            http,
+            url,
+            session: "fixture".into(),
+        }
+    }
+
+    pub(super) async fn connect(url: Url, ca_file: Option<PathBuf>) -> Result<Self, Failure> {
+        Ok(Self {
+            http: client::http(ca_file).await?,
+            url,
+            session: client::secret("SODA_SESSION")?,
+        })
+    }
+
+    pub(super) fn origin(&self) -> String {
+        self.url.origin().ascii_serialization()
+    }
+
+    pub(super) fn request(&self, method: Method, route: &str) -> Result<RequestBuilder, Failure> {
         let target = self.url.join(route).map_err(|_| client::network())?;
         Ok(self.http.request(method, target).header(
             header::COOKIE,
@@ -348,7 +378,7 @@ impl Server {
         }
         serde_json::to_value(receipt).map_err(|_| invalid())
     }
-    async fn remote_read(&self, machine: Uuid, read: Read) -> Result<Value, Failure> {
+    pub(super) async fn open_scope(&self, machine: Uuid) -> Result<Scope, Failure> {
         let catalog = self.catalog().await?;
         let machine_id = machine.to_string();
         let row = catalog
@@ -369,7 +399,7 @@ impl Server {
         let bytes = read_success(response, StatusCode::OK, 4096).await?;
         let scope: Scope = serde_json::from_value(parse_object(&bytes, 4096, 64)?)
             .map_err(|_| client::network())?;
-        let scope_id = canonical_id(&scope.scope_id).ok_or_else(client::network)?;
+        canonical_id(&scope.scope_id).ok_or_else(client::network)?;
         if scope.runtime_id != catalog.runtime_id
             || scope.machine_id != machine_id
             || scope.profile_generation != row.profile_generation
@@ -381,10 +411,22 @@ impl Server {
         {
             return Err(changed());
         }
-        let route = format!("api/v1/machine-channels/{scope_id}/{}", read.route());
+        Ok(scope)
+    }
+
+    pub(super) async fn scoped_state(&self, scope: &Scope) -> Result<Vec<u8>, Failure> {
+        self.remote_bytes(scope, &Read::State).await
+    }
+
+    async fn remote_bytes(&self, scope: &Scope, read: &Read) -> Result<Vec<u8>, Failure> {
+        let route = format!(
+            "api/v1/machine-channels/{}/{}",
+            scope.scope_id,
+            read.route()
+        );
         let response = self
             .request(Method::GET, &route)?
-            .header("soda-machine-connection-id", scope.connection_id)
+            .header("soda-machine-connection-id", &scope.connection_id)
             .send()
             .await
             .map_err(|_| client::network())?;
@@ -393,17 +435,18 @@ impl Server {
         } else {
             PANE_BYTES
         };
-        let bytes = read_success(response, StatusCode::OK, maximum).await?;
+        read_success(response, StatusCode::OK, maximum).await
+    }
+
+    async fn remote_read(&self, machine: Uuid, read: Read) -> Result<Value, Failure> {
+        let scope = self.open_scope(machine).await?;
+        let bytes = self.remote_bytes(&scope, &read).await?;
         read.output(&bytes)
     }
 }
 
 async fn run_command(args: Args) -> Result<Value, Error> {
-    let server = Server {
-        http: client::http(args.ca_file).await?,
-        url: args.url,
-        session: client::secret("SODA_SESSION")?,
-    };
+    let server = Server::connect(args.url, args.ca_file).await?;
     match args.action {
         Action::List => {
             serde_json::to_value(server.catalog().await?).map_err(|_| client::network().into())

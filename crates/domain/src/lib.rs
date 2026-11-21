@@ -78,12 +78,31 @@ impl SessionDocument {
         Self(Snapshot::empty(saved_ms))
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        Self::new(Self::decode_current(bytes)?.snapshot)
+    }
+
+    /// Read one configured project from a remote document. The caller
+    /// validates the path against the remote server's filesystem rules.
+    pub fn configured_project(bytes: &[u8], workspace: Uuid) -> Result<Option<String>> {
+        let mut matches = Self::decode_current(bytes)?
+            .snapshot
+            .workspaces
+            .into_iter()
+            .filter(|candidate| candidate.id == workspace);
+        let project = matches.next().and_then(|candidate| candidate.project_dir);
+        if matches.next().is_some() {
+            return Err(Error::InvalidSession);
+        }
+        Ok(project)
+    }
+
+    fn decode_current(bytes: &[u8]) -> Result<Wire> {
         budget_depth(bytes)?;
         let wire: Wire = serde_json::from_slice(bytes).map_err(|_| Error::InvalidJson)?;
         if wire.schema_version != 1 {
             return Err(Error::InvalidSession);
         }
-        Self::new(wire.snapshot)
+        Ok(wire)
     }
     pub fn snapshot(&self) -> &Snapshot {
         &self.0

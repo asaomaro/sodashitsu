@@ -8,7 +8,6 @@ use tokio_tungstenite::{
 };
 
 const ID: &str = "11111111-1111-4111-8111-111111111111";
-static HTTP: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
 
 async fn pair<Fut: Future<Output = ()> + Send + 'static>(
     protocol: bool,
@@ -43,8 +42,7 @@ async fn pair<Fut: Future<Output = ()> + Send + 'static>(
             .ok();
         body(ws).await;
     });
-    let request = HTTP
-        .get_or_init(|| async { client::http(None).await.unwrap() })
+    let request = super::super::fixture_http()
         .await
         .get(format!("{origin}/api/v1/ws"))
         .header(header::COOKIE, "soda_rust_session=fixture");
