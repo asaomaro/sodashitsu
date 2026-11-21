@@ -8,6 +8,7 @@
 | 配布用コミット `10c9feba` の別作業ツリー | Rust 84件、Vueクライアント80件、実OpenSSHと起動コマンド6本が通過 |
 | `cargo test --locked --offline -p sodashitsu-protocol --features json web_preview` | 15件通過 |
 | `cargo test --locked --offline -p sodashitsu-server --lib preview_http_ -- --test-threads=4` | 6件通過 |
+| 最終コミット `9f9116a2` のサーバー全単体試験 | 1,050件通過、失敗0件、専用ハーネス等14件は既定どおり除外 |
 | サーバー全単体試験、パス修正前の実装 `cc988f1c` と隔離フィクスチャ | 1,048件通過、失敗0件、専用ハーネス等14件は既定どおり除外 |
 | 先行配布用コミット `c93e4c4b` の別作業ツリー | プロトコル15件、プレビュー46件、認証23件、Vueクライアント80件、実OpenSSHと起動コマンド6本が通過 |
 
