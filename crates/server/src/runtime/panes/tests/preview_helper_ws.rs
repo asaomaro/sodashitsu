@@ -133,3 +133,166 @@ async fn preview_helper_renews_before_a_browser_refresh_after_a_same_run_project
     browser.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_helper_does_not_publish_when_the_viewer_loses_authority() {
+    use super::transfer_ws::logout;
+    use crate::runtime::panes::PreviewTestPoint;
+    use std::time::Duration;
+    use tokio::time::timeout;
+    const WAIT: Duration = Duration::from_secs(3);
+
+    enum Exit {
+        Unwatch,
+        Protocol,
+        Logout,
+    }
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let mut survivor = Socket::open(&f, &f.cookie).await;
+    let mut survivor_helper = Socket::open(&f, &f.cookie).await;
+    let mut survivor_scope = watch(&f);
+    let same = survivor
+        .call("preview_watch", Some(survivor_scope.clone()))
+        .await["result"]["viewer_id"]
+        .clone();
+    survivor_scope["expected_viewer"] = same.clone();
+    let other = survivor_helper
+        .call(ATTACH, Some(json!({"viewer_id":same})))
+        .await["result"]["helper_id"]
+        .clone();
+    assert!(other.is_string());
+
+    for exit in [Exit::Unwatch, Exit::Protocol, Exit::Logout] {
+        let another = another_cookie(&f).await;
+        let mut viewer = Socket::open(&f, &another).await;
+        let mut helper = Socket::open(&f, &f.cookie).await;
+        let mut scope = watch(&f);
+        let viewer_id =
+            viewer.call("preview_watch", Some(scope.clone())).await["result"]["viewer_id"].clone();
+        assert!(viewer_id.is_string());
+        scope["expected_viewer"] = viewer_id.clone();
+        let attach = json!({"viewer_id":viewer_id});
+        let encoded = shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforePublication);
+        let pending = helper.send_call(ATTACH, Some(attach.clone())).await;
+        timeout(WAIT, encoded.ready.notified()).await.unwrap();
+        let seen = viewer.call("preview_watch", Some(scope.clone())).await;
+        assert_eq!(
+            seen["result"],
+            json!({"viewer_id":viewer_id,"helper_connected":true})
+        );
+        match exit {
+            Exit::Unwatch => {
+                assert_eq!(
+                    viewer.call("preview_unwatch", Some(scope)).await["result"],
+                    json!({"removed":true})
+                );
+                encoded.resume.notify_one();
+                helper.closed_without_reply(pending).await;
+                viewer.close().await;
+            }
+            Exit::Protocol => {
+                let closing = shared.questions.gate_screen_close();
+                viewer.send_invalid_json().await;
+                timeout(WAIT, closing.entered.notified()).await.unwrap();
+                assert!(shared.clients.is_live_connection(&viewer.id));
+                encoded.resume.notify_one();
+                helper.closed_without_reply(pending).await;
+                closing.resume.notify_one();
+                drop(viewer);
+            }
+            Exit::Logout => {
+                let (saving, release) = shared.files.pause_next_auth_save();
+                tokio::join!(logout(&f, &another), async {
+                    timeout(WAIT, saving).await.unwrap().unwrap();
+                    encoded.resume.notify_one();
+                    helper.closed_without_reply(pending).await;
+                    release.send(()).unwrap();
+                });
+                drop(viewer);
+            }
+        }
+        rejected(
+            survivor_helper.call(ATTACH, Some(attach)).await,
+            "preview_not_found",
+        );
+        assert_eq!(
+            survivor
+                .call("preview_watch", Some(survivor_scope.clone()))
+                .await["result"],
+            json!({"viewer_id":same,"helper_connected":true})
+        );
+        let renew = json!({"viewer_id":same,"helper_id":other});
+        assert_eq!(
+            survivor_helper.call(RENEW, Some(renew.clone())).await["result"],
+            renew
+        );
+    }
+    survivor_helper.close().await;
+    survivor.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_helper_close_releases_its_viewer_before_the_close_frame_is_sent() {
+    use crate::runtime::panes::PreviewTestPoint;
+    use std::time::Duration;
+    use tokio::time::timeout;
+    const WAIT: Duration = Duration::from_secs(3);
+
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut scope = watch(&f);
+    let viewer_id =
+        viewer.call("preview_watch", Some(scope.clone())).await["result"]["viewer_id"].clone();
+    assert!(viewer_id.is_string());
+    scope["expected_viewer"] = viewer_id.clone();
+    let attach = json!({"viewer_id":viewer_id});
+    let status = |connected| json!({"viewer_id":viewer_id,"helper_connected":connected});
+    let another = another_cookie(&f).await;
+    let mut pending_helper = Socket::open(&f, &another).await;
+    let before_commit = shared.panes.preview_fixture(PreviewTestPoint::BeforeCommit);
+    let pending = pending_helper.send_call(ATTACH, Some(attach.clone())).await;
+    timeout(WAIT, before_commit.ready.notified()).await.unwrap();
+    let closing = shared.questions.gate_screen_close();
+    pending_helper.send_close().await;
+    timeout(WAIT, closing.entered.notified()).await.unwrap();
+    assert!(before_commit.admission.get().unwrap().lock_open().is_none());
+    before_commit.resume.notify_one();
+    assert_eq!(
+        viewer.call("preview_watch", Some(scope.clone())).await["result"],
+        status(false)
+    );
+    closing.resume.notify_one();
+    pending_helper.closed_without_reply(pending).await;
+
+    let mut attached = Socket::open(&f, &another).await;
+    let prior = attached.call(ATTACH, Some(attach.clone())).await["result"]["helper_id"].clone();
+    assert!(prior.is_string());
+    assert_eq!(
+        viewer.call("preview_watch", Some(scope.clone())).await["result"],
+        status(true)
+    );
+    let closing = shared.questions.gate_screen_close();
+    attached.send_close().await;
+    timeout(WAIT, closing.entered.notified()).await.unwrap();
+    assert_eq!(
+        viewer.call("preview_watch", Some(scope.clone())).await["result"],
+        status(false)
+    );
+    let mut successor = Socket::open(&f, &another).await;
+    let current = successor.call(ATTACH, Some(attach)).await["result"]["helper_id"].clone();
+    assert!(current.is_string() && current != prior);
+    assert_eq!(
+        viewer.call("preview_watch", Some(scope)).await["result"],
+        status(true)
+    );
+    closing.resume.notify_one();
+    drop(attached);
+    successor.close().await;
+    viewer.close().await;
+    f.finish().await;
+}

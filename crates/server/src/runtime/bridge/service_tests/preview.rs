@@ -274,3 +274,144 @@ async fn preview_viewers_b_loses_its_committed_view_when_only_the_owner_ws_retir
     drop(connection);
     fixture.finish().await;
 }
+
+type BridgeWs = tokio_tungstenite::WebSocketStream<super::super::stream::MuxStream>;
+
+async fn send(socket: &mut BridgeWs, id: u32, method: &str, params: &Value) {
+    socket
+        .send(Message::Text(
+            json!({"id":id,"method":method,"params":params})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+}
+
+async fn received(socket: &mut BridgeWs, id: u32) -> Value {
+    timeout(WAIT, async {
+        loop {
+            if let Message::Text(text) = socket.next().await.unwrap().unwrap() {
+                let value: Value = serde_json::from_str(&text).unwrap();
+                if value["id"] == id {
+                    return value;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+async fn closed_without(socket: &mut BridgeWs, id: u32) {
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = socket.next().await {
+            match frame {
+                Message::Text(text) => {
+                    let reply: Value = serde_json::from_str(&text).unwrap();
+                    assert_ne!(reply["id"], id, "old connection received {reply}");
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_helper_b_uses_two_realms_on_one_peer_and_fences_physical_egress() {
+    use sodashitsu_protocol::web_preview::helper::{ATTACH, RENEW};
+    let fixture = Fixture::new().await;
+    let shared = fixture.shared();
+    let f = &fixture.f;
+    let origin = "https://controller.test";
+    let mut connection = fixture.connection().await;
+    let view_realm = connection.realm(Role::TerminalClient).await;
+    let helper_realm = connection.realm(Role::TerminalClient).await;
+    let mut foreign = fixture.connection().await;
+    let foreign_realm = foreign.realm(Role::TerminalClient).await;
+    let (mut browser, _) = connection
+        .open_websocket_with_origin(view_realm.realm_id, Some(origin))
+        .await;
+    let (mut helper, _) = connection.open_websocket(helper_realm.realm_id).await;
+    let (mut witness, _) = foreign
+        .open_websocket_with_origin(foreign_realm.realm_id, Some("https://separate.test"))
+        .await;
+    let mut scope = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"view_id":Uuid::new_v4()});
+    send(&mut browser, 1, "preview_watch", &scope).await;
+    let viewer = received(&mut browser, 1).await["result"]["viewer_id"].clone();
+    assert!(viewer.is_string());
+    send(&mut witness, 1, "preview_watch", &scope).await;
+    let other = received(&mut witness, 1).await["result"]["viewer_id"].clone();
+    assert!(other.is_string() && other != viewer);
+    let attach = json!({"viewer_id":viewer});
+    let (mut same_origin_foreign, _) = foreign
+        .open_websocket_with_origin(foreign_realm.realm_id, Some(origin))
+        .await;
+    send(&mut same_origin_foreign, 2, ATTACH, &attach).await;
+    assert_eq!(
+        received(&mut same_origin_foreign, 2).await["error"],
+        json!({"code":"preview_not_found"})
+    );
+    drop(same_origin_foreign);
+    send(&mut helper, 2, ATTACH, &attach).await;
+    let ready = received(&mut helper, 2).await["result"].clone();
+    assert_eq!(ready["viewer_id"], viewer);
+    assert_eq!(ready["origin"], origin);
+    assert!(ready["helper_id"].is_string());
+    let renew = json!({"viewer_id":viewer,"helper_id":ready["helper_id"]});
+
+    let encoded = shared
+        .panes
+        .preview_fixture(PreviewTestPoint::BeforePublication);
+    send(&mut helper, 3, RENEW, &renew).await;
+    timeout(WAIT, encoded.ready.notified()).await.unwrap();
+    scope["expected_viewer"] = viewer.clone();
+    send(&mut browser, 3, "preview_watch", &scope).await;
+    assert_eq!(
+        received(&mut browser, 3).await["result"]["helper_connected"],
+        true
+    );
+    let (physical, resume) = shared.ws_output_test.pause();
+    encoded.resume.notify_one();
+    timeout(WAIT, physical).await.unwrap().unwrap();
+    connection.handle.stop();
+    assert!(connection.owner.wait().await.physical_joined);
+    timeout(WAIT, encoded.actor.get().unwrap().ended())
+        .await
+        .unwrap();
+    resume.send(()).unwrap();
+    closed_without(&mut helper, 3).await;
+    assert!(
+        foreign
+            .try_open(helper_realm.realm_id, ChannelKind::Ws)
+            .await
+            .is_err()
+    );
+    send(&mut witness, 3, RENEW, &renew).await;
+    assert_eq!(
+        received(&mut witness, 3).await["error"],
+        json!({"code":"preview_not_found"})
+    );
+    scope["expected_viewer"] = other.clone();
+    send(&mut witness, 4, "preview_watch", &scope).await;
+    assert_eq!(
+        received(&mut witness, 4).await["result"]["viewer_id"],
+        other
+    );
+    let (mut next, _) = foreign.open_websocket(foreign_realm.realm_id).await;
+    send(&mut next, 1, ATTACH, &json!({"viewer_id":other})).await;
+    let replacement = received(&mut next, 1).await["result"].clone();
+    assert!(replacement["helper_id"].is_string());
+    assert_ne!(replacement["helper_id"], ready["helper_id"]);
+    assert_eq!(replacement["origin"], "https://separate.test");
+    drop(next);
+    drop(witness);
+    drop(browser);
+    drop(helper);
+    drop(foreign);
+    drop(connection);
+    fixture.finish().await;
+}

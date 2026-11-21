@@ -787,10 +787,10 @@ describe('preview viewer permissions on the original socket', () => {
     await f.selected();
     const original = f.sockets[0]!, epoch = f.c.appGeneration;
     original.handler = request => {
-      if (request.method === 'preview_watch') original.reply(request.id, { viewer_id: P });
+      if (request.method === 'preview_watch') original.reply(request.id, { viewer_id: P, helper_connected: false });
       if (request.method === 'preview_unwatch') original.frame({ id: request.id, error: { code: 'preview_changed' } });
     };
-    await expect(f.c.watchPreviewViewer(epoch, target)).resolves.toBe(P);
+    await expect(f.c.watchPreviewViewer(epoch, target)).resolves.toEqual({ id: P, helperConnected: false });
     const outcome = await f.c.unwatchPreviewViewer(epoch, target).catch(error => error);
     expect(original.closed).toBe(true);
     expect(outcome).toMatchObject({ code: 'preview_changed' });
@@ -804,10 +804,10 @@ describe('preview viewer permissions on the original socket', () => {
     await f.ready();
     const original = f.sockets[0]!, epoch = f.c.appGeneration;
     original.handler = request => {
-      if (request.method === 'preview_watch') original.reply(request.id, { viewer_id: P });
+      if (request.method === 'preview_watch') original.reply(request.id, { viewer_id: P, helper_connected: false });
       if (request.method === 'preview_unwatch') original.reply(request.id, { removed: true });
     };
-    await expect(f.c.watchPreviewViewer(epoch, target)).resolves.toBe(P);
+    await expect(f.c.watchPreviewViewer(epoch, target)).resolves.toEqual({ id: P, helperConnected: false });
     let send!: () => void;
     f.setSleep(() => new Promise<void>(resolve => { send = resolve; }));
     let open = true;

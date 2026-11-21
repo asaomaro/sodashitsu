@@ -89,7 +89,7 @@ async fn preview_viewers_ws_owners_share_the_current_pane_list_without_sharing_p
     }
     assert_eq!(
         one.call("preview_watch", Some(expected.clone())).await["result"],
-        json!({"viewer_id":first})
+        json!({"viewer_id":first,"helper_connected":false})
     );
     assert_eq!(
         list(&f).await,

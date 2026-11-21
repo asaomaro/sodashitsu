@@ -307,6 +307,17 @@ impl Connection {
         tokio_tungstenite::WebSocketStream<super::stream::MuxStream>,
         Uuid,
     ) {
+        self.open_websocket_with_origin(realm, None).await
+    }
+
+    async fn open_websocket_with_origin(
+        &mut self,
+        realm: Uuid,
+        origin: Option<&str>,
+    ) -> (
+        tokio_tungstenite::WebSocketStream<super::stream::MuxStream>,
+        Uuid,
+    ) {
         use futures_util::StreamExt;
         use serde_json::Value;
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -317,6 +328,12 @@ impl Connection {
         request
             .headers_mut()
             .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+        if let Some(origin) = origin {
+            request.headers_mut().insert(
+                crate::runtime::http::preview_origin::RELAY_HEADER,
+                origin.parse().unwrap(),
+            );
+        }
         let (mut socket, upgrade) = tokio_tungstenite::client_async(request, stream)
             .await
             .unwrap();

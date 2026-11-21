@@ -53,14 +53,20 @@ pub struct Viewer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Response {
-    Watching(Uuid),
+    Watching {
+        viewer_id: Uuid,
+        helper_connected: bool,
+    },
     Unwatched(bool),
 }
 
 impl Response {
     pub fn value(self) -> Value {
         match self {
-            Self::Watching(viewer_id) => json!({"viewer_id":viewer_id}),
+            Self::Watching {
+                viewer_id,
+                helper_connected,
+            } => json!({"viewer_id":viewer_id,"helper_connected":helper_connected}),
             Self::Unwatched(removed) => json!({"removed":removed}),
         }
     }

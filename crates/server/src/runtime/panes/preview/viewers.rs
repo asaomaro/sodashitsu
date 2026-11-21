@@ -84,7 +84,13 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 let entry = &mut self.0[index];
                 entry.owner = owner;
                 entry.expires = now + LIFETIME;
-                Ok(Response::Watching(entry.id))
+                Ok(Response::Watching {
+                    viewer_id: entry.id,
+                    helper_connected: entry
+                        .helper
+                        .as_ref()
+                        .is_some_and(|helper| helper.expires > now),
+                })
             }
             (Method::Watch, None) => {
                 self.0.retain(|entry| entry.expires > now);
@@ -101,7 +107,10 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                     expires: now + LIFETIME,
                     helper: None,
                 });
-                Ok(Response::Watching(id))
+                Ok(Response::Watching {
+                    viewer_id: id,
+                    helper_connected: false,
+                })
             }
         }
     }
@@ -241,10 +250,10 @@ mod tests {
     }
 
     fn watching(result: Result<Response, Failure>) -> Uuid {
-        let Response::Watching(id) = result.unwrap() else {
+        let Response::Watching { viewer_id, .. } = result.unwrap() else {
             panic!("expected a viewer registration");
         };
-        id
+        viewer_id
     }
 
     #[test]

@@ -12,7 +12,7 @@
       依存: T1
       AC: AC1, AC2, AC3
       独立点検で表示先32件と33件目の `capacity`、別WSの二重接続 `preview_busy`、同一接続のID保持と期限延長、30秒直前・等号、期限切れ枠の再利用、別表示先への移動と旧ID、取消・run停止を押さえる。同じA/Bの認証と共通物理peer内で別realmを扱い、別物理peerは拒否。クリーンアップが確定ガードを再帰取得せず、通常WSの両方の認証の失効を保持保存前に検知する。
-- [ ] T3 · 通常WSとBの実物理書き込みにヘルパー操作を結線する。
+- [x] T3 · 通常WSとBの実物理書き込みにヘルパー操作を結線する。
       対象は `runtime/ws/preview.rs` と `runtime/ws/publication.rs`、既存WebSocketのCloseとpending。 [A2](research.md#実装と検証のアンカー)
       依存: T2
       AC: AC1, AC2, AC3

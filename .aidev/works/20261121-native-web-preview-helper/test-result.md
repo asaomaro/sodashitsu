@@ -59,3 +59,7 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 両修正後にRustの `preview_` 22件が成功した。別ログインで接続したヘルパーは、同じrunの設定変更後に画面を更新する前でも同じIDを更新できた。既存の通常WSの終了、候補、表示先、ブリッジも再確認した。ヘルパーの物理muxの追加試験はT3に置く。ログは `/tmp/soda-native-preview-helper-t2-r2-positive.log`。
+
+## T3 · 現在の割当と実WSの送出
+
+Rustの `preview_` 25件が成功した。二つのB realmを実Unix muxの同じ物理peerで使い、別の物理peerは同じ管理Originでも対象表示先を取得できない。Bで確定した更新を別WSで観測した後に物理書き込みを止め、回線終了後に旧応答が送られず、別peerの表示先を保持することを確認した。通常のWSでは、表示元の取消・異常終了・保存待ち中の認証失効とヘルパー自身の正常終了を観測した。Vueのクライアント試験80件とビルドが成功し、操作パネルに更新時点の接続状態を返せる。Rustログは `/tmp/soda-native-preview-helper-t3-r2.log`。

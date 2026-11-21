@@ -199,7 +199,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     await expect.poll(() => outbound.filter(frame => frame.method === 'preview_watch').length).toBe(2);
     const refresh = outbound.filter(frame => frame.method === 'preview_watch')[1];
     expect(refresh.params).toMatchObject({ expected_viewer: first });
-    await expect.poll(() => inbound.find(frame => frame.id === refresh.id)?.result).toEqual({ viewer_id: first });
+    await expect.poll(() => inbound.find(frame => frame.id === refresh.id)?.result).toEqual({ viewer_id: first, helper_connected: false });
     await expect(panel(a).locator('code')).toHaveText(first);
     expect(await list('A')).toEqual([first, second].sort());
 
@@ -232,7 +232,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     expect(await list('A')).toEqual([]);
     held!.send();
     await expect.poll(() => inbound.find(frame => frame.id === held!.frame.id)?.result)
-      .toEqual({ viewer_id: expect.any(String) });
+      .toEqual({ viewer_id: expect.any(String), helper_connected: false });
     await expect.poll(() => outbound.find(frame => frame.method === 'preview_unwatch' &&
       JSON.stringify(frame.params) === JSON.stringify(held!.frame.params))?.id).toBeDefined();
     const revoke = outbound.find(frame => frame.method === 'preview_unwatch' &&
@@ -291,7 +291,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     const explicit = replacement.sent.filter(frame => frame.method === 'preview_watch');
     expect(explicit).toHaveLength(1);
     expect(explicit[0].params).not.toHaveProperty('expected_viewer');
-    expect(replacement.received.find(frame => frame.id === explicit[0].id)?.result).toEqual({ viewer_id: current });
+    expect(replacement.received.find(frame => frame.id === explicit[0].id)?.result).toEqual({ viewer_id: current, helper_connected: false });
     expect(await list('B')).toEqual([current]);
     await expect(panel(a).locator('code')).toHaveText(local);
     expect(await list('A')).toEqual([local]);
@@ -311,7 +311,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     holdReply = true;
     await opener(a).click();
     await permit(a).click();
-    await expect.poll(() => withheld?.result).toEqual({ viewer_id: expect.any(String) });
+    await expect.poll(() => withheld?.result).toEqual({ viewer_id: expect.any(String), helper_connected: false });
     expect(await list('A', freshRun)).toEqual([(withheld!.result as { viewer_id: string }).viewer_id]);
     const beforeTimeout = outbound.length;
     await a.clock.fastForward(5_010);

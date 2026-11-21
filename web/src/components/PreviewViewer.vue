@@ -9,7 +9,7 @@ const props = defineProps<{
   target: PreviewViewerTarget;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const viewer = ref<UUID | null>(null);
+const viewer = ref<{ id: UUID; helperConnected: boolean } | null>(null);
 const busy = ref(false);
 const feedback = ref('');
 const { client, epoch, target } = props;
@@ -45,10 +45,10 @@ async function watchViewer(expected?: UUID): Promise<void> {
   feedback.value = '';
   requested = true;
   try {
-    const id = await client.watchPreviewViewer(epoch, target, expected, expected ? () => !closed : undefined);
+    const current = await client.watchPreviewViewer(epoch, target, expected, expected ? () => !closed : undefined);
     if (closed) return;
-    viewer.value = id;
-    timer = setTimeout(() => { void watchViewer(id); }, 30_000);
+    viewer.value = current;
+    timer = setTimeout(() => { void watchViewer(current.id); }, 30_000);
   } catch (error) {
     if (!closed) {
       feedback.value = failed(error);
@@ -81,7 +81,7 @@ onBeforeUnmount(() => {
   <section class="terminal-toolbar" aria-label="Webプレビューの表示許可">
     <div class="terminal-heading">
       <strong>Webプレビュー</strong>
-      <small v-if="viewer" role="status">許可済み <code>{{ viewer }}</code></small>
+      <small v-if="viewer" role="status">許可済み <code>{{ viewer.id }}</code> · {{ viewer.helperConnected ? 'ヘルパー接続中' : 'ヘルパー未接続' }}</small>
       <small v-else-if="feedback" role="status">{{ feedback }}</small>
     </div>
     <button v-if="viewer" :disabled="busy" @click="revoke">許可を取り消す</button>

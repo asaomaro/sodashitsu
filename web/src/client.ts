@@ -840,12 +840,13 @@ export class Client {
 
   async watchPreviewViewer(
     epoch: number, target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean,
-  ): Promise<UUID> {
+  ): Promise<{ id: UUID; helperConnected: boolean }> {
     const result = await this.previewViewerControl(epoch, 'preview_watch', target, viewer, canRenew);
     try {
-      const id = uuid(object(result, ['viewer_id']).viewer_id);
-      if (viewer !== undefined && viewer !== id) throw new ProtocolError();
-      return id;
+      const reply = object(result, ['viewer_id', 'helper_connected']);
+      const id = uuid(reply.viewer_id);
+      if (typeof reply.helper_connected !== 'boolean' || (viewer !== undefined && viewer !== id)) throw new ProtocolError();
+      return { id, helperConnected: reply.helper_connected };
     } catch (error) {
       this.lost(epoch);
       throw error;
