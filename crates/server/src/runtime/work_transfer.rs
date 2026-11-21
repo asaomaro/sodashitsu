@@ -1,6 +1,7 @@
 //! Own complete agent snapshots and their real I/O through cancellation.
 mod archive;
 mod import;
+mod install;
 mod native;
 use super::{
     Error, agents,
@@ -10,6 +11,7 @@ use super::{
     storage::StateFiles,
 };
 pub(super) use import::{FINISH_TIME, PreparedUpload, UploadedPart};
+pub(super) use install::ReadyInstall;
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
     Error as PersistError, Kind, Stage,
@@ -184,6 +186,7 @@ pub(super) struct Broker {
     files: Arc<StateFiles>,
     pool: OperationPool,
     slots: Arc<Semaphore>,
+    native_writer: Arc<Semaphore>,
     transfers: Mutex<BTreeMap<Uuid, Registered>>,
     uploads: Mutex<BTreeMap<Uuid, import::Upload>>,
     #[cfg(test)]
@@ -206,6 +209,8 @@ pub(super) struct Broker {
     pause_read: Mutex<Option<tests::Pause>>,
     #[cfg(test)]
     pause_wire: Mutex<[Option<WirePause>; 2]>,
+    #[cfg(test)]
+    native_fixture: install::Fixture,
 }
 
 impl Broker {
@@ -216,6 +221,7 @@ impl Broker {
             pool: OperationPool::with_limit(CAPACITY as usize)
                 .expect("valid transfer I/O capacity"),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            native_writer: Arc::new(Semaphore::new(1)),
             transfers: Mutex::new(BTreeMap::new()),
             uploads: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
@@ -238,6 +244,8 @@ impl Broker {
             pause_read: Mutex::new(None),
             #[cfg(test)]
             pause_wire: Mutex::new([None, None]),
+            #[cfg(test)]
+            native_fixture: Default::default(),
         })
     }
 

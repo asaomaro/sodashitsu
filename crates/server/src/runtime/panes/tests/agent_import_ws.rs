@@ -10,6 +10,9 @@ use sodashitsu_workspace_files::Version;
 use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::timeout;
 
+#[path = "agent_import_ws/native_install.rs"]
+mod native_install;
+
 const START: &str = "work_import_start";
 const CHUNK: &str = "work_import_chunk";
 const FINISH: &str = "work_import_finish";

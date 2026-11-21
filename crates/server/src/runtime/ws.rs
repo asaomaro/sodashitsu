@@ -117,6 +117,8 @@ enum Method {
     WorkImportChunk,
     #[cfg(target_os = "linux")]
     WorkImportFinish,
+    #[cfg(target_os = "linux")]
+    WorkImportInstall,
     PaneSubscribe,
     PaneUnsubscribe,
     Ping,
@@ -893,7 +895,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         transfer::REQUEST_BYTES
                     }
                     #[cfg(target_os = "linux")]
-                    Method::WorkImportStart => {
+                    Method::WorkImportStart | Method::WorkImportInstall => {
                         sodashitsu_protocol::agent_transfer::IMPORT_START_REQUEST_BYTES
                     }
                     #[cfg(target_os = "linux")]
@@ -975,6 +977,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         | Method::WorkImportStart
                         | Method::WorkImportChunk
                         | Method::WorkImportFinish
+                        | Method::WorkImportInstall
                 ) {
                     let admitted = if matches!(
                         request.method,

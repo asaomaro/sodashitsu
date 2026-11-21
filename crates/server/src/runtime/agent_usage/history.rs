@@ -12,14 +12,20 @@ const VALID_FOR: Duration = Duration::from_secs(5);
 type Snapshot = (Instant, Arc<Catalogue>);
 
 pub(super) struct Cache {
-    value: Mutex<Option<Snapshot>>,
+    value: Mutex<State>,
     rebuilding: Arc<Semaphore>,
+}
+
+#[derive(Default)]
+struct State {
+    generation: u64,
+    snapshot: Option<Snapshot>,
 }
 
 impl Cache {
     pub(super) fn new() -> Self {
         Self {
-            value: Mutex::new(None),
+            value: Mutex::new(State::default()),
             rebuilding: Arc::new(Semaphore::new(1)),
         }
     }
@@ -27,6 +33,7 @@ impl Cache {
     fn current(&self) -> Result<Option<Arc<Catalogue>>> {
         let value = self.value.lock().map_err(|_| Failure::Internal)?;
         Ok(value
+            .snapshot
             .as_ref()
             .filter(|(created, _)| created.elapsed() < VALID_FOR)
             .map(|(_, list)| list.clone()))
@@ -34,6 +41,14 @@ impl Cache {
 }
 
 impl Broker {
+    pub(in crate::runtime) fn invalidate_history(&self) {
+        let previous = self.history.value.lock().ok().and_then(|mut cache| {
+            cache.generation = cache.generation.wrapping_add(1);
+            cache.snapshot.take()
+        });
+        drop(previous);
+    }
+
     pub(in crate::runtime) async fn catalogue(
         self: &Arc<Self>,
         connection: ConnectionGrant,
@@ -89,6 +104,12 @@ impl Broker {
         if reply.is_closed() {
             return Err(Failure::Cancelled);
         }
+        let generation = self
+            .history
+            .value
+            .lock()
+            .map_err(|_| Failure::Internal)?
+            .generation;
         let operation = self.start_io(deadline, Sources::catalogue)?;
         let cancellation = operation.cancellation();
         let wait = operation.wait();
@@ -114,7 +135,10 @@ impl Broker {
         let replaced = connection
             .publish_with_attachment(attachment.as_ref(), || -> Result<Option<Snapshot>> {
                 let mut value = self.history.value.lock().map_err(|_| Failure::Internal)?;
-                Ok(value.replace((Instant::now(), snapshot.clone())))
+                if value.generation != generation {
+                    return Err(Failure::Busy);
+                }
+                Ok(value.snapshot.replace((Instant::now(), snapshot.clone())))
             })
             .map_err(agents::runtime)??;
         drop(replaced);
@@ -124,6 +148,6 @@ impl Broker {
     #[cfg(test)]
     pub(in crate::runtime) fn set_catalogue_age_for_test(&self, age: Duration) {
         let mut value = self.history.value.lock().unwrap();
-        value.as_mut().unwrap().0 = Instant::now() - age;
+        value.snapshot.as_mut().unwrap().0 = Instant::now() - age;
     }
 }

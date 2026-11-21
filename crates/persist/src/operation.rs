@@ -188,6 +188,10 @@ impl Context {
         self.state.deadline
     }
 
+    pub fn target_effect(&self) -> TargetEffect {
+        self.state.effect()
+    }
+
     pub fn ensure_live(&self) -> Result<()> {
         let status = self.state.status();
         if status & DONE != 0 {

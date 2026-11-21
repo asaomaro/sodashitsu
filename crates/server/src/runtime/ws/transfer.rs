@@ -4,10 +4,14 @@ use crate::runtime::{
     agents::{self, Failure as AgentFailure},
     bridge::realm::Actor,
     panes::BindingScope,
-    work_transfer::{self, Failure, Owner, Part, Prepared, PreparedUpload, UploadedPart},
+    work_transfer::{
+        self, Failure, Owner, Part, Prepared, PreparedUpload, ReadyInstall, UploadedPart,
+    },
 };
 use sodashitsu_machines::control::Role;
-use sodashitsu_protocol::agent_transfer::{ImportChunk, ImportFinish, ImportStart, Read, Start};
+use sodashitsu_protocol::agent_transfer::{
+    ImportChunk, ImportFinish, ImportStart, Install, Read, Start,
+};
 use tokio::{sync::oneshot, time::Instant as TransferInstant};
 
 pub(super) const REQUEST_BYTES: usize = 2048;
@@ -30,6 +34,7 @@ enum Delivery {
     ImportStart(PreparedUpload),
     ImportChunk(UploadedPart),
     ImportFinish,
+    ImportInstall(ReadyInstall),
 }
 
 struct Ready {
@@ -45,6 +50,7 @@ enum Action {
     ImportStart(ImportStart),
     ImportChunk(ImportChunk),
     ImportFinish(ImportFinish),
+    ImportInstall(Install),
 }
 
 pub(super) fn start(
@@ -99,6 +105,12 @@ pub(super) fn start(
             Action::ImportFinish(
                 ImportFinish::parse(params)
                     .map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
+            ),
+            now + work_transfer::FINISH_TIME,
+        ),
+        Method::WorkImportInstall => (
+            Action::ImportInstall(
+                Install::parse(params).map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
             ),
             now + work_transfer::FINISH_TIME,
         ),
@@ -170,6 +182,20 @@ pub(super) fn start(
                         Delivery::ImportFinish,
                         json!({"id":id,"result":{"directory":directory}}).to_string(),
                     )
+                }
+                Action::ImportInstall(install) => {
+                    let prepared = shared
+                        .work_transfer
+                        .install_history(
+                            &owner,
+                            shared.panes.source(),
+                            install,
+                            shared.agent_usage.clone(),
+                            deadline,
+                        )
+                        .await?;
+                    let encoded = prepared.encode(id)?;
+                    (Delivery::ImportInstall(prepared), encoded)
                 }
             };
             Ok(Ready {
@@ -247,6 +273,7 @@ pub(super) async fn deliver(
             .map(|watch| broker.watch_upload(&owner, prepared, watch)),
         Delivery::ImportChunk(part) => broker.publish_upload_part(&owner, &part, deadline, send),
         Delivery::ImportFinish => owner.publish(send),
+        Delivery::ImportInstall(install) => install.publish(&shared.panes.source(), &owner, send),
     };
     match result {
         Ok(()) => {

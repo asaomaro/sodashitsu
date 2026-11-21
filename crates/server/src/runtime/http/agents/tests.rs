@@ -32,6 +32,11 @@ impl Fixture {
         Self::build(Some("project"), None).await
     }
 
+    #[cfg(target_env = "gnu")]
+    pub(in crate::runtime) async fn with_spaced_project() -> Self {
+        Self::build(Some("project with spaces"), None).await
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn with_operator_requests() -> (Self, Vec<serde_json::Value>) {
         Self::operator_requests("codex", false).await

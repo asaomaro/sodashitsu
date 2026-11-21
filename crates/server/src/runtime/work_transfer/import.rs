@@ -106,7 +106,7 @@ impl UploadedPart {
     }
 }
 
-fn gate<T>(
+pub(super) fn gate<T>(
     project: &Project,
     source: &Source,
     owner: &Owner,

@@ -139,6 +139,7 @@ async fn installs_only_the_modified_native_record_and_preserves_the_receipt() {
                 |claim| claim(),
                 || {},
                 || {},
+                || {},
                 || Ok(()),
             )?;
             let InstallResult::Installed { native_path } = &result else {
@@ -181,6 +182,7 @@ async fn native_history_sync_runs_when_staging_cleanup_cannot_finish() {
             input.sources,
             |claim| claim(),
             || {},
+            || {},
             || {
                 let target = claude_target(input.home);
                 let foreign = staged_file(&target).with_file_name("foreign");
@@ -222,6 +224,7 @@ async fn install_rechecks_other_pj_history_before_acceptance_and_protects_an_exa
                     assert!(exact, "late duplicate must block acceptance");
                     claim()
                 },
+                || {},
                 || {
                     if !exact {
                         fs::create_dir_all(existing.parent().unwrap()).unwrap();
@@ -266,6 +269,7 @@ async fn installed_history_rejects_displaced_ancestors_and_replaced_staging_afte
                 input.request,
                 input.sources,
                 |claim| claim(),
+                || {},
                 || {},
                 || {
                     let root = input.home.join(".claude");
@@ -331,6 +335,7 @@ async fn native_history_and_archive_links_have_distinct_results() {
                 |_| panic!("unverified history"),
                 || {},
                 || {},
+                || {},
                 || Ok(()),
             )
         })
@@ -354,6 +359,7 @@ async fn published_file_and_receipt_survive_a_parent_sync_failure() {
             input.request,
             input.sources,
             |claim| claim(),
+            || {},
             || {},
             || {},
             || {

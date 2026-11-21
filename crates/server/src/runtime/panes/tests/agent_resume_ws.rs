@@ -39,7 +39,7 @@ fn record(f: &AgentHttpFixture) -> PathBuf {
     file
 }
 
-fn cli(f: &AgentHttpFixture, engine: &str, working: bool) -> PathBuf {
+pub(super) fn cli(f: &AgentHttpFixture, engine: &str, working: bool) -> PathBuf {
     let bin = f.root.join("resume-bin");
     fs::create_dir_all(&bin).unwrap();
     let executable = bin.join(engine);
@@ -83,7 +83,7 @@ async fn get(f: &AgentHttpFixture, path: &str) -> Value {
     response.json().await.unwrap()
 }
 
-async fn pane_ids(f: &AgentHttpFixture) -> Vec<String> {
+pub(super) async fn pane_ids(f: &AgentHttpFixture) -> Vec<String> {
     let domain = get(f, "/api/v1/state").await;
     domain["snapshot"]["workspaces"][0]["tabs"]
         .as_array()
@@ -94,11 +94,11 @@ async fn pane_ids(f: &AgentHttpFixture) -> Vec<String> {
         .collect()
 }
 
-async fn status(f: &AgentHttpFixture, pane: &str) -> Value {
+pub(super) async fn status(f: &AgentHttpFixture, pane: &str) -> Value {
     get(f, &format!("/api/v1/panes/{pane}/status")).await
 }
 
-async fn observed(path: &Path, lines: usize) -> Vec<String> {
+pub(super) async fn observed(path: &Path, lines: usize) -> Vec<String> {
     timeout(WAIT, async {
         loop {
             if let Ok(text) = fs::read_to_string(path) {

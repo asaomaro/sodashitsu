@@ -5,12 +5,14 @@ use sodashitsu_agent_usage::{
     NativePresence, Sources, rewrite_verified_transfer, verify_archived_transfer,
 };
 use sodashitsu_persist::{
-    self as persist, Kind, Stage,
+    self as persist, Kind, Stage, TargetEffect,
     atomic::{PreparedStream, StreamPlacement},
     file::{BoundedFile, ParentDir, ReadPolicy},
     operation::Context,
 };
-use sodashitsu_protocol::agent_transfer::{Install, InstallResult, TRANSCRIPT_BYTES};
+use sodashitsu_protocol::agent_transfer::{
+    Install, InstallResult, MAX_FOLDER_BYTES, TRANSCRIPT_BYTES,
+};
 use std::{
     io::{ErrorKind, Write},
     path::Path,
@@ -88,6 +90,7 @@ pub(super) fn install(
     install: &Install,
     sources: &Sources,
     accept: impl FnOnce(&mut dyn FnMut() -> persist::Result<()>) -> persist::Result<()>,
+    on_possible_placement: impl FnOnce(),
     #[cfg(test)] after_first_lookup: impl FnOnce(),
     #[cfg(test)] before_last_check: impl FnOnce(),
     #[cfg(test)] before_sync: impl FnOnce() -> persist::Result<()>,
@@ -130,14 +133,20 @@ pub(super) fn install(
     let Some(path) = path.to_str() else {
         return fallback(InstallResult::Unavailable);
     };
+    if path.len() > MAX_FOLDER_BYTES || path.chars().any(char::is_control) {
+        return fallback(InstallResult::Unavailable);
+    }
     let outcome = staged.publish(context, accept, || {
         #[cfg(test)]
         before_last_check();
         project.verify(context).map_err(project_error)?;
         receipt.verify(context)?;
         target.verify(context)
-    })?;
-    match outcome {
+    });
+    if context.target_effect() != TargetEffect::None {
+        on_possible_placement();
+    }
+    match outcome? {
         StreamPlacement::Existing => return fallback(InstallResult::Existing),
         StreamPlacement::Unsupported => return fallback(InstallResult::Unavailable),
         StreamPlacement::Placed { cleanup_incomplete } => {
@@ -157,5 +166,5 @@ pub(super) fn install(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_env = "gnu"))]
 mod tests;

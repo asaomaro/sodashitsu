@@ -106,3 +106,7 @@ error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ## T4 非上書き配置
 
 `cargo test --offline --locked -p sodashitsu-server --lib runtime::work_transfer::native::tests` の6件が成功。受領原文を維持した両エンジンの登録、別PJの先行履歴の再確認、最終名の先行内容の保持、履歴祖先・ステージ・原文の受付後の交換、履歴探索とアーカイブのリンクの異なる扱いを検証した。配置後の同期失敗では実ファイルが残り、ステージ内の他者のファイルによって掃除だけ失敗したときは、そのファイルを残して同期へ進んだ。
+
+## T5 WebSocketと物理書込み
+
+陰性対照では配置後のPJ変更に `agent_changed` が返り、設定変更前に取得した一覧では後から登録したCodexが表示されなかった。`/tmp/soda-native-install-t5-stale-reply-negative.log` と `/tmp/soda-native-install-t5-repaired.log` に原出力を記録した。修正後の `cargo test --offline --locked -p sodashitsu-server --lib native_install` は5件成功。Claude/Codexの登録直後の一覧と案内付きargv、登録時のrun不変、空白を含むPJで別途実PTYが起動すること、接続を失効させた後も物理回収まで保持する容量、異なるPJの同一IDの競合、親同期失敗、公開後の応答前のPJ変更、旧一覧を再採用しないことを確認した。
