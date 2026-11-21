@@ -60,3 +60,16 @@
 .pane-app-regions{flex:1;min-height:0}.pane-app-regions:not(:has(.app-view-host)){grid-template-rows:auto auto minmax(0,1fr) auto auto}.pane-app-regions:not(:has(.app-view-host))>.app-region-center{min-height:0}
 .tab-app-regions>.app-region-center{overflow:auto}.app-manager .app-face-heading{background:#222430}
 .workspace-actions .workspace-action-reason{flex-basis:100%;margin:0;color:var(--muted);font-size:12px}
+
+.preview-view { padding-block: .25rem; }
+.preview-register, .preview-toolbar, .preview-apps li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.preview-register, .preview-toolbar, .preview-apps { margin: .5rem 0; }
+.preview-register input[type=number] { width: 6rem; }
+.preview-apps { padding-inline-start: 0; }
+.preview-apps li { margin-block: .25rem; }
+.preview-frame { display: block; width: 100%; height: clamp(14rem, 45dvh, 36rem); border: 0; }

@@ -99,3 +99,14 @@ T2の該当箇所の独立再点検は残指摘0件。プロトコル22件、サ
 - T3 R2 should。旧ハンドラーを保持し、再接続先で取得を待っている間に旧応答を配信した。旧応答で新接続を閉じず、現行の応答だけに対応することを確認した。
 
 T3の該当箇所の独立再点検は残指摘0件。Vueの型検査とClientの92件が通過した。
+
+- T4 R1 should。受理済み依頼を元の管理WSで照合し、候補停止・失効時は非表示中でも該当iframeを外す。
+- T4 R2 should。受理後の照合タイマーをペイン選択時に再設定しない。実PTYから候補を停止し、二つのペインを交互に選ぶ試験を追加した。
+
+タイマーを取り直したビルドの出力。
+
+```text
+AssertionError: {'operation': 'vueRevokeWhileSwitching', 'type': 'AssertionError', 'trace': ['switching panes extended the revoked preview indefinitely']}
+```
+
+T4の該当箇所の独立再点検は残指摘0件。配布Vueを再生成し、管理HTMLと隔離フレームのCSPを5件で確認した。

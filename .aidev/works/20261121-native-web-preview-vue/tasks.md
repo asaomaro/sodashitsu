@@ -17,7 +17,7 @@
       依存: T2
       AC: AC1, AC2, AC3
       候補一覧・登録・準備・取得・読取り状況・受理・取消を既存の接続に揃える。1項目ずつ誤った応答、期限の等号、old epochの応答、送信前のscope変更とキャンセルを独立点検する。
-- [ ] T4 · Vueの実画面と管理ページのCSPに表示を結線する。
+- [x] T4 · Vueの実画面と管理ページのCSPに表示を結線する。
       対象: `web/src/components/PreviewViewer.vue`、`WorkspaceSession.vue::openPreview`、`runtime/assets.rs::serve_fixed` / 調査 R1、R4
       依存: T1, T3
       AC: AC1, AC2, AC3, AC4

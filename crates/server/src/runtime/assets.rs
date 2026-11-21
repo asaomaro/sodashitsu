@@ -7,6 +7,7 @@ use axum::{
 };
 use std::sync::Arc;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'self'";
+const PREVIEW_FRAME_SOURCE: &str = " http://*.localhost:*";
 const STATIC_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts allow-forms";
 const SCRIPT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts";
 const QUESTION_MARKDOWN_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; connect-src 'none'; worker-src 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
@@ -133,11 +134,15 @@ fn serve_fixed(uri: Uri, origin: Option<&str>) -> Response {
         )),
         _ => None,
     };
+    let management_csp = (uri.path() == "/").then(|| format!("{CSP}{PREVIEW_FRAME_SOURCE}"));
     for (name, value) in [
         (header::CONTENT_TYPE, content_type),
         (
             header::CONTENT_SECURITY_POLICY,
-            frame_csp.as_deref().unwrap_or(CSP),
+            frame_csp
+                .as_deref()
+                .or(management_csp.as_deref())
+                .unwrap_or(CSP),
         ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
@@ -203,8 +208,9 @@ mod tests {
     }
     #[tokio::test]
     async fn fixed_frame_headers_keep_main_and_two_sandboxes_distinct() {
+        let management_csp = format!("{CSP}{PREVIEW_FRAME_SOURCE}");
         for (path, csp) in [
-            ("/", CSP),
+            ("/", management_csp.as_str()),
             ("/display/static.html", STATIC_CSP),
             ("/display/script.html", SCRIPT_CSP),
             ("/ask-view/markdown.html", QUESTION_MARKDOWN_CSP),
@@ -218,14 +224,15 @@ mod tests {
             assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
             if path == "/" {
                 assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
-                assert!(csp.contains("frame-src 'self'"));
                 assert_eq!(
                     csp.split(';')
                         .map(str::trim)
-                        .find(|s| s.starts_with("script-src ")),
-                    Some("script-src 'self'")
+                        .find(|s| s.starts_with("frame-src ")),
+                    Some("frame-src 'self' http://*.localhost:*")
                 );
+                assert!(csp.contains("script-src 'self';"));
             } else {
+                assert!(!csp.contains("localhost"));
                 assert!(headers.get(header::X_FRAME_OPTIONS).is_none());
                 assert_eq!(headers["permissions-policy"], FRAME_PERMISSIONS);
                 assert!(
@@ -233,6 +240,8 @@ mod tests {
                 );
             }
         }
+        let main_script = serve_fixed("/assets/app.js".parse().unwrap(), None);
+        assert_eq!(main_script.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         for (csp, scripts, sandbox) in [
             (
                 STATIC_CSP,
@@ -311,7 +320,11 @@ mod tests {
                 && !csp.contains("unsafe-eval")
                 && !csp.contains("allow-same-origin")
         );
-        for (path, expected) in [("/", CSP), ("/display/static.html", STATIC_CSP)] {
+        let management_csp = format!("{CSP}{PREVIEW_FRAME_SOURCE}");
+        for (path, expected) in [
+            ("/", management_csp.as_str()),
+            ("/display/static.html", STATIC_CSP),
+        ] {
             let response = serve_fixed(path.parse().unwrap(), Some(origin));
             assert_eq!(
                 response.headers()[header::CONTENT_SECURITY_POLICY],
