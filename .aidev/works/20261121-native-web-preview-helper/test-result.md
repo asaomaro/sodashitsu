@@ -111,3 +111,5 @@ B側の成功をエンコードした時点で一時停止し、別のブラウ�
 二つの認証済み通常WSを維持し、別ペインにも現行ヘルパーを接続した。対象の実PTY run停止後と再起動後に旧ヘルパーIDの更新をそれぞれ拒否し、新しいペイン実行だけに別の表示先IDとヘルパーIDを発行した。別ペインの元IDは同じ接続のまま更新できた。対象Rust試験が成功した。ログは `/tmp/soda-native-preview-helper-t6-run.log`。
 
 実OpenSSHでBを再接続して新しいヘルパーを起動した後は、実ChromiumのB画面だけを閉じた。物理SSHの終了操作を行わず、別ログインのBヘルパーが次回の更新で `preview_not_found` を得て終了1になった。表示元のAとCLIは接続中のままIDを維持した。対象Chromium試験1件が成功した。ログは `/tmp/soda-native-preview-helper-t6-browser.log`。
+
+`0e271382` の固定外部worktreeで配布バイナリ、整形、Rustの対象26件、実Chromium/OpenSSHの2件、作業差分なしの5コマンドが成功した。前回の配布版と同じ本体を使い、この追加コミットで実runと既存物理SSH上の表示元WSの終了を再検証した。前回との固有試験の合計はRust112件、Vue80件、Chromium2件。ログは `/tmp/soda-native-preview-helper-exact-0e271382.log`。
