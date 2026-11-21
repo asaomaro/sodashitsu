@@ -178,6 +178,11 @@ def main(soda, cli, test_backend):
             if stage == "after":
                 assert apps[1]["name"] == stage and apps[1]["port"] == b_port, apps
             assert bcli("list") == {"apps": apps}
+        modified = result(current, 76, "preview_register",
+                          dict(bt, name="Web", port=b_port, replace=True))["app"]
+        assert modified["id"] == stopped["id"] and modified["generation"] != stopped["generation"]
+        assert modified["state"] == "registered" and modified["port"] == b_port
+        assert bcli("list") == {"apps": [modified, apps[1]]}
         assert acli("list") == {"apps": [aapp]}
         assert select.select([a_listener, b_listener, alt_a_listener, alt_b_listener], [], [], 0)[0] == [], "registration reached a loopback app"
         assert peer.executions >= 3 and not peer.errors, peer.errors
