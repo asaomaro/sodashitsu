@@ -9,6 +9,7 @@ use std::num::NonZeroU16;
 use uuid::Uuid;
 
 pub mod helper;
+pub mod preparations;
 pub mod viewers;
 
 pub const PANE_APPS: usize = 8;
@@ -96,10 +97,27 @@ pub struct Registration {
     pub replace: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub id: Uuid,
     pub expected_generation: Uuid,
+}
+
+impl Selection {
+    fn parse(params: Value) -> wire::Result<Self> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            id: String,
+            expected_generation: String,
+        }
+        let raw: Raw = serde_json::from_value(params).map_err(|_| wire::Error::InvalidJson)?;
+        Ok(Self {
+            id: parse_id(&raw.id).ok_or(wire::Error::InvalidJson)?,
+            expected_generation: parse_id(&raw.expected_generation)
+                .ok_or(wire::Error::InvalidJson)?,
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -172,19 +190,7 @@ impl Command {
                 })
             }
             Method::Stop | Method::Remove => {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Raw {
-                    id: String,
-                    expected_generation: String,
-                }
-                let raw: Raw =
-                    serde_json::from_value(params).map_err(|_| wire::Error::InvalidJson)?;
-                let selection = Selection {
-                    id: parse_id(&raw.id).ok_or(wire::Error::InvalidJson)?,
-                    expected_generation: parse_id(&raw.expected_generation)
-                        .ok_or(wire::Error::InvalidJson)?,
-                };
+                let selection = Selection::parse(params)?;
                 if method == Method::Stop {
                     Ok(Self::Stop(selection))
                 } else {
@@ -228,6 +234,8 @@ pub enum Failure {
     NotFound,
     Changed,
     NameExists,
+    ViewerRequired,
+    GatewayUnavailable,
     Busy,
     Capacity,
     Unavailable,
@@ -240,6 +248,8 @@ impl Failure {
             Self::NotFound => "preview_not_found",
             Self::Changed => "preview_changed",
             Self::NameExists => "preview_name_exists",
+            Self::ViewerRequired => "preview_viewer_required",
+            Self::GatewayUnavailable => "preview_gateway_unavailable",
             Self::Busy => "preview_busy",
             Self::Capacity => "capacity",
             Self::Unavailable => "unavailable",
@@ -252,6 +262,8 @@ impl Failure {
             "preview_not_found" => Self::NotFound,
             "preview_changed" => Self::Changed,
             "preview_name_exists" => Self::NameExists,
+            "preview_viewer_required" => Self::ViewerRequired,
+            "preview_gateway_unavailable" => Self::GatewayUnavailable,
             "preview_busy" => Self::Busy,
             "capacity" => Self::Capacity,
             "unavailable" => Self::Unavailable,
