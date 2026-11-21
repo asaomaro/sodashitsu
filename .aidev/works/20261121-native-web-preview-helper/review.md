@@ -28,7 +28,7 @@ Tasks R2 should 1。Bの別WSで割当確定を観測する同期点を、物理
 
 Tasks の修正箇所の再点検は残指摘0件。
 
-## タスク点検
+## タスク点検ログ
 
 T1 R1 should 1。構文が正しいOriginでもAの許可リスト外ならB向け内部ヘッダーが付かない検証を追加した。B入口の隔離試験は、起動したfixtureにすでに固定されたbridge instanceの下で実Unix peerを検証するよう修正した。
 
