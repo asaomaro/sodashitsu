@@ -219,8 +219,8 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     await expect(permit(a)).toBeEnabled();
     const stoppedAt = outbound.length;
     await a.clock.fastForward(65_000);
-    expect(outbound).toHaveLength(stoppedAt);
     expect(await list('A')).toEqual([]);
+    expect(outbound).toHaveLength(stoppedAt);
 
     await panel(a).getByRole('button', { name: '閉じる' }).click();
     holdNext = true;
@@ -242,6 +242,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     expect(await list('A')).toEqual([]);
     const closedAt = outbound.length;
     await a.clock.fastForward(65_000);
+    expect(await list('A')).toEqual([]);
     expect(outbound).toHaveLength(closedAt);
 
     const local = await allow(a);
@@ -273,11 +274,24 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
         'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==', 'Sec-WebSocket-Protocol': 'soda.v1',
       }, timeout: 4000,
     });
-    expect([403, 404, 409]).toContain(stale.status());
+    const retiredCodes: Record<number, string> = {
+      401: 'authentication_required', 404: 'machine_not_found', 409: 'machine_changed',
+    };
+    expect(retiredCodes[stale.status()]).toBeDefined();
+    expect(await stale.json()).toEqual({ error: { code: retiredCodes[stale.status()] } });
     await expect(opener(b)).toBeEnabled({ timeout: 15_000 });
+    const replacement = bWire.currentRemote()!;
+    expect(replacement.url).not.toBe(old.url);
+    expect(replacement.received.some(frame => frame.event === 'welcome')).toBe(true);
+    await expect(panel(b)).not.toBeVisible();
+    expect(await list('B')).toEqual([]);
+    expect(replacement.sent.filter(frame => frame.method === 'preview_watch')).toHaveLength(0);
     const current = await allow(b);
     expect(current).not.toBe(oldID);
-    expect(bWire.currentRemote()?.url).not.toBe(old.url);
+    const explicit = replacement.sent.filter(frame => frame.method === 'preview_watch');
+    expect(explicit).toHaveLength(1);
+    expect(explicit[0].params).not.toHaveProperty('expected_viewer');
+    expect(replacement.received.find(frame => frame.id === explicit[0].id)?.result).toEqual({ viewer_id: current });
     expect(await list('B')).toEqual([current]);
     await expect(panel(a).locator('code')).toHaveText(local);
     expect(await list('A')).toEqual([local]);
