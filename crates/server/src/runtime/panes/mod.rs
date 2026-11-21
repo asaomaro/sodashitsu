@@ -8,6 +8,8 @@ pub(super) use source::Source;
 #[cfg(test)]
 pub(super) use source::scope_snapshot;
 mod owner;
+#[cfg(test)]
+mod preview;
 #[cfg(target_os = "linux")]
 mod question;
 pub(crate) mod render;

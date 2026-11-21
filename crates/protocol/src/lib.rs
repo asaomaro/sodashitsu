@@ -192,6 +192,8 @@ pub mod project_exec;
 #[cfg(feature = "json")]
 pub mod subagent_report;
 #[cfg(feature = "json")]
+pub mod web_preview;
+#[cfg(feature = "json")]
 pub mod work_binding;
 #[cfg(feature = "json")]
 pub mod work_memory;

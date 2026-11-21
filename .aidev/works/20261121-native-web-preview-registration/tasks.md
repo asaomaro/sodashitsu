@@ -18,7 +18,7 @@
 
 ## タスク
 
-- [ ] T1: プロトコルと候補の登録・一覧・停止・削除を実装する。
+- [x] T1: プロトコルと候補の登録・一覧・停止・削除を実装する。
       対象: 新規 `crates/protocol/src/web_preview.rs` と `crates/server/src/runtime/panes/preview.rs`、固定版 `PreviewService.ts::register/list/app/stop` と `PreviewMethods`。 [調査A1・A2](research.md#実装アンカー)
       依存: なし
       AC: AC1, AC2
