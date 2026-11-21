@@ -232,7 +232,7 @@ async fn preview_http_ws_cancel_closes_the_upstream_and_reuses_a_full_owner_slot
             .helper
             .call("preview_http_read", Some(json!({"stream_id":replacement})))
             .await;
-        if reply["error"] == json!({"code":"preview_busy"}) {
+        if reply["error"] == json!({"code":"capacity"}) {
             limited = true;
             break;
         }
