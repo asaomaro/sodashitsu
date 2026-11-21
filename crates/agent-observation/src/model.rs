@@ -125,6 +125,11 @@ impl Request {
         self.run_id
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        Self::parse_value(decode(bytes, limits::REQUEST_BYTES)?)
+    }
+
+    /// Validate a value from an already size-bounded transport.
+    pub fn parse_value(value: Value) -> Result<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
@@ -132,8 +137,7 @@ impl Request {
             pane_id: String,
             run_id: String,
         }
-        let raw: Raw = serde_json::from_value(decode(bytes, limits::REQUEST_BYTES)?)
-            .map_err(|_| Error::Invalid)?;
+        let raw: Raw = serde_json::from_value(value).map_err(|_| Error::Invalid)?;
         Self::new(id(&raw.workspace_id)?, id(&raw.pane_id)?, id(&raw.run_id)?)
     }
     pub fn encode(&self) -> Result<Vec<u8>> {

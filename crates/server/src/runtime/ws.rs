@@ -108,6 +108,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
+    AgentUsage,
+    #[cfg(target_os = "linux")]
     AgentSessions,
     #[cfg(target_os = "linux")]
     AgentResume,
@@ -795,7 +797,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     .await
                     .is_err()
                 {
-                    break;
+                    // Drop protected output without flushing another frame.
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
                 }
             }
             Event::Preview(_reply) => {
@@ -955,6 +959,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
+                    Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
+                    #[cfg(target_os = "linux")]
                     Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
                         transfer::REQUEST_BYTES
                     }
@@ -1086,7 +1092,10 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     break;
                 }
                 #[cfg(target_os = "linux")]
-                if matches!(request.method, Method::AgentConversation) {
+                if matches!(
+                    request.method,
+                    Method::AgentConversation | Method::AgentUsage
+                ) {
                     match conversation::start(request, &conversation, &shared, &lease) {
                         Ok(pending) => conversation = Some(pending),
                         Err((id, error)) => {

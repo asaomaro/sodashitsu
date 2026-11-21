@@ -44,7 +44,7 @@ pub(super) struct Broker {
     #[cfg(test)]
     test_adoption: std::sync::Mutex<Option<Arc<TestAdoption>>>,
     #[cfg(test)]
-    test_publication: std::sync::Mutex<Option<Arc<TestAdoption>>>,
+    test_publication: std::sync::Mutex<Option<(bool, Arc<TestAdoption>)>>,
     #[cfg(test)]
     test_read: std::sync::Mutex<Option<Arc<TestRead>>>,
 }
@@ -84,6 +84,16 @@ impl Broker {
         scope: BindingScope,
         deadline: Instant,
     ) -> Result<Reading> {
+        self.read_current(scope, deadline)
+            .await
+            .map(|(reading, _)| reading)
+    }
+
+    pub(super) async fn read_current(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+    ) -> RecordRead<Reading> {
         if !scope.is_for(&self.agents) {
             return Err(Failure::Unauthorized);
         }
@@ -91,10 +101,13 @@ impl Broker {
             return Err(Failure::Cancelled);
         }
         if !matches!(scope.check_report()?, Parent::Reported { .. }) {
-            return Ok(Reading {
-                state: State::Unreported,
-                partial: false,
-            });
+            return Ok((
+                Reading {
+                    state: State::Unreported,
+                    partial: false,
+                },
+                scope,
+            ));
         }
         self.read_record(
             scope,
@@ -105,7 +118,6 @@ impl Broker {
             },
         )
         .await
-        .map(|(reading, _)| reading)
     }
 
     pub(super) async fn conversation(
@@ -328,17 +340,49 @@ impl Broker {
     }
 
     pub(super) fn publication_fixture(&self) -> Arc<TestAdoption> {
+        self.reply_fixture(false)
+    }
+
+    pub(super) fn flush_fixture(&self) -> Arc<TestAdoption> {
+        self.reply_fixture(true)
+    }
+
+    fn reply_fixture(&self, before_flush: bool) -> Arc<TestAdoption> {
         let gate = Arc::new(TestAdoption {
             ready: tokio::sync::Notify::new(),
             resume: tokio::sync::Notify::new(),
         });
-        *self.test_publication.lock().unwrap() = Some(gate.clone());
+        assert!(
+            self.test_publication
+                .lock()
+                .unwrap()
+                .replace((before_flush, gate.clone()))
+                .is_none()
+        );
         gate
     }
 
     pub(super) async fn before_publication(&self, deadline: Instant) {
-        let gate = self.test_publication.lock().unwrap().take();
-        if let Some(gate) = gate {
+        self.before_reply(false, deadline).await;
+    }
+
+    pub(super) async fn before_flush(&self, deadline: Instant) {
+        self.before_reply(true, deadline).await;
+    }
+
+    async fn before_reply(&self, before_flush: bool, deadline: Instant) {
+        let gate = {
+            let mut slot = self.test_publication.lock().unwrap();
+            if slot
+                .as_ref()
+                .is_some_and(|(phase, _)| *phase == before_flush)
+            {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, gate)) = gate {
             gate.ready.notify_one();
             let _ = tokio::time::timeout_at(deadline.into(), gate.resume.notified()).await;
         }

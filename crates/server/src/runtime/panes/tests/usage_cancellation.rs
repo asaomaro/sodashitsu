@@ -180,3 +180,188 @@ async fn copilot_current_http_usage_reads_the_reported_uuid_and_following_append
     }
     f.finish().await;
 }
+
+fn usage_fixture(home: &std::path::Path, id: &str, total: u64) {
+    let directory = home.join(".copilot/session-state").join(id);
+    fs::create_dir_all(&directory).unwrap();
+    let first = json!({"type":"session.start","data":{"sessionId":id}});
+    let count = json!({"type":"session.usage_record","timestamp":"2026-11-21T05:00:00Z",
+        "data":{"usage":{"inputTokens":total,"outputTokens":0}},
+    });
+    fs::write(
+        directory.join("events.jsonl"),
+        format!("{first}\n{count}\n"),
+    )
+    .unwrap();
+}
+
+async fn copilot_report(f: &AgentHttpFixture, pane: Uuid, id: &str) {
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), pane).await;
+    invocation.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(id).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+}
+
+fn refusal(response: Value, code: &str) {
+    assert_eq!(response["error"], json!({"code":code}), "{response}");
+    assert!(response.get("result").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copilot_usage_ws_rechecks_report_during_io_and_run_before_publication() {
+    use super::pane_question_ws::Socket;
+    const A: &str = "f273b50f-f048-4947-81e0-68c86d4f239d";
+    const B: &str = "f273b50f-f048-4947-81e0-68c86d4f239e";
+    let f = AgentHttpFixture::new().await;
+    for (session, total) in [(A, 180), (B, 97)] {
+        usage_fixture(&f.root, session, total);
+    }
+    let reads = &f.server.shared.agent_usage;
+    reads.fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    copilot_report(&f, f.pane, A).await;
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let target = serde_json::to_value(f.target()).unwrap();
+    let initial = socket.call("agent_usage", Some(target.clone())).await;
+    let http: Value = f
+        .post("usage")
+        .json(&target)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(initial["result"], http);
+    assert_eq!(initial["result"]["usage"]["tokens"]["total"], 180);
+    let mut invalid = target.clone();
+    invalid["session_id"] = json!(B);
+    refusal(
+        socket.call("agent_usage", Some(invalid)).await,
+        "invalid_request",
+    );
+
+    let read = reads.read_fixture();
+    let pending = socket.send_call("agent_usage", Some(target.clone())).await;
+    timeout(QUICK, read.ready.notified()).await.unwrap();
+    copilot_report(&f, f.pane, B).await;
+    timeout(QUICK, read.exited.notified()).await.unwrap();
+    refusal(socket.reply(pending).await, "agent_changed");
+    timeout(QUICK, reads.wait_for_read_capacity())
+        .await
+        .unwrap();
+    let current = socket.call("agent_usage", Some(target.clone())).await;
+    assert_eq!(current["result"]["usage"]["tokens"]["total"], 97);
+
+    let publish = reads.publication_fixture();
+    let pending = socket.send_call("agent_usage", Some(target)).await;
+    timeout(QUICK, publish.ready.notified()).await.unwrap();
+    let stopped = f
+        .client
+        .post(format!("{}/api/v1/panes/{}/stop", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &socket.id)
+        .header("soda-run-id", f.run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), StatusCode::OK);
+    publish.resume.notify_one();
+    refusal(socket.reply(pending).await, "agent_changed");
+    socket.close().await;
+    f.finish().await;
+}
+
+async fn new_target(f: &AgentHttpFixture, name: &str) -> (Uuid, Value) {
+    let cwd = f.root.join(name);
+    fs::create_dir(&cwd).unwrap();
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":cwd,"shell":"/bin/cat"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let pane = created["pane_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    let current: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{pane}/status", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    (
+        pane,
+        json!({"workspace_id":created["workspace_id"],"pane_id":pane,"run_id":current["run_id"]}),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copilot_usage_ws_capacity_covers_two_distinct_active_records() {
+    use super::pane_question_ws::Socket;
+    let f = AgentHttpFixture::new().await;
+    let reads = &f.server.shared.agent_usage;
+    reads.fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut targets = Vec::new();
+    for number in 1..=3 {
+        let name = format!("usage-{number}");
+        let id = format!("00000000-0000-4000-8000-{number:012x}");
+        let (pane, target) = new_target(&f, &name).await;
+        usage_fixture(&f.root, &id, number);
+        copilot_report(&f, pane, &id).await;
+        targets.push(target);
+    }
+
+    let mut first = Socket::open(&f, &f.cookie).await;
+    let mut second = Socket::open(&f, &f.cookie).await;
+    let mut third = Socket::open(&f, &f.cookie).await;
+    let first_gate = reads.read_fixture();
+    first
+        .send_call("agent_usage", Some(targets[0].clone()))
+        .await;
+    timeout(QUICK, first_gate.ready.notified()).await.unwrap();
+    let second_gate = reads.read_fixture();
+    second
+        .send_call("agent_usage", Some(targets[1].clone()))
+        .await;
+    timeout(QUICK, second_gate.ready.notified()).await.unwrap();
+    refusal(
+        third.call("agent_usage", Some(targets[2].clone())).await,
+        "capacity",
+    );
+
+    first.close().await;
+    timeout(QUICK, first_gate.exited.notified()).await.unwrap();
+    let mut checked = false;
+    for _ in 0..10 {
+        let reply = third.call("agent_usage", Some(targets[2].clone())).await;
+        if let Some(value) = reply.get("result") {
+            assert_eq!(value["usage"]["tokens"]["total"], 3);
+            checked = true;
+            break;
+        }
+        refusal(reply, "capacity");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    assert!(
+        checked,
+        "the third record did not get the released physical slot"
+    );
+    second.close().await;
+    timeout(QUICK, second_gate.exited.notified()).await.unwrap();
+    third.close().await;
+    f.finish().await;
+}

@@ -300,6 +300,38 @@ struct Connection {
     events: tokio::sync::mpsc::Receiver<mux::Incoming>,
 }
 impl Connection {
+    async fn open_websocket(
+        &mut self,
+        realm: Uuid,
+    ) -> (
+        tokio_tungstenite::WebSocketStream<super::stream::MuxStream>,
+        Uuid,
+    ) {
+        use futures_util::StreamExt;
+        use serde_json::Value;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let stream = self.open(realm, ChannelKind::Ws).await;
+        let mut request = "ws://machine.invalid/api/v1/ws"
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
+        let (mut socket, upgrade) = tokio_tungstenite::client_async(request, stream)
+            .await
+            .unwrap();
+        assert_eq!(upgrade.status(), 101);
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(3), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let welcome: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+        assert_eq!(welcome["event"], "welcome");
+        let id = welcome["connection_id"].as_str().unwrap().parse().unwrap();
+        (socket, id)
+    }
+
     async fn event(&mut self) -> mux::Incoming {
         tokio::time::timeout(std::time::Duration::from_secs(5), self.events.recv())
             .await

@@ -11,3 +11,13 @@ assertion `left == right` failed
   left: 255
  right: 170
 ```
+
+## T3の対照試験
+
+機器のrealmとrunを残したまま、送信キューに入った利用状況の応答をBの物理送信前で止め、報告するセッションを交換した。物理送信で報告の照合を外すと旧WSへ返信ID 3が届いた。ガードを戻すと旧WSのID 3は届かず、同じ機器realmで現在の集計を取得した。
+
+```text
+assertion `left != right` failed: a retired B socket sent a protected usage result
+  left: Number(3)
+ right: 3
+```

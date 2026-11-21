@@ -1,4 +1,4 @@
-//! One pending read per live WebSocket. The record owner keeps the physical I/O.
+//! A live WebSocket reads the current pane conversation or its numeric usage.
 use super::*;
 use crate::runtime::{
     agent_usage,
@@ -7,8 +7,14 @@ use crate::runtime::{
     lifecycle::ConnectionGrant,
     panes::BindingScope,
 };
+use sodashitsu_agent_observation::Request as PaneRequest;
 use sodashitsu_protocol::agent_conversation::Request as ReadRequest;
 use tokio::sync::oneshot;
+
+enum Query {
+    Conversation(ReadRequest),
+    Usage,
+}
 
 pub(super) struct Pending {
     id: u32,
@@ -46,10 +52,16 @@ pub(super) fn start(
         return Err((id, Failure::Busy));
     }
     let deadline = agent_usage::deadline();
-    let request = request
-        .params
-        .and_then(|value| ReadRequest::parse(value).ok())
-        .ok_or((id, Failure::Invalid))?;
+    let params = request.params.ok_or((id, Failure::Invalid))?;
+    let (location, query) = if matches!(request.method, Method::AgentUsage) {
+        let location = PaneRequest::parse_value(params).map_err(|_| (id, Failure::Invalid))?;
+        (location, Query::Usage)
+    } else {
+        let request = ReadRequest::parse(params).map_err(|_| (id, Failure::Invalid))?;
+        let location = PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
+            .map_err(|_| (id, Failure::Invalid))?;
+        (location, Query::Conversation(request))
+    };
     let caller = shared
         .agents
         .caller(lease.secret())
@@ -61,28 +73,39 @@ pub(super) fn start(
     let (mut send, result) = oneshot::channel();
     tokio::spawn(async move {
         let read = async {
-            let observation = sodashitsu_agent_observation::Request::new(
-                request.workspace_id,
-                request.pane_id,
-                request.run_id,
-            )
-            .map_err(|_| Failure::Invalid)?;
-            let target = shared.agents.bind(caller, observation)?;
+            let target = shared.agents.bind(caller, location)?;
             let scope = shared
                 .panes
                 .conversation_scope(target, shared.actor.as_ref())
                 .await?;
-            let (page, scope) = shared
-                .agent_usage
-                .conversation(
-                    scope,
-                    request.engine,
-                    request.session_id,
-                    request.cursor,
-                    deadline,
-                )
-                .await?;
-            let encoded = page.encode(id).map_err(|_| Failure::Internal)?;
+            let (encoded, scope) = match query {
+                Query::Conversation(request) => {
+                    let (page, scope) = shared
+                        .agent_usage
+                        .conversation(
+                            scope,
+                            request.engine,
+                            request.session_id,
+                            request.cursor,
+                            deadline,
+                        )
+                        .await?;
+                    (page.encode(id), scope)
+                }
+                Query::Usage => {
+                    let (reading, scope) = shared.agent_usage.read_current(scope, deadline).await?;
+                    (
+                        reading.encode_reply(
+                            id,
+                            location.workspace_id(),
+                            location.pane_id(),
+                            location.run_id(),
+                        ),
+                        scope,
+                    )
+                }
+            };
+            let encoded = encoded.map_err(|_| Failure::Internal)?;
             Ok(Prepared {
                 encoded,
                 scope,
@@ -128,17 +151,19 @@ pub(super) async fn deliver(
         .before_publication(prepared.deadline)
         .await;
     wait_writer(socket, lease).await?;
-    let outcome =
-        prepared
-            .scope
-            .publish_report(&prepared.connection, prepared.attachment.as_ref(), || {
-                if Instant::now() >= prepared.deadline {
-                    return Err(Failure::Cancelled);
-                }
-                Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
-            });
-    match outcome {
-        Ok(Ok(())) => flush(socket, lease).await,
+    let authority = publication::Authority {
+        subject: publication::Subject::AgentReport,
+        scope: Arc::new(prepared.scope),
+        connection: prepared.connection,
+        actor: prepared.attachment,
+        deadline: prepared.deadline,
+    };
+    match publication::queue(socket, shared, authority, prepared.encoded) {
+        Ok(Ok(queued)) => {
+            #[cfg(test)]
+            shared.agent_usage.before_flush(prepared.deadline).await;
+            queued.flush(socket, lease).await
+        }
         Ok(Err(_)) => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
     }

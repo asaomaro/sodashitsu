@@ -20,7 +20,7 @@
       依存: T1
       AC: AC1, AC2, AC3
       点検: 4MiBの窓、1MiBの行上限、位置をまたぐ次の行、最初の256バイトより後ろの型、途中行の無変化と完結後1回加算を試す。各累計121、180、243、scanningの解除と限界でのpartialを確認する。512MiBちょうどの改行で完結する行を加算し、1バイトでも越える行は加算しない。交換17・短縮11・同一サイズ書き換え・検証印変更はいずれも先頭から再集計する。別開始ID・外部リンク・FD交換を拒否し、取消では最後に確定した位置と累計を保つ。64件を超える追加で破棄したキーを読み直しても二重加算せず、同一UUIDの並行要求には `capacity` を返す。
-- [ ] T3: 選択済み機器の通常WSに利用状況を結び、公開前に現在報告と接続を照合する。
+- [x] T3: 選択済み機器の通常WSに利用状況を結び、公開前に現在報告と接続を照合する。
       対象: `crates/server/src/runtime/ws/conversation.rs::{start,deliver}` と現在利用状況の新メソッド、 `crates/server/src/runtime/agent_usage.rs::Broker` と同ファイルの `read_fixture/publication_fixture`、`crates/server/src/runtime/panes/work_binding.rs::BindingScope::publish_report`。 [調査A4・A5](research.md#実装アンカー)
       依存: T2
       AC: AC3

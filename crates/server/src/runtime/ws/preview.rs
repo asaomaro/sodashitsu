@@ -184,6 +184,7 @@ pub(super) async fn deliver(
     }
     wait_writer(socket, lease).await?;
     let authority = publication::Authority {
+        subject: publication::Subject::Run,
         scope: prepared.scope,
         connection: prepared.connection,
         actor: prepared.attachment,

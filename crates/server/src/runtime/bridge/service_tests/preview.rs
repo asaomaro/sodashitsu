@@ -1,40 +1,13 @@
-use super::{Connection, Fixture};
-use crate::runtime::{bridge::stream::MuxStream, panes::PreviewTestPoint};
+use super::Fixture;
+use crate::runtime::panes::PreviewTestPoint;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sodashitsu_machines::control::{ChannelKind, Role};
 use std::time::Duration;
 use tokio::time::timeout;
-use tokio_tungstenite::{
-    WebSocketStream,
-    tungstenite::{Message, client::IntoClientRequest},
-};
-use uuid::Uuid;
+use tokio_tungstenite::tungstenite::Message;
 
 const WAIT: Duration = Duration::from_secs(3);
-
-async fn open(connection: &mut Connection, realm: Uuid) -> (WebSocketStream<MuxStream>, Uuid) {
-    let stream = connection.open(realm, ChannelKind::Ws).await;
-    let mut request = "ws://machine.invalid/api/v1/ws"
-        .into_client_request()
-        .unwrap();
-    request
-        .headers_mut()
-        .insert("sec-websocket-protocol", "soda.v1".parse().unwrap());
-    let (mut socket, upgrade) = tokio_tungstenite::client_async(request, stream)
-        .await
-        .unwrap();
-    assert_eq!(upgrade.status(), 101);
-    let frame = timeout(WAIT, socket.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let welcome: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
-    assert_eq!(welcome["event"], "welcome");
-    let id = welcome["connection_id"].as_str().unwrap().parse().unwrap();
-    (socket, id)
-}
 
 #[tokio::test]
 async fn preview_revoked_b_lease_does_not_flush_a_buffered_body() {
@@ -49,7 +22,7 @@ async fn preview_revoked_b_lease_does_not_flush_a_buffered_body() {
             .is_err()
     );
     let realm = connection.realm(Role::TerminalClient).await;
-    let (mut socket, lease) = open(&mut connection, realm.realm_id).await;
+    let (mut socket, lease) = connection.open_websocket(realm.realm_id).await;
     let f = &fixture.f;
     let port = if f.server.address().port() == 5173 {
         5174
@@ -91,7 +64,7 @@ async fn preview_revoked_b_lease_does_not_flush_a_buffered_body() {
     .unwrap();
 
     // Keep the same machine realm and physical connection after closing a WS.
-    let (mut witness, _) = open(&mut connection, realm.realm_id).await;
+    let (mut witness, _) = connection.open_websocket(realm.realm_id).await;
     let list = json!({
         "id": 2, "method": "preview_list",
         "params": {
@@ -133,7 +106,7 @@ async fn preview_b_discards_queued_mux_data_after_the_target_run_stops() {
     let ordinary = shared.clients.register(&shared.auth, f.secret()).unwrap();
     let mut connection = fixture.connection().await;
     let realm = connection.realm(Role::TerminalClient).await;
-    let (mut socket, _) = open(&mut connection, realm.realm_id).await;
+    let (mut socket, _) = connection.open_websocket(realm.realm_id).await;
     let (ready, resume) = shared.ws_output_test.pause();
     let request = json!({
         "id": 7, "method": "preview_list",
@@ -175,7 +148,7 @@ async fn preview_b_discards_queued_mux_data_after_the_target_run_stops() {
     .await
     .unwrap();
 
-    let (mut witness, _) = open(&mut connection, realm.realm_id).await;
+    let (mut witness, _) = connection.open_websocket(realm.realm_id).await;
     witness
         .send(Message::Text(request.to_string().into()))
         .await

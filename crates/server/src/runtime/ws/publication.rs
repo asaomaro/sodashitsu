@@ -16,7 +16,13 @@ use std::{
     time::Instant,
 };
 
+pub(super) enum Subject {
+    Run,
+    AgentReport,
+}
+
 pub(super) struct Authority {
+    pub(super) subject: Subject,
     pub(super) scope: Arc<BindingScope>,
     pub(super) connection: ConnectionGrant,
     pub(super) actor: Option<WeakActor>,
@@ -31,8 +37,15 @@ impl Authority {
             }
             Ok(effect())
         };
-        self.scope
-            .publish_run(&self.connection, self.actor.as_ref(), effect)
+        match self.subject {
+            Subject::Run => self
+                .scope
+                .publish_run(&self.connection, self.actor.as_ref(), effect),
+            Subject::AgentReport => {
+                self.scope
+                    .publish_report(&self.connection, self.actor.as_ref(), effect)
+            }
+        }
     }
 }
 

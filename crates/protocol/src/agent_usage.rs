@@ -189,6 +189,21 @@ pub struct Reading {
 
 impl Reading {
     pub fn encode(self, workspace: Uuid, pane: Uuid, run: Uuid) -> Result<String, wire::Error> {
+        encode(&self.value(workspace, pane, run)?, 6)
+    }
+
+    pub fn encode_reply(
+        self,
+        id: u32,
+        workspace: Uuid,
+        pane: Uuid,
+        run: Uuid,
+    ) -> Result<String, wire::Error> {
+        let reading = self.value(workspace, pane, run)?;
+        encode(&json!({"id":id,"result":reading}), 7)
+    }
+
+    fn value(self, workspace: Uuid, pane: Uuid, run: Uuid) -> Result<Value, wire::Error> {
         if [workspace, pane, run].iter().any(Uuid::is_nil) {
             return Err(wire::Error::InvalidJson);
         }
@@ -218,16 +233,20 @@ impl Reading {
             result["scanning"] = json!(scanning);
             result["updates_stopped"] = json!(updates_stopped);
         }
-        wire::encode(
-            &result,
-            Limits {
-                input_bytes: REPLY_BYTES,
-                output_bytes: REPLY_BYTES,
-                max_depth: 6,
-                max_nodes: 64,
-            },
-        )
+        Ok(result)
     }
+}
+
+fn encode(value: &Value, max_depth: usize) -> Result<String, wire::Error> {
+    wire::encode(
+        value,
+        Limits {
+            input_bytes: REPLY_BYTES,
+            output_bytes: REPLY_BYTES,
+            max_depth,
+            max_nodes: 64,
+        },
+    )
 }
 
 #[cfg(test)]
