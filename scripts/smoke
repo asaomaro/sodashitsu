@@ -13,6 +13,25 @@ soda_target=${CARGO_TARGET_DIR:-"$PWD/target"}
 case "$soda_target" in /*) ;; *) soda_target="$PWD/$soda_target" ;; esac
 # Current native acceptance has no frozen-source oracle.
 case "${1:-}" in
+  --preview-helper)
+    pnpm --dir web exec vitest run tests/client.test.ts
+    pnpm --dir web build
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json web_preview
+    "$soda_cargo" test --release --locked --quiet -p sodactl --bin sodactl
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_ -- --test-threads=4
+    soda_preview_test=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --no-run --message-format=json |
+      python3 -c 'import json, sys
+for line in sys.stdin:
+    event = json.loads(line)
+    if event.get("reason") == "compiler-artifact" and event["target"]["name"] == "sodashitsu_server" and event.get("executable"):
+        print(event["executable"])')
+    test -x "$soda_preview_test"
+    SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
+      SODA_PREVIEW_TEST_BACKEND="$soda_preview_test" \
+      pnpm --dir web exec playwright test --config playwright.machine.config.ts --grep 'served Vue .*preview'
+    exit 0
+    ;;
   --notification-state)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json notifications::
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib reports::notification_ -- --test-threads=4

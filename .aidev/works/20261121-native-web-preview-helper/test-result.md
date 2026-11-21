@@ -91,3 +91,9 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 ```
 
 修正後のCLI試験68件が成功した。不正IPv6と不正な形式・範囲のポートを拒否してready行を出さない。初回の応答喪失で0件、更新拒否では最初のready行1件だけ、再送なし。管理WSを共有する既存のhandoffも同じ試験群で成功した。ログは `/tmp/soda-native-preview-helper-t4-r2.log`。
+
+## T5 · 実Chromium・配布CLI・物理OpenSSH
+
+隔離した両機器と実PTY、配布モードの `soda` と `sodactl`、実Chromiumを使用した。ChromiumのDevToolsでWebSocket upgrade時のOriginを観測し、別ログインで起動したCLIの応答とA/Bそれぞれで照合した。Bの内部HTTPのURLはAのOriginと異なる。CLIなし・接続中・SIGTERM後の未接続を画面から確認した。認証失敗、Aの表示先をBで指定、二重接続はready行無し。SIGTERMでは成功行を追加せずstderrも空で終了0だった。
+
+B側の成功をエンコードした時点で一時停止し、別のブラウザーWSから接続済みを読んで確定を確認した。物理muxの送出で停止して実SSHを終了させた。CLIは終了1でready無し、旧scopeのupgradeと新scopeからの旧表示先・旧ヘルパーIDの利用を拒否した。新しい表示先とヘルパーは別ID、Aの両IDは維持。A/Bに登録した監視アプリへの接続は0件。既存の表示許可のChromium試験も成功した。ログは `/tmp/soda-native-preview-helper-chromium-r2.log` と `/tmp/soda-native-preview-helper-release-development.log`。初回のfixture起動でPythonのモジュール名とローカル変数が同名だったため、試験内の変数を改名し、同じ配布版で実行して成功した。

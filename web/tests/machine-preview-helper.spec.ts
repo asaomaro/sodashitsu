@@ -1,0 +1,250 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { access, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { binary, root } from './harness';
+
+interface Target { workspace_id: string; pane_id: string; run_id: string }
+interface Helper { status: string; viewer_id: string; helper_id: string; origin: string; target: Target }
+interface Fixture {
+  url: string;
+  token: string;
+  machine: string;
+  internalB: string;
+  gates: string;
+  aWorkspace: string;
+  workspace: string;
+  aPane: string;
+  bPane: string;
+  aRun: string;
+  bRun: string;
+  ports: { A: number; B: number };
+}
+
+function onExit(child: ChildProcess): Promise<number | null> {
+  return new Promise((resolve, reject) => {
+    child.once('exit', resolve);
+    child.once('error', reject);
+  });
+}
+
+async function observeUpgrade(context: BrowserContext, page: Page) {
+  const devtools = await context.newCDPSession(page);
+  const urls = new Map<string, string>();
+  const origins = new Map<string, string>();
+  devtools.on('Network.webSocketCreated', ({ requestId, url }) => urls.set(requestId, url));
+  devtools.on('Network.webSocketWillSendHandshakeRequest', ({ requestId, request }) => {
+    const origin = Object.entries(request.headers).find(([key]) => key.toLowerCase() === 'origin')?.[1];
+    const url = urls.get(requestId);
+    if (url && typeof origin === 'string') origins.set(url, origin);
+  });
+  await devtools.send('Network.enable');
+  return origins;
+}
+
+const panel = (page: Page) => page.getByRole('region', { name: 'Webプレビューの表示許可' });
+const open = (page: Page) => page.getByRole('button', { name: 'Webプレビュー', exact: true });
+const badge = (page: Page) => panel(page).getByRole('status');
+
+async function permit(page: Page): Promise<string> {
+  await open(page).click();
+  await panel(page).getByRole('button', { name: 'このペインでの表示を許可' }).click();
+  await expect(badge(page)).toContainText('ヘルパー未接続');
+  return (await panel(page).locator('code').innerText()).trim();
+}
+
+async function request(page: Page, socketUrl: string, method: string, params: unknown) {
+  return page.evaluate(({ socketUrl, method, params }) => new Promise<{ result?: unknown; error?: { code: string } }>((resolve, reject) => {
+    const socket = new WebSocket(socketUrl, 'soda.v1');
+    const deadline = setTimeout(() => { socket.close(); reject(new Error('WebSocket fixture request timed out')); }, 3500);
+    socket.onmessage = event => {
+      const reply = JSON.parse(String(event.data));
+      if (reply.event === 'welcome') socket.send(JSON.stringify({ id: 1, method, params }));
+      if (reply.id === 1) { clearTimeout(deadline); socket.close(); resolve(reply); }
+    };
+    socket.onerror = () => { clearTimeout(deadline); reject(new Error('fixture WebSocket failed')); };
+  }), { socketUrl, method, params });
+}
+
+test('served Vue pairs the browser PC helper with the current OpenSSH preview viewer', async ({ browser }) => {
+  const instrumented = process.env.SODA_PREVIEW_TEST_BACKEND;
+  test.skip(!instrumented, 'requires isolated physical-write gates');
+  const backend = spawn('/usr/bin/python3', [join(root, 'scripts/machine_question_fixture.py'), binary, instrumented!], {
+    cwd: root,
+    env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SODA_TEST_PYTHONPATH: process.env.SODA_TEST_PYTHONPATH ?? '' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  backend.stdin.on('error', () => {});
+  let backendErrors = '';
+  backend.stderr.on('data', text => { backendErrors += String(text); });
+  const exited = onExit(backend);
+  const lines = createInterface({ input: backend.stdout });
+  const ready = new Promise<Fixture>((resolve, reject) => {
+    lines.once('line', line => {
+      try { resolve(JSON.parse(line) as Fixture); } catch { reject(new Error('invalid preview readiness')); }
+    });
+    void exited.then(() => reject(new Error(`preview fixture exited before readiness ${backendErrors}`)), reject);
+  });
+  const context = await browser.newContext();
+  const processes: ChildProcess[] = [];
+  let complete = false;
+  try {
+    const fixture = await ready;
+    const executable = process.env.SODA_TEST_SODACTL_BIN ?? join(root, 'target/release/sodactl');
+    const asset = await fetch(fixture.url + '/assets/app.js', { signal: AbortSignal.timeout(8000) });
+    expect(asset.ok).toBe(true);
+    expect(Buffer.from(await asset.arrayBuffer()).equals(await readFile(join(root, 'web/dist/assets/app.js')))).toBe(true);
+    const login = await fetch(fixture.url + '/api/v1/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: fixture.token }),
+    });
+    expect(login.status).toBe(200);
+    const session = login.headers.get('set-cookie')?.match(/^soda_rust_session=([^;]+)/)?.[1];
+    expect(session?.length).toBe(43);
+
+    function helper(viewer: string, remote = false, key = session!) {
+      const args = ['preview', 'helper', '--url', fixture.url, '--viewer', viewer];
+      if (remote) args.push('--machine', fixture.machine);
+      const process = spawn(executable, args, {
+        cwd: fixture.gates, env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SODA_SESSION: key }, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      processes.push(process);
+      let output = '', errors = '';
+      process.stdout.on('data', chunk => { output += String(chunk); });
+      process.stderr.on('data', chunk => { errors += String(chunk); });
+      const ended = new Promise<number | null>((resolve, reject) => {
+        process.once('close', resolve);
+        process.once('error', reject);
+      });
+      return {
+        output: () => output,
+        errors: () => errors,
+        ended,
+        stop: () => process.kill('SIGTERM'),
+        async ready(): Promise<Helper> {
+          await expect.poll(() => output.trim(), { message: 'native helper emits its first ready line' }).toMatch(/^\{.*\}$/s);
+          return JSON.parse(output) as Helper;
+        },
+      };
+    }
+
+    const a = await context.newPage(), b = await context.newPage();
+    const aOrigins = await observeUpgrade(context, a), bOrigins = await observeUpgrade(context, b);
+    await a.goto(fixture.url);
+    await a.getByLabel('ログイントークン').fill(fixture.token);
+    await a.getByRole('button', { name: 'ログイン', exact: true }).click();
+    await expect(a.locator('.connection')).toHaveText('接続済み');
+    const cookie = (await context.cookies()).find(row => row.name === 'soda_rust_session');
+    expect(cookie?.value).toBeDefined();
+    expect(cookie?.value).not.toBe(session);
+    await b.goto(fixture.url);
+    await expect(b.locator('.connection')).toHaveText('接続済み');
+    await a.clock.install();
+    await b.clock.install();
+    const picker = b.getByRole('dialog', { name: '接続先を切り替える' });
+    await b.locator('[data-machine-picker]').click();
+    const machines = picker.getByLabel('接続先', { exact: true });
+    await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
+    await machines.selectOption(fixture.machine);
+    await picker.getByLabel('ワークスペース', { exact: true }).selectOption(fixture.workspace);
+    await picker.getByRole('button', { name: '切り替える', exact: true }).click();
+    await expect(b.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
+
+    const targetA = { workspace_id: fixture.aWorkspace, pane_id: fixture.aPane, run_id: fixture.aRun };
+    const targetB = { workspace_id: fixture.workspace, pane_id: fixture.bPane, run_id: fixture.bRun };
+    const remoteUrl = () => [...bOrigins.keys()].filter(url => url.includes('/machine-channels/')).at(-1);
+    const localUrl = () => [...aOrigins.keys()].find(url => new URL(url).pathname === '/api/v1/ws');
+    const localViewer = await permit(a), oldViewer = await permit(b);
+    await expect.poll(localUrl).toBeDefined();
+    await expect.poll(remoteUrl).toBeDefined();
+    const oldUrl = remoteUrl()!;
+    for (const [page, route, target, port] of [[a, localUrl()!, targetA, fixture.ports.A], [b, oldUrl, targetB, fixture.ports.B]] as const) {
+      const registered = await request(page, route, 'preview_register', { ...target, name: 'Observed app', port });
+      expect(registered.error).toBeUndefined();
+      expect(registered.result).toBeDefined();
+    }
+    const unauthorized = helper(localViewer, false, 'A'.repeat(43));
+    await expect(unauthorized.ended).resolves.toBe(3);
+    expect(unauthorized.output()).toBe('');
+    const wrong = helper(localViewer, true);
+    await expect(wrong.ended).resolves.toBe(1);
+    expect(wrong.output()).toBe('');
+    expect(wrong.errors()).toContain('preview_not_found');
+    const liveA = helper(localViewer), firstB = helper(oldViewer, true);
+    const [aReady, bReady] = await Promise.all([liveA.ready(), firstB.ready()]);
+    expect(aReady).toEqual({ status: 'helper_ready', viewer_id: localViewer, helper_id: expect.any(String), origin: aOrigins.get(localUrl()!), target: targetA });
+    expect(bReady).toEqual({ status: 'helper_ready', viewer_id: oldViewer, helper_id: expect.any(String), origin: bOrigins.get(oldUrl), target: targetB });
+    expect(bReady.origin).not.toBe(fixture.internalB);
+    await a.clock.fastForward(30_000);
+    await b.clock.fastForward(30_000);
+    await expect(badge(a)).toContainText('ヘルパー接続中');
+    await expect(badge(b)).toContainText('ヘルパー接続中');
+    const occupied = helper(oldViewer, true);
+    await expect(occupied.ended).resolves.toBe(1);
+    expect(occupied.errors()).toContain('preview_busy');
+    expect(occupied.output()).toBe('');
+    firstB.stop();
+    await expect(firstB.ended).resolves.toBe(0);
+    expect(firstB.errors()).toBe('');
+    expect(firstB.output().trim().split('\n')).toHaveLength(1);
+    await b.clock.fastForward(30_000);
+    await expect(badge(b)).toContainText('ヘルパー未接続');
+
+    const mark = (name: string) => writeFile(join(fixture.gates, name), '');
+    const reached = (name: string) => expect.poll(async () => {
+      try { await access(join(fixture.gates, name)); return true; } catch { return false; }
+    }, { intervals: [10, 20, 30], timeout: 2200, message: `isolated fixture reached ${name}` }).toBe(true);
+    await mark('arm-helper');
+    await reached('armed-helper');
+    const cut = helper(oldViewer, true);
+    await reached('assigned-helper');
+    await b.clock.fastForward(30_000);
+    await expect(badge(b)).toContainText('ヘルパー接続中', { timeout: 1600 });
+    expect(cut.output()).toBe('');
+    await mark('arm-wire');
+    await reached('ready-wire');
+    backend.stdin.write(JSON.stringify({ action: 'disconnect' }) + '\n');
+    await reached('ended-wire');
+    await expect(cut.ended).resolves.toBe(1);
+    expect(cut.output()).toBe('');
+
+    const stale = await b.request.get(fixture.url + new URL(oldUrl).pathname, {
+      headers: { Origin: fixture.url, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==', 'Sec-WebSocket-Protocol': 'soda.v1' }, timeout: 4000,
+    });
+    expect([401, 404, 409]).toContain(stale.status());
+    await expect(open(b)).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(remoteUrl).not.toBe(oldUrl);
+    const freshViewer = await permit(b);
+    expect(freshViewer).not.toBe(oldViewer);
+    const freshUrl = remoteUrl()!;
+    const expired = await request(b, freshUrl, 'preview_helper_renew', { viewer_id: oldViewer, helper_id: bReady.helper_id });
+    expect(expired.error).toEqual({ code: 'preview_not_found' });
+    const renewedOld = helper(oldViewer, true);
+    await expect(renewedOld.ended).resolves.toBe(1);
+    expect(renewedOld.errors()).toContain('preview_not_found');
+    const next = helper(freshViewer, true);
+    const nextReady = await next.ready();
+    expect(nextReady.viewer_id).toBe(freshViewer);
+    expect(nextReady.helper_id).not.toBe(bReady.helper_id);
+    expect(nextReady.origin).toBe(bOrigins.get(freshUrl));
+    await a.clock.fastForward(30_000);
+    await expect(panel(a).locator('code')).toHaveText(localViewer);
+    await expect(badge(a)).toContainText('ヘルパー接続中');
+    expect(JSON.parse(liveA.output()).helper_id).toBe(aReady.helper_id);
+    next.stop();
+    liveA.stop();
+    await expect(next.ended).resolves.toBe(0);
+    await expect(liveA.ended).resolves.toBe(0);
+    complete = true;
+  } finally {
+    for (const process of processes) if (process.exitCode === null) process.kill('SIGTERM');
+    await context.close();
+    if (complete) backend.stdin.write(JSON.stringify({ action: 'stop' }) + '\n');
+    else backend.kill('SIGTERM');
+    backend.stdin.end();
+    const code = await exited;
+    lines.close();
+    if (complete) expect(code, backendErrors).toBe(0);
+  }
+});

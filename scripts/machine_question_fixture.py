@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import signal
+import select
+import socket
 import sys
 import tempfile
 import threading
@@ -59,7 +61,21 @@ def main():
             directory.mkdir(mode=0o700)
         env = {'HOME': str(root), 'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
         bstate = root / 'B'
-        b, burl, btoken = stack.enter_context(ssh.server(bstate, env, directories['B']))
+        helper_backend = sys.argv[2] if len(sys.argv) > 2 else None
+        monitored = {}
+        if helper_backend:
+            from smoke_agent_history import instrumented_backend
+            (root / 'helper-fixture').touch()
+            for target in ('A', 'B'):
+                listener = stack.enter_context(socket.socket())
+                listener.bind(('127.0.0.1', 0))
+                listener.listen()
+                monitored[target] = listener
+            b, burl, btoken = stack.enter_context(instrumented_backend(
+                Path(helper_backend).resolve(strict=True), root, env, directories['B'], 'preview',
+            ))
+        else:
+            b, burl, btoken = stack.enter_context(ssh.server(bstate, env, directories['B']))
         bterminal, bpane, brun, bworkspace = workspace(stack, burl, btoken, directories['B'])
         instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
         peer = ssh.Peer(root, bstate, instance)
@@ -69,23 +85,27 @@ def main():
         astate = root / 'A'
         machines = json.loads(ssh.catalog(astate, bstate))['machines']
         a, url, token = stack.enter_context(ssh.server(astate, ssh.ssh_environment(root, env, peer), directories['A']))
-        aterminal, apane, arun, _ = workspace(stack, url, token, directories['A'])
+        aterminal, apane, arun, aworkspace = workspace(stack, url, token, directories['A'])
         ssh.until(lambda: any(trace.roundtrip for trace in peer.traces) or peer.errors, 24)
         assert not peer.errors and peer.executions == 1
-        print(json.dumps({'url': url, 'token': token, 'machine': machines[0]['id'],
-                          'workspace': bworkspace, 'aPane': apane, 'bPane': bpane,
-                          'aDirectory': str(directories['A']), 'bDirectory': str(directories['B'])}), flush=True)
+        ready = {'url': url, 'token': token, 'machine': machines[0]['id'],
+                 'workspace': bworkspace, 'aPane': apane, 'bPane': bpane,
+                 'aDirectory': str(directories['A']), 'bDirectory': str(directories['B'])}
+        if helper_backend:
+            ready.update(gates=str(root), internalB=burl, aRun=arun, bRun=brun, aWorkspace=aworkspace,
+                         ports={target: listener.getsockname()[1] for target, listener in monitored.items()})
+        print(json.dumps(ready), flush=True)
         for line in sys.stdin:
             command = json.loads(line)
             action = command['action']
             if action == 'run':
                 target = command['target']
                 script = str(uuid.UUID(command['script'])) + '.sh'
-                socket, pane, run = (aterminal, apane, arun) if target == 'A' else (bterminal, bpane, brun)
+                terminal, pane, run = (aterminal, apane, arun) if target == 'A' else (bterminal, bpane, brun)
                 assert target in directories and (directories[target] / script).is_file()
                 if 'run' in command:
                     run = str(uuid.UUID(command['run']))
-                assert socket.input(pane, run, ('./' + script + '\n').encode())['accepted_bytes'] > 0
+                assert terminal.input(pane, run, ('./' + script + '\n').encode())['accepted_bytes'] > 0
             elif action == 'disconnect':
                 count = len(peer.traces)
                 peer.transports[-1].close()
@@ -101,7 +121,10 @@ def main():
         ssh.stop_a(a)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
-        ssh.stop_a(b)
+        if helper_backend:
+            assert not select.select(list(monitored.values()), [], [], 0)[0], 'helper contacted an app port'
+        else:
+            ssh.stop_a(b)
 
 
 if __name__ == '__main__':

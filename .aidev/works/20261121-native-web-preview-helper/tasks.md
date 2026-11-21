@@ -22,7 +22,7 @@
       依存: T3
       AC: AC1, AC2, AC3
       CLIの引数・管理TLS/既存資格・JSONを検証する。初回応答喪失はstdout 0件・終了1、成功後の更新拒否はstdout 1件・終了1、シグナル終了は成功行の追加なし・stderr空・終了0。初回と動作中の接続喪失を自動再送しないことを確認する。10秒ごとの更新には元のIDを指定する。既存の画面を更新し、表示許可の成功と解除、接続・未接続、元画面の結果を次へ転用しない動作を確かめる。タスクの独立点検はCLIプロトコルと認証経路に限定し、表示は全体のcrossで観察する。
-- [ ] T5 · 隔離配布版で実Chromium、ブラウザーPCのCLI、実OpenSSHを検証する。
+- [x] T5 · 隔離配布版で実Chromium、ブラウザーPCのCLI、実OpenSSHを検証する。
       対象は `scripts/smoke --preview-helper`、`scripts/machine_question_fixture.py`、`web/tests/machine-pane-questions.spec.ts` の表示許可フィクスチャ、利用文書。 [A1・A2・A3](research.md#実装と検証のアンカー)
       依存: T2, T3, T4
       AC: AC1, AC2, AC3
