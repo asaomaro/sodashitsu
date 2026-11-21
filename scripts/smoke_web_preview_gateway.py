@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import select
+from signal import SIGCONT, SIGSTOP
 import socket
 import subprocess
 import sys
@@ -73,6 +74,16 @@ class App(BaseHTTPRequestHandler):
     def do_GET(self):
         self.record()
         if self.path == "/":
+            try:
+                mode = self.server.documents.get_nowait()
+            except Empty:
+                mode = None
+            if mode == "hold":
+                self.server.document_started.set()
+                assert self.server.document_release.wait(10), "the fixture never released the document"
+            elif mode == "fail":
+                self.close_connection = True
+                return
             self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html")
         elif self.path == "/events":
             self.events()
@@ -125,12 +136,14 @@ def application():
         server.requests, server.upgrades, server.closed = Queue(), Queue(), Queue()
         server.extra_upgrades, server.extra_closed = Queue(), Queue()
         server.send_final = Event()
+        server.documents, server.document_started, server.document_release = Queue(), Event(), Event()
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             yield server
         finally:
             server.send_final.set()
+            server.document_release.set()
             server.shutdown()
             thread.join(3)
             assert not thread.is_alive()
@@ -144,11 +157,13 @@ def packet(stream, timeout):
 
 
 @contextmanager
-def chromium(root):
+def chromium(root, management=None):
     directory = Path(__file__).resolve().parents[1]
     browser_cache = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
     env = dict(HOME=str(root), PATH="/usr/bin:/bin", LANG="C.UTF-8", TMPDIR=str(root),
                PLAYWRIGHT_BROWSERS_PATH=browser_cache)
+    if management:
+        env["SODA_PREVIEW_BROWSER_ORIGIN"] = management
     with subprocess.Popen(
         ["/usr/bin/node", str(directory / "web/tests/preview-gateway-browser.mjs")],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
@@ -156,11 +171,23 @@ def chromium(root):
         def send(operation, **args):
             child.stdin.write(json.dumps(dict(args, operation=operation)).encode() + b"\n")
             child.stdin.flush()
-            observed = packet(child.stdout, 30 if operation == "pressure" else 15)
-            assert observed == {"ok": True}, observed
-        yield send
-        child.stdin.close()
-        assert child.wait(timeout=10) == 0, "Chromium fixture ended unexpectedly"
+            observed = packet(child.stdout, 40 if operation == "vueDenied" else 30 if operation == "pressure" else 15)
+            assert observed.pop("ok"), observed
+            return observed
+        try:
+            yield send
+        except BaseException:
+            if child.poll() is None:
+                child.terminate()
+            raise
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        assert child.returncode == 0, "Chromium fixture ended unexpectedly"
 
 
 @contextmanager
@@ -343,7 +370,83 @@ def terminal_observer(terminal, target):
             failed.result()
 
 
-def main(soda, cli, backend=None):
+def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
+                b_target, b_app, machine, peer, spare):
+    cookie = login(a_url, a_token)
+    through = stack.enter_context(chromium(root, a_url))
+    viewer = through("vuePermit", key="a", management=a_url, session=cookie, pane=a_target["pane_id"])["viewer"]
+    local = stack.enter_context(helper(cli, a_url, viewer, login(a_url, a_token), env))
+    through("vueRegister", key="a", name="Vue app A", port=a_app.server_port)
+
+    local.send_signal(SIGSTOP)
+    try:
+        through("vueClick", key="a", name="Vue app A")
+        through("vueClose", key="a", prepared=True)
+        assert a_app.requests.qsize() == 0
+    finally:
+        local.send_signal(SIGCONT)
+
+    a_app.documents.put("fail")
+    through("vueTrapBootstrap", key="a")
+    through("vueClick", key="a", name="Vue app A")
+    through("vueForeignSignals", key="a")
+    through("vueBroken", key="a")
+    through("vueClose", key="a")
+
+    a_app.documents.put("hold")
+    through("vueClick", key="a", name="Vue app A")
+    assert a_app.document_started.wait(8), "the actual browser did not open the real App"
+    through("vueHeld", key="a")
+    a_app.document_release.set()
+    through("vueReady", key="a")
+    a_args = dict(key="a", action="echo", binary=False)
+    through("ws", key="a", action="start")
+    addr_a = a_app.upgrades.get(timeout=3)
+    through("vueHide", key="a", visible=False, pane=spare["pane_id"])
+    through("ws", **a_args, message="same A socket while hidden")
+    through("vueHide", key="a", visible=True, pane=a_target["pane_id"])
+    through("ws", **a_args, message="same A socket after restoring")
+    assert a_app.upgrades.empty() and a_app.closed.empty()
+
+    remote = through("vuePermit", key="b", management=a_url, session=cookie, pane=b_target["pane_id"],
+                     machine=machine, workspace=b_target["workspace_id"])["viewer"]
+    stack.enter_context(helper(cli, a_url, remote, login(a_url, a_token), env, machine))
+    through("vueRegister", key="b", name="Vue app B", port=b_app.server_port)
+    through("vueOpen", key="b", name="Vue app B")
+    through("ws", key="b", action="start")
+    addr_b = b_app.upgrades.get(timeout=3)
+    through("vuePty", key="a", marker="A_VUE_BEFORE_CUT", target=a_target)
+    peer.transports[-1].close()
+    assert b_app.closed.get(timeout=8) == addr_b
+    through("vueRemoved", key="b")
+    through("ws", **a_args, message="A after physical cut")
+    through("vuePty", key="a", marker="A_VUE_AFTER_CUT", target=a_target)
+    assert a_app.upgrades.empty() and a_app.closed.empty()
+
+    through("vueClose", key="a", ready=True)
+    assert a_app.closed.get(timeout=8) == addr_a
+    through("vueOpen", key="a", name="Vue app A")
+    through("ws", key="a", action="start")
+    addr = a_app.upgrades.get(timeout=3)
+    through("vueHide", key="a", visible=False, pane=spare["pane_id"])
+    selected = next(app for app in a_cli("list")["apps"] if app["name"] == "Vue app A")
+    a_cli("stop", selected["id"])
+    through("vueRevokeWhileSwitching", key="a", originalPane=a_target["pane_id"], otherPane=spare["pane_id"])
+    assert a_app.closed.get(timeout=8) == addr
+
+    denied = through("vuePermit", key="denied", management=a_url, session=cookie,
+                     pane=a_target["pane_id"], permission="denied")["viewer"]
+    stack.enter_context(helper(cli, a_url, denied, login(a_url, a_token), env))
+    through("vueRegister", key="denied", name="Denied preview", port=a_app.server_port)
+    before = a_app.requests.qsize()
+    through("vueClick", key="denied", name="Denied preview")
+    through("vueDenied", key="denied")
+    assert a_app.requests.qsize() == before, "permission denial reached the upstream app"
+    assert not peer.errors, peer.errors
+    print("preview Vue smoke: bound DOM and WS, denied loopback, abort, hidden view keeps its socket until revoked, real B SSH cut leaves browser A and its PTY live")
+
+
+def main(soda, cli, backend=None, *, vue=False):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -373,10 +476,18 @@ def main(soda, cli, backend=None):
             a_state, ssh.ssh_environment(root, env, peer), work_a,
         ))
         a_term, a_target = pane(stack, a_url, a_token, work_a)
-        a_reg = cli_in_pane(cli, a_term, a_target, work_a)(
+        a_cli = cli_in_pane(cli, a_term, a_target, work_a)
+        a_reg = a_cli(
             "register", "--name", "Gateway A", "--port", str(a_app.server_port),
         )["app"]
         a_cookie = login(a_url, a_token)
+        if vue:
+            spare_work = root / "spare"
+            spare_work.mkdir(mode=0o700)
+            _, spare = pane(stack, a_url, a_token, spare_work)
+            vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
+                        b_target, b_app, machine, peer, spare)
+            return
         request_a, viewer_a, _ = members(stack, a_url, a_cookie)
         view_a = call(viewer_a, "preview_watch", dict(a_target, view_id=str(uuid4())))["viewer_id"]
         stack.enter_context(helper(cli, a_url, view_a, login(a_url, a_token), env))
@@ -456,4 +567,8 @@ def main(soda, cli, backend=None):
 
 
 if __name__ == "__main__":
-    main(*(str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:]))
+    args = sys.argv[1:]
+    vue = "--vue" in args
+    if vue:
+        args.remove("--vue")
+    main(*(str(Path(arg).resolve(strict=True)) for arg in args), vue=vue)

@@ -22,7 +22,7 @@
       依存: T1, T3
       AC: AC1, AC2, AC3, AC4
       候補の登録と選択・開く・閉じる操作を追加する。現行のiframeの認可・ロード・同じUUIDの読取りを揃え、先に受理しない。非表示から復帰して同じiframeを使う。他のHTMLのCSP、別Origin・別Window、ネットワーク権限拒否時のUIと後始末を独立点検する。Vueの配布アセットを再生成する。
-- [ ] T5 · 実管理Vue・Chromiumと実OpenSSHで表示を観測する。
+- [x] T5 · 実管理Vue・Chromiumと実OpenSSHで表示を観測する。
       対象: `web/tests/machine-preview-helper.spec.ts`、`web/tests/preview-gateway-browser.mjs`、`scripts/smoke` / 調査 R5
       依存: T2, T3, T4
       AC: AC1, AC2, AC3, AC4

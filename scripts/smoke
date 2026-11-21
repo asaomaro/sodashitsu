@@ -83,12 +83,25 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_export.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
-  --preview-gateway)
+  --preview-gateway|--preview-vue)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json web_preview
     "$soda_cargo" test --release --locked --quiet -p sodactl --bin sodactl
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_ -- --test-threads=4
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
-    python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    if [ "$1" = --preview-vue ]; then
+      "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib runtime::assets::tests -- --test-threads=4
+      soda_preview_fixture=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --no-run --message-format=json |
+        python3 -c 'import json, sys
+for line in sys.stdin:
+    event = json.loads(line)
+    if event.get("reason") == "compiler-artifact" and event["target"]["name"] == "sodashitsu_server" and event.get("executable"):
+        print(event["executable"])')
+      test -x "$soda_preview_fixture"
+      python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_preview_fixture"
+      python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" --vue
+    else
+      python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    fi
     exit 0
     ;;
   --agent-session-import|--agent-session-install|--agent-session-handoff|--web-preview-registration|--preview-http|--preview-app-ws)

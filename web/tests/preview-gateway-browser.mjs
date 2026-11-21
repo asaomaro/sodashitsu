@@ -4,7 +4,9 @@ import { request as httpRequest } from "node:http";
 import { createInterface } from "node:readline";
 import { chromium } from "@playwright/test";
 
-const browser = await chromium.launch();
+const managementOrigin = process.env.SODA_PREVIEW_BROWSER_ORIGIN;
+const publicSpace = managementOrigin && new URL(managementOrigin).host;
+const browser = await chromium.launch(publicSpace ? { args: [`--ip-address-space-overrides=${publicSpace}=public`] } : {});
 const context = await browser.newContext();
 const views = new Map();
 const trace = [];
@@ -237,18 +239,286 @@ async function denyOtherOrigin({ key, management }) {
   }
 }
 
-const actions = { open, post, sse, ws, pressure, denyOtherOrigin };
+async function vuePermit({ key, management, session, machine, workspace, pane, permission = 'granted' }) {
+  const currentContext = permission === 'denied' ? await browser.newContext() : context;
+  if (session) {
+    const separator = session.indexOf('=');
+    await currentContext.addCookies([{
+      name: session.slice(0, separator), value: session.slice(separator + 1), url: management, httpOnly: true, sameSite: 'Strict',
+    }]);
+  }
+  const page = await currentContext.newPage();
+  if (publicSpace) {
+    const devtools = await currentContext.newCDPSession(page);
+    const { targetInfo } = await devtools.send('Target.getTargetInfo');
+    await devtools.send('Browser.setPermission', {
+      permission: { name: 'loopback-network' }, setting: permission, origin: management,
+      browserContextId: targetInfo.browserContextId,
+    });
+    trace.push('set loopback permission');
+  }
+  const messages = [], responses = [], network = [], managementSockets = [];
+  page.on('response', response => {
+    const url = new URL(response.url());
+    if (url.hostname.endsWith('.localhost')) network.push({ path: url.pathname, method: response.request().method(), status: response.status() });
+  });
+  page.on('requestfailed', request => {
+    const url = new URL(request.url());
+    if (url.hostname.endsWith('.localhost')) network.push({ path: url.pathname, error: request.failure()?.errorText });
+  });
+  page.on('websocket', socket => {
+    const pathname = new URL(socket.url()).pathname;
+    if (pathname !== '/api/v1/ws' && !pathname.startsWith('/api/v1/machine-channels/')) return;
+    managementSockets.push(socket);
+    const methods = new Map();
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const request = JSON.parse(payload);
+      if (!request.method?.startsWith('preview_') && request.method !== 'pane_input') return;
+      methods.set(request.id, request.method);
+      messages.push({ pathname, ...request });
+    });
+    socket.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const reply = JSON.parse(payload), method = methods.get(reply.id);
+      if (!method) return;
+      methods.delete(reply.id);
+      if (method === 'preview_offer_get') {
+        if (reply.result?.origin) responses.push({ method, origin: reply.result.origin });
+      } else responses.push({ method, pathname, ...reply });
+    });
+  });
+  await page.goto(management, { timeout: 8000 });
+  trace.push('management loaded');
+  if (publicSpace) {
+    const state = await page.evaluate(async () => (await navigator.permissions.query({ name: 'loopback-network' })).state);
+    assert.equal(state, permission);
+    trace.push('loopback permission confirmed');
+  }
+  if (machine) {
+    const picker = page.getByRole('dialog', { name: '接続先を切り替える' });
+    await page.locator('[data-machine-picker]').click();
+    await picker.getByLabel('接続先', { exact: true }).selectOption(machine);
+    await picker.getByLabel('ワークスペース', { exact: true }).selectOption(workspace);
+    await picker.getByRole('button', { name: '切り替える', exact: true }).click();
+  } else {
+    await selectPane(page, pane);
+  }
+  await page.locator(`.pane-surface[data-pane-id="${pane}"][data-active=true]`).waitFor({ timeout: 8000 });
+  const panel = page.getByRole('region', { name: 'Webプレビューの表示許可' });
+  await page.getByRole('button', { name: 'Webプレビュー', exact: true }).click({ timeout: 8000 });
+  await panel.getByRole('button', { name: 'このペインでの表示を許可' }).click({ timeout: 5000 });
+  const viewer = await panel.locator('code').innerText({ timeout: 5000 });
+  assert(/^[0-9a-f-]{36}$/.test(viewer));
+  views.set(key, { page, panel, messages, responses, network, managementSockets });
+  return { viewer };
+}
+
+async function vueRegister({ key, name, port }) {
+  const { panel } = views.get(key);
+  await panel.getByLabel('アプリ名').fill(name);
+  await panel.getByLabel('ポート').fill(String(port));
+  await panel.getByRole('button', { name: 'アプリを登録' }).click();
+  await panel.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '開く', exact: true }).waitFor();
+}
+
+async function vueClick({ key, name }) {
+  const view = views.get(key);
+  const { panel, messages, network } = view;
+  view.actionsFrom = messages.length;
+  view.networkFrom = network.length;
+  const selected = panel.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '開く', exact: true });
+  await selected.click({ timeout: 8000 });
+}
+
+async function vueReady({ key }) {
+  const { panel, messages, responses, actionsFrom } = views.get(key);
+  await panel.getByText('プレビュー表示中', { exact: true }).waitFor({ timeout: 12000 });
+  const node = panel.locator('iframe');
+  await node.contentFrame().locator('[data-preview-app]').waitFor({ timeout: 5000 });
+  const appFrame = await node.elementHandle();
+  const frame = await appFrame.contentFrame();
+  assert(frame && new URL(frame.url()).pathname === '/' && !new URL(frame.url()).hash);
+  const current = messages.slice(actionsFrom);
+  const accepted = current.filter(message => message.method === 'preview_view_accept');
+  assert.equal(accepted.length, 1);
+  const request = accepted.at(-1);
+  const checked = messages.filter(message => message.method === 'preview_view_readiness' &&
+    message.pathname === request.pathname && message.params.request_id === request.params.request_id);
+  assert(checked.length >= 2);
+  assert(checked.every(message => message.params.navigation_id === checked[0].params.navigation_id));
+  assert(responses.some(reply => reply.method === 'preview_view_readiness' && reply.pathname === request.pathname &&
+    checked.some(check => check.id === reply.id) && reply.result?.read === true));
+  Object.assign(views.get(key), { frame, origin: new URL(frame.url()).origin });
+}
+
+async function vueOpen(details) {
+  await vueClick(details);
+  await vueReady(details);
+}
+
+async function browserUntil(observe, message, time = 7000) {
+  const deadline = performance.now() + time;
+  while (!observe()) {
+    assert(performance.now() < deadline, message);
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+}
+
+async function vueHeld({ key }) {
+  const { panel, messages, network, actionsFrom, networkFrom } = views.get(key);
+  await browserUntil(() => network.slice(networkFrom).some(row => row.method === 'POST' && row.status === 204 &&
+    row.path === '/.soda-preview/authorize'), 'authorization never reached Chromium');
+  assert.equal(await panel.getByText('プレビューを開いています…', { exact: true }).count(), 1);
+  assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
+}
+
+async function vueTrapBootstrap({ key }) {
+  const view = views.get(key);
+  const route = url => url.hostname.endsWith('.localhost') && url.pathname === '/.soda-preview/bootstrap';
+  view.trap = new Promise(resolve => {
+    view.trapReady = view.page.route(route, intercepted => {
+      resolve(intercepted);
+    }, { times: 1 });
+  });
+  await view.trapReady;
+}
+
+async function vueForeignSignals({ key }) {
+  const { page, panel, messages, responses, actionsFrom, trap } = views.get(key);
+  const intercepted = await Promise.race([
+    trap, new Promise((_, reject) => setTimeout(() => reject(new Error('bootstrap was not held')), 7000)),
+  ]);
+  try {
+    const { origin } = responses.findLast(row => row.method === 'preview_offer_get');
+    await panel.locator('iframe').evaluate((node, origin) => {
+      const data = { type: 'soda-preview-authorized' };
+      window.dispatchEvent(new MessageEvent('message', { data, origin, source: window }));
+      window.dispatchEvent(new MessageEvent('message', { data, origin: 'https://incorrect.example', source: node.contentWindow }));
+    }, origin);
+    const from = messages.length;
+    await panel.getByRole('button', { name: '一覧を更新' }).click();
+    await browserUntil(() => messages.slice(from).some(row => row.method === 'preview_list' &&
+      responses.some(reply => reply.id === row.id && reply.method === row.method && reply.result?.apps)), 'management socket did not settle the next operation');
+    assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_readiness' && row.method !== 'preview_view_accept'));
+  } finally {
+    await intercepted.continue();
+  }
+}
+
+async function vueBroken({ key }) {
+  const { page, panel, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
+  await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.status === 502), 'app failure never reached Chromium');
+  const { origin } = responses.findLast(row => row.method === 'preview_offer_get');
+  const iframe = panel.locator('iframe');
+  await page.evaluate(origin => {
+    const extra = document.createElement('iframe');
+    extra.id = 'fixture-other-window';
+    extra.allow = `loopback-network ${origin}`;
+    extra.src = `${origin}/`;
+    document.body.append(extra);
+  }, origin);
+  await page.frameLocator('#fixture-other-window').locator('[data-preview-app]').waitFor();
+  const read = messages.slice(actionsFrom).findLast(row => row.method === 'preview_view_readiness');
+  assert(read);
+  await browserUntil(() => messages.slice(actionsFrom).some(row => row.method === 'preview_view_readiness' && row.id > read.id &&
+    responses.some(reply => reply.id === row.id && reply.method === row.method && reply.result?.read === false)),
+    'a later read should still be false after the other window loaded');
+  assert(!await iframe.isVisible());
+  assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
+  await page.locator('#fixture-other-window').evaluate(element => element.remove());
+}
+
+async function vueClose({ key, prepared = false, ready = false }) {
+  const { panel, messages, responses, actionsFrom } = views.get(key);
+  if (prepared) await browserUntil(() => responses.some(row => row.method === 'preview_prepare' && row.result?.request_id &&
+    messages.slice(actionsFrom).some(request => request.id === row.id && request.method === row.method)), 'prepare did not finish');
+  const method = prepared ? 'preview_cancel_prepare' : 'preview_view_close';
+  const from = messages.length;
+  await panel.getByRole('button', { name: ready ? 'プレビューを閉じる' : '開くのを取り消す', exact: true }).click();
+  await browserUntil(() => messages.slice(from).some(row => row.method === method &&
+    responses.some(reply => reply.method === method && reply.id === row.id && reply.result?.removed)), 'preview close was not confirmed');
+  assert.equal(await panel.locator('iframe').count(), 0);
+}
+
+async function vueHide({ key, visible, pane }) {
+  const { page, panel, frame } = views.get(key);
+  await selectPane(page, pane);
+  assert.equal(await panel.isVisible(), visible);
+  assert(page.frames().includes(frame), 'original iframe was detached while switching panes');
+  assert.equal(await frame.locator('[data-preview-app]').textContent(), 'fixture app');
+}
+
+async function selectPane(page, pane) {
+  const menu = page.locator('.workspace-list button', { has: page.locator('small', { hasText: pane.slice(0, 8) }) });
+  await menu.waitFor({ timeout: 8000 });
+  if ((await menu.getAttribute('aria-current')) !== 'true') await menu.click();
+  await page.locator(`.pane-surface[data-pane-id="${pane}"][data-active=true]`).waitFor({ timeout: 8000 });
+}
+
+async function vueRemoved({ key }) {
+  const { page, frame } = views.get(key);
+  await browserUntil(() => !page.frames().includes(frame), 'retired preview iframe remains attached', 9_000);
+}
+
+async function vueRevokeWhileSwitching({ key, originalPane, otherPane }) {
+  const { page, frame, responses } = views.get(key);
+  const deadline = performance.now() + 8500;
+  while (page.frames().includes(frame)) {
+    assert(performance.now() < deadline, 'switching panes extended the revoked preview indefinitely');
+    await selectPane(page, originalPane);
+    await selectPane(page, otherPane);
+  }
+  assert(responses.some(row => row.method === 'preview_offer_list' && row.result?.offers.length === 0));
+}
+
+async function vuePty({ key, marker, target }) {
+  const view = views.get(key), { page, messages, managementSockets } = view;
+  const socket = managementSockets.find(item => new URL(item.url()).pathname === '/api/v1/ws');
+  assert(socket && !socket.isClosed());
+  if (view.ptySocket) assert.equal(socket, view.ptySocket);
+  view.ptySocket = socket;
+  const pane = page.locator(`.pane-surface[data-pane-id="${target.pane_id}"][data-active=true]`);
+  const input = pane.getByLabel('端末への入力', { exact: true });
+  const start = messages.length;
+  await input.pressSequentially(`printf '%s%s\\n' '${marker.slice(0, 7)}' '${marker.slice(7)}'`, { delay: 10 });
+  await input.press('Enter');
+  // The accessible xterm rows must contain the shell's result. The typed
+  // command deliberately contains the two parts of the marker separately.
+  await pane.locator('.xterm-accessibility-tree').getByText(marker, { exact: true }).waitFor({ timeout: 7000 });
+  assert(messages.slice(start).some(row => row.method === 'pane_input' && row.params.pane_id === target.pane_id && row.params.run_id === target.run_id));
+}
+
+async function vueDenied({ key }) {
+  const { panel, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
+  await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/.soda-preview/bootstrap' && /LOCAL_NETWORK/i.test(row.error)),
+    'Chromium did not block the preview iframe');
+  await panel.getByText('プレビューに接続できませんでした。ブラウザーのローカルネットワークへのアクセス権限を確認してください。',
+    { exact: true }).waitFor({ timeout: 28_000 });
+  await browserUntil(() => responses.some(row => row.method === 'preview_view_close' ||
+    row.method === 'preview_cancel_prepare'), 'permission failure did not settle its offer');
+  assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_readiness' && row.method !== 'preview_view_accept'));
+  assert(network.slice(networkFrom).every(row => row.path !== '/.soda-preview/authorize'));
+  assert.equal(await panel.locator('iframe').count(), 0);
+}
+
+const actions = { open, post, sse, ws, pressure, denyOtherOrigin, vuePermit, vueRegister, vueOpen,
+  vueClick, vueReady, vueHeld, vueTrapBootstrap, vueForeignSignals, vueBroken, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
+  vuePty, vueDenied };
 
 try {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     const { operation, ...args } = JSON.parse(line);
     try {
       trace.length = 0;
-      await actions[operation](args);
-      console.log(JSON.stringify({ ok: true }));
+      const payload = await actions[operation](args);
+      console.log(JSON.stringify({ ok: true, ...payload }));
     } catch (error) {
       // Playwright includes navigation URLs and network metadata in its messages.
       // Those locations can contain the bootstrap fragment.
+      if (error.name === 'AssertionError' && error.message === 'switching panes extended the revoked preview indefinitely') {
+        trace.push(error.message);
+      }
       console.log(JSON.stringify({ ok: false, operation, type: error.name, trace }));
       process.exitCode = 1;
       break;
