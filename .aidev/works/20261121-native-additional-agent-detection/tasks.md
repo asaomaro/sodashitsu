@@ -17,7 +17,7 @@
       依存: T1
       AC: AC2, AC3
       点検: 画面と題名に他の印が無い実VTで `9;4;1;-1` はGrokのworking、`9;4;0;0` はidle、別の有効な進捗と端末リセットはunknownになる。その他の負数・制御文字は印を作らない。表示用の通常数値は従来どおり描画に出て、明示resetで消える。`-1` は通常数値に変換しない。題名の上限と公開DTO、非Grokの画面判定、シンクロナス更新時の観測境界を確認する。
-- [ ] T4: 配布版の前面観測をローカル・実OpenSSH・既存Vueで確認する。
+- [x] T4: 配布版の前面観測をローカル・実OpenSSH・既存Vueで確認する。
       対象: `scripts/smoke_agent_observation_runtime.py` と `scripts/smoke_agent_history.py::observe_retired_scope` に倣う隔離fixture、`scripts/smoke` とaidev起動確認、利用手順。 [実経路の試験](design.md#受け入れ基準と試験)
       依存: T2, T3
       AC: AC1, AC2, AC3

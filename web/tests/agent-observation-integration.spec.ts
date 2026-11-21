@@ -14,6 +14,25 @@ test('actual native foreground and VT idle evidence reach the served readonly di
  await login(page,soda);await create(page,soda,shell);await expect(output(page)).toContainText('for shortcuts');await opener(page).click();const d=dialog(page),body=d.getByLabel('確認結果',{exact:true});
  await expect(body).toHaveValue(/種類: Codex/);await expect(body).toHaveValue(/状態: 待機と推定/);await expect(body).toHaveValue(/根拠: 現在の画面の待機表示/);await expect(d.getByRole('heading')).toBeFocused();
 });
+test('the served dialog shows Cursor and its actual terminal working evidence', async ({page, soda}) => {
+ const program = join(soda.project, 'cursor-agent');
+ const screen = join(soda.project, 'working-screen');
+ const shell = join(soda.project, 'cursor-fixture');
+ for (const path of [program, screen]) expect(path).toMatch(/^\/[a-zA-Z0-9_./-]+$/);
+ await copyFile('/bin/cat', program);
+ await chmod(program, 0o700);
+ await writeFile(screen, '\x1b[2J\x1b[22;1Hctrl+c to stop\x1b[23;1H');
+ await writeFile(shell, `#!/bin/sh\nexec '${program}' '${screen}' -\n`, {mode: 0o700});
+ await login(page, soda);
+ await create(page, soda, shell);
+ await expect(output(page)).toContainText('ctrl+c to stop');
+ await opener(page).click();
+ const body = dialog(page).getByLabel('確認結果', {exact: true});
+ await expect(body).toHaveValue(/種類: Cursor Agent/);
+ await expect(body).toHaveValue(/状態: 作業中と推定/);
+ await expect(body).toHaveValue(/根拠: 現在の画面の作業表示/);
+ await expect(body).not.toHaveValue(/ctrl\+c to stop/);
+});
 test('unrelated publication preserves snapshot focus clipboard and terminal; Space explicitly refreshes',async({page,context,soda})=>{
  const wire=frames(page);let calls=0;page.on('request',r=>{if(r.url().endsWith('/api/v1/agents/observe'))calls++;});await login(page,soda);await create(page,soda,'/bin/cat');await opener(page).click();const d=dialog(page),body=d.getByLabel('確認結果',{exact:true});await expect(body).toBeVisible();const text=await body.inputValue();await body.focus();
  await context.grantPermissions(['clipboard-read','clipboard-write']);await page.evaluate(()=>navigator.clipboard.writeText('private agent clipboard'));const before=wire.bytes().length,count=calls,doc=await state(page,soda),pane=doc.snapshot.workspaces[0]!.tabs[0]!.panes[0]!,run=(await status(page,soda,pane.id)).run_id;

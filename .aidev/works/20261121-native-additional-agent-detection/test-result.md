@@ -143,3 +143,15 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
 ```
+
+## T4 配布入口の先行確認
+
+開発ビルドで6種の隔離PTYを観測し、Museの旧runを拒否して新しい画面を描いたときだけ待機を示した。NodeでBobとCursorの正規ラッパーを起動し、固定版の絶対パスによる `exec -a` と通常の同梱実行を含めて観測した。独立したBのCopilotとGrokを実OpenSSHで選択し、旧scopeを拒否して新接続から現在の観測を読み取った。試験の画面は現在の端末高に合わせて下端に描画する。
+
+```text
+ok additional observation: six native PTYs, current screen states and new Muse run
+ok additional observation: real Node wrappers and unrelated arguments
+ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
+```
+
+実Chromiumで配布アセットを読み、Cursorの種類、作業中の状態、根拠を既存の担当情報に表示した。端末が描画する入力を用い、担当情報には元の文字列が含まれないことを確認した。

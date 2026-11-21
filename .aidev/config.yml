@@ -30,6 +30,7 @@ smokeCommands:
   - ./scripts/smoke --work-inspection
   - ./scripts/smoke --agent-observation-core
   - ./scripts/smoke --agent-observation-runtime
+  - ./scripts/smoke --agent-extra-detection
   - ./scripts/smoke --agent-observation-ui
   - ./scripts/smoke --machine-core
   - ./scripts/smoke --machine-bridge
