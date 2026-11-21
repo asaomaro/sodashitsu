@@ -34,7 +34,9 @@ R2の残指摘は0件。
 
 タスクR2の残指摘は0件。
 
-## T1の点検
+## タスク点検ログ
+
+### T1の点検
 
 - R1 must。フレームのバッファ開始から確定応答まで再利用を止める。期限と呼出し途中の取消の双方で、同じソケットの次の操作が旧要求を流さないことを実TCPで確認する。[conv:regression-negative-control]
 
@@ -62,7 +64,7 @@ error: test failed, to rerun pass `-p sodactl --bin sodactl`
 
 T1 R2の残指摘は0件。共有Socketの4件と配布CLIの90件が通った。既存のHTTP upgradeと実TCPの再利用も検証した。
 
-## T2の点検
+### T2の点検
 
 - R1 must。注入した `Rpc` が返らないか期限内に応答しない場合も、共有入口とControlの双方で期限に到達したら終了する。準備通知を出さず、管理経路と待受の寿命を延ばさない。[conv:regression-negative-control]
 
@@ -98,9 +100,38 @@ test result: FAILED. 26 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out;
 
 T2 R2の残指摘は0件。共有クレートは管理クライアント4件とヘルパー29件、CLIは65件が通った。実WebSocketで応答が消えた書込みは1件、確定容量拒否の再試行と合わせた受信は2件だった。
 
-## タスク横断の点検
+### タスク横断の点検
 
 R1の残指摘は0件。CLIと独立したRust呼出し元で同じセッションを利用し、割当てと終了時に同じ境界を通ることを確認した。独立したRust呼出し元の統合試験4件が通った。
+
+### T4の点検
+
+- R1 should。Activeで閉鎖中の待受を所有表から外す変更だけでも、公開 `run` の停止試験が失敗するようにする。[conv:regression-negative-control]
+
+実WebSocketでActiveが空を返した後、対象のループバック待受を閉鎖直前で保留した。呼出し元を止め、管理接続の終了を待っても `run` は保留された。待受を解放してから初めて `run` が終了し、再接続が拒否された。終了を待つ前に所有表から外す処理だけに戻すと以下で失敗した。復元は `cmp` で確認した。
+
+```text
+running 1 test
+test gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener ... FAILED
+
+failures:
+
+---- gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener stdout ----
+
+thread 'gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener' (643747) panicked at crates/preview-helper/src/gateway_tests.rs:278:9:
+run returned before the closing display listener stopped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 1.06s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```
+
+T4 R2とタスク横断R2の残指摘は0件。単体32件・統合4件が通った。手動CLIと注入した管理接続の双方が同じ `run` で終了を待つ。
 
 ## 最終レビュー R1
 
@@ -136,31 +167,6 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 29 filtered out;
 error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
 ```
 
-## T4の点検
+## 最終レビュー R2
 
-- R1 should。Activeで閉鎖中の待受を所有表から外す変更だけでも、公開 `run` の停止試験が失敗するようにする。[conv:regression-negative-control]
-
-実WebSocketでActiveが空を返した後、対象のループバック待受を閉鎖直前で保留した。呼出し元を止め、管理接続の終了を待っても `run` は保留された。待受を解放してから初めて `run` が終了し、再接続が拒否された。終了を待つ前に所有表から外す処理だけに戻すと以下で失敗した。復元は `cmp` で確認した。
-
-```text
-running 1 test
-test gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener ... FAILED
-
-failures:
-
----- gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener stdout ----
-
-thread 'gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener' (643747) panicked at crates/preview-helper/src/gateway_tests.rs:278:9:
-run returned before the closing display listener stopped
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-
-
-failures:
-    gateway_tests::stop_while_active_is_closing_a_display_waits_for_its_listener
-
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 1.06s
-
-error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
-```
-
-T4 R2とタスク横断R2の残指摘は0件。単体32件・統合4件が通った。手動CLIと注入した管理接続の双方が同じ `run` で終了を待つ。
+残指摘は0件。R1のReady・Activeの後始末を確認した。公開 `run` の通常停止と管理経路の切断はいずれも同じ終了待ちを通る。修正前に失敗する回帰試験3件と、最終候補の外部release起動確認5本を照合した。

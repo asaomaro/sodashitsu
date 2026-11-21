@@ -88,3 +88,73 @@ smoke: pass (exit 0, 5 本)
 - 通常のサーバープレビュー試験では専用の実SSH計測用バックエンド1件がignoreになった。このバックエンドの送出保留の検証は先行の [ペインCLI](../20261121-native-web-preview-pane-open/test-result.md) で実行済み。今回は実配布サーバーと実SSHの両方を起動した。
 - 操作元サービスの自動起動とブラウザーPCの証明は後続の対象。今回のRust呼出し元は試験から起動した。
 - 追加した `--preview-helper-core` は開発用スモークの入口。対象の起動確認5本は隔離した設定で実行し、普段の設定は復元した。
+
+## 最終候補の再検証
+
+レビューR1で見つかったReadyとActiveの競合を修正した `0571e32ea5c3d51c25bd373b1d38ee94e2443138` で、同じ外部worktreeとreleaseの検証を実行した。ヘルパーの単体32件、直接呼出しの統合4件を含むRust試験206実行と、実Chromium・OpenSSHの2シナリオが成功した。Rust試験のうち3件は2回実行された。専用の実SSH計測用バックエンド1件は通常試験でignore。新しい回帰試験3件の負対照を [独立点検](review.md) に記録した。修正後の受け入れラウンドで失敗は発生しなかった。
+
+```text
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --preview-helper-core
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 32 tests
+................................
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.51s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 24 tests
+........................
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+
+running 65 tests
+.................................................................
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+
+running 70 tests
+..................i...................................................
+test result: ok. 69 passed; 0 failed; 1 ignored; 0 measured; 1015 filtered out; finished in 5.05s
+
+preview gateway smoke: Chromium authorization, POST, SSE, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && python3 scripts/smoke_web_preview_gateway.py target/release/soda target/release/sodactl --vue
+preview Vue smoke: bound DOM and WS, denied loopback, abort, hidden view keeps its socket until revoked, real B SSH cut leaves browser A and its PTY live
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --locked --quiet -p sodashitsu-server --lib runtime::machines::proxy::websocket -- --test-threads=4
+
+running 8 tests
+........
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1077 filtered out; finished in 0.43s
+
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 5 本)
+```
