@@ -2,7 +2,7 @@
 
 認可、転送、手動起動の各境界をローカルコミットで確定し、最後に通常経路からまとめて観測する。既存の制御WSとアプリ輸送の型を使う。個別の待受はローカルでしか使えないため、一つのworkで結線する。
 
-- [ ] T1 · ループバック待受と期限付き認可を実装する。
+- [x] T1 · ループバック待受と期限付き認可を実装する。
       対象: `crates/sodactl/src/web_preview/gateway.rs` と認可モジュール（新規） / 固定版 `LoopbackGateway::listen/admit/handle/close`
       依存: なし
       AC: AC1, AC2, AC3

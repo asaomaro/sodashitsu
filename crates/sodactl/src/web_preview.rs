@@ -2,6 +2,8 @@
 use super::Failure;
 use std::ffi::OsString;
 
+#[cfg(test)]
+mod gateway;
 mod helper;
 
 pub(super) fn matches(args: &[OsString]) -> bool {
