@@ -54,3 +54,19 @@ assert opcode == 1 and json.loads(raw).get('id') != missing_id
 AssertionError
 ok Copilot OpenSSH: same UUID in A and B, pending body stopped, retired scope refused
 ```
+
+## 外部worktreeでの初回試行
+
+配布候補 `609e30af` で今回の3つの実プロセス確認と、既存のサーバー試験992件、Claude Code・Codexの報告・入力待機が通過した。既存のブリッジ単独試験が宣言の末尾にある `pane-questions-v1` を期待していなかったため停止した。作業前の `629befdf` も同じ固定表と古い期待値を持つ。今回のコードはブリッジの宣言や実行経路に変更を加えていない。
+
+```text
+test result: ok. 992 passed; 0 failed; 13 ignored; 0 measured; 0 filtered out; finished in 218.05s
+native agent report smoke passed: two real panes, official Claude and Codex input, local HTTP, cross-pane denial and normal restart
+native input activity smoke passed: real CLI in owned PTYs, Claude waiting and both resume events, private wire and stale run denial
+File "scripts/native_bridge_fixture.py", line 41, in __init__
+    assert self.hello['capabilities'] == [
+AssertionError
+smoke: fail (exit 1, 7 本)
+```
+
+固定のcapabilities一覧に、以前から実際に宣言している7番目を足した。同じリリース実体でブリッジの独立試験が通った。修正は試験の期待値だけなので、992件のサーバー試験は初回の結果を採用し、外部worktreeでは配布バイナリを使う変更対象と実ブリッジの各試験を再実行する。

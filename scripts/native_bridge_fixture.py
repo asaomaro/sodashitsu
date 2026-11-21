@@ -40,7 +40,7 @@ class Bridge:
         assert self.hello['version'] == 1 and self.hello['api_version'] == 1
         assert self.hello['capabilities'] == [
             'workspace-v1', 'terminal-v1', 'files-read-v1', 'work-read-v1',
-            'agent-observe-v1', 'operator-requests-v1',
+            'agent-observe-v1', 'operator-requests-v1', 'pane-questions-v1',
         ]
 
     def send(self, kind, channel, payload):
