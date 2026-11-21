@@ -21,6 +21,7 @@ def receive(pair, cli, engine, index):
         pair.awork, 'A', engine=engine,
     )
     original = source.read_bytes()
+    assert set(history(pair.home_a, engine)) == {source}
     receipt = start_and_copy(
         pair.aterm, pair.remote, target, data, pair.bwork, pair.project_b, 80 + index * 10,
     )
@@ -32,9 +33,11 @@ def receive(pair, cli, engine, index):
     return params, receipt, data, source, original
 
 
-def history(pair, engine):
-    location = '.claude/projects' if engine == 'claude' else '.codex/sessions'
-    return list((pair.home_b / location).rglob(f'*{SESSION}.jsonl'))
+def history(home, engine):
+    locations = ('.claude/projects',) if engine == 'claude' else (
+        '.codex/sessions', '.codex/archived_sessions',
+    )
+    return [path for location in locations for path in (home / location).rglob(f'*{SESSION}.jsonl')]
 
 
 def read_history(pair, socket, engine, request_id, expected):
@@ -42,7 +45,7 @@ def read_history(pair, socket, engine, request_id, expected):
     assert 'result' in reply, reply
     sessions = reply['result']['sessions']
     assert len(sessions) == int(expected), reply
-    paths = history(pair, engine)
+    paths = history(pair.home_b, engine)
     assert len(paths) == int(expected), paths
     if expected:
         assert sessions[0]['cwd'] == str(pair.project_b), sessions
@@ -50,7 +53,8 @@ def read_history(pair, socket, engine, request_id, expected):
         return paths[0]
 
 
-def check_original(pair, receipt, data, source, original):
+def check_original(pair, engine, receipt, data, source, original):
+    assert set(history(pair.home_a, engine)) == {source}
     assert source.read_bytes() == original
     assert not (pair.project_a / '.soda/agent-memory').exists()
     assert (pair.project_b / receipt['directory'] / 'transcript.jsonl').read_bytes() == data
@@ -60,7 +64,7 @@ def normal(cli):
     with session_pair() as pair:
         for index, engine in enumerate(('claude', 'codex')):
             params, receipt, data, source, original = receive(pair, cli, engine, index)
-            assert not history(pair, engine)
+            assert not history(pair.home_b, engine)
             response = pair.remote.request(130, INSTALL, params)
             assert 'result' in response, response
             result = response['result']
@@ -83,7 +87,7 @@ def normal(cli):
                 'directory': receipt['directory'], 'status': 'existing',
                 'native_path': None, 'resume_argv': None,
             }
-            check_original(pair, receipt, data, source, original)
+            check_original(pair, engine, receipt, data, source, original)
             read_receipt(pair.url, pair.cookie, pair.scope, pair.bwork, receipt)
         stop_servers(pair, None)
         print('ok isolated OpenSSH: Claude and Codex installed only on B; A and B receipt bytes unchanged')
@@ -101,7 +105,7 @@ def interrupted(cli, backend, case):
         pending = 230
         pair.remote.send(1, json.dumps({'id': pending, 'method': INSTALL, 'params': params}).encode())
         ssh.until(lambda: (pair.root / 'validated').is_file(), 5)
-        assert len(history(pair, engine)) == int(placed)
+        assert len(history(pair.home_b, engine)) == int(placed)
         try:
             if changing:
                 alternate = pair.root / 'new-project-B'
@@ -134,7 +138,7 @@ def interrupted(cli, backend, case):
                 read_receipt(pair.url, pair.cookie, scope, pair.bwork, receipt)
             finally:
                 renewed.socket.close()
-        check_original(pair, receipt, data, source, original)
+        check_original(pair, engine, receipt, data, source, original)
         stop_servers(pair, backend)
         print(f'ok isolated OpenSSH: {case}; selected B settles with {int(placed)} history and intact receipt')
 
