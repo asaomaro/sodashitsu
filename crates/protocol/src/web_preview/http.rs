@@ -92,12 +92,16 @@ pub struct Path(String);
 
 impl Path {
     pub fn parse(path: String) -> Option<Self> {
+        let pathname = path
+            .split_once('?')
+            .map_or(path.as_str(), |(pathname, _)| pathname);
         (path.len() <= PATH_BYTES
             && path.starts_with('/')
             && !path.starts_with("//")
-            && path
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'\\' | b'#' | b'"')))
+            && !pathname.contains('`')
+            && path.bytes().all(|byte| {
+                byte.is_ascii_graphic() && !matches!(byte, b'\\' | b'#' | b'"' | b'<' | b'>')
+            }))
         .then_some(Self(path))
     }
 
@@ -401,6 +405,11 @@ mod tests {
             "/#w",
             "/space test",
             "/bad\r\n",
+            "/<",
+            "/>",
+            "/echo?q=<",
+            "/echo?q=>",
+            "/`",
         ] {
             assert!(
                 Request::parse(Method::Begin, begin(route)).is_err(),
@@ -413,6 +422,8 @@ mod tests {
             "unescaped URI quotes are invalid"
         );
         assert!(Request::parse(Method::Begin, begin("/%22?q=%22")).is_ok());
+        assert!(Request::parse(Method::Begin, begin("/%3C%3E%60?q=%3C%3E")).is_ok());
+        assert!(Request::parse(Method::Begin, begin("/echo?q=`")).is_ok());
         let max_path = format!("/{}", "a".repeat(PATH_BYTES - 1));
         assert!(Request::parse(Method::Begin, begin(&max_path)).is_ok());
         assert!(Request::parse(Method::Begin, begin(&(max_path + "a"))).is_err());

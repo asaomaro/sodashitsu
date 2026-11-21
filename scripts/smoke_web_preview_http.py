@@ -70,7 +70,8 @@ def begin(helper, lease, view, path, body, *, test_bounds=False):
                   headers={"content-length": str(len(body)), "x-preview-test": "fixture"})
     if test_bounds:
         call(helper, "preview_http_begin", dict(params, host="127.0.0.1"), error="invalid_request")
-        call(helper, "preview_http_begin", dict(params, path="//untracked"), error="invalid_request")
+        for invalid in ("//untracked", "/<", "/echo?q=>", "/`"):
+            call(helper, "preview_http_begin", dict(params, path=invalid), error="invalid_request")
     stream = call(helper, "preview_http_begin", params)["stream_id"]
     if test_bounds:
         call(helper, "preview_http_write", {
@@ -145,6 +146,17 @@ def prepare_cut(root, socket, stream):
     raise AssertionError("B's DATA never reached its protected physical write")
 
 
+def observe_pty(terminal, target, marker):
+    command = f"printf '{marker}\\n'\n".encode()
+    assert terminal.input(target["pane_id"], target["run_id"], command)["accepted_bytes"] == len(command)
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        if any(line.strip() == marker for line in terminal.text().splitlines()):
+            return
+        if select.select([terminal.socket], [], [], 0.01)[0]:
+            terminal.event()
+    raise AssertionError(f"missing terminal output {marker}: {terminal.text()}")
+
 def main(soda, cli, backend):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-http-") as path, ExitStack() as stack:
@@ -190,6 +202,7 @@ def main(soda, cli, backend):
         }
         a_requester.close()
         a_term.subscribe(a_target["pane_id"], a_target["run_id"])
+        observe_pty(a_term, a_target, "A_PREVIEW_BEFORE_CUT")
 
         b_requester, scope = open_scope(a_url, a_cookie, instance)
         stack.callback(b_requester.socket.close)
@@ -225,16 +238,7 @@ def main(soda, cli, backend):
         assert base64.b64decode(next_part(a_helper, a_stream, "data")["data"]) == a_final
         next_part(a_helper, a_stream, "end")
         assert running_a.result(timeout=3) == "/stay?fixture=1"
-        typed = b"printf 'A_PREVIEW_STILL_HERE\\n'\n"
-        assert a_term.input(a_target["pane_id"], a_target["run_id"], typed)["accepted_bytes"] == len(typed)
-        def terminal_output_seen():
-            return any(line.strip() == "A_PREVIEW_STILL_HERE" for line in a_term.text().splitlines())
-
-        terminal_deadline = monotonic() + 3
-        while not terminal_output_seen() and monotonic() < terminal_deadline:
-            if select.select([a_term.socket], [], [], 0.01)[0]:
-                a_term.event()
-        assert terminal_output_seen(), a_term.text()
+        observe_pty(a_term, a_target, "A_PREVIEW_AFTER_CUT")
 
         fresh_requester, fresh_scope = open_scope(a_url, a_cookie, instance, scope["connection_id"])
         stack.callback(fresh_requester.socket.close)
@@ -249,13 +253,13 @@ def main(soda, cli, backend):
         fresh_lease, fresh_view = offer(fresh_requester, fresh_viewer, fresh_helper, b_target, b_app)
         assert fresh_view["request_id"] != b_view["request_id"]
         fresh_body, fresh_data = b"fresh body", b"data: b-new\n\n"
-        fresh_app = executor.submit(app, b_listener, b_port, "/fresh", fresh_body, fresh_data)
-        _, fresh_stream = begin(fresh_helper, fresh_lease, fresh_view, "/fresh", fresh_body)
+        fresh_app = executor.submit(app, b_listener, b_port, "/fresh?escape=%3E", fresh_body, fresh_data)
+        _, fresh_stream = begin(fresh_helper, fresh_lease, fresh_view, "/fresh?escape=%3E", fresh_body)
         assert fresh_stream != b_stream
         assert next_part(fresh_helper, fresh_stream, "head")["status"] == 200
         assert base64.b64decode(next_part(fresh_helper, fresh_stream, "data")["data"]) == fresh_data
         next_part(fresh_helper, fresh_stream, "end")
-        assert fresh_app.result(timeout=3) == "/fresh"
+        assert fresh_app.result(timeout=3) == "/fresh?escape=%3E"
         assert peer.executions >= 2 and not peer.errors, peer.errors
         print("ok preview HTTP OpenSSH: maximum write, old body quarantined, old IDs rejected, A stream and PTY survive", flush=True)
 
