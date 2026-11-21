@@ -60,6 +60,7 @@ pub(super) struct PreviewPublication {
     pub(super) stream_data: std::sync::OnceLock<PreviewTransferEvidence>,
     pub(super) readiness_connection: std::sync::OnceLock<uuid::Uuid>,
     pub(super) active_offers: std::sync::OnceLock<(u32, Vec<uuid::Uuid>)>,
+    pub(super) pane_close: std::sync::Mutex<Option<PreviewPaneClosePause>>,
 }
 #[cfg(all(test, target_os = "linux"))]
 pub(super) enum PreviewEvidence {
@@ -68,6 +69,13 @@ pub(super) enum PreviewEvidence {
     TransferData(PreviewTransferEvidence),
     Readiness(uuid::Uuid),
     Active(u32, Vec<uuid::Uuid>),
+    PaneClose(PreviewPaneClosePause),
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) struct PreviewPaneClosePause {
+    pub(super) reached: tokio::sync::oneshot::Receiver<()>,
+    pub(super) resume: std::sync::mpsc::Sender<()>,
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -85,6 +93,8 @@ pub(super) struct PreviewPreparationEvidence {
 pub(super) struct PreviewTransferEvidence {
     #[serde(skip)]
     pub(super) connection: uuid::Uuid,
+    #[serde(skip)]
+    pub(super) rpc_id: u32,
     pub(super) stream_id: uuid::Uuid,
 }
 
@@ -97,6 +107,7 @@ pub(super) enum PreviewTestPoint {
     BeforeActivePublication,
     BeforeOfferPublication,
     BeforeReadinessPublication,
+    BeforePaneOpenWait,
     BeforePaneOpenPublication,
     AfterPaneOpenPrefix,
     BeforeHttpData,
@@ -717,6 +728,7 @@ impl Hub {
             stream_data: Default::default(),
             readiness_connection: Default::default(),
             active_offers: Default::default(),
+            pane_close: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -786,6 +798,9 @@ impl Hub {
                 }
                 Some(PreviewEvidence::Active(id, offers)) => {
                     assert!(fixture.active_offers.set((id, offers)).is_ok());
+                }
+                Some(PreviewEvidence::PaneClose(pause)) => {
+                    assert!(fixture.pane_close.lock().unwrap().replace(pause).is_none());
                 }
                 None => {}
             }

@@ -404,6 +404,8 @@ class PreviewReports:
         self.replies = Queue()
         self.pending_active = set()
         self.active = Queue()
+        self.pending_reads = {}
+        self.reads = Queue()
         self.lock = Lock()
 
     def observe(self, direction, kind, channel, payload):
@@ -435,11 +437,17 @@ class PreviewReports:
                     self.pending[key] = row['params']['navigation_id']
                 elif direction == 'a' and row.get('method') == 'preview_helper_active':
                     self.pending_active.add(key)
+                elif direction == 'a' and row.get('method') == 'preview_ws_read':
+                    self.pending_reads[key] = row['params']['stream_id']
                 elif direction == 'b' and key in self.pending:
                     self.replies.put((self.pending.pop(key), row.get('error')))
                 elif direction == 'b' and key in self.pending_active:
                     self.pending_active.remove(key)
                     self.active.put((channel, row))
+                elif direction == 'b' and key in self.pending_reads:
+                    stream_id = self.pending_reads.pop(key)
+                    if row.get('result') != {"kind": "wait"}:
+                        self.reads.put((channel, stream_id, row))
 
 
 def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
@@ -701,6 +709,27 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
         through("vueChooseDisplay", key="b", saved="b-survivor")
         through("ws", key="b", action="echo", message="same B app after the held reply is refused", binary=False)
         assert b_app.closed.empty() and b_app.upgrades.empty()
+        app_closing = accepted("b", b_cli)
+        app_closing_upstream = b_app.upgrades.get(timeout=3)
+        (root / "arm-app-close").touch()
+        ssh.until((root / "armed-app-close").exists, 3)
+        through("ws", key="b", action="send", message="data for the closing B view", binary=False)
+        app_ready = root / "ready-app-close"
+        ssh.until(app_ready.exists, 3)
+        held_app = json.loads(app_ready.read_text())
+        through("vueClose", key="b", ready=True, remaining=1, request=app_closing)
+        (root / "release-app-close").touch()
+        assert b_app.closed.get(timeout=8) == app_closing_upstream
+        deadline = monotonic() + 5
+        while True:
+            read_channel, stream_id, row = reports.reads.get(timeout=max(0, deadline - monotonic()))
+            if row['id'] == held_app['id']:
+                assert read_channel == channel and stream_id == held_app['stream_id']
+                assert row == {"id": held_app["id"], "error": {"code": "preview_changed"}}
+                break
+        through("vueChooseDisplay", key="b", saved="b-survivor")
+        through("ws", key="b", action="echo", message="same B after stale app data was withheld", binary=False)
+        assert b_app.closed.empty() and b_app.upgrades.empty()
         through("vueClose", key="b", ready=True, request=survivor_b)
         assert b_app.closed.get(timeout=8) == surviving_upstream
 
@@ -771,7 +800,7 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
     assert not peer.errors, peer.errors
     print("preview pane smoke: actual PTYs, exact Chromium receipts, retained displays, sibling and interrupted document, cancellation, generation change, physical B cut with A live")
     if backend:
-        print("preview pane smoke: accepted B survives lost CLI receipt and a different B view closes while Active is held before queueing")
+        print("preview pane smoke: accepted B survives lost CLI receipt and separate B views close during held Active and app-data replies")
 
 
 def main(soda, cli, backend=None, *, vue=False, pane_open=False):

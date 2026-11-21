@@ -513,6 +513,7 @@ pub(super) async fn deliver(
                     point = selected;
                     PreviewEvidence::TransferData(PreviewTransferEvidence {
                         connection: authority.connection.id(),
+                        rpc_id: reply.id,
                         stream_id,
                     })
                 })
@@ -545,6 +546,10 @@ pub(super) async fn deliver(
         publication::Subject::PreviewStream(proof) => proof.pane_requester(),
         _ => None,
     };
+    let stream = match &authority.subject {
+        publication::Subject::PreviewStream(proof) => Some(proof.clone()),
+        _ => None,
+    };
     match publication::queue(socket, shared, authority, prepared.encoded) {
         Ok(Ok(queued)) => {
             #[cfg(test)]
@@ -560,10 +565,11 @@ pub(super) async fn deliver(
             queued.flush(socket, lease).await
         }
         Ok(Err(_)) => Err(()),
-        // No bytes of this reply were queued. A local caller's cancellation
-        // must not retire the helper's connection for other preview requests.
+        // No bytes of this reply were queued. Retiring one view does not end
+        // the current helper when it still owns other requests.
         Err(Failure::Changed)
-            if pane_requester.is_some_and(|live| live.while_open(|| ()).is_none()) =>
+            if pane_requester.is_some_and(|live| live.while_open(|| ()).is_none())
+                || stream.is_some_and(|proof| proof.view_explicitly_closed()) =>
         {
             reject(reply.id, Failure::Changed, socket, shared, lease).await
         }

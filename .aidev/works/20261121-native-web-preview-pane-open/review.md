@@ -196,3 +196,47 @@ undefined
 - T5 R1 must。ヘルパーのまとめ応答と表示を一件閉じる操作が重なる場合も確かめる。現行コードには一覧専用の `Subject::PreviewActive` があり、キュー投入前の失効を `preview_changed` として同じWSに返す。Bの実OpenSSHとChromiumで返信をキュー投入前に保留し、一件だけを閉じた後にそのエラーと次の正しい一覧を同じチャネルで観測する試験を追加した。物理送出後に結果が不明な場合の失効は、手動ヘルパーの設計どおり接続を閉じる。[conv:regression-negative-control]
 
 T5 R2の残指摘は0件。一覧のキュー投入前は現行の失効応答が使われることを差分の再点検で確認した。
+
+## 最終レビュー R1
+
+```text
+CHECK: findings
+FINDINGS: 2
+- [must] 受理済みの表示を1件閉じたとき、その表示のアプリWS返信がキュー投入前で止まっていると、共有ヘルパーWSまで終了し、別の表示も回収されます。一方の preview_ws_read を BeforeAppSocketData で保留して閉じると確認できます。根拠: ws/preview.rs:542–571, preparations/transfer.rs:38–45 [conv:regression-negative-control]
+- [must] 保留中の表示のブラウザー取消と元CLIの終了が重なると、元ペインの確認と閉鎖の間に Changed が返り、ブラウザーが共有管理WSを閉じます。根拠: panes/hub.rs:851–855, preparations/offers_state.rs:77–83, web/src/client.ts:976–984 [conv:regression-negative-control]
+```
+
+## T6の点検
+
+- R1 should。実Unixソケットで予約した接続を切り、サーバーのEOFによる同じゲートの閉鎖を確認してから、保留したCloseの判断を再開する試験に変えた。[conv:regression-negative-control]
+- R1 should。実SSH上の止めたアプリ返信について、同じヘルパーのチャネル、RPC ID、stream IDを観測する。結果は `preview_changed` だけで、旧本文は送られないことを照合する。[conv:e2e-observe-browser]
+
+二つの対象RPCに対する新しい拒否処理だけを外した負対照。元のファイルとの一致を `cmp` で確認した。
+
+```text
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_app_socket_ws::preview_app_socket_ws_fences_full_control_messages_and_pending_private_data stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_app_socket_ws::preview_app_socket_ws_fences_full_control_messages_and_pending_private_data' (561052) panicked at crates/server/src/runtime/panes/tests/pane_question_ws.rs:49:14:
+called `Result::unwrap()` on an `Err` value: Protocol(ResetWithoutClosingHandshake)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper' (561183) panicked at crates/server/src/runtime/panes/tests/preview_offers_ws.rs:1038:5:
+assertion `left == right` failed
+  left: Object {"code": String("preview_changed")}
+ right: Object {"code": String("preview_not_found")}
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_app_socket_ws::preview_app_socket_ws_fences_full_control_messages_and_pending_private_data
+    runtime::panes::hub::topology::tests::reports::preview_offers_ws::pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper
+
+test result: FAILED. 67 passed; 2 failed; 1 ignored; 0 measured; 1015 filtered out; finished in 5.72s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+T6 R2の残指摘は0件。

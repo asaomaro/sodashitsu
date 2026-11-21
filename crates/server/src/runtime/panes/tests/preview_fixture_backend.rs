@@ -123,6 +123,36 @@ async fn preview_openssh_fixture_backend() {
         .unwrap();
         assert!(actor.current());
         gate.resume.notify_one();
+
+        reached(&root.join("arm-app-close")).await;
+        let gate = server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforeAppSocketData);
+        fs::write(root.join("armed-app-close"), []).unwrap();
+        timeout(Duration::from_secs(3), gate.ready.notified())
+            .await
+            .unwrap();
+        let actor = gate.actor.get().expect("the live B helper for app data");
+        assert!(actor.current());
+        let data = gate.stream_data.get().unwrap();
+        fs::write(
+            root.join("ready-app-close.tmp"),
+            json!({"id":data.rpc_id,"stream_id":data.stream_id}).to_string(),
+        )
+        .unwrap();
+        fs::rename(
+            root.join("ready-app-close.tmp"),
+            root.join("ready-app-close"),
+        )
+        .unwrap();
+        timeout(
+            Duration::from_secs(3),
+            reached(&root.join("release-app-close")),
+        )
+        .await
+        .unwrap();
+        gate.resume.notify_one();
     } else if root.join("readiness-fixture").exists() {
         reached(&root.join("arm-readiness")).await;
         let gate = server

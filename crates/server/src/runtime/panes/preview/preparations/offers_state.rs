@@ -79,6 +79,15 @@ impl Registry {
         let require_read = matches!(&owners.requester, Requester::Pane(_));
         let helper = entry.owner.helper.clone();
         let live = entry.live.clone();
+        #[cfg(test)]
+        if matches!(job.request, Request::Close(_))
+            && let Some((reached, resume)) = entry.pause_view_close.lock().unwrap().take()
+        {
+            reached.send(()).unwrap();
+            resume
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap();
+        }
         let decision = owners.publish(include_requester, || {
             let _admission = admission(job)?;
             let _helper = helper.live.lock_open().ok_or(agents::Failure::Changed)?;
@@ -93,6 +102,7 @@ impl Registry {
             if matches!(decision, Ok(Ok(OfferEffect::Close))) {
                 #[cfg(test)]
                 assert!(job.admission.locked_for_test());
+                entry.view_closed.store(true, super::Ordering::Release);
                 live.close();
             }
             decision
@@ -108,6 +118,14 @@ impl Registry {
                 Ok(Ok((reply, Some(entry.proof(include_requester)))))
             }
             Ok(Err(failure)) => Ok(Err(failure)),
+            Err(agents::Failure::Changed)
+                if matches!(job.request, Request::Close(_))
+                    && include_requester
+                    && matches!(&owners.requester, Requester::Pane(live) if live.while_open(|| ()).is_none())
+                    && owners.current_with_helper(&helper) =>
+            {
+                Ok(Err(Failure::NotFound))
+            }
             Err(error) => closed_owner(Err(error)),
         }
     }

@@ -150,6 +150,10 @@ async function ws({ key, action, message, binary }) {
     }
     if (action === "closed") return window.fixtureWebSocketClosed;
     const socket = window.fixtureWebSocket;
+    if (action === "send") {
+      socket.send(binary ? new Uint8Array(message) : message);
+      return;
+    }
     return await new Promise((resolve, reject) => {
       socket.addEventListener("message", ({ data }) => {
         resolve(typeof data === "string" ? data : Array.from(new Uint8Array(data)));

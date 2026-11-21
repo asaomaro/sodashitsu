@@ -40,9 +40,15 @@ async fn preview_app_socket_ws_fences_full_control_messages_and_pending_private_
         Candidate,
         Viewer,
         Helper,
+        View,
     }
-    for retire in [Retire::Candidate, Retire::Viewer, Retire::Helper] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    for retire in [
+        Retire::Candidate,
+        Retire::Viewer,
+        Retire::Helper,
+        Retire::View,
+    ] {
+        let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await.unwrap());
         let mut wire = Wire::for_port(
             AgentHttpFixture::new().await,
             listener.local_addr().unwrap().port(),
@@ -50,8 +56,9 @@ async fn preview_app_socket_ws_fences_full_control_messages_and_pending_private_
         .await;
         let mut survivor = Socket::open(&wire.f, &wire.f.cookie).await;
         let (release, started) = oneshot::channel();
+        let original_app = listener.clone();
         let app = tokio::spawn(async move {
-            let mut ws = peer(&listener).await;
+            let mut ws = peer(&original_app).await;
             let message = ws.next().await.unwrap().unwrap();
             assert_eq!(
                 message,
@@ -107,6 +114,26 @@ async fn preview_app_socket_ws_fences_full_control_messages_and_pending_private_
         .await
         .unwrap();
 
+        let retained = if matches!(retire, Retire::View) {
+            let other = wire.another_offer().await;
+            for view in [wire.view.clone(), other.clone()] {
+                assert_eq!(
+                    wire.viewer.call("preview_view_accept", Some(view)).await["result"]["status"],
+                    "view_opened"
+                );
+            }
+            let mut params = begin(&wire);
+            params["request_id"] = other["request_id"].clone();
+            let (opened, other_peer) = tokio::join!(
+                wire.helper.call("preview_ws_begin", Some(params)),
+                peer(&listener),
+            );
+            let other_stream = opened["result"]["stream_id"].clone();
+            assert!(other_stream.is_string(), "{opened}");
+            Some((other, json!({"stream_id":other_stream}), other_peer))
+        } else {
+            None
+        };
         let output = wire
             .f
             .server
@@ -149,9 +176,53 @@ async fn preview_app_socket_ws_fences_full_control_messages_and_pending_private_
                 assert_eq!(response["result"], json!({"removed":true}));
             }
             Retire::Helper => logout(&wire.f, &wire.helper_cookie).await,
+            Retire::View => {
+                assert_eq!(
+                    wire.viewer
+                        .call("preview_view_close", Some(wire.view.clone()))
+                        .await["result"],
+                    json!({"removed":true})
+                );
+            }
         }
         output.resume.notify_one();
-        wire.helper.closed_without_reply(request).await;
+        if let Some((view, other_stream, mut other_peer)) = retained {
+            let reply = wire.helper.reply(request).await;
+            assert_eq!(reply["error"], json!({"code":"preview_changed"}));
+            assert!(reply.get("result").is_none());
+            assert_eq!(
+                wire.helper
+                    .call("preview_helper_active", Some(wire.lease.clone()))
+                    .await["result"],
+                json!({"active":[view["request_id"]]})
+            );
+            other_peer
+                .send(Message::Text("surviving application".into()))
+                .await
+                .unwrap();
+            timeout(WAIT, async {
+                loop {
+                    let reply = wire
+                        .helper
+                        .call("preview_ws_read", Some(other_stream.clone()))
+                        .await;
+                    if reply["result"]["kind"] == "data" {
+                        assert_eq!(
+                            reply["result"]["data"],
+                            STANDARD.encode(b"surviving application")
+                        );
+                        break;
+                    }
+                    assert_eq!(reply["result"]["kind"], "wait", "{reply}");
+                    sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .unwrap();
+            wire.helper.close().await;
+        } else {
+            wire.helper.closed_without_reply(request).await;
+        }
         timeout(WAIT, app).await.unwrap().unwrap();
         assert!(
             survivor

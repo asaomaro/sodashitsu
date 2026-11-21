@@ -153,6 +153,7 @@ impl Lifetime {
     }
 }
 
+#[derive(Clone)]
 pub(in crate::runtime) struct Publication {
     authority: Arc<PreviewTransferProof>,
     lifetime: Option<Arc<Lifetime>>,
@@ -179,6 +180,10 @@ impl Publication {
 
     pub(in crate::runtime) fn pane_requester(&self) -> Option<Arc<RunSendGate>> {
         self.authority.pane_requester()
+    }
+
+    pub(in crate::runtime) fn view_explicitly_closed(&self) -> bool {
+        self.authority.view_explicitly_closed()
     }
 
     pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {

@@ -26,6 +26,42 @@ pub(super) struct Wire {
 }
 
 impl Wire {
+    pub(super) async fn another_offer(&mut self) -> Value {
+        let target =
+            json!({"workspace_id":self.f.workspace,"pane_id":self.f.pane,"run_id":self.f.run});
+        let listed = self.owner.call("preview_list", Some(target.clone())).await;
+        let app = &listed["result"]["apps"][0];
+        let mut prepare = target;
+        prepare["id"] = app["id"].clone();
+        prepare["expected_generation"] = app["generation"].clone();
+        prepare["viewer_id"] = self.lease["viewer_id"].clone();
+        let reply = self.owner.call("preview_prepare", Some(prepare)).await;
+        assert!(reply["result"]["request_id"].is_string(), "{reply}");
+        let view = self.publish_next().await;
+        assert_eq!(view["request_id"], reply["result"]["request_id"]);
+        view
+    }
+
+    async fn publish_next(&mut self) -> Value {
+        let reply = self
+            .helper
+            .call("preview_helper_work", Some(self.lease.clone()))
+            .await;
+        let request = reply["result"]["job"]["request_id"].clone();
+        assert!(request.is_string(), "{reply}");
+        let mut endpoint = self.endpoint.clone();
+        endpoint["request_id"] = request.clone();
+        endpoint["viewer_id"] = self.lease["viewer_id"].clone();
+        endpoint["helper_id"] = self.lease["helper_id"].clone();
+        assert_eq!(
+            self.helper
+                .call("preview_helper_ready", Some(endpoint))
+                .await["result"],
+            json!({"ready":true})
+        );
+        json!({"viewer_id":self.lease["viewer_id"],"request_id":request})
+    }
+
     async fn new() -> Self {
         let f = AgentHttpFixture::new().await;
         let port = if f.server.address().port() == 5173 {
@@ -956,4 +992,65 @@ async fn pane_preview_open_waiters_leave_the_short_intake_available_and_release_
     viewer.close().await;
     owner.close().await;
     f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pane_preview_close_overlapping_caller_exit_keeps_the_same_viewer_and_helper() {
+    use sodashitsu_protocol::{pane_invocation, web_preview};
+
+    let mut wire = Wire::new().await;
+    assert_eq!(
+        wire.viewer
+            .call("preview_view_accept", Some(wire.view.clone()))
+            .await["result"]["status"],
+        "view_opened"
+    );
+    let f = &wire.f;
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = wire.owner.call("preview_list", Some(target)).await;
+    let app = &listed["result"]["apps"][0];
+    let args = web_preview::pane_open::Request::parse(json!({
+        "id":app["id"],"expected_generation":app["generation"],"viewer_id":wire.lease["viewer_id"],
+    }))
+    .unwrap();
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = pane_invocation::Operation::PreviewOpen(args);
+    let gate = f
+        .server
+        .shared
+        .panes
+        .preview_fixture(PreviewTestPoint::BeforePaneOpenWait);
+    let peer = send_invocation(&address, &invocation.encode()).await;
+    timeout(WAIT, gate.ready.notified()).await.unwrap();
+    let live = gate.admission.get().unwrap().clone();
+    let close = gate.pane_close.lock().unwrap().take().unwrap();
+    gate.resume.notify_one();
+    let view = wire.publish_next().await;
+    let closing = wire
+        .viewer
+        .send_call("preview_view_close", Some(view))
+        .await;
+    timeout(WAIT, close.reached).await.unwrap().unwrap();
+    drop(peer);
+    timeout(WAIT, live.ended()).await.unwrap();
+    close.resume.send(()).unwrap();
+    let rejected = wire.viewer.reply(closing).await;
+    assert_eq!(rejected["error"], json!({"code":"preview_not_found"}));
+    assert!(rejected.get("result").is_none());
+    assert_eq!(
+        wire.viewer
+            .call("preview_offer_get", Some(wire.view.clone()))
+            .await["result"]["request_id"],
+        wire.request_id
+    );
+    assert_eq!(
+        wire.helper
+            .call("preview_helper_active", Some(wire.lease.clone()))
+            .await["result"],
+        json!({"active":[wire.request_id]})
+    );
+    wire.viewer.close().await;
+    wire.helper.close().await;
+    wire.owner.close().await;
+    wire.f.finish().await;
 }

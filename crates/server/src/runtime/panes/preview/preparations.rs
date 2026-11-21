@@ -9,7 +9,10 @@ use sodashitsu_protocol::web_preview::{
     preparations::{Job as HelperWork, MAX_REQUESTS, Reply, Request},
 };
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -62,6 +65,17 @@ impl Requester {
 }
 
 impl Owners {
+    fn current_with_helper(&self, helper: &Assignment) -> bool {
+        self.publish(false, || {
+            let _helper = helper.live.lock_open().ok_or(agents::Failure::Changed)?;
+            if Instant::now() >= helper.expires() {
+                return Err(agents::Failure::Changed);
+            }
+            Ok(())
+        })
+        .is_ok()
+    }
+
     fn publish<T>(
         &self,
         include_requester: bool,
@@ -228,12 +242,15 @@ struct Entry<Owner> {
     state: offers_state::Stage,
     accepted: watch::Sender<Option<Acceptance>>,
     live: Arc<RunSendGate>,
+    view_closed: Arc<AtomicBool>,
     #[cfg(test)]
-    pause_acceptance: Arc<PauseAcceptance>,
+    pause_acceptance: Arc<BlockingPause>,
+    #[cfg(test)]
+    pause_view_close: Arc<BlockingPause>,
 }
 
 #[cfg(test)]
-type PauseAcceptance = std::sync::Mutex<
+type BlockingPause = std::sync::Mutex<
     Option<(
         tokio::sync::oneshot::Sender<()>,
         std::sync::mpsc::Receiver<()>,
@@ -257,7 +274,9 @@ pub(in crate::runtime) struct PendingPaneOpen {
         tokio::sync::oneshot::Receiver<()>,
     )>,
     #[cfg(test)]
-    pause_acceptance: Arc<PauseAcceptance>,
+    pause_acceptance: Arc<BlockingPause>,
+    #[cfg(test)]
+    pause_view_close: Arc<BlockingPause>,
 }
 
 pub(in crate::runtime) struct PaneOpenReceipt {
@@ -268,6 +287,16 @@ pub(in crate::runtime) struct PaneOpenReceipt {
 
 impl PendingPaneOpen {
     #[cfg(test)]
+    pub(in crate::runtime) fn pause_view_close(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        Self::arm_pause(&self.pause_view_close)
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn pause_acceptance_for_test(
         &mut self,
         until: Instant,
@@ -276,15 +305,19 @@ impl PendingPaneOpen {
         std::sync::mpsc::Sender<()>,
     ) {
         self.pending_until = until;
+        Self::arm_pause(&self.pause_acceptance)
+    }
+
+    #[cfg(test)]
+    fn arm_pause(
+        pause: &BlockingPause,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
         let (reached, wait) = tokio::sync::oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
-        assert!(
-            self.pause_acceptance
-                .lock()
-                .unwrap()
-                .replace((reached, resume))
-                .is_none()
-        );
+        assert!(pause.lock().unwrap().replace((reached, resume)).is_none());
         (wait, release)
     }
 
@@ -441,8 +474,11 @@ impl<Owner> Requests<Owner> {
             state: offers_state::Stage::Queued,
             accepted: watch::channel(None).0,
             live: Arc::default(),
+            view_closed: Arc::default(),
             #[cfg(test)]
             pause_acceptance: Arc::default(),
+            #[cfg(test)]
+            pause_view_close: Arc::default(),
         });
         Ok(self.entries.last().expect("a newly reserved request"))
     }
@@ -576,6 +612,8 @@ impl Registry {
                         pause_before_pending_proof: None,
                         #[cfg(test)]
                         pause_acceptance: entry.pause_acceptance.clone(),
+                        #[cfg(test)]
+                        pause_view_close: entry.pause_view_close.clone(),
                     }))
             })
             .unwrap_or(Err(Failure::Changed))

@@ -132,7 +132,31 @@ pub(super) async fn serve_open(
         )
         .await;
         let outcome = match reservation {
-            Ok(Ok(Ok(pending))) => pending.wait().await,
+            Ok(Ok(Ok(pending))) => {
+                #[cfg(test)]
+                {
+                    use crate::runtime::panes::{
+                        PreviewEvidence, PreviewPaneClosePause, PreviewTestPoint,
+                    };
+                    let point = PreviewTestPoint::BeforePaneOpenWait;
+                    if shared.panes.preview_fixture_pending(point) {
+                        let (reached, resume) = pending.pause_view_close();
+                        shared
+                            .panes
+                            .pause_preview(
+                                point,
+                                Some(&caller.0),
+                                None,
+                                Some(PreviewEvidence::PaneClose(PreviewPaneClosePause {
+                                    reached,
+                                    resume,
+                                })),
+                            )
+                            .await;
+                    }
+                }
+                pending.wait().await
+            }
             Ok(Ok(Err(failure))) => Err(failure),
             Ok(Err(failure)) => {
                 write_before(&outbound, &Reply::Rejected(failure).encode(), deadline).await;

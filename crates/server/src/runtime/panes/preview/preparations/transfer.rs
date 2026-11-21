@@ -1,5 +1,8 @@
 //! An authorized preview stream follows the same offer through acknowledgement.
-use super::{Acceptance, Failure, Instant, Job, Proof, Registry, admission, agents, request_time};
+use super::{
+    Acceptance, AtomicBool, Failure, Instant, Job, Ordering, Proof, Registry, admission, agents,
+    request_time,
+};
 use sodashitsu_protocol::web_preview::helper::Lease;
 use std::{num::NonZeroU16, sync::Arc};
 use tokio::{sync::watch, time::sleep_until};
@@ -24,9 +27,15 @@ pub(in crate::runtime) struct TransferProof {
     accepted: watch::Receiver<Option<Acceptance>>,
     pending_until: Instant,
     offered_until: Instant,
+    view_closed: Arc<AtomicBool>,
 }
 
 impl TransferProof {
+    pub(in crate::runtime) fn view_explicitly_closed(&self) -> bool {
+        self.view_closed.load(Ordering::Acquire)
+            && self.proof.owners.current_with_helper(&self.proof.helper)
+    }
+
     pub(in crate::runtime) fn scope(&self) -> Arc<super::BindingScope> {
         self.proof.scope()
     }
@@ -144,6 +153,7 @@ impl Registry {
                     accepted: entry.accepted.subscribe(),
                     pending_until: entry.expires,
                     offered_until: offer.expires,
+                    view_closed: entry.view_closed.clone(),
                 }),
             )))
         });
