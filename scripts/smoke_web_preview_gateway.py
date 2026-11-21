@@ -21,8 +21,8 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from native_ws import WebSocket
-from smoke_agent_conversation import login, open_scope
-from smoke_agent_history import observe_retired_scope
+from smoke_agent_conversation import closed_without_reply, login, open_scope
+from smoke_agent_history import instrumented_backend, observe_retired_scope
 from smoke_web_preview_app_ws import MAGIC, frame, write_frame
 from smoke_web_preview_http import call, observe_pty
 from smoke_web_preview_registration import cli_in_pane, pane, selection
@@ -214,6 +214,44 @@ def new_offer(requester, viewer, viewer_id, target, app):
     raise AssertionError("manual CLI did not publish its reachable preview endpoint")
 
 
+def browser_navigation(through, key, management, endpoint, viewer, view, **session):
+    navigation = str(uuid4())
+    expect = dict(view, navigation_id=navigation)
+    assert call(viewer, "preview_view_readiness", expect) == {"read": False}
+    call(viewer, "preview_view_accept", view, error="preview_not_found")
+    through("open", key=key, management=management, endpoint=endpoint, navigation=navigation, **session)
+    return expect
+
+
+def browser_open(through, key, management, endpoint, viewer, view, **session):
+    expect = browser_navigation(through, key, management, endpoint, viewer, view, **session)
+    deadline = monotonic() + 7
+    while not call(viewer, "preview_view_readiness", expect)["read"]:
+        assert monotonic() < deadline, "helper did not report the browser read"
+        sleep(.15)
+    assert call(viewer, "preview_view_accept", view)["status"] == "view_opened"
+
+
+def hold_browser_read(root, viewer, expect):
+    (root / "arm-readiness").touch()
+    ssh.until(lambda: (root / "armed-readiness").exists(), 3)
+    ready = root / "ready-readiness-wire"
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        request_id = next(call.numbers)
+        viewer.send(1, json.dumps({"id": request_id, "method": "preview_view_readiness", "params": expect}).encode())
+        while monotonic() < deadline:
+            if ready.exists():
+                return request_id
+            if select.select([viewer.socket], [], [], .02)[0]:
+                reply = viewer.event()
+                if reply.get("id") == request_id:
+                    assert reply.get("result") == {"read": False}, reply
+                    sleep(.15)
+                    break
+    raise AssertionError("B's completed browser read did not reach the physical write gate")
+
+
 def preflight(endpoint, app):
     local = urlsplit(endpoint["url"])
     for host, request_path, expected in [
@@ -305,7 +343,7 @@ def terminal_observer(terminal, target):
             failed.result()
 
 
-def main(soda, cli):
+def main(soda, cli, backend=None):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -316,7 +354,12 @@ def main(soda, cli):
 
         a_app, b_app = (stack.enter_context(application()) for _ in range(2))
         b_state.mkdir(mode=0o700)
-        _, b_url, b_token = stack.enter_context(ssh.server(b_state, env, work_b))
+        if backend:
+            (root / "readiness-fixture").touch()
+            b_server = instrumented_backend(backend, root, env, work_b, "preview")
+        else:
+            b_server = ssh.server(b_state, env, work_b)
+        _, b_url, b_token = stack.enter_context(b_server)
         b_term, b_target = pane(stack, b_url, b_token, work_b)
         b_reg = cli_in_pane(cli, b_term, b_target, work_b)(
             "register", "--name", "Gateway B", "--port", str(b_app.server_port),
@@ -340,9 +383,8 @@ def main(soda, cli):
         through = stack.enter_context(chromium(root))
         selection_a, endpoint_a = new_offer(request_a, viewer_a, view_a, a_target, a_reg)
         preflight(endpoint_a, a_app)
-        through("open", key="a", management=a_url, endpoint=endpoint_a, session=a_cookie)
+        browser_open(through, "a", a_url, endpoint_a, viewer_a, selection_a, session=a_cookie)
         check_consumed(endpoint_a)
-        assert call(viewer_a, "preview_view_accept", selection_a)["status"] == "view_opened"
         request_a.close()
         through("post", key="a")
         through("sse", key="a", action="start", expected="data: first\n\n")
@@ -360,8 +402,7 @@ def main(soda, cli):
         b_helper = stack.enter_context(helper(cli, a_url, view_b, login(a_url, a_token), env, machine))
         selection_b, endpoint_b = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
         preflight(endpoint_b, b_app)
-        through("open", key="b", management=a_url, endpoint=endpoint_b)
-        assert call(viewer_b, "preview_view_accept", selection_b)["status"] == "view_opened"
+        browser_open(through, "b", a_url, endpoint_b, viewer_b, selection_b)
         already_received = b_app.requests.qsize()
         through("denyOtherOrigin", key="b", management=a_url)
         assert b_app.requests.qsize() == already_received, "refused origin reached the B app"
@@ -371,8 +412,7 @@ def main(soda, cli):
         show_a("A_GATEWAY_BEFORE_REVOKE")
         through("ws", key="a", action="echo", message="A before revoke", binary=False)
         new_b, second_b = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
-        through("open", key="b2", management=a_url, endpoint=second_b)
-        assert call(viewer_b, "preview_view_accept", new_b)["status"] == "view_opened"
+        browser_open(through, "b2", a_url, second_b, viewer_b, new_b)
         through("ws", key="b2", action="start")
         addr_b2 = b_app.upgrades.get(timeout=3)
         # 23 live app sockets are retired together. B2 stays on the same helper.
@@ -393,7 +433,15 @@ def main(soda, cli):
         assert len(additional_b2) == 5
         show_a("A_GATEWAY_BEFORE_PHYSICAL")
         through("ws", key="a", action="echo", message="A before physical cut", binary=False)
+        if backend:
+            pending_b, pending_endpoint = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
+            expect = browser_navigation(through, "b3", a_url, pending_endpoint, viewer_b, pending_b)
+            blocked = hold_browser_read(root, viewer_b, expect)
         peer.transports[-1].close()
+        if backend:
+            closed_without_reply(viewer_b, blocked)
+            ssh.until(lambda: (root / "ended-readiness-wire").exists(), 3)
+            print("preview readiness smoke: completed B read held before the physical write and withheld after the SSH cut, A stays live")
         remove(through, "b2", b_app, second_b, addr_b2)
         assert {b_app.extra_closed.get(timeout=5) for _ in range(5)} == additional_b2
         b_app.send_final.set()

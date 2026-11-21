@@ -79,3 +79,17 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 87 filtered out;
 ```
 
 T1 R2の残指摘は0件。CLIの88件と実Chromium・実OpenSSHでの手動ゲートウェイ回帰が通過した。
+
+- T2 R1 should。実OpenSSHのBで `read:true` の応答を対象WSの物理送出直前に保留した。実SSHを切り、旧応答がブラウザー側に届かず、同じAのアプリWSとPTYが往復を継続することを確認した。
+- T2 R1 should。ヘルパーの実制御WSに報告を通し、確定拒否で一件だけ回収する。次の同案件と別案件の報告を確認した。
+- T2 R2 should。制御WSで最初の報告を受けた時点で、応答を返す前に実キューの先頭UUIDを観測する。応答前に回収した場合は次のUUIDを誤って観測して失敗した。
+
+```text
+test web_preview::helper::session::tests::a_definitive_readiness_reply_retires_only_one_observation ... FAILED
+assertion `left == right` failed: queue head before the remote reply
+  left: Some(00000000-0000-0000-0000-000000000009)
+ right: Some(00000000-0000-0000-0000-000000000008)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.03s
+```
+
+T2の該当箇所の独立再点検は残指摘0件。プロトコル22件、サーバーの対象2件、CLI89件、通常と送出保留付きの実Chromium・実OpenSSHゲートウェイで確認した。

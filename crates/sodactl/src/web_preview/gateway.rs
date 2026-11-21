@@ -105,6 +105,25 @@ impl Gateway {
         self.access.endpoint()
     }
 
+    pub(super) fn pending_navigation(&self) -> Option<uuid::Uuid> {
+        self.access.pending_navigation()
+    }
+
+    pub(super) fn confirmed_navigation(&self, id: uuid::Uuid) {
+        self.access.confirmed_navigation(id);
+    }
+
+    #[cfg(test)]
+    pub(super) fn observe_navigation_for_test(&self, id: uuid::Uuid) {
+        self.access.observe_navigation(id, None);
+    }
+
+    #[cfg(test)]
+    pub(super) fn navigation_probe(&self) -> impl Fn() -> Option<uuid::Uuid> + use<> {
+        let access = self.access.clone();
+        move || access.pending_navigation()
+    }
+
     pub(super) async fn close(mut self) {
         self.revoke();
         if let Some(task) = self.task.take() {

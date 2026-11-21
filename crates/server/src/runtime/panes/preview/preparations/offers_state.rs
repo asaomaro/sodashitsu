@@ -6,6 +6,7 @@ use super::{
 use offers::{Endpoint, Reply, Request, Status, Summary, ViewRequest};
 use std::time::Duration;
 use tokio::sync::watch;
+use uuid::Uuid;
 
 pub(super) enum Stage {
     Queued,
@@ -17,6 +18,12 @@ pub(super) struct Offer {
     pub(super) endpoint: Endpoint,
     pub(super) expires: Instant,
     pub(super) accepted: watch::Sender<bool>,
+    navigation: Option<Navigation>,
+}
+
+struct Navigation {
+    id: Uuid,
+    read: bool,
 }
 
 impl Offer {
@@ -58,8 +65,13 @@ impl Registry {
             return self.offer_list(job, viewer_id, viewer);
         }
         let request_id = match job.request {
-            Request::Ready { request_id, .. } | Request::Status { request_id } => request_id,
-            Request::Get(view) | Request::Accept(view) | Request::Close(view) => view.request_id,
+            Request::Ready { request_id, .. }
+            | Request::Status { request_id }
+            | Request::HelperReadiness { request_id, .. } => request_id,
+            Request::Get(view)
+            | Request::Accept(view)
+            | Request::Close(view)
+            | Request::ViewReadiness { view, .. } => view.request_id,
             Request::List { .. } => unreachable!("list is handled separately"),
         };
         let Some(index) = self
@@ -169,13 +181,14 @@ impl Entry<BoundOwners> {
     fn has_caller(&self, job: &OfferJob) -> bool {
         let caller = job.connection.id();
         match job.request {
-            Request::Ready { lease, .. } => {
+            Request::Ready { lease, .. } | Request::HelperReadiness { lease, .. } => {
                 self.lease == lease && self.owner.connections.helper.grant.id() == caller
             }
             Request::Status { .. } => self.owner_id == caller,
-            Request::Get(view) | Request::Accept(view) | Request::Close(view) => {
-                self.is_viewer(view, caller)
-            }
+            Request::Get(view)
+            | Request::Accept(view)
+            | Request::Close(view)
+            | Request::ViewReadiness { view, .. } => self.is_viewer(view, caller),
             Request::List { .. } => false,
         }
     }
@@ -206,6 +219,7 @@ impl<Owner> Entry<Owner> {
                     endpoint: endpoint.clone(),
                     expires,
                     accepted: watch::channel(false).0,
+                    navigation: None,
                 });
                 OfferEffect::Reply(Reply::Ready)
             }
@@ -218,10 +232,50 @@ impl<Owner> Entry<Owner> {
                     endpoint: offer.endpoint.clone(),
                 })
             }
+            Request::ViewReadiness { navigation_id, .. } => {
+                let Stage::Offered(offer) = &mut self.state else {
+                    return Ok(Err(Failure::NotFound));
+                };
+                if offer.navigation.is_none() && !offer.is_accepted() {
+                    offer.navigation = Some(Navigation {
+                        id: *navigation_id,
+                        read: false,
+                    });
+                }
+                let Some(navigation) = offer
+                    .navigation
+                    .as_ref()
+                    .filter(|navigation| navigation.id == *navigation_id)
+                else {
+                    return Ok(Err(Failure::NotFound));
+                };
+                OfferEffect::Reply(Reply::Readiness(navigation.read))
+            }
+            Request::HelperReadiness { navigation_id, .. } => {
+                let Stage::Offered(offer) = &mut self.state else {
+                    return Ok(Err(Failure::NotFound));
+                };
+                let Some(navigation) = offer
+                    .navigation
+                    .as_mut()
+                    .filter(|navigation| navigation.id == *navigation_id)
+                else {
+                    return Ok(Err(Failure::NotFound));
+                };
+                navigation.read = true;
+                OfferEffect::Reply(Reply::ReadRecorded)
+            }
             Request::Accept(_) => {
                 let Stage::Offered(offer) = &mut self.state else {
                     return Ok(Err(Failure::NotFound));
                 };
+                if offer
+                    .navigation
+                    .as_ref()
+                    .is_some_and(|navigation| !navigation.read)
+                {
+                    return Ok(Err(Failure::NotFound));
+                }
                 offer
                     .accepted
                     .send_if_modified(|accepted| !std::mem::replace(accepted, true));
@@ -306,6 +360,7 @@ mod tests {
                 endpoint: endpoint(),
                 expires: deadline,
                 accepted: watch::channel(false).0,
+                navigation: None,
             });
             let view = ViewRequest {
                 viewer_id: lease.viewer_id,

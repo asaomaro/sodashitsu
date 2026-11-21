@@ -50,12 +50,14 @@ pub(super) struct PreviewPublication {
     pub(super) helper_lease: std::sync::OnceLock<sodashitsu_protocol::web_preview::helper::Lease>,
     pub(super) preparation: std::sync::OnceLock<PreviewPreparationEvidence>,
     pub(super) stream_data: std::sync::OnceLock<PreviewTransferEvidence>,
+    pub(super) readiness_connection: std::sync::OnceLock<uuid::Uuid>,
 }
 #[cfg(all(test, target_os = "linux"))]
 pub(super) enum PreviewEvidence {
     Helper(sodashitsu_protocol::web_preview::helper::Lease),
     Preparation(PreviewPreparationEvidence),
     TransferData(PreviewTransferEvidence),
+    Readiness(uuid::Uuid),
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -83,6 +85,7 @@ pub(super) enum PreviewTestPoint {
     BeforePublication,
     BeforePreparationPublication,
     BeforeOfferPublication,
+    BeforeReadinessPublication,
     BeforeHttpData,
     BeforeAppSocketData,
     BeforeFlush,
@@ -678,6 +681,7 @@ impl Hub {
             helper_lease: Default::default(),
             preparation: Default::default(),
             stream_data: Default::default(),
+            readiness_connection: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -705,6 +709,7 @@ impl Hub {
                         point,
                         PreviewTestPoint::BeforePreparationPublication
                             | PreviewTestPoint::BeforeOfferPublication
+                            | PreviewTestPoint::BeforeReadinessPublication
                             | PreviewTestPoint::BeforeHttpData
                             | PreviewTestPoint::BeforeAppSocketData
                     ) && fixture.point == PreviewTestPoint::BeforePublication)
@@ -730,6 +735,9 @@ impl Hub {
                 }
                 Some(PreviewEvidence::TransferData(stream_data)) => {
                     assert!(fixture.stream_data.set(stream_data).is_ok());
+                }
+                Some(PreviewEvidence::Readiness(connection)) => {
+                    assert!(fixture.readiness_connection.set(connection).is_ok());
                 }
                 None => {}
             }

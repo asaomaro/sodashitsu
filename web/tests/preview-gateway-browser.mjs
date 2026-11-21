@@ -9,7 +9,7 @@ const context = await browser.newContext();
 const views = new Map();
 const trace = [];
 
-async function open({ key, management, endpoint, session }) {
+async function open({ key, management, endpoint, session, navigation }) {
   if (session) {
     const separator = session.indexOf("=");
     await context.addCookies([{
@@ -57,7 +57,7 @@ async function open({ key, management, endpoint, session }) {
       trace.push(`bootstrap metadata clean=${bootstrap}`);
     }
   });
-  await page.evaluate(({ url, origin }) => {
+  await page.evaluate(({ url, origin, navigation }) => {
     const iframe = document.createElement("iframe");
     iframe.sandbox = "allow-scripts allow-same-origin allow-forms allow-downloads";
     iframe.allow = `local-network-access ${origin}; local-network ${origin}; loopback-network ${origin}`;
@@ -66,12 +66,12 @@ async function open({ key, management, endpoint, session }) {
       if (event.origin !== origin || event.source !== iframe.contentWindow
           || event.data?.type !== "soda-preview-authorized") return;
       window.removeEventListener("message", authorized);
-      iframe.contentWindow.postMessage({ type: "soda-preview-navigate", navigation_id: crypto.randomUUID() }, origin);
+      iframe.contentWindow.postMessage({ type: "soda-preview-navigate", navigation_id: navigation }, origin);
     };
     window.addEventListener("message", authorized);
     iframe.src = url;
     document.body.append(iframe);
-  }, endpoint);
+  }, { ...endpoint, navigation });
   const reply = await authorization;
   const headers = await reply.request().allHeaders();
   trace.push(`authorization metadata origin=${headers.origin === endpoint.origin} body=${authorized} fragment-cleared=${fragmentRemoved}`);

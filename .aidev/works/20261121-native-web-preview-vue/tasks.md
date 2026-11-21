@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2
       完全一致の親とiframeで認可信号とUUIDを交換し、同じOriginのリダイレクト後もUUIDを保持する。上流に予約Refererを送らず、2xxと上流本文終端と物理送出の3条件を揃えて記録する。502、本文の中断、204・205、SSE、副資源の2xx、別Originリダイレクトでは報告せず、対象iframeの正常終了だけを報告する。別Window、期限、ヘルパー終了も独立点検する。
-- [ ] T2 · 読取り状況の閉じた管理RPCと、案件別の報告を結線する。
+- [x] T2 · 読取り状況の閉じた管理RPCと、案件別の報告を結線する。
       対象: `crates/protocol/src/web_preview/offers.rs`、`runtime/panes/preview/preparations/offers_state.rs`、`runtime/ws/preview.rs`、`crates/sodactl/src/web_preview/helper/session.rs` / 調査 R3
       依存: T1
       AC: AC2, AC3, AC4

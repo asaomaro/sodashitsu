@@ -65,6 +65,10 @@ enum Action {
     Active,
     Work,
     Publish(Uuid),
+    Readiness {
+        request_id: Uuid,
+        navigation_id: Uuid,
+    },
 }
 
 impl Session {
@@ -77,6 +81,13 @@ impl Session {
                     None => std::future::pending().await,
                 }
             };
+            let ready_navigation = async {
+                self.gateways.iter().find_map(|(request, gateway)| {
+                    gateway
+                        .pending_navigation()
+                        .map(|navigation| (*request, navigation))
+                })
+            };
             let active_until = self.last_active + ACTIVE_WINDOW;
             let action = tokio::select! {
                 biased;
@@ -85,6 +96,7 @@ impl Session {
                 _ = tokio::time::sleep_until(self.next_renew) => Action::Renew,
                 id = publish => Action::Publish(id),
                 _ = tokio::time::sleep_until(self.next_work) => Action::Work,
+                Some((request_id, navigation_id)) = ready_navigation => Action::Readiness { request_id, navigation_id },
             };
             let watchdog = (!self.gateways.is_empty()).then_some(active_until);
             while_current(watchdog, self.execute(action, params.clone())).await?;
@@ -117,6 +129,12 @@ impl Session {
                 self.pending = None;
                 self.publish(id).await?;
             }
+            Action::Readiness {
+                request_id,
+                navigation_id,
+            } => {
+                self.report_navigation(request_id, navigation_id).await?;
+            }
         }
         Ok(())
     }
@@ -144,6 +162,34 @@ impl Session {
             .map(Gateway::close)
             .collect();
         futures_util::future::join_all(closing).await;
+        Ok(())
+    }
+
+    async fn report_navigation(
+        &mut self,
+        request_id: Uuid,
+        navigation_id: Uuid,
+    ) -> Result<(), Failure> {
+        let lease = self.attached.lease;
+        let reply = self
+            .control
+            .call(
+                Method::PreviewHelperReadiness,
+                json!({
+                    "viewer_id":lease.viewer_id,"helper_id":lease.helper_id,"request_id":request_id,
+                    "navigation_id":navigation_id,
+                }),
+            )
+            .await;
+        match reply {
+            Ok(value) if value == json!({"recorded":true}) => {}
+            Err(CallError::Rejected(code)) if changed(&code) => {}
+            Ok(_) => return Err(client::network()),
+            Err(other) => return Err(error(other)),
+        }
+        if let Some(gateway) = self.gateways.get(&request_id) {
+            gateway.confirmed_navigation(navigation_id);
+        }
         Ok(())
     }
 
@@ -260,6 +306,113 @@ mod tests {
     use crate::ws_client::tests::{pair, welcome};
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
+
+    #[tokio::test]
+    async fn a_definitive_readiness_reply_retires_only_one_observation() {
+        let lease = Lease {
+            viewer_id: Uuid::from_u128(4),
+            helper_id: Uuid::from_u128(5),
+        };
+        let request = Uuid::from_u128(6);
+        let other = Uuid::from_u128(7);
+        let first = Uuid::from_u128(8);
+        let next = Uuid::from_u128(9);
+        let independent = Uuid::from_u128(10);
+        let (observation, observe) =
+            tokio::sync::oneshot::channel::<Box<dyn Fn() -> Option<Uuid> + Send>>();
+        let (socket, peer) = pair(true, welcome(), move |mut socket| async move {
+            let observe = observe.await.unwrap();
+            for (request_id, navigation_id, reply) in [
+                (
+                    request,
+                    first,
+                    json!({"error":{"code":"preview_not_found"}}),
+                ),
+                (request, next, json!({"result":{"recorded":true}})),
+                (other, independent, json!({"result":{"recorded":true}})),
+            ] {
+                let event = socket.next().await.unwrap().unwrap();
+                let call: Value = serde_json::from_str(event.to_text().unwrap()).unwrap();
+                assert_eq!(call["method"], "preview_helper_readiness");
+                assert_eq!(
+                    call["params"],
+                    json!({"viewer_id":lease.viewer_id,"helper_id":lease.helper_id,
+                    "request_id":request_id,"navigation_id":navigation_id})
+                );
+                if navigation_id == first {
+                    assert_eq!(observe(), Some(first), "queue head before the remote reply");
+                }
+                let mut reply = reply;
+                reply["id"] = call["id"].clone();
+                socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+            while socket.next().await.is_some() {}
+        })
+        .await;
+        let (control, owner) = Control::start(socket.unwrap());
+        let origin = "https://browser.test";
+        let mut gateways = HashMap::new();
+        for id in [request, other] {
+            let transport = Transport {
+                control: control.clone(),
+                lease,
+                request_id: id,
+                request_timeout: None,
+            };
+            let gateway = Gateway::listen(origin, GATEWAY_LEASE, transport)
+                .await
+                .unwrap();
+            gateways.insert(id, gateway);
+        }
+        let before = Instant::now();
+        let mut session = Session {
+            attached: Attached {
+                lease,
+                origin: origin.into(),
+                target: Target {
+                    workspace_id: Uuid::from_u128(1),
+                    pane_id: Uuid::from_u128(2),
+                    run_id: Uuid::from_u128(3),
+                },
+            },
+            control,
+            gateways,
+            pending: None,
+            renewal: POLL,
+            next_renew: before,
+            next_active: before,
+            next_work: before,
+            last_active: before,
+        };
+        let gateway = &session.gateways[&request];
+        gateway.observe_navigation_for_test(first);
+        gateway.observe_navigation_for_test(next);
+        session.gateways[&other].observe_navigation_for_test(independent);
+        assert_eq!(gateway.pending_navigation(), Some(first));
+        observation
+            .send(Box::new(gateway.navigation_probe()))
+            .ok()
+            .unwrap();
+        session.report_navigation(request, first).await.unwrap();
+        assert_eq!(session.gateways[&request].pending_navigation(), Some(next));
+        assert_eq!(
+            session.gateways[&other].pending_navigation(),
+            Some(independent)
+        );
+        session.report_navigation(request, next).await.unwrap();
+        assert_eq!(session.gateways[&request].pending_navigation(), None);
+        session.report_navigation(other, independent).await.unwrap();
+        assert_eq!(session.gateways[&other].pending_navigation(), None);
+        session.control.stop();
+        for gateway in session.gateways.into_values() {
+            gateway.close().await;
+        }
+        let _ = owner.await;
+        peer.await.unwrap();
+    }
 
     #[tokio::test]
     async fn a_late_valid_reply_does_not_extend_snapshot_freshness() {

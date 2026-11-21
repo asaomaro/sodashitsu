@@ -75,6 +75,31 @@ async fn preview_openssh_fixture_backend() {
             .unwrap();
         release.send(()).unwrap();
         fs::write(root.join(format!("ended-{stage}-wire")), []).unwrap();
+    } else if root.join("readiness-fixture").exists() {
+        reached(&root.join("arm-readiness")).await;
+        let gate = server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforeReadinessPublication);
+        fs::write(root.join("armed-readiness"), []).unwrap();
+        timeout(Duration::from_secs(3), gate.ready.notified())
+            .await
+            .unwrap();
+        let actor = gate.actor.get().expect("the real B preview viewer");
+        assert!(actor.current());
+        let connection = *gate.readiness_connection.get().unwrap();
+        let (physical, release) = server.shared.ws_output_test.pause_for(connection);
+        gate.resume.notify_one();
+        timeout(Duration::from_secs(3), physical)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::write(root.join("ready-readiness-wire"), []).unwrap();
+        timeout(Duration::from_secs(3), actor.ended())
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        fs::write(root.join("ended-readiness-wire"), []).unwrap();
     } else if root.join("helper-fixture").exists() {
         reached(&root.join("arm-helper")).await;
         let gate = server

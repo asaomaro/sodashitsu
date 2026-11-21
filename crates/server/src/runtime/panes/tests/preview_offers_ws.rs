@@ -349,3 +349,127 @@ async fn preview_helper_active_withholds_a_stale_candidate_at_publication() {
     owner.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_readiness_keeps_one_expected_navigation_on_the_current_view_and_helper() {
+    let Wire {
+        f,
+        mut owner,
+        mut viewer,
+        mut helper,
+        request_id,
+        view,
+        lease,
+        helper_cookie,
+        ..
+    } = Wire::new().await;
+    let navigation_id = Uuid::new_v4();
+    let other_id = Uuid::new_v4();
+    let expected = json!({
+        "viewer_id":view["viewer_id"], "request_id":request_id, "navigation_id":navigation_id,
+    });
+    let mut report = expected.clone();
+    report["helper_id"] = lease["helper_id"].clone();
+    let read = "preview_view_readiness";
+    let record = "preview_helper_readiness";
+    let denied = json!({"code":"preview_not_found"});
+    assert_eq!(
+        helper.call(record, Some(report.clone())).await["error"],
+        denied
+    );
+    assert_eq!(
+        owner.call(read, Some(expected.clone())).await["error"],
+        denied
+    );
+    assert_eq!(
+        viewer.call(read, Some(expected.clone())).await["result"],
+        json!({"read":false})
+    );
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view.clone())).await["error"],
+        denied
+    );
+    let mut wrong = report.clone();
+    wrong["navigation_id"] = json!(other_id);
+    assert_eq!(helper.call(record, Some(wrong)).await["error"], denied);
+    let mut other = Socket::open(&f, &helper_cookie).await;
+    assert_eq!(
+        other.call(record, Some(report.clone())).await["error"],
+        denied
+    );
+    let mut wrong_view = expected.clone();
+    wrong_view["navigation_id"] = json!(other_id);
+    assert_eq!(viewer.call(read, Some(wrong_view)).await["error"], denied);
+    assert_eq!(
+        viewer.call(read, Some(expected.clone())).await["result"],
+        json!({"read":false})
+    );
+    assert_eq!(
+        helper.call(record, Some(report.clone())).await["result"],
+        json!({"recorded":true})
+    );
+    assert_eq!(
+        helper.call(record, Some(report)).await["result"],
+        json!({"recorded":true})
+    );
+    assert_eq!(
+        viewer.call(read, Some(expected)).await["result"],
+        json!({"read":true})
+    );
+    assert_eq!(
+        viewer.call("preview_view_accept", Some(view)).await["result"]["status"],
+        "view_opened"
+    );
+    other.close().await;
+    helper.close().await;
+    viewer.close().await;
+    owner.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_readiness_loses_an_old_physical_reply_when_the_offer_is_replaced() {
+    let Wire {
+        f,
+        mut owner,
+        mut viewer,
+        mut helper,
+        view,
+        lease,
+        mut register,
+        ..
+    } = Wire::new().await;
+    let mut expected = view.clone();
+    expected["navigation_id"] = json!(Uuid::new_v4());
+    let mut report = expected.clone();
+    report["helper_id"] = lease["helper_id"].clone();
+    assert_eq!(
+        viewer
+            .call("preview_view_readiness", Some(expected.clone()))
+            .await["result"],
+        json!({"read":false}),
+    );
+    assert_eq!(
+        helper.call("preview_helper_readiness", Some(report)).await["result"],
+        json!({"recorded":true}),
+    );
+    let gate = f
+        .server
+        .shared
+        .panes
+        .preview_fixture(PreviewTestPoint::BeforePublication);
+    let pending = viewer
+        .send_call("preview_view_readiness", Some(expected))
+        .await;
+    timeout(WAIT, gate.ready.notified()).await.unwrap();
+    register["replace"] = json!(true);
+    assert!(
+        owner.call("preview_register", Some(register)).await["result"]["app"]["generation"]
+            .is_string()
+    );
+    gate.resume.notify_one();
+    viewer.closed_without_reply(pending).await;
+    helper.close().await;
+    owner.close().await;
+    f.finish().await;
+}

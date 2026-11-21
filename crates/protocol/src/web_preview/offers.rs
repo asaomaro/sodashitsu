@@ -14,6 +14,8 @@ const TICKET_BYTES: usize = 43;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     Ready,
+    HelperReadiness,
+    ViewReadiness,
     List,
     Get,
     Accept,
@@ -25,6 +27,8 @@ impl Method {
     pub fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "preview_helper_ready" => Self::Ready,
+            "preview_helper_readiness" => Self::HelperReadiness,
+            "preview_view_readiness" => Self::ViewReadiness,
             "preview_offer_list" => Self::List,
             "preview_offer_get" => Self::Get,
             "preview_view_accept" => Self::Accept,
@@ -95,6 +99,15 @@ pub enum Request {
         request_id: Uuid,
         endpoint: Endpoint,
     },
+    HelperReadiness {
+        lease: Lease,
+        request_id: Uuid,
+        navigation_id: Uuid,
+    },
+    ViewReadiness {
+        view: ViewRequest,
+        navigation_id: Uuid,
+    },
     List {
         viewer_id: Uuid,
     },
@@ -141,6 +154,26 @@ impl Request {
                     endpoint,
                 })
             }
+            Method::HelperReadiness => {
+                let navigation_id = id(&mut fields, "navigation_id")?;
+                let lease = Lease::parse(Value::Object(fields))?;
+                Ok(Self::HelperReadiness {
+                    lease,
+                    request_id,
+                    navigation_id,
+                })
+            }
+            Method::ViewReadiness if fields.len() == 2 => {
+                let navigation_id = id(&mut fields, "navigation_id")?;
+                let viewer_id = id(&mut fields, "viewer_id")?;
+                Ok(Self::ViewReadiness {
+                    view: ViewRequest {
+                        viewer_id,
+                        request_id,
+                    },
+                    navigation_id,
+                })
+            }
             Method::Status if fields.is_empty() => Ok(Self::Status { request_id }),
             Method::Get | Method::Accept | Method::Close if fields.len() == 1 => {
                 let view = ViewRequest {
@@ -181,6 +214,8 @@ pub struct Summary {
 
 pub enum Reply {
     Ready,
+    Readiness(bool),
+    ReadRecorded,
     List(Vec<Summary>),
     Offer {
         request_id: Uuid,
@@ -198,6 +233,8 @@ impl Reply {
     pub fn value(self) -> Value {
         match self {
             Self::Ready => json!({"ready":true}),
+            Self::Readiness(read) => json!({"read":read}),
+            Self::ReadRecorded => json!({"recorded":true}),
             Self::List(offers) => json!({"offers":offers}),
             Self::Offer {
                 request_id,
@@ -229,6 +266,36 @@ mod tests {
         web_preview::{Name, State, Target},
     };
     use std::num::NonZeroU16;
+
+    #[test]
+    fn preview_readiness_only_accepts_the_current_closed_shapes() {
+        let viewer_id = Uuid::from_u128(1);
+        let helper_id = Uuid::from_u128(2);
+        let request_id = Uuid::from_u128(3);
+        let navigation_id = Uuid::from_u128(4);
+        let view =
+            json!({"viewer_id":viewer_id, "request_id":request_id, "navigation_id":navigation_id});
+        let mut report = view.clone();
+        report["helper_id"] = json!(helper_id);
+        assert!(
+            matches!(Request::parse(Method::ViewReadiness, view.clone()), Ok(Request::ViewReadiness { navigation_id: id, .. }) if id == navigation_id)
+        );
+        assert!(
+            matches!(Request::parse(Method::HelperReadiness, report.clone()), Ok(Request::HelperReadiness { navigation_id: id, .. }) if id == navigation_id)
+        );
+        assert!(Request::parse(Method::HelperReadiness, view.clone()).is_err());
+        assert!(Request::parse(Method::ViewReadiness, report.clone()).is_err());
+        for (name, value) in [
+            ("navigation_id", json!(Uuid::nil())),
+            ("url", json!("http://localhost")),
+        ] {
+            let mut bad = report.clone();
+            bad[name] = value;
+            assert!(Request::parse(Method::HelperReadiness, bad).is_err());
+        }
+        assert_eq!(Reply::Readiness(false).value(), json!({"read":false}));
+        assert_eq!(Reply::ReadRecorded.value(), json!({"recorded":true}));
+    }
 
     const HOST: &str = "p0123456789abcdef0123456789abcdef.localhost";
 

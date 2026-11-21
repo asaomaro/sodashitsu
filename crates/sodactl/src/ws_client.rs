@@ -66,6 +66,7 @@ pub(super) enum Method {
     PreviewWork,
     PreviewActive,
     PreviewReady,
+    PreviewHelperReadiness,
     PreviewHttp(sodashitsu_protocol::web_preview::http::Method),
     PreviewSocket(sodashitsu_protocol::web_preview::app_socket::Method),
 }
@@ -126,6 +127,11 @@ impl Method {
                 preparations::ACTIVE,
                 preparations::REQUEST_BYTES,
                 preparations::RESPONSE_BYTES,
+            ),
+            Self::PreviewHelperReadiness => (
+                "preview_helper_readiness",
+                offers::REQUEST_BYTES,
+                offers::RESPONSE_BYTES,
             ),
             Self::PreviewReady => (
                 "preview_helper_ready",

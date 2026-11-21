@@ -118,6 +118,23 @@ impl Access {
         }
     }
 
+    pub(super) fn pending_navigation(&self) -> Option<Uuid> {
+        let state = self.state.lock().ok()?;
+        if self.current(&state, Instant::now()) {
+            state.observed.front().copied()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn confirmed_navigation(&self, id: Uuid) {
+        if let Ok(mut state) = self.state.lock()
+            && state.observed.front() == Some(&id)
+        {
+            state.observed.pop_front();
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn take_navigation(&self) -> Option<Uuid> {
         let mut state = self.state.lock().ok()?;

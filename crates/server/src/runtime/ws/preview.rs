@@ -477,25 +477,30 @@ pub(super) async fn deliver(
             | publication::Subject::PreviewOffer(proof) => {
                 let envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
                 let result = &envelope["result"];
-                let response_point = match &authority.subject {
-                    publication::Subject::PreviewPreparation(_) => {
-                        Some(PreviewTestPoint::BeforePreparationPublication)
-                    }
-                    publication::Subject::PreviewOffer(_) if result["url"].is_string() => {
-                        Some(PreviewTestPoint::BeforeOfferPublication)
-                    }
-                    _ => None,
-                };
-                response_point.zip(result["request_id"].as_str()).map(
-                    |(response_point, request_id)| {
-                        point = response_point;
-                        PreviewEvidence::Preparation(PreviewPreparationEvidence {
-                            connection: authority.connection.id(),
-                            request_id: request_id.parse().unwrap(),
-                            lease: proof.lease,
-                        })
-                    },
-                )
+                if result["read"] == true {
+                    point = PreviewTestPoint::BeforeReadinessPublication;
+                    Some(PreviewEvidence::Readiness(authority.connection.id()))
+                } else {
+                    let response_point = match &authority.subject {
+                        publication::Subject::PreviewPreparation(_) => {
+                            Some(PreviewTestPoint::BeforePreparationPublication)
+                        }
+                        publication::Subject::PreviewOffer(_) if result["url"].is_string() => {
+                            Some(PreviewTestPoint::BeforeOfferPublication)
+                        }
+                        _ => None,
+                    };
+                    response_point.zip(result["request_id"].as_str()).map(
+                        |(response_point, request_id)| {
+                            point = response_point;
+                            PreviewEvidence::Preparation(PreviewPreparationEvidence {
+                                connection: authority.connection.id(),
+                                request_id: request_id.parse().unwrap(),
+                                lease: proof.lease,
+                            })
+                        },
+                    )
+                }
             }
             publication::Subject::PreviewStream(_) => {
                 prepared.stream_data.map(|(selected, stream_id)| {
