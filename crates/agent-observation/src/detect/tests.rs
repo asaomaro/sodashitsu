@@ -298,6 +298,41 @@ fn sync_update_width_wrap_and_offscreen_cursor_are_unavailable() {
     assert!(matches!(Screen::capture(&t), Err(Error::Unavailable)));
 }
 #[test]
+fn bounded_foreground_rules_work_with_a_high_cursor_and_physical_wrapping() {
+    let mut t = terminal(80, 40);
+    feed(&mut t, "\x1b[1;1H\x1b]9;4;1;-1\x07");
+    let above = Screen::capture_observation(&t).unwrap();
+    assert_eq!(above.lines.len(), 24);
+    assert_eq!(detect(Kind::Grok, &above), Evidence::ScreenWorking);
+    assert!(matches!(Screen::capture(&t), Err(Error::Unavailable)));
+
+    feed(
+        &mut t,
+        &format!(
+            "\x1b[24;1H{}\x1b[39;1H›\x1b[40;1H? for shortcuts\x1b[39;3H",
+            "x".repeat(81)
+        ),
+    );
+    let wrapped = Screen::capture_observation(&t).unwrap();
+    assert!(!wrapped.composer_geometry);
+    assert_eq!(detect(Kind::Grok, &wrapped), Evidence::ScreenWorking);
+    assert_eq!(detect(Kind::Codex, &wrapped), Evidence::None);
+    assert!(!editable_composer(Kind::Codex, &wrapped));
+    assert!(matches!(
+        Screen::capture_visible(&t),
+        Err(Error::Unavailable)
+    ));
+
+    feed(&mut t, "\x1b[40;1H\x1b[2K◎ Working esc edit prompt");
+    let wrapped = Screen::capture_observation(&t).unwrap();
+    assert_eq!(detect(Kind::Copilot, &wrapped), Evidence::ScreenWorking);
+    feed(&mut t, "\x1b[?2026h");
+    assert!(matches!(
+        Screen::capture_observation(&t),
+        Err(Error::Unavailable)
+    ));
+}
+#[test]
 fn combining_bytes_are_counted_without_copying_hyperlinks_or_screen_debug() {
     let mut t = terminal(100, 24);
     let cell = format!("a{}", "\u{301}".repeat(63));

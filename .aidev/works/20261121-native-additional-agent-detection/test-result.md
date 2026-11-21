@@ -155,3 +155,99 @@ ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
 ```
 
 実Chromiumで配布アセットを読み、Cursorの種類、作業中の状態、根拠を既存の担当情報に表示した。端末が描画する入力を用い、担当情報には元の文字列が含まれないことを確認した。
+
+## 配布候補 7b6d17a1 の検証
+
+作業フォルダ外のクリーンなdetached worktreeで、releaseのRustテスト350件、Vitest 65件、Chromium 15件が成功した。PTY50件は2本で通過しており、合計は一度だけ数えた。サーバーの通常スイートで無視した5件は別の会話履歴・転送smokeが起動するための計測サーバーである。修正を含む配布版の起動確認8本が成功した。
+
+## 受け入れ基準ごとの判定
+
+- AC1 合格。6種類の実行名と別名を通常の実PTYで観測し、BobとCursorを実Nodeから起動した。同梱Node、絶対パスによる `exec -a`、CAオプションを照合し、評価式、無関係な引数、同梱外のNode、競合を分けた。
+- AC2 合格。固定9ファイルの36規則を使い、肯定と否定、優先度、同点、作業中・承認待ち・待機・未知、実OSCを確認した。Grokの不正なOSCから観測根拠を作らず、表示用の数値と題名は所定の表示に届いた。Museの新runを前面で認識したときは未知、新しい画面を描いた後は待機だった。
+- AC3 合格。配布版の通常観測で6種、実OpenSSHでCopilotとGrokを確認した。旧runと旧SSH scopeを拒否し、公開キー集合および生の表示と引数を含まないことを確認した。Chromiumでは既存の担当情報にCursorの種類・状態・根拠が表示された。Claude CodeとCodexは両SDKの実画面で初回指示、待機と手入力後の非待機を確認した。
+
+## 起動確認
+
+```text
+smoke: 20261121-native-additional-agent-detection
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-extra-detection
+ok additional observation: six native PTYs, current screen states and new Muse run
+ok additional observation: real Node wrappers and unrelated arguments
+ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-core
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.95s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-ui
+      Tests  65 passed (65)
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+  15 passed (24.0s)
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --agent-observation-runtime
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 951 filtered out; finished in 5.46s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 993 filtered out; finished in 0.52s
+test result: ok. 129 passed; 0 failed; 5 ignored; 0 measured; 869 filtered out; finished in 5.97s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1002 filtered out; finished in 0.04s
+native agent runtime smoke passed: actual cookie/owned PTY/VT, bounded private DTO, fixed errors, stop/restart and joined shutdown
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --machine-operator-ready-screen
+{"engine": "codex", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "codex", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "codex", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "node", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_initial_model_input": true}
+{"engine": "claude", "sdk": "rust", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+{"engine": "claude", "sdk": "node", "actual_idle_screen": true, "typed_draft_suppresses_idle": true, "waiting_report": "unreported"}
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo test --release --offline --locked -p sodashitsu-terminal -p sodashitsu-pty --features sodashitsu-pty/process
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.97s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 8 本)
+```
+
+## 未検証の穴
+
+追加6種の画面は固定版の記録を実PTYで再生した。BobとCursorのラッパー検証は実Nodeを使った。他の追加エンジンのインストール済み製品を起動してモデルへ接続する試験は、この観測作業では行っていない。会話本文と利用状況は親計画T8.08の後続作業に属する。
+
+## 最終独立レビュー R1の指摘を再現
+
+配布候補 `7b6d17a1` の実サーバーと隔離PTYを使い、Grokの正常OSCをカーソル1行目で送った。40行以上の通常画面で旧実装はunknownを返し、修正前の試験が失敗した。独立確認では同じ進捗のままカーソルを最下行に移すとworking、観測範囲に折り返し行を追加すると再びunknownだった。
+
+```text
+$ python3 -u scripts/smoke_agent_extra_detection.py /tmp/soda-native-live-external-omw5fkrr/worktree/target/release/soda
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_extra_detection.py", line 228, in <module>
+    local(pair)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_extra_detection.py", line 147, in local
+    assert wait_for(pair.url, pair.cookie, target, kind, state) == identity
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_agent_extra_detection.py", line 103, in wait_for
+    assert time.monotonic() < deadline, (kind, expected, status, value)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('grok', 'working', 200, {'version': 1, 'workspace_id': '73ffb53c-8859-46d4-800b-1d2558c07436', 'pane_id': '13b4b41e-76dc-461c-92ea-742496cdf15b', 'run_id': 'dbed01b5-f7c3-47a5-a40b-04be18f3045a', 'observed_at': 1795238928699, 'expires_at': 1795238933699, 'status': 'observed', 'agent': {'id': '9f517ddc-7fee-4ef3-9eed-a0581de5600c', 'kind': 'grok', 'state': 'unknown', 'evidence': 'none'}})
+```
+
+修正後は観測クレートの50件が通過した。修正後のサーバーで、Grokのカーソルを上部に置いたときと、折り返し行が実際に配信されたあとに、同じ観測IDでworkingを取得した。他の5種、Nodeラッパー、隔離OpenSSHの旧接続排除も同時に通過した。
+
+```text
+test result: ok. 50 passed; 0 failed; 0 ignored
+ok additional observation: six native PTYs, current screen states and new Muse run
+ok additional observation: real Node wrappers and unrelated arguments
+ok additional observation: real OpenSSH Copilot and Grok, retired scope refused
+```

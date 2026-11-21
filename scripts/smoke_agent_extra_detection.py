@@ -114,9 +114,16 @@ def output(socket, target, text):
     assert result['accepted_bytes'] == len(data), result
 
 
+def terminal_view(url, cookie, target):
+    pane = target['pane_id']
+    status, _, info = ssh.http(url, 'GET', f'/api/v1/panes/{pane}', cookie=cookie)
+    assert status == 200 and info['terminal'] is not None, (status, info)
+    return info['terminal']
+
+
 def screen(socket, target, kind):
     if kind == 'grok':
-        output(socket, target, '\x1b[999;1H\x1b]9;4;1;-1\x07')
+        output(socket, target, '\x1b[1;1H\x1b]9;4;1;-1\x07')
         return
     rows = ''.join(f'\x1b[999;1H\x1b[{offset}A{line}'
                    for offset, line in zip(range(10, 0, -1), SCREENS[kind]))
@@ -145,6 +152,13 @@ def local(pair):
             identity = wait_for(pair.url, pair.cookie, target, kind, 'unknown')
             screen(socket, target, kind)
             assert wait_for(pair.url, pair.cookie, target, kind, state) == identity
+            if kind == 'grok':
+                assert terminal_view(pair.url, pair.cookie, target)['rows'] > 24
+                marker = 'PRIVATE_WRAP_END'
+                output(socket, target, '\x1b[999;1H\x1b[8A' + 'x' * 300 + marker + '\x1b[999;1H')
+                ssh.until(lambda: any(marker in row for row in terminal_view(
+                    pair.url, pair.cookie, target)['screen']), 4)
+                assert wait_for(pair.url, pair.cookie, target, kind, state) == identity
             if kind == 'muse':
                 fresh = restart(pair.url, pair.cookie, socket, target)
                 assert observe(pair.url, pair.cookie, target) == (409, {'error': {'code': 'agent_changed'}})
@@ -183,12 +197,8 @@ def actual_node(pair):
     ]):
         target = boot(pair.url, pair.cookie, root, f'node-case-{index}', argv, mask)
 
-        def rendered():
-            pane = target['pane_id']
-            status, _, info = ssh.http(pair.url, 'GET', f'/api/v1/panes/{pane}', cookie=pair.cookie)
-            return status == 200 and any(READY in row for row in info['terminal']['screen'])
-
-        ssh.until(rendered, 6)
+        ssh.until(lambda: any(READY in row for row in terminal_view(
+            pair.url, pair.cookie, target)['screen']), 6)
         wait_for(pair.url, pair.cookie, target, kind, 'unknown')
     print('ok additional observation: real Node wrappers and unrelated arguments')
 

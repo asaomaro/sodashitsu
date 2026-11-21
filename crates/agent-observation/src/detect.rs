@@ -16,6 +16,9 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
             progress,
         );
     }
+    if !screen.composer_geometry {
+        return Evidence::None;
+    }
     let lines = &screen.lines;
     let meaningful: Vec<_> = lines
         .iter()
@@ -98,7 +101,7 @@ fn conflicting_output(lines: &[String]) -> bool {
 
 /// Recognize the foreground input composer after a tracked write may have filled it.
 pub fn editable_composer(kind: Kind, screen: &Screen) -> bool {
-    if !matches!(kind, Kind::Claude | Kind::Codex) {
+    if !matches!(kind, Kind::Claude | Kind::Codex) || !screen.composer_geometry {
         return false;
     }
     let empty = match detect(kind, screen) {

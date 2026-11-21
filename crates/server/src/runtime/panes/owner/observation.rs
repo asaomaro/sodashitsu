@@ -235,7 +235,7 @@ impl Observation {
             }
             Err(_) => return Ok(Capture::Unavailable(Status::Unknown)),
         };
-        let screen = Screen::capture(terminal).ok();
+        let screen = Screen::capture_observation(terminal).ok();
         Ok(Capture::Ready(
             active,
             screen,

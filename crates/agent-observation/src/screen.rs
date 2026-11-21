@@ -7,21 +7,27 @@ pub struct Screen {
     pub(crate) lines: Vec<String>,
     pub(crate) cursor: (usize, usize),
     pub(crate) dim_cursor_suffix: bool,
+    pub(crate) composer_geometry: bool,
     pub(crate) title: Option<Arc<str>>,
     pub(crate) progress: Option<ProgressHint>,
 }
 impl Screen {
     pub fn capture(terminal: &LiveSession) -> Result<Self> {
-        Self::capture_screen(terminal, limits::SCREEN_ROWS)
+        Self::capture_screen(terminal, limits::SCREEN_ROWS, true)
+    }
+
+    /// A bounded view of visible rows and OSC evidence for foreground observation.
+    pub fn capture_observation(terminal: &LiveSession) -> Result<Self> {
+        Self::capture_screen(terminal, limits::SCREEN_ROWS, false)
     }
 
     /// Scheduled input requires a view of the entire visible terminal.
     /// The existing cell, column and byte limits still apply.
     pub fn capture_visible(terminal: &LiveSession) -> Result<Self> {
-        Self::capture_screen(terminal, usize::MAX)
+        Self::capture_screen(terminal, usize::MAX, true)
     }
 
-    fn capture_screen(terminal: &LiveSession, rows: usize) -> Result<Self> {
+    fn capture_screen(terminal: &LiveSession, rows: usize, require_composer: bool) -> Result<Self> {
         if terminal.is_poisoned() || terminal.next_deadline().is_some() {
             return Err(Error::Unavailable);
         }
@@ -39,7 +45,8 @@ impl Screen {
             return Err(Error::Limit);
         }
         let (x, y) = view.cursor();
-        if y < start || x >= view.columns() {
+        let mut composer_geometry = y >= start && x < view.columns();
+        if require_composer && !composer_geometry {
             return Err(Error::Unavailable);
         }
         let mut bytes = 0;
@@ -47,7 +54,10 @@ impl Screen {
         let mut has_cursor_suffix = false;
         let mut dim_cursor_suffix = true;
         for row in start..view.rows() {
-            if view.wrapped(row as i32) != Some(false) {
+            if view.wrapped(row as i32).ok_or(Error::Unavailable)? {
+                composer_geometry = false;
+            }
+            if require_composer && !composer_geometry {
                 return Err(Error::Unavailable);
             }
             let mut line = String::new();
@@ -76,8 +86,9 @@ impl Screen {
         let (title, progress) = terminal.metadata().into_observation_hints();
         Ok(Self {
             lines,
-            cursor: (x, y - start),
+            cursor: (x, y.saturating_sub(start)),
             dim_cursor_suffix: has_cursor_suffix && dim_cursor_suffix,
+            composer_geometry,
             title,
             progress,
         })
