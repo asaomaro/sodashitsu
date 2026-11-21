@@ -239,6 +239,7 @@ impl Flow {
             .map_err(|_| Stage::Finish.issue(CallError::InvalidReply))?;
         let mut params = import_params(&self.target, &self.offer);
         params["receipt_id"] = json!(self.receipt.id);
+        params["require_current_receipt"] = json!(true);
         let request =
             Install::parse(params.clone()).map_err(|_| Stage::Install.issue(CallError::Unsent))?;
         let reply = self

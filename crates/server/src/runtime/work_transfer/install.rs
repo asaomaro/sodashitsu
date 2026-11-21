@@ -40,6 +40,7 @@ impl Broker {
         owner: &Owner,
         source: Source,
         request: Install,
+        received_in: Option<Project>,
         usage: Arc<agent_usage::Broker>,
         deadline: Instant,
     ) -> Result<ReadyInstall> {
@@ -66,6 +67,9 @@ impl Broker {
                 Ok(project) => project,
                 Err(error) => return Ok(Err(agents::runtime(error).into())),
             };
+            if received_in.is_some_and(|original| !original.same_instance(&project)) {
+                return Ok(Err(agents::Failure::Changed.into()));
+            }
             let mut denied = None;
             let accept = |claim: &mut dyn FnMut() -> sodashitsu_persist::Result<()>| {
                 #[cfg(test)]

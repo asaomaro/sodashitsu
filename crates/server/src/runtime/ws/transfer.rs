@@ -4,8 +4,10 @@ use crate::runtime::{
     agents::{self, Failure as AgentFailure},
     bridge::realm::Actor,
     panes::BindingScope,
+    work_binding::Project,
     work_transfer::{
-        self, Failure, Owner, Part, Prepared, PreparedUpload, ReadyInstall, UploadedPart,
+        self, Failure, FinishedUpload, Owner, Part, Prepared, PreparedUpload, ReadyInstall,
+        UploadedPart,
     },
 };
 use sodashitsu_machines::control::Role;
@@ -33,7 +35,7 @@ enum Delivery {
     Read(Part),
     ImportStart(PreparedUpload),
     ImportChunk(UploadedPart),
-    ImportFinish,
+    ImportFinish(FinishedUpload),
     ImportInstall(ReadyInstall),
 }
 
@@ -50,7 +52,7 @@ enum Action {
     ImportStart(ImportStart),
     ImportChunk(ImportChunk),
     ImportFinish(ImportFinish),
-    ImportInstall(Install),
+    ImportInstall(Install, Option<Project>),
 }
 
 pub(super) fn start(
@@ -58,6 +60,7 @@ pub(super) fn start(
     pending: &Option<Pending>,
     shared: &Arc<Shared>,
     lease: &ClientLease,
+    finished: Option<&FinishedUpload>,
 ) -> std::result::Result<Pending, (u32, Failure)> {
     let id = request.id;
     if shared
@@ -108,12 +111,24 @@ pub(super) fn start(
             ),
             now + work_transfer::FINISH_TIME,
         ),
-        Method::WorkImportInstall => (
-            Action::ImportInstall(
-                Install::parse(params).map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
-            ),
-            now + work_transfer::FINISH_TIME,
-        ),
+        Method::WorkImportInstall => {
+            let install =
+                Install::parse(params).map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?;
+            let received_in = if install.require_current_receipt {
+                Some(
+                    finished
+                        .ok_or((id, Failure::from(AgentFailure::NotFound)))?
+                        .project_for(&install)
+                        .map_err(|error| (id, error))?,
+                )
+            } else {
+                None
+            };
+            (
+                Action::ImportInstall(install, received_in),
+                now + work_transfer::FINISH_TIME,
+            )
+        }
         _ => return Err((id, Failure::from(AgentFailure::Invalid))),
     };
     let grant = lease
@@ -174,22 +189,24 @@ pub(super) fn start(
                     (Delivery::ImportChunk(part), encoded)
                 }
                 Action::ImportFinish(finish) => {
-                    let directory = shared
+                    let finished = shared
                         .work_transfer
                         .finish_upload(&owner, shared.panes.source(), finish.id, deadline)
                         .await?;
+                    let directory = finished.directory();
                     (
-                        Delivery::ImportFinish,
+                        Delivery::ImportFinish(finished),
                         json!({"id":id,"result":{"directory":directory}}).to_string(),
                     )
                 }
-                Action::ImportInstall(install) => {
+                Action::ImportInstall(install, received_in) => {
                     let prepared = shared
                         .work_transfer
                         .install_history(
                             &owner,
                             shared.panes.source(),
                             install,
+                            received_in,
                             shared.agent_usage.clone(),
                             deadline,
                         )
@@ -231,6 +248,7 @@ pub(super) async fn deliver(
     socket: &mut WebSocket,
     shared: &Shared,
     lease: &mut ClientLease,
+    finished: &mut Option<FinishedUpload>,
 ) -> std::result::Result<(), ()> {
     let Ready {
         deadline,
@@ -247,6 +265,14 @@ pub(super) async fn deliver(
         .work_transfer
         .before_wire_for_test(work_transfer::WireStage::Acceptance)
         .await;
+    #[cfg(test)]
+    if matches!(
+        &delivery,
+        Delivery::ImportFinish(_) | Delivery::ImportInstall(_)
+    ) && shared.work_transfer.take_lost_reply_for_test()
+    {
+        return Err(());
+    }
     let send = || {
         Pin::new(&mut *socket)
             .start_send(Message::Text(encoded.into()))
@@ -272,7 +298,7 @@ pub(super) async fn deliver(
             .register_upload(&owner, &shared.panes.source(), &prepared, deadline, send)
             .map(|watch| broker.watch_upload(&owner, prepared, watch)),
         Delivery::ImportChunk(part) => broker.publish_upload_part(&owner, &part, deadline, send),
-        Delivery::ImportFinish => owner.publish(send),
+        Delivery::ImportFinish(upload) => owner.publish(send).map(|()| *finished = Some(upload)),
         Delivery::ImportInstall(install) => install.publish(&shared.panes.source(), &owner, send),
     };
     match result {

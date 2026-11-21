@@ -13,6 +13,7 @@ use sodashitsu_workspace_files::{self as files, ProjectDirectory, ProjectInstanc
 use std::{path::Path, sync::atomic::Ordering, time::Instant};
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub(in crate::runtime) struct Project {
     workspace: Uuid,
     epoch: u64,
@@ -122,6 +123,12 @@ impl Project {
 
     pub(in crate::runtime) fn target(&self) -> (Uuid, u64) {
         (self.workspace, self.epoch)
+    }
+
+    pub(in crate::runtime) fn same_instance(&self, other: &Self) -> bool {
+        self.target() == other.target()
+            && self.as_str() == other.as_str()
+            && self.instance == other.instance
     }
 }
 

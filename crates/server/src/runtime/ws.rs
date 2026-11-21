@@ -617,6 +617,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut history: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     #[cfg(target_os = "linux")]
+    let mut finished_upload = None;
+    #[cfg(target_os = "linux")]
     let mut transfer_reads = Window::new();
     let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
@@ -763,9 +765,15 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
             }
             Event::Transfer(_reply) => {
                 #[cfg(target_os = "linux")]
-                if transfer::deliver(_reply, &mut socket, &shared, &mut lease)
-                    .await
-                    .is_err()
+                if transfer::deliver(
+                    _reply,
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &mut finished_upload,
+                )
+                .await
+                .is_err()
                 {
                     // Close can flush a protected frame queued before revocation.
                     // Drop the transport without another write in this path.
@@ -988,7 +996,13 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         rate.take(20)
                     };
                     let result = if admitted {
-                        transfer::start(request, &transfer, &shared, &lease)
+                        transfer::start(
+                            request,
+                            &transfer,
+                            &shared,
+                            &lease,
+                            finished_upload.as_ref(),
+                        )
                     } else {
                         Err((request.id, super::agents::Failure::Busy.into()))
                     };

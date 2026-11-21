@@ -141,7 +141,8 @@ async fn upload_rejects_wrong_owner_and_position_then_continues_at_the_same_offs
         broker
             .finish_upload(&owner, source.clone(), id, Instant::now() + FINISH_TIME)
             .await
-            .unwrap(),
+            .unwrap()
+            .directory(),
         directory
     );
     shared::failed(
@@ -412,7 +413,8 @@ async fn a_full_physical_pool_preserves_the_same_upload_position_for_retry() {
                 broker
                     .finish_upload(&owner, source.clone(), id, Instant::now() + FINISH_TIME)
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .directory(),
                 directory
             );
         } else {

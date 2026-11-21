@@ -284,9 +284,9 @@ def changed_before_export_reply(cli, backend):
 
 
 def interrupted(cli, backend, case):
-    opened_archive = case in ('archive-reply', 'install-reply')
+    opened_archive = case in ('archive-reply', 'install-reply', 'project-instance-change')
     placed = case == 'install-reply'
-    cut = case in ('disconnect-before', 'archive-reply', 'install-reply', 'connection-change')
+    cut = case in ('disconnect-before', 'connection-change')
     with session_pair(backend, 'handoff') as pair:
         data, source, original, memories = prepare(pair, cli, 'claude')
         (pair.root / 'handoff-case').write_text(case)
@@ -306,7 +306,12 @@ def interrupted(cli, backend, case):
                     replacement = pair.root / 'new-project'
                     replacement.mkdir(mode=0o700)
                     configure_project(pair.burl, pair.btoken, pair.bwork, replacement)
-                else:
+                elif case == 'project-instance-change':
+                    original_project = pair.project_b.rename(pair.root / 'old-project')
+                    pair.project_b.mkdir(mode=0o700)
+                    assert not pair.project_b.samefile(original_project)
+                    (original_project / '.soda').rename(pair.project_b / '.soda')
+                elif case in ('source-change', 'source-run'):
                     mutate_source(pair, cli, restart=case == 'source-run')
             finally:
                 (pair.root / 'release').touch()
@@ -316,11 +321,13 @@ def interrupted(cli, backend, case):
         methods = [method for method, _ in trace.observed()]
         assert methods.count('work_import_start') == 1, methods
         assert methods.count('work_import_finish') == int(
-            case in ('disconnect-before', 'archive-reply', 'install-reply', 'project-change')
+            opened_archive or case in ('disconnect-before', 'project-change')
         ), methods
-        assert methods.count('work_import_install') == int(placed), methods
+        assert methods.count('work_import_install') == int(placed or case == 'project-instance-change'), methods
         if placed:
             expected = ('import_install', 'confirmed', 'unknown')
+        elif case == 'project-instance-change':
+            expected = ('import_install', 'confirmed', 'rejected')
         elif case in ('disconnect-before', 'archive-reply'):
             expected = ('import_finish', 'unknown', 'not_requested')
         elif case == 'project-change':
@@ -331,21 +338,29 @@ def interrupted(cli, backend, case):
             expected = ('source_report', 'not_requested', 'not_requested')
         observed = tuple(result[key] for key in ('stage', 'archive_status', 'install_status'))
         assert observed == expected, result
-        if case in ('source-change', 'source-run'):
+        if case in ('source-change', 'source-run', 'project-instance-change'):
             assert result['error'] == {'code': 'agent_changed'}, result
         assert result['status'] == 'failed'
         assert len(archives(pair)) == int(opened_archive)
         assert source.read_bytes() == original and history(pair.home_a, 'claude') == [source]
         if cut:
-            renewed, scope = open_scope(pair.url, pair.cookie, pair.instance, pair.scope['connection_id'])
+            renewed, _ = open_scope(pair.url, pair.cookie, pair.instance, pair.scope['connection_id'])
             try:
                 observe_retired_scope(pair.url, pair.cookie, pair.scope)
-                read_history(pair, renewed, 'claude', 250, placed)
-                if opened_archive:
-                    check_archive(pair, receipt, data, memories)
-                    read_receipt(pair.url, pair.cookie, scope, pair.bwork, receipt)
+                read_history(pair, renewed, 'claude', 250, False)
             finally:
                 renewed.socket.close()
+        elif opened_archive:
+            assert pair.peer.executions == 1
+            assert pair.peer.transports[0].is_active()
+            checked, scope = open_scope(pair.url, pair.cookie, pair.instance)
+            try:
+                assert scope['connection_id'] == pair.scope['connection_id']
+                read_history(pair, checked, 'claude', 250, placed)
+                check_archive(pair, receipt, data, memories)
+                read_receipt(pair.url, pair.cookie, scope, pair.bwork, receipt)
+            finally:
+                checked.socket.close()
         else:
             assert not (pair.project_b / receipt['directory']).exists()
             assert not history(pair.home_b, 'claude')
@@ -362,5 +377,6 @@ if __name__ == '__main__':
         backend = str(Path(sys.argv[3]).resolve(strict=True))
         changed_before_export_reply(cli, backend)
         for selected in ('disconnect-before', 'archive-reply', 'install-reply',
-                         'project-change', 'source-change', 'source-run', 'connection-change'):
+                         'project-change', 'project-instance-change', 'source-change',
+                         'source-run', 'connection-change'):
             interrupted(cli, backend, selected)

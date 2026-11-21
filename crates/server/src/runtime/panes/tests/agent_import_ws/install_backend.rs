@@ -94,7 +94,7 @@ async fn handoff_openssh_fixture_backend() {
                 Some(broker.observe_install_peer_for_test()),
             )
         }
-        "disconnect-before" | "archive-reply" | "project-change" => {
+        "disconnect-before" | "archive-reply" | "project-change" | "project-instance-change" => {
             let (entered, release) = broker.pause_import_finish_for_test();
             (
                 entered,
@@ -113,7 +113,7 @@ async fn handoff_openssh_fixture_backend() {
     } else {
         None
     };
-    let release = if case == "archive-reply" {
+    let release = if matches!(case.as_str(), "archive-reply" | "project-instance-change") {
         let (wired, later) = broker.pause_wire_for_test(WireStage::Acceptance);
         release.send(()).unwrap();
         timeout(WAIT, wired).await.unwrap().unwrap();
@@ -122,18 +122,18 @@ async fn handoff_openssh_fixture_backend() {
         release
     };
     fs::write(root.join("validated"), []).unwrap();
-    if let Some(peer) = peer
-        && matches!(
-            case.as_str(),
-            "disconnect-before" | "archive-reply" | "install-reply"
-        )
-    {
+    if case == "disconnect-before" {
+        let peer = peer.as_ref().unwrap();
         timeout(Duration::from_secs(12), peer.ended())
             .await
             .unwrap();
         fs::write(root.join("physical-ended"), []).unwrap();
     }
     reached(&root.join("release")).await;
+    let lose_reply = matches!(case.as_str(), "archive-reply" | "install-reply");
+    if lose_reply {
+        broker.lose_reply_for_test();
+    }
     release.send(()).unwrap();
     timeout(WAIT, async {
         while broker.available_for_test() != 4 {
@@ -142,6 +142,9 @@ async fn handoff_openssh_fixture_backend() {
     })
     .await
     .unwrap();
+    if lose_reply {
+        assert!(peer.unwrap().current());
+    }
     fs::write(root.join("settled"), []).unwrap();
     reached(&root.join("stop")).await;
     assert!(server.shutdown().await.unwrap().complete);

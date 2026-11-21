@@ -195,6 +195,7 @@ impl ImportStart {
 pub struct Install {
     pub target: ImportStart,
     pub receipt_id: Uuid,
+    pub require_current_receipt: bool,
 }
 
 impl Install {
@@ -205,6 +206,8 @@ impl Install {
             workspace_id: String,
             expected_folder: String,
             receipt_id: String,
+            #[serde(default)]
+            require_current_receipt: bool,
             meta: Value,
         }
         let raw: Raw = serde_json::from_value(value).map_err(|_| wire::Error::InvalidJson)?;
@@ -215,6 +218,7 @@ impl Install {
         Ok(Self {
             target: ImportStart::from_fields(&raw.workspace_id, raw.expected_folder, raw.meta)?,
             receipt_id: parse_id(&raw.receipt_id).ok_or(wire::Error::InvalidJson)?,
+            require_current_receipt: raw.require_current_receipt,
         })
     }
 
@@ -380,6 +384,7 @@ pub fn archive_directory(source_pane_id: Uuid, id: Uuid) -> String {
     format!(".soda/agent-memory/{source_pane_id}/{}", archive_name(id))
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub struct Memory {
     pub name: MemoryName,
     pub bytes: u64,
@@ -394,6 +399,7 @@ pub enum Warning {
     CodexGlobalMemoryExcluded,
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub struct Manifest {
     pub engine: Engine,
     pub session_id: Uuid,

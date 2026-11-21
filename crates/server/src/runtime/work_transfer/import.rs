@@ -2,7 +2,7 @@
 use super::*;
 use crate::runtime::{panes::Source, work_binding::Project};
 use sodashitsu_protocol::agent_transfer::{
-    ImportChunk, ImportStart, MemoryName, archive_directory,
+    ImportChunk, ImportStart, Install, MemoryName, archive_directory,
 };
 use tokio::sync::oneshot;
 
@@ -96,6 +96,31 @@ pub(in crate::runtime) struct UploadedPart {
     id: Uuid,
     upload: Upload,
     offset: u64,
+}
+
+pub(in crate::runtime) struct FinishedUpload {
+    id: Uuid,
+    project: Project,
+    manifest: Manifest,
+}
+
+impl FinishedUpload {
+    pub(in crate::runtime) fn directory(&self) -> String {
+        archive_directory(self.manifest.source_pane_id, self.id)
+    }
+
+    pub(in crate::runtime) fn project_for(&self, install: &Install) -> Result<Project> {
+        if self.id != install.receipt_id {
+            return Err(agents::Failure::NotFound.into());
+        }
+        if self.project.target().0 != install.target.workspace_id
+            || self.project.as_str() != install.target.expected_folder
+            || self.manifest != install.target.manifest
+        {
+            return Err(agents::Failure::Changed.into());
+        }
+        Ok(self.project.clone())
+    }
 }
 
 impl UploadedPart {
@@ -410,7 +435,7 @@ impl Broker {
         source: Source,
         id: Uuid,
         deadline: Instant,
-    ) -> Result<String> {
+    ) -> Result<FinishedUpload> {
         let upload = self.take_upload(owner, id, deadline, |entry| {
             if entry.cursor.resource(&entry.incoming.manifest).is_some() {
                 return Err(agents::Failure::Invalid.into());
@@ -487,7 +512,11 @@ impl Broker {
                         return Ok(Err(error));
                     }
                     applied?;
-                    Ok(Ok(archive_directory(incoming.manifest.source_pane_id, id)))
+                    Ok(Ok(FinishedUpload {
+                        id,
+                        project: incoming.project.clone(),
+                        manifest: incoming.manifest.clone(),
+                    }))
                 },
             )
             .await;

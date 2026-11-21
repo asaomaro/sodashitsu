@@ -10,7 +10,7 @@ use super::{
     panes::BindingScope,
     storage::StateFiles,
 };
-pub(super) use import::{PreparedUpload, UploadedPart};
+pub(super) use import::{FinishedUpload, PreparedUpload, UploadedPart};
 pub(super) use install::ReadyInstall;
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
@@ -208,6 +208,8 @@ pub(super) struct Broker {
     #[cfg(test)]
     pause_wire: Mutex<[Option<WirePause>; 2]>,
     #[cfg(test)]
+    lose_reply: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
     native_fixture: install::Fixture,
 }
 
@@ -242,6 +244,8 @@ impl Broker {
             pause_read: Mutex::new(None),
             #[cfg(test)]
             pause_wire: Mutex::new([None, None]),
+            #[cfg(test)]
+            lose_reply: false.into(),
             #[cfg(test)]
             native_fixture: Default::default(),
         })
@@ -334,6 +338,18 @@ impl Broker {
             let _ = entered.send(());
             let _ = release.await;
         }
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn lose_reply_for_test(&self) {
+        self.lose_reply
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn take_lost_reply_for_test(&self) -> bool {
+        self.lose_reply
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
     pub(super) async fn drain(&self) -> super::Result<()> {

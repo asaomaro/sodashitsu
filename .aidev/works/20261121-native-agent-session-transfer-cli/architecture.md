@@ -43,10 +43,10 @@ flowchart TD
 - `sodactl::client` と `sodactl::machines` の共通のHTTP処理で、接続先のTLS、通常ログイン、現在機器の世代と物理接続を確認する。会話CLIはこれを使ってAの正確なrun・報告と、Bの現在の選択およびPJを捕捉する。
 - WSはReqwestによるHTTP1 Upgradeと既存のTungsteniteで開き、認証・サブプロトコル・フレーム上限を共有する。送受のIDと期限を接続別に保持する。機器側は開始に使う選択ペアを所有し、再発行を行わない。
 - CLIの転送処理は書き出しと受領の順序を管理する。一片だけを検査・転送し、応答確認位置とSHA-256を進める。最後の片を転送した後にAの現在報告とrunを照合し、一致して初めてBに公開確定を送る。ワーカー所有、PJアーカイブの作成、標準履歴の重複・原文検査、公開の確定は既存サーバーが担当する。
-- 個々の書込みを試みた時点と受け取った確定結果をCLIの進行状態に残す。受領IDの取得前には工程の拒否を報告し、取得後は受領場所を持つ結果にする。確定済みの受領を登録へ引き渡し、CLIが最終状態を一度出力する。WSは一連の操作の終了で破棄する。
+- 個々の書込みを試みた時点と受け取った確定結果をCLIの進行状態に残す。受領IDの取得前には工程の拒否を報告し、取得後は受領場所を持つ結果にする。BのWSは最後に応答した受領のID・PJ実体・マニフェストを1件保持し、登録時に照合する。CLIが最終状態を一度出力し、WSは一連の操作の終了で破棄する。
 
 ## 検証の対応
 
 - AC1、AC2は `smoke_agent_import.py::session_pair` のA/B、 `smoke_agent_export.py::report` の元会話、 `smoke_agent_install.py::read_history` の参照方法を使う。公式CLIの出力と、選択されたBのアーカイブ・標準履歴を別に観測する。
 - AC3はAのrunと報告、Bの世代とPJが変わる地点を実CLIまたは実接続の観測で固定する。別の選択先への自動継続を検出する。
-- AC4は `agent_import_ws.rs::import_openssh_fixture_backend` と `agent_import_ws/install_backend.rs` の計測Bを起点とする。受領確定の受付前の物理切断、受領公開直後の応答喪失、標準履歴配置後の応答喪失の3境界を別々に止め、CLI結果と再選択したBを照合する。
+- AC4は `agent_import_ws.rs::import_openssh_fixture_backend` と `agent_import_ws/install_backend.rs` の計測Bを起点とする。受領確定の受付前の物理切断、受領公開直後の応答喪失、標準履歴配置後の応答喪失の3境界を別々に止め、CLI結果と再選択したBを照合する。後者2件ではCLIのB側WSだけを閉じ、元の物理OpenSSH接続で読取りを続ける。
