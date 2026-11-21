@@ -1934,6 +1934,7 @@ dependencies = [
  "sodashitsu-extension-host",
  "sodashitsu-extension-package",
  "sodashitsu-machines",
+ "sodashitsu-management-client",
  "sodashitsu-persist",
  "sodashitsu-protocol",
  "sodashitsu-tasks",
@@ -2078,6 +2079,19 @@ dependencies = [
  "sodashitsu-protocol",
  "subtle",
  "uuid",
+]
+
+[[package]]
+name = "sodashitsu-management-client"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sodashitsu-domain",
+ "sodashitsu-protocol",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/protocol", "crates/sodactl", "crates/extension-host", "crates/extension-sdk", "crates/extension-package", "crates/persist", "crates/terminal", "crates/pty", "crates/domain", "crates/display", "crates/apps", "crates/artifacts", "crates/tasks", "crates/server", "crates/workspace-files", "crates/work-inspection", "crates/agent-observation", "crates/agent-usage", "crates/machines", "crates/schedules"]
+members = ["crates/protocol", "crates/management-client", "crates/sodactl", "crates/extension-host", "crates/extension-sdk", "crates/extension-package", "crates/persist", "crates/terminal", "crates/pty", "crates/domain", "crates/display", "crates/apps", "crates/artifacts", "crates/tasks", "crates/server", "crates/workspace-files", "crates/work-inspection", "crates/agent-observation", "crates/agent-usage", "crates/machines", "crates/schedules"]
 exclude = ["third_party/alacritty_terminal", "third_party/vte"]
 resolver = "3"
 
@@ -14,6 +14,7 @@ serde = "1.0"
 serde_json = "1.0"
 uuid = { version = "=1.29.2", features = ["serde"] }
 sodashitsu-protocol = { path = "crates/protocol" }
+sodashitsu-management-client = { path = "crates/management-client" }
 sodashitsu-extension-host = { path = "crates/extension-host" }
 sodashitsu-extension-package = { path = "crates/extension-package" }
 sodashitsu-persist = { path = "crates/persist" }

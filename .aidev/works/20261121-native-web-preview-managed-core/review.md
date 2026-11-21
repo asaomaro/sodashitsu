@@ -33,3 +33,31 @@ R2の残指摘は0件。
 - R1 should。T3の管理役注入と上流実TCP、未完了の割当てで準備通知・待受を作らない条件を記した。
 
 タスクR2の残指摘は0件。
+
+## T1の点検
+
+- R1 must。フレームのバッファ開始から確定応答まで再利用を止める。期限と呼出し途中の取消の双方で、同じソケットの次の操作が旧要求を流さないことを実TCPで確認する。[conv:regression-negative-control]
+
+次の呼出しを拒否するガードだけを外した際は、両方の旧要求が次の呼出しで物理送出された。復元後に元のファイルとの一致を `cmp` で確認した。
+
+```text
+running 1 test
+
+thread 'ws_client::tests::an_ambiguous_buffered_request_cannot_be_flushed_by_a_later_call' (569895) panicked at crates/sodactl/src/ws_client/tests.rs:196:5:
+assertion `left == right` failed: a later call flushed the old request
+  left: [true, true]
+ right: [false, false]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test ws_client::tests::an_ambiguous_buffered_request_cannot_be_flushed_by_a_later_call ... FAILED
+
+failures:
+
+failures:
+    ws_client::tests::an_ambiguous_buffered_request_cannot_be_flushed_by_a_later_call
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 89 filtered out; finished in 0.13s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+T1 R2の残指摘は0件。共有Socketの4件と配布CLIの90件が通った。既存のHTTP upgradeと実TCPの再利用も検証した。

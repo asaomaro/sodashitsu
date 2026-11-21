@@ -1,0 +1,149 @@
+use super::*;
+use std::{cell::Cell, time::Duration};
+
+#[test]
+fn rpc_envelopes_enforce_id_size_and_fixed_error_shape() {
+    let good = r#"{"id":1,"result":{"x":true}}"#;
+    assert_eq!(
+        parse_reply(good, 1, good.len(), DEFAULT_NODES).unwrap(),
+        Some(json!({"x":true}))
+    );
+    assert_eq!(
+        parse_reply(good, 1, good.len() - 1, DEFAULT_NODES),
+        Err(CallError::InvalidReply)
+    );
+    assert_eq!(
+        parse_reply(good, 2, good.len(), DEFAULT_NODES),
+        Err(CallError::InvalidReply)
+    );
+    assert_eq!(
+        parse_reply(
+            r#"{"id":1,"error":{"code":"transfer_sync_unknown"}}"#,
+            1,
+            512,
+            DEFAULT_NODES
+        ),
+        Err(CallError::Rejected("transfer_sync_unknown".to_owned()))
+    );
+    for bad in [
+        r#"{"id":1,"id":1,"result":{}}"#,
+        r#"{"id":1,"event":"state_changed","result":{}}"#,
+        r#"{"id":1,"result":{},"error":{"code":"transfer_result_unknown"}}"#,
+        r#"{"id":1,"error":{"code":"transport failure"}}"#,
+    ] {
+        assert_eq!(
+            parse_reply(bad, 1, 512, DEFAULT_NODES),
+            Err(CallError::InvalidReply),
+            "{bad}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_deadline_precedes_ready_transport_on_the_same_poll() {
+    let sent = Cell::new(false);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(
+        before_deadline(deadline, async {
+            sent.set(true);
+            "ready"
+        })
+        .await,
+        None
+    );
+    assert!(!sent.get(), "deadline must precede the ready operation");
+    let pending = Instant::now() + Duration::from_secs(1);
+    assert_eq!(
+        before_deadline(pending, async {
+            sent.set(true);
+            "ready"
+        })
+        .await,
+        Some("ready")
+    );
+    assert!(sent.get());
+}
+
+#[tokio::test(start_paused = true)]
+async fn pending_transport_is_not_repolled_when_readiness_arrives_after_deadline() {
+    let ready = Cell::new(false);
+    let polls = Cell::new(0);
+    let future = before_deadline(
+        Instant::now() + Duration::from_millis(1),
+        poll_fn(|_| {
+            polls.set(polls.get() + 1);
+            if ready.get() {
+                Poll::Ready("transport")
+            } else {
+                Poll::Pending
+            }
+        }),
+    );
+    tokio::pin!(future);
+    assert_eq!(futures_util::poll!(future.as_mut()), Poll::Pending);
+    assert_eq!(polls.get(), 1);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    ready.set(true);
+    assert_eq!(futures_util::poll!(future.as_mut()), Poll::Ready(None));
+    assert_eq!(polls.get(), 1);
+}
+
+#[tokio::test]
+async fn an_upgraded_transport_validates_welcome_before_sending_native_requests() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::io::duplex;
+
+    let id = "11111111-1111-4111-8111-111111111111";
+    for (welcome, valid) in [
+        (json!({"event":"welcome","connection_id":id}), true),
+        (json!({"event":"welcome","connection_id":"invalid"}), false),
+        (
+            json!({"event":"welcome","connection_id":id,"machine_id":id}),
+            false,
+        ),
+    ] {
+        let (client, server) = duplex(4096);
+        let peer = tokio::spawn(async move {
+            let mut socket = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+            socket
+                .send(Message::Text(welcome.to_string().into()))
+                .await
+                .unwrap();
+            let request = socket.next().await;
+            if !valid {
+                assert!(request.is_none_or(|frame| !matches!(frame, Ok(Message::Text(_)))));
+                return;
+            }
+            let text = request.unwrap().unwrap().into_text().unwrap();
+            let request: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(
+                request,
+                json!({"id":1,"method":"work_import_finish","params":{"id":id}})
+            );
+            let response = json!({"id":1,"result":{"directory":"verified"}});
+            socket
+                .send(Message::Text(response.to_string().into()))
+                .await
+                .unwrap();
+        });
+        let received = Socket::from_upgraded(client, Instant::now() + Duration::from_secs(2)).await;
+        if valid {
+            assert_eq!(
+                received
+                    .unwrap()
+                    .call(
+                        Method::ImportFinish,
+                        json!({"id":id}),
+                        Instant::now() + Duration::from_secs(2)
+                    )
+                    .await
+                    .unwrap(),
+                json!({"directory":"verified"})
+            );
+        } else {
+            assert!(matches!(received, Err(CallError::InvalidReply)));
+        }
+        peer.await.unwrap();
+    }
+}

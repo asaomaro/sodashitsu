@@ -1,10 +1,17 @@
 use super::*;
-use std::cell::Cell;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
 use std::future::Future;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    time::sleep_until,
+};
 use tokio_tungstenite::{
-    accept_hdr_async,
-    tungstenite::handshake::server::{Request, Response},
+    WebSocketStream, accept_hdr_async,
+    tungstenite::{
+        Message,
+        handshake::server::{Request, Response},
+    },
 };
 
 const ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -136,127 +143,59 @@ async fn terminal_close_has_no_definitive_reply_and_expired_requests_are_unsent(
     server.await.unwrap();
 }
 
-#[test]
-fn rpc_envelopes_enforce_id_size_and_fixed_error_shape() {
-    let good = r#"{"id":1,"result":{"x":true}}"#;
-    assert_eq!(
-        parse_reply(good, 1, good.len(), DEFAULT_NODES).unwrap(),
-        Some(json!({"x":true}))
-    );
-    assert_eq!(
-        parse_reply(good, 1, good.len() - 1, DEFAULT_NODES),
-        Err(CallError::InvalidReply)
-    );
-    assert_eq!(
-        parse_reply(good, 2, good.len(), DEFAULT_NODES),
-        Err(CallError::InvalidReply)
-    );
-    assert_eq!(
-        parse_reply(
-            r#"{"id":1,"error":{"code":"transfer_sync_unknown"}}"#,
-            1,
-            512,
-            DEFAULT_NODES
-        ),
-        Err(CallError::Rejected("transfer_sync_unknown".to_owned()))
-    );
-    for bad in [
-        r#"{"id":1,"id":1,"result":{}}"#,
-        r#"{"id":1,"event":"state_changed","result":{}}"#,
-        r#"{"id":1,"result":{},"error":{"code":"transfer_result_unknown"}}"#,
-        r#"{"id":1,"error":{"code":"transport failure"}}"#,
-    ] {
-        assert_eq!(
-            parse_reply(bad, 1, 512, DEFAULT_NODES),
-            Err(CallError::InvalidReply),
-            "{bad}"
-        );
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn expired_deadline_precedes_ready_transport_on_the_same_poll() {
-    let sent = Cell::new(false);
-    let deadline = Instant::now() + Duration::from_secs(1);
-    tokio::time::advance(Duration::from_secs(1)).await;
-    assert_eq!(
-        before_deadline(deadline, async {
-            sent.set(true);
-            "ready"
-        })
-        .await,
-        None
-    );
-    assert!(!sent.get(), "deadline must precede the ready operation");
-    let pending = Instant::now() + Duration::from_secs(1);
-    assert_eq!(
-        before_deadline(pending, async {
-            sent.set(true);
-            "ready"
-        })
-        .await,
-        Some("ready")
-    );
-    assert!(sent.get());
-}
-
-#[tokio::test(start_paused = true)]
-async fn pending_transport_is_not_repolled_when_readiness_arrives_after_deadline() {
-    let ready = Cell::new(false);
-    let polls = Cell::new(0);
-    let future = before_deadline(
-        Instant::now() + Duration::from_millis(1),
-        poll_fn(|_| {
-            polls.set(polls.get() + 1);
-            if ready.get() {
-                Poll::Ready("transport")
-            } else {
-                Poll::Pending
-            }
-        }),
-    );
-    tokio::pin!(future);
-    assert_eq!(futures_util::poll!(future.as_mut()), Poll::Pending);
-    assert_eq!(polls.get(), 1);
-    tokio::time::advance(Duration::from_millis(1)).await;
-    ready.set(true);
-    assert_eq!(futures_util::poll!(future.as_mut()), Poll::Ready(None));
-    assert_eq!(polls.get(), 1);
-}
-
 #[tokio::test]
-async fn buffered_begin_cannot_make_its_first_physical_write_after_the_start_deadline() {
+async fn an_ambiguous_buffered_request_cannot_be_flushed_by_a_later_call() {
     use tokio::sync::oneshot;
-    let (wire_seen, mut seen) = oneshot::channel();
-    let (socket, peer) = pair(true, welcome(), move |mut ws| async move {
-        let first = ws.next().await;
-        let _ = wire_seen.send(matches!(first, Some(Ok(Message::Text(_)))));
-    })
-    .await;
-    let mut socket = socket.unwrap();
-    let (will_flush, entered) = oneshot::channel();
-    let (release, resume) = oneshot::channel();
-    socket.flush_pause = Some((will_flush, resume));
-    let now = Instant::now();
-    let send_by = now + Duration::from_millis(100);
-    let calling = tokio::spawn(async move {
-        socket
-            .call_with_start(
-                Method::PreviewHttp(sodashitsu_protocol::web_preview::http::Method::Begin),
-                json!({}),
-                send_by,
-                now + Duration::from_secs(2),
-            )
-            .await
-    });
-    entered.await.unwrap();
-    assert!(matches!(
-        seen.try_recv(),
-        Err(oneshot::error::TryRecvError::Empty)
-    ));
-    sleep_until(send_by + Duration::from_millis(10)).await;
-    let _ = release.send(());
-    assert_eq!(calling.await.unwrap(), Err(CallError::Transport));
-    assert!(!seen.await.unwrap());
-    peer.await.unwrap();
+
+    let mut flushed = Vec::new();
+    for cancelled in [false, true] {
+        let (wire_seen, mut seen) = oneshot::channel();
+        let (socket, peer) = pair(true, welcome(), move |mut ws| async move {
+            let first = ws.next().await;
+            let _ = wire_seen.send(matches!(first, Some(Ok(Message::Text(_)))));
+        })
+        .await;
+        let mut socket = socket.unwrap();
+        let (entered, release) = socket.pause_before_flush();
+        let now = Instant::now();
+        let send_by = now + Duration::from_millis(100);
+        let mut calling = Box::pin(socket.call_with_start(
+            Method::PreviewHttp(sodashitsu_protocol::web_preview::http::Method::Begin),
+            json!({}),
+            send_by,
+            now + Duration::from_secs(2),
+        ));
+        tokio::select! {
+            result = &mut calling => panic!("the request never reached the flush barrier: {result:?}"),
+            result = entered => result.unwrap(),
+        }
+        assert!(matches!(
+            seen.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        if cancelled {
+            drop(calling);
+            let _ = release.send(());
+        } else {
+            sleep_until(send_by + Duration::from_millis(10)).await;
+            let _ = release.send(());
+            assert_eq!(calling.await, Err(CallError::Transport));
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        assert_eq!(
+            socket
+                .call(Method::ImportFinish, json!({"id":ID}), deadline)
+                .await,
+            Err(CallError::Transport),
+        );
+        drop(socket);
+        flushed.push(seen.await.unwrap());
+        peer.await.unwrap();
+    }
+    assert_eq!(
+        flushed,
+        [false, false],
+        "a later call flushed the old request"
+    );
 }

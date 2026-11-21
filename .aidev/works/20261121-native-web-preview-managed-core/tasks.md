@@ -2,7 +2,7 @@
 
 T1は認証済みの入出力を受け取る共通WS、T2は既存手動ヘルパーと共有入口、T3は外部のRustからの利用と配布確認。プロトコルと接続の所有を変えるT1、T2は個別点検し、T3は横断点検で確認する。
 
-- [ ] T1 · 管理WebSocketのフレーム処理を共有する。
+- [x] T1 · 管理WebSocketのフレーム処理を共有する。
       対象: `crates/management-client`、`crates/sodactl/src/ws_client{.rs,/}`、workspace定義とlockfile / 調査 R2
       依存: なし
       AC: AC3, AC4
