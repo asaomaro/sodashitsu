@@ -15,7 +15,7 @@
       依存: なし
       AC: AC1
       点検: 2つの明示入力の通常入力100、出力30、キャッシュ35/15、推論7、総数180、context 50/100、checkpoint 7、AIC 0.15を照合する。AIC欠落と明示0で公開欄無し、premium 0は明示0。安全なモデル名・時刻、数値上限、巨大な値・不正項目・入力不足とキャッシュが入力を超える場合を検証する。
-- [ ] T2: 固定の物理記録を追加読取りし、有限状態と現在HTTPへ結ぶ。
+- [x] T2: 固定の物理記録を追加読取りし、有限状態と現在HTTPへ結ぶ。
       対象: `crates/agent-usage/src/source/copilot.rs::{visit,matching_header}`、`crates/agent-usage/src/source/conversation.rs::revision` と新しい増分読取り、`Sources`、`persist::file::BoundedFile`、 `crates/server/src/runtime/agent_usage.rs::Broker::read`、`crates/server/src/runtime/http/agents.rs::usage`。 [調査A1・A2・A4](research.md#実装アンカー)
       依存: T1
       AC: AC1, AC2, AC3

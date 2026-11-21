@@ -101,10 +101,7 @@ impl Broker {
             deadline,
             |sources, context, engine, session| match engine {
                 ReportedEngine::Core(engine) => sources.read(context, engine, session),
-                ReportedEngine::Copilot => Ok(Reading {
-                    state: State::Unavailable,
-                    partial: false,
-                }),
+                ReportedEngine::Copilot => sources.read_copilot(context, session),
             },
         )
         .await

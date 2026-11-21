@@ -122,3 +122,61 @@ async fn actual_usage_deadline_cancels_the_running_worker() {
     reading(&f, &f.cookie).await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copilot_current_http_usage_reads_the_reported_uuid_and_following_appends() {
+    const SESSION: &str = "f273b50f-f048-4947-81e0-68c86d4f239d";
+    let f = AgentHttpFixture::new().await;
+    let home = f.root.join("fixture-home");
+    let directory = home.join(".copilot/session-state").join(SESSION);
+    fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("events.jsonl");
+    let begin = json!({"type":"session.start","data":{"sessionId":SESSION}});
+    let record = json!({"type":"session.usage_record","data":{"usage":{
+        "inputTokens":100,"outputTokens":21,"cacheReadTokens":30,"cacheWriteTokens":10,
+        "reasoningTokens":5,"maxPromptTokens":200,"copilotUsage":{"totalNanoAiu":150000000},
+    }}});
+    let incomplete = json!({"type":"session.usage_record","data":{"usage":{
+        "inputTokens":50,"outputTokens":9,"reasoningTokens":2,
+    }}});
+    fs::write(&file, format!("{begin}\n{record}\n{incomplete}")).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(home), None, None));
+
+    let (address, mut request) = child_scope(&f.server, &f.secret(), f.pane).await;
+    request.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(SESSION).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &request).await,
+        Reply::ReportAccepted(request.target)
+    );
+
+    for (suffix, total) in [("", 121), ("\n", 180), ("", 180)] {
+        if !suffix.is_empty() {
+            use std::io::Write;
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap()
+                .write_all(suffix.as_bytes())
+                .unwrap();
+        }
+        let response = f.post("usage").json(&f.target()).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let result: Value = response.json().await.unwrap();
+        assert_eq!(result["run_id"], f.run.to_string());
+        assert_eq!(result["usage"]["engine"], "copilot");
+        assert_eq!(result["usage"]["tokens"]["total"], total);
+        assert_eq!(
+            result["usage"]["credits"],
+            json!({"amount":0.15,"unit":"aic"})
+        );
+        assert_eq!(result["scanning"], false);
+        assert_eq!(result["updates_stopped"], false);
+    }
+    f.finish().await;
+}

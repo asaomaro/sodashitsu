@@ -3,6 +3,7 @@ mod claude;
 mod codex;
 mod conversation;
 mod copilot;
+mod copilot_usage;
 mod export;
 mod history;
 mod native_history;
@@ -41,6 +42,7 @@ pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
     copilot: Option<PathBuf>,
+    copilot_usage: copilot_usage::Cache,
     claude_project_name: Option<OsString>,
     invalid_claude_root: bool,
     invalid_codex_root: bool,
@@ -97,6 +99,7 @@ impl Sources {
             claude,
             codex,
             copilot,
+            copilot_usage: copilot_usage::Cache::default(),
             claude_project_name: None,
             invalid_claude_root,
             invalid_codex_root,
@@ -256,12 +259,22 @@ fn record_metadata(
     parent: &ParentDir<'_>,
     name: &Path,
 ) -> Result<Option<Metadata>> {
+    record_metadata_with_limit(context, search, parent, name, FILE_LIMIT as u64)
+}
+
+fn record_metadata_with_limit(
+    context: &Context,
+    search: &mut Search,
+    parent: &ParentDir<'_>,
+    name: &Path,
+    maximum: u64,
+) -> Result<Option<Metadata>> {
     let Some(metadata) = search.available(parent.entry_metadata(context, name))? else {
         return Ok(None);
     };
     if metadata.file_type != FileType::Regular
         || metadata.links != 1
-        || metadata.len > FILE_LIMIT as u64
+        || metadata.len > maximum
         || metadata.uid != current_uid()?
         || metadata.mode & 0o022 != 0
     {
@@ -277,9 +290,10 @@ fn open_record<'op>(
     parent: &ParentDir<'op>,
     name: &Path,
     expected: Metadata,
+    maximum: usize,
 ) -> Result<Option<BoundedFile<'op>>> {
     parent.verify_current(context)?;
-    let policy = ReadPolicy::private(FILE_LIMIT)?;
+    let policy = ReadPolicy::private(maximum)?;
     let opened = BoundedFile::open_at(context, parent, name, policy);
     // A name selected by metadata has already been observed. Its absence
     // during open is a change, while usage still skips this candidate.
@@ -309,8 +323,19 @@ impl<'a, 'op> Record<'a, 'op> {
         name: &'a Path,
         expected: Metadata,
     ) -> Result<Option<Self>> {
+        Self::open_with_limit(context, search, parent, name, expected, FILE_LIMIT)
+    }
+
+    fn open_with_limit(
+        context: &'op Context,
+        search: &mut Search,
+        parent: &'a ParentDir<'op>,
+        name: &'a Path,
+        expected: Metadata,
+        maximum: usize,
+    ) -> Result<Option<Self>> {
         Ok(
-            open_record(context, search, parent, name, expected)?.map(|file| Self {
+            open_record(context, search, parent, name, expected, maximum)?.map(|file| Self {
                 parent,
                 name,
                 file,

@@ -66,7 +66,8 @@ fn prefix(
     metadata: Metadata,
     limit: usize,
 ) -> Result<Option<Vec<u8>>> {
-    let Some(file) = open_record(context, search, parent, name, metadata)? else {
+    let Some(file) = open_record(context, search, parent, name, metadata, super::FILE_LIMIT)?
+    else {
         return Ok(None);
     };
     let wanted = (metadata.len as usize)

@@ -1,5 +1,5 @@
 //! Resolve a single Copilot session and verify its first event on the opened record.
-use super::{Record, Search, record_metadata};
+use super::{Record, Search, record_metadata_with_limit};
 use crate::{MAX_LINE_BYTES, parse_line};
 use sodashitsu_persist::{Result, file::BoundedFile, operation::Context};
 use sodashitsu_protocol::agent_report::{CopilotSessionId, SessionId};
@@ -28,13 +28,18 @@ pub(super) fn visit<T>(
         return Ok(None);
     };
     let name = Path::new("events.jsonl");
-    let Some(metadata) = record_metadata(context, search, &parent, name)? else {
+    let Some(metadata) = record_metadata_with_limit(context, search, &parent, name, maximum)?
+    else {
         return Ok(None);
     };
-    let Some(record) = Record::open(context, search, &parent, name, metadata)? else {
+    let policy_limit = usize::try_from(maximum)
+        .unwrap_or(usize::MAX)
+        .min(usize::MAX - 1);
+    let Some(record) =
+        Record::open_with_limit(context, search, &parent, name, metadata, policy_limit)?
+    else {
         return Ok(None);
     };
-    record.verify_size(maximum)?;
     use_record(search, record)
 }
 

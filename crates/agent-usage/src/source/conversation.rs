@@ -182,7 +182,7 @@ impl Sources {
     }
 }
 
-fn revision(context: &Context, file: &BoundedFile<'_>, offset: u64) -> Result<String> {
+pub(super) fn revision(context: &Context, file: &BoundedFile<'_>, offset: u64) -> Result<String> {
     let size = offset.min(CHECKPOINT_BYTES) as usize;
     let head = file.read_window_stable(context, 0, size)?;
     let identity = file.metadata().identity;

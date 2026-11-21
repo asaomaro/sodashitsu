@@ -206,6 +206,22 @@ impl Context {
             _ => Ok(()),
         }
     }
+    /// Publish a read's in-memory result in order with cancellation. The
+    /// callback must finish synchronously without performing IO or using this context.
+    pub fn publish_read<T>(&self, publish: impl FnOnce() -> T) -> Result<T> {
+        let _guard = self.state.wake.lock().unwrap_or_else(|p| p.into_inner());
+        let status = self.state.status();
+        if status & DONE != 0 {
+            return Err(error(Kind::Finished));
+        }
+        match status {
+            PREPARING if Instant::now() < self.state.deadline => Ok(publish()),
+            PREPARING | TIMED_OUT => Err(error(Kind::TimedOut)),
+            CANCELLED => Err(error(Kind::Cancelled)),
+            _ => Err(error(Kind::AlreadyCommitting)),
+        }
+    }
+
     /// Interruptible retry wait, on the blocking worker only.
     pub fn wait(&self, duration: Duration) -> Result<()> {
         self.ensure_live()?;
