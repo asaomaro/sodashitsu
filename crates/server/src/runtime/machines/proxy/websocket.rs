@@ -1,11 +1,16 @@
 use super::*;
 use crate::runtime::{
     bridge::mux::PhysicalWrite,
-    ws::{FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, is_large_relay_input},
+    lifecycle::Window,
+    ws::{
+        FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, TRANSFER_PARTS_PER_SECOND,
+        large_relay_input,
+    },
 };
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
 use futures_util::{Sink, SinkExt, Stream, StreamExt, future::poll_fn};
 use sodashitsu_machines::control::PANE_QUESTIONS_CAPABILITY;
+use tokio::sync::mpsc;
 use tokio_tungstenite::{
     client_async_with_config,
     tungstenite::{
@@ -36,11 +41,11 @@ fn allows_questions(scope: &Scope) -> bool {
         .any(|cap| cap == PANE_QUESTIONS_CAPABILITY)
 }
 
-fn check_browser_input(text: &str, maximum: usize, allow_questions: bool) -> Result<()> {
-    if text.len() <= INPUT_BYTES || is_large_relay_input(text, maximum, allow_questions) {
-        Ok(())
+fn check_browser_input(text: &str, maximum: usize, allow_questions: bool) -> Result<Option<u32>> {
+    if text.len() <= INPUT_BYTES {
+        Ok(None)
     } else {
-        Err(Error::InvalidInput)
+        large_relay_input(text, maximum, allow_questions)
     }
 }
 
@@ -323,6 +328,44 @@ impl BrowserAuthority<'_> {
     }
 }
 
+enum Downstream {
+    Remote(RemoteMessage),
+    InvalidChunk(u32),
+}
+
+async fn next_downstream(
+    remote: &mut (
+             impl Stream<
+        Item = std::result::Result<RemoteMessage, tokio_tungstenite::tungstenite::Error>,
+    > + Unpin
+         ),
+    rejected: &mut mpsc::Receiver<u32>,
+    remote_first: &mut bool,
+) -> Result<Downstream> {
+    let physical = async {
+        remote
+            .next()
+            .await
+            .ok_or(Error::Closed)?
+            .map(Downstream::Remote)
+            .map_err(|_| Error::Closed)
+    };
+    let local = async {
+        rejected
+            .recv()
+            .await
+            .map(Downstream::InvalidChunk)
+            .ok_or(Error::Closed)
+    };
+    let result = if *remote_first {
+        tokio::select! { biased; value = physical => value, value = local => value }
+    } else {
+        tokio::select! { biased; value = local => value, value = physical => value }
+    }?;
+    *remote_first = matches!(result, Downstream::InvalidChunk(_));
+    Ok(result)
+}
+
 async fn exchange(
     boundary: &mut Boundary,
     socket: WebSocket,
@@ -379,7 +422,11 @@ async fn exchange(
     // to flush the automatic Pong; repeated pending signals coalesce.
     let (browser_ping, mut flush_browser) = watch::channel(());
     let (remote_ping, mut flush_remote) = watch::channel(());
+    // Only the downstream task writes browser responses, including local
+    // rejections. Keep one pending ID and no untrusted chunk body.
+    let (reject_chunk, mut rejected_chunks) = mpsc::channel::<u32>(1);
     let up = async {
+        let mut invalid_parts = Window::new();
         loop {
             let message = tokio::select! { biased;
                 _ = &mut remote_close => {
@@ -394,7 +441,18 @@ async fn exchange(
             };
             let message = match message {
                 Message::Text(text) => {
-                    check_browser_input(&text, browser_input_bytes, browser_questions)?;
+                    if let Some(id) =
+                        check_browser_input(&text, browser_input_bytes, browser_questions)?
+                    {
+                        if !invalid_parts.take(TRANSFER_PARTS_PER_SECOND) {
+                            return Err(Error::ResourceLimit);
+                        }
+                        tokio::time::timeout(WRITE_TIMEOUT, reject_chunk.send(id))
+                            .await
+                            .map_err(|_| Error::Unavailable)?
+                            .map_err(|_| Error::Closed)?;
+                        continue;
+                    }
                     RemoteMessage::Text(text.as_str().into())
                 }
                 Message::Close(frame) => RemoteMessage::Close(frame.map(|frame| RemoteClose {
@@ -425,6 +483,7 @@ async fn exchange(
         }
     };
     let down = async {
+        let mut remote_first = false;
         loop {
             let message = tokio::select! { biased;
                 _ = &mut browser_close => {
@@ -435,9 +494,24 @@ async fn exchange(
                     browser.write(&mut browser_send, None).await?;
                     continue;
                 }
-                message = remote_read.next() => message.ok_or(Error::Closed)?,
+                next = next_downstream(&mut remote_read, &mut rejected_chunks, &mut remote_first) => next?,
             };
-            let message = message.map_err(|_| Error::Closed)?;
+            let message = match message {
+                Downstream::Remote(message) => message,
+                Downstream::InvalidChunk(id) => {
+                    if !(authority.check)() {
+                        return Err(Error::Closed);
+                    }
+                    let reply = serde_json::json!({"id":id,"error":{"code":"invalid_request"}});
+                    browser
+                        .write(
+                            &mut browser_send,
+                            Some(Message::Text(reply.to_string().into())),
+                        )
+                        .await?;
+                    continue;
+                }
+            };
             let message = match message {
                 // Native text includes state documents as well as terminal
                 // frames, whose smaller per-frame limit is enforced by B.
@@ -548,6 +622,30 @@ mod tests {
         b.finish().await;
     }
 
+    #[tokio::test]
+    async fn relay_delivers_a_ready_remote_response_between_refilled_local_errors() {
+        let (send, mut rejected) = mpsc::channel(1);
+        let mut remote = futures_util::stream::iter([Ok(RemoteMessage::Text("B response".into()))]);
+        let mut remote_first = false;
+        send.try_send(1).unwrap();
+        assert!(matches!(
+            next_downstream(&mut remote, &mut rejected, &mut remote_first).await,
+            Ok(Downstream::InvalidChunk(1))
+        ));
+
+        // A new local reply is queued while the existing B reply is still
+        // ready. The second local reply cannot take precedence over B.
+        send.try_send(2).unwrap();
+        assert!(matches!(
+            next_downstream(&mut remote, &mut rejected, &mut remote_first).await,
+            Ok(Downstream::Remote(RemoteMessage::Text(text))) if text.as_str() == "B response"
+        ));
+        assert!(matches!(
+            next_downstream(&mut remote, &mut rejected, &mut remote_first).await,
+            Ok(Downstream::InvalidChunk(2))
+        ));
+    }
+
     #[test]
     fn relayed_uploads_accept_only_valid_large_chunks() {
         use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -567,7 +665,7 @@ mod tests {
                 true,
             ),
         ] {
-            assert_eq!(check_browser_input(&text, maximum, questions), Ok(()));
+            assert_eq!(check_browser_input(&text, maximum, questions), Ok(None));
             let mut wrong = good.clone();
             wrong["method"] = json!("ping");
             assert_eq!(
@@ -578,13 +676,13 @@ mod tests {
             wrong["params"]["memory"] = json!("../MEMORY.md");
             assert_eq!(
                 check_browser_input(&wrong.to_string(), maximum, questions),
-                Err(Error::InvalidInput)
+                Ok(Some(1))
             );
             let mut wrong = good.clone();
             wrong["params"]["data"] = json!(STANDARD.encode(vec![0xff; CHUNK_BYTES + 1]));
             assert_eq!(
                 check_browser_input(&wrong.to_string(), maximum, questions),
-                Err(Error::InvalidInput)
+                Ok(Some(1))
             );
             let padded = format!("{}{}", " ".repeat(IMPORT_CHUNK_REQUEST_BYTES), text);
             assert_eq!(

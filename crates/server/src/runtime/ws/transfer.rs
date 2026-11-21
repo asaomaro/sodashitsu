@@ -11,7 +11,6 @@ use sodashitsu_protocol::agent_transfer::{ImportChunk, ImportFinish, ImportStart
 use tokio::{sync::oneshot, time::Instant as TransferInstant};
 
 pub(super) const REQUEST_BYTES: usize = 2048;
-pub(super) const READS_PER_SECOND: u32 = 64;
 
 type Result<T> = std::result::Result<T, Failure>;
 

@@ -35,6 +35,8 @@ pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
 pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 const TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
 const ORDINARY_INPUT_BYTES: usize = 16 * 1024;
+#[cfg(target_os = "linux")]
+pub(super) const TRANSFER_PARTS_PER_SECOND: u32 = 64;
 
 pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
     #[cfg(target_os = "linux")]
@@ -70,18 +72,30 @@ fn parse_request(text: &str, limit: usize) -> Option<Request> {
     serde_json::from_value(value).ok()
 }
 
+/// Returns a local error request id for a recognized, bounded chunk whose
+/// parameters are invalid. Unrelated or oversized input still closes the relay.
 #[cfg(target_os = "linux")]
-pub(super) fn is_large_relay_input(text: &str, maximum: usize, allow_questions: bool) -> bool {
+pub(super) fn large_relay_input(
+    text: &str,
+    maximum: usize,
+    allow_questions: bool,
+) -> super::Result<Option<u32>> {
     use sodashitsu_protocol::agent_transfer::{IMPORT_CHUNK_REQUEST_BYTES, ImportChunk};
-    parse_request(text, maximum).is_some_and(|request| match request.method {
+    let request = parse_request(text, maximum).ok_or(Error::InvalidInput)?;
+    match request.method {
         Method::QuestionRespond if allow_questions && text.len() <= QUESTION_RESPONSE_BYTES => {
-            questions::response(request.params).is_ok()
+            questions::response(request.params)
+                .map(|_| None)
+                .map_err(|_| Error::InvalidInput)
         }
-        Method::WorkImportChunk if text.len() <= IMPORT_CHUNK_REQUEST_BYTES => request
-            .params
-            .is_some_and(|params| ImportChunk::parse(params).is_ok()),
-        _ => false,
-    })
+        Method::WorkImportChunk if text.len() <= IMPORT_CHUNK_REQUEST_BYTES => {
+            let valid = request
+                .params
+                .is_some_and(|params| ImportChunk::parse(params).is_ok());
+            Ok((!valid).then_some(request.id))
+        }
+        _ => Err(Error::InvalidInput),
+    }
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -966,7 +980,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         request.method,
                         Method::WorkExportRead | Method::WorkImportChunk
                     ) {
-                        transfer_reads.take(transfer::READS_PER_SECOND)
+                        transfer_reads.take(TRANSFER_PARTS_PER_SECOND)
                     } else {
                         rate.take(20)
                     };

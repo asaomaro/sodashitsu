@@ -21,7 +21,8 @@ FINISH = 'work_import_finish'
 INPUT_BYTES = 88 * 1024
 
 
-def start_and_copy(a, b, target, source, workspace_id, project, first):
+def start_and_copy(a, b, target, source, workspace_id, project, first,
+                   before_first_part=None):
     offered = a.request(first, BEGIN, target)
     assert 'result' in offered, offered.get('error')
     snapshot = offered['result']
@@ -48,8 +49,10 @@ def start_and_copy(a, b, target, source, workspace_id, project, first):
             assert 'result' in response, response.get('error')
             part = response['result']
             decoded = base64.b64decode(part['data'], validate=True)
-            result = b.request(request_id, CHUNK_METHOD,
-                               dict(position, id=id_, data=part['data']), maximum=INPUT_BYTES)
+            params = dict(position, id=id_, data=part['data'])
+            if before_first_part is not None and name is None and offset == 0:
+                before_first_part(b, params)
+            result = b.request(request_id, CHUNK_METHOD, params, maximum=INPUT_BYTES)
             assert 'result' in result, result.get('error')
             assert len(decoded) == min(CHUNK, size - offset)
             offset += len(decoded)
@@ -91,17 +94,10 @@ def read_receipt(url, cookie, scope, workspace_id, receipt):
     assert status == 200 and receipt['id'] in result['text'], result
 
 
-def observe_relay_limits(url, cookie, instance, peer):
-    # The length exception is checked by A before any application text is
-    # forwarded. Trace actual plaintext mux packets under the real SSH link.
-    raw = base64.b64encode(b'x' * CHUNK).decode()
-    requests = [
-        {'id': 299, 'method': 'ping', 'params': {'data': raw}},
-        {'id': 299, 'method': CHUNK_METHOD, 'params': {
-            'id': SESSION, 'offset': 0, 'data': raw[:-4] + '/x==',
-        }},
-    ]
-    for value in requests:
+def observe_relay_limits(url, cookie, instance, peer, source_socket, target, source,
+                         bwork, project_a, project_b):
+    # Observe actual plaintext mux packets under the real SSH link.
+    for retry in (False, True):
         channel_id = None
         ended = threading.Event()
         upstream = bytearray()
@@ -115,21 +111,53 @@ def observe_relay_limits(url, cookie, instance, peer):
             elif direction == 'a' and kind == 11 and channel == channel_id:
                 upstream.extend(payload)
 
+        def invalid_before_first_part(socket, params):
+            assert params['offset'] == 0 and params['data'].endswith('==')
+            assert len(base64.b64decode(params['data'], validate=True)) == CHUNK
+            upstream.clear()
+            bad = dict(params, data=params['data'][:-4] + '/x==')
+            rejected = socket.request(299, CHUNK_METHOD, bad, maximum=INPUT_BYTES)
+            assert rejected.get('error') == {'code': 'invalid_request'}, rejected
+            assert not upstream, 'the invalid chunk reached the physical B WebSocket'
+            # Queue both directions before consuming either reply. A's local
+            # error and the physical B ping response share the same writer.
+            socket.send(1, json.dumps({'id': 297, 'method': CHUNK_METHOD,
+                                       'params': bad}).encode(), maximum=INPUT_BYTES)
+            socket.send(1, json.dumps({'id': 296, 'method': 'ping'}).encode())
+            replies = {}
+            while len(replies) != 2:
+                reply = socket.event()
+                assert reply.get('id') in (None, 296, 297), reply
+                if reply.get('id') is not None:
+                    replies[reply['id']] = reply
+            assert replies[297]['error'] == {'code': 'invalid_request'}
+            assert 'result' in replies[296]
+
+
         peer.frame_hook = trace
         try:
-            terminal, _ = open_scope(url, cookie, instance)
-            # A forwards a normal request. Consuming the response ensures the
-            # prior upstream frame has finished before observing the bad input.
+            terminal, scope = open_scope(url, cookie, instance)
+            # The valid request proves the observer sees the selected B channel.
             ping = terminal.request(298, 'ping')
             assert 'result' in ping, ping
-            assert channel_id and upstream and upstream[0:3] == b'GET', 'real B channel reached'
+            assert channel_id and upstream and upstream[:3] == b'GET', 'real B channel reached'
+            if retry:
+                receipt = start_and_copy(source_socket, terminal, target, source, bwork,
+                                         project_b, 110, invalid_before_first_part)
+                observe_archive(terminal, receipt, project_a, project_b, source, target['kind'])
+                read_receipt(url, cookie, scope, bwork, receipt)
+                terminal.socket.close()
+                continue
             upstream.clear()
-            message = json.dumps(value).encode()
+            request = {'id': 299, 'method': 'ping',
+                       'params': {'data': base64.b64encode(b'x' * CHUNK).decode()}}
+            message = json.dumps(request).encode()
             assert CHUNK < len(message) < INPUT_BYTES
             terminal.send(1, message, maximum=INPUT_BYTES)
-            closed_without_reply(terminal, value['id'])
+            closed_without_reply(terminal, request['id'])
             assert ended.wait(5), 'B WS channel did not close'
-            assert not upstream or (len(upstream) <= 16 and upstream[0] & 0x0f == 8),                 'oversized invalid request reached the B WebSocket'
+            assert not upstream or (len(upstream) <= 16 and upstream[0] & 0x0f == 8), \
+                'oversized invalid request reached the B WebSocket'
         finally:
             peer.frame_hook = None
 
@@ -207,14 +235,15 @@ def run(cli, backend=None):
             disconnect_at_publication(root, url, cookie, instance, cycle, remote, scope, peer,
                                       bwork, project_b, receipt)
         else:
-            observe_relay_limits(url, cookie, instance, peer)
+            observe_relay_limits(url, cookie, instance, peer, aterm, target, data,
+                                 bwork, project_a, project_b)
         assert not peer.errors
         ssh.stop_a(a)
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
         if not backend:
             ssh.stop_a(b)
-            print('ok isolated OpenSSH: A Claude/Codex -> B archive, real bytes/notes, method-limited 64KiB input')
+            print('ok isolated OpenSSH: A Claude/Codex -> B archive, real bytes/notes, method-limited 64KiB input and same-receipt retry')
         else:
             assert peer.executions >= 2
             print('ok isolated OpenSSH: B verified every byte, physical disconnect before publication, old receipt rejected')

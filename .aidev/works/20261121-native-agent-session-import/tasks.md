@@ -36,3 +36,8 @@
       依存: T5
       AC: AC1, AC2, AC3, AC4
       点検: crossで確認する。別作業ツリーのコミットからreleaseを作る。A→Bの実SSHフレームで最大の正しい片を通し、同じ大きさの他メソッドと非canonical片がBに届かないことを観測する。Bの保存とAの非保存を確認し、Bの全片検証後で公開受付直前に到達した通知を待って物理Peerを切り、再選択したBで旧IDの要求拒否と公開済みの件数不変を別々に観測する。
+- [x] T7: A中継で不正な大きい片を検出した場合、同じ受領IDと位置で再送できるようにする。
+      対象: `runtime/ws.rs`、`runtime/machines/proxy/websocket.rs`、`scripts/smoke_agent_import.py`。 [最終R1](review.md#独立最終レビュー-r1)
+      依存: T6
+      AC: AC2, AC4
+      点検: 実中継の受信枠、単一の書き手、Aの選択と物理権限を独立点検。実OpenSSHで開始済みのBに非canonicalの大きい片を送り、Aから同じ要求IDに入力エラー、Bへの本文なし、同じ受領ID・位置で再送成功、完成物を観測する。
