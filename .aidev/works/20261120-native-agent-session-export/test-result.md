@@ -105,3 +105,5 @@ WS before: assertion left 4, right 3, FAILED. 0 passed; 1 failed
 agent usage: test result: ok. 40 passed; 0 failed
 server transfer: test result: ok. 14 passed; 0 failed
 ```
+
+修正候補 `1b1dd35e` を別作業ツリーへ展開し、releaseで記録・利用状況40件、転送と接続13件と期限の実WS1件を確認した。通常A・選択中Bの同IDのClaude記録、BのCodex、独立SHA-256、旧SSHの失効を同候補の配布版で再検証した。fmtと外部の追跡ソース無変更を含む5コマンドが通過した。受入基準AC1〜AC4を再確認した。
