@@ -46,7 +46,7 @@ class App(BaseHTTPRequestHandler):
         upstream_cookies = self.headers.get("Cookie", "")
         assert "__Host-soda-preview" not in upstream_cookies and "soda_rust_session" not in upstream_cookies
 
-    def response(self, data, mime):
+    def response(self, data, mime, csp_suffix=""):
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
@@ -57,7 +57,7 @@ class App(BaseHTTPRequestHandler):
             cookie += "; Secure; SameSite=None"
         self.send_header("Set-Cookie", cookie)
         self.send_header("Set-Cookie", "__Host-soda-preview=forged; Secure; Path=/")
-        self.send_header("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws:")
+        self.send_header("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws:" + csp_suffix)
         self.end_headers()
         self.wfile.write(data)
         self.close_connection = True
@@ -81,8 +81,14 @@ class App(BaseHTTPRequestHandler):
             if mode == "hold":
                 self.server.document_started.set()
                 assert self.server.document_release.wait(10), "the fixture never released the document"
+                self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html",
+                              f"; frame-ancestors {self.server.management_origin}")
+                return
             elif mode == "fail":
                 self.close_connection = True
+                return
+            elif mode == "policy":
+                self.response(b"", "text/html", "; frame-ancestors 'none'")
                 return
             self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html")
         elif self.path == "/events":
@@ -426,6 +432,12 @@ def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
     finally:
         local.send_signal(SIGCONT)
 
+    a_app.documents.put("policy")
+    through("vueClick", key="a", name="Vue app A")
+    through("vuePolicyBlocked", key="a")
+    through("vueClose", key="a")
+
+    a_app.management_origin = a_url
     a_app.documents.put("hold")
     through("vueClick", key="a", name="Vue app A")
     assert a_app.document_started.wait(8), "the actual browser did not open the real App"

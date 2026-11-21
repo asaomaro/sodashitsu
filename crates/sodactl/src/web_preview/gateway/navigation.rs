@@ -8,6 +8,8 @@ use std::sync::{
 use url::Url;
 use uuid::Uuid;
 
+mod document;
+
 const FETCH_DESTINATION: header::HeaderName = header::HeaderName::from_static("sec-fetch-dest");
 const FETCH_MODE: header::HeaderName = header::HeaderName::from_static("sec-fetch-mode");
 const PREFIX: &str = "/.soda-preview/bootstrap?navigation=";
@@ -97,6 +99,10 @@ pub(super) fn continues(status: StatusCode, headers: &HeaderMap, origin: &str, p
             && target.username().is_empty()
             && target.password().is_none()
     })
+}
+
+pub(super) fn document_allowed(headers: &HeaderMap, origin: &str, parent: &str) -> bool {
+    document::allows(headers, origin, parent)
 }
 
 #[cfg(test)]

@@ -266,7 +266,8 @@ async function vuePermit({ key, management, session, machine, workspace, pane, p
   });
   page.on('requestfailed', request => {
     const url = new URL(request.url());
-    if (url.hostname.endsWith('.localhost')) network.push({ path: url.pathname, error: request.failure()?.errorText });
+    if (url.hostname.endsWith('.localhost')) network.push({ at: ++sequence, origin: url.origin,
+      path: url.pathname, error: request.failure()?.errorText });
   });
   page.on('websocket', socket => {
     const pathname = new URL(socket.url()).pathname;
@@ -382,6 +383,21 @@ async function vueHeld({ key }) {
     row.path === '/.soda-preview/authorize'), 'authorization never reached Chromium');
   assert.equal(await panel.getByText('プレビューを開いています…', { exact: true }).count(), 1);
   assert(messages.slice(actionsFrom).every(row => row.method !== 'preview_view_accept'));
+}
+
+async function vuePolicyBlocked({ key }) {
+  const { panel, messages, responses, network, actionsFrom, networkFrom } = views.get(key);
+  await browserUntil(() => network.slice(networkFrom).some(row => row.path === '/' && row.error === 'net::ERR_BLOCKED_BY_RESPONSE'),
+    'Chromium did not block the upstream frame-ancestors policy');
+  assert(network.slice(networkFrom).some(row => row.path === '/' && row.status === 200));
+  const current = () => messages.slice(actionsFrom);
+  const checks = () => responses.filter(row => row.method === 'preview_view_readiness' && current().includes(row.request));
+  await browserUntil(() => checks().length >= 2, 'the blocked iframe did not reach a management read');
+  const read = checks().at(-1).result?.read;
+  trace.push(`upstream 200 denied by frame-ancestors, reported read=${read}`);
+  assert.equal(read, false);
+  assert(current().every(row => row.method !== 'preview_view_accept'));
+  assert(!await panel.locator('iframe').isVisible());
 }
 
 async function vueTrapBootstrap({ key }) {
@@ -532,7 +548,7 @@ async function vueDenied({ key }) {
 }
 
 const actions = { open, post, sse, ws, pressure, denyOtherOrigin, vuePermit, vueRegister, vueOpen,
-  vueClick, vueReady, vueHeld, vueTrapBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
+  vueClick, vueReady, vueHeld, vuePolicyBlocked, vueTrapBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
   vuePty, vueDenied };
 
 try {

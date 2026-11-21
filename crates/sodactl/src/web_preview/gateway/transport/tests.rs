@@ -384,6 +384,16 @@ async fn only_a_completed_current_iframe_navigation_reports_its_opaque_id() {
                             200,
                             json!({"content-type":"text/html","content-length":"0"}),
                         ),
+                        "/denied-document" => (
+                            200,
+                            json!({"content-type":"text/html","content-length":"0",
+                                "content-security-policy":"frame-ancestors 'none'"}),
+                        ),
+                        "/download-document" => (
+                            200,
+                            json!({"content-type":"text/html","content-length":"0",
+                                "content-disposition":"attachment"}),
+                        ),
                         _ => (
                             200,
                             json!({"content-type":"text/html","content-length":"7"}),
@@ -391,7 +401,7 @@ async fn only_a_completed_current_iframe_navigation_reports_its_opaque_id() {
                     };
                     match *step {
                         1 => json!({"result":{"kind":"head","status":status,"headers":headers}}),
-                        2 if matches!(status, 200 | 502) && path != "/empty-document" => {
+                        2 if matches!(status, 200 | 502) && headers["content-length"] != "0" => {
                             json!({"result":{"kind":"data","data":STANDARD.encode(b"fixture")}})
                         }
                         3 if path == "/incomplete" => json!({"error":{"code":"unavailable"}}),
@@ -451,6 +461,18 @@ async fn only_a_completed_current_iframe_navigation_reports_its_opaque_id() {
         ("/incomplete", "iframe", "navigate", "HTTP/1.1 200"),
         ("/events", "iframe", "navigate", "text/event-stream"),
         ("/asset", "script", "no-cors", "HTTP/1.1 200"),
+        (
+            "/denied-document",
+            "iframe",
+            "navigate",
+            "content-security-policy: frame-ancestors 'none'",
+        ),
+        (
+            "/download-document",
+            "iframe",
+            "navigate",
+            "content-disposition: attachment",
+        ),
         ("/empty-document", "iframe", "navigate", "content-length: 0"),
         ("/app?query=kept", "iframe", "navigate", "content-length: 7"),
     ] {

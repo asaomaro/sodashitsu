@@ -124,3 +124,11 @@ T5は配布済みVueをChromiumで操作した。候補登録・準備中取消�
 FAIL  tests/client.test.ts > current preview application and navigation > never accepts the preview connection of another client with the same epoch
 AssertionError: expected Error: invalid current protocol to match object { code: 'stale_connection' }
 ```
+
+横断の該当箇所の独立再点検は残指摘0件。
+
+## 最終レビュー R1
+
+- [must] 空のHTTP 200に上流 `frame-ancestors 'none'` が付く場合、Chromiumが `ERR_BLOCKED_BY_RESPONSE` とエラー文書を観測した後も、`read:true` と `view_opened` に進む。上流CSPを保持したまま、親の埋込みを拒む応答で受理しない。 — 根拠: `crates/sodactl/src/web_preview/gateway/transport.rs` の `observe_response`、`web/src/components/PreviewViewer.vue` の `appLoaded` [conv:e2e-observe-browser]
+
+R1の修正。最終アプリ応答の強制CSPで親Originを許さない場合と、インライン出力以外のContent-Dispositionでは、物理書出しを読取り完了として報告しない。アプリのヘッダーは転送する。修正前の実Chromiumでの誤受理と、条件だけを外して失敗したゲートウェイ試験を `test-result.md` に記録した。

@@ -386,6 +386,11 @@ impl HttpExchange {
         } else if status.is_success()
             && !is_sse
             && !matches!(status, StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT)
+            && navigation::document_allowed(
+                headers,
+                self.access.endpoint().origin(),
+                self.access.parent(),
+            )
         {
             self.navigation.select(id);
             return true;
