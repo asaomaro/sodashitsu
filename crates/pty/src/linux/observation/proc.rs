@@ -322,7 +322,7 @@ impl Process {
             return Err(E::Unavailable);
         }
         let executable = basename(exe);
-        // Read a finite prefix; keep only argv0 and never parse/store user arguments.
+        // Keep argv0 and the exact wrapper kind from complete arguments in this finite prefix.
         let fd = openat(&self.dir, "cmdline", false)?;
         let mut prefix = [0u8; FILE_BYTES + 1];
         let len = rustix::io::read(&fd, &mut prefix[..]).map_err(|_| E::Unavailable)?;
@@ -332,6 +332,7 @@ impl Process {
             return Err(E::Limit);
         }
         let argv0 = basename(&prefix[..end]);
+        let runtime_wrapper = super::wrapper::identify(exe, &prefix[..len.min(FILE_BYTES)]);
         let raw = content(&self.dir, "stat", budget)?;
         let left = raw.iter().position(|b| *b == b'(').ok_or(E::Unavailable)?;
         let right = raw.iter().rposition(|b| *b == b')').ok_or(E::Unavailable)?;
@@ -347,6 +348,7 @@ impl Process {
             executable,
             argv0,
             comm,
+            runtime_wrapper,
         })
     }
 }
@@ -360,6 +362,7 @@ pub(super) struct Names {
     pub executable: Option<String>,
     pub argv0: Option<String>,
     pub comm: Option<String>,
+    pub runtime_wrapper: Option<crate::RuntimeWrapper>,
 }
 
 #[cfg(test)]

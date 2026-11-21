@@ -35,3 +35,48 @@ error: test failed, to rerun pass `-p sodashitsu-agent-observation --lib`
 ```
 
 修正後は観測テスト47件が成功した。例外として、肯定条件から続くnotの直下にさらにnotを置く固定版の文法が成立することも確認した。
+
+## T2 前面の実行名・ラッパー
+
+観測47件、PTY 44件、PTY結合6件が成功した。実PTYで追加の直接名と別名、競合、外側と子の選択を検証した。隔離サーバーと実Nodeを使い、Bobのscript、同梱Cursorのscript、`exec -a` と任意のCAオプションを通常観測で取得した。無関係なNode scriptの後続引数、評価式、同梱外のNodeは未識別だった。
+
+```text
+actual Node wrapper case 0: bob
+actual Node wrapper case 1: cursor
+actual Node wrapper case 2: cursor
+actual Node wrapper case 3: unrecognized
+actual Node wrapper case 4: unrecognized
+actual Node wrapper case 5: unrecognized
+```
+
+R1の絶対パスargv0のfixtureを修正前の識別に当てるとCursorを認識できなかった。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-pty --features process --lib requires_the_cursor_bundle_executable_and_script_to_share_the_version_parent
+   Compiling sodashitsu-pty v0.1.0 (/workspaces/sodashiitsu-rust/crates/pty)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.95s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-pty/7ed6b940c7f15140/out/sodashitsu_pty-7ed6b940c7f15140)
+
+running 1 test
+test linux::observation::wrapper::tests::requires_the_cursor_bundle_executable_and_script_to_share_the_version_parent ... FAILED
+
+failures:
+
+---- linux::observation::wrapper::tests::requires_the_cursor_bundle_executable_and_script_to_share_the_version_parent stdout ----
+
+thread 'linux::observation::wrapper::tests::requires_the_cursor_bundle_executable_and_script_to_share_the_version_parent' (1744021) panicked at crates/pty/src/linux/observation/wrapper/tests.rs:45:9:
+assertion `left == right` failed
+  left: None
+ right: Some(Cursor)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    linux::observation::wrapper::tests::requires_the_cursor_bundle_executable_and_script_to_share_the_version_parent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-pty --lib`
+```
+
+修正後はラッパーの対象2件が成功した。裸の指定と絶対パスの指定を認め、相対パスを拒否する。実行ファイルとscriptの同じversionディレクトリーの照合を確認した。

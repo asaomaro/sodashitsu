@@ -135,8 +135,17 @@ async fn actual_native_kinds_have_stable_uuid_but_no_invented_model_state() {
         ("claude", Kind::Claude),
         ("codex", Kind::Codex),
         ("muse", Kind::Muse),
+        ("muse-bin-0.1.0-R708.1", Kind::Muse),
         ("agy", Kind::Agy),
+        ("antigravity-cli", Kind::Agy),
         ("copilot", Kind::Copilot),
+        ("github-copilot", Kind::Copilot),
+        ("bob", Kind::Bob),
+        ("bobshell", Kind::Bob),
+        ("grok", Kind::Grok),
+        ("grok-build", Kind::Grok),
+        ("cursor", Kind::Cursor),
+        ("cursor-agent", Kind::Cursor),
     ] {
         let home = Home::new();
         let program = home.program(name, "/bin/cat");

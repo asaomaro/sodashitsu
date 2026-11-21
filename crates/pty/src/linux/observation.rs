@@ -1,5 +1,6 @@
 //! Owned read-only OS evidence. No arbitrary-PID constructor or signal capability.
 pub(super) mod proc;
+mod wrapper;
 use super::{Pty, SharedMaster};
 use crate::{ForegroundStamp, ObservationError as E};
 use std::{
@@ -237,6 +238,9 @@ impl ProcessObservation {
     }
     pub fn command_name(&self) -> Option<&str> {
         self.names.comm.as_deref()
+    }
+    pub fn runtime_wrapper(&self) -> Option<crate::RuntimeWrapper> {
+        self.names.runtime_wrapper
     }
     /// Numeric identifiers are internal diagnostic relationships, never public product IDs.
     pub fn pid(&self) -> u32 {

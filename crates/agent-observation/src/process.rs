@@ -1,5 +1,5 @@
 use crate::Kind;
-use sodashitsu_pty::ProcessObservation;
+use sodashitsu_pty::{ProcessObservation, RuntimeWrapper};
 
 pub(crate) enum Selection {
     Unrecognized,
@@ -10,9 +10,29 @@ fn literal(name: &str) -> Option<Kind> {
     match name {
         "claude" => Some(Kind::Claude),
         "codex" => Some(Kind::Codex),
-        "muse" => Some(Kind::Muse),
-        "agy" => Some(Kind::Agy),
-        "copilot" => Some(Kind::Copilot),
+        _ => additional_kind(name),
+    }
+}
+
+fn additional_kind(name: &str) -> Option<Kind> {
+    let lower = name.trim().to_ascii_lowercase();
+    let name = [".exe", ".cmd", ".bat", ".ps1", ".js"]
+        .into_iter()
+        .find_map(|suffix| lower.strip_suffix(suffix))
+        .unwrap_or(&lower);
+    match name {
+        "muse" | "muse-code" | "muse-cli" => Some(Kind::Muse),
+        "agy" | "antigravity" | "antigravity-cli" => Some(Kind::Agy),
+        "copilot" | "github-copilot" | "ghcs" => Some(Kind::Copilot),
+        "bob" | "bob-shell" | "bobshell" => Some(Kind::Bob),
+        "grok" | "grok-build" => Some(Kind::Grok),
+        "cursor" | "cursor-agent" => Some(Kind::Cursor),
+        _ if name
+            .strip_prefix("muse-bin-")
+            .is_some_and(|version| version.as_bytes().first().is_some_and(u8::is_ascii_digit)) =>
+        {
+            Some(Kind::Muse)
+        }
         _ => None,
     }
 }
@@ -30,7 +50,11 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
     let executable = literal(exe);
     let argv = process.argv0_name().and_then(literal);
     let comm = process.command_name().and_then(literal);
-    let found = executable.or_else(|| {
+    let wrapper = process.runtime_wrapper().map(|wrapper| match wrapper {
+        RuntimeWrapper::Bob => Kind::Bob,
+        RuntimeWrapper::Cursor => Kind::Cursor,
+    });
+    let found = executable.or(wrapper).or_else(|| {
         (claude_version(exe) && (argv == Some(Kind::Claude) || comm == Some(Kind::Claude)))
             .then_some(Kind::Claude)
     });
@@ -43,7 +67,6 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
             return Err(());
         }
     }
-    // Generic runtimes/shells and arbitrary path/argument substrings are not agent evidence.
     Ok(found)
 }
 pub(crate) fn select(mut processes: Vec<ProcessObservation>) -> Selection {

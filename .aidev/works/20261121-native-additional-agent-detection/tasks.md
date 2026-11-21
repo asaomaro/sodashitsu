@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2, AC3
       点検: 6種類のkindを直接与えた規則評価とDTO・Vueを試す。同点と優先度、出所のルール順、regionとall/any/not、無一致と読込み失敗、kindとstate/evidenceの対応、Claude/Codexの入力に対する既存の境界を確認する。固定規則の全パターンが一度ずつコンパイルできること、Vueが同じ閉じたkind集合を読み、必要な既存ラベルを表示することを確認する。実プロセスからの追加識別はT2、Grokの題名と進捗の実取得はT3。
-- [ ] T2: 現行のPTY前面で追加の直接実行名と実Nodeラッパーを識別する。
+- [x] T2: 現行のPTY前面で追加の直接実行名と実Nodeラッパーを識別する。
       対象: `crates/pty/src/linux/observation/proc.rs` の有限prefixと観測、`crates/agent-observation/src/process.rs` の選択。 [プロセス名とラッパー](design.md#プロセス名とラッパー)
       依存: T1
       AC: AC1, AC3

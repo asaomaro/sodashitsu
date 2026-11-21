@@ -150,6 +150,9 @@ impl ProcessObservation {
     pub fn command_name(&self) -> Option<&str> {
         None
     }
+    pub fn runtime_wrapper(&self) -> Option<crate::RuntimeWrapper> {
+        None
+    }
     pub fn pid(&self) -> u32 {
         unreachable!("unsupported sample cannot be constructed")
     }

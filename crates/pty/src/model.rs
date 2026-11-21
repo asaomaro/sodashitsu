@@ -13,6 +13,12 @@ pub enum ObservationError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForegroundStamp(pub(crate) u32);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeWrapper {
+    Bob,
+    Cursor,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geometry {
     pub cols: u16,

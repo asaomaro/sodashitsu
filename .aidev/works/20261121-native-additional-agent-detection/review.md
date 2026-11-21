@@ -20,3 +20,5 @@ R1で種類を直接渡す評価と実PTYの識別、Nodeのscript以降の引�
 
 - T1 R1 should 1。固定TypeScript版の規則検証に合わせ、ルール本体、all、anyに肯定条件を要求し、not直下は二重否定も許す。unknown以外か可視の根拠を持つskip規則は拒否する。修正前の失敗を検証記録に残した。
 - T1 R2の残指摘は0件。
+- T2 R1 should 1。固定版のCursor argv0の絶対パスによる指定も認めた。Node実体とscriptの同一versionディレクトリーを引き続き照合する。旧条件で実際に失敗したfixtureと修正後の通過を記録した。
+- T2 R2の残指摘は0件。
