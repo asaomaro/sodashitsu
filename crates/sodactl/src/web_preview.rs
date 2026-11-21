@@ -42,7 +42,7 @@ mod linux {
 
     fn usage() -> Failure {
         Failure::input(
-            "expected sodactl preview register --name NAME --port PORT [--replace], list, stop ID or remove ID",
+            "expected sodactl preview register --name NAME --port PORT [--replace], list, viewers, stop ID or remove ID",
         )
     }
 
@@ -83,6 +83,7 @@ mod linux {
     fn parse(args: &[OsString]) -> Result<OperationArgs, Failure> {
         match args {
             [action] if action == "list" => Ok(OperationArgs::Command(Command::List)),
+            [action] if action == "viewers" => Ok(OperationArgs::Command(Command::Viewers)),
             [action, id] if action == "stop" || action == "remove" => {
                 let id = id.to_str().and_then(parse_id).ok_or_else(usage)?;
                 Ok(if action == "stop" {

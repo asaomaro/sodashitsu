@@ -1,12 +1,14 @@
-//! Preview candidates are owned by the Hub and only address its current runs.
+//! Preview candidates and viewer permissions are scoped to current runs.
+use crate::runtime::bridge::realm::WeakActor;
 use sodashitsu_protocol::web_preview::{
     App, Command, Failure, PANE_APPS, Registration, Reply, Selection, State, Target,
+    viewers::Request as ViewerRequest,
 };
+use std::time::Instant;
 use uuid::Uuid;
 
 const SERVER_APPS: usize = 32;
 
-#[cfg(test)]
 mod viewers;
 
 pub(in crate::runtime) struct Pending {
@@ -14,10 +16,37 @@ pub(in crate::runtime) struct Pending {
     pub(in crate::runtime) result: Result<Reply, Failure>,
 }
 
+pub(in crate::runtime) enum Action {
+    Candidate(Command),
+    Viewer(ViewerRequest),
+}
+
+pub(super) struct ViewerOwner {
+    cancelled: tokio::sync::watch::Receiver<bool>,
+    actor: Option<WeakActor>,
+}
+
+impl ViewerOwner {
+    pub(super) fn capture(
+        connection: &super::ConnectionGrant,
+        actor: Option<WeakActor>,
+    ) -> crate::runtime::Result<Self> {
+        Ok(Self {
+            cancelled: connection.cancellation()?,
+            actor,
+        })
+    }
+
+    fn current(&self) -> bool {
+        let connected = self.cancelled.has_changed().is_ok() && !*self.cancelled.borrow();
+        connected && self.actor.as_ref().is_none_or(WeakActor::current)
+    }
+}
+
 pub(in crate::runtime) struct WsCommand {
     pub(in crate::runtime) admission: std::sync::Arc<crate::runtime::lifecycle::RunSendGate>,
     pub(in crate::runtime) target: Target,
-    pub(in crate::runtime) command: Command,
+    pub(in crate::runtime) command: Action,
     pub(in crate::runtime) scope: std::sync::Arc<super::BindingScope>,
     pub(in crate::runtime) connection: super::ConnectionGrant,
     pub(in crate::runtime) attachment: Option<crate::runtime::bridge::realm::WeakActor>,
@@ -29,6 +58,7 @@ pub(super) type WsResult = crate::runtime::agents::Result<Result<Reply, Failure>
 pub(super) struct Registry {
     management_port: u16,
     apps: Vec<App>,
+    viewers: viewers::Viewers<ViewerOwner>,
 }
 
 impl Registry {
@@ -36,6 +66,7 @@ impl Registry {
         Self {
             management_port,
             apps: Vec::new(),
+            viewers: viewers::Viewers::default(),
         }
     }
 
@@ -43,6 +74,7 @@ impl Registry {
         match command {
             Command::Register(request) => self.register(target, request).map(Reply::App),
             Command::List => Ok(Reply::List(self.for_target(target).cloned().collect())),
+            Command::Viewers => Ok(Reply::Viewers(self.viewers.list(Instant::now(), target))),
             Command::Stop(selection) => {
                 let index = self.select(target, selection)?;
                 let generation = new_id()?;
@@ -57,6 +89,24 @@ impl Registry {
                 Ok(Reply::Removed(selection.id))
             }
         }
+    }
+
+    pub(super) fn apply_viewer(
+        &mut self,
+        owner_id: Uuid,
+        owner: ViewerOwner,
+        request: ViewerRequest,
+    ) -> Result<Reply, Failure> {
+        self.viewers
+            .apply(Instant::now(), owner_id, owner, request)
+            .map(Reply::Viewer)
+    }
+
+    pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {
+        self.viewers
+            .retain_current(Instant::now(), |target, owner| {
+                current(target) && owner.current()
+            });
     }
 
     pub(super) fn retain_current(&mut self, mut current: impl FnMut(Target) -> bool) {

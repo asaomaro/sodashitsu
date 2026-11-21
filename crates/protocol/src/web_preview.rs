@@ -43,6 +43,7 @@ pub enum Method {
     List,
     Stop,
     Remove,
+    Viewers,
 }
 
 impl Method {
@@ -52,6 +53,7 @@ impl Method {
             "preview_list" => Some(Self::List),
             "preview_stop" => Some(Self::Stop),
             "preview_remove" => Some(Self::Remove),
+            "preview_viewers" => Some(Self::Viewers),
             _ => None,
         }
     }
@@ -62,6 +64,7 @@ impl Method {
             Self::List => "preview_list",
             Self::Stop => "preview_stop",
             Self::Remove => "preview_remove",
+            Self::Viewers => "preview_viewers",
         }
     }
 }
@@ -104,6 +107,7 @@ pub enum Command {
     List,
     Stop(Selection),
     Remove(Selection),
+    Viewers,
 }
 
 impl Command {
@@ -113,6 +117,7 @@ impl Command {
             Self::List => Method::List,
             Self::Stop(_) => Method::Stop,
             Self::Remove(_) => Method::Remove,
+            Self::Viewers => Method::Viewers,
         }
     }
 
@@ -121,7 +126,7 @@ impl Command {
             Self::Register(request) => {
                 json!({"name":request.name,"port":request.port,"replace":request.replace})
             }
-            Self::List => json!({}),
+            Self::List | Self::Viewers => json!({}),
             Self::Stop(selection) | Self::Remove(selection) => {
                 json!({"id":selection.id,"expected_generation":selection.expected_generation})
             }
@@ -155,10 +160,16 @@ impl Command {
                     replace: raw.replace,
                 }))
             }
-            Method::List if params.as_object().is_some_and(|fields| fields.is_empty()) => {
-                Ok(Self::List)
+            Method::List | Method::Viewers => {
+                if !params.as_object().is_some_and(|fields| fields.is_empty()) {
+                    return Err(wire::Error::InvalidJson);
+                }
+                Ok(if method == Method::List {
+                    Self::List
+                } else {
+                    Self::Viewers
+                })
             }
-            Method::List => Err(wire::Error::InvalidJson),
             Method::Stop | Method::Remove => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -207,6 +218,7 @@ pub enum Reply {
     List(Vec<App>),
     Removed(Uuid),
     Viewers(Vec<viewers::Viewer>),
+    Viewer(viewers::Response),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,6 +263,7 @@ impl Reply {
             Self::List(apps) => json!({"apps":apps}),
             Self::Removed(id) => json!({"id":id,"removed":true}),
             Self::Viewers(viewers) => json!({"viewers":viewers}),
+            Self::Viewer(response) => response.value(),
         }
     }
 }

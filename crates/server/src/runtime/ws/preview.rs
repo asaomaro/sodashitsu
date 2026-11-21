@@ -1,18 +1,23 @@
-//! One pending candidate operation per live WebSocket.
+//! One pending preview operation per live WebSocket.
 use super::*;
 use crate::runtime::{
     agents::{self, Failure},
     bridge::realm::{Actor, WeakActor},
     lifecycle::{ConnectionGrant, RunSendGate},
-    panes::{BindingScope, WsPreview},
+    panes::{BindingScope, PreviewAction, WsPreview},
 };
 use sodashitsu_protocol::{
     json::{self as wire, Limits},
-    web_preview::{self as preview, Command, PANE_REPLY_BYTES},
+    web_preview::{self as preview, Command, PANE_REPLY_BYTES, viewers},
 };
 use tokio::sync::oneshot;
 
 const DEADLINE: Duration = Duration::from_secs(4);
+
+pub(super) enum Method {
+    Candidate(preview::Method),
+    Viewer(viewers::Method),
+}
 
 pub(super) struct Pending {
     id: u32,
@@ -41,7 +46,7 @@ pub(super) struct Reply {
 
 pub(super) fn start(
     request: Request,
-    method: preview::Method,
+    method: Method,
     pending: &Option<Pending>,
     shared: &Arc<Shared>,
     lease: &ClientLease,
@@ -57,10 +62,14 @@ pub(super) fn start(
     if pending.is_some() {
         return Err((id, Failure::Busy));
     }
-    let (target, command) = request
-        .params
-        .and_then(|params| Command::scoped(method, params).ok())
-        .ok_or((id, Failure::Invalid))?;
+    let params = request.params.ok_or((id, Failure::Invalid))?;
+    let (target, command) = match method {
+        Method::Candidate(method) => Command::scoped(method, params)
+            .map(|(target, command)| (target, PreviewAction::Candidate(command))),
+        Method::Viewer(method) => viewers::Request::parse(method, params)
+            .map(|request| (request.target, PreviewAction::Viewer(request))),
+    }
+    .map_err(|_| (id, Failure::Invalid))?;
     let location = sodashitsu_agent_observation::Request::new(
         target.workspace_id,
         target.pane_id,

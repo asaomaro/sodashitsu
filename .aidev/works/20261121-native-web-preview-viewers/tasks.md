@@ -15,7 +15,7 @@
       依存: なし
       AC: AC2
       点検では同じ接続・画面・現在runで更新時の同じID、別接続での別ID、別接続が期待IDを指定した更新・解除の拒否、別の稼働runを同じ画面で指定した拒否と元ID・期限を確認する。明示的に元許可を消してから登録した別対象は新IDになる。期待IDの一致と省略時それぞれの解除結果、32件目と33件目、満杯時の更新、単調時刻の89秒と90秒、回収後の登録と8192バイト以内の一覧を確認する。
-- [ ] T2 · 通常WS・選択機器・実ペインの同じ状態を結ぶ。
+- [x] T2 · 通常WS・選択機器・実ペインの同じ状態を結ぶ。
       対象は `runtime/panes/hub.rs`、 `runtime/ws/preview.rs`、既存の `runtime/ws/publication.rs`、 `runtime/pane_invocation/preview.rs` と `crates/sodactl/src`。 [現在のrunと送信のアンカーA2](research.md#実装アンカー)
       依存: T1
       AC: AC2, AC3

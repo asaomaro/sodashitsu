@@ -122,6 +122,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewRemove,
     #[cfg(target_os = "linux")]
+    PreviewWatch,
+    #[cfg(target_os = "linux")]
+    PreviewUnwatch,
+    #[cfg(target_os = "linux")]
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
@@ -164,15 +168,18 @@ enum Method {
 }
 #[cfg(target_os = "linux")]
 impl Method {
-    fn preview(&self) -> Option<sodashitsu_protocol::web_preview::Method> {
-        use sodashitsu_protocol::web_preview::Method as Preview;
-        match self {
-            Self::PreviewRegister => Some(Preview::Register),
-            Self::PreviewList => Some(Preview::List),
-            Self::PreviewStop => Some(Preview::Stop),
-            Self::PreviewRemove => Some(Preview::Remove),
-            _ => None,
-        }
+    fn preview(&self) -> Option<preview::Method> {
+        use preview::Method::{Candidate, Viewer};
+        use sodashitsu_protocol::web_preview::{Method as Preview, viewers::Method as Viewers};
+        Some(match self {
+            Self::PreviewRegister => Candidate(Preview::Register),
+            Self::PreviewList => Candidate(Preview::List),
+            Self::PreviewStop => Candidate(Preview::Stop),
+            Self::PreviewRemove => Candidate(Preview::Remove),
+            Self::PreviewWatch => Viewer(Viewers::Watch),
+            Self::PreviewUnwatch => Viewer(Viewers::Unwatch),
+            _ => return None,
+        })
     }
 }
 #[derive(Deserialize)]

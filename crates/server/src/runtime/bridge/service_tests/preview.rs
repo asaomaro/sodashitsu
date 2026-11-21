@@ -4,8 +4,10 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sodashitsu_machines::control::{ChannelKind, Role};
 use std::time::Duration;
+use tokio::net::UnixStream;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
+use uuid::Uuid;
 
 const WAIT: Duration = Duration::from_secs(3);
 
@@ -173,5 +175,102 @@ async fn preview_b_discards_queued_mux_data_after_the_target_run_stops() {
     drop(socket);
     drop(connection);
     drop(ordinary);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_viewers_b_loses_its_committed_view_when_only_the_owner_ws_retires() {
+    use crate::runtime::pane_invocation::test_reporter::prompt_reporter;
+    use sodashitsu_protocol::{
+        pane_invocation::{Capability, Operation, Request},
+        web_preview::{Command, PANE_REPLY_BYTES, parse_pane_reply},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let fixture = Fixture::new().await;
+    let f = &fixture.f;
+    let shared = fixture.shared();
+    let pane = prompt_reporter(f, f.pane, f.run).await;
+    let list = || async {
+        let mut read = Request::status(pane.target, Capability::new(*pane.capability.bytes()));
+        read.operation = Operation::Preview(Command::Viewers);
+        let mut socket = UnixStream::connect_addr(&pane.socket).await.unwrap();
+        socket.write_all(&read.encode()).await.unwrap();
+        let mut line = Vec::new();
+        timeout(
+            WAIT,
+            socket
+                .take(PANE_REPLY_BYTES as u64 + 1)
+                .read_to_end(&mut line),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        parse_pane_reply(&line, pane.target).unwrap().unwrap()
+    };
+
+    let mut connection = fixture.connection().await;
+    let realm = connection.realm(Role::TerminalClient).await;
+    let (mut socket, lease) = connection.open_websocket(realm.realm_id).await;
+    let (ready, resume) = shared.ws_output_test.pause();
+    let params = json!({
+        "workspace_id": f.workspace, "pane_id": f.pane, "run_id": f.run, "view_id": Uuid::new_v4(),
+    });
+    let request = |id| {
+        Message::Text(
+            json!({"id":id,"method":"preview_watch","params":params})
+                .to_string()
+                .into(),
+        )
+    };
+    socket.send(request(21)).await.unwrap();
+    timeout(WAIT, ready).await.unwrap().unwrap();
+    let committed = list().await;
+    let original = committed["viewers"][0]["id"].clone();
+    assert!(original.is_string());
+    assert_eq!(committed["viewers"].as_array().unwrap().len(), 1);
+    shared.clients.cancel_connection_for_test(lease);
+    resume.send(()).unwrap();
+
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = socket.next().await {
+            match frame {
+                Message::Text(text) => {
+                    let reply: Value = serde_json::from_str(&text).unwrap();
+                    assert_ne!(
+                        reply["id"], 21,
+                        "revoked viewer success reached the original B socket"
+                    );
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(list().await, json!({"viewers":[]}));
+
+    let (mut witness, _) = connection.open_websocket(realm.realm_id).await;
+    witness.send(request(22)).await.unwrap();
+    let current = timeout(WAIT, async {
+        loop {
+            let frame = witness.next().await.unwrap().unwrap();
+            if let Message::Text(text) = frame {
+                let reply: Value = serde_json::from_str(&text).unwrap();
+                if reply["id"] == 22 {
+                    break reply["result"]["viewer_id"].clone();
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(current.is_string() && current != original);
+    assert_eq!(list().await, json!({"viewers":[{"id":current}]}));
+    witness.close(None).await.unwrap();
+    drop(witness);
+    drop(socket);
+    drop(connection);
     fixture.finish().await;
 }

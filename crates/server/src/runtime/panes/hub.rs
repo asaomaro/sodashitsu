@@ -811,21 +811,7 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::PreviewWs(request, reply) => {
                 if !reply.is_closed() {
-                    let result = request.scope.publish_run(
-                        &request.connection,
-                        request.attachment.as_ref(),
-                        || {
-                            let _admitted = request
-                                .admission
-                                .lock_open()
-                                .ok_or(crate::runtime::agents::Failure::Cancelled)?;
-                            if std::time::Instant::now() >= request.deadline {
-                                return Err(crate::runtime::agents::Failure::Cancelled);
-                            }
-                            Ok(self.preview_command(request.target, request.command))
-                        },
-                    );
-                    let _ = reply.send(result);
+                    let _ = reply.send(self.preview_ws_command(request));
                 }
             }
             #[cfg(target_os = "linux")]
@@ -918,6 +904,52 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    fn preview_ws_command(&mut self, request: super::WsPreview) -> super::preview::WsResult {
+        use super::preview::{Action, ViewerOwner};
+        use crate::runtime::agents;
+        let owner = if matches!(request.command, Action::Viewer(_)) {
+            self.retain_preview_viewers();
+            Some(
+                ViewerOwner::capture(&request.connection, request.attachment.clone())
+                    .map_err(agents::runtime)?,
+            )
+        } else {
+            None
+        };
+        request
+            .scope
+            .publish_run(&request.connection, request.attachment.as_ref(), || {
+                let _admitted = request
+                    .admission
+                    .lock_open()
+                    .ok_or(agents::Failure::Cancelled)?;
+                if std::time::Instant::now() >= request.deadline {
+                    return Err(agents::Failure::Cancelled);
+                }
+                Ok(match request.command {
+                    Action::Candidate(command) => self.preview_command(request.target, command),
+                    Action::Viewer(viewer) => self.preview.apply_viewer(
+                        request.connection.id(),
+                        owner.ok_or(agents::Failure::Internal)?,
+                        viewer,
+                    ),
+                })
+            })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn retain_preview_viewers(&mut self) {
+        // Viewer reclamation consults other connections outside the caller's
+        // mutation guards. The Hub below still admits the current call under them.
+        let slots = &self.slots;
+        self.preview.retain_viewers(|target| {
+            slots
+                .get(&target.pane_id)
+                .is_some_and(|slot| slot.active_run(target.run_id))
+        });
+    }
+
+    #[cfg(target_os = "linux")]
     fn preview_invocation(
         &mut self,
         authenticated: crate::runtime::pane_invocation::Authenticated,
@@ -947,6 +979,9 @@ impl State {
         let pane_invocation::Operation::Preview(command) = request.operation else {
             return Err(Failure::InvalidRequest);
         };
+        if matches!(command, sodashitsu_protocol::web_preview::Command::Viewers) {
+            self.retain_preview_viewers();
+        }
         let target = sodashitsu_protocol::web_preview::Target {
             workspace_id,
             pane_id: pane.pane_id,
