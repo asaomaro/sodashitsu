@@ -44,6 +44,8 @@ pub(in crate::runtime) struct Proof {
     helper: Arc<RunSendGate>,
     preparation: Option<Arc<RunSendGate>>,
     expires: Instant,
+    #[cfg(test)]
+    pub(in crate::runtime) lease: Lease,
 }
 
 impl Proof {
@@ -272,6 +274,8 @@ impl Registry {
                 helper: current.active.live.clone(),
                 preparation: None,
                 expires: current.active.expires,
+                #[cfg(test)]
+                lease: current.active.lease,
             };
             let result = proof.owners.publish(|| {
                 let _permit = admission(job)?;
@@ -308,6 +312,8 @@ impl Entry<BoundOwners> {
             helper: self.owner.helper.clone(),
             preparation: Some(self.live.clone()),
             expires: self.expires.min(expires),
+            #[cfg(test)]
+            lease: self.lease,
         }
     }
 }

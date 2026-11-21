@@ -84,4 +84,10 @@ sodactl preview helper --url https://soda.example --viewer 表示先UUID --machi
 
 CLIは10秒ごとに更新し、最後の更新から30秒で期限が切れます。Ctrl+Cまたはプロセスへの終了シグナルで接続を閉じます。表示許可の取消、ペイン実行の終了、操舵室か選択機器の切断でも資格が失効します。別機器では、選択機器が表示元WebSocketの終了を受け取った時点か、SSH回線が閉じた時点で資格が失効します。切断後は新しい表示許可を出して改めてCLIを実行してください。
 
-現在の候補登録・表示許可・ヘルパー接続は、開発アプリに接続せずに実行できます。アプリを転送して表示する操作は後続です。
+### WebSocketで表示を準備する
+
+現在の候補、表示先とヘルパーが揃うと、操作を始めた認証済みWebSocketから `preview_prepare` を呼び出せます。ペイン実行の `workspace_id`、`pane_id`、`run_id` と候補の `id`、`expected_generation` を指定すると `request_id` が返ります。表示先が複数あるときは `viewer_id` が必要です。対象の表示先にヘルパーがいないときは `preview_gateway_unavailable` が返ります。
+
+割り当てられたヘルパーの同じWebSocketで `preview_helper_work` に `viewer_id` と `helper_id` を送ると、未取得の依頼を一件ずつ受け取れます。取得できる依頼が無ければ `{"job":null}` です。依頼は1台につき16件まで保持し、確定から25秒で失効します。取得済みの依頼も枠を消費します。取り消すには、元のWebSocketから `preview_cancel_prepare` に `request_id` を送ります。
+
+準備の結果は依頼IDです。開発アプリへの接続とブラウザーへの表示は、後続の転送で扱います。

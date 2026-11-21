@@ -33,12 +33,28 @@ pub(super) struct PreviewPublication {
     pub(super) admission: std::sync::OnceLock<Arc<super::lifecycle::RunSendGate>>,
     pub(super) actor: std::sync::OnceLock<super::bridge::realm::WeakActor>,
     pub(super) helper_lease: std::sync::OnceLock<sodashitsu_protocol::web_preview::helper::Lease>,
+    pub(super) preparation: std::sync::OnceLock<PreviewPreparationEvidence>,
 }
+#[cfg(all(test, target_os = "linux"))]
+pub(super) enum PreviewEvidence {
+    Helper(sodashitsu_protocol::web_preview::helper::Lease),
+    Preparation(PreviewPreparationEvidence),
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[derive(serde::Serialize)]
+pub(super) struct PreviewPreparationEvidence {
+    pub(super) request_id: uuid::Uuid,
+    #[serde(flatten)]
+    pub(super) lease: sodashitsu_protocol::web_preview::helper::Lease,
+}
+
 #[cfg(all(test, target_os = "linux"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PreviewTestPoint {
     BeforeCommit,
     BeforePublication,
+    BeforePreparationPublication,
     BeforeFlush,
 }
 #[cfg(target_os = "linux")]
@@ -506,6 +522,7 @@ impl Hub {
             admission: Default::default(),
             actor: Default::default(),
             helper_lease: Default::default(),
+            preparation: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -523,11 +540,15 @@ impl Hub {
         point: PreviewTestPoint,
         admission: Option<&Arc<super::lifecycle::RunSendGate>>,
         actor: Option<&super::bridge::realm::WeakActor>,
-        helper_lease: Option<sodashitsu_protocol::web_preview::helper::Lease>,
+        evidence: Option<PreviewEvidence>,
     ) -> bool {
         let fixture = {
             let mut slot = self.preview_publication.lock().unwrap();
-            if slot.as_ref().is_some_and(|fixture| fixture.point == point) {
+            if slot.as_ref().is_some_and(|fixture| {
+                fixture.point == point
+                    || (point == PreviewTestPoint::BeforePreparationPublication
+                        && fixture.point == PreviewTestPoint::BeforePublication)
+            }) {
                 slot.take()
             } else {
                 None
@@ -540,8 +561,14 @@ impl Hub {
             if let Some(actor) = actor {
                 assert!(fixture.actor.set(actor.clone()).is_ok());
             }
-            if let Some(helper_lease) = helper_lease {
-                assert!(fixture.helper_lease.set(helper_lease).is_ok());
+            match evidence {
+                Some(PreviewEvidence::Helper(lease)) => {
+                    assert!(fixture.helper_lease.set(lease).is_ok());
+                }
+                Some(PreviewEvidence::Preparation(preparation)) => {
+                    assert!(fixture.preparation.set(preparation).is_ok());
+                }
+                None => {}
             }
             fixture.ready.notify_one();
             fixture.resume.notified().await;

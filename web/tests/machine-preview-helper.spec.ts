@@ -4,6 +4,7 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { binary, root } from './harness';
+import { previewSocket, type App } from './preview-preparation-socket';
 
 interface Target { workspace_id: string; pane_id: string; run_id: string }
 interface Helper { status: string; viewer_id: string; helper_id: string; origin: string; target: Target }
@@ -70,7 +71,10 @@ async function request(page: Page, socketUrl: string, method: string, params: un
 test('served Vue pairs the browser PC helper with the current OpenSSH preview viewer', async ({ browser }) => {
   const instrumented = process.env.SODA_PREVIEW_TEST_BACKEND;
   test.skip(!instrumented, 'requires isolated physical-write gates');
-  const backend = spawn('/usr/bin/python3', [join(root, 'scripts/machine_question_fixture.py'), binary, instrumented!], {
+  const preparations = process.env.SODA_PREVIEW_PREPARATIONS === '1';
+  const args = [join(root, 'scripts/machine_question_fixture.py'), binary, instrumented!];
+  if (preparations) args.push('preparations');
+  const backend = spawn('/usr/bin/python3', args, {
     cwd: root,
     env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', SODA_TEST_PYTHONPATH: process.env.SODA_TEST_PYTHONPATH ?? '' },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -141,14 +145,17 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     await expect(b.locator('.connection')).toHaveText('接続済み');
     await a.clock.install();
     await b.clock.install();
-    const picker = b.getByRole('dialog', { name: '接続先を切り替える' });
-    await b.locator('[data-machine-picker]').click();
-    const machines = picker.getByLabel('接続先', { exact: true });
-    await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
-    await machines.selectOption(fixture.machine);
-    await picker.getByLabel('ワークスペース', { exact: true }).selectOption(fixture.workspace);
-    await picker.getByRole('button', { name: '切り替える', exact: true }).click();
-    await expect(b.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
+    async function selectB(page: Page) {
+      const picker = page.getByRole('dialog', { name: '接続先を切り替える' });
+      await page.locator('[data-machine-picker]').click();
+      const machines = picker.getByLabel('接続先', { exact: true });
+      await expect(machines.locator('option', { hasText: 'private native B' })).toBeEnabled();
+      await machines.selectOption(fixture.machine);
+      await picker.getByLabel('ワークスペース', { exact: true }).selectOption(fixture.workspace);
+      await picker.getByRole('button', { name: '切り替える', exact: true }).click();
+      await expect(page.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
+    }
+    await selectB(b);
 
     const targetA = { workspace_id: fixture.aWorkspace, pane_id: fixture.aPane, run_id: fixture.aRun };
     const targetB = { workspace_id: fixture.workspace, pane_id: fixture.bPane, run_id: fixture.bRun };
@@ -244,6 +251,95 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     await expect(badge(a)).toContainText('ヘルパー接続中');
     liveA.stop();
     await expect(liveA.ended).resolves.toBe(0);
+    if (preparations) {
+      backend.stdin.write(JSON.stringify({ action: 'register-preparations' }) + '\n');
+      const remote = await context.newPage();
+      const origins = await observeUpgrade(context, remote);
+      await remote.goto(fixture.url);
+      await expect(remote.locator('.connection')).toHaveText('接続済み');
+      await selectB(remote);
+      const routeB = () => [...origins.keys()].filter(url => url.includes('/machine-channels/')).at(-1);
+      await expect.poll(routeB).toBeDefined();
+      const beforeRoute = routeB()!;
+      const beforeViewer = await permit(remote);
+      const bHelper = helper(beforeViewer, true);
+      const live = await bHelper.ready();
+      expect(live.origin).toBe(origins.get(beforeRoute));
+      const oldLease = { viewer_id: beforeViewer, helper_id: live.helper_id };
+
+      const requesterA = await previewSocket(a, localUrl()!, 'preparation-a-owner');
+      const rawHelperA = await previewSocket(a, localUrl()!, 'preparation-a-helper');
+      const requesterB = await previewSocket(remote, beforeRoute, 'preparation-b-old-owner');
+      async function registered(
+        socket: Awaited<ReturnType<typeof previewSocket>>, target: Target,
+      ): Promise<App> {
+        let app: App | undefined;
+        await expect.poll(async () => {
+          const listed = await socket.call('preview_list', target);
+          app = listed.result?.apps?.find(row => row.name === 'Prepared PTY app');
+          return app?.id;
+        }).toEqual(expect.any(String));
+        return app!;
+      }
+      const params = (target: Target, app: App, viewer_id: string) => ({
+        ...target, id: app.id, expected_generation: app.generation, viewer_id,
+      });
+      const appA = await registered(requesterA, targetA);
+      const appB = await registered(requesterB, targetB);
+      const attachedA = await rawHelperA.call('preview_helper_attach', { viewer_id: localViewer });
+      const aLease = { viewer_id: localViewer, helper_id: attachedA.result?.helper_id };
+      expect(aLease.helper_id).toEqual(expect.any(String));
+      const heldA = await requesterA.call('preview_prepare', params(targetA, appA, localViewer));
+      expect(heldA.result?.request_id).toEqual(expect.any(String));
+
+      await mark('arm-preparation');
+      await reached('armed-preparation');
+      const oldResult = requesterB.call('preview_prepare', params(targetB, appB, beforeViewer));
+      void oldResult.catch(() => {});
+      await reached('committed-preparation');
+      const committed = JSON.parse(await readFile(join(fixture.gates, 'committed-preparation'), 'utf8')) as {
+        request_id: string; viewer_id: string; helper_id: string;
+      };
+      expect(committed).toEqual({ request_id: expect.any(String), ...oldLease });
+      await mark('arm-preparation-wire');
+      await reached('ready-preparation-wire');
+      backend.stdin.write(JSON.stringify({ action: 'disconnect' }) + '\n');
+      await reached('ended-preparation-wire');
+      await expect(oldResult).resolves.toEqual({ closed: true });
+      await expect(bHelper.ended).resolves.toBe(1);
+
+      await expect(open(remote)).toBeEnabled({ timeout: 15_000 });
+      await expect.poll(routeB).not.toBe(beforeRoute);
+      const currentRoute = routeB()!;
+      const currentViewer = await permit(remote);
+      expect(currentViewer).not.toBe(committed.viewer_id);
+      const nextRequester = await previewSocket(remote, currentRoute, 'preparation-b-new-owner');
+      const nextHelper = await previewSocket(remote, currentRoute, 'preparation-b-new-helper');
+      for (const method of ['preview_helper_renew', 'preview_helper_work']) {
+        expect((await nextHelper.call(method, oldLease)).error).toEqual({ code: 'preview_not_found' });
+      }
+      const fresh = await nextHelper.call('preview_helper_attach', { viewer_id: currentViewer });
+      const currentLease = { viewer_id: currentViewer, helper_id: fresh.result?.helper_id };
+      expect(currentLease.helper_id).toEqual(expect.any(String));
+      expect(currentLease.helper_id).not.toBe(committed.helper_id);
+      expect((await nextHelper.call('preview_helper_work', currentLease)).result).toEqual({ job: null });
+      const nowB = await nextRequester.call('preview_prepare', params(targetB, appB, currentViewer));
+      expect(nowB.result?.request_id).toEqual(expect.any(String));
+      expect(nowB.result?.request_id).not.toBe(committed.request_id);
+      expect((await nextHelper.call('preview_helper_work', currentLease)).result?.job).toEqual({
+        request_id: nowB.result?.request_id, app: appB,
+      });
+      expect((await nextHelper.call('preview_helper_work', currentLease)).result).toEqual({ job: null });
+      expect((await rawHelperA.call('preview_helper_work', aLease)).result?.job).toEqual({
+        request_id: heldA.result?.request_id, app: appA,
+      });
+      await expect(panel(a).locator('code')).toHaveText(localViewer);
+      await nextHelper.close();
+      await nextRequester.close();
+      await rawHelperA.close();
+      await requesterA.close();
+      await remote.close();
+    }
     complete = true;
   } finally {
     for (const process of processes) if (process.exitCode === null) process.kill('SIGTERM');

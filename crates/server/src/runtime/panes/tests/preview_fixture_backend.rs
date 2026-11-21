@@ -95,6 +95,44 @@ async fn preview_openssh_fixture_backend() {
         }
     }
 
+    if root.join("preparations-fixture").exists() {
+        reached(&root.join("arm-preparation")).await;
+        let gate = server
+            .shared
+            .panes
+            .preview_fixture(PreviewTestPoint::BeforePreparationPublication);
+        fs::write(root.join("armed-preparation"), []).unwrap();
+        timeout(Duration::from_secs(3), gate.ready.notified())
+            .await
+            .unwrap();
+        let actor = gate.actor.get().expect("the actual B request owner");
+        assert!(actor.current());
+        let committed = gate.preparation.get().expect("the committed B preparation");
+        fs::write(
+            root.join("committed-preparation.tmp"),
+            serde_json::to_vec(committed).unwrap(),
+        )
+        .unwrap();
+        fs::rename(
+            root.join("committed-preparation.tmp"),
+            root.join("committed-preparation"),
+        )
+        .unwrap();
+        reached(&root.join("arm-preparation-wire")).await;
+        let (physical, release) = server.shared.ws_output_test.pause();
+        gate.resume.notify_one();
+        timeout(Duration::from_secs(3), physical)
+            .await
+            .unwrap()
+            .unwrap();
+        fs::write(root.join("ready-preparation-wire"), []).unwrap();
+        timeout(Duration::from_secs(3), actor.ended())
+            .await
+            .unwrap();
+        fs::write(root.join("ended-preparation-wire"), []).unwrap();
+        release.send(()).unwrap();
+    }
+
     reached(&root.join("stop")).await;
     assert!(server.shutdown().await.unwrap().complete);
 }

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shlex
 import select
 import socket
 import sys
@@ -66,6 +67,8 @@ def main():
         if helper_backend:
             from smoke_agent_history import instrumented_backend
             (root / 'helper-fixture').touch()
+            if len(sys.argv) > 3 and sys.argv[3] == 'preparations':
+                (root / 'preparations-fixture').touch()
             for target in ('A', 'B'):
                 listener = stack.enter_context(socket.socket())
                 listener.bind(('127.0.0.1', 0))
@@ -106,6 +109,19 @@ def main():
                 if 'run' in command:
                     run = str(uuid.UUID(command['run']))
                 assert terminal.input(pane, run, ('./' + script + '\n').encode())['accepted_bytes'] > 0
+            elif action == 'register-preparations':
+                assert (root / 'preparations-fixture').is_file()
+                sodactl = Path(ssh.binary).with_name('sodactl').resolve(strict=True)
+                for target, terminal, pane, run in (
+                    ('A', aterminal, apane, arun), ('B', bterminal, bpane, brun),
+                ):
+                    script = 'register-preparations.sh'
+                    file = directories[target] / script
+                    port = monitored[target].getsockname()[1]
+                    command = shlex.join([str(sodactl), 'preview', 'register', '--name', 'Prepared PTY app', '--port', str(port)])
+                    file.write_text('#!/bin/sh\n' + command + ' > preparations.out 2> preparations.err\n')
+                    file.chmod(0o700)
+                    assert terminal.input(pane, run, ('./' + script + '\n').encode())['accepted_bytes'] > 0
             elif action == 'disconnect':
                 count = len(peer.traces)
                 peer.transports[-1].close()
@@ -122,7 +138,7 @@ def main():
         ssh.until(lambda: peer.done == peer.executions or peer.errors)
         assert not peer.errors
         if helper_backend:
-            assert not select.select(list(monitored.values()), [], [], 0)[0], 'helper contacted an app port'
+            assert not select.select(list(monitored.values()), [], [], 0)[0], 'preview preparation or helper contacted an app port'
         else:
             ssh.stop_a(b)
 

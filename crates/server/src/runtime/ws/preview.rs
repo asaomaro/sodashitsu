@@ -311,23 +311,37 @@ pub(super) async fn deliver(
     };
     #[cfg(test)]
     {
-        let helper_lease = matches!(&authority.subject, publication::Subject::PreviewHelper(_))
-            .then(|| {
+        use crate::runtime::panes::{
+            PreviewEvidence, PreviewPreparationEvidence, PreviewTestPoint,
+        };
+        let mut point = PreviewTestPoint::BeforePublication;
+        let evidence = match &authority.subject {
+            publication::Subject::PreviewHelper(_) => {
                 let mut envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
                 let response = envelope["result"].take();
-                helper::Attached::parse(response.clone())
+                let lease = helper::Attached::parse(response.clone())
                     .map(|reply| reply.lease)
                     .or_else(|_| helper::Lease::parse(response))
-                    .unwrap()
-            });
+                    .unwrap();
+                Some(PreviewEvidence::Helper(lease))
+            }
+            publication::Subject::PreviewPreparation(proof) => {
+                let envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
+                envelope["result"]["request_id"].as_str().map(|request_id| {
+                    point = PreviewTestPoint::BeforePreparationPublication;
+                    PreviewEvidence::Preparation(PreviewPreparationEvidence {
+                        request_id: request_id.parse().unwrap(),
+                        lease: proof.lease,
+                    })
+                })
+            }
+            _ => None,
+        };
         let suppress_response = tokio::time::timeout_at(
             authority.deadline.into(),
-            shared.panes.pause_preview(
-                crate::runtime::panes::PreviewTestPoint::BeforePublication,
-                None,
-                authority.actor.as_ref(),
-                helper_lease,
-            ),
+            shared
+                .panes
+                .pause_preview(point, None, authority.actor.as_ref(), evidence),
         )
         .await
         .unwrap_or(false);
