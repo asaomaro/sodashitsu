@@ -101,13 +101,13 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T5 | 2 | 0 | 0 | 0 | 2 |
 | T6 | 2 | 0 | 0 | 0 | 2 |
 | T7 | 16 | 0 | 0 | 1 | 17 |
-| T8 | 15 | 2 | 0 | 3 | 20 |
+| T8 | 15 | 3 | 0 | 2 | 20 |
 | T9 | 0 | 1 | 0 | 3 | 4 |
 | T10 | 0 | 0 | 0 | 4 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 0 | 0 | 3 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 44 | 6 | 0 | 17 | 67 |
+| 合計 | 44 | 7 | 0 | 16 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -196,7 +196,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T8.14 | 予約の計算・保存と実行管理 | 受入済 | 現行のREST・WebSocket、コマンドの実行・回収、Claude CodeとCodexへの指示、実行履歴と復元を確認した。CLI・VueはT9・T13、端末別リマインダーはT10.01。 [コア](../20261119-native-schedule-core/test-result.md) [コマンド実行](../20261120-native-schedule-command-runtime/test-result.md) [エージェント指示](../20261120-native-schedule-agent-runtime/test-result.md) |
 | T8.15 | 遠隔Webプレビュー | 部分受入 | 現在runの候補操作と、Vueでの表示許可・更新・取消を受入。実Chromium・OpenSSH・ペイン内CLIでIDを照合し、新しい接続では再許可が必要。認証の保存中も失効IDを回収。ヘルパー、実アプリの転送・表示、URLの失効を続ける。 [候補操作](../20261121-native-web-preview-registration/test-result.md) [表示許可](../20261121-native-web-preview-viewers/test-result.md) |
 | T8.16 | リモートデスクトップ共有と操作 | 未受入 | 共有・入力・音声・クリップボード・権限・切断を実機で確認する。 |
-| T8.17 | 会話の要約セッションと通知配信 | 未受入 | 要約の結果、配信先と画面切断後の通知の扱いを検証する。 |
+| T8.17 | 会話の要約セッションと通知配信 | 部分受入 | 実PTYのClaude Code待機ID、認証済みの通常WSで先送り・対応済みを共有し、再起動後に復元する経路を受入。Vue・TUIの通知操作、要約セッションと配信は後続。 [検証](../20261121-native-shared-notification-state/test-result.md) |
 | T8.18 | エージェントのforkと連携グラフ | 未受入 | 元の会話・ペイン・worktreeの範囲、親子関係と別マシンの表示を検証する。 |
 | T8.19 | ペイン内プログラムのdisplay入口 | 受入済 | 実ペインの作成・更新・閉鎖、画面操作と版付きデータ、同じrunの待機と切断を既存Vueと結線した。 [検証](../20261120-native-pane-display/test-result.md) |
 | T8.20 | SSH経由の質問と回答 | 受入済 | 選んだ接続先の実CLIと質問画面を結線した。上限、確定後の応答喪失、保留中の切替、資格失効を実SSHとChromiumで確認した。 [検証](../20261120-native-remote-pane-questions/test-result.md) |

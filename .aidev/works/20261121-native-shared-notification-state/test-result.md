@@ -70,3 +70,5 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 共通終了でpendingを閉じる修正後、`cargo test --offline --locked -p sodashitsu-server --lib notification_ -- --test-threads=4` は10件成功。実WSでは両方の受理前の終了で更新や配信が起こらず、受理後は元通知だけが保存され配信された。詳細ログは `/tmp/soda-native-notifications-final-positive.log`。
+
+修正コミット `640e5022` の外部worktreeから配布版を再ビルドし、同じ8コマンドとRust76件が成功した。通常・異常終了を合わせた回帰試験、追跡付き実PTY入力、二つの認証済み接続、再起動後の共有判断、予約・プレビュー・実ブリッジを再確認した。外部worktreeは差分なし。実行記録は `/tmp/soda-native-notifications-exact-640e5022.log`。
