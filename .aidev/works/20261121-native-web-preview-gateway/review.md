@@ -75,3 +75,73 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 74 filtered out; finished in 0.00s
 
 ```
+
+### T2の点検
+
+- T2 R1 should。受信開始時点のHTTP期限をキュー待機と物理RPC開始に渡し、送信済み開始の遅延応答だけを同じ制御側で回収する。
+- T2 R1 should。ブラウザーが先に閉じた場合に、ソケットガードを維持してTungsteniteのCloseを有限時間でフラッシュする。実クライアントでCloseの後にEOFを観測した。
+
+HTTP開始に元の期限を適用しなかった出力。
+
+```text
+running 1 test
+test web_preview::gateway::transport::actor::tests::an_expired_queued_http_begin_is_never_written_and_the_owner_remains_live ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::actor::tests::an_expired_queued_http_begin_is_never_written_and_the_owner_remains_live stdout ----
+
+thread 'web_preview::gateway::transport::actor::tests::an_expired_queued_http_begin_is_never_written_and_the_owner_remains_live' (38337) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:182:9:
+assertion `left == right` failed
+  left: String("preview_http_begin")
+ right: "preview_helper_renew"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'web_preview::gateway::transport::actor::tests::an_expired_queued_http_begin_is_never_written_and_the_owner_remains_live' (38337) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:197:5:
+assertion `left == right` failed
+```
+
+アプリWebSocketをCloseのフラッシュなしで終えた出力。
+
+```text
+running 1 test
+test web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket stdout ----
+
+thread 'web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket' (38539) panicked at crates/sodactl/src/web_preview/gateway/transport/tests.rs:243:9:
+assertion failed: matches!(app.next().await, Some(Ok(Message::Close(_))))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket
+
+```
+
+- T2 R2 should。開始期限を実フラッシュ完了までに適用し、Tungsteniteに積まれた要求でも遅い初送出を許さない。途中で期限に達したソケットの結果は不明として閉じる。送出済みの応答待ちには独立の期限を残した。
+
+実ソケットのフラッシュを応答期限で続けた出力。
+
+```text
+running 1 test
+test ws_client::tests::buffered_begin_cannot_make_its_first_physical_write_after_the_start_deadline ... FAILED
+
+failures:
+
+---- ws_client::tests::buffered_begin_cannot_make_its_first_physical_write_after_the_start_deadline stdout ----
+
+thread 'ws_client::tests::buffered_begin_cannot_make_its_first_physical_write_after_the_start_deadline' (42625) panicked at crates/sodactl/src/ws_client/tests.rs:260:5:
+assertion failed: !seen.await.unwrap()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ws_client::tests::buffered_begin_cannot_make_its_first_physical_write_after_the_start_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 80 filtered out; finished in 0.12s
+```
+
+T2の修正箇所の独立再点検は残指摘0件。CLIの81試験が成功した。

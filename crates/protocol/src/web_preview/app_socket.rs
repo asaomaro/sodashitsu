@@ -53,7 +53,7 @@ pub struct Begin {
 pub struct Protocols(Vec<String>);
 
 impl Protocols {
-    fn parse(value: Value) -> wire::Result<Self> {
+    pub fn parse(value: Value) -> wire::Result<Self> {
         let Value::Array(values) = value else {
             return Err(wire::Error::InvalidJson);
         };

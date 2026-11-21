@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2, AC3
       実TCPによるHost・Origin・予約経路・Cookie・並行認可・認可本文境界を確認する。期限を制御し、本文が途中の接続と、チケット消費確定からCookieの物理送出までの間に閉鎖した接続を別々に回収する。後者でCookieが届かず旧チケットを再利用できず、別リスナーで認可できることを確認する。接続の許可枠をアップグレード後も実ソケットの終了まで保持する。認可と寿命を独立点検する。
-- [ ] T2 · HTTPとアプリWSを同じ制御接続へ転送する。
+- [x] T2 · HTTPとアプリWSを同じ制御接続へ転送する。
       対象: `crates/sodactl/src/ws_client.rs::Socket::call`、ゲートウェイの転送・待ち行列（新規）、`crates/protocol/src/web_preview/{http,app_socket}.rs` / 固定版 `RpcPreviewTransport.ts`
       依存: T1
       AC: AC2, AC4, AC5

@@ -34,6 +34,7 @@ const PROTOCOL: &str = "soda.v1";
 const OPEN_TIME: Duration = Duration::from_secs(10);
 const MESSAGE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 const SMALL_REQUEST_BYTES: usize = 2048;
+const DEFAULT_NODES: usize = 512;
 
 async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>) -> Option<T> {
     tokio::pin!(work);
@@ -52,6 +53,7 @@ async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>) ->
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Method {
     ExportStart,
     ExportRead,
@@ -61,11 +63,56 @@ pub(super) enum Method {
     ImportInstall,
     PreviewAttach,
     PreviewRenew,
+    #[cfg(test)]
+    PreviewHttp(sodashitsu_protocol::web_preview::http::Method),
+    #[cfg(test)]
+    PreviewSocket(sodashitsu_protocol::web_preview::app_socket::Method),
 }
 
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
+            #[cfg(test)]
+            Self::PreviewHttp(method) => {
+                use sodashitsu_protocol::web_preview::http::{self, Method::*};
+                let name = match method {
+                    Begin => "preview_http_begin",
+                    Write => "preview_http_write",
+                    Read => "preview_http_read",
+                    Cancel => "preview_http_cancel",
+                };
+                (
+                    name,
+                    method.request_bytes(),
+                    if *method == Read {
+                        http::RESPONSE_BYTES
+                    } else {
+                        http::SMALL_REQUEST_BYTES
+                    },
+                )
+            }
+            #[cfg(test)]
+            Self::PreviewSocket(method) => {
+                use sodashitsu_protocol::web_preview::{
+                    app_socket::{self, Method::*},
+                    http,
+                };
+                let name = match method {
+                    Begin => "preview_ws_begin",
+                    Write => "preview_ws_write",
+                    Read => "preview_ws_read",
+                    Cancel => "preview_ws_cancel",
+                };
+                (
+                    name,
+                    method.request_bytes(),
+                    if *method == Read {
+                        app_socket::RESPONSE_BYTES
+                    } else {
+                        http::SMALL_REQUEST_BYTES
+                    },
+                )
+            }
             Self::PreviewAttach => (
                 preview_helper::ATTACH,
                 preview_helper::REQUEST_BYTES,
@@ -100,6 +147,15 @@ impl Method {
             ),
         }
     }
+    fn max_nodes(self) -> usize {
+        match self {
+            #[cfg(test)]
+            Self::PreviewHttp(_) | Self::PreviewSocket(_) => {
+                sodashitsu_protocol::web_preview::http::MAX_NODES
+            }
+            _ => DEFAULT_NODES,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -113,6 +169,11 @@ pub(super) enum CallError {
 pub(super) struct Socket {
     ws: WebSocketStream<Upgraded>,
     next: u32,
+    #[cfg(test)]
+    flush_pause: Option<(
+        tokio::sync::oneshot::Sender<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    )>,
 }
 
 impl Socket {
@@ -145,9 +206,12 @@ impl Socket {
             let mut socket = Self {
                 ws: WebSocketStream::from_raw_socket(io, Role::Client, Some(config)).await,
                 next: 1,
+                #[cfg(test)]
+                flush_pause: None,
             };
             let text = socket.next_text().await.map_err(|_| client::network())?;
-            let welcome = parse(&text, SMALL_REQUEST_BYTES).map_err(|_| client::network())?;
+            let welcome =
+                parse(&text, SMALL_REQUEST_BYTES, DEFAULT_NODES).map_err(|_| client::network())?;
             if welcome.as_object().is_none_or(|fields| fields.len() != 2)
                 || welcome["event"] != "welcome"
                 || welcome["connection_id"]
@@ -169,57 +233,79 @@ impl Socket {
         params: Value,
         deadline: Instant,
     ) -> Result<Value, CallError> {
+        self.call_with_start(method, params, deadline, deadline)
+            .await?
+            .ok_or(CallError::Unsent)
+    }
+
+    /// A start deadline can be shorter than the time allowed to read a committed RPC's response.
+    pub(super) async fn call_with_start(
+        &mut self,
+        method: Method,
+        params: Value,
+        start_by: Instant,
+        reply_by: Instant,
+    ) -> Result<Option<Value>, CallError> {
+        let max_nodes = method.max_nodes();
         let (method, request_bytes, reply_bytes) = method.wire();
         let id = self.next;
         let text = wire::encode(
             &json!({"id":id,"method":method,"params":params}),
             Limits {
                 output_bytes: request_bytes,
+                max_nodes,
                 ..Limits::default()
             },
         )
         .map_err(|_| CallError::Unsent)?;
-        if Instant::now() >= deadline {
-            return Err(CallError::Unsent);
+        let start_by = start_by.min(reply_by);
+        let ready = before_deadline(
+            start_by,
+            poll_fn(|task| Pin::new(&mut self.ws).poll_ready(task)),
+        )
+        .await;
+        let Some(ready) = ready else { return Ok(None) };
+        ready.map_err(|_| CallError::Unsent)?;
+        if Instant::now() >= start_by {
+            return Ok(None);
         }
         self.next = id.checked_add(1).ok_or(CallError::Unsent)?;
-        let mut attempted = false;
-        let outcome = before_deadline(deadline, async {
-            poll_fn(|task| Pin::new(&mut self.ws).poll_ready(task))
-                .await
-                .map_err(|_| CallError::Unsent)?;
-            if Instant::now() >= deadline {
-                return Err(CallError::Unsent);
+        Pin::new(&mut self.ws)
+            .start_send(Message::Text(text.into()))
+            .map_err(|_| CallError::Transport)?;
+        // start_send may buffer the entire frame. Keep the original start
+        // deadline across the flush, and treat any incomplete send as ambiguous.
+        before_deadline(start_by, async {
+            #[cfg(test)]
+            if let Some((entered, release)) = self.flush_pause.take() {
+                let _ = entered.send(());
+                let _ = release.await;
             }
-            attempted = true;
-            Pin::new(&mut self.ws)
-                .start_send(Message::Text(text.into()))
-                .map_err(|_| CallError::Transport)?;
             poll_fn(|task| {
-                if Instant::now() >= deadline {
+                if Instant::now() >= start_by {
                     return Poll::Ready(Err(CallError::Transport));
                 }
                 Pin::new(&mut self.ws)
                     .poll_flush(task)
                     .map_err(|_| CallError::Transport)
             })
-            .await?;
+            .await
+        })
+        .await
+        .ok_or(CallError::Transport)??;
+        before_deadline(reply_by, async {
             loop {
                 let text = self.next_text().await?;
-                if Instant::now() >= deadline {
+                if Instant::now() >= reply_by {
                     return Err(CallError::Transport);
                 }
-                if let Some(reply) = parse_reply(&text, id, reply_bytes)? {
-                    return Ok(reply);
+                if let Some(reply) = parse_reply(&text, id, reply_bytes, max_nodes)? {
+                    return Ok(Some(reply));
                 }
             }
         })
-        .await;
-        outcome.unwrap_or(Err(if attempted {
-            CallError::Transport
-        } else {
-            CallError::Unsent
-        }))
+        .await
+        .unwrap_or(Err(CallError::Transport))
     }
 
     async fn next_text(&mut self) -> Result<Utf8Bytes, CallError> {
@@ -255,20 +341,25 @@ fn single(headers: &header::HeaderMap, name: header::HeaderName) -> Option<&str>
     matching.next().is_none().then_some(value)
 }
 
-fn parse(text: &str, limit: usize) -> Result<Value, CallError> {
+fn parse(text: &str, limit: usize, max_nodes: usize) -> Result<Value, CallError> {
     wire::parse(
         text.as_bytes(),
         Limits {
             input_bytes: limit,
             max_depth: 12,
-            max_nodes: 512,
+            max_nodes,
             ..Limits::default()
         },
     )
     .map_err(|_| CallError::InvalidReply)
 }
 
-fn parse_reply(text: &str, expected: u32, maximum: usize) -> Result<Option<Value>, CallError> {
+fn parse_reply(
+    text: &str,
+    expected: u32,
+    maximum: usize,
+    max_nodes: usize,
+) -> Result<Option<Value>, CallError> {
     #[derive(Deserialize)]
     struct Header<'a> {
         #[serde(borrow)]
@@ -283,7 +374,7 @@ fn parse_reply(text: &str, expected: u32, maximum: usize) -> Result<Option<Value
     if header.id != Some(expected) || header.event.is_some() {
         return Err(CallError::InvalidReply);
     }
-    let Value::Object(mut fields) = parse(text, maximum)? else {
+    let Value::Object(mut fields) = parse(text, maximum, max_nodes)? else {
         return Err(CallError::InvalidReply);
     };
     if fields.len() != 2 {

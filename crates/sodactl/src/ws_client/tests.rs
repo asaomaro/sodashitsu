@@ -140,22 +140,23 @@ async fn terminal_close_has_no_definitive_reply_and_expired_requests_are_unsent(
 fn rpc_envelopes_enforce_id_size_and_fixed_error_shape() {
     let good = r#"{"id":1,"result":{"x":true}}"#;
     assert_eq!(
-        parse_reply(good, 1, good.len()).unwrap(),
+        parse_reply(good, 1, good.len(), DEFAULT_NODES).unwrap(),
         Some(json!({"x":true}))
     );
     assert_eq!(
-        parse_reply(good, 1, good.len() - 1),
+        parse_reply(good, 1, good.len() - 1, DEFAULT_NODES),
         Err(CallError::InvalidReply)
     );
     assert_eq!(
-        parse_reply(good, 2, good.len()),
+        parse_reply(good, 2, good.len(), DEFAULT_NODES),
         Err(CallError::InvalidReply)
     );
     assert_eq!(
         parse_reply(
             r#"{"id":1,"error":{"code":"transfer_sync_unknown"}}"#,
             1,
-            512
+            512,
+            DEFAULT_NODES
         ),
         Err(CallError::Rejected("transfer_sync_unknown".to_owned()))
     );
@@ -166,7 +167,7 @@ fn rpc_envelopes_enforce_id_size_and_fixed_error_shape() {
         r#"{"id":1,"error":{"code":"transport failure"}}"#,
     ] {
         assert_eq!(
-            parse_reply(bad, 1, 512),
+            parse_reply(bad, 1, 512, DEFAULT_NODES),
             Err(CallError::InvalidReply),
             "{bad}"
         );
@@ -221,4 +222,41 @@ async fn pending_transport_is_not_repolled_when_readiness_arrives_after_deadline
     ready.set(true);
     assert_eq!(futures_util::poll!(future.as_mut()), Poll::Ready(None));
     assert_eq!(polls.get(), 1);
+}
+
+#[tokio::test]
+async fn buffered_begin_cannot_make_its_first_physical_write_after_the_start_deadline() {
+    use tokio::sync::oneshot;
+    let (wire_seen, mut seen) = oneshot::channel();
+    let (socket, peer) = pair(true, welcome(), move |mut ws| async move {
+        let first = ws.next().await;
+        let _ = wire_seen.send(matches!(first, Some(Ok(Message::Text(_)))));
+    })
+    .await;
+    let mut socket = socket.unwrap();
+    let (will_flush, entered) = oneshot::channel();
+    let (release, resume) = oneshot::channel();
+    socket.flush_pause = Some((will_flush, resume));
+    let now = Instant::now();
+    let send_by = now + Duration::from_millis(100);
+    let calling = tokio::spawn(async move {
+        socket
+            .call_with_start(
+                Method::PreviewHttp(sodashitsu_protocol::web_preview::http::Method::Begin),
+                json!({}),
+                send_by,
+                now + Duration::from_secs(2),
+            )
+            .await
+    });
+    entered.await.unwrap();
+    assert!(matches!(
+        seen.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    sleep_until(send_by + Duration::from_millis(10)).await;
+    let _ = release.send(());
+    assert_eq!(calling.await.unwrap(), Err(CallError::Transport));
+    assert!(!seen.await.unwrap());
+    peer.await.unwrap();
 }
