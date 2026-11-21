@@ -62,6 +62,57 @@ pub struct ContextTokens {
     pub window: Option<u64>,
 }
 
+impl ContextTokens {
+    fn valid(self) -> bool {
+        self.tokens <= MAX_TOKENS
+            && self
+                .window
+                .is_none_or(|window| (1..=MAX_TOKENS).contains(&window))
+    }
+
+    fn wire(self) -> Value {
+        json!({"tokens":self.tokens,"window":self.window})
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CopilotUsage {
+    pub model: Option<Model>,
+    pub tokens: Tokens,
+    pub context: ContextTokens,
+    pub nano_aiu: u64,
+    pub premium_requests: Option<u64>,
+    pub updated_at: i64,
+}
+
+impl CopilotUsage {
+    fn valid(&self) -> bool {
+        self.tokens.valid()
+            && self.context.valid()
+            && self.nano_aiu <= MAX_TOKENS
+            && self
+                .premium_requests
+                .is_none_or(|value| value <= MAX_TOKENS)
+            && self.updated_at.unsigned_abs() <= MAX_TOKENS
+    }
+
+    fn wire(self) -> Value {
+        let mut usage = json!({
+            "engine":"copilot","basis":"transcript","model":self.model.as_ref().map(Model::as_str),
+            "tokens":self.tokens.wire(),"breakdown":null,"context":self.context.wire(),
+            "updated_at":self.updated_at,
+        });
+        if self.nano_aiu > 0 {
+            usage["credits"] =
+                json!({"unit":"aic","amount":self.nano_aiu as f64 / 1_000_000_000.0});
+        }
+        if let Some(requests) = self.premium_requests {
+            usage["premium_requests"] = json!(requests);
+        }
+        usage
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Usage {
     Transcript {
@@ -88,15 +139,7 @@ impl Usage {
             } => tokens.valid() && main.valid() && subagents.valid(),
             Self::Cumulative {
                 tokens, context, ..
-            } => {
-                tokens.valid()
-                    && context.is_none_or(|value| {
-                        value.tokens <= MAX_TOKENS
-                            && value
-                                .window
-                                .is_none_or(|window| (1..=MAX_TOKENS).contains(&window))
-                    })
-            }
+            } => tokens.valid() && context.is_none_or(ContextTokens::valid),
         }
     }
 
@@ -119,7 +162,7 @@ impl Usage {
             } => json!({
                 "engine":"codex","basis":"cumulative","model":model.as_ref().map(Model::as_str),
                 "tokens":tokens.wire(),"breakdown":null,
-                "context":context.map(|value| json!({"tokens":value.tokens,"window":value.window})),
+                "context":context.map(ContextTokens::wire),
             }),
         }
     }
@@ -128,6 +171,11 @@ impl Usage {
 #[derive(Debug, PartialEq, Eq)]
 pub enum State {
     Recorded(Usage),
+    Copilot {
+        usage: Option<CopilotUsage>,
+        scanning: bool,
+        updates_stopped: bool,
+    },
     Unreported,
     Unavailable,
     NotRecorded,
@@ -144,16 +192,34 @@ impl Reading {
         if [workspace, pane, run].iter().any(Uuid::is_nil) {
             return Err(wire::Error::InvalidJson);
         }
+        let mut progress = None;
         let (status, usage) = match self.state {
             State::Recorded(value) if value.valid() => ("recorded", value.wire()),
             State::Recorded(_) => return Err(wire::Error::InvalidJson),
+            State::Copilot {
+                usage,
+                scanning,
+                updates_stopped,
+            } => {
+                progress = Some((scanning, updates_stopped));
+                match usage {
+                    Some(value) if value.valid() => ("recorded", value.wire()),
+                    Some(_) => return Err(wire::Error::InvalidJson),
+                    None => ("not_recorded", Value::Null),
+                }
+            }
             State::Unreported => ("unreported", Value::Null),
             State::Unavailable => ("unavailable", Value::Null),
             State::NotRecorded => ("not_recorded", Value::Null),
         };
+        let mut result = json!({"version":1,"workspace_id":workspace,"pane_id":pane,"run_id":run,
+                                "status":status,"usage":usage,"partial":self.partial});
+        if let Some((scanning, updates_stopped)) = progress {
+            result["scanning"] = json!(scanning);
+            result["updates_stopped"] = json!(updates_stopped);
+        }
         wire::encode(
-            &json!({"version":1,"workspace_id":workspace,"pane_id":pane,"run_id":run,
-                    "status":status,"usage":usage,"partial":self.partial}),
+            &result,
             Limits {
                 input_bytes: REPLY_BYTES,
                 output_bytes: REPLY_BYTES,

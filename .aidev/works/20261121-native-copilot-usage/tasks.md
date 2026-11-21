@@ -10,7 +10,7 @@
 
 ## タスク
 
-- [ ] T1: Copilotの公開利用状況の型と、固定イベントの数値変換を実装する。
+- [x] T1: Copilotの公開利用状況の型と、固定イベントの数値変換を実装する。
       対象: `crates/protocol/src/agent_usage.rs::{Reading,Usage,Tokens,ContextTokens}`、新しい `crates/agent-usage/src/copilot.rs` と固定版 `copilotEvents.ts::line`、`copilotAdapter.ts::copilotUsageOf`。 [調査A2・A3](research.md#実装アンカー)
       依存: なし
       AC: AC1

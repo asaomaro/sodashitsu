@@ -2,6 +2,8 @@
 mod claude;
 mod codex;
 pub mod conversation;
+#[cfg(target_os = "linux")]
+pub mod copilot;
 pub mod history;
 #[cfg(target_os = "linux")]
 mod source;
