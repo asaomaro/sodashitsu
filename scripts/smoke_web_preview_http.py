@@ -9,6 +9,7 @@ import select
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic, sleep, time
+from urllib.parse import urlsplit
 from uuid import uuid4
 import secrets
 import sys
@@ -65,15 +66,19 @@ def offer(requester, viewer, helper, target, app):
     return lease, view
 
 
-def begin(helper, lease, view, path, body, *, test_bounds=False):
+def begin(helper, lease, view, path, body, *, rejection_monitors=()):
     params = dict(lease, request_id=view["request_id"], method="POST", path=path,
                   headers={"content-length": str(len(body)), "x-preview-test": "fixture"})
-    if test_bounds:
-        call(helper, "preview_http_begin", dict(params, host="127.0.0.1"), error="invalid_request")
+    if rejection_monitors:
+        monitor_port = rejection_monitors[-1].getsockname()[1]
+        call(helper, "preview_http_begin", dict(params, host=f"127.0.0.1:{monitor_port}"),
+             error="invalid_request")
         for invalid in ("//untracked", "/<", "/echo?q=>", "/`"):
             call(helper, "preview_http_begin", dict(params, path=invalid), error="invalid_request")
+        pending, _, _ = select.select(rejection_monitors, [], [], 0.05)
+        assert not pending, "a rejected preview request reached an isolated app"
     stream = call(helper, "preview_http_begin", params)["stream_id"]
-    if test_bounds:
+    if rejection_monitors:
         call(helper, "preview_http_write", {
             "stream_id": stream, "data": base64.b64encode(body + b"!").decode(), "end": True,
         }, error="invalid_request")
@@ -157,6 +162,33 @@ def observe_pty(terminal, target, marker):
             terminal.event()
     raise AssertionError(f"missing terminal output {marker}: {terminal.text()}")
 
+def observe_upstream_idle(helper, lease, view, listener):
+    call(helper, "preview_helper_renew", lease)
+    _, stream = begin(helper, lease, view, "/silent", b"")
+    connection, _ = listener.accept()
+    with connection, connection.makefile("rb") as incoming:
+        connection.settimeout(4)
+        assert incoming.readline() == b"POST /silent HTTP/1.1\r\n"
+        for field in iter(incoming.readline, b"\r\n"):
+            assert b":" in field
+        started = monotonic()
+        renew_at = started + 8
+        wait_count = 0
+        while monotonic() - started < 34:
+            if monotonic() >= renew_at:
+                assert call(helper, "preview_helper_renew", lease) == lease
+                renew_at += 8
+            response = helper.request(next(call.numbers), "preview_http_read", {"stream_id": stream})
+            if response.get("error") == {"code": "unavailable"}:
+                assert monotonic() - started >= 29 and wait_count > 600
+                assert incoming.read(1) == b"", "idle upstream must already be closed"
+                return
+            assert response.get("result") == {"kind": "wait"}, response
+            wait_count += 1
+            sleep(0.025)
+        raise AssertionError("active helper polling kept an idle upstream open")
+
+
 def main(soda, cli, backend):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-http-") as path, ExitStack() as stack:
@@ -168,12 +200,15 @@ def main(soda, cli, backend):
         (root / "http-fixture").touch()
         a_listener, a_port = loopback(stack)
         b_listener, b_port = loopback(stack)
+        monitor, _ = loopback(stack)
         executor = stack.enter_context(ThreadPoolExecutor(max_workers=2))
         send_final = Event()
         stack.callback(send_final.set)
         b_process, b_url, b_token = stack.enter_context(instrumented_backend(backend, root, env, work_b, "preview"))
         b_term, b_target = pane(stack, b_url, b_token, work_b)
         b_cli = cli_in_pane(cli, b_term, b_target, work_b)
+        assert "invalid_request" in b_cli("register", "--name", "Management",
+                                          "--port", str(urlsplit(b_url).port), status=1)
         b_app = b_cli("register", "--name", "HTTP B", "--port", str(b_port))["app"]
         instance = json.loads((bstate / "bridge.json").read_text())["server_instance_id"]
         peer = ssh.Peer(root, bstate, instance)
@@ -192,9 +227,9 @@ def main(soda, cli, backend):
         a_lease, a_view = offer(a_requester, a_viewer, a_helper, a_target, a_app)
         a_first, a_final = b"data: a-before\n\n", b"data: a-after\n\n"
         a_body = b"native preview"
-        running_a = executor.submit(app, a_listener, a_port, "/stay?fixture=1",
+        running_a = executor.submit(app, a_listener, a_port, "/echo?fixture=1",
                                     a_body, a_first, a_final, send_final)
-        _, a_stream = begin(a_helper, a_lease, a_view, "/stay?fixture=1", a_body)
+        _, a_stream = begin(a_helper, a_lease, a_view, "/echo?fixture=1", a_body)
         assert next_part(a_helper, a_stream, "head")["status"] == 200
         assert base64.b64decode(next_part(a_helper, a_stream, "data")["data"]) == a_first
         assert call(a_viewer, "preview_view_accept", a_view) == {
@@ -215,9 +250,12 @@ def main(soda, cli, backend):
         stack.callback(b_helper.socket.close)
         b_lease, b_view = offer(b_requester, b_viewer, b_helper, b_target, b_app)
         b_body = b"b" * WRITE_BYTES
+        b_params, b_stream = begin(
+            b_helper, b_lease, b_view, "/old?fixture=1", b_body,
+            rejection_monitors=(b_listener, monitor),
+        )
         old_app = executor.submit(app, b_listener, b_port, "/old?fixture=1",
                                   b_body, b"data: b-private\n\n", wait_close=True)
-        b_params, b_stream = begin(b_helper, b_lease, b_view, "/old?fixture=1", b_body, test_bounds=True)
         assert next_part(b_helper, b_stream, "head")["status"] == 200
         missing, started = prepare_cut(root, b_helper, b_stream)
         physical_b.close()
@@ -237,7 +275,7 @@ def main(soda, cli, backend):
         send_final.set()
         assert base64.b64decode(next_part(a_helper, a_stream, "data")["data"]) == a_final
         next_part(a_helper, a_stream, "end")
-        assert running_a.result(timeout=3) == "/stay?fixture=1"
+        assert running_a.result(timeout=3) == "/echo?fixture=1"
         observe_pty(a_term, a_target, "A_PREVIEW_AFTER_CUT")
 
         fresh_requester, fresh_scope = open_scope(a_url, a_cookie, instance, scope["connection_id"])
@@ -260,6 +298,8 @@ def main(soda, cli, backend):
         assert base64.b64decode(next_part(fresh_helper, fresh_stream, "data")["data"]) == fresh_data
         next_part(fresh_helper, fresh_stream, "end")
         assert fresh_app.result(timeout=3) == "/fresh?escape=%3E"
+        observe_upstream_idle(a_helper, a_lease, a_view, a_listener)
+        print("ok preview HTTP idle: 25ms helper polling survives but a silent upstream closes", flush=True)
         assert peer.executions >= 2 and not peer.errors, peer.errors
         print("ok preview HTTP OpenSSH: maximum write, old body quarantined, old IDs rejected, A stream and PTY survive", flush=True)
 
