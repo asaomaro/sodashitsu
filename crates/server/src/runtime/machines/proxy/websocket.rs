@@ -582,6 +582,43 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    #[test]
+    fn preview_http_large_relay_admits_only_typed_begin_and_write() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use sodashitsu_protocol::web_preview::http::{CHUNK_BYTES, LARGE_REQUEST_BYTES};
+        let stream_id = uuid::Uuid::new_v4();
+        let mut request = serde_json::json!({
+            "id": 37,
+            "method": "preview_http_write",
+            "params": {"stream_id": stream_id, "data": STANDARD.encode(vec![0; CHUNK_BYTES]), "end": true},
+        });
+        let maximum = QUESTION_RESPONSE_BYTES
+            .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES);
+        let mut message = request.to_string();
+        assert!(message.len() > INPUT_BYTES && message.len() <= LARGE_REQUEST_BYTES);
+        assert_eq!(check_browser_input(&message, maximum, false).unwrap(), None);
+
+        request["params"]["data"] = serde_json::json!(STANDARD.encode(vec![0; CHUNK_BYTES + 1]));
+        assert_eq!(
+            check_browser_input(&request.to_string(), maximum, false).unwrap(),
+            Some(37)
+        );
+        for method in [
+            "pane_input",
+            "state_read",
+            "preview_http_read",
+            "preview_http_cancel",
+        ] {
+            request["method"] = serde_json::json!(method);
+            assert!(check_browser_input(&request.to_string(), maximum, false).is_err());
+        }
+        message.extend(std::iter::repeat_n(
+            ' ',
+            LARGE_REQUEST_BYTES + 1 - message.len(),
+        ));
+        assert!(check_browser_input(&message, maximum, false).is_err());
+    }
+
     #[tokio::test]
     async fn preview_origin_peer_upgrade_uses_only_the_checked_public_origin() {
         let fixture = crate::runtime::http::AgentHttpFixture::new().await;

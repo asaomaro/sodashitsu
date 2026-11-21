@@ -5,13 +5,16 @@ use crate::runtime::{
     bridge::realm::Actor,
     http::preview_origin::PreviewOrigin,
     lifecycle::RunSendGate,
-    panes::{PreviewAction, PreviewHelperJob, PreviewOfferJob, PreviewPreparationJob, WsPreview},
+    panes::{
+        PreviewAction, PreviewHelperJob, PreviewHttpJob, PreviewOfferJob, PreviewPreparationJob,
+        WsPreview,
+    },
 };
 use serde_json::Value;
 use sodashitsu_protocol::{
     json::{self as wire, Limits},
     web_preview::{
-        self as preview, Command, PANE_REPLY_BYTES, helper, offers, preparations, viewers,
+        self as preview, Command, PANE_REPLY_BYTES, helper, http, offers, preparations, viewers,
     },
 };
 use tokio::sync::oneshot;
@@ -24,6 +27,7 @@ pub(super) enum Method {
     Helper(helper::Method),
     Preparation(preparations::Method),
     Offer(offers::Method),
+    Http(http::Method),
 }
 
 impl Method {
@@ -32,6 +36,7 @@ impl Method {
             Self::Helper(_) => Some(helper::REQUEST_BYTES),
             Self::Preparation(_) => Some(preparations::REQUEST_BYTES),
             Self::Offer(_) => Some(offers::REQUEST_BYTES),
+            Self::Http(method) => Some(method.request_bytes()),
             _ => None,
         }
     }
@@ -52,6 +57,8 @@ impl Drop for Pending {
 struct Prepared {
     encoded: String,
     authority: Option<publication::Authority>,
+    #[cfg(test)]
+    http_data: Option<uuid::Uuid>,
 }
 
 pub(super) struct Reply {
@@ -87,6 +94,7 @@ pub(super) fn start(
         Scoped(preview::Target, PreviewAction, agents::Target),
         Helper(helper::Request),
         App(AppOperation),
+        Http(http::Request),
     }
     let scoped = |parsed: wire::Result<(preview::Target, PreviewAction)>| {
         let (target, command) = parsed.map_err(|_| (id, Failure::Invalid))?;
@@ -124,6 +132,9 @@ pub(super) fn start(
         Method::Offer(method) => Operation::App(AppOperation::Offer(
             offers::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
         )),
+        Method::Http(method) => Operation::Http(
+            http::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
+        ),
     };
     let connection = lease
         .grant(&shared.auth)
@@ -174,6 +185,8 @@ pub(super) fn start(
                     };
                     Ok(Prepared {
                         encoded: encode(&envelope, PANE_REPLY_BYTES)?,
+                        #[cfg(test)]
+                        http_data: None,
                         authority: Some(publication::Authority {
                             subject: publication::Subject::Run,
                             scope,
@@ -219,6 +232,8 @@ pub(super) fn start(
                     };
                     Ok(Prepared {
                         encoded: encode(&envelope, helper::RESPONSE_BYTES)?,
+                        #[cfg(test)]
+                        http_data: None,
                         authority,
                     })
                 }
@@ -282,6 +297,54 @@ pub(super) fn start(
                     };
                     Ok(Prepared {
                         encoded: encode(&envelope, maximum)?,
+                        #[cfg(test)]
+                        http_data: None,
+                        authority,
+                    })
+                }
+                Operation::Http(request) => {
+                    #[cfg(test)]
+                    let read_id = match &request {
+                        http::Request::Read { stream_id, .. } => Some(*stream_id),
+                        _ => None,
+                    };
+                    #[cfg(test)]
+                    shared
+                        .panes
+                        .pause_preview(
+                            crate::runtime::panes::PreviewTestPoint::BeforeCommit,
+                            Some(&operation_admission),
+                            attachment.as_ref(),
+                            None,
+                        )
+                        .await;
+                    let response = shared
+                        .panes
+                        .preview_http(PreviewHttpJob {
+                            request,
+                            admission: operation_admission,
+                            connection: connection.clone(),
+                            attachment: attachment.clone(),
+                            deadline,
+                        })
+                        .await?;
+                    let (envelope, authority) = match response {
+                        Ok((reply, proof)) => (
+                            json!({"id":id,"result":reply.value()}),
+                            proof.map(|proof| publication::Authority {
+                                scope: proof.scope(),
+                                subject: publication::Subject::PreviewHttp(proof),
+                                connection,
+                                actor: attachment,
+                                deadline,
+                            }),
+                        ),
+                        Err(error) => (json!({"id":id,"error":{"code":error.code()}}), None),
+                    };
+                    Ok(Prepared {
+                        encoded: encode_limited(&envelope, http::RESPONSE_BYTES, http::MAX_NODES)?,
+                        #[cfg(test)]
+                        http_data: read_id.filter(|_| envelope["result"]["kind"] == "data"),
                         authority,
                     })
                 }
@@ -301,13 +364,17 @@ pub(super) fn start(
 }
 
 fn encode(envelope: &Value, bytes: usize) -> agents::Result<String> {
+    encode_limited(envelope, bytes, 256)
+}
+
+fn encode_limited(envelope: &Value, bytes: usize, max_nodes: usize) -> agents::Result<String> {
     wire::encode(
         envelope,
         Limits {
             input_bytes: bytes,
             output_bytes: bytes,
             max_depth: 8,
-            max_nodes: 256,
+            max_nodes,
         },
     )
     .map_err(|_| Failure::Internal)
@@ -347,7 +414,7 @@ pub(super) async fn deliver(
     #[cfg(test)]
     {
         use crate::runtime::panes::{
-            PreviewEvidence, PreviewPreparationEvidence, PreviewTestPoint,
+            PreviewEvidence, PreviewHttpEvidence, PreviewPreparationEvidence, PreviewTestPoint,
         };
         let mut point = PreviewTestPoint::BeforePublication;
         let evidence = match &authority.subject {
@@ -384,6 +451,13 @@ pub(super) async fn deliver(
                     },
                 )
             }
+            publication::Subject::PreviewHttp(_) => prepared.http_data.map(|stream_id| {
+                point = PreviewTestPoint::BeforeHttpData;
+                PreviewEvidence::HttpData(PreviewHttpEvidence {
+                    connection: authority.connection.id(),
+                    stream_id,
+                })
+            }),
             _ => None,
         };
         let suppress_response = tokio::time::timeout_at(
@@ -404,6 +478,7 @@ pub(super) async fn deliver(
         publication::Subject::PreviewHelper(_)
             | publication::Subject::PreviewPreparation(_)
             | publication::Subject::PreviewOffer(_)
+            | publication::Subject::PreviewHttp(_)
     );
     match publication::queue(socket, shared, authority, prepared.encoded) {
         Ok(Ok(queued)) => {

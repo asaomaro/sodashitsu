@@ -52,7 +52,8 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
         .is_none_or(|actor| actor.role() == sodashitsu_machines::control::Role::TerminalClient)
     {
         return questions::RESPOND_BYTES
-            .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES);
+            .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
+            .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES);
     }
     ORDINARY_INPUT_BYTES
 }
@@ -87,6 +88,7 @@ pub(super) fn large_relay_input(
     allow_questions: bool,
 ) -> super::Result<Option<u32>> {
     use sodashitsu_protocol::agent_transfer::{IMPORT_CHUNK_REQUEST_BYTES, ImportChunk};
+    use sodashitsu_protocol::web_preview::http;
     let request = parse_request(text, maximum).ok_or(Error::InvalidInput)?;
     match request.method {
         Method::QuestionRespond if allow_questions && text.len() <= QUESTION_RESPONSE_BYTES => {
@@ -98,6 +100,19 @@ pub(super) fn large_relay_input(
             let valid = request
                 .params
                 .is_some_and(|params| ImportChunk::parse(params).is_ok());
+            Ok((!valid).then_some(request.id))
+        }
+        method @ (Method::PreviewHttpBegin | Method::PreviewHttpWrite)
+            if text.len() <= http::LARGE_REQUEST_BYTES =>
+        {
+            let method = if matches!(method, Method::PreviewHttpBegin) {
+                http::Method::Begin
+            } else {
+                http::Method::Write
+            };
+            let valid = request
+                .params
+                .is_some_and(|params| http::Request::parse(method, params).is_ok());
             Ok((!valid).then_some(request.id))
         }
         _ => Err(Error::InvalidInput),
@@ -149,6 +164,14 @@ enum Method {
     PreviewViewStatus,
     #[cfg(target_os = "linux")]
     PreviewViewClose,
+    #[cfg(target_os = "linux")]
+    PreviewHttpBegin,
+    #[cfg(target_os = "linux")]
+    PreviewHttpWrite,
+    #[cfg(target_os = "linux")]
+    PreviewHttpRead,
+    #[cfg(target_os = "linux")]
+    PreviewHttpCancel,
     #[cfg(target_os = "linux")]
     NotificationCurrent,
     #[cfg(target_os = "linux")]
@@ -212,9 +235,9 @@ impl Method {
     }
 
     fn preview(&self) -> Option<preview::Method> {
-        use preview::Method::{Candidate, Helper, Offer, Preparation, Viewer};
+        use preview::Method::{Candidate, Helper, Http, Offer, Preparation, Viewer};
         use sodashitsu_protocol::web_preview::{
-            Method as Preview, helper, offers, preparations, viewers::Method as Viewers,
+            Method as Preview, helper, http, offers, preparations, viewers::Method as Viewers,
         };
         Some(match self {
             Self::PreviewRegister => Candidate(Preview::Register),
@@ -234,6 +257,10 @@ impl Method {
             Self::PreviewViewAccept => Offer(offers::Method::Accept),
             Self::PreviewViewStatus => Offer(offers::Method::Status),
             Self::PreviewViewClose => Offer(offers::Method::Close),
+            Self::PreviewHttpBegin => Http(http::Method::Begin),
+            Self::PreviewHttpWrite => Http(http::Method::Write),
+            Self::PreviewHttpRead => Http(http::Method::Read),
+            Self::PreviewHttpCancel => Http(http::Method::Cancel),
             _ => return None,
         })
     }
@@ -1072,6 +1099,10 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::WorkImportChunk => {
                         sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::PreviewHttpBegin | Method::PreviewHttpWrite => {
+                        sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES
                     }
                     _ => 1024,
                 };

@@ -9,24 +9,34 @@ use tokio::time::timeout;
 
 const WAIT: Duration = Duration::from_secs(3);
 
-struct Wire {
-    f: AgentHttpFixture,
-    owner: Socket,
-    viewer: Socket,
-    helper: Socket,
-    owner_cookie: String,
-    viewer_cookie: String,
-    helper_cookie: String,
-    register: Value,
-    watch: Value,
-    request_id: Value,
-    view: Value,
+pub(super) struct Wire {
+    pub(super) f: AgentHttpFixture,
+    pub(super) owner: Socket,
+    pub(super) viewer: Socket,
+    pub(super) helper: Socket,
+    pub(super) owner_cookie: String,
+    pub(super) viewer_cookie: String,
+    pub(super) helper_cookie: String,
+    pub(super) register: Value,
+    pub(super) watch: Value,
+    pub(super) request_id: Value,
+    pub(super) view: Value,
     endpoint: Value,
+    pub(super) lease: Value,
 }
 
 impl Wire {
     async fn new() -> Self {
         let f = AgentHttpFixture::new().await;
+        let port = if f.server.address().port() == 5173 {
+            5174
+        } else {
+            5173
+        };
+        Self::for_port(f, port).await
+    }
+
+    pub(super) async fn for_port(f: AgentHttpFixture, port: u16) -> Self {
         let owner_cookie = another_cookie(&f).await;
         let viewer_cookie = another_cookie(&f).await;
         let helper_cookie = another_cookie(&f).await;
@@ -36,11 +46,7 @@ impl Wire {
         let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
         let mut register = target.clone();
         register["name"] = json!("wire offer");
-        register["port"] = json!(if f.server.address().port() == 5173 {
-            5174
-        } else {
-            5173
-        });
+        register["port"] = json!(port);
         let registration = owner.call("preview_register", Some(register.clone())).await;
         let app = &registration["result"]["app"];
         let mut watch = target.clone();
@@ -64,7 +70,9 @@ impl Wire {
         assert!(request_id.is_string(), "{prepared}");
         let lease = json!({"viewer_id":viewer_id,"helper_id":helper_id});
         assert_eq!(
-            helper.call("preview_helper_work", Some(lease)).await["result"],
+            helper
+                .call("preview_helper_work", Some(lease.clone()))
+                .await["result"],
             json!({"job":{"request_id":request_id,"app":app}}),
         );
         let origin = "http://p0123456789abcdef0123456789abcdef.localhost:54000";
@@ -92,6 +100,7 @@ impl Wire {
             request_id,
             view,
             endpoint,
+            lease,
         }
     }
 }

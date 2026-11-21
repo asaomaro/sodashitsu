@@ -45,11 +45,13 @@ pub(super) struct PreviewPublication {
     pub(super) actor: std::sync::OnceLock<super::bridge::realm::WeakActor>,
     pub(super) helper_lease: std::sync::OnceLock<sodashitsu_protocol::web_preview::helper::Lease>,
     pub(super) preparation: std::sync::OnceLock<PreviewPreparationEvidence>,
+    pub(super) http_data: std::sync::OnceLock<PreviewHttpEvidence>,
 }
 #[cfg(all(test, target_os = "linux"))]
 pub(super) enum PreviewEvidence {
     Helper(sodashitsu_protocol::web_preview::helper::Lease),
     Preparation(PreviewPreparationEvidence),
+    HttpData(PreviewHttpEvidence),
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -63,12 +65,21 @@ pub(super) struct PreviewPreparationEvidence {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+#[derive(serde::Serialize)]
+pub(super) struct PreviewHttpEvidence {
+    #[serde(skip)]
+    pub(super) connection: uuid::Uuid,
+    pub(super) stream_id: uuid::Uuid,
+}
+
+#[cfg(all(test, target_os = "linux"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PreviewTestPoint {
     BeforeCommit,
     BeforePublication,
     BeforePreparationPublication,
     BeforeOfferPublication,
+    BeforeHttpData,
     BeforeFlush,
 }
 #[cfg(target_os = "linux")]
@@ -611,6 +622,7 @@ impl Hub {
             actor: Default::default(),
             helper_lease: Default::default(),
             preparation: Default::default(),
+            http_data: Default::default(),
         });
         assert!(
             self.preview_publication
@@ -638,6 +650,7 @@ impl Hub {
                         point,
                         PreviewTestPoint::BeforePreparationPublication
                             | PreviewTestPoint::BeforeOfferPublication
+                            | PreviewTestPoint::BeforeHttpData
                     ) && fixture.point == PreviewTestPoint::BeforePublication)
             }) {
                 slot.take()
@@ -658,6 +671,9 @@ impl Hub {
                 }
                 Some(PreviewEvidence::Preparation(preparation)) => {
                     assert!(fixture.preparation.set(preparation).is_ok());
+                }
+                Some(PreviewEvidence::HttpData(http_data)) => {
+                    assert!(fixture.http_data.set(http_data).is_ok());
                 }
                 None => {}
             }
