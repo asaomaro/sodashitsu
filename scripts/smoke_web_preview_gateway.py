@@ -37,7 +37,7 @@ class App(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(15)
+        self.connection.settimeout(45)
 
     def record(self):
         self.server.requests.put(self.path)
@@ -105,8 +105,9 @@ class App(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         primary = self.path == "/hmr?fixture=1"
-        if primary:
-            self.server.upgrades.put(self.client_address)
+        opened = self.server.upgrades if primary else self.server.extra_upgrades
+        closed = self.server.closed if primary else self.server.extra_closed
+        opened.put(self.client_address)
         try:
             while (message := frame(self.rfile)) is not None:
                 kind, data = message
@@ -115,14 +116,14 @@ class App(BaseHTTPRequestHandler):
                     break
         except ConnectionResetError:
             pass
-        if primary:
-            self.server.closed.put(self.client_address)
+        closed.put(self.client_address)
 
 
 @contextmanager
 def application():
     with ThreadingHTTPServer(("127.0.0.1", 0), App) as server:
         server.requests, server.upgrades, server.closed = Queue(), Queue(), Queue()
+        server.extra_upgrades, server.extra_closed = Queue(), Queue()
         server.send_final = Event()
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -155,7 +156,7 @@ def chromium(root):
         def send(operation, **args):
             child.stdin.write(json.dumps(dict(args, operation=operation)).encode() + b"\n")
             child.stdin.flush()
-            observed = packet(child.stdout, 15)
+            observed = packet(child.stdout, 30 if operation == "pressure" else 15)
             assert observed == {"ok": True}, observed
         yield send
         child.stdin.close()
@@ -361,28 +362,40 @@ def main(soda, cli):
         preflight(endpoint_b, b_app)
         through("open", key="b", management=a_url, endpoint=endpoint_b)
         assert call(viewer_b, "preview_view_accept", selection_b)["status"] == "view_opened"
+        already_received = b_app.requests.qsize()
+        through("denyOtherOrigin", key="b", management=a_url)
+        assert b_app.requests.qsize() == already_received, "refused origin reached the B app"
         through("ws", key="b", action="start")
         addr_b = b_app.upgrades.get(timeout=3)
         show_a = stack.enter_context(terminal_observer(a_term, a_target))
         show_a("A_GATEWAY_BEFORE_REVOKE")
         through("ws", key="a", action="echo", message="A before revoke", binary=False)
-        assert call(viewer_b, "preview_view_close", selection_b) == {"removed": True}
-        remove(through, "b", b_app, endpoint_b, addr_b)
-        assert b_helper.poll() is None
-        through("ws", key="a", action="echo", message="A after revoke", binary=False)
-        show_a("A_GATEWAY_AFTER_REVOKE")
-
         new_b, second_b = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
         through("open", key="b2", management=a_url, endpoint=second_b)
         assert call(viewer_b, "preview_view_accept", new_b)["status"] == "view_opened"
         through("ws", key="b2", action="start")
-        addr_b = b_app.upgrades.get(timeout=3)
+        addr_b2 = b_app.upgrades.get(timeout=3)
+        # 23 live app sockets are retired together. B2 stays on the same helper.
+        through("pressure", key="b", count=22, transmit=False)
+        additional_b = {b_app.extra_upgrades.get(timeout=3) for _ in range(22)}
+        assert len(additional_b) == 22
+        assert call(viewer_b, "preview_view_close", selection_b) == {"removed": True}
+        remove(through, "b", b_app, endpoint_b, addr_b)
+        assert {b_app.extra_closed.get(timeout=5) for _ in range(22)} == additional_b
+        assert b_helper.poll() is None
+        through("ws", key="b2", action="echo", message="B2 stays open", binary=False)
+        through("ws", key="a", action="echo", message="A after revoke", binary=False)
+        show_a("A_GATEWAY_AFTER_REVOKE")
+
         through("sse", key="b2", action="start", expected="data: first\n\n")
         through("pressure", key="b2")
+        additional_b2 = {b_app.extra_upgrades.get(timeout=3) for _ in range(5)}
+        assert len(additional_b2) == 5
         show_a("A_GATEWAY_BEFORE_PHYSICAL")
         through("ws", key="a", action="echo", message="A before physical cut", binary=False)
         peer.transports[-1].close()
-        remove(through, "b2", b_app, second_b, addr_b)
+        remove(through, "b2", b_app, second_b, addr_b2)
+        assert {b_app.extra_closed.get(timeout=5) for _ in range(5)} == additional_b2
         b_app.send_final.set()
         observe_retired_scope(a_url, a_cookie, scope_b)
         through("ws", key="a", action="echo", message="A after physical cut", binary=False)
@@ -391,7 +404,7 @@ def main(soda, cli):
         assert call(viewer_a, "preview_view_close", selection_a) == {"removed": True}
         remove(through, "a", a_app, endpoint_a, addr_a)
         assert not peer.errors, peer.errors
-    print("preview gateway smoke: real Chromium authorization, POST, early SSE, app messages, isolated OpenSSH withdrawal and physical cut")
+    print("preview gateway smoke: Chromium authorization, POST, SSE, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A")
 
 
 if __name__ == "__main__":

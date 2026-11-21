@@ -202,3 +202,59 @@ T3の修正箇所の独立再点検は残指摘0件。関連CLI19件、プロト
 A・Bを配布経路の `soda serve` から起動して手動ヘルパーを接続し、開発ビルドで実Chromium・実OpenSSHの起動確認が通過した。最初の試行ではPlaywrightが合成した親応答をChromiumがループバックとみなさず、LNAでフレームを拒否した。実HTTPで親Originを提供し、iframeの許可を案件のOriginに限定して解決した。利用者が操作するVueの起動導線は別作業。
 
 Bの負荷を掛けている間もAの同じ端末WSの確認応答が期限内に返るよう、観測中はその接続を専任スレッドで読み続けている。仮のBテストバックエンドは別用途の停止前処理を待っていたため、A・Bとも製品バイナリに揃えた。
+
+### 横断点検
+
+- Cross R1 must。開始時にストリーム固有の取消枠を確保する。取消専用キューは更新・仕事・稼働中一覧の枠から独立しており、一度に33本が閉じても健全な別ストリームと同じ管理WSが続く。通常の上流同時接続枠より多いローカル終了保留を再現する対照は、元の32件キューに戻すと `Transport` で失敗する。
+- Cross R1 should。実OpenSSH Bで、Chromiumが持つ正しいゲートウェイCookieを使い、別OriginのPOSTとアプリWSを実HTTPで拒否する。403とCookie再発行なしを確認し、アプリに届いた要求数が増えず、同じブラウザーの正しいWSが開始できることを観測した。
+
+取消を元の32件制御キューに戻した出力。
+
+```text
+running 1 test
+test web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display stdout ----
+
+thread 'web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display' (98970) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:274:28:
+called `Result::unwrap()` on an `Err` value: Transport
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 84 filtered out; finished in 0.11s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+- Cross R2 must。取消だけでなく開始・リース・案件確認を含む既存の20回/秒を満たす。送信量の計算は直前の応答時刻から行い、案件確認は取消より優先する。33件の連続取消を送る試験でも、実サーバーと同じ制御枠を適用し、別ストリームの読取りを待たせない。
+
+取消の送信間隔だけを外した出力。
+
+```text
+running 1 test
+test web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display stdout ----
+
+thread 'web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display' (107479) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:219:13:
+server control budget exceeded
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display' (107479) panicked at crates/sodactl/src/web_preview/gateway/transport/actor/tests.rs:302:16:
+called `Result::unwrap()` on an `Err` value: JoinError::Panic(Id(1), "server control budget exceeded", ...)
+
+
+failures:
+    web_preview::gateway::transport::actor::tests::a_burst_of_stream_closures_cannot_close_the_healthy_display
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 84 filtered out; finished in 1.84s
+```
+
+横断修正の独立再点検は残指摘0件。CLI85件が成功した。実ChromiumとOpenSSHで、Bの23ソケットを個別に照合して閉鎖し、同じ手動ヘルパーに属するB2が応答を続けた。その後、HTTPとアプリWSを混在させたB2を実SSH切断で回収し、Aの同じアプリWS・端末WSが接続を維持した。

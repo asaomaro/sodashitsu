@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { createInterface } from "node:readline";
 import { chromium } from "@playwright/test";
 
@@ -83,7 +85,7 @@ async function open({ key, management, endpoint, session }) {
   assert(parentCookies.some(cookie => cookie.name === "soda_rust_session"));
   assert(!cookies.some(cookie => cookie.name === "soda_rust_session"));
   assert(!parentCookies.some(cookie => cookie.name === "__Host-soda-preview"));
-  views.set(key, { page, frame });
+  views.set(key, { page, frame, origin: endpoint.origin });
 }
 
 async function post({ key }) {
@@ -152,24 +154,83 @@ async function ws({ key, action, message, binary }) {
   if (action === "closed") assert.equal(typeof observed, "number");
 }
 
-async function pressure({ key }) {
+async function pressure({ key, count = 5, transmit = true }) {
   const { frame } = views.get(key);
-  await frame.evaluate(async () => {
-    const rounds = Array.from({ length: 5 }, (_, index) => new Promise((resolve, reject) => {
+  await frame.evaluate(async ({ count, transmit }) => {
+    window.fixturePressure ??= [];
+    const start = index => new Promise((resolve, reject) => {
       const socket = new WebSocket(`ws://${location.host}/hmr?fixture=1&pressure=${index}`, ["first", "selected"]);
-      socket.addEventListener("open", () => socket.send("pressure"));
+      window.fixturePressure.push(socket);
+      const timer = setTimeout(() => reject(Error(`pressure socket ${index} timed out`)), 4000);
+      const ready = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      socket.addEventListener("open", () => {
+        if (transmit) socket.send("pressure");
+        else ready();
+      });
       socket.addEventListener("message", ({ data }) => {
         if (data !== "pressure") { reject(Error("wrong app response")); return; }
-        resolve();
+        ready();
         if (socket.readyState === WebSocket.OPEN) socket.send("pressure");
       });
-      socket.addEventListener("error", () => reject(Error("pressure socket closed early")), { once: true });
-    }));
-    await Promise.all(rounds);
-  });
+      socket.addEventListener("error", () => {
+        clearTimeout(timer);
+        reject(Error("pressure socket closed early"));
+      }, { once: true });
+    });
+    if (transmit) {
+      await Promise.all(Array.from({ length: count }, (_, index) => start(index)));
+    } else {
+      for (let index = 0; index < count; index++) await start(index);
+    }
+  }, { count, transmit });
 }
 
-const actions = { open, post, sse, ws, pressure };
+async function denyOtherOrigin({ key, management }) {
+  const { origin } = views.get(key);
+  const endpoint = new URL(origin);
+  const cookies = await context.cookies(origin);
+  const credential = cookies.find(cookie => cookie.name === "__Host-soda-preview");
+  assert(credential);
+  const base = {
+    Host: endpoint.host,
+    Origin: new URL(management).origin,
+    Cookie: `${credential.name}=${credential.value}`,
+  };
+  const probes = [
+    ["POST", "/echo?fixture=1", { "Content-Type": "text/plain", "Content-Length": "0" }],
+    ["GET", "/hmr?fixture=1", {
+      Connection: "Upgrade",
+      Upgrade: "websocket",
+      "Sec-WebSocket-Version": "13",
+      "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+    }],
+  ];
+  for (const [method, path, headers] of probes) {
+    const result = await new Promise((resolve, reject) => {
+      const request = httpRequest({
+        hostname: "127.0.0.1", port: endpoint.port, method, path,
+        headers: { ...base, ...headers }, timeout: 3000,
+      }, response => {
+        response.on("error", reject);
+        response.on("end", () => resolve([response.statusCode, "set-cookie" in response.headers]));
+        response.resume();
+      });
+      request.on("upgrade", (_, socket) => {
+        socket.destroy();
+        reject(Error("cross-origin application upgraded"));
+      });
+      request.on("timeout", () => request.destroy(Error("local probe timed out")));
+      request.on("error", reject);
+      request.end();
+    });
+    assert.deepEqual(result, [403, false]);
+  }
+}
+
+const actions = { open, post, sse, ws, pressure, denyOtherOrigin };
 
 try {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {

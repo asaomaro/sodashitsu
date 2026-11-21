@@ -1,6 +1,9 @@
 //! Current native terminal frames. Raw PTY bodies are borrowed without text decoding.
 use std::{error::Error, fmt};
 use uuid::Uuid;
+/// Default per-connection request budget on the management WebSocket.
+pub const MANAGEMENT_REQUESTS_PER_SECOND: u32 = 20;
+
 pub const FRAME_VERSION: u8 = 1;
 pub const HEADER_BYTES: usize = 20;
 pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;

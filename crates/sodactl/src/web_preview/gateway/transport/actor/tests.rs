@@ -200,3 +200,106 @@ async fn an_expired_queued_http_begin_is_never_written_and_the_owner_remains_liv
     owner.await.unwrap().unwrap();
     fake.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_burst_of_stream_closures_cannot_close_the_healthy_display() {
+    const BURST: usize = CONTROL_QUEUE + 1;
+    let hold = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let holding = hold.clone();
+    let released = release.clone();
+    let (ws, fake) = pair(true, welcome(), async move |mut ws| {
+        // The peer keeps the same fixed per-second allowance as the real
+        // management WS, even with more unretired handles than active sockets.
+        let mut window = (Instant::now(), 0);
+        let charge = |window: &mut (Instant, u32)| {
+            if window.0.elapsed() >= Duration::from_secs(1) {
+                *window = (Instant::now(), 0);
+            }
+            assert!(
+                window.1 < MANAGEMENT_REQUESTS_PER_SECOND,
+                "server control budget exceeded"
+            );
+            window.1 += 1;
+        };
+        for index in 0..=BURST {
+            let begin = receive(&mut ws).await;
+            charge(&mut window);
+            assert_eq!(begin["method"], "preview_ws_begin");
+            reply(
+                &mut ws,
+                &begin,
+                "result",
+                json!({
+                    "stream_id":Uuid::from_u128(index as u128 + 1), "protocol":""
+                }),
+            )
+            .await;
+        }
+        let blocked = receive(&mut ws).await;
+        charge(&mut window);
+        assert_eq!(blocked["method"], "preview_helper_renew");
+        holding.notify_one();
+        released.notified().await;
+        reply(&mut ws, &blocked, "result", json!({})).await;
+        let mut cancelled = Vec::new();
+        let mut healthy = false;
+        while cancelled.len() < BURST || !healthy {
+            let call = receive(&mut ws).await;
+            match call["method"].as_str().unwrap() {
+                "preview_ws_cancel" => {
+                    charge(&mut window);
+                    let id = call["params"]["stream_id"]
+                        .as_str()
+                        .and_then(parse_id)
+                        .unwrap();
+                    assert!(id.as_u128() <= BURST as u128 && !cancelled.contains(&id));
+                    cancelled.push(id);
+                    reply(&mut ws, &call, "result", json!({"removed":true})).await;
+                }
+                "preview_ws_read" => {
+                    assert!(!healthy);
+                    assert_eq!(
+                        call["params"]["stream_id"],
+                        json!(Uuid::from_u128(BURST as u128 + 1))
+                    );
+                    assert!(
+                        cancelled.len() < BURST,
+                        "healthy display waited for every cancellation"
+                    );
+                    healthy = true;
+                    reply(&mut ws, &call, "result", json!({"kind":"wait"})).await;
+                }
+                unexpected => panic!("unexpected management RPC {unexpected}"),
+            }
+        }
+    })
+    .await;
+    let (control, owner) = Control::start(ws.unwrap());
+    let mut closing = Vec::new();
+    for _ in 0..BURST {
+        closing.push(
+            control
+                .begin(Kind::WebSocket, json!({}), None)
+                .await
+                .unwrap()
+                .0,
+        );
+    }
+    let mut healthy = control
+        .begin(Kind::WebSocket, json!({}), None)
+        .await
+        .unwrap()
+        .0;
+    let notifier = control.clone();
+    let renewal = tokio::spawn(async move { notifier.call(Method::PreviewRenew, json!({})).await });
+    hold.notified().await;
+    drop(closing);
+    release.notify_one();
+    renewal.await.unwrap().unwrap();
+    assert_eq!(healthy.read().await.unwrap()["kind"], "wait");
+    healthy.finish();
+    fake.await.unwrap();
+    control.stop();
+    owner.await.unwrap().unwrap();
+}

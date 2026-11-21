@@ -1,4 +1,7 @@
 use super::*;
+use sodashitsu_protocol::{
+    MANAGEMENT_REQUESTS_PER_SECOND, web_preview::preparations::MAX_REQUESTS,
+};
 use tokio::{
     sync::{Semaphore, watch},
     time::sleep_until,
@@ -6,7 +9,10 @@ use tokio::{
 
 const CONTROL_QUEUE: usize = 32;
 const DATA_QUEUE: usize = 64;
+const CANCEL_SLOTS: usize = MAX_REQUESTS * super::super::APP_LIMIT;
 const RPC_LIMIT: Duration = Duration::from_secs(5);
+const CONTROL_INTERVAL: Duration =
+    Duration::from_nanos(1_000_000_000 / MANAGEMENT_REQUESTS_PER_SECOND as u64);
 const DATA_MIN_INTERVAL: Duration =
     Duration::from_nanos(1_000_000_000 / http::PARTS_PER_SECOND as u64);
 
@@ -14,6 +20,7 @@ const DATA_MIN_INTERVAL: Duration =
 pub(in crate::web_preview) struct Control {
     priority: mpsc::Sender<Pending>,
     data: mpsc::Sender<Pending>,
+    cancellation: mpsc::Sender<Cancel>,
     stop: watch::Sender<bool>,
     data_slots: Arc<Semaphore>,
 }
@@ -27,7 +34,7 @@ struct Pending {
 
 enum Operation {
     Helper(Method, Value),
-    Begin(Kind, Value),
+    Begin(Kind, Value, mpsc::OwnedPermit<Cancel>),
     HttpRead(Uuid),
     HttpWrite(Uuid, String, bool),
     SocketRead(Uuid),
@@ -43,8 +50,13 @@ struct Answer {
 pub(super) struct Stream {
     id: Uuid,
     kind: Kind,
-    cancel_on_drop: bool,
+    cancellation: Option<mpsc::OwnedPermit<Cancel>>,
     control: Control,
+}
+
+struct Cancel {
+    kind: Kind,
+    stream_id: Uuid,
 }
 
 impl Control {
@@ -53,14 +65,23 @@ impl Control {
     ) -> (Self, tokio::task::JoinHandle<Result<(), CallError>>) {
         let (priority, commands) = mpsc::channel(CONTROL_QUEUE);
         let (data, transfer) = mpsc::channel(DATA_QUEUE);
+        let (cancellation, cancelling) = mpsc::channel(CANCEL_SLOTS);
         let (stop, stopped) = watch::channel(false);
         let control = Self {
             priority,
             data,
+            cancellation,
             stop,
             data_slots: Arc::new(Semaphore::new(DATA_QUEUE)),
         };
-        let task = tokio::spawn(drive(socket, commands, transfer, stopped, control.clone()));
+        let task = tokio::spawn(drive(
+            socket,
+            commands,
+            transfer,
+            cancelling,
+            stopped,
+            control.clone(),
+        ));
         (control, task)
     }
 
@@ -81,8 +102,17 @@ impl Control {
         params: Value,
         start_by: Option<Instant>,
     ) -> Result<(Stream, Option<String>), CallError> {
+        let cancellation = self
+            .cancellation
+            .clone()
+            .try_reserve_owned()
+            .map_err(send_error)?;
         let Answer { mut value, opened } = self
-            .submit(Operation::Begin(kind, params), &self.data, start_by)
+            .submit(
+                Operation::Begin(kind, params, cancellation),
+                &self.data,
+                start_by,
+            )
             .await?;
         let stream = opened.ok_or_else(invalid)?;
         let protocol = match kind {
@@ -128,15 +158,19 @@ impl Control {
             _data_slot: data_slot,
             start_by,
         };
-        channel.try_send(pending).map_err(|error| match error {
-            mpsc::error::TrySendError::Full(_) => CallError::Rejected("capacity".into()),
-            mpsc::error::TrySendError::Closed(_) => CallError::Transport,
-        })?;
+        channel.try_send(pending).map_err(send_error)?;
         result.await.map_err(|_| CallError::Transport)?
     }
 
     pub(in crate::web_preview) fn stop(&self) {
         self.stop.send_replace(true);
+    }
+}
+
+fn send_error<T>(error: mpsc::error::TrySendError<T>) -> CallError {
+    match error {
+        mpsc::error::TrySendError::Full(_) => CallError::Rejected("capacity".into()),
+        mpsc::error::TrySendError::Closed(_) => CallError::Transport,
     }
 }
 
@@ -172,23 +206,19 @@ impl Stream {
     }
 
     pub(super) fn finish(&mut self) {
-        self.cancel_on_drop = false;
+        self.cancellation.take();
     }
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        if self.cancel_on_drop {
-            let result = self.control.priority.try_send(Pending {
-                operation: Operation::Cancel(self.kind, self.id),
-                reply: None,
-                _data_slot: None,
-                start_by: None,
+        if let Some(permit) = self.cancellation.take() {
+            // Every begin holds space before going to the server. Dropping even
+            // many streams together cannot consume the helper's control queue.
+            permit.send(Cancel {
+                kind: self.kind,
+                stream_id: self.id,
             });
-            if matches!(result, Err(mpsc::error::TrySendError::Full(_))) {
-                // Losing a cancellation would strand the stream on an otherwise valid lease.
-                self.control.stop();
-            }
         }
     }
 }
@@ -199,8 +229,10 @@ impl Operation {
         use http::Method as Http;
         match self {
             Self::Helper(method, params) => (*method, params.clone()),
-            Self::Begin(Kind::Http, params) => (Method::PreviewHttp(Http::Begin), params.clone()),
-            Self::Begin(Kind::WebSocket, params) => {
+            Self::Begin(Kind::Http, params, _) => {
+                (Method::PreviewHttp(Http::Begin), params.clone())
+            }
+            Self::Begin(Kind::WebSocket, params, _) => {
                 (Method::PreviewSocket(Ws::Begin), params.clone())
             }
             Self::HttpRead(id) => (
@@ -232,8 +264,8 @@ impl Operation {
         )
     }
 
-    fn answer(&self, value: Value, control: &Control) -> Result<Answer, CallError> {
-        let opened = if let Self::Begin(kind, _) = self {
+    fn answer(self, value: Value, control: &Control) -> Result<Answer, CallError> {
+        let opened = if let Self::Begin(kind, _, cancellation) = self {
             let id = value
                 .get("stream_id")
                 .and_then(Value::as_str)
@@ -242,9 +274,9 @@ impl Operation {
             let fields = value.as_object().ok_or_else(invalid)?;
             let stream = Stream {
                 id,
-                kind: *kind,
+                kind,
                 control: control.clone(),
-                cancel_on_drop: true,
+                cancellation: Some(cancellation),
             };
             let valid = match kind {
                 Kind::Http => fields.len() == 1,
@@ -267,18 +299,42 @@ async fn drive(
     mut socket: Socket,
     mut priority: mpsc::Receiver<Pending>,
     mut data: mpsc::Receiver<Pending>,
+    mut cancellations: mpsc::Receiver<Cancel>,
     mut stopped: watch::Receiver<bool>,
     control: Control,
 ) -> Result<(), CallError> {
     let mut next_data = Instant::now();
+    let mut next_control = next_data;
     let mut retry = None;
-    let mut waiting = None;
+    let mut waiting: Option<Pending> = None;
     loop {
+        let control_turn = async {
+            sleep_until(next_control).await;
+            // Preserve control headroom when application closes arrive in a burst.
+            tokio::select! {
+                biased;
+                Some(pending) = priority.recv() => pending,
+                Some(cancel) = cancellations.recv() => Pending {
+                    operation: Operation::Cancel(cancel.kind, cancel.stream_id),
+                    reply: None,
+                    _data_slot: None,
+                    start_by: None,
+                },
+            }
+        };
+        let resume = if waiting
+            .as_ref()
+            .is_some_and(|pending| !pending.operation.counted())
+        {
+            next_control
+        } else {
+            next_data
+        };
         let (pending, retried) = tokio::select! {
             biased;
             _ = cancelled(&mut stopped) => return Ok(()),
-            Some(pending) = priority.recv() => (pending, false),
-            _ = sleep_until(next_data), if retry.is_some() || waiting.is_some() => {
+            pending = control_turn => (pending, false),
+            _ = sleep_until(resume), if retry.is_some() || waiting.is_some() => {
                 if let Some(pending) = retry.take() {
                     (pending, true)
                 } else {
@@ -286,7 +342,8 @@ async fn drive(
                 }
             }
             Some(pending) = data.recv(), if waiting.is_none() && retry.is_none() => {
-                if pending.operation.counted() && Instant::now() < next_data {
+                let allowed_at = if pending.operation.counted() { next_data } else { next_control };
+                if Instant::now() < allowed_at {
                     waiting = Some(pending);
                     continue;
                 }
@@ -313,6 +370,11 @@ async fn drive(
             _ = cancelled(&mut stopped) => return Ok(()),
             result = socket.call_with_start(method, params, start_by, reply_by) => result,
         };
+        if !counted {
+            // Using reply receipt as a lower bound also covers delayed writes
+            // and changes in relay latency. Generic server overflow closes the socket.
+            next_control = Instant::now() + CONTROL_INTERVAL;
+        }
         let result = match result {
             Ok(Some(value)) => Ok(value),
             Ok(None) if start_by < reply_by => {

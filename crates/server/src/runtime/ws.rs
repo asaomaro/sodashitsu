@@ -11,6 +11,7 @@ use futures_util::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sodashitsu_protocol::MANAGEMENT_REQUESTS_PER_SECOND;
 use sodashitsu_terminal::render::RenderBuffer;
 use std::{
     collections::HashSet,
@@ -1229,7 +1230,7 @@ pub(super) async fn run(
                     ) {
                         transfer_reads.take(TRANSFER_PARTS_PER_SECOND)
                     } else {
-                        rate.take(20)
+                        rate.take(MANAGEMENT_REQUESTS_PER_SECOND)
                     };
                     let result = if admitted {
                         transfer::start(
@@ -1286,7 +1287,7 @@ pub(super) async fn run(
                     Method::DisplayFrame => display_frames.take(256),
                     #[cfg(target_os = "linux")]
                     _ if preview_part => true,
-                    _ => rate.take(20),
+                    _ => rate.take(MANAGEMENT_REQUESTS_PER_SECOND),
                 };
                 if !within_rate {
                     code = 1008;
