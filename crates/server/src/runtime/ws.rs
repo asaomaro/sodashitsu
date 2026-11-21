@@ -764,6 +764,8 @@ pub(super) async fn run(
     let mut display_frames = Window::new();
     let mut display_acks = Window::new();
     let mut rate = Window::new();
+    #[cfg(target_os = "linux")]
+    let mut preview_http_parts = Window::new();
     let mut input_rate = Window::new();
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
@@ -1214,13 +1216,38 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                if if matches!(request.method, Method::PaneInput) {
-                    !input_rate.take(240)
-                } else if matches!(request.method, Method::DisplayFrame) {
-                    !display_frames.take(256)
-                } else {
-                    !rate.take(20)
-                } {
+                #[cfg(target_os = "linux")]
+                let preview_part = matches!(
+                    request.method,
+                    Method::PreviewHttpRead | Method::PreviewHttpWrite
+                );
+                #[cfg(target_os = "linux")]
+                if preview_part
+                    && !preview_http_parts
+                        .take(sodashitsu_protocol::web_preview::http::PARTS_PER_SECOND)
+                {
+                    if preview::reject(
+                        request.id,
+                        super::agents::Failure::Busy,
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                let within_rate = match request.method {
+                    Method::PaneInput => input_rate.take(240),
+                    Method::DisplayFrame => display_frames.take(256),
+                    #[cfg(target_os = "linux")]
+                    _ if preview_part => true,
+                    _ => rate.take(20),
+                };
+                if !within_rate {
                     code = 1008;
                     break;
                 }

@@ -8,3 +8,5 @@
 - `crates/server/src/runtime/panes/preview/preparations/offers_state.rs` の現行の起動情報と `Proof` を参照し、受理の前後での依頼元の違いを引き継ぐ。保護ゲートの内部で外部I/Oの完了を待たず、非ブロッキングの開始・読み書きと出力の結果を現行の権限に結び付ける。
 - 受理前から開始したストリームにも、途中の受理が反映される必要がある。現在の単発WS応答用の証明は、成功を組み立てた時点の受理条件を保持する。長寿命のHTTP転送には同じ依頼の受理状態と両期限を物理の読み書き時に参照する証明を用いる。受理前に開いたSSEで、受理後に依頼元だけが終了しても同じストリームが継続することを試験する。
 - `crates/server/src/runtime/machines/proxy.rs::request_once` は同じHyper HTTP/1クライアントのヘッダー上限、`TokioIo` と物理送出境界の実装例。新しいHTTP依存は不要。
+
+固定版の `PreviewStreams.ts::begin` は制御による無操作監視とは別に `ClientRequest.setTimeout(30_000)` を持つ。`RpcPreviewTransport` は25ms間隔で `wait` を再試行する。HTTP転送だけに有界なデータ用の枠を設け、実上流I/Oの無通信による回収は独立させる。

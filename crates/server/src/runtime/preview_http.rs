@@ -358,7 +358,11 @@ impl Exchange {
 
 impl Control {
     fn write(&mut self, data: Vec<u8>, end: bool) -> Result<Effect, Failure> {
-        if self.upload_ended || self.result.is_some() {
+        let empty_end = end && data.is_empty();
+        if self.upload_ended
+            || matches!(self.result, Some(Err(_)))
+            || (self.result.is_some() && !empty_end)
+        {
             return Err(Failure::Busy);
         }
         let Some(total) = accounted(self.bytes_in, data.len(), http::UPLOAD_BYTES) else {
@@ -368,14 +372,15 @@ impl Control {
             data: Bytes::from(data),
             end,
         }) {
-            Ok(()) => {
-                self.upload_ended = end;
-                self.bytes_in = total;
-                Ok(Effect::Continue(http::Reply::Written))
-            }
-            Err(mpsc::error::TrySendError::Full(_)) => Err(Failure::Busy),
-            Err(mpsc::error::TrySendError::Closed(_)) => Err(Failure::Unavailable),
+            Ok(()) => {}
+            // Hyper can stop reading at the declared length, including a zero-length body.
+            Err(mpsc::error::TrySendError::Closed(_)) if empty_end => {}
+            Err(mpsc::error::TrySendError::Full(_)) => return Err(Failure::Busy),
+            Err(mpsc::error::TrySendError::Closed(_)) => return Err(Failure::Unavailable),
         }
+        self.upload_ended = end;
+        self.bytes_in = total;
+        Ok(Effect::Continue(http::Reply::Written))
     }
 
     fn read(&mut self, bytes: NonZeroUsize) -> Result<Effect, Failure> {

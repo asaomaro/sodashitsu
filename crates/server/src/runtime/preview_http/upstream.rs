@@ -1,5 +1,5 @@
 //! Drive one direct HTTP/1 exchange, checking its lifetime at each socket poll.
-use super::{Download, Exchange, Upload, accounted};
+use super::{Download, Exchange, IDLE, Upload, accounted};
 use crate::runtime::panes::PreviewTransferSource;
 use axum::{
     body::Body,
@@ -14,13 +14,14 @@ use std::{
     io,
     net::{Ipv4Addr, SocketAddr},
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, Mutex},
     task::{Context, Poll},
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::TcpStream,
     sync::mpsc,
+    time::{Instant, sleep_until},
 };
 use url::Url;
 
@@ -59,8 +60,13 @@ pub(super) async fn run(
     builder
         .max_headers(protocol::HEADER_COUNT)
         .max_buf_size(protocol::HEADER_BYTES);
+    let activity = Arc::new(Activity::new());
     let (mut sender, connection) = builder
-        .handshake(TokioIo::new(OwnedIo { socket, exchange }))
+        .handshake(TokioIo::new(OwnedIo {
+            socket,
+            exchange,
+            activity: activity.clone(),
+        }))
         .await
         .map_err(|_| Failure::Unavailable)?;
     let consume = async move {
@@ -94,8 +100,9 @@ pub(super) async fn run(
         Ok(())
     };
     tokio::pin!(consume, connection);
-    tokio::select! {
+    tokio::select! { biased;
         result = &mut consume => result,
+        _ = activity.idle() => Err(Failure::Unavailable),
         _ = &mut connection => consume.await,
     }
 }
@@ -224,9 +231,33 @@ fn hop(name: &str) -> bool {
     )
 }
 
+// This deadline advances on TCP progress. Controller polling has its own clock.
+struct Activity(Mutex<Instant>);
+
+impl Activity {
+    fn new() -> Self {
+        Self(Mutex::new(Instant::now() + IDLE))
+    }
+
+    fn progress(&self) {
+        *self.0.lock().unwrap() = Instant::now() + IDLE;
+    }
+
+    async fn idle(&self) {
+        loop {
+            let expires = *self.0.lock().unwrap();
+            if Instant::now() >= expires {
+                return;
+            }
+            sleep_until(expires).await;
+        }
+    }
+}
+
 struct OwnedIo {
     socket: TcpStream,
     exchange: Arc<Exchange>,
+    activity: Arc<Activity>,
 }
 
 fn retired<T>() -> Poll<io::Result<T>> {
@@ -239,10 +270,19 @@ impl AsyncRead for OwnedIo {
         cx: &mut Context<'_>,
         data: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let Self { socket, exchange } = &mut *self;
-        exchange
+        let Self {
+            socket,
+            exchange,
+            activity,
+        } = &mut *self;
+        let before = data.filled().len();
+        let result = exchange
             .guard(|| Pin::new(socket).poll_read(cx, data))
-            .unwrap_or_else(|_| retired())
+            .unwrap_or_else(|_| retired());
+        if data.filled().len() > before {
+            activity.progress();
+        }
+        result
     }
 }
 
@@ -252,14 +292,24 @@ impl AsyncWrite for OwnedIo {
         cx: &mut Context<'_>,
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let Self { socket, exchange } = &mut *self;
-        exchange
+        let Self {
+            socket,
+            exchange,
+            activity,
+        } = &mut *self;
+        let result = exchange
             .guard(|| Pin::new(socket).poll_write(cx, data))
-            .unwrap_or_else(|_| retired())
+            .unwrap_or_else(|_| retired());
+        if matches!(result, Poll::Ready(Ok(count)) if count > 0) {
+            activity.progress();
+        }
+        result
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let Self { socket, exchange } = &mut *self;
+        let Self {
+            socket, exchange, ..
+        } = &mut *self;
         exchange
             .guard(|| Pin::new(socket).poll_flush(cx))
             .unwrap_or_else(|_| retired())
@@ -273,6 +323,22 @@ impl AsyncWrite for OwnedIo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn preview_http_tcp_idle_deadline_restarts_only_after_io_progress() {
+        use std::time::Duration;
+        let activity = Activity::new();
+        let mut idle = std::pin::pin!(activity.idle());
+        let tick = Duration::from_millis(1);
+        assert!(futures_util::poll!(&mut idle).is_pending());
+        tokio::time::advance(IDLE - tick).await;
+        assert!(futures_util::poll!(&mut idle).is_pending());
+        activity.progress();
+        tokio::time::advance(IDLE - tick).await;
+        assert!(futures_util::poll!(&mut idle).is_pending());
+        tokio::time::advance(tick).await;
+        assert!(futures_util::poll!(&mut idle).is_ready());
+    }
 
     #[test]
     fn preview_http_rejects_invalid_hop_nominations_and_keeps_only_end_to_end_headers() {

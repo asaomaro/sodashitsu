@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize};
 use uuid::Uuid;
 
 pub const CHUNK_BYTES: usize = 32 * 1024;
+pub const PARTS_PER_SECOND: u32 = 64;
 pub const READ_BYTES: usize = 256 * 1024;
 pub const UPLOAD_BYTES: u64 = 64 * 1024 * 1024;
 pub const DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
