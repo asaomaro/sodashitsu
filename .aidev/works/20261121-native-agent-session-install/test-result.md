@@ -57,3 +57,48 @@ error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ```
 
 修正後のagent-usageは47件成功。固定版の両エンジン、窓をまたぐUTF-8、原文SHA-256、重複メンバー、変更対象外の値、64MiBの受理と1バイト超の拒否を確認した。入力ファイルの原文は各実行前後で一致した。
+
+## T3 · エンジン別の保存先と履歴不在の証明
+
+再確認と明示設定の検査を足す前の負例が失敗した。
+
+```text
+running 7 tests
+test source::native_history::tests::an_invalid_explicit_root_disables_install_without_changing_the_read_candidates ... FAILED
+test source::native_history::tests::project_names_follow_fixed_utf16_and_literal_override_rules ... ok
+test source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan ... FAILED
+test source::native_history::tests::history_cannot_establish_absence_after_links_budgets_and_list_mutation ... ok
+test source::native_history::tests::native_target_rechecks_its_root_even_when_the_same_parent_is_transplanted ... ok
+test source::native_history::tests::history_protects_default_and_configured_claude_and_old_and_archived_codex ... ok
+test source::native_history::tests::history_places_configured_claude_and_utc_codex_under_verified_ancestors ... ok
+
+failures:
+
+---- source::native_history::tests::an_invalid_explicit_root_disables_install_without_changing_the_read_candidates stdout ----
+
+thread 'source::native_history::tests::an_invalid_explicit_root_disables_install_without_changing_the_read_candidates' (1295347) panicked at crates/agent-usage/src/source/native_history/tests.rs:264:9:
+assertion failed: sources.native_history_at(&manifest(engine), "/target",
+        fixed_date()).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan stdout ----
+
+thread 'tokio-rt-worker' (1295356) panicked at crates/agent-usage/src/source/native_history/tests.rs:246:9:
+assertion `left == right` failed
+  left: Absent
+ right: Unavailable
+
+thread 'source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan' (1295351) panicked at crates/agent-usage/src/source/tests.rs:42:42:
+Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+
+
+failures:
+    source::native_history::tests::an_invalid_explicit_root_disables_install_without_changing_the_read_candidates
+    source::native_history::tests::history_rechecks_a_previous_child_that_gains_a_record_during_the_scan
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
+```
+
+修正後のagent-usageは55件成功。既定/設定Claudeと過去/保管Codex、UTC名、UnicodeのPJ名と200/201バイトの境界、不正な明示先、リンク、経路予算、観測済みの子や未存在ルートへの途中追加、物理ルート交換を確認した。

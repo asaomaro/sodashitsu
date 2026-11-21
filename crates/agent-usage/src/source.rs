@@ -4,9 +4,11 @@ mod codex;
 mod conversation;
 mod export;
 mod history;
+mod native_history;
 
 pub use export::{rewrite_verified_transfer, verify_transfer};
 pub use history::ResumeRecord;
+pub use native_history::{NativeHistory, NativePresence, NativeTarget};
 
 use crate::READ_BYTES;
 use sodashitsu_persist::{
@@ -37,6 +39,9 @@ type AfterOpen = Box<dyn FnOnce(&Context) + Send>;
 pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
+    claude_project_name: Option<OsString>,
+    invalid_claude_root: bool,
+    invalid_codex_root: bool,
     #[cfg(test)]
     before_conversation_open: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
     #[cfg(feature = "test-support")]
@@ -47,11 +52,13 @@ pub struct Sources {
 
 impl Sources {
     pub fn from_environment() -> Self {
-        Self::new(
+        let mut sources = Self::new(
             env::var_os("HOME").map(PathBuf::from),
             env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
             env::var_os("CODEX_HOME").map(PathBuf::from),
-        )
+        );
+        sources.claude_project_name = env::var_os("CLAUDE_CODE_PROJECT_DIR_NAME");
+        sources
     }
 
     pub fn new(
@@ -59,6 +66,9 @@ impl Sources {
         claude_config: Option<PathBuf>,
         codex_home: Option<PathBuf>,
     ) -> Self {
+        let invalid_explicit = |path: &PathBuf| !path.as_os_str().is_empty() && !path.is_absolute();
+        let invalid_claude_root = claude_config.as_ref().is_some_and(invalid_explicit);
+        let invalid_codex_root = codex_home.as_ref().is_some_and(invalid_explicit);
         let home = home.filter(|path| path.is_absolute());
         let mut claude = Vec::new();
         if let Some(home) = &home {
@@ -77,6 +87,9 @@ impl Sources {
         Self {
             claude,
             codex,
+            claude_project_name: None,
+            invalid_claude_root,
+            invalid_codex_root,
             #[cfg(test)]
             before_conversation_open: std::sync::Mutex::new(None),
             #[cfg(feature = "test-support")]

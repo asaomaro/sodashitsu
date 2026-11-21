@@ -14,6 +14,7 @@ sodashitsu-protocol = { workspace = true, features = ["json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 serde = { workspace = true, features = ["derive"] }
+jiff = { version = "=0.2.45", default-features = false, features = ["std"] }
 sha2 = { version = "=0.11.1", default-features = false }
 sodashitsu-persist = { workspace = true, features = ["io"] }
 

@@ -16,7 +16,7 @@
       依存: T1
       AC: AC1, AC3
       点検: 原文・効果を独立点検。Claude「task」、Codex「remote task」、 `session_meta` と `turn_context` でcwdを確認する。元のSHA-256・サイズ・種類・IDの異常、64KiBのUTF-8境界、出力の64MiB上限、書換え対象外のフィールド、確定していない末尾を個別に観測する。
-- [ ] T3: エンジン別履歴パスと履歴全体の不在確認を追加する。
+- [x] T3: エンジン別履歴パスと履歴全体の不在確認を追加する。
       対象: `crates/agent-usage/src/source.rs` のルート、新規の履歴領域、 `crates/persist/src/file/directory.rs::names`。 [探索と名前](design.md#振る舞いの詳細)
       依存: T1
       AC: AC1, AC3
