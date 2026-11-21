@@ -33,6 +33,14 @@ impl RunSendGate {
         Some(poll())
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn locked_for_test(&self) -> bool {
+        matches!(
+            self.closed.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        )
+    }
+
     pub(in crate::runtime) fn lock_open(&self) -> Option<impl Drop + '_> {
         let closed = self.closed.lock().ok()?;
         (!*closed).then_some(closed)
@@ -330,36 +338,56 @@ impl ConnectionGrant {
         }
     }
 
-    /// Qualify both actual WS leases under one session lock without touching either expiry.
+    /// Qualify the actual preview WS leases under one auth lock, preserving
+    /// their independent expiry and closing state.
     #[cfg(target_os = "linux")]
-    pub(super) fn publish_pair<T>(
-        &self,
-        actor: Option<&super::bridge::realm::WeakActor>,
-        other: &Self,
-        other_actor: Option<&super::bridge::realm::WeakActor>,
+    pub(super) fn publish_preview_owners<T>(
+        owners: &[(&Self, Option<&super::bridge::realm::WeakActor>)],
         effect: impl FnOnce() -> T,
     ) -> Result<T> {
-        if !other.belongs_to(&self.clients) {
+        use super::bridge::realm::WeakActor;
+        let (first, attachment) = owners.first().ok_or(Error::Internal)?;
+        if owners
+            .iter()
+            .any(|(owner, _)| !owner.belongs_to(&first.clients))
+        {
             return Err(Error::Unauthorized);
         }
         let publish = || {
-            let state = self.clients.state.lock().map_err(|_| Error::Internal)?;
-            let first = self.entry(&state)?;
-            let second = other.entry(&state)?;
-            if first.preview_closing || second.preview_closing {
-                return Err(Error::Unauthorized);
-            }
-            self.auth
-                .with_current_session_owners(&[&first.verifier, &second.verifier], effect)
+            let state = first.clients.state.lock().map_err(|_| Error::Internal)?;
+            let verifiers = owners
+                .iter()
+                .map(|(grant, _)| {
+                    let entry = grant.entry(&state)?;
+                    if entry.preview_closing {
+                        return Err(Error::Unauthorized);
+                    }
+                    Ok(&entry.verifier)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            first
+                .auth
+                .with_current_session_owners(&verifiers, effect)
                 .ok_or(Error::Unauthorized)
         };
-        match (actor, other_actor) {
-            (Some(first), Some(second)) => first
-                .with_shared_attachment(second, publish)
-                .ok_or(Error::Unauthorized)?,
-            (None, None) if !self.secret.is_bridge() && !other.secret.is_bridge() => publish(),
-            _ => Err(Error::Unauthorized),
+        if attachment.is_some() {
+            let actors = owners
+                .iter()
+                .map(|(owner, actor)| {
+                    actor.filter(|actor| actor.owns_terminal_session(&owner.secret))
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or(Error::Unauthorized)?;
+            return WeakActor::with_shared_attachments(&actors, publish)
+                .ok_or(Error::Unauthorized)?;
         }
+        if owners
+            .iter()
+            .any(|(owner, actor)| actor.is_some() || owner.secret.is_bridge())
+        {
+            return Err(Error::Unauthorized);
+        }
+        publish()
     }
 
     #[cfg(target_os = "linux")]

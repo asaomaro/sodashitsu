@@ -415,3 +415,70 @@ async fn preview_helper_b_uses_two_realms_on_one_peer_and_fences_physical_egress
     drop(connection);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_preparations_group_checks_three_current_actual_bridge_owners() {
+    use crate::runtime::lifecycle::ConnectionGrant;
+    let fixture = Fixture::new().await;
+    let peer = fixture.peer().await;
+    let foreign_peer = fixture.peer().await;
+    let shared = fixture.shared();
+    let link = Uuid::new_v4();
+    let ids: [Uuid; 3] = std::array::from_fn(|_| {
+        fixture
+            .realms
+            .open(&peer.proof, link, Role::TerminalClient)
+            .unwrap()
+            .realm_id
+    });
+    let foreign_link = Uuid::new_v4();
+    let foreign_id = fixture
+        .realms
+        .open(&foreign_peer.proof, foreign_link, Role::TerminalClient)
+        .unwrap()
+        .realm_id;
+    let mut actors: Vec<_> = ids
+        .into_iter()
+        .map(|id| fixture.realms.actor(link, id).unwrap())
+        .collect();
+    actors.push(fixture.realms.actor(foreign_link, foreign_id).unwrap());
+    let leases: Vec<_> = actors
+        .iter()
+        .map(|actor| {
+            shared
+                .clients
+                .register(&shared.auth, actor.secret().unwrap())
+                .unwrap()
+        })
+        .collect();
+    let owners: Vec<_> = actors
+        .iter()
+        .zip(&leases)
+        .map(|(actor, lease)| (lease.grant(&shared.auth).unwrap(), actor.downgrade()))
+        .collect();
+    let member = |index: usize| (&owners[index].0, Some(&owners[index].1));
+    assert_eq!(
+        ConnectionGrant::publish_preview_owners(&[member(0), member(1), member(2)], || 42).unwrap(),
+        42
+    );
+    assert!(
+        ConnectionGrant::publish_preview_owners(&[member(0), member(1), member(1)], || ()).is_ok()
+    );
+    assert!(
+        ConnectionGrant::publish_preview_owners(&[member(0), member(1), member(3)], || ()).is_err()
+    );
+    assert!(
+        ConnectionGrant::publish_preview_owners(
+            &[member(0), member(1), (&owners[2].0, Some(&owners[1].1))],
+            || ()
+        )
+        .is_err()
+    );
+    fixture.realms.close(link, ids[2]).unwrap();
+    assert!(
+        ConnectionGrant::publish_preview_owners(&[member(0), member(1), member(2)], || ()).is_err()
+    );
+    assert!(ConnectionGrant::publish_preview_owners(&[member(0), member(1)], || ()).is_ok());
+    drop(leases);
+    fixture.finish().await;
+}

@@ -44,6 +44,12 @@ pub(super) struct ActiveHelper {
     pub(super) live: Arc<RunSendGate>,
 }
 
+pub(super) struct CurrentHelper<'a, Viewer, Owner> {
+    pub(super) viewer: &'a Viewer,
+    pub(super) owner: &'a Owner,
+    pub(super) active: ActiveHelper,
+}
+
 pub(super) struct Viewers<Owner, HelperOwner>(Vec<Entry<Owner, HelperOwner>>);
 
 impl<Owner, HelperOwner> Default for Viewers<Owner, HelperOwner> {
@@ -113,6 +119,51 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 })
             }
         }
+    }
+
+    pub(super) fn select(
+        &self,
+        now: Instant,
+        target: Target,
+        expected: Option<Uuid>,
+    ) -> Result<Uuid, Failure> {
+        let mut choices = self.0.iter().filter(|entry| {
+            entry.target == target
+                && entry.expires > now
+                && expected.is_none_or(|id| entry.id == id)
+        });
+        let viewer = choices.next().ok_or(Failure::NotFound)?;
+        if choices.next().is_some() {
+            return Err(Failure::ViewerRequired);
+        }
+        Ok(viewer.id)
+    }
+
+    pub(super) fn helper(
+        &self,
+        now: Instant,
+        viewer_id: Uuid,
+    ) -> Option<CurrentHelper<'_, Owner, HelperOwner>> {
+        let entry = self
+            .0
+            .iter()
+            .find(|entry| entry.id == viewer_id && entry.expires > now)?;
+        let binding = entry
+            .helper
+            .as_ref()
+            .filter(|helper| helper.expires > now)?;
+        Some(CurrentHelper {
+            viewer: &entry.owner,
+            owner: &binding.owner,
+            active: ActiveHelper {
+                lease: Lease {
+                    helper_id: binding.id,
+                    viewer_id,
+                },
+                expires: binding.expires.min(entry.expires),
+                live: binding.live.clone(),
+            },
+        })
     }
 
     pub(super) fn owner(&self, id: Uuid, now: Instant) -> Option<(Target, &Owner)> {

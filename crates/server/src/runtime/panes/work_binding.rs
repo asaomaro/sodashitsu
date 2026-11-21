@@ -53,19 +53,23 @@ impl BindingScope {
         second: &super::preview::PreviewConnection,
         effect: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
+        self.publish_preview_owners([first, second], effect)
+    }
+
+    pub(super) fn publish_preview_owners<const N: usize, T>(
+        &self,
+        owners: [&super::preview::PreviewConnection; N],
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
         self.target.with_preview_snapshot(|| {
-            first
-                .grant
-                .publish_pair(
-                    first.actor.as_ref(),
-                    &second.grant,
-                    second.actor.as_ref(),
-                    || {
-                        let _run = self.run.lock_current().ok_or(Failure::Changed)?;
-                        effect()
-                    },
-                )
-                .map_err(crate::runtime::agents::runtime)?
+            ConnectionGrant::publish_preview_owners(
+                &owners.map(|owner| (&owner.grant, owner.actor.as_ref())),
+                || {
+                    let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+                    effect()
+                },
+            )
+            .map_err(crate::runtime::agents::runtime)?
         })
     }
 

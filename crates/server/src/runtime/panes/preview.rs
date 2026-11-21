@@ -5,6 +5,7 @@ use crate::runtime::{
 use sodashitsu_protocol::web_preview::{
     App, Command, Failure, PANE_APPS, Registration, Reply, Selection, State, Target,
     helper::{self, Attached, Lease, Request as HelperRequest},
+    preparations::Request as PreparationRequest,
     viewers::Request as ViewerRequest,
 };
 use std::{sync::Arc, time::Instant};
@@ -12,6 +13,7 @@ use uuid::Uuid;
 
 const SERVER_APPS: usize = 32;
 
+pub(super) mod preparations;
 mod viewers;
 
 pub(in crate::runtime) struct Pending {
@@ -33,8 +35,7 @@ pub(super) struct PreviewConnection {
 impl PreviewConnection {
     fn current(&self) -> bool {
         // The auth memo may be revoked before its logout save and signal finish.
-        self.grant
-            .publish_pair(self.actor.as_ref(), &self.grant, self.actor.as_ref(), || ())
+        super::ConnectionGrant::publish_preview_owners(&[(&self.grant, self.actor.as_ref())], || ())
             .is_ok()
     }
 }
@@ -103,12 +104,11 @@ impl HelperProof {
     ) -> agents::Result<T> {
         self.scope
             .publish_preview_pair(&self.viewer, &self.helper, || {
+                let _assignment = self.live.lock_open().ok_or(agents::Failure::Changed)?;
                 if Instant::now() >= self.expires {
                     return Err(agents::Failure::Changed);
                 }
-                self.live
-                    .while_open(effect)
-                    .ok_or(agents::Failure::Changed)?
+                effect()
             })
     }
 }
@@ -127,6 +127,7 @@ pub(super) struct Registry {
     management_port: u16,
     apps: Vec<App>,
     viewers: viewers::Viewers<ViewerOwner, PreviewConnection>,
+    preparations: preparations::Registry,
 }
 
 impl Registry {
@@ -135,6 +136,7 @@ impl Registry {
             management_port,
             apps: Vec::new(),
             viewers: viewers::Viewers::default(),
+            preparations: preparations::Registry::default(),
         }
     }
 
@@ -146,6 +148,7 @@ impl Registry {
             Command::Stop(selection) => {
                 let index = self.select(target, selection)?;
                 let generation = new_id()?;
+                self.preparations.invalidate_app(selection.id);
                 let app = &mut self.apps[index];
                 app.generation = generation;
                 app.state = State::Stopped;
@@ -153,6 +156,7 @@ impl Registry {
             }
             Command::Remove(selection) => {
                 let index = self.select(target, selection)?;
+                self.preparations.invalidate_app(selection.id);
                 self.apps.remove(index);
                 Ok(Reply::Removed(selection.id))
             }
@@ -228,15 +232,63 @@ impl Registry {
         )))
     }
 
+    pub(super) fn apply_preparation(
+        &mut self,
+        job: preparations::PreparationJob,
+    ) -> preparations::ResultReply {
+        let now = Instant::now();
+        match job.request {
+            PreparationRequest::Prepare(request) => {
+                let index = match self.select(request.target, request.app) {
+                    Ok(index) => index,
+                    Err(error) => return Ok(Err(error)),
+                };
+                let app = &self.apps[index];
+                if app.state != State::Registered {
+                    return Ok(Err(Failure::NotFound));
+                }
+                if app.port.get() == self.management_port {
+                    return Ok(Err(Failure::Invalid));
+                }
+                let viewer = match self.viewers.select(now, request.target, request.viewer_id) {
+                    Ok(viewer) => viewer,
+                    Err(error) => return Ok(Err(error)),
+                };
+                let Some(current) = self.viewers.helper(now, viewer) else {
+                    return Ok(Err(Failure::GatewayUnavailable));
+                };
+                self.preparations.prepare(&job, app.clone(), current)
+            }
+            PreparationRequest::Work(lease) => {
+                let Some(current) = self
+                    .viewers
+                    .helper(now, lease.viewer_id)
+                    .filter(|current| current.active.lease == lease)
+                else {
+                    return Ok(Err(Failure::NotFound));
+                };
+                self.preparations.work(&job, current)
+            }
+            PreparationRequest::Cancel { request_id } => self.preparations.cancel(&job, request_id),
+        }
+    }
+
     pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {
         let now = Instant::now();
         self.viewers
             .retain_current(now, |target, owner| current(target) && owner.current());
         self.viewers.retain_helpers(now, PreviewConnection::current);
+        self.preparations.retain(now);
     }
 
     pub(super) fn retain_current(&mut self, mut current: impl FnMut(Target) -> bool) {
-        self.apps.retain(|app| current(app.target));
+        self.apps.retain(|app| {
+            let live = current(app.target);
+            if !live {
+                self.preparations.invalidate_app(app.id);
+            }
+            live
+        });
     }
 
     fn for_target(&self, target: Target) -> impl Iterator<Item = &App> {
@@ -271,6 +323,7 @@ impl Registry {
             state: State::Registered,
         };
         if let Some(index) = index {
+            self.preparations.invalidate_app(app.id);
             self.apps[index] = app.clone();
         } else {
             self.apps.push(app.clone());

@@ -45,24 +45,43 @@ impl WeakActor {
         Actor(self.0.upgrade()?).with_attachment(publish)
     }
 
-    /// A single peer lock orders both realm leases with physical disconnect.
-    pub(in crate::runtime) fn with_shared_attachment<T>(
-        &self,
-        other: &Self,
+    pub(in crate::runtime) fn owns_terminal_session(&self, session: &Secret) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|actor| actor.role == Role::TerminalClient && &actor.secret == session)
+    }
+
+    /// Hold one physical peer through publication. Realm aliases share the
+    /// same close watch and must only borrow it once.
+    pub(in crate::runtime) fn with_shared_attachments<T>(
+        owners: &[&Self],
         publish: impl FnOnce() -> T,
     ) -> Option<T> {
-        let first = self.0.upgrade()?;
-        let second = other.0.upgrade()?;
-        if Arc::ptr_eq(&first, &second) {
-            return Actor(first).with_attachment(publish);
-        }
-        if !first.peer.same_connection(&second.peer) {
-            return None;
+        let (first, others) = owners.split_first()?;
+        let first = first.0.upgrade()?;
+        let mut actors = Vec::with_capacity(others.len() + 1);
+        for owner in others {
+            let actor = owner.0.upgrade()?;
+            if !first.peer.same_connection(&actor.peer) {
+                return None;
+            }
+            if !Arc::ptr_eq(&first, &actor)
+                && !actors.iter().any(|other| Arc::ptr_eq(other, &actor))
+            {
+                actors.push(actor);
+            }
         }
         Actor(first)
             .with_attachment(|| {
-                let closed = second.closed.borrow();
-                (!*closed && !second.sealed.load(Ordering::Acquire)).then(publish)
+                let closed: Vec<_> = actors.iter().map(|actor| actor.closed.borrow()).collect();
+                if actors
+                    .iter()
+                    .zip(&closed)
+                    .any(|(actor, closed)| **closed || actor.sealed.load(Ordering::Acquire))
+                {
+                    return None;
+                }
+                Some(publish())
             })
             .flatten()
     }
