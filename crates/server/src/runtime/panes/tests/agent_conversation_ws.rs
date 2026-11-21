@@ -340,3 +340,79 @@ async fn current_conversation_socket_shutdown_joins_the_record_worker() {
     release.send(()).unwrap();
     timeout(QUICK, stopped).await.unwrap().unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copilot_conversation_rechecks_the_report_after_encoding_and_binds_cursor_to_file() {
+    let f = AgentHttpFixture::new().await;
+    let record = |session, text| {
+        let path = f.root.join(".copilot/session-state").join(session);
+        fs::create_dir_all(&path).unwrap();
+        let header = json!({"type":"session.start","data":{"sessionId":session}});
+        let message = json!({"type":"user.message","data":{"content":text}});
+        let name = path.join("events.jsonl");
+        fs::write(&name, format!("{header}\n{message}\n")).unwrap();
+        name
+    };
+    let _ = record(COPILOT_A, "old Copilot conversation");
+    let now = record(COPILOT_B, "current Copilot conversation");
+    let shared = &f.server.shared;
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(COPILOT_A).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    let params = |session| json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"copilot","session_id":session});
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let gate = shared.agent_usage.publication_fixture();
+    let pending = socket.send_call(METHOD, Some(params(COPILOT_A))).await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    invocation.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(COPILOT_B).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    gate.resume.notify_one();
+    rejected(socket.reply(pending).await, "agent_changed");
+
+    let next = socket.call(METHOD, Some(params(COPILOT_B))).await;
+    assert_eq!(
+        next["result"]["messages"][0]["text"],
+        "current Copilot conversation"
+    );
+    assert_eq!(next["result"]["kind"], "copilot");
+    let mut old_cursor = params(COPILOT_B);
+    old_cursor["cursor"] = next["result"]["end"].clone();
+    let replacement = now.with_file_name("replacement.jsonl");
+    let other_header = json!({"type":"session.start","data":{"sessionId":COPILOT_C}});
+    let other_row =
+        json!({"type":"user.message","data":{"content":"other--- Copilot conversation + more"}});
+    fs::write(&replacement, format!("{other_header}\n{other_row}\n")).unwrap();
+    fs::rename(replacement, now).unwrap();
+    rejected(socket.call(METHOD, Some(old_cursor)).await, "agent_changed");
+    rejected(
+        socket.call(METHOD, Some(params(COPILOT_B))).await,
+        "agent_not_found",
+    );
+    rejected(
+        socket
+            .call("work_export_start", Some(params(COPILOT_B)))
+            .await,
+        "invalid_request",
+    );
+    let mut forged = params(COPILOT_B);
+    forged["kind"] = json!("codex");
+    rejected(
+        socket.call("work_export_start", Some(forged)).await,
+        "agent_changed",
+    );
+    socket.close().await;
+    f.finish().await;
+}

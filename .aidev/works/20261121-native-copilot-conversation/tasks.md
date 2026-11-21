@@ -28,7 +28,7 @@
       依存: T1
       AC: AC2, AC3
       点検: 固定版の `session.start` と本文から101件を作り、各role、本文、時刻とページ位置を照合する。1ページ目は1〜100番で `next=end` のoffsetが100番の改行直後、2ページ目は101番だけで `next=null`、`end` は101番の改行直後。開始行の1MiB境界、不完全・別ID・不正JSONを分ける。子の位置2種、非文字列、空白だけ、時刻上限と途中行を確認する。専用ルートと既定ルートから各記録を読む。外部へのリンクと別IDでは記録無しで本文を返さない。 `Sources::after_conversation_open_for_test` でFDを固定した後に実ファイルを入れ替え、別inodeで旧カーソルを送る場合とともに、変更結果（WSで `agent_changed`）と本文無しを確認する。
-- [ ] T3: 配布CLIとサーバーの通常経路で、現在のCopilot本文と失効を検証する。
+- [x] T3: 配布CLIとサーバーの通常経路で、現在のCopilot本文と失効を検証する。
       対象: `scripts/smoke_agent_conversation.py::{report,open_scope,main}` に倣うCopilotの試験、`scripts/smoke`、`crates/server/src/runtime/panes/tests/agent_conversation_ws.rs` と `Broker::before_publication`、`docs/agent-reports.md`。 [調査 A3・A5](research.md#実装アンカー)
       依存: T1, T2
       AC: AC1, AC2, AC3

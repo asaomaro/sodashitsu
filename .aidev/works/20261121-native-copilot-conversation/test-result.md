@@ -32,3 +32,17 @@ test result: ok. 5 passed; 0 failed; 0 ignored
 test result: ok. 9 passed; 0 failed; 0 ignored
 test source::conversation::copilot_tests::copilot_will_not_follow_links_or_read_replacements_with_a_stale_snapshot ... ok
 ```
+
+## T3の実ペイン・WebSocket・OpenSSH
+
+通常ログインの実ペインで3入力を順に会話A、B、Aへ切り替えた。非UUIDと二値衝突の後もAが保持された。実行を交代し、旧ペイン資格と旧会話を拒否。通常の100件と1件を実バイト位置で比較した。Aの上書きルートとBの既定ルートで同じUUIDの異なる本文を返し、実SSHの物理切断後は旧scopeを拒否した。転送の書き出しを返さず、予約による担当入力の準備が失敗しPTYに文字列が届かなかった。
+
+WS試験は本文エンコード後に報告を変更して、元結果無しの `agent_changed` を確認した。別IDの記録への置換後、旧cursorは `agent_changed`、cursor無しは `agent_not_found`。報告の種類をCodexと偽った既存の転送開始も拒否した。
+
+```text
+ok Copilot local: both official keys, exact 101-message checkpoints, export and PTY input refused
+ok Copilot run change: old credential and old session denied, fresh record returned
+ok Copilot OpenSSH: same UUID in A and B, two real connections, retired scope refused
+test runtime::panes::hub::topology::tests::reports::conversation_ws::copilot_conversation_rechecks_the_report_after_encoding_and_binds_cursor_to_file ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1003 filtered out
+```

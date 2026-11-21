@@ -1,6 +1,6 @@
 # 会話とサブエージェントの報告
 
-Linux で操舵室のペインから起動した Claude Code と Codex は、公式の開始・終了フックを使って会話IDを操舵室へ報告できます。Claude Code は、現在報告されている会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間、通常ログインの HTTP からその実行の報告を確認できます。
+Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLIは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
 
 ## ペインの前面にいるエージェントを確認する
 
@@ -107,6 +107,27 @@ Linuxの操舵室でペインを選び、［担当情報］を開きます。Cla
 }
 ```
 
+### GitHub Copilot CLI
+
+`$COPILOT_HOME/hooks/soda-agent-report.json` に開始フックを登録します。`COPILOT_HOME` を設定していない場合は `~/.copilot/hooks/soda-agent-report.json` です。次はLinuxの例です。
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "sodactl agent report-hook --engine copilot",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
+```
+
+Copilot CLIが渡す `session_id` または `sessionId` を使います。両方がある場合は、同じUUIDの文字列が必要です。開始時に動かす `sodactl` をCopilot CLIから見える `PATH` に入れてください。
+
 ## 追加入力の待機報告
 
 Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約60秒、キー入力やバックグラウンドの担当の稼働がない時に通知が届きます。操舵室は報告から15秒以内に直近の待機を使います。それを過ぎると、現在の会話の報告を候補に、同じ前面の担当と空の入力欄を確認した場合だけ指示を送ります。通常入力の受理、会話の開始・終了、`UserPromptSubmit`、ペイン停止で待機情報を取り消します。Codexでは、同じ会話・turnの `UserPromptSubmit` と公式 `Stop` がそろい、現行runの前面と空の入力欄が確認できると待機候補を使います。`stop_hook_active=true` は同じturnの待機を撤回します。再着信の判定に、同じ会話で最大256のturn IDを保持します。以降はその会話の追加入力を停止します。公式フックの通知本文や会話プロンプトは送信しません。 [Claude Codeの通知](https://code.claude.com/docs/en/hooks#notification) [CodexのStopフック](https://learn.chatgpt.com/docs/hooks#stop)
@@ -141,7 +162,9 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 ### 現在の会話の本文を読む
 
-通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。Claude CodeとCodexに対応します。記録はペインを動かしているサーバーで読みます。
+通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot` です。記録はペインを動かしているサーバーで読みます。
+
+Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT_HOME`、またはサーバーの `$HOME/.copilot` を使います。その下の `session-state/<会話UUID>/events.jsonl` の開始イベントを照合し、現在の主会話の発言を読みます。 `COPILOT_HOME` を使うときは、Copilot CLIとサーバーに同じ場所を設定してください。
 
 返信の `messages` は古い順で、各行は `id`、`role`、`text`、記録にある場合は `at` を持ちます。`next` があるときは、その値を `params.cursor` に入れて次のページを読みます。`next` が `null` になった後で追記を確認するときは、そのページの `end` を `params.cursor` に入れます。書き込み途中の最終行は改行を待ってから返ります。一部を読み飛ばした場合や本文を切り詰めた場合は `partial` が `true` です。
 
