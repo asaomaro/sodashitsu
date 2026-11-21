@@ -1,9 +1,8 @@
 //! Transfer a current conversation through the existing sockets on A and B.
 mod flow;
-mod socket;
 mod target;
 
-use crate::{Failure, client};
+use crate::{Failure, client, ws_client as socket};
 use reqwest::Url;
 use sodashitsu_protocol::pane_invocation::parse_id;
 use std::{
@@ -77,7 +76,7 @@ pub(super) fn run(args: &[OsString]) -> Result<ExitCode, Failure> {
 }
 
 #[cfg(test)]
-async fn fixture_http() -> &'static reqwest::Client {
+pub(super) async fn fixture_http() -> &'static reqwest::Client {
     static HTTP: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
     HTTP.get_or_init(|| async { crate::client::http(None).await.unwrap() })
         .await

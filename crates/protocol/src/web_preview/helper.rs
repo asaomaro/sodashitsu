@@ -8,6 +8,7 @@ pub const ATTACH: &str = "preview_helper_attach";
 pub const RENEW: &str = "preview_helper_renew";
 pub const REQUEST_BYTES: usize = 512;
 pub const RESPONSE_BYTES: usize = 1024;
+pub const ORIGIN_BYTES: usize = 288;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -33,6 +34,57 @@ pub struct Attached {
     pub lease: Lease,
     pub target: Target,
     pub origin: String,
+}
+
+/// Shape of a management WebSocket Origin. The HTTP ingress also checks its
+/// actual URL authority and that it belongs to the admitted connection.
+pub fn origin_text_valid(value: &str) -> bool {
+    let Some((scheme, authority)) = value.split_once("://") else {
+        return false;
+    };
+    value.len() <= ORIGIN_BYTES
+        && matches!(scheme, "http" | "https")
+        && !authority.is_empty()
+        && !authority.ends_with(':')
+        && authority
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".-:[]".contains(&byte))
+}
+
+impl Lease {
+    pub fn parse(params: Value) -> wire::Result<Self> {
+        let Request::Renew(lease) = Request::parse(Method::Renew, params)? else {
+            return Err(wire::Error::InvalidJson);
+        };
+        Ok(lease)
+    }
+}
+
+impl Attached {
+    pub fn parse(response: Value) -> wire::Result<Self> {
+        let Value::Object(mut fields) = response else {
+            return Err(wire::Error::InvalidJson);
+        };
+        let Some(Value::String(origin)) = fields.remove("origin") else {
+            return Err(wire::Error::InvalidJson);
+        };
+        if !origin_text_valid(&origin) {
+            return Err(wire::Error::InvalidJson);
+        }
+        let Some(Value::Object(mut target)) = fields.remove("target") else {
+            return Err(wire::Error::InvalidJson);
+        };
+        let target = if target.len() == 3 {
+            Target::extract(&mut target)?
+        } else {
+            return Err(wire::Error::InvalidJson);
+        };
+        Ok(Self {
+            lease: Lease::parse(Value::Object(fields))?,
+            target,
+            origin,
+        })
+    }
 }
 
 impl Request {
@@ -63,6 +115,40 @@ impl Request {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn helper_ready_requires_the_exact_current_ids_and_a_management_origin() {
+        let lease = Lease {
+            helper_id: Uuid::from_u128(1),
+            viewer_id: Uuid::from_u128(2),
+        };
+        let target = Target {
+            workspace_id: Uuid::from_u128(3),
+            pane_id: Uuid::from_u128(4),
+            run_id: Uuid::from_u128(5),
+        };
+        let ready = Attached {
+            lease,
+            target,
+            origin: "https://[::1]:8443".to_owned(),
+        };
+        let value = json!(ready);
+        assert_eq!(Attached::parse(value.clone()).unwrap(), ready);
+        for origin in [
+            "null",
+            "file://example.test",
+            "https://user@example.test",
+            "https://example.test/",
+            "https://ex ample.test",
+        ] {
+            let mut influenced = value.clone();
+            influenced["origin"] = json!(origin);
+            assert!(Attached::parse(influenced).is_err());
+        }
+        let mut excess = value;
+        excess["target"]["origin"] = json!("https://extra.test");
+        assert!(Attached::parse(excess).is_err());
+    }
 
     #[test]
     fn helper_requests_require_only_canonical_named_ids() {

@@ -63,3 +63,31 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ## T3 · 現在の割当と実WSの送出
 
 Rustの `preview_` 25件が成功した。二つのB realmを実Unix muxの同じ物理peerで使い、別の物理peerは同じ管理Originでも対象表示先を取得できない。Bで確定した更新を別WSで観測した後に物理書き込みを止め、回線終了後に旧応答が送られず、別peerの表示先を保持することを確認した。通常のWSでは、表示元の取消・異常終了・保存待ち中の認証失効とヘルパー自身の正常終了を観測した。Vueのクライアント試験80件とビルドが成功し、操作パネルに更新時点の接続状態を返せる。Rustログは `/tmp/soda-native-preview-helper-t3-r2.log`。
+
+## T4 · 配布CLIの管理WSと応答の検証
+
+正しい登録IDに不正なOriginを含む成功フレームを実TCP WebSocketで返した。実authority検査の追加前は次のように失敗した。
+
+```text
+running 1 test
+test web_preview::helper::tests::helper_rejects_malformed_origin_authority_before_emitting_ready ... FAILED
+
+failures:
+
+---- web_preview::helper::tests::helper_rejects_malformed_origin_authority_before_emitting_ready stdout ----
+
+thread 'web_preview::helper::tests::helper_rejects_malformed_origin_authority_before_emitting_ready' (3483703) panicked at crates/sodactl/src/web_preview/helper.rs:245:13:
+ready was emitted for https://[not-ip]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    web_preview::helper::tests::helper_rejects_malformed_origin_authority_before_emitting_ready
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+
+```
+
+修正後のCLI試験68件が成功した。不正IPv6と不正な形式・範囲のポートを拒否してready行を出さない。初回の応答喪失で0件、更新拒否では最初のready行1件だけ、再送なし。管理WSを共有する既存のhandoffも同じ試験群で成功した。ログは `/tmp/soda-native-preview-helper-t4-r2.log`。

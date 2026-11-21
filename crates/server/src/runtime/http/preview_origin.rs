@@ -4,7 +4,6 @@ use axum::http::HeaderValue;
 
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) const RELAY_HEADER: &str = "soda-preview-origin";
-const MAX_BYTES: usize = 288;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::runtime) struct PreviewOrigin(HeaderValue);
@@ -47,15 +46,7 @@ impl PreviewOrigin {
 
     fn parse(value: HeaderValue) -> Option<Self> {
         let text = value.to_str().ok()?;
-        let (scheme, authority) = text.split_once("://")?;
-        if text.len() > MAX_BYTES
-            || !matches!(scheme, "http" | "https")
-            || authority.is_empty()
-            || authority.ends_with(':')
-            || !authority
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".-:[]".contains(&byte))
-        {
+        if !sodashitsu_protocol::web_preview::helper::origin_text_valid(text) {
             return None;
         }
         let origin = url::Url::parse(text).ok()?;
@@ -104,7 +95,10 @@ mod tests {
             assert!(PreviewOrigin::take_relay(headers).is_err(), "{origin}");
         }
         let mut headers = HeaderMap::new();
-        let long = format!("https://{}.test", "a".repeat(MAX_BYTES));
+        let long = format!(
+            "https://{}.test",
+            "a".repeat(sodashitsu_protocol::web_preview::helper::ORIGIN_BYTES)
+        );
         headers.insert(RELAY_HEADER, HeaderValue::from_str(&long).unwrap());
         assert!(PreviewOrigin::take_relay(&mut headers).is_err());
         headers.append(

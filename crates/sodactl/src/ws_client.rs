@@ -1,4 +1,4 @@
-//! Bounded sequential RPCs over the current terminal WebSocket.
+//! Bounded sequential RPCs over the current management WebSocket.
 use crate::{Failure, client};
 use futures_util::{Sink, SinkExt, StreamExt};
 use reqwest::{RequestBuilder, StatusCode, Upgraded, header};
@@ -11,6 +11,7 @@ use sodashitsu_protocol::{
     },
     json::{self as wire, Limits},
     pane_invocation::parse_id,
+    web_preview::helper as preview_helper,
 };
 use std::{
     borrow::Cow,
@@ -58,11 +59,23 @@ pub(super) enum Method {
     ImportChunk,
     ImportFinish,
     ImportInstall,
+    PreviewAttach,
+    PreviewRenew,
 }
 
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
+            Self::PreviewAttach => (
+                preview_helper::ATTACH,
+                preview_helper::REQUEST_BYTES,
+                preview_helper::RESPONSE_BYTES,
+            ),
+            Self::PreviewRenew => (
+                preview_helper::RENEW,
+                preview_helper::REQUEST_BYTES,
+                preview_helper::RESPONSE_BYTES,
+            ),
             Self::ExportStart => ("work_export_start", SMALL_REQUEST_BYTES, START_REPLY_BYTES),
             Self::ExportRead => ("work_export_read", SMALL_REQUEST_BYTES, CHUNK_REPLY_BYTES),
             Self::ImportStart => (
@@ -296,4 +309,4 @@ fn parse_reply(text: &str, expected: u32, maximum: usize) -> Result<Option<Value
 }
 
 #[cfg(test)]
-pub(in crate::handoff) mod tests;
+pub(super) mod tests;

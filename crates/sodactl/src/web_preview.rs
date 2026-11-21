@@ -2,11 +2,16 @@
 use super::Failure;
 use std::ffi::OsString;
 
+mod helper;
+
 pub(super) fn matches(args: &[OsString]) -> bool {
     args.first().is_some_and(|arg| arg == "preview")
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
+    if matches!(args, [_, action, ..] if action == "helper") {
+        return helper::run(&args[2..]);
+    }
     #[cfg(target_os = "linux")]
     return linux::run(&args[1..]);
     #[cfg(not(target_os = "linux"))]

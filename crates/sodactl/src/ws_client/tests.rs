@@ -9,7 +9,7 @@ use tokio_tungstenite::{
 
 const ID: &str = "11111111-1111-4111-8111-111111111111";
 
-pub(in crate::handoff) async fn pair<Fut: Future<Output = ()> + Send + 'static>(
+pub(crate) async fn pair<Fut: Future<Output = ()> + Send + 'static>(
     protocol: bool,
     welcome: Value,
     body: impl FnOnce(WebSocketStream<TcpStream>) -> Fut + Send + 'static,
@@ -42,14 +42,14 @@ pub(in crate::handoff) async fn pair<Fut: Future<Output = ()> + Send + 'static>(
             .ok();
         body(ws).await;
     });
-    let request = super::super::fixture_http()
+    let request = crate::handoff::fixture_http()
         .await
         .get(format!("{origin}/api/v1/ws"))
         .header(header::COOKIE, "soda_rust_session=fixture");
     (Socket::connect(request, &origin).await, server)
 }
 
-pub(in crate::handoff) fn welcome() -> Value {
+pub(crate) fn welcome() -> Value {
     json!({"event":"welcome","connection_id":ID})
 }
 
