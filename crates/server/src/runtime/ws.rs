@@ -27,6 +27,8 @@ mod history;
 #[cfg(target_os = "linux")]
 mod questions;
 #[cfg(target_os = "linux")]
+mod transfer;
+#[cfg(target_os = "linux")]
 pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
 
 pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
@@ -84,6 +86,10 @@ enum Method {
     AgentSessions,
     #[cfg(target_os = "linux")]
     AgentResume,
+    #[cfg(target_os = "linux")]
+    WorkExportStart,
+    #[cfg(target_os = "linux")]
+    WorkExportRead,
     PaneSubscribe,
     PaneUnsubscribe,
     Ping,
@@ -242,6 +248,22 @@ type HistoryReply = ();
 async fn next_history(_pending: &mut Option<HistoryPending>) -> HistoryReply {
     #[cfg(target_os = "linux")]
     return history::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type TransferPending = transfer::Pending;
+#[cfg(not(target_os = "linux"))]
+type TransferPending = ();
+#[cfg(target_os = "linux")]
+type TransferReply = transfer::Reply;
+#[cfg(not(target_os = "linux"))]
+type TransferReply = ();
+
+async fn next_transfer(_pending: &mut Option<TransferPending>) -> TransferReply {
+    #[cfg(target_os = "linux")]
+    return transfer::next(_pending).await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -564,6 +586,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
     let mut history: Option<HistoryPending> = None;
+    let mut transfer: Option<TransferPending> = None;
+    #[cfg(target_os = "linux")]
+    let mut transfer_reads = Window::new();
     let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
     let mut cursor = 0;
@@ -587,6 +612,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
         Questions(bool),
         Conversation(ConversationReply),
         History(HistoryReply),
+        Transfer(TransferReply),
         Schedules(Option<u64>),
         Idle,
         AckTimeout,
@@ -659,6 +685,7 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
                 value=next_history(&mut history)=>Event::History(value),
+                value=next_transfer(&mut transfer)=>Event::Transfer(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
             }}=>event,
         };
@@ -703,6 +730,18 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     .is_err()
                 {
                     break;
+                }
+            }
+            Event::Transfer(_reply) => {
+                #[cfg(target_os = "linux")]
+                if transfer::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    // Close can flush a protected frame queued before revocation.
+                    // Drop the transport without another write in this path.
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
                 }
             }
             Event::Questions(_changed) =>
@@ -795,6 +834,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         drop(questions.take());
                         drop(conversation.take());
                         drop(history.take());
+                        drop(transfer.take());
+                        #[cfg(target_os = "linux")]
+                        shared.work_transfer.owner_left(lease.id());
                         #[cfg(all(test, target_os = "linux"))]
                         shared.questions.before_screen_close().await;
                         // Tungstenite queued the peer's close reply; flush it instead of sending a second close.
@@ -819,6 +861,8 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                     Method::QuestionRespond => questions::RESPOND_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
+                    #[cfg(target_os = "linux")]
+                    Method::WorkExportStart | Method::WorkExportRead => transfer::REQUEST_BYTES,
                     _ => 1024,
                 };
                 #[cfg(target_os = "linux")]
@@ -885,6 +929,34 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
                         code = 1008;
                         break;
                     }
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::WorkExportStart | Method::WorkExportRead
+                ) {
+                    let admitted = if matches!(request.method, Method::WorkExportRead) {
+                        transfer_reads.take(transfer::READS_PER_SECOND)
+                    } else {
+                        rate.take(20)
+                    };
+                    let result = if admitted {
+                        transfer::start(request, &transfer, &shared, &lease)
+                    } else {
+                        Err((request.id, super::agents::Failure::Busy.into()))
+                    };
+                    match result {
+                        Ok(pending) => transfer = Some(pending),
+                        Err((id, error)) => {
+                            if transfer::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
                 }
                 if if matches!(request.method, Method::PaneInput) {
                     !input_rate.take(240)
@@ -1082,6 +1154,9 @@ pub(super) async fn run(mut socket: WebSocket, shared: Arc<Shared>, mut lease: C
     drop(questions.take());
     drop(conversation.take());
     drop(history.take());
+    drop(transfer.take());
+    #[cfg(target_os = "linux")]
+    shared.work_transfer.owner_left(lease.id());
     #[cfg(all(test, target_os = "linux"))]
     shared.questions.before_screen_close().await;
     let _ = tokio::time::timeout(

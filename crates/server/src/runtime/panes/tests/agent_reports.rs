@@ -27,6 +27,8 @@ mod pane_questions;
 mod resume_ws;
 #[path = "subagent_reports.rs"]
 mod subagents;
+#[path = "agent_transfer_ws.rs"]
+mod transfer_ws;
 #[path = "usage_cancellation.rs"]
 mod usage_cancellation;
 #[path = "work_binding_scope.rs"]

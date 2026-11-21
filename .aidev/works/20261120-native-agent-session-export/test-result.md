@@ -35,3 +35,17 @@ Bの検証は実WSを別ソケットに維持し、物理Peerだけを停止し�
 $ CARGO_INCREMENTAL=0 cargo test --offline --locked -p sodashitsu-server --lib transfer_
 test result: ok. 6 passed; 0 failed
 ```
+
+## T4
+
+実WebSocketから開始し、作業中のping、同一接続での一件枠、同じログインの別接続の拒否、複数片とメモ、元ファイル差し替え後の復元、末尾の空の完了を観測した。開始の同期受付前に報告を変えた場合は登録されない。通常ログインを失効させた場合は、他のログインの転送を保持した。
+
+Bでは、物理Peerだけを失効させた場合の受付拒否と、物理Peer・セッションは有効でWSリースだけを失効させた場合の書込み停止を別に試した。後者では、旧実装のClose送信がキュー済みの開始結果を送信することを実WSフレームで再現した。修正後はCloseによる再書込みを行わず、開始メタデータ・データ片のどちらも失効したリースに送らなかった。Aの中継ではBの片が準備された後の選択失効で旧本文を止め、新しい選択で旧IDを拒否した。
+
+```text
+before: queued work_export_start body reached its revoked B socket
+before: left: Number(2), right: 2
+before: FAILED. 0 passed; 1 failed
+$ CARGO_INCREMENTAL=0 cargo test --offline --locked -p sodashitsu-server --lib transfer_
+after: test result: ok. 13 passed; 0 failed
+```

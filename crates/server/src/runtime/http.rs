@@ -749,7 +749,7 @@ async fn websocket(
     let input_bytes = ws::client_message_bytes(&shared);
     #[cfg(target_os = "linux")]
     let write_buffer = if shared.actor.is_some() {
-        // Protected question and conversation replies call start_send under the
+        // Protected replies call start_send under the
         // session and peer guards. Keep one bounded text frame until flush;
         // OwnedIo must be able to recheck the actor during each physical poll.
         ws::FRAME_BYTES + 16

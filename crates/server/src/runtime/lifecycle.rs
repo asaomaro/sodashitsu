@@ -103,6 +103,12 @@ impl Clients {
     pub(in crate::runtime) fn hold_revocations_for_test(&self) -> impl Drop + '_ {
         self.state.lock().unwrap()
     }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn cancel_connection_for_test(&self, id: Uuid) {
+        let state = self.state.lock().unwrap();
+        state.clients.get(&id).unwrap().cancelled.send_replace(true);
+    }
+
     pub fn new() -> Arc<Self> {
         let (status, _) = watch::channel(Status::Running);
         let (revocations, _) = watch::channel(());

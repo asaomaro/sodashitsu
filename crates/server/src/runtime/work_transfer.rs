@@ -38,6 +38,7 @@ const LIFETIME: Duration = Duration::from_secs(300);
 pub(super) enum Failure {
     Agent(agents::Failure),
     TimedOut,
+    Transport,
 }
 impl From<agents::Failure> for Failure {
     fn from(e: agents::Failure) -> Self {
@@ -147,6 +148,19 @@ pub(super) struct Expiry {
     expires: Instant,
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(in crate::runtime) enum WireStage {
+    Acceptance,
+    Flush,
+}
+
+#[cfg(test)]
+type WirePause = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
 pub(super) struct Broker {
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
@@ -155,6 +169,8 @@ pub(super) struct Broker {
     transfers: Mutex<BTreeMap<Uuid, Registered>>,
     #[cfg(test)]
     pause_read: Mutex<Option<tests::Pause>>,
+    #[cfg(test)]
+    pause_wire: Mutex<[Option<WirePause>; 2]>,
 }
 
 impl Broker {
@@ -168,12 +184,41 @@ impl Broker {
             transfers: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
             pause_read: Mutex::new(None),
+            #[cfg(test)]
+            pause_wire: Mutex::new([None, None]),
         })
     }
 
     #[cfg(test)]
     pub(in crate::runtime) fn available_for_test(&self) -> usize {
         self.slots.available_permits()
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_wire_for_test(
+        &self,
+        stage: WireStage,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, observed) = tokio::sync::oneshot::channel();
+        let (proceed, release) = tokio::sync::oneshot::channel();
+        assert!(
+            self.pause_wire.lock().unwrap()[stage as usize]
+                .replace((entered, release))
+                .is_none()
+        );
+        (observed, proceed)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) async fn before_wire_for_test(&self, stage: WireStage) {
+        let pause = self.pause_wire.lock().unwrap()[stage as usize].take();
+        if let Some((entered, release)) = pause {
+            let _ = entered.send(());
+            let _ = release.await;
+        }
     }
 
     pub(super) async fn drain(&self) -> super::Result<()> {

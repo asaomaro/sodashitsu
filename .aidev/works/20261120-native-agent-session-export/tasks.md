@@ -21,7 +21,7 @@
       依存: T2
       AC: AC2, AC3
       点検: 取消・期限・寿命を独立点検。開始10秒の期限をまたいで実I/Oを止め、IDが登録されず、回収まで枠が戻らず、回収後に開始できること。別の開始で実I/Oを止めたまま切断し、5件目の開始が拒否されても既存IDの片は取得でき、物理回収後に5件目を新たに開始できること。別リースで同じIDを使えないこと、匿名FDを外部から見つけられないこと、要求の4秒が先・転送の5分が先を異なる結果で観測する。
-- [ ] T4: 通常WSと選択中のSSHを通し、現在報告・物理接続と返信受付に登録を結ぶ。
+- [x] T4: 通常WSと選択中のSSHを通し、現在報告・物理接続と返信受付に登録を結ぶ。
       対象: `runtime/ws.rs`、`runtime/ws/{conversation.rs,history.rs}` と新しいWS運搬、`BindingScope::publish_report`、`ConnectionGrant`、`machines/proxy/websocket.rs`。 [同期公開](design.md#同期受付と回収)
       依存: T1, T3
       AC: AC1, AC2, AC3, AC4

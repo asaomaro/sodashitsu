@@ -1,0 +1,227 @@
+//! Move owned export replies through the current authenticated WebSocket.
+use super::*;
+use crate::runtime::{
+    agents::{self, Failure as AgentFailure},
+    bridge::realm::Actor,
+    panes::BindingScope,
+    work_transfer::{self, Failure, Owner, Part, Prepared},
+};
+use sodashitsu_machines::control::Role;
+use sodashitsu_protocol::agent_transfer::{Read, Start};
+use tokio::{sync::oneshot, time::Instant as TransferInstant};
+
+pub(super) const REQUEST_BYTES: usize = 2048;
+pub(super) const READS_PER_SECOND: u32 = 64;
+
+type Result<T> = std::result::Result<T, Failure>;
+
+pub(super) struct Pending {
+    id: u32,
+    receive: oneshot::Receiver<Result<Ready>>,
+}
+
+pub(super) struct Reply {
+    id: u32,
+    output: Result<Ready>,
+}
+
+enum Delivery {
+    Start(Prepared, BindingScope),
+    Read(Part),
+}
+
+struct Ready {
+    deadline: TransferInstant,
+    owner: Owner,
+    delivery: Delivery,
+    encoded: String,
+}
+
+enum Action {
+    Start(Start),
+    Read(Read),
+}
+
+pub(super) fn start(
+    request: Request,
+    pending: &Option<Pending>,
+    shared: &Arc<Shared>,
+    lease: &ClientLease,
+) -> std::result::Result<Pending, (u32, Failure)> {
+    let id = request.id;
+    if shared
+        .actor
+        .as_ref()
+        .is_some_and(|actor| actor.role() != Role::TerminalClient)
+    {
+        return Err((id, AgentFailure::Unauthorized.into()));
+    }
+    if pending.is_some() {
+        return Err((id, AgentFailure::Busy.into()));
+    }
+    let params = request
+        .params
+        .ok_or((id, Failure::from(AgentFailure::Invalid)))?;
+    let now = TransferInstant::now();
+    let (action, deadline) = match request.method {
+        Method::WorkExportStart => (
+            Action::Start(
+                Start::parse(params).map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
+            ),
+            now + work_transfer::START_TIME,
+        ),
+        Method::WorkExportRead => (
+            Action::Read(
+                Read::parse(params).map_err(|_| (id, Failure::from(AgentFailure::Invalid)))?,
+            ),
+            now + work_transfer::READ_TIME,
+        ),
+        _ => return Err((id, Failure::from(AgentFailure::Invalid))),
+    };
+    let grant = lease
+        .grant(&shared.auth)
+        .map_err(|error| (id, Failure::from(agents::runtime(error))))?;
+    let owner = Owner::new(grant, shared.actor.as_ref().map(Actor::downgrade));
+    let credential = lease.secret();
+    let shared = shared.clone();
+    let (mut send, receive) = oneshot::channel();
+    tokio::spawn(async move {
+        let work = async {
+            let (delivery, encoded) = match action {
+                Action::Start(start) => {
+                    let caller = shared.agents.caller(credential)?;
+                    let target = sodashitsu_agent_observation::Request::new(
+                        start.workspace_id,
+                        start.pane_id,
+                        start.run_id,
+                    )
+                    .map_err(|_| AgentFailure::Invalid)?;
+                    let target = shared.agents.bind(caller, target)?;
+                    let scope = shared
+                        .panes
+                        .conversation_scope(target, shared.actor.as_ref())
+                        .await?;
+                    let prepared = shared
+                        .work_transfer
+                        .prepare(
+                            &owner,
+                            &scope,
+                            start,
+                            shared.agent_usage.sources(),
+                            deadline,
+                        )
+                        .await?;
+                    let encoded = prepared.encode(id)?;
+                    (Delivery::Start(prepared, scope), encoded)
+                }
+                Action::Read(read) => {
+                    let part = shared.work_transfer.read(&owner, &read, deadline).await?;
+                    let encoded = part.encode(id, &read)?;
+                    (Delivery::Read(part), encoded)
+                }
+            };
+            Ok(Ready {
+                deadline,
+                owner,
+                delivery,
+                encoded,
+            })
+        };
+        let result = tokio::select! { biased;
+            _ = send.closed() => return,
+            result = work => result,
+        };
+        let _ = send.send(result);
+    });
+    Ok(Pending { id, receive })
+}
+
+pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
+    if let Some(pending) = slot.as_mut() {
+        let id = pending.id;
+        let output = (&mut pending.receive)
+            .await
+            .unwrap_or(Err(AgentFailure::Internal.into()));
+        slot.take();
+        return Reply { id, output };
+    }
+    std::future::pending().await
+}
+
+pub(super) async fn deliver(
+    reply: Reply,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> std::result::Result<(), ()> {
+    let Ready {
+        deadline,
+        owner,
+        delivery,
+        encoded,
+    } = match reply.output {
+        Ok(ready) => ready,
+        Err(error) => return reject(reply.id, error, socket, shared, lease).await,
+    };
+    wait_writer(socket, lease).await?;
+    #[cfg(test)]
+    shared
+        .work_transfer
+        .before_wire_for_test(work_transfer::WireStage::Acceptance)
+        .await;
+    let send = || {
+        Pin::new(&mut *socket)
+            .start_send(Message::Text(encoded.into()))
+            .map_err(|_| Failure::Transport)
+    };
+    let broker = &shared.work_transfer;
+    let result = match delivery {
+        Delivery::Start(prepared, scope) => {
+            let outcome = scope.publish_report(owner.connection(), owner.attachment(), || {
+                Ok(broker.register(owner.id(), &prepared, deadline, send))
+            });
+            outcome
+                .map_err(Failure::from)
+                .and_then(|result| result)
+                .map(|expiry| {
+                    broker.watch(&owner, expiry);
+                })
+        }
+        Delivery::Read(part) => {
+            owner.publish(|| broker.publish_part(owner.id(), &part, deadline, send))
+        }
+    };
+    match result {
+        Ok(()) => {
+            #[cfg(test)]
+            broker
+                .before_wire_for_test(work_transfer::WireStage::Flush)
+                .await;
+            flush(socket, lease).await
+        }
+        Err(error) => reject(reply.id, error, socket, shared, lease).await,
+    }
+}
+
+pub(super) async fn reject(
+    id: u32,
+    failure: Failure,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> std::result::Result<(), ()> {
+    match failure {
+        Failure::Agent(error) => conversation::reject(id, error, socket, shared, lease).await,
+        Failure::Transport => Err(()),
+        Failure::TimedOut => {
+            json_send(
+                socket,
+                shared,
+                lease,
+                &json!({"id":id,"error":{"code":"transfer_timeout"}}),
+                FRAME_BYTES,
+            )
+            .await
+        }
+    }
+}
