@@ -48,6 +48,7 @@ smokeCommands:
   - ./scripts/smoke --agent-usage
   - ./scripts/smoke --agent-conversation
   - ./scripts/smoke --agent-session-history
+  - ./scripts/smoke --agent-session-export
   - ./scripts/smoke --operator-requests
   - ./scripts/smoke --operator-launch
   - ./scripts/smoke --pane-questions

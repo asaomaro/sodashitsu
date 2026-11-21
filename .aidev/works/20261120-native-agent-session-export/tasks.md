@@ -26,7 +26,7 @@
       依存: T1, T3
       AC: AC1, AC2, AC3, AC4
       点検: WSと物理アタッチを独立点検。通常の二つのWSで復元・拒否を確認する。報告変更を試す。開始の同期受付に失敗すると当該の開始IDだけを戻し、受付後のフラッシュ失敗では当該WSを閉じてその接続の転送をすべて戻す。片を整形した後の送信直前に接続を失効させ、旧本文が届かないことを観測する。Bの最終受け付けとAの復路をそれぞれ止め、切断と旧ID・新規IDを検証する。各片を実通信で読み、pingと既存の小さい要求を確認する。
-- [ ] T5: API手順と隔離OpenSSHの配布版smokeを追加する。
+- [x] T5: API手順と隔離OpenSSHの配布版smokeを追加する。
       対象: `docs/agent-reports.md`、`scripts/smoke`、専用のOpenSSH fixture、`.aidev/config.yml`。
       依存: T4
       AC: AC1, AC2, AC3, AC4
