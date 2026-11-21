@@ -10,7 +10,7 @@
 
 ## タスク
 
-- [ ] T1 · 表示先の型、専用の有限状態、更新と期限を実装する。
+- [x] T1 · 表示先の型、専用の有限状態、更新と期限を実装する。
       対象は `crates/protocol/src/web_preview.rs` と `crates/server/src/runtime/panes/preview.rs`。 [固定版のアンカーA1](research.md#実装アンカー)
       依存: なし
       AC: AC2

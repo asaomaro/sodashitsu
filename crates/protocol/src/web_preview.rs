@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use std::num::NonZeroU16;
 use uuid::Uuid;
 
+pub mod viewers;
+
 pub const PANE_APPS: usize = 8;
 pub const PANE_REPLY_BYTES: usize = 8192;
 const NAME_UNITS: usize = 80;
@@ -17,6 +19,22 @@ pub struct Target {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
     pub run_id: Uuid,
+}
+
+impl Target {
+    fn extract(fields: &mut serde_json::Map<String, Value>) -> wire::Result<Self> {
+        let mut id = |field| {
+            fields
+                .remove(field)
+                .and_then(|value| parse_id(value.as_str()?))
+                .ok_or(wire::Error::InvalidJson)
+        };
+        Ok(Self {
+            workspace_id: id("workspace_id")?,
+            pane_id: id("pane_id")?,
+            run_id: id("run_id")?,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,17 +132,7 @@ impl Command {
         let Value::Object(mut fields) = params else {
             return Err(wire::Error::InvalidJson);
         };
-        let mut id = |field| {
-            fields
-                .remove(field)
-                .and_then(|value| parse_id(value.as_str()?))
-                .ok_or(wire::Error::InvalidJson)
-        };
-        let target = Target {
-            workspace_id: id("workspace_id")?,
-            pane_id: id("pane_id")?,
-            run_id: id("run_id")?,
-        };
+        let target = Target::extract(&mut fields)?;
         Ok((target, Self::parse(method, Value::Object(fields))?))
     }
 
@@ -198,6 +206,7 @@ pub enum Reply {
     App(App),
     List(Vec<App>),
     Removed(Uuid),
+    Viewers(Vec<viewers::Viewer>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +250,7 @@ impl Reply {
             Self::App(app) => json!({"app":app}),
             Self::List(apps) => json!({"apps":apps}),
             Self::Removed(id) => json!({"id":id,"removed":true}),
+            Self::Viewers(viewers) => json!({"viewers":viewers}),
         }
     }
 }

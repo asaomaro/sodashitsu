@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 const SERVER_APPS: usize = 32;
 
+#[cfg(test)]
+mod viewers;
+
 pub(in crate::runtime) struct Pending {
     pub(in crate::runtime) run: super::BindingRun,
     pub(in crate::runtime) result: Result<Reply, Failure>,
