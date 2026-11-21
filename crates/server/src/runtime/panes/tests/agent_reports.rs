@@ -41,6 +41,8 @@ mod preview_fixture_backend;
 mod preview_helper_ws;
 #[path = "preview_preparations.rs"]
 mod preview_preparations;
+#[path = "preview_preparations_ws.rs"]
+mod preview_preparations_ws;
 #[path = "preview_viewers_ws.rs"]
 mod preview_viewers_ws;
 #[path = "preview_ws.rs"]

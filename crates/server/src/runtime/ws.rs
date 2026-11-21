@@ -132,6 +132,12 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewHelperRenew,
     #[cfg(target_os = "linux")]
+    PreviewPrepare,
+    #[cfg(target_os = "linux")]
+    PreviewHelperWork,
+    #[cfg(target_os = "linux")]
+    PreviewCancelPrepare,
+    #[cfg(target_os = "linux")]
     NotificationCurrent,
     #[cfg(target_os = "linux")]
     NotificationState,
@@ -194,9 +200,9 @@ impl Method {
     }
 
     fn preview(&self) -> Option<preview::Method> {
-        use preview::Method::{Candidate, Helper, Viewer};
+        use preview::Method::{Candidate, Helper, Preparation, Viewer};
         use sodashitsu_protocol::web_preview::{
-            Method as Preview, helper, viewers::Method as Viewers,
+            Method as Preview, helper, preparations, viewers::Method as Viewers,
         };
         Some(match self {
             Self::PreviewRegister => Candidate(Preview::Register),
@@ -207,6 +213,9 @@ impl Method {
             Self::PreviewUnwatch => Viewer(Viewers::Unwatch),
             Self::PreviewHelperAttach => Helper(helper::Method::Attach),
             Self::PreviewHelperRenew => Helper(helper::Method::Renew),
+            Self::PreviewPrepare => Preparation(preparations::Method::Prepare),
+            Self::PreviewHelperWork => Preparation(preparations::Method::Work),
+            Self::PreviewCancelPrepare => Preparation(preparations::Method::Cancel),
             _ => return None,
         })
     }
@@ -1186,8 +1195,9 @@ pub(super) async fn run(
                 }
                 #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.preview() {
-                    let started = if matches!(method, preview::Method::Helper(_))
-                        && incoming_bytes > sodashitsu_protocol::web_preview::helper::REQUEST_BYTES
+                    let started = if method
+                        .request_bytes()
+                        .is_some_and(|maximum| incoming_bytes > maximum)
                     {
                         Err((request.id, super::agents::Failure::Invalid))
                     } else {

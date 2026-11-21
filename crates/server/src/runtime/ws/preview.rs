@@ -5,12 +5,12 @@ use crate::runtime::{
     bridge::realm::Actor,
     http::preview_origin::PreviewOrigin,
     lifecycle::RunSendGate,
-    panes::{PreviewAction, PreviewHelperJob, WsPreview},
+    panes::{PreviewAction, PreviewHelperJob, PreviewPreparationJob, WsPreview},
 };
 use serde_json::Value;
 use sodashitsu_protocol::{
     json::{self as wire, Limits},
-    web_preview::{self as preview, Command, PANE_REPLY_BYTES, helper, viewers},
+    web_preview::{self as preview, Command, PANE_REPLY_BYTES, helper, preparations, viewers},
 };
 use tokio::sync::oneshot;
 
@@ -20,6 +20,17 @@ pub(super) enum Method {
     Candidate(preview::Method),
     Viewer(viewers::Method),
     Helper(helper::Method),
+    Preparation(preparations::Method),
+}
+
+impl Method {
+    pub(super) fn request_bytes(&self) -> Option<usize> {
+        match self {
+            Self::Helper(_) => Some(helper::REQUEST_BYTES),
+            Self::Preparation(_) => Some(preparations::REQUEST_BYTES),
+            _ => None,
+        }
+    }
 }
 
 pub(super) struct Pending {
@@ -67,20 +78,10 @@ pub(super) fn start(
     enum Operation {
         Scoped(preview::Target, PreviewAction, agents::Target),
         Helper(helper::Request),
+        Preparation(preparations::Request),
     }
-    let operation = if let Method::Helper(method) = method {
-        Operation::Helper(
-            helper::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
-        )
-    } else {
-        let (target, command) = match method {
-            Method::Candidate(method) => Command::scoped(method, params)
-                .map(|(target, command)| (target, PreviewAction::Candidate(command))),
-            Method::Viewer(method) => viewers::Request::parse(method, params)
-                .map(|request| (request.target, PreviewAction::Viewer(request))),
-            Method::Helper(_) => unreachable!(),
-        }
-        .map_err(|_| (id, Failure::Invalid))?;
+    let scoped = |parsed: wire::Result<(preview::Target, PreviewAction)>| {
+        let (target, command) = parsed.map_err(|_| (id, Failure::Invalid))?;
         let location = sodashitsu_agent_observation::Request::new(
             target.workspace_id,
             target.pane_id,
@@ -95,7 +96,23 @@ pub(super) fn start(
             .agents
             .bind(caller, location)
             .map_err(|error| (id, error))?;
-        Operation::Scoped(target, command, bound)
+        Ok(Operation::Scoped(target, command, bound))
+    };
+    let operation = match method {
+        Method::Candidate(method) => scoped(
+            Command::scoped(method, params)
+                .map(|(target, command)| (target, PreviewAction::Candidate(command))),
+        )?,
+        Method::Viewer(method) => scoped(
+            viewers::Request::parse(method, params)
+                .map(|request| (request.target, PreviewAction::Viewer(request))),
+        )?,
+        Method::Helper(method) => Operation::Helper(
+            helper::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
+        ),
+        Method::Preparation(method) => Operation::Preparation(
+            preparations::Request::parse(method, params).map_err(|_| (id, Failure::Invalid))?,
+        ),
     };
     let connection = lease
         .grant(&shared.auth)
@@ -194,6 +211,45 @@ pub(super) fn start(
                         authority,
                     })
                 }
+                Operation::Preparation(request) => {
+                    #[cfg(test)]
+                    shared
+                        .panes
+                        .pause_preview(
+                            crate::runtime::panes::PreviewTestPoint::BeforeCommit,
+                            Some(&operation_admission),
+                            attachment.as_ref(),
+                            None,
+                        )
+                        .await;
+                    let response = shared
+                        .panes
+                        .preview_preparation(PreviewPreparationJob {
+                            request,
+                            admission: operation_admission,
+                            connection: connection.clone(),
+                            attachment: attachment.clone(),
+                            deadline,
+                        })
+                        .await?;
+                    let (envelope, authority) = match response {
+                        Ok((reply, proof)) => (
+                            json!({"id":id,"result":reply.value()}),
+                            proof.map(|proof| publication::Authority {
+                                scope: proof.scope(),
+                                subject: publication::Subject::PreviewPreparation(proof),
+                                connection,
+                                actor: attachment,
+                                deadline,
+                            }),
+                        ),
+                        Err(error) => (json!({"id":id,"error":{"code":error.code()}}), None),
+                    };
+                    Ok(Prepared {
+                        encoded: encode(&envelope, preparations::RESPONSE_BYTES)?,
+                        authority,
+                    })
+                }
             }
         };
         let result = tokio::select! { biased;
@@ -264,7 +320,7 @@ pub(super) async fn deliver(
                     .or_else(|_| helper::Lease::parse(response))
                     .unwrap()
             });
-        let _ = tokio::time::timeout_at(
+        let suppress_response = tokio::time::timeout_at(
             authority.deadline.into(),
             shared.panes.pause_preview(
                 crate::runtime::panes::PreviewTestPoint::BeforePublication,
@@ -273,10 +329,17 @@ pub(super) async fn deliver(
                 helper_lease,
             ),
         )
-        .await;
+        .await
+        .unwrap_or(false);
+        if suppress_response {
+            return Ok(());
+        }
     }
     wait_writer(socket, lease).await?;
-    let helper = matches!(authority.subject, publication::Subject::PreviewHelper(_));
+    let requires_preview_owners = matches!(
+        authority.subject,
+        publication::Subject::PreviewHelper(_) | publication::Subject::PreviewPreparation(_)
+    );
     match publication::queue(socket, shared, authority, prepared.encoded) {
         Ok(Ok(queued)) => {
             #[cfg(test)]
@@ -292,7 +355,7 @@ pub(super) async fn deliver(
             queued.flush(socket, lease).await
         }
         Ok(Err(_)) => Err(()),
-        Err(_) if helper => Err(()),
+        Err(_) if requires_preview_owners => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
     }
 }

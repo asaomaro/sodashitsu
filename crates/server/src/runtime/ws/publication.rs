@@ -8,7 +8,7 @@ use crate::runtime::{
         stream::MuxStream,
     },
     lifecycle::{ConnectionGrant, RunSendGate},
-    panes::{BindingScope, PreviewHelperProof},
+    panes::{BindingScope, PreviewHelperProof, PreviewPreparationProof},
 };
 use std::{
     sync::{Arc, Mutex, Weak},
@@ -21,6 +21,7 @@ pub(super) enum Subject {
     AgentReport,
     Notice(Weak<RunSendGate>),
     PreviewHelper(PreviewHelperProof),
+    PreviewPreparation(PreviewPreparationProof),
 }
 
 pub(super) struct Authority {
@@ -48,6 +49,7 @@ impl Authority {
                     .publish_report(&self.connection, self.actor.as_ref(), effect)
             }
             Subject::PreviewHelper(proof) => proof.publish(effect),
+            Subject::PreviewPreparation(proof) => proof.publish(effect),
             Subject::Notice(generation) => {
                 let generation = generation.upgrade().ok_or(Failure::Changed)?;
                 self.scope

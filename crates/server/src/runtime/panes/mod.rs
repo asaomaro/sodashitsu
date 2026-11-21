@@ -29,6 +29,7 @@ pub(super) struct PreviewPublication {
     point: PreviewTestPoint,
     pub(super) ready: tokio::sync::Notify,
     pub(super) resume: tokio::sync::Notify,
+    pub(super) suppress_response: std::sync::atomic::AtomicBool,
     pub(super) admission: std::sync::OnceLock<Arc<super::lifecycle::RunSendGate>>,
     pub(super) actor: std::sync::OnceLock<super::bridge::realm::WeakActor>,
     pub(super) helper_lease: std::sync::OnceLock<sodashitsu_protocol::web_preview::helper::Lease>,
@@ -501,6 +502,7 @@ impl Hub {
             point,
             ready: Default::default(),
             resume: Default::default(),
+            suppress_response: Default::default(),
             admission: Default::default(),
             actor: Default::default(),
             helper_lease: Default::default(),
@@ -522,7 +524,7 @@ impl Hub {
         admission: Option<&Arc<super::lifecycle::RunSendGate>>,
         actor: Option<&super::bridge::realm::WeakActor>,
         helper_lease: Option<sodashitsu_protocol::web_preview::helper::Lease>,
-    ) {
+    ) -> bool {
         let fixture = {
             let mut slot = self.preview_publication.lock().unwrap();
             if slot.as_ref().is_some_and(|fixture| fixture.point == point) {
@@ -543,7 +545,11 @@ impl Hub {
             }
             fixture.ready.notify_one();
             fixture.resume.notified().await;
+            return fixture
+                .suppress_response
+                .load(std::sync::atomic::Ordering::Acquire);
         }
+        false
     }
 
     #[cfg(target_os = "linux")]
