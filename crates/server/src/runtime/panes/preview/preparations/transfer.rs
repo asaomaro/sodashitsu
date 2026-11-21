@@ -1,14 +1,19 @@
-//! An authorized HTTP stream follows the same offer through acknowledgement.
+//! An authorized preview stream follows the same offer through acknowledgement.
 use super::{Failure, Instant, Job, Proof, Registry, admission, agents, request_time};
-use sodashitsu_protocol::web_preview::http::Begin;
+use sodashitsu_protocol::web_preview::helper::Lease;
 use std::{num::NonZeroU16, sync::Arc};
 use tokio::{sync::watch, time::sleep_until};
+use uuid::Uuid;
 
-pub(in crate::runtime) type TransferJob = Job<Begin>;
+pub(in crate::runtime) type TransferJob = Job<TransferRequest>;
+
+pub(in crate::runtime) struct TransferRequest {
+    pub(in crate::runtime) lease: Lease,
+    pub(in crate::runtime) request_id: Uuid,
+}
 pub(in crate::runtime) type TransferResult = agents::Result<Result<TransferSource, Failure>>;
 
 pub(in crate::runtime) struct TransferSource {
-    pub(in crate::runtime) request: Begin,
     pub(in crate::runtime) port: NonZeroU16,
     pub(in crate::runtime) origin: String,
     pub(in crate::runtime) authority: Arc<TransferProof>,
@@ -134,7 +139,6 @@ impl Registry {
         });
         match admitted {
             Ok(Ok((port, origin, authority))) => Ok(Ok(TransferSource {
-                request: job.request,
                 port,
                 origin,
                 authority,

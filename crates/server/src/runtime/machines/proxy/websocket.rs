@@ -3,6 +3,7 @@ use crate::runtime::{
     bridge::mux::PhysicalWrite,
     http::preview_origin::{PreviewOrigin, RELAY_HEADER},
     lifecycle::Window,
+    preview_stream::io::HandshakeIo,
     ws::{
         FRAME_BYTES, QUESTION_RESPONSE_BYTES, STATE_BYTES, TRANSFER_PARTS_PER_SECOND,
         large_relay_input,
@@ -185,59 +186,6 @@ async fn websocket(
     }
 }
 
-// The WebSocket library owns HTTP parsing. Limit its pre-upgrade reader
-// independently so an unconfirmed peer cannot buffer a large header block.
-struct HandshakeIo<T> {
-    inner: T,
-    remaining: Option<usize>,
-}
-impl<T: AsyncRead + Unpin> AsyncRead for HandshakeIo<T> {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let Some(remaining) = self.remaining else {
-            return Pin::new(&mut self.inner).poll_read(cx, buf);
-        };
-        if buf.remaining() == 0 {
-            return Poll::Ready(Ok(()));
-        }
-        if remaining == 0 {
-            return Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "machine websocket header budget",
-            )));
-        }
-        let mut chunk = [0u8; 4096];
-        let limit = remaining.min(buf.remaining()).min(chunk.len());
-        let mut limited = ReadBuf::new(&mut chunk[..limit]);
-        match Pin::new(&mut self.inner).poll_read(cx, &mut limited) {
-            Poll::Ready(Ok(())) => {
-                let data = limited.filled();
-                self.remaining = Some(remaining - data.len());
-                buf.put_slice(data);
-                Poll::Ready(Ok(()))
-            }
-            other => other,
-        }
-    }
-}
-impl<T: AsyncWrite + Unpin> AsyncWrite for HandshakeIo<T> {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.inner).poll_write(cx, bytes)
-    }
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_flush(cx)
-    }
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(cx)
-    }
-}
 async fn flush_control<S, M>(
     sink: &mut S,
     authority: &(dyn Fn() -> bool + Send + Sync),
@@ -410,10 +358,7 @@ async fn exchange(
         .max_message_size(Some(STATE_BYTES))
         .max_frame_size(Some(STATE_BYTES));
     let authority = boundary.fence.clone();
-    let io = HandshakeIo {
-        inner: &mut *boundary,
-        remaining: Some(HEADER_BYTES),
-    };
+    let io = HandshakeIo::new(&mut *boundary, HEADER_BYTES);
     let connection = client_async_with_config(request, io, Some(config));
     let (mut remote, response) = tokio::time::timeout_at(deadline, connection)
         .await
@@ -433,7 +378,7 @@ async fn exchange(
     {
         return Err(Error::InvalidInput);
     }
-    remote.get_mut().remaining = None;
+    remote.get_mut().established();
     upgraded.store(true, Ordering::Release);
     let (mut browser_send, mut browser_read) = socket.split();
     let (mut remote_send, mut remote_read) = remote.split();
@@ -789,10 +734,7 @@ mod tests {
     async fn websocket_peer_header_budget_applies_before_native_frames() {
         let (mut peer, stream) = tokio::io::duplex(HEADER_BYTES + 16);
         peer.write_all(&vec![b'x'; HEADER_BYTES + 1]).await.unwrap();
-        let mut bounded = HandshakeIo {
-            inner: stream,
-            remaining: Some(HEADER_BYTES),
-        };
+        let mut bounded = HandshakeIo::new(stream, HEADER_BYTES);
         let mut bytes = vec![];
         let error = tokio::time::timeout(Duration::from_secs(1), bounded.read_to_end(&mut bytes))
             .await
@@ -800,7 +742,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(bytes.len(), HEADER_BYTES);
-        bounded.remaining = None;
+        bounded.established();
         assert_eq!(bounded.read_u8().await.unwrap(), b'x');
     }
     #[tokio::test]

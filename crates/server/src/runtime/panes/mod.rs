@@ -17,7 +17,8 @@ mod preview;
 #[cfg(target_os = "linux")]
 pub(super) use preview::preparations::transfer::{
     TransferJob as PreviewTransferJob, TransferProof as PreviewTransferProof,
-    TransferResult as PreviewTransferResult, TransferSource as PreviewTransferSource,
+    TransferRequest as PreviewTransferRequest, TransferResult as PreviewTransferResult,
+    TransferSource as PreviewTransferSource,
 };
 #[cfg(target_os = "linux")]
 pub(super) use preview::preparations::{
@@ -27,6 +28,9 @@ pub(super) use preview::preparations::{
 #[cfg(target_os = "linux")]
 pub(super) type PreviewHttpJob =
     preview::preparations::Job<sodashitsu_protocol::web_preview::http::Request>;
+#[cfg(target_os = "linux")]
+pub(super) type PreviewSocketJob =
+    preview::preparations::Job<sodashitsu_protocol::web_preview::app_socket::Request>;
 #[cfg(target_os = "linux")]
 pub(super) type PreviewOfferResult =
     preview::preparations::ResultReply<sodashitsu_protocol::web_preview::offers::Reply>;
@@ -343,6 +347,8 @@ pub(super) struct Hub {
     invocation_jobs: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
     preview_http: super::preview_http::Manager,
+    #[cfg(target_os = "linux")]
+    preview_socket: super::preview_socket::Manager,
     #[cfg(all(test, target_os = "linux"))]
     preview_publication: std::sync::Mutex<Option<Arc<PreviewPublication>>>,
     #[cfg(target_os = "linux")]
@@ -436,6 +442,8 @@ impl Hub {
         #[cfg(not(target_os = "linux"))]
         drop(live);
         let future = hub::run(state, receive, live_jobs);
+        #[cfg(target_os = "linux")]
+        let preview_pool = super::preview_stream::Pool::default();
         Ok(Self {
             send,
             #[cfg(target_os = "linux")]
@@ -451,7 +459,9 @@ impl Hub {
             #[cfg(all(test, target_os = "linux"))]
             preview_publication: std::sync::Mutex::new(None),
             #[cfg(target_os = "linux")]
-            preview_http: super::preview_http::Manager::default(),
+            preview_http: super::preview_http::Manager::new(preview_pool.clone()),
+            #[cfg(target_os = "linux")]
+            preview_socket: super::preview_socket::Manager::new(preview_pool),
             #[cfg(target_os = "linux")]
             report_reads: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(all(test, target_os = "linux"))]
@@ -590,7 +600,10 @@ impl Hub {
         match request {
             Request::Begin(request) => match self
                 .preview_transfer(PreviewTransferJob {
-                    request,
+                    request: PreviewTransferRequest {
+                        lease: request.lease,
+                        request_id: request.request_id,
+                    },
                     admission: admission.clone(),
                     connection,
                     attachment,
@@ -598,7 +611,9 @@ impl Hub {
                 })
                 .await?
             {
-                Ok(source) => self.preview_http.begin(source, &admission, deadline),
+                Ok(source) => self
+                    .preview_http
+                    .begin(source, request, &admission, deadline),
                 Err(error) => Ok(Err(error)),
             },
             request => self.preview_http.existing(
@@ -608,6 +623,45 @@ impl Hub {
                 &admission,
                 deadline,
             ),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn preview_socket(
+        &self,
+        job: PreviewSocketJob,
+    ) -> super::preview_socket::ResultReply {
+        use sodashitsu_protocol::web_preview::app_socket::Request;
+        let PreviewSocketJob {
+            request,
+            admission,
+            connection,
+            attachment,
+            deadline,
+        } = job;
+        let attempt = super::preview_stream::io::Operation::new(admission.clone(), deadline);
+        match request {
+            Request::Begin(request) => match self
+                .preview_transfer(PreviewTransferJob {
+                    request: PreviewTransferRequest {
+                        lease: request.lease,
+                        request_id: request.request_id,
+                    },
+                    admission,
+                    connection,
+                    attachment,
+                    deadline,
+                })
+                .await?
+            {
+                Ok(source) => self.preview_socket.begin(source, request, attempt).await,
+                Err(error) => Ok(Err(error)),
+            },
+            request => {
+                self.preview_socket
+                    .existing(request, &connection, attachment.as_ref(), attempt)
+                    .await
+            }
         }
     }
 

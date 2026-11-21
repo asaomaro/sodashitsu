@@ -35,10 +35,13 @@ mod pane_question_socket;
 mod pane_question_ws;
 #[path = "pane_questions.rs"]
 mod pane_questions;
+#[path = "preview_app_socket.rs"]
+mod preview_app_socket;
 #[path = "preview_fixture_backend.rs"]
 mod preview_fixture_backend;
 #[path = "preview_helper_ws.rs"]
 mod preview_helper_ws;
+#[cfg(target_os = "linux")]
 #[path = "preview_http.rs"]
 mod preview_http;
 #[cfg(target_os = "linux")]

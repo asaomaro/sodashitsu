@@ -1,11 +1,12 @@
 //! Bounded HTTP exchanges sponsored by an existing preview offer.
-mod upstream;
+pub(super) mod upstream;
 
 use super::{
     agents,
     bridge::realm::WeakActor,
     lifecycle::{ConnectionGrant, RunSendGate},
-    panes::{PreviewTransferProof, PreviewTransferSource},
+    panes::PreviewTransferSource,
+    preview_stream::{Lifetime, Pool, Publication, Slot, accounted, current_time, expired},
 };
 use axum::body::Bytes;
 use sodashitsu_protocol::web_preview::{Failure, http};
@@ -13,49 +14,24 @@ use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Instant,
 };
-use tokio::{
-    sync::{mpsc, watch},
-    time::sleep_until,
-};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
-const MAX_STREAMS: usize = 64;
-const MAX_OWNER_STREAMS: usize = 24;
-const IDLE: Duration = Duration::from_secs(30);
 const QUEUED: usize = 2;
 
 pub(in crate::runtime) type ResultReply =
     agents::Result<Result<(http::Reply, Option<Publication>), Failure>>;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct Manager {
     streams: Arc<Mutex<BTreeMap<Uuid, Arc<Exchange>>>>,
-}
-
-pub(in crate::runtime) struct Publication {
-    authority: Arc<PreviewTransferProof>,
-    stream: Option<Arc<Exchange>>,
-}
-
-impl Publication {
-    pub(in crate::runtime) fn scope(&self) -> Arc<super::panes::BindingScope> {
-        self.authority.scope()
-    }
-
-    pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
-        match &self.stream {
-            Some(stream) => stream.guard(effect),
-            None => self.authority.publish(effect),
-        }
-    }
+    pool: Pool,
 }
 
 struct Exchange {
-    authority: Arc<PreviewTransferProof>,
-    gate: RunSendGate,
-    expires: watch::Sender<Instant>,
+    lifetime: Arc<Lifetime>,
     control: Mutex<Control>,
 }
 
@@ -84,9 +60,17 @@ enum Effect {
 }
 
 impl Manager {
+    pub(super) fn new(pool: Pool) -> Self {
+        Self {
+            streams: Arc::default(),
+            pool,
+        }
+    }
+
     pub(super) fn begin(
         &self,
         source: PreviewTransferSource,
+        request: http::Begin,
         admission: &RunSendGate,
         deadline: Instant,
     ) -> ResultReply {
@@ -95,19 +79,14 @@ impl Manager {
             let _admission = admission.lock_open().ok_or(agents::Failure::Cancelled)?;
             let now = current_time(deadline)?;
             let mut streams = self.streams.lock().map_err(|_| agents::Failure::Internal)?;
-            if at_capacity(
-                streams.values().map(|stream| stream.authority.owner_id()),
-                authority.owner_id(),
-            ) {
-                return Ok(Err(Failure::Capacity));
-            }
             let id = sodashitsu_domain::new_id().map_err(|_| agents::Failure::Internal)?;
+            let Some(slot) = self.pool.reserve(id, authority.owner_id())? else {
+                return Ok(Err(Failure::Capacity));
+            };
             let (upload, inbound) = mpsc::channel(QUEUED);
             let (outbound, received) = mpsc::channel(QUEUED);
             let stream = Arc::new(Exchange {
-                authority: authority.clone(),
-                gate: RunSendGate::default(),
-                expires: watch::channel(now + IDLE).0,
+                lifetime: Arc::new(Lifetime::new(authority.clone(), now)),
                 control: Mutex::new(Control {
                     upload,
                     received,
@@ -118,18 +97,25 @@ impl Manager {
                 }),
             });
             streams.insert(id, stream.clone());
-            Ok(Ok((id, stream, inbound, outbound)))
+            Ok(Ok((id, stream, slot, inbound, outbound)))
         });
-        let (id, stream, upload, download) = match admitted {
+        let (id, stream, slot, upload, download) = match admitted {
             Ok(Ok(Ok(parts))) => parts,
             Ok(Ok(Err(failure))) => return Ok(Err(failure)),
             Ok(Err(error)) | Err(error) => return expired(error),
         };
-        tokio::spawn(
-            self.clone()
-                .supervise(id, stream.clone(), source, upload, download),
-        );
-        Ok(Ok((http::Reply::Begun(id), Some(stream.publication()))))
+        tokio::spawn(self.clone().supervise(
+            id,
+            stream.clone(),
+            (source, request),
+            slot,
+            upload,
+            download,
+        ));
+        Ok(Ok((
+            http::Reply::Begun(id),
+            Some(Publication::active(stream.lifetime.clone())),
+        )))
     }
 
     pub(super) fn existing(
@@ -153,7 +139,7 @@ impl Manager {
             .get(&id)
             .cloned();
         let Some(stream) = stream else {
-            if matches!(request, http::Request::Cancel { .. }) {
+            if matches!(request, http::Request::Cancel { .. }) && !self.pool.contains(id)? {
                 let result = ConnectionGrant::publish_preview_owners(&[(caller, actor)], || {
                     let _admission = admission.lock_open().ok_or(agents::Failure::Cancelled)?;
                     current_time(deadline)?;
@@ -164,12 +150,12 @@ impl Manager {
             }
             return Ok(Err(Failure::NotFound));
         };
-        if stream.authority.owner_id() != caller.id() {
+        if stream.lifetime.authority.owner_id() != caller.id() {
             return Ok(Err(Failure::NotFound));
         }
-        let result = stream.authority.publish(|| {
+        let result = stream.lifetime.authority.publish(|| {
             let _admission = admission.lock_open().ok_or(agents::Failure::Cancelled)?;
-            let effect = stream.local(|| {
+            let effect = stream.lifetime.local(|| {
                 let now = current_time(deadline)?;
                 let mut control = stream
                     .control
@@ -184,22 +170,18 @@ impl Manager {
                     http::Request::Begin(_) => unreachable!("existing stream operation"),
                 };
                 if matches!(effect, Ok(Effect::Continue(_))) {
-                    stream.expires.send_replace(now + IDLE);
+                    stream.lifetime.touch(now);
                 }
                 Ok(effect)
             })??;
             Ok(match effect {
-                Ok(Effect::Continue(reply)) => Ok((reply, Some(stream.publication()))),
+                Ok(Effect::Continue(reply)) => {
+                    Ok((reply, Some(Publication::active(stream.lifetime.clone()))))
+                }
                 Ok(Effect::Retire(reply)) => {
-                    stream.gate.close();
+                    stream.lifetime.gate.close();
                     reply.map(|reply| match reply {
-                        http::Reply::End => (
-                            reply,
-                            Some(Publication {
-                                authority: stream.authority.clone(),
-                                stream: None,
-                            }),
-                        ),
+                        http::Reply::End => (reply, Some(Publication::terminal(&stream.lifetime))),
                         _ => (reply, None),
                     })
                 }
@@ -216,13 +198,14 @@ impl Manager {
         self,
         id: Uuid,
         stream: Arc<Exchange>,
-        source: PreviewTransferSource,
+        request: (PreviewTransferSource, http::Begin),
+        slot: Slot,
         upload: mpsc::Receiver<Upload>,
         download: mpsc::Sender<Download>,
     ) {
         let result = tokio::select! { biased;
-            _ = stream.ended() => None,
-            result = upstream::run(source, stream.clone(), upload, download) => Some(result),
+            _ = stream.lifetime.ended() => None,
+            result = upstream::run(request.0, request.1, stream.lifetime.clone(), upload, download) => Some(result),
         };
         if let Some(result) = result {
             // The HTTP connection future has been dropped. Keep its terminal
@@ -230,129 +213,28 @@ impl Manager {
             if let Ok(mut control) = stream.control.lock() {
                 control.result = Some(result);
             }
-            stream.ended().await;
+            stream.lifetime.ended().await;
         }
-        stream.gate.close();
+        stream.lifetime.gate.close();
         if let Ok(mut streams) = self.streams.lock() {
             streams.remove(&id);
+            drop(slot);
         }
     }
 
     #[cfg(test)]
     pub(super) fn idle_boundary(&self, id: Uuid) -> Instant {
-        let stream = self.streams.lock().unwrap().get(&id).unwrap().clone();
-        let expires = Instant::now() + Duration::from_secs(2);
-        stream.expires.send_replace(expires);
-        assert!(
-            stream
-                .local_at(|| expires - Duration::from_millis(1), || ())
-                .is_ok()
-        );
-        assert!(matches!(
-            stream.local_at(|| expires, || ()),
-            Err(agents::Failure::Changed)
-        ));
-        expires
+        self.streams.lock().unwrap()[&id].lifetime.idle_boundary()
     }
 
     #[cfg(test)]
     pub(super) fn idle_deadline(&self, id: Uuid) -> Instant {
-        *self
-            .streams
-            .lock()
-            .unwrap()
-            .get(&id)
-            .unwrap()
-            .expires
-            .borrow()
+        self.streams.lock().unwrap()[&id].lifetime.idle_deadline()
     }
 
     #[cfg(test)]
     pub(super) fn count(&self) -> usize {
         self.streams.lock().unwrap().len()
-    }
-}
-
-fn accounted(used: u64, next: usize, limit: u64) -> Option<u64> {
-    used.checked_add(next as u64)
-        .filter(|total| *total <= limit)
-}
-
-fn at_capacity(owners: impl Iterator<Item = Uuid>, owner: Uuid) -> bool {
-    let (total, owned) = owners.fold((0, 0), |(total, owned), current| {
-        (total + 1, owned + usize::from(current == owner))
-    });
-    total >= MAX_STREAMS || owned >= MAX_OWNER_STREAMS
-}
-
-fn current_time(deadline: Instant) -> agents::Result<Instant> {
-    let now = Instant::now();
-    if now >= deadline {
-        return Err(agents::Failure::Cancelled);
-    }
-    Ok(now)
-}
-
-fn expired(error: agents::Failure) -> ResultReply {
-    match error {
-        agents::Failure::Changed | agents::Failure::Unauthorized => Ok(Err(Failure::NotFound)),
-        error => Err(error),
-    }
-}
-
-impl Exchange {
-    fn publication(self: &Arc<Self>) -> Publication {
-        Publication {
-            authority: self.authority.clone(),
-            stream: Some(self.clone()),
-        }
-    }
-
-    fn local<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
-        self.local_at(Instant::now, effect)
-    }
-
-    fn local_at<T>(
-        &self,
-        clock: impl FnOnce() -> Instant,
-        effect: impl FnOnce() -> T,
-    ) -> agents::Result<T> {
-        let _gate = self.gate.lock_open().ok_or(agents::Failure::Changed)?;
-        if clock() >= *self.expires.borrow() {
-            return Err(agents::Failure::Changed);
-        }
-        Ok(effect())
-    }
-
-    fn guard<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
-        self.authority.publish(|| self.local(effect))?
-    }
-
-    async fn ended(&self) {
-        tokio::select! {
-            _ = self.authority.ended() => {},
-            _ = self.gate.ended() => {},
-            _ = self.idle() => {},
-        }
-    }
-
-    async fn idle(&self) {
-        let mut deadline = self.expires.subscribe();
-        loop {
-            let expires = *deadline.borrow_and_update();
-            if Instant::now() >= expires {
-                let closed = self
-                    .gate
-                    .while_open(|| Instant::now() >= *self.expires.borrow());
-                if closed != Some(false) {
-                    return;
-                }
-            }
-            tokio::select! {
-                result = deadline.changed() => if result.is_err() { return; },
-                _ = sleep_until(expires.into()) => {},
-            }
-        }
     }
 }
 
@@ -411,19 +293,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_http_size_and_slot_accounting_checks_the_exact_boundaries() {
-        let owner = Uuid::from_u128(1);
-        let others = || (2..=MAX_STREAMS as u128 + 1).map(Uuid::from_u128);
-        assert!(!at_capacity(others().take(MAX_STREAMS - 1), owner));
-        assert!(at_capacity(others(), owner));
-        assert!(!at_capacity(
-            std::iter::repeat_n(owner, MAX_OWNER_STREAMS - 1),
-            owner
-        ));
-        assert!(at_capacity(
-            std::iter::repeat_n(owner, MAX_OWNER_STREAMS),
-            owner
-        ));
+    fn preview_http_upload_and_download_accounting_checks_the_exact_boundaries() {
         for limit in [http::UPLOAD_BYTES, http::DOWNLOAD_BYTES] {
             assert_eq!(accounted(limit - 1, 1, limit), Some(limit));
             assert_eq!(accounted(limit, 0, limit), Some(limit));

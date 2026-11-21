@@ -31,6 +31,10 @@ mod panes;
 #[cfg(target_os = "linux")]
 mod preview_http;
 #[cfg(target_os = "linux")]
+mod preview_socket;
+#[cfg(target_os = "linux")]
+mod preview_stream;
+#[cfg(target_os = "linux")]
 mod project_exec;
 #[cfg(target_os = "linux")]
 mod questions;

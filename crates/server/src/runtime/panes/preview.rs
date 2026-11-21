@@ -317,7 +317,7 @@ impl Registry {
         self.preparations.offer(&job, viewer)
     }
 
-    pub(super) fn authorize_http(
+    pub(super) fn authorize_transfer(
         &mut self,
         job: preparations::transfer::TransferJob,
     ) -> preparations::transfer::TransferResult {

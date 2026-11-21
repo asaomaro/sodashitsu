@@ -849,7 +849,7 @@ impl State {
             Job::PreviewTransfer(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();
-                    let _ = reply.send(self.preview.authorize_http(request));
+                    let _ = reply.send(self.preview.authorize_transfer(request));
                 }
             }
             #[cfg(target_os = "linux")]

@@ -23,7 +23,7 @@ pub(super) enum Subject {
     PreviewHelper(PreviewHelperProof),
     PreviewPreparation(PreviewPreparationProof),
     PreviewOffer(PreviewPreparationProof),
-    PreviewHttp(crate::runtime::preview_http::Publication),
+    PreviewHttp(crate::runtime::preview_stream::Publication),
 }
 
 pub(super) struct Authority {
