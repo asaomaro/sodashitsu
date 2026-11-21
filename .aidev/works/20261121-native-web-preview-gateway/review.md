@@ -310,3 +310,7 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 85 filtered out; finished in 0.44s
 
 ```
+
+## 最終レビュー R2
+
+独立コンテキストで `300b4a5c..0bb94f23` を再点検した。開始とデータの待ち行列の分離、通常HTTPの物理期限と枠の回収、SSEの期限切替を確認した。残指摘0件。
