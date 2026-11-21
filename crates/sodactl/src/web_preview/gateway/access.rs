@@ -1,8 +1,10 @@
+use super::navigation;
 use crate::Failure;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hyper::{HeaderMap, Method, Request, StatusCode, header};
 use sodashitsu_protocol::web_preview::{http, offers::Endpoint};
 use std::{
+    collections::VecDeque,
     io,
     net::{Ipv4Addr, Ipv6Addr},
     sync::Mutex,
@@ -11,6 +13,7 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::time::Instant;
 use url::{Host, Url};
+use uuid::Uuid;
 
 pub(super) const BOOTSTRAP: &str = "/.soda-preview/bootstrap";
 pub(super) const AUTHORIZE: &str = "/.soda-preview/authorize";
@@ -19,7 +22,7 @@ pub(super) const AUTHORIZATION_BYTES: usize = 2048;
 pub(super) const LEASE: Duration = Duration::from_secs(30 * 60);
 
 pub(super) enum Route {
-    Bootstrap,
+    Bootstrap { already_authorized: bool },
     Redirect,
     Authorize,
     Http(http::Path),
@@ -44,6 +47,7 @@ pub(super) struct Access {
 struct State {
     closed: bool,
     issued: bool,
+    observed: VecDeque<Uuid>,
 }
 
 impl Access {
@@ -96,6 +100,31 @@ impl Access {
     pub(super) fn close(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.closed = true;
+            state.observed.clear();
+        }
+    }
+
+    pub(super) fn observe_navigation(&self, id: Uuid, cutoff: Option<Instant>) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let now = Instant::now();
+        if self.current(&state, now)
+            && cutoff.is_none_or(|cutoff| now < cutoff)
+            && state.observed.len() < 8
+            && !state.observed.contains(&id)
+        {
+            state.observed.push_back(id);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_navigation(&self) -> Option<Uuid> {
+        let mut state = self.state.lock().ok()?;
+        if self.current(&state, Instant::now()) {
+            state.observed.pop_front()
+        } else {
+            None
         }
     }
 
@@ -132,10 +161,12 @@ impl Access {
         let raw = resource.as_str();
         let authenticated = self.authenticated(headers);
         if raw == BOOTSTRAP && request.method() == Method::GET {
-            return if authenticated {
+            return if authenticated && !navigation::iframe(headers) {
                 Route::Redirect
             } else {
-                Route::Bootstrap
+                Route::Bootstrap {
+                    already_authorized: authenticated,
+                }
             };
         }
         let origin = unique(headers, header::ORIGIN);

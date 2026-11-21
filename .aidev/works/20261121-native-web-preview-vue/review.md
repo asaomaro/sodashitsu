@@ -22,8 +22,60 @@ R1 should 4。上流本文の正常終端と物理書出しの両条件、案件
 
 Architecture R2の残指摘は0件。
 
-## タスク点検ログ
 
 ## Tasks
 
 R1 should 3。読取り完了前の受理拒否と完了後の受理、2xxでもアプリ文書の完了として扱えない応答、非表示・復帰・明示的な閉鎖を同じ上流で照合することを明記した。R2の残指摘は0件。
+
+## タスク点検ログ
+
+- T1 R1 must。Content-Lengthの最後のデータを上流のEndまで保持する。長さ0ではEnd後にヘッダーを送り、破損した終端では完了を記録しない。既存Lengthなしの正常終了も保持する。
+- T1 R1 should。通常HTTPとアプリWSで予約Refererを上流から除外する。iframeのナビゲーションだけを完了候補として扱う。
+
+最後のデータを上流のEndより前に送った出力。
+
+```text
+running 1 test
+test web_preview::gateway::transport::tests::only_a_completed_current_iframe_navigation_reports_its_opaque_id ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::tests::only_a_completed_current_iframe_navigation_reports_its_opaque_id stdout ----
+
+thread 'web_preview::gateway::transport::tests::only_a_completed_current_iframe_navigation_reports_its_opaque_id' (196552) panicked at crates/sodactl/src/web_preview/gateway/transport/tests.rs:471:13:
+assertion `left == right` failed
+  left: None
+ right: Some(00000000-0000-0000-0000-000000000207)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    web_preview::gateway::transport::tests::only_a_completed_current_iframe_navigation_reports_its_opaque_id
+
+```
+
+アプリWSで予約Refererを除外しなかった出力。
+
+```text
+running 1 test
+test web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket ... FAILED
+
+failures:
+
+---- web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket stdout ----
+
+thread 'web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket' (196795) panicked at crates/sodactl/src/web_preview/gateway/transport/tests.rs:81:17:
+assertion failed: params["headers"].get("referer").is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket' (196795) panicked at crates/sodactl/src/web_preview/gateway/transport/tests.rs:167:42:
+called `Result::unwrap()` on an `Err` value: Http(Response { status: 502, version: HTTP/1.1, headers: {"cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-length": "0", "date": "Sat, 21 Nov 2026 20:50:27 GMT"}, body: Some([]) })
+
+
+failures:
+    web_preview::gateway::transport::tests::gateway_forwards_post_early_sse_and_typed_websocket_on_the_same_control_socket
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 87 filtered out; finished in 1.17s
+```
+
+T1 R2の残指摘は0件。CLIの88件と実Chromium・実OpenSSHでの手動ゲートウェイ回帰が通過した。

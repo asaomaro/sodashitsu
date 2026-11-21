@@ -2,7 +2,7 @@
 
 既存のループバック認可と管理レーンを使う。実応答の証明、現行offerへの結線、Vueの操作、実ブラウザーでの確認を同じworkに置く。
 
-- [ ] T1 · 認可と実アプリの読取りを同一ナビゲーションに結び付ける。
+- [x] T1 · 認可と実アプリの読取りを同一ナビゲーションに結び付ける。
       対象: `crates/sodactl/src/web_preview/{gateway.rs,gateway/access.rs,gateway/transport.rs}` / 調査 R2
       依存: なし
       AC: AC1, AC2

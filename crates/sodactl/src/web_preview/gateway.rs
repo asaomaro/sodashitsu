@@ -1,4 +1,5 @@
 mod access;
+mod navigation;
 mod transport;
 
 pub(super) use access::valid_parent;
@@ -15,6 +16,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
+use navigation::Navigation;
 use sodashitsu_protocol::web_preview::{http, offers::Endpoint};
 use std::{
     future::Future,
@@ -67,6 +69,7 @@ pub(super) struct AppContext {
     stop: watch::Receiver<bool>,
     permit: OwnedSemaphorePermit,
     deadline: watch::Sender<Option<Instant>>,
+    navigation: Arc<Navigation>,
 }
 
 impl Gateway {
@@ -146,11 +149,13 @@ async fn serve(
             continue;
         };
         let (deadline, watch_deadline) = watch::channel(None);
+        let navigation = Arc::new(Navigation::default());
         let io = GuardedSocket {
             socket,
             access: access.clone(),
             _permit: permit,
             deadline: watch_deadline.clone(),
+            navigation: navigation.clone(),
         };
         let closed = closed.clone();
         let app = app.clone();
@@ -165,6 +170,7 @@ async fn serve(
                     app.as_ref(),
                     &requests,
                     deadline.clone(),
+                    navigation.clone(),
                 );
                 async { Ok::<_, std::convert::Infallible>(handled.await) }
             });
@@ -173,11 +179,14 @@ async fn serve(
             conn.timer(TokioTimer::new())
                 .header_read_timeout(Duration::from_secs(10))
                 .max_buf_size(HEADER_LIMIT);
-            tokio::select! {
+            let finished = tokio::select! {
                 biased;
-                _ = cancelled(&mut cancelled_socket) => {}
-                _ = elapsed(watch_deadline) => {}
-                _ = conn.serve_connection(TokioIo::new(io), service).with_upgrades() => {}
+                _ = cancelled(&mut cancelled_socket) => false,
+                _ = elapsed(watch_deadline) => false,
+                result = conn.serve_connection(TokioIo::new(io), service).with_upgrades() => result.is_ok(),
+            };
+            if finished && let Some(id) = navigation.completed() {
+                access.observe_navigation(id, *deadline.borrow());
             }
         });
     }
@@ -215,9 +224,12 @@ async fn handle(
     app: &impl App,
     requests: &Arc<Semaphore>,
     deadline: watch::Sender<Option<Instant>>,
+    navigation: Arc<Navigation>,
 ) -> Reply {
     let route = match access.route(&request) {
-        Route::Bootstrap => return bootstrap(access.parent()),
+        Route::Bootstrap { already_authorized } => {
+            return bootstrap(access.parent(), already_authorized);
+        }
         Route::Redirect => {
             let mut reply = local(StatusCode::SEE_OTHER, Bytes::new());
             reply
@@ -241,6 +253,7 @@ async fn handle(
             stop,
             permit,
             deadline,
+            navigation,
         },
     )
     .await
@@ -267,7 +280,7 @@ async fn authorize(mut body: Incoming, access: &Access) -> Reply {
     reply
 }
 
-fn bootstrap(parent: &str) -> Reply {
+fn bootstrap(parent: &str, already_authorized: bool) -> Reply {
     let Ok(nonce) = access::random_value::<16>() else {
         return local(StatusCode::INTERNAL_SERVER_ERROR, Bytes::new());
     };
@@ -277,23 +290,28 @@ fn bootstrap(parent: &str) -> Reply {
     let Ok(policy) = header::HeaderValue::from_str(&policy) else {
         return local(StatusCode::INTERNAL_SERVER_ERROR, Bytes::new());
     };
+    let Ok(parent_origin) = serde_json::to_string(parent) else {
+        return local(StatusCode::INTERNAL_SERVER_ERROR, Bytes::new());
+    };
     let html = format!(
         concat!(
             "<!doctype html><meta charset=\"utf-8\"><p id=\"state\">Connecting preview…</p>",
-            "<script nonce=\"{nonce}\">",
-            "const ticket = location.hash.slice(1);",
-            "history.replaceState(null, '', location.pathname);",
-            "fetch('./authorize', {{method: 'POST', headers: {{'Content-Type': 'text/plain'}}, body: ticket}})",
-            ".then(response => {{if (!response.ok) throw Error(); location.replace('/');}})",
-            ".catch(() => {{document.getElementById('state').textContent = 'Preview authorization failed. Start a new preview session.';}});",
-            "</script>"
+            "<script nonce=\"{nonce}\">const parentOrigin = {parent_origin};",
+            "const alreadyAuthorized = {already_authorized};{script}</script>"
         ),
-        nonce = nonce
+        nonce = nonce,
+        parent_origin = parent_origin,
+        already_authorized = already_authorized,
+        script = include_str!("gateway/bootstrap.js"),
     );
     let mut response = local(StatusCode::OK, html.into());
     response
         .headers_mut()
         .insert(header::CONTENT_SECURITY_POLICY, policy);
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("same-origin"),
+    );
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("text/html; charset=utf-8"),
@@ -331,6 +349,7 @@ struct GuardedSocket {
     access: Arc<Access>,
     _permit: OwnedSemaphorePermit,
     deadline: watch::Receiver<Option<Instant>>,
+    navigation: Arc<Navigation>,
 }
 
 fn closed_io<T>() -> Poll<io::Result<T>> {
@@ -375,13 +394,18 @@ impl AsyncWrite for GuardedSocket {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.as_mut().get_mut().poll_current(|socket, _access| {
+        let this = self.as_mut().get_mut();
+        let result = this.poll_current(|socket, _access| {
             #[cfg(test)]
             if _access.write_barrier.blocked(cx) {
                 return Poll::Pending;
             }
             Pin::new(socket).poll_write(cx, buf)
-        })
+        });
+        if matches!(result, Poll::Ready(Ok(bytes)) if bytes > 0) {
+            this.navigation.wrote();
+        }
+        result
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

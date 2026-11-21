@@ -1,7 +1,9 @@
 mod actor;
 mod headers;
 
-use super::{App, AppContext, AppRoute, Reply, cancelled, common_headers, local};
+use super::{
+    App, AppContext, AppRoute, Reply, access::Access, cancelled, common_headers, local, navigation,
+};
 use crate::ws_client::{CallError, Method, Socket};
 use actor::Stream;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -20,7 +22,7 @@ use sodashitsu_protocol::{
 };
 use std::{io, sync::Arc, time::Duration};
 use tokio::{
-    sync::{OwnedSemaphorePermit, mpsc, oneshot},
+    sync::{OwnedSemaphorePermit, mpsc, oneshot, watch},
     time::{Instant, sleep},
 };
 use tokio_tungstenite::{
@@ -85,7 +87,7 @@ fn status(error: CallError) -> StatusCode {
 impl Transport {
     async fn http(
         &self,
-        request: Request<Incoming>,
+        mut request: Request<Incoming>,
         path: http::Path,
         context: AppContext,
     ) -> Result<Reply, CallError> {
@@ -95,6 +97,8 @@ impl Transport {
         let deadline = Instant::now() + limit;
         context.deadline.send_replace(Some(deadline));
         let verb = http::Verb::parse(request.method().as_str()).ok_or_else(invalid)?;
+        let navigation_id =
+            navigation::take_referer(&mut request, context.access.endpoint().origin());
         let request_headers = headers::for_upstream(request.headers()).ok_or_else(invalid)?;
         let mut stop = context.stop;
         let mut stream = tokio::select! {
@@ -108,7 +112,15 @@ impl Transport {
         };
         // The receiver drops when Hyper abandons the response, even while the input is stalled.
         let (response, received) = oneshot::channel();
-        let parent = context.access;
+        let exchange = HttpExchange {
+            deadline,
+            physical_deadline: context.deadline,
+            access: context.access,
+            navigation: context.navigation,
+            navigation_id,
+            path,
+            verb,
+        };
         tokio::spawn(async move {
             let app_slot = Arc::new(context.permit);
             let mut response = Some(response);
@@ -116,11 +128,8 @@ impl Transport {
             let upload = upload(request.into_body(), &stream);
             let forward = http_response(
                 &stream,
-                parent.parent(),
-                deadline,
-                &context.deadline,
+                &exchange,
                 &mut response,
-                verb,
                 app_slot.clone(),
                 &mut output,
             );
@@ -157,6 +166,7 @@ impl Transport {
         path: http::Path,
         context: AppContext,
     ) -> Result<Reply, CallError> {
+        navigation::take_referer(&mut request, context.access.endpoint().origin());
         let handshake = Request::builder()
             .method(request.method().clone())
             .version(request.version())
@@ -343,13 +353,51 @@ fn response_body(permit: Arc<OwnedSemaphorePermit>) -> (super::Body, Download) {
 
 type Head = oneshot::Sender<Result<Reply, CallError>>;
 
+struct HttpExchange {
+    deadline: Instant,
+    physical_deadline: watch::Sender<Option<Instant>>,
+    access: Arc<Access>,
+    navigation: Arc<navigation::Navigation>,
+    navigation_id: Option<Uuid>,
+    path: http::Path,
+    verb: http::Verb,
+}
+
+impl HttpExchange {
+    fn observe_response(
+        &self,
+        status: StatusCode,
+        is_sse: bool,
+        headers: &mut hyper::HeaderMap,
+    ) -> bool {
+        let Some(id) = self.navigation_id else {
+            return false;
+        };
+        if navigation::continues(
+            status,
+            headers,
+            self.access.endpoint().origin(),
+            self.path.as_str(),
+        ) {
+            headers.insert(
+                header::REFERRER_POLICY,
+                header::HeaderValue::from_static("same-origin"),
+            );
+        } else if status.is_success()
+            && !is_sse
+            && !matches!(status, StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT)
+        {
+            self.navigation.select(id);
+            return true;
+        }
+        false
+    }
+}
+
 async fn http_response(
     stream: &Stream,
-    parent: &str,
-    deadline: Instant,
-    connection: &tokio::sync::watch::Sender<Option<Instant>>,
+    exchange: &HttpExchange,
     response: &mut Option<Head>,
-    verb: http::Verb,
     permit: Arc<OwnedSemaphorePermit>,
     output: &mut Option<Download>,
 ) -> Result<(), CallError> {
@@ -357,12 +405,12 @@ async fn http_response(
     let first = tokio::select! {
         biased;
         _ = head.closed() => return Err(CallError::Unsent),
-        result = tokio::time::timeout_at(deadline, poll_http_head(stream)) => {
+        result = tokio::time::timeout_at(exchange.deadline, poll_http_head(stream)) => {
             result.map_err(|_| CallError::Transport)??
         }
     };
     let (status, headers) = first;
-    let headers = headers::to_browser(headers, parent).ok_or_else(invalid)?;
+    let mut headers = headers::to_browser(headers, exchange.access.parent()).ok_or_else(invalid)?;
     let sse = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -374,7 +422,7 @@ async fn http_response(
         });
     let (body, download) = response_body(permit);
     if sse
-        && !connection.send_if_modified(|cutoff| {
+        && !exchange.physical_deadline.send_if_modified(|cutoff| {
             if cutoff.is_some_and(|at| Instant::now() < at) {
                 *cutoff = None;
                 true
@@ -385,8 +433,30 @@ async fn http_response(
     {
         return Err(CallError::Unsent);
     }
-    let empty = verb == http::Verb::Head
-        || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED);
+    let observe = exchange.observe_response(status, sse, &mut headers);
+    let length = if observe {
+        super::access::unique(&headers, header::CONTENT_LENGTH)
+            .ok_or_else(invalid)?
+            .map(str::parse::<u64>)
+            .transpose()
+            .map_err(|_| invalid())?
+    } else {
+        None
+    };
+    if length == Some(0) {
+        let head = response.as_mut().ok_or_else(invalid)?;
+        tokio::select! {
+            biased;
+            _ = head.closed() => return Err(CallError::Unsent),
+            result = tokio::time::timeout_at(exchange.deadline, expect_end(stream)) => {
+                result.map_err(|_| CallError::Transport)??;
+            }
+        }
+        exchange.navigation.body_ended();
+    }
+    let empty = exchange.verb == http::Verb::Head
+        || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
+        || length == Some(0);
     let mut reply = if empty {
         local(status, Bytes::new())
     } else {
@@ -399,6 +469,9 @@ async fn http_response(
         .ok_or_else(invalid)?
         .send(Ok(reply))
         .map_err(|_| CallError::Unsent)?;
+    if length == Some(0) {
+        return Ok(());
+    }
     // Hyper drops a HEAD/204/304 body after writing the head. Finish reading the upstream terminal event.
     let forward = async {
         if empty {
@@ -410,13 +483,13 @@ async fn http_response(
         tokio::select! {
             biased;
             _ = download.data.closed() => Err(CallError::Unsent),
-            result = download_http(stream, &download.data) => result,
+            result = download_http(stream, &download.data, length, &exchange.navigation) => result,
         }
     };
     if sse {
         forward.await
     } else {
-        tokio::time::timeout_at(deadline, forward)
+        tokio::time::timeout_at(exchange.deadline, forward)
             .await
             .map_err(|_| CallError::Transport)?
     }
@@ -438,18 +511,44 @@ async fn poll_http_head(stream: &Stream) -> Result<(StatusCode, http::Headers), 
     }
 }
 
-async fn download_http(stream: &Stream, result: &mpsc::Sender<Bytes>) -> Result<(), CallError> {
+async fn expect_end(stream: &Stream) -> Result<(), CallError> {
+    match read_http(stream).await? {
+        HttpPart::End => Ok(()),
+        _ => Err(invalid()),
+    }
+}
+
+async fn download_http(
+    stream: &Stream,
+    result: &mpsc::Sender<Bytes>,
+    length: Option<u64>,
+    navigation: &navigation::Navigation,
+) -> Result<(), CallError> {
     let mut total = 0;
     loop {
         match read_http(stream).await? {
             HttpPart::Data(bytes) => {
                 total += bytes.len() as u64;
-                if total > http::DOWNLOAD_BYTES {
+                if total
+                    > length
+                        .unwrap_or(http::DOWNLOAD_BYTES)
+                        .min(http::DOWNLOAD_BYTES)
+                {
                     return Err(invalid());
+                }
+                if length == Some(total) {
+                    // Hyper may finish the Content-Length response with this frame.
+                    // Verify upstream completion before releasing those bytes.
+                    expect_end(stream).await?;
+                    navigation.body_ended();
+                    return result.send(bytes).await.map_err(|_| CallError::Unsent);
                 }
                 result.send(bytes).await.map_err(|_| CallError::Unsent)?;
             }
-            HttpPart::End => return Ok(()),
+            HttpPart::End if length.is_none() => {
+                navigation.body_ended();
+                return Ok(());
+            }
             _ => return Err(invalid()),
         }
     }

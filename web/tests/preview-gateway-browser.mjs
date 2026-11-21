@@ -62,6 +62,13 @@ async function open({ key, management, endpoint, session }) {
     iframe.sandbox = "allow-scripts allow-same-origin allow-forms allow-downloads";
     iframe.allow = `local-network-access ${origin}; local-network ${origin}; loopback-network ${origin}`;
     iframe.referrerPolicy = "no-referrer";
+    const authorized = event => {
+      if (event.origin !== origin || event.source !== iframe.contentWindow
+          || event.data?.type !== "soda-preview-authorized") return;
+      window.removeEventListener("message", authorized);
+      iframe.contentWindow.postMessage({ type: "soda-preview-navigate", navigation_id: crypto.randomUUID() }, origin);
+    };
+    window.addEventListener("message", authorized);
     iframe.src = url;
     document.body.append(iframe);
   }, endpoint);

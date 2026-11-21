@@ -135,7 +135,7 @@ async fn bootstrap_and_only_one_local_authorization_reach_the_app() {
     let html = browser.request("GET", BOOTSTRAP_PATH, "", "").await;
     assert!(html.starts_with("HTTP/1.1 200"));
     assert!(html.contains("frame-ancestors https://soda.example.test:444"));
-    assert!(html.contains("referrer-policy: no-referrer"));
+    assert!(html.contains("referrer-policy: same-origin"));
     assert!(!html.contains(&browser.ticket));
     let nonce = html
         .split_once("script-src 'nonce-")
@@ -321,6 +321,7 @@ async fn closing_after_consume_blocks_the_socket_and_never_restores_the_ticket()
         access: gateway.access.clone(),
         _permit: permit,
         deadline: watch::channel(None).1,
+        navigation: Arc::default(),
     };
     let cookie = gateway.access.authorize(browser.ticket.as_bytes()).unwrap();
     assert!(

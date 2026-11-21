@@ -78,6 +78,7 @@ impl State {
             "preview_ws_begin" => {
                 assert_eq!(params["path"], "/hmr?fixture=1");
                 assert_eq!(params["protocols"], json!(["first", "selected"]));
+                assert!(params["headers"].get("referer").is_none());
                 json!({"stream_id":WS_STREAM,"protocol":"selected"})
             }
             "preview_ws_write" => {
@@ -150,6 +151,16 @@ impl Local {
         request.headers_mut().insert(
             header::SEC_WEBSOCKET_PROTOCOL,
             header::HeaderValue::from_static("first, selected"),
+        );
+        request.headers_mut().insert(
+            header::REFERER,
+            format!(
+                "{}/.soda-preview/bootstrap?navigation={}",
+                self.origin,
+                Uuid::from_u128(519)
+            )
+            .parse()
+            .unwrap(),
         );
         // Tungstenite's client verifies the value against its requested protocol header.
         let tcp = TcpStream::connect(self.address).await.unwrap();
@@ -333,6 +344,138 @@ async fn stalled_non_sse_browser_loses_its_physical_socket_and_returns_the_appli
         gateway.requests.available_permits(),
         super::super::APP_LIMIT
     );
+    gateway.close().await;
+    control.stop();
+    owner.await.unwrap().unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn only_a_completed_current_iframe_navigation_reports_its_opaque_id() {
+    let (socket, server) = pair(true, welcome(), async |mut socket| {
+        let mut next = 0;
+        let mut streams = std::collections::HashMap::new();
+        while let Some(Ok(Message::Text(text))) = socket.next().await {
+            let message: Value = serde_json::from_str(&text).unwrap();
+            let params = &message["params"];
+            let result = match message["method"].as_str().unwrap() {
+                "preview_http_begin" => {
+                    assert!(params["headers"].get("referer").is_none());
+                    next += 1;
+                    let id = Uuid::from_u128(next);
+                    let path = params["path"].as_str().unwrap().to_owned();
+                    assert!(!path.contains("navigation="));
+                    streams.insert(id, (path, 0));
+                    json!({"result":{"stream_id":id}})
+                }
+                "preview_http_write" => json!({"result":{"written":true}}),
+                "preview_http_read" => {
+                    let id = params["stream_id"].as_str().and_then(parse_id).unwrap();
+                    let (path, step) = streams.get_mut(&id).unwrap();
+                    *step += 1;
+                    let (status, headers) = match path.as_str() {
+                        "/redirect" => (302, json!({"location":"/app?query=kept"})),
+                        "/outside" => (302, json!({"location":"https://outside.test/"})),
+                        "/broken" => (502, json!({})),
+                        "/empty" => (204, json!({})),
+                        "/reset" => (205, json!({})),
+                        "/events" => (200, json!({"content-type":"text/event-stream"})),
+                        "/empty-document" => (
+                            200,
+                            json!({"content-type":"text/html","content-length":"0"}),
+                        ),
+                        _ => (
+                            200,
+                            json!({"content-type":"text/html","content-length":"7"}),
+                        ),
+                    };
+                    match *step {
+                        1 => json!({"result":{"kind":"head","status":status,"headers":headers}}),
+                        2 if matches!(status, 200 | 502) && path != "/empty-document" => {
+                            json!({"result":{"kind":"data","data":STANDARD.encode(b"fixture")}})
+                        }
+                        3 if path == "/incomplete" => json!({"error":{"code":"unavailable"}}),
+                        _ => json!({"result":{"kind":"end"}}),
+                    }
+                }
+                "preview_http_cancel" => json!({"result":{"removed":true}}),
+                _ => panic!("unexpected gateway control method"),
+            };
+            let mut reply = result;
+            reply["id"] = message["id"].clone();
+            if socket
+                .send(Message::Text(reply.to_string().into()))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .await;
+    let (control, owner) = Control::start(socket.unwrap());
+    let lease = Lease {
+        viewer_id: Uuid::from_u128(40),
+        helper_id: Uuid::from_u128(41),
+    };
+    let gateway = Gateway::listen(
+        PARENT,
+        access::LEASE,
+        Transport {
+            control: control.clone(),
+            lease,
+            request_id: Uuid::from_u128(39),
+            request_timeout: None,
+        },
+    )
+    .await
+    .unwrap();
+    let browser = Local::attach(&gateway).await;
+    let wanted = Uuid::from_u128(519);
+    for (path, dest, mode, expected) in [
+        (
+            "/redirect",
+            "iframe",
+            "navigate",
+            "referrer-policy: same-origin",
+        ),
+        (
+            "/outside",
+            "iframe",
+            "navigate",
+            "referrer-policy: no-referrer",
+        ),
+        ("/broken", "iframe", "navigate", "HTTP/1.1 502"),
+        ("/empty", "iframe", "navigate", "HTTP/1.1 204"),
+        ("/reset", "iframe", "navigate", "HTTP/1.1 205"),
+        ("/incomplete", "iframe", "navigate", "HTTP/1.1 200"),
+        ("/events", "iframe", "navigate", "text/event-stream"),
+        ("/asset", "script", "no-cors", "HTTP/1.1 200"),
+        ("/empty-document", "iframe", "navigate", "content-length: 0"),
+        ("/app?query=kept", "iframe", "navigate", "content-length: 7"),
+    ] {
+        let mut tcp = TcpStream::connect(browser.address).await.unwrap();
+        tcp.write_all(format!(
+            "GET {path} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nSec-Fetch-Dest: {dest}\r\nSec-Fetch-Mode: {mode}\r\nReferer: {}/.soda-preview/bootstrap?navigation={wanted}\r\n\r\n",
+            browser.host, browser.cookie, browser.origin,
+        ).as_bytes()).await.unwrap();
+        let mut body = String::new();
+        let received = tokio::time::timeout(Duration::from_secs(2), tcp.read_to_string(&mut body))
+            .await
+            .unwrap();
+        if let Err(error) = received {
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        }
+        assert!(body.contains(expected), "{path} did not produce {expected}");
+        if matches!(path, "/app?query=kept" | "/empty-document") {
+            assert_eq!(gateway.access.take_navigation(), Some(wanted));
+        } else {
+            assert!(
+                gateway.access.take_navigation().is_none(),
+                "wrong response proved {path}"
+            );
+        }
+    }
     gateway.close().await;
     control.stop();
     owner.await.unwrap().unwrap();
