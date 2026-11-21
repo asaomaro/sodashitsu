@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
 use sodashitsu_protocol::{
     agent_conversation::{Cursor, Page},
-    agent_report::{Engine, SessionId},
+    agent_report::{Engine, ReportedEngine, SessionId},
 };
 use std::{fmt::Write, path::Path};
 
@@ -20,10 +20,13 @@ impl Sources {
     pub fn conversation(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         cursor: Option<&Cursor>,
     ) -> Result<Option<Page>> {
+        let ReportedEngine::Core(engine) = engine else {
+            return Ok(None);
+        };
         let initial = self.read_page(context, engine, session, cursor);
         match initial {
             Err(error) if matches!(error.kind, Kind::IdentityChanged | Kind::ParentChanged) => self
@@ -151,7 +154,7 @@ impl Sources {
             return Err(Error::new(Kind::IdentityChanged, Stage::Read));
         }
         Ok(Page {
-            engine,
+            engine: engine.into(),
             session_id: session.clone(),
             messages: content.messages,
             end,

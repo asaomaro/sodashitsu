@@ -6,7 +6,7 @@ use super::{
 use crate::runtime::{Error, Result, lifecycle::Status as RuntimeStatus, panes::Source};
 use sodashitsu_persist::{self as persist, Kind, Stage, file::ParentDir, operation::Context};
 use sodashitsu_protocol::{
-    agent_report::State,
+    agent_report::{ReportedEngine, State},
     work_binding::{Action, Status},
 };
 use sodashitsu_workspace_files::{self as files, ProjectDirectory, ProjectInstance};
@@ -223,7 +223,7 @@ impl Job {
                 engine, session, ..
             } => {
                 if record.workspace == self.scope.workspace_id
-                    && record.engine == *engine
+                    && ReportedEngine::from(record.engine) == *engine
                     && record.session == *session
                 {
                     match self.project(context, record.target) {
@@ -290,7 +290,9 @@ impl Job {
                     return Err(Error::Conflict);
                 }
                 let State::Reported {
-                    engine, session, ..
+                    engine: ReportedEngine::Core(engine),
+                    session,
+                    ..
                 } = self.proof.check_report().map_err(scope_error)?
                 else {
                     return Err(Error::Conflict);

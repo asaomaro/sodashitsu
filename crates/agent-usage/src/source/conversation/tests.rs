@@ -43,7 +43,7 @@ async fn conversation_uses_the_newest_claude_main_record_and_refuses_file_links(
         let find = |id| {
             roots.conversation(
                 context,
-                Engine::Claude,
+                Engine::Claude.into(),
                 &SessionId::parse(id).unwrap(),
                 None,
             )
@@ -78,7 +78,12 @@ async fn conversation_shares_codex_candidates_but_requires_the_matching_header()
     let roots = Sources::new(Some(home.0.clone()), None, None);
     run(move |context| {
         let page = roots
-            .conversation(context, Engine::Codex, &SessionId::parse(ID).unwrap(), None)?
+            .conversation(
+                context,
+                Engine::Codex.into(),
+                &SessionId::parse(ID).unwrap(),
+                None,
+            )?
             .unwrap();
         assert_eq!(page.messages.len(), 1);
         assert_eq!(page.messages[0].text, "採用する本文");
@@ -105,7 +110,7 @@ async fn retries_when_the_chosen_record_disappears_after_metadata_lookup() {
     }));
     run(move |context| {
         let session = SessionId::parse("conversation").unwrap();
-        let selected = roots.conversation(context, Engine::Claude, &session, None)?;
+        let selected = roots.conversation(context, Engine::Claude.into(), &session, None)?;
         assert_eq!(
             selected
                 .map(|page| page.messages[0].text.clone())
@@ -128,7 +133,7 @@ async fn cursor_resumes_after_append_but_rejects_replacement_and_non_newline_bou
     let roots = Sources::new(Some(home.0.clone()), None, None);
     run(move |context| {
         let session = SessionId::parse("conversation").unwrap();
-        let read = |cursor| roots.conversation(context, Engine::Claude, &session, cursor);
+        let read = |cursor| roots.conversation(context, Engine::Claude.into(), &session, cursor);
         let initial = read(None)?.unwrap();
         assert_eq!(initial.messages.len(), 1);
         assert_eq!(initial.end.offset(), first.len() as u64);
@@ -183,7 +188,7 @@ async fn returns_a_reusable_cursor_at_two_gib_and_rejects_an_over_limit_file() {
         let checkpoint = Cursor::new(start, revision(context, &file, start)?).unwrap();
         drop(file);
         let session = SessionId::parse("conversation").unwrap();
-        let read = |cursor| roots.conversation(context, Engine::Claude, &session, cursor);
+        let read = |cursor| roots.conversation(context, Engine::Claude.into(), &session, cursor);
         let end = read(Some(&checkpoint))?.unwrap();
         assert_eq!(end.end.offset(), max);
         assert_eq!(end.messages[0].text, "上限ちょうどの行");

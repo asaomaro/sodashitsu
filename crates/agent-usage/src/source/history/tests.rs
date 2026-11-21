@@ -104,7 +104,7 @@ async fn catalogue_search_collapses_whitespace_beyond_the_conversation_page_cap(
         let page = sources
             .conversation(
                 context,
-                Engine::Claude,
+                Engine::Claude.into(),
                 &SessionId::parse("spaced").unwrap(),
                 None,
             )?

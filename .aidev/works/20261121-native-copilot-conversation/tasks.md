@@ -18,7 +18,7 @@
 
 ## タスク
 
-- [ ] T1: Copilotのフック開始報告と現在会話の種類を追加し、既存の操作の入力範囲を保持する。
+- [x] T1: Copilotのフック開始報告と現在会話の種類を追加し、既存の操作の入力範囲を保持する。
       対象: `crates/protocol/src/{agent_report,agent_conversation}.rs` の `Engine, ReportedEngine, SessionId, Event, State, Reports, Request, Page`、`crates/sodactl/src/agent_hook.rs::parse_hook`、`crates/server/src/runtime/agent_usage.rs::Broker`、`runtime/panes/prompt_input.rs` と同 `scheduled.rs`、`runtime/work_binding/transaction.rs`、`runtime/work_transfer.rs::prepare`。 [調査 A1・A3・A4](research.md#実装アンカー)
       依存: なし
       AC: AC1, AC3

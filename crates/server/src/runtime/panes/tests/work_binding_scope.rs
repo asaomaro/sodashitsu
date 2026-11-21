@@ -46,7 +46,7 @@ async fn current_report_proof_tracks_parent_transitions_independently_of_the_run
             Reply::ReportAccepted(request.target)
         );
         assert!(
-            matches!(parent.check_report(), Ok(State::Reported { engine: Engine::Claude, session, .. }) if session.as_str() == A_SESSION)
+            matches!(parent.check_report(), Ok(State::Reported { engine: ReportedEngine::Core(Engine::Claude), session, .. }) if session.as_str() == A_SESSION)
         );
     }
     request.operation = end(Engine::Claude, A_SESSION);
@@ -87,7 +87,7 @@ async fn current_report_proof_tracks_parent_transitions_independently_of_the_run
     assert!(matches!(
         current.check_report(),
         Ok(State::Reported {
-            engine: Engine::Codex,
+            engine: ReportedEngine::Core(Engine::Codex),
             ..
         })
     ));

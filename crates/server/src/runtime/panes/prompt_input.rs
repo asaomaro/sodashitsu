@@ -302,7 +302,7 @@ impl State {
         let slot = self.operator_location_slot(scope.location)?;
         if let Some(expected) = scope.scheduled_session() {
             if !matches!(slot.report.parent(), Report::Reported { engine, session, .. }
-                if *engine == scope.engine && session == expected)
+                if *engine == scope.engine.into() && session == expected)
             {
                 return Err(Error::Conflict);
             }
@@ -321,7 +321,7 @@ impl State {
                 Report::Unreported => None,
                 Report::Reported {
                     engine, session, ..
-                } if *engine == job.scope.engine => Some(session.clone()),
+                } if *engine == job.scope.engine.into() => Some(session.clone()),
                 _ => return Err(Error::Conflict),
             };
             let run = slot.handle.as_ref().ok_or(Error::Conflict)?.binding_run();
@@ -361,7 +361,7 @@ impl State {
             return Err(Error::Conflict);
         }
         if !matches!(slot.report.parent(), Report::Reported { engine, session, .. }
-            if *engine == job.scope.engine && session == &job.session)
+            if *engine == job.scope.engine.into() && session == &job.session)
         {
             return Err(Error::Conflict);
         }

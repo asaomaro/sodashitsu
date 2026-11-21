@@ -5,6 +5,7 @@ use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
 };
+use uuid::Uuid;
 
 const INPUT_WAIT_TTL: Duration = Duration::from_secs(15);
 const MAX_CODEX_TURNS: usize = 256;
@@ -28,6 +29,42 @@ impl Engine {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+        }
+    }
+}
+
+/// Engines that can identify the conversation running in a pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportedEngine {
+    Core(Engine),
+    Copilot,
+}
+
+impl From<Engine> for ReportedEngine {
+    fn from(engine: Engine) -> Self {
+        Self::Core(engine)
+    }
+}
+
+impl ReportedEngine {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "copilot" => Some(Self::Copilot),
+            name => Engine::parse(name).map(Self::Core),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Core(engine) => engine.as_str(),
+            Self::Copilot => "copilot",
+        }
+    }
+
+    pub fn parse_session(self, id: &str) -> Option<SessionId> {
+        match self {
+            Self::Core(_) => SessionId::parse(id),
+            Self::Copilot => CopilotSessionId::parse(id).map(|session| session.0),
         }
     }
 }
@@ -74,6 +111,21 @@ impl SessionId {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CopilotSessionId(SessionId);
+
+impl CopilotSessionId {
+    pub fn parse(id: &str) -> Option<Self> {
+        let uuid = Uuid::parse_str(id).ok()?;
+        (!uuid.is_nil() && uuid.to_string().eq_ignore_ascii_case(id))
+            .then(|| Self(SessionId(id.to_owned())))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
     }
 }
 
@@ -151,6 +203,9 @@ pub enum Event {
         session: SessionId,
         source: Source,
     },
+    CopilotStart {
+        session: CopilotSessionId,
+    },
     End {
         engine: Engine,
         session: SessionId,
@@ -174,9 +229,20 @@ pub enum Event {
 impl Event {
     pub(crate) fn parse(value: &Value) -> Option<Self> {
         let fields = value.as_object()?;
-        let engine = Engine::parse(fields.get("engine")?.as_str()?)?;
-        let session = SessionId::parse(fields.get("session_id")?.as_str()?)?;
-        match fields.get("type")?.as_str()? {
+        let engine = ReportedEngine::parse(fields.get("engine")?.as_str()?)?;
+        let id = fields.get("session_id")?.as_str()?;
+        let name = fields.get("type")?.as_str()?;
+        let ReportedEngine::Core(engine) = engine else {
+            if name != "start" || fields.len() != 4 || fields.get("source")?.as_str()? != "startup"
+            {
+                return None;
+            }
+            return Some(Self::CopilotStart {
+                session: CopilotSessionId::parse(id)?,
+            });
+        };
+        let session = SessionId::parse(id)?;
+        match name {
             "start" if fields.len() == 4 => Some(Self::Start {
                 engine,
                 session,
@@ -213,6 +279,10 @@ impl Event {
                 "type":"start", "engine":engine.as_str(),
                 "session_id":session.as_str(), "source":source.as_str(),
             }),
+            Self::CopilotStart { session } => json!({
+                "type":"start", "engine":"copilot",
+                "session_id":session.as_str(), "source":"startup",
+            }),
             Self::End { engine, session } => json!({
                 "type":"end", "engine":engine.as_str(), "session_id":session.as_str(),
             }),
@@ -242,7 +312,7 @@ pub enum State {
     #[default]
     Unreported,
     Reported {
-        engine: Engine,
+        engine: ReportedEngine,
         session: SessionId,
         source: Source,
     },
@@ -250,7 +320,7 @@ pub enum State {
 }
 
 impl State {
-    fn matches(&self, engine: Engine, session: &SessionId) -> bool {
+    fn matches(&self, engine: ReportedEngine, session: &SessionId) -> bool {
         matches!(
             self,
             Self::Reported { engine: current, session: id, .. }
@@ -266,13 +336,20 @@ impl State {
                 source,
             } => {
                 *self = Self::Reported {
-                    engine,
+                    engine: ReportedEngine::Core(engine),
                     session,
                     source,
                 };
             }
+            Event::CopilotStart { session } => {
+                *self = Self::Reported {
+                    engine: ReportedEngine::Copilot,
+                    session: session.0,
+                    source: Source::Startup,
+                };
+            }
             Event::End { engine, session } => {
-                if self.matches(engine, &session) {
+                if self.matches(ReportedEngine::Core(engine), &session) {
                     *self = Self::Ended;
                 }
             }
@@ -300,8 +377,13 @@ impl Reports {
         match event {
             Event::Start {
                 engine, session, ..
-            } => !self.parent.matches(*engine, session),
-            Event::End { engine, session } => self.parent.matches(*engine, session),
+            } => !self.parent.matches(ReportedEngine::Core(*engine), session),
+            Event::CopilotStart { session } => {
+                !self.parent.matches(ReportedEngine::Copilot, &session.0)
+            }
+            Event::End { engine, session } => {
+                self.parent.matches(ReportedEngine::Core(*engine), session)
+            }
             Event::InputActivity { .. } | Event::CodexTurn { .. } | Event::Subagent { .. } => false,
         }
     }
@@ -315,7 +397,10 @@ impl Reports {
         }
         match event {
             Event::Subagent { session, event } => {
-                if !self.parent.matches(Engine::Claude, &session) {
+                if !self
+                    .parent
+                    .matches(ReportedEngine::Core(Engine::Claude), &session)
+                {
                     return false;
                 }
                 self.children.apply(event);
@@ -325,7 +410,7 @@ impl Reports {
                 session,
                 state,
             } => {
-                if !self.parent.matches(engine, &session) {
+                if !self.parent.matches(ReportedEngine::Core(engine), &session) {
                     return false;
                 }
                 match state {
@@ -346,7 +431,10 @@ impl Reports {
                 turn,
                 activity,
             } => {
-                if !self.parent.matches(Engine::Codex, &session) {
+                if !self
+                    .parent
+                    .matches(ReportedEngine::Core(Engine::Codex), &session)
+                {
                     return false;
                 }
                 if activity == CodexTurnActivity::Submitted {
@@ -419,7 +507,7 @@ impl Reports {
         if !matches!(
             self.parent,
             State::Reported {
-                engine: Engine::Claude,
+                engine: ReportedEngine::Core(Engine::Claude),
                 ..
             }
         ) {
@@ -445,6 +533,40 @@ impl Reports {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copilot_start_changes_the_report_without_granting_input_waiting() {
+        let text = "f273b50f-f048-4947-81e0-68c86d4f239d";
+        let start = json!({"type":"start","engine":"copilot","session_id":text,"source":"startup"});
+        let event = Event::parse(&start).unwrap();
+        assert_eq!(event.encode(), start);
+        assert!(Engine::parse("copilot").is_none());
+        let mut reports = Reports::default();
+        assert!(reports.changes_parent(&event));
+        assert!(reports.apply(event));
+        assert!(!reports.changes_parent(&Event::parse(&start).unwrap()));
+        assert!(matches!(
+            reports.parent(),
+            State::Reported { engine: ReportedEngine::Copilot, session, source: Source::Startup }
+                if session.as_str() == text
+        ));
+        let waiting = Event::InputActivity {
+            engine: Engine::Claude,
+            session: SessionId::parse(text).unwrap(),
+            state: InputActivity::Waiting,
+        };
+        assert!(!reports.apply(waiting));
+        assert!(reports.input_waiting_at(Instant::now()).is_none());
+        for invalid in [
+            json!({"type":"start","engine":"copilot","session_id":text,"source":"resume"}),
+            json!({"type":"end","engine":"copilot","session_id":text}),
+            json!({"type":"input_activity","engine":"copilot","session_id":text,"state":"waiting"}),
+            json!({"type":"start","engine":"copilot","session_id":"anything","source":"startup"}),
+            json!({"type":"start","engine":"copilot","session_id":text,"source":"startup","cwd":"/tmp"}),
+        ] {
+            assert!(Event::parse(&invalid).is_none(), "{invalid}");
+        }
+    }
 
     #[test]
     fn codex_stop_requires_current_turn_and_does_not_rearm_consumed_waiting() {
@@ -679,7 +801,7 @@ mod tests {
         });
         assert!(matches!(
             &state,
-            State::Reported { engine: Engine::Claude, session, source: Source::Clear } if session == &new()
+            State::Reported { engine: ReportedEngine::Core(Engine::Claude), session, source: Source::Clear } if session == &new()
         ));
         state.apply(Event::Start {
             engine: claude,
@@ -688,7 +810,7 @@ mod tests {
         });
         assert!(matches!(
             &state,
-            State::Reported { engine: Engine::Claude, session, source: Source::Resume }
+            State::Reported { engine: ReportedEngine::Core(Engine::Claude), session, source: Source::Resume }
                 if session == &new()
         ));
         state.apply(Event::End {
@@ -707,7 +829,7 @@ mod tests {
         });
         assert!(matches!(
             state,
-            State::Reported { engine: Engine::Codex, session, source: Source::Resume }
+            State::Reported { engine: ReportedEngine::Core(Engine::Codex), session, source: Source::Resume }
                 if session == old()
         ));
     }

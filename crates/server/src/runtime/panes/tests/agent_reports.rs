@@ -3,7 +3,9 @@ use crate::runtime::{agents, http::AgentHttpFixture, panes::Job};
 use reqwest::StatusCode;
 use serde_json::Value;
 use sodashitsu_protocol::{
-    agent_report::{Engine, Event, InputActivity, SessionId, Source},
+    agent_report::{
+        CopilotSessionId, Engine, Event, InputActivity, ReportedEngine, SessionId, Source,
+    },
     pane_invocation::Operation as Invocation,
 };
 
@@ -42,6 +44,9 @@ mod work_binding_scope;
 
 const A_SESSION: &str = "test_report_a";
 const B_SESSION: &str = "test_report_b";
+const COPILOT_A: &str = "f273b50f-f048-4947-81e0-68c86d4f239d";
+const COPILOT_B: &str = "f273b50f-f048-4947-81e0-68c86d4f239e";
+const COPILOT_C: &str = "f273b50f-f048-4947-81e0-68c86d4f239f";
 
 async fn inspect(f: &AgentHttpFixture, target: sodashitsu_agent_observation::Request) -> Value {
     let response = f.post("reported").json(&target).send().await.unwrap();
@@ -213,6 +218,78 @@ async fn actual_pane_reports_are_current_and_local_only() {
     assert_eq!(logout.status(), StatusCode::OK);
     let revoked = f.post("reported").json(&fresh_target).send().await.unwrap();
     assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copilot_start_belongs_to_the_reporting_run_and_replaces_its_current_session() {
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let secret = f.secret();
+    let (address, mut original) = child_scope(&f.server, &secret, f.pane).await;
+    let copilot_start = |id| {
+        Invocation::AgentReport(Event::CopilotStart {
+            session: CopilotSessionId::parse(id).unwrap(),
+        })
+    };
+    original.operation = copilot_start(COPILOT_A);
+    assert_eq!(
+        invoke(&address, &original).await,
+        Reply::ReportAccepted(original.target)
+    );
+    assert_eq!(
+        inspect(&f, f.target()).await["agent"],
+        json!({"engine":"copilot","session_id":COPILOT_A,"source":"startup"})
+    );
+    original.operation = copilot_start(COPILOT_B);
+    assert_eq!(
+        invoke(&address, &original).await,
+        Reply::ReportAccepted(original.target)
+    );
+    assert_eq!(
+        inspect(&f, f.target()).await["agent"]["session_id"],
+        COPILOT_B
+    );
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    shared
+        .panes
+        .call(secret.clone(), Operation::Stop(f.pane, f.run, grant))
+        .await
+        .unwrap();
+    shared
+        .panes
+        .call(secret.clone(), Operation::Start(f.pane))
+        .await
+        .unwrap();
+    let (_, mut fresh) = child_scope(&f.server, &secret, f.pane).await;
+    let target =
+        sodashitsu_agent_observation::Request::new(f.workspace, f.pane, fresh.target.run_id)
+            .unwrap();
+    assert_eq!(
+        invoke(&address, &original).await,
+        Reply::Rejected(Failure::StalePane)
+    );
+    assert_eq!(inspect(&f, target).await["status"], "unreported");
+    fresh.operation = copilot_start(COPILOT_C);
+    assert_eq!(
+        invoke(&address, &fresh).await,
+        Reply::ReportAccepted(fresh.target)
+    );
+    assert_eq!(inspect(&f, target).await["agent"]["session_id"], COPILOT_C);
+    assert_eq!(
+        f.post("reported")
+            .json(&f.target())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    drop(lease);
     f.finish().await;
 }
 

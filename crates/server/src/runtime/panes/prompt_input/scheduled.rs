@@ -9,6 +9,7 @@ use crate::runtime::{
 };
 use sodashitsu_agent_observation::Request;
 use sodashitsu_domain::SessionDocument;
+use sodashitsu_protocol::agent_report::ReportedEngine;
 use sodashitsu_pty::PendingInput;
 use sodashitsu_tasks::Id;
 use std::{
@@ -237,7 +238,9 @@ impl State {
             .filter(|run| slot.active_run(*run))
             .ok_or(Error::Conflict)?;
         let Report::Reported {
-            engine, session, ..
+            engine: ReportedEngine::Core(engine),
+            session,
+            ..
         } = slot.report.parent()
         else {
             return Err(Error::Conflict);

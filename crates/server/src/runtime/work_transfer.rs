@@ -402,7 +402,7 @@ impl Broker {
         else {
             return Err(agents::Failure::NotFound.into());
         };
-        if *engine != request.engine || session.as_str() != request.session_id.to_string() {
+        if *engine != request.engine.into() || session.as_str() != request.session_id.to_string() {
             return Err(agents::Failure::Changed.into());
         }
         self.create(owner, Some(scope.clone()), deadline, move |ctx, file| {

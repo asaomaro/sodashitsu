@@ -1,6 +1,6 @@
 //! Linux adapters for the engines' official stdin events.
 use super::Failure;
-use sodashitsu_protocol::agent_report::Engine;
+use sodashitsu_protocol::agent_report::ReportedEngine;
 use std::ffi::OsString;
 
 pub(super) fn matches(args: &[OsString]) -> bool {
@@ -11,12 +11,12 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     if args.len() != 4 || args[2] != "--engine" {
         return Err(Failure::input(
-            "expected sodactl agent report-hook --engine claude|codex",
+            "expected sodactl agent report-hook --engine claude|codex|copilot",
         ));
     }
     let engine = args[3]
         .to_str()
-        .and_then(Engine::parse)
+        .and_then(ReportedEngine::parse)
         .ok_or_else(|| Failure::input("unknown agent hook engine"))?;
     #[cfg(target_os = "linux")]
     linux::report(engine);
@@ -27,7 +27,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::Engine;
+    use super::ReportedEngine;
     use crate::pane_invocation;
     use nix::{
         errno::Errno,
@@ -35,7 +35,10 @@ mod linux {
         unistd::read,
     };
     use sodashitsu_protocol::{
-        agent_report::{CodexTurnActivity, Event, InputActivity, SessionId, Source, TurnId},
+        agent_report::{
+            CodexTurnActivity, CopilotSessionId, Engine, Event, InputActivity, SessionId, Source,
+            TurnId,
+        },
         json::{Limits, parse},
         pane_invocation::Operation,
         subagent_report::{Event as ChildEvent, Id, Kind},
@@ -101,7 +104,7 @@ mod linux {
         }
     }
 
-    fn parse_hook(input: &[u8], engine: Engine, limit: usize) -> Option<Event> {
+    fn parse_hook(input: &[u8], engine: ReportedEngine, limit: usize) -> Option<Event> {
         let value = parse(
             input,
             Limits {
@@ -113,6 +116,17 @@ mod linux {
         )
         .ok()?;
         let object = value.as_object()?;
+        let ReportedEngine::Core(engine) = engine else {
+            let snake = object.get("session_id");
+            let camel = object.get("sessionId");
+            let id = snake.or(camel)?.as_str()?;
+            if snake.is_some() && camel.is_some_and(|value| value.as_str() != Some(id)) {
+                return None;
+            }
+            return Some(Event::CopilotStart {
+                session: CopilotSessionId::parse(id)?,
+            });
+        };
         let session = SessionId::parse(object.get("session_id")?.as_str()?)?;
         let name = object.get("hook_event_name")?.as_str()?;
         // These official events can carry the final assistant response.
@@ -185,12 +199,16 @@ mod linux {
         }
     }
 
-    fn read_hook(fd: BorrowedFd<'_>, engine: Engine, deadline: Instant) -> Option<Event> {
-        let input = read_input(fd, deadline, STOP_INPUT_BYTES)?;
-        parse_hook(&input, engine, STOP_INPUT_BYTES)
+    fn read_hook(fd: BorrowedFd<'_>, engine: ReportedEngine, deadline: Instant) -> Option<Event> {
+        let limit = match engine {
+            ReportedEngine::Copilot => INPUT_BYTES,
+            ReportedEngine::Core(_) => STOP_INPUT_BYTES,
+        };
+        let input = read_input(fd, deadline, limit)?;
+        parse_hook(&input, engine, limit)
     }
 
-    pub(super) fn report(engine: Engine) {
+    pub(super) fn report(engine: ReportedEngine) {
         let deadline = Instant::now() + DEADLINE;
         let Some((address, mut request)) = pane_invocation::linux::scope() else {
             return;
@@ -220,6 +238,66 @@ mod linux {
         }
 
         #[test]
+        fn copilot_start_uses_either_official_uuid_field_and_discards_other_fields() {
+            let lower = "f273b50f-f048-4947-81e0-68c86d4f239d";
+            let upper = lower.to_ascii_uppercase();
+            let mixed = "F273b50F-f048-4947-81e0-68c86D4f239d";
+            for (input, expected) in [
+                (
+                    serde_json::json!({"session_id":lower,"cwd":"/tmp/fake","source":"fork"}),
+                    lower,
+                ),
+                (
+                    serde_json::json!({"sessionId":upper,"transcript_path":"/tmp/fake"}),
+                    upper.as_str(),
+                ),
+                (
+                    serde_json::json!({"sessionId":mixed,"session_id":mixed}),
+                    mixed,
+                ),
+            ] {
+                let event = parse_hook(
+                    &serde_json::to_vec(&input).unwrap(),
+                    ReportedEngine::Copilot,
+                    INPUT_BYTES,
+                );
+                assert!(
+                    matches!(event, Some(Event::CopilotStart { session }) if session.as_str() == expected)
+                );
+            }
+            for input in [
+                serde_json::json!({}),
+                serde_json::json!({"sessionId":""}),
+                serde_json::json!({"sessionId":null,"session_id":lower}),
+                serde_json::json!({"sessionId":upper,"session_id":lower}),
+                serde_json::json!({"sessionId":lower.replace('-', "")}),
+                serde_json::json!({"session_id":"00000000-0000-0000-0000-000000000000"}),
+            ] {
+                assert!(
+                    parse_hook(
+                        &serde_json::to_vec(&input).unwrap(),
+                        ReportedEngine::Copilot,
+                        INPUT_BYTES,
+                    )
+                    .is_none(),
+                    "{input}"
+                );
+            }
+            let duplicate = format!(r#"{{"sessionId":"{lower}","sessionId":"{lower}"}}"#);
+            assert!(
+                parse_hook(duplicate.as_bytes(), ReportedEngine::Copilot, INPUT_BYTES).is_none()
+            );
+            let (input, output) = pipe().unwrap();
+            let payload = format!(r#"{{"sessionId":"{lower}"}}"#);
+            assert_eq!(write(&output, payload.as_bytes()).unwrap(), payload.len());
+            drop(output);
+            assert!(matches!(
+                read_hook(input.as_fd(), ReportedEngine::Copilot, Instant::now() + DEADLINE),
+                Some(Event::CopilotStart { session }) if session.as_str() == lower
+            ));
+        }
+
+        #[test]
         fn official_input_activity_keeps_only_the_engine_and_session() {
             use sodashitsu_protocol::pane_invocation::{Capability, Request, Target};
             let notification = serde_json::json!({
@@ -227,10 +305,10 @@ mod linux {
                 "notification_type":"idle_prompt", "message":"private message",
                 "cwd":"/tmp/private-project", "transcript_path":"/tmp/private-transcript",
             });
-            let encode = |value: &serde_json::Value, engine| {
+            let encode = |value: &serde_json::Value, engine: Engine| {
                 parse_hook(
                     &serde_json::to_vec(value).unwrap(),
-                    engine,
+                    engine.into(),
                     STOP_INPUT_BYTES,
                 )
             };
@@ -299,20 +377,20 @@ mod linux {
                 serde_json::Value::String("x".repeat(STOP_INPUT_BYTES - header));
             let input = serde_json::to_vec(&stop).unwrap();
             assert_eq!(input.len(), STOP_INPUT_BYTES);
-            let accepted = parse_hook(&input, Engine::Codex, STOP_INPUT_BYTES);
+            let accepted = parse_hook(&input, Engine::Codex.into(), STOP_INPUT_BYTES);
             assert!(
                 accepted.is_some(),
                 "the largest valid Codex Stop is accepted"
             );
-            assert!(parse_hook(&input, Engine::Claude, STOP_INPUT_BYTES).is_none());
+            assert!(parse_hook(&input, Engine::Claude.into(), STOP_INPUT_BYTES).is_none());
             let mut oversize = input.clone();
             oversize.push(b' ');
-            assert!(parse_hook(&oversize, Engine::Codex, STOP_INPUT_BYTES).is_none());
+            assert!(parse_hook(&oversize, Engine::Codex.into(), STOP_INPUT_BYTES).is_none());
             stop["hook_event_name"] = serde_json::json!("UserPromptSubmit");
             assert!(
                 parse_hook(
                     &serde_json::to_vec(&stop).unwrap(),
-                    Engine::Codex,
+                    Engine::Codex.into(),
                     STOP_INPUT_BYTES
                 )
                 .is_none()
@@ -340,7 +418,7 @@ mod linux {
             let decode = |json: &serde_json::Value| {
                 parse_hook(
                     &serde_json::to_vec(json).unwrap(),
-                    Engine::Codex,
+                    Engine::Codex.into(),
                     STOP_INPUT_BYTES,
                 )
             };
@@ -374,7 +452,11 @@ mod linux {
             let (read, write) = pipe().unwrap();
             let input = nonblocking_pipe(read.as_fd()).unwrap();
             let writing = std::thread::spawn(move || File::from(write).write_all(&bytes));
-            let event = read_hook(input.as_fd(), Engine::Codex, Instant::now() + DEADLINE);
+            let event = read_hook(
+                input.as_fd(),
+                Engine::Codex.into(),
+                Instant::now() + DEADLINE,
+            );
             drop(input);
             drop(read);
             let _ = writing.join().unwrap();

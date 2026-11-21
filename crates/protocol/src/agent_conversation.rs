@@ -1,6 +1,6 @@
 //! Wire limits and shapes for reading one current pane conversation.
 use crate::{
-    agent_report::{Engine, SessionId},
+    agent_report::{ReportedEngine, SessionId},
     json::{self as wire, Limits},
 };
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,7 @@ pub struct Request {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
     pub run_id: Uuid,
-    pub engine: Engine,
+    pub engine: ReportedEngine,
     pub session_id: SessionId,
     pub cursor: Option<Cursor>,
 }
@@ -76,8 +76,10 @@ impl Request {
         {
             return Err(wire::Error::InvalidJson);
         }
-        let engine = Engine::parse(&raw.kind).ok_or(wire::Error::InvalidJson)?;
-        let session_id = SessionId::parse(&raw.session_id).ok_or(wire::Error::InvalidJson)?;
+        let engine = ReportedEngine::parse(&raw.kind).ok_or(wire::Error::InvalidJson)?;
+        let session_id = engine
+            .parse_session(&raw.session_id)
+            .ok_or(wire::Error::InvalidJson)?;
         Ok(Self {
             workspace_id: raw.workspace_id,
             pane_id: raw.pane_id,
@@ -114,7 +116,7 @@ impl Message {
 }
 
 pub struct Page {
-    pub engine: Engine,
+    pub engine: ReportedEngine,
     pub session_id: SessionId,
     pub messages: Vec<Message>,
     pub end: Cursor,
@@ -143,6 +145,7 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_report::Engine;
 
     fn request() -> Value {
         json!({
@@ -154,7 +157,7 @@ mod tests {
     #[test]
     fn request_only_accepts_current_identifiers_and_bounded_cursors() {
         let valid = Request::parse(request()).unwrap();
-        assert_eq!(valid.engine, Engine::Claude);
+        assert_eq!(valid.engine, Engine::Claude.into());
         assert!(valid.cursor.is_none());
         let mut missing_kind = request();
         missing_kind.as_object_mut().unwrap().remove("kind");
@@ -188,12 +191,31 @@ mod tests {
     }
 
     #[test]
+    fn copilot_conversation_uses_the_exact_uuid_reported_in_the_pane() {
+        let mut input = request();
+        input["kind"] = json!("copilot");
+        let mixed = "F273b50F-f048-4947-81e0-68c86D4f239d";
+        input["session_id"] = json!(mixed);
+        let decoded = Request::parse(input.clone()).unwrap();
+        assert_eq!(decoded.engine, ReportedEngine::Copilot);
+        assert_eq!(decoded.session_id.as_str(), mixed);
+        for invalid in [
+            "session-1",
+            "00000000-0000-0000-0000-000000000000",
+            &mixed.replace('-', ""),
+        ] {
+            input["session_id"] = json!(invalid);
+            assert!(Request::parse(input.clone()).is_err());
+        }
+    }
+
+    #[test]
     fn wire_has_an_end_checkpoint_and_reuses_it_for_continuation() {
         for more in [false, true] {
             let end = Cursor::new(31, "b".repeat(64)).unwrap();
             let expected = serde_json::to_value(&end).unwrap();
             let page = Page {
-                engine: Engine::Claude,
+                engine: Engine::Claude.into(),
                 session_id: SessionId::parse("session-1").unwrap(),
                 messages: Vec::new(),
                 end,

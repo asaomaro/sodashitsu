@@ -13,7 +13,7 @@ use sodashitsu_persist::{
 };
 use sodashitsu_protocol::{
     agent_conversation::{Cursor, Page},
-    agent_report::{Engine, SessionId, State as Parent},
+    agent_report::{ReportedEngine, SessionId, State as Parent},
     agent_usage::{Reading, State},
 };
 use std::{
@@ -96,15 +96,25 @@ impl Broker {
                 partial: false,
             });
         }
-        self.read_record(scope, deadline, Sources::read)
-            .await
-            .map(|(reading, _)| reading)
+        self.read_record(
+            scope,
+            deadline,
+            |sources, context, engine, session| match engine {
+                ReportedEngine::Core(engine) => sources.read(context, engine, session),
+                ReportedEngine::Copilot => Ok(Reading {
+                    state: State::Unavailable,
+                    partial: false,
+                }),
+            },
+        )
+        .await
+        .map(|(reading, _)| reading)
     }
 
     pub(super) async fn conversation(
         self: &Arc<Self>,
         scope: BindingScope,
-        engine: Engine,
+        engine: ReportedEngine,
         session: SessionId,
         cursor: Option<Cursor>,
         deadline: Instant,
@@ -135,7 +145,12 @@ impl Broker {
         self: &Arc<Self>,
         scope: BindingScope,
         deadline: Instant,
-        read: impl FnOnce(&Sources, &Context, Engine, &SessionId) -> sodashitsu_persist::Result<T>
+        read: impl FnOnce(
+            &Sources,
+            &Context,
+            ReportedEngine,
+            &SessionId,
+        ) -> sodashitsu_persist::Result<T>
         + Send
         + 'static,
     ) -> RecordRead<T> {
@@ -192,7 +207,12 @@ impl Broker {
         deadline: Instant,
         _slot: OwnedSemaphorePermit,
         mut reply: oneshot::Sender<RecordRead<T>>,
-        read: impl FnOnce(&Sources, &Context, Engine, &SessionId) -> sodashitsu_persist::Result<T>
+        read: impl FnOnce(
+            &Sources,
+            &Context,
+            ReportedEngine,
+            &SessionId,
+        ) -> sodashitsu_persist::Result<T>
         + Send
         + 'static,
     ) {

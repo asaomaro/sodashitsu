@@ -209,7 +209,7 @@ fn keeps_the_first_unfitted_message_for_the_next_real_wire_frame() {
     assert_eq!(next.messages.len(), 1);
     assert!(!next.more && !next.partial);
     let packet = Page {
-        engine: Engine::Claude,
+        engine: Engine::Claude.into(),
         session_id: session,
         messages: first.messages,
         end: Cursor::new(first.end, "0".repeat(64)).unwrap(),

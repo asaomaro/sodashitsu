@@ -17,7 +17,7 @@
 
 ## インターフェースとデータモデル
 
-現在の報告と会話WSは `ReportedEngine` で既存の `Engine` またはCopilotを表す。Copilotの開始は `SessionId` のUUIDを持つ型付きのイベントとし、wireとフックで同じ検証を使う。担当入力、既存の履歴再開・転送・SDKは `Engine` を使う。両方を使う箇所では、報告の `ReportedEngine` が所定の `Engine` を表す場合だけ操作を続ける。
+現在の報告と会話WSは `ReportedEngine` で既存の `Engine` またはCopilotを表す。Copilotの開始は検証済みUUIDの `CopilotSessionId` を持つイベントとし、wireとフックで同じ検証を使う。担当入力、既存の履歴再開・転送・SDKは `Engine` を使う。両方を使う箇所では、報告の `ReportedEngine` が所定の `Engine` を表す場合だけ操作を続ける。
 
 `Cursor` と `Page` は現行の構造と上限を使い、 `Page` のkindに `copilot` を追加する。記録はファイルを開いた同じ操作内で先頭行と利用可能な行を読み、次回の位置としてoffsetとrevisionを返す。
 
