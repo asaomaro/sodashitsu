@@ -1880,6 +1880,7 @@ name = "sodactl"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "futures-util",
  "nix",
  "reqwest",
  "rustls",
@@ -1896,6 +1897,7 @@ dependencies = [
  "sodashitsu-tasks",
  "sodashitsu-workspace-files",
  "tokio",
+ "tokio-tungstenite",
  "url",
  "uuid",
 ]

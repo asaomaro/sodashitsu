@@ -11,7 +11,7 @@
       依存: なし
       AC: AC1, AC2, AC3, AC4
       点検: 厳密なUUID、片長・残量・完了・offset、各メモの空や最大値、相対受領名と、現行の登録状態・配列長、エンジンとPJの一致を確認する。
-- [ ] T2: 現行の認証付きWSをCLI用に開き、フレームIOと期限を実装する。
+- [x] T2: 現行の認証付きWSをCLI用に開き、フレームIOと期限を実装する。
       対象: `crates/sodactl/src/handoff/socket.rs`、既存の `client.rs`、crate依存。 [接続と権限](design.md#現行接続権限)
       依存: T1
       AC: AC1, AC3, AC4

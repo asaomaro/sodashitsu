@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 mod agent_hook;
 mod client;
+mod handoff;
 mod machines;
 mod operations;
 mod pane_display;

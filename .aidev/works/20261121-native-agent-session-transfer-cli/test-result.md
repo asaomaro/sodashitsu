@@ -3,3 +3,27 @@
 ## T1 応答の検証
 
 `cargo test --offline --locked -p sodashitsu-protocol --features json` はライブラリー73件、フレーム5件、 JSON 9件が成功。実際のサーバーの出力から作ったfixtureで、元の会話・ペイン・種類の違い、受領名とUUID、片の64KiBと終端、base64、位置、現行の登録結果と固定argvを確認した。
+
+## T2 現行WSと期限
+
+期限が来てもI/Oを先にpollする旧実装では、すでに期限の来た同一pollで処理を受け付けた。
+
+```text
+---- handoff::socket::tests::expired_deadline_precedes_ready_transport_on_the_same_poll stdout ----
+
+thread 'handoff::socket::tests::expired_deadline_precedes_ready_transport_on_the_same_poll' (1535142) panicked at crates/sodactl/src/handoff/socket/tests.rs:183:5:
+assertion `left == right` failed
+  left: Some("ready")
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    handoff::socket::tests::expired_deadline_precedes_ready_transport_on_the_same_poll
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodactl --bin sodactl`
+```
+
+修正後のsocket試験5件が成功。実HTTP Upgrade、subprotocol、現在のwelcome、制御フレームと状態通知、正しいIDとサイズ、実Close、期限前に保留した処理を期限後に再pollしないことを確認した。
