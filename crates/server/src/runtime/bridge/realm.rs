@@ -45,6 +45,19 @@ impl WeakActor {
         Actor(self.0.upgrade()?).with_attachment(publish)
     }
 
+    pub(in crate::runtime) async fn ended(&self) {
+        let Some(actor) = self.0.upgrade() else {
+            return;
+        };
+        let peer = actor.peer.clone();
+        let mut closed = actor.closed.subscribe();
+        drop(actor);
+        tokio::select! {
+            _ = peer.ended() => {}
+            _ = async { let _ = closed.wait_for(|closed| *closed).await; } => {}
+        }
+    }
+
     pub(in crate::runtime) fn belongs_to(&self, actor: &Actor) -> bool {
         self.0
             .upgrade()

@@ -18,6 +18,7 @@ mod operator_exec;
 mod operator_memory;
 mod operator_skill;
 mod pane_questions;
+mod transfer_ownership;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()
 }

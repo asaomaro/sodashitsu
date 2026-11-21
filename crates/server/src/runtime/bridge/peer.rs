@@ -6,7 +6,7 @@ use std::sync::{
     Arc, Mutex, Weak,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::net::UnixStream;
+use tokio::{net::UnixStream, sync::watch};
 use uuid::Uuid;
 /// Provenance comes from a real accepted Unix socket plus checked root/Attach.
 /// No Deserialize, wire constructor, or client-controlled uid/pid.
@@ -29,6 +29,12 @@ impl VerifiedUnixPeer {
             .is_some_and(|peer| peer.open.load(Ordering::Acquire))
     }
 
+    pub(in crate::runtime) async fn ended(&self) {
+        if let Some(mut closed) = self.live.upgrade().map(|peer| peer.closed.subscribe()) {
+            let _ = closed.wait_for(|closed| *closed).await;
+        }
+    }
+
     pub(in crate::runtime) fn with_current<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
         let peer = self.live.upgrade()?;
         let _gate = peer.gate.lock().ok()?;
@@ -40,6 +46,7 @@ struct PeerState {
     // effects that need an ordered commit acquire the peer gate.
     open: AtomicBool,
     gate: Mutex<()>,
+    closed: watch::Sender<bool>,
 }
 /// The real physical owner closes this at admission shutdown and retains it
 /// through actual stream/task drain. Dropping a proof does not keep a peer live.
@@ -51,13 +58,19 @@ impl Lifetime {
             .gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.0.open.store(false, Ordering::Release);
+        self.mark_closed();
+    }
+
+    fn mark_closed(&self) {
+        if self.0.open.swap(false, Ordering::AcqRel) {
+            self.0.closed.send_replace(true);
+        }
     }
 
     #[cfg(test)]
     pub(super) fn try_close_for_test(&self) -> bool {
         self.0.gate.try_lock().is_ok_and(|_gate| {
-            self.0.open.store(false, Ordering::Release);
+            self.mark_closed();
             true
         })
     }
@@ -81,6 +94,7 @@ pub(super) fn authenticate(
     let live = Arc::new(PeerState {
         open: AtomicBool::new(true),
         gate: Mutex::new(()),
+        closed: watch::channel(false).0,
     });
     Ok((
         VerifiedUnixPeer {

@@ -10,6 +10,47 @@ use std::{ffi::OsString, path::Path};
 pub const ARTIFACT_BYTES: usize = 8 * 1024 * 1024;
 pub const DIRECTORY_ENTRIES: usize = 1024;
 impl ParentDir<'_> {
+    /// Make an empty, anonymous spool in the pinned private state directory.
+    /// Callers own the descriptor and choose how many bytes to write.
+    #[cfg(target_os = "linux")]
+    pub fn anonymous_file(&self, context: &Context) -> Result<std::fs::File> {
+        use nix::{
+            errno::Errno,
+            fcntl::{OFlag, openat},
+            sys::stat::Mode,
+        };
+
+        file::check_context(self.context, context)?;
+        if self.metadata(context)?.mode & 0o077 != 0 {
+            return Err(Error::new(Kind::Permissions, Stage::Prepare));
+        }
+        self.verify_current(context)?;
+        let fd = openat(
+            &self.file,
+            ".",
+            OFlag::O_TMPFILE | OFlag::O_EXCL | OFlag::O_RDWR | OFlag::O_CLOEXEC,
+            Mode::S_IRUSR | Mode::S_IWUSR,
+        )
+        .map_err(|errno| match errno {
+            Errno::EOPNOTSUPP | Errno::EISDIR | Errno::EINVAL | Errno::ENOENT => {
+                Error::new(Kind::Unsupported, Stage::Prepare)
+            }
+            _ => Error::from_io(errno.into(), Stage::Prepare),
+        })?;
+        let spool = std::fs::File::from(fd);
+        let metadata = file::descriptor_metadata(&spool)?;
+        if metadata.file_type != file::FileType::Regular
+            || metadata.uid != file::current_uid()?
+            || metadata.mode & 0o077 != 0
+            || metadata.links != 0
+            || metadata.len != 0
+        {
+            return Err(Error::new(Kind::Permissions, Stage::Prepare));
+        }
+        self.verify_current(context)?;
+        Ok(spool)
+    }
+
     /// Create one literal, new file in a private directory during preparation.
     /// Never overwrites. 600/700 modes are explicit. This is not a domain commit:
     /// a completed file may remain on any subsequent failure or cancellation.
@@ -273,6 +314,38 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    #[tokio::test]
+    async fn anonymous_spool_has_no_name_and_remains_usable_through_its_fd() {
+        use std::io::{Read, Seek, Write};
+        use std::os::unix::fs::MetadataExt;
+
+        let temp = Temp::new();
+        let root = temp.0.clone();
+        let outcome = OperationPool::new()
+            .start(Duration::from_secs(3), move |ctx| {
+                let parent = ParentDir::open(ctx, &root)?;
+                let mut file = parent.anonymous_file(ctx)?;
+                let metadata = file.metadata().unwrap();
+                assert_eq!(metadata.nlink(), 0);
+                assert_eq!(metadata.mode() & 0o777, 0o600);
+                file.write_all(b"owned bytes").unwrap();
+                file.rewind().unwrap();
+                let mut data = Vec::new();
+                file.read_to_end(&mut data).unwrap();
+                assert_eq!(data, b"owned bytes");
+                assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+                Ok(())
+            })
+            .unwrap()
+            .wait()
+            .await;
+        match outcome {
+            Outcome::Finished(result) => result.unwrap(),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 0);
+    }
+
     #[tokio::test]
     async fn foreign_target_after_open_is_preserved_and_cleanup_is_incomplete() {
         let temp = Temp::new();

@@ -1,0 +1,519 @@
+//! Own complete agent snapshots and their real I/O through cancellation.
+use super::{
+    Error, agents,
+    bridge::realm::WeakActor,
+    lifecycle::{Clients, ConnectionGrant, Status},
+    panes::BindingScope,
+    storage::StateFiles,
+};
+use sodashitsu_agent_usage::Sources;
+use sodashitsu_persist::{
+    Error as PersistError, Kind, Stage,
+    operation::{Context, OperationPool, Outcome},
+};
+use sodashitsu_protocol::{
+    agent_report::State as Report,
+    agent_transfer::{Manifest, Read, Start},
+};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::ErrorKind,
+    os::unix::fs::FileExt,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::{self, Instant},
+};
+use uuid::Uuid;
+
+const CAPACITY: u32 = 4;
+pub(super) const START_TIME: Duration = Duration::from_secs(10);
+pub(super) const READ_TIME: Duration = Duration::from_secs(4);
+const LIFETIME: Duration = Duration::from_secs(300);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Failure {
+    Agent(agents::Failure),
+    TimedOut,
+}
+impl From<agents::Failure> for Failure {
+    fn from(e: agents::Failure) -> Self {
+        Self::Agent(e)
+    }
+}
+type Result<T> = std::result::Result<T, Failure>;
+
+fn persist(error: PersistError) -> Failure {
+    match error.kind {
+        Kind::Cancelled | Kind::TimedOut => Failure::TimedOut,
+        Kind::PoolFull => agents::Failure::Busy.into(),
+        Kind::ParentChanged | Kind::IdentityChanged | Kind::ConditionChanged => {
+            agents::Failure::Changed.into()
+        }
+        Kind::InvalidLimit | Kind::TooLarge | Kind::Io(ErrorKind::InvalidData) => {
+            agents::Failure::Invalid.into()
+        }
+        _ => agents::Failure::Internal.into(),
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Owner {
+    connection: ConnectionGrant,
+    attachment: Option<WeakActor>,
+}
+impl Owner {
+    pub(super) fn new(connection: ConnectionGrant, attachment: Option<WeakActor>) -> Self {
+        Self {
+            connection,
+            attachment,
+        }
+    }
+
+    pub(super) fn id(&self) -> Uuid {
+        self.connection.id()
+    }
+
+    pub(super) fn connection(&self) -> &ConnectionGrant {
+        &self.connection
+    }
+
+    pub(super) fn attachment(&self) -> Option<&WeakActor> {
+        self.attachment.as_ref()
+    }
+
+    async fn attachment_ended(attachment: Option<&WeakActor>) {
+        if let Some(attachment) = attachment {
+            attachment.ended().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    pub(super) fn publish<T>(&self, effect: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.connection
+            .publish_with_attachment(self.attachment(), effect)
+            .map_err(agents::runtime)?
+    }
+}
+
+struct Snapshot {
+    file: File,
+    manifest: Manifest,
+    _slot: OwnedSemaphorePermit,
+}
+
+pub(super) struct Prepared {
+    owner: Uuid,
+    id: Uuid,
+    snapshot: Arc<Snapshot>,
+}
+impl Prepared {
+    pub(super) fn encode(&self, request: u32) -> Result<String> {
+        self.snapshot
+            .manifest
+            .encode_start(request, self.id)
+            .map_err(|_| agents::Failure::Internal.into())
+    }
+}
+
+#[derive(Clone)]
+struct Registered {
+    owner: Uuid,
+    expires: Instant,
+    snapshot: Arc<Snapshot>,
+}
+
+pub(super) struct Part {
+    id: Uuid,
+    registered: Registered,
+    total: u64,
+    bytes: Vec<u8>,
+}
+impl Part {
+    pub(super) fn encode(&self, request: u32, read: &Read) -> Result<String> {
+        read.encode_reply(request, self.total, &self.bytes)
+            .map_err(|_| agents::Failure::Internal.into())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Expiry {
+    id: Uuid,
+    owner: Uuid,
+    expires: Instant,
+}
+
+pub(super) struct Broker {
+    clients: Arc<Clients>,
+    files: Arc<StateFiles>,
+    pool: OperationPool,
+    slots: Arc<Semaphore>,
+    transfers: Mutex<BTreeMap<Uuid, Registered>>,
+    #[cfg(test)]
+    pause_read: Mutex<Option<tests::Pause>>,
+}
+
+impl Broker {
+    pub(super) fn new(files: Arc<StateFiles>, clients: Arc<Clients>) -> Arc<Self> {
+        Arc::new(Self {
+            clients,
+            files,
+            pool: OperationPool::with_limit(CAPACITY as usize)
+                .expect("valid transfer I/O capacity"),
+            slots: Arc::new(Semaphore::new(CAPACITY as usize)),
+            transfers: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            pause_read: Mutex::new(None),
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn available_for_test(&self) -> usize {
+        self.slots.available_permits()
+    }
+
+    pub(super) async fn drain(&self) -> super::Result<()> {
+        let existing = {
+            let mut transfers = self.transfers.lock().map_err(|_| Error::Internal)?;
+            std::mem::take(&mut *transfers)
+        };
+        drop(existing);
+        let _all = self
+            .slots
+            .acquire_many(CAPACITY)
+            .await
+            .map_err(|_| Error::ShutdownIncomplete)?;
+        self.slots.close();
+        Ok(())
+    }
+
+    fn current(&self, owner: &Owner) -> Result<()> {
+        if !owner.connection.belongs_to(&self.clients) {
+            return Err(agents::Failure::Unauthorized.into());
+        }
+        owner.publish(|| Ok(()))
+    }
+
+    pub(super) async fn prepare(
+        &self,
+        owner: &Owner,
+        scope: &BindingScope,
+        request: Start,
+        sources: Arc<Sources>,
+        deadline: Instant,
+    ) -> Result<Prepared> {
+        let Report::Reported {
+            engine, session, ..
+        } = scope.check_report()?
+        else {
+            return Err(agents::Failure::NotFound.into());
+        };
+        if *engine != request.engine || session.as_str() != request.session_id.to_string() {
+            return Err(agents::Failure::Changed.into());
+        }
+        self.create(owner, Some(scope), deadline, move |ctx, file| {
+            sources.export(ctx, &request, file)
+        })
+        .await
+    }
+
+    async fn create(
+        &self,
+        owner: &Owner,
+        scope: Option<&BindingScope>,
+        deadline: Instant,
+        capture: impl FnOnce(&Context, &mut File) -> sodashitsu_persist::Result<Option<Manifest>>
+        + Send
+        + 'static,
+    ) -> Result<Prepared> {
+        self.current(owner)?;
+        let slot = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| agents::Failure::Busy)?;
+        let id = sodashitsu_domain::new_id().map_err(|_| agents::Failure::Internal)?;
+        let files = self.files.clone();
+        let snapshot = self
+            .io(owner, scope, deadline, move |context| {
+                let directory = files
+                    .checked_parent(context)
+                    .map_err(|_| PersistError::new(Kind::ParentChanged, Stage::Prepare))?;
+                let mut file = directory.anonymous_file(context)?;
+                let manifest = capture(context, &mut file)?;
+                directory.verify_current(context)?;
+                files
+                    .checked_parent(context)
+                    .map_err(|_| PersistError::new(Kind::ParentChanged, Stage::Prepare))?;
+                Ok(manifest.map(|manifest| {
+                    Arc::new(Snapshot {
+                        file,
+                        manifest,
+                        _slot: slot,
+                    })
+                }))
+            })
+            .await?
+            .ok_or(agents::Failure::NotFound)?;
+        Ok(Prepared {
+            owner: owner.id(),
+            id,
+            snapshot,
+        })
+    }
+
+    /// The caller holds the current report, connection and attachment gate.
+    /// It retains Prepared until after leaving that gate, including rollback.
+    pub(super) fn register(
+        &self,
+        owner: Uuid,
+        prepared: &Prepared,
+        deadline: Instant,
+        accept: impl FnOnce() -> Result<()>,
+    ) -> Result<Expiry> {
+        if prepared.owner != owner {
+            return Err(agents::Failure::NotFound.into());
+        }
+        let mut transfers = self
+            .transfers
+            .lock()
+            .map_err(|_| agents::Failure::Internal)?;
+        if Instant::now() >= deadline {
+            return Err(Failure::TimedOut);
+        }
+        let std::collections::btree_map::Entry::Vacant(entry) = transfers.entry(prepared.id) else {
+            return Err(agents::Failure::Internal.into());
+        };
+        let expires = Instant::now() + LIFETIME;
+        entry.insert(Registered {
+            owner,
+            expires,
+            snapshot: prepared.snapshot.clone(),
+        });
+        if let Err(error) = accept() {
+            transfers.remove(&prepared.id);
+            return Err(error);
+        }
+        Ok(Expiry {
+            id: prepared.id,
+            owner,
+            expires,
+        })
+    }
+
+    pub(super) fn watch(self: &Arc<Self>, owner: &Owner, expiry: Expiry) {
+        let Ok(mut closed) = owner.connection.cancellation() else {
+            self.retire(expiry);
+            return;
+        };
+        let broker = Arc::downgrade(self);
+        let attachment = owner.attachment.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = time::sleep_until(expiry.expires) => {}
+                _ = closed.changed() => {}
+                _ = Owner::attachment_ended(attachment.as_ref()) => {}
+            }
+            if let Some(broker) = broker.upgrade() {
+                broker.retire(expiry);
+            }
+        });
+    }
+
+    fn retire(&self, expiry: Expiry) {
+        let removed = self.update(|transfers| {
+            if transfers
+                .get(&expiry.id)
+                .is_some_and(|entry| entry.owner == expiry.owner && entry.expires == expiry.expires)
+            {
+                transfers.remove(&expiry.id)
+            } else {
+                None
+            }
+        });
+        if removed.is_none() {
+            self.clients.fault();
+        }
+        drop(removed);
+    }
+
+    pub(super) fn owner_left(&self, owner: Uuid) {
+        let removed = self.update(|transfers| {
+            let ids: Vec<_> = transfers
+                .iter()
+                .filter_map(|(id, entry)| (entry.owner == owner).then_some(*id))
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| transfers.remove(&id))
+                .collect::<Vec<_>>()
+        });
+        if removed.is_none() {
+            self.clients.fault();
+        }
+        drop(removed);
+    }
+
+    fn update<T>(&self, apply: impl FnOnce(&mut BTreeMap<Uuid, Registered>) -> T) -> Option<T> {
+        self.transfers
+            .lock()
+            .ok()
+            .map(|mut transfers| apply(&mut transfers))
+    }
+
+    pub(super) async fn read(&self, owner: &Owner, read: &Read, deadline: Instant) -> Result<Part> {
+        if !owner.connection.belongs_to(&self.clients) {
+            return Err(agents::Failure::Unauthorized.into());
+        }
+        let registered = owner.publish(|| {
+            self.update(|transfers| {
+                transfers
+                    .get(&read.id)
+                    .filter(|entry| entry.owner == owner.id() && Instant::now() < entry.expires)
+                    .cloned()
+            })
+            .ok_or(agents::Failure::Internal)?
+            .ok_or(agents::Failure::NotFound.into())
+        })?;
+        let snapshot = registered.snapshot.clone();
+        let (start, total) = if let Some(name) = &read.memory {
+            let mut offset = snapshot.manifest.bytes;
+            let row = snapshot
+                .manifest
+                .memories
+                .iter()
+                .find(|memory| {
+                    if &memory.name == name {
+                        true
+                    } else {
+                        offset += memory.bytes;
+                        false
+                    }
+                })
+                .ok_or(agents::Failure::NotFound)?;
+            (offset, row.bytes)
+        } else {
+            (0, snapshot.manifest.bytes)
+        };
+        let count = read.length(total).ok_or(agents::Failure::Invalid)?;
+        let offset = start + read.offset;
+        #[cfg(test)]
+        let pause = self.pause_read.lock().unwrap().take();
+        let result = self
+            .io(
+                owner,
+                None,
+                deadline.min(registered.expires),
+                move |context| {
+                    #[cfg(test)]
+                    if let Some(pause) = pause {
+                        pause.block();
+                    }
+                    context.ensure_live()?;
+                    let mut data = vec![0; count];
+                    if !data.is_empty() {
+                        snapshot
+                            .file
+                            .read_exact_at(&mut data, offset)
+                            .map_err(|e| PersistError::from_io(e, Stage::Read))?;
+                    }
+                    context.ensure_live()?;
+                    Ok(data)
+                },
+            )
+            .await;
+        if Instant::now() >= registered.expires {
+            return Err(agents::Failure::NotFound.into());
+        }
+        Ok(Part {
+            id: read.id,
+            registered,
+            total,
+            bytes: result?,
+        })
+    }
+
+    /// The caller already holds the current connection and physical attachment.
+    pub(super) fn publish_part(
+        &self,
+        owner: Uuid,
+        part: &Part,
+        deadline: Instant,
+        accept: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        self.update(|transfers| {
+            if transfers.get(&part.id).is_none_or(|entry| {
+                owner != entry.owner
+                    || !Arc::ptr_eq(&entry.snapshot, &part.registered.snapshot)
+                    || Instant::now() >= entry.expires
+            }) {
+                return Err(agents::Failure::NotFound.into());
+            }
+            if Instant::now() >= deadline {
+                return Err(Failure::TimedOut);
+            }
+            accept()
+        })
+        .ok_or(agents::Failure::Internal)?
+    }
+
+    async fn io<T: Send + 'static>(
+        &self,
+        owner: &Owner,
+        scope: Option<&BindingScope>,
+        deadline: Instant,
+        work: impl FnOnce(&Context) -> sodashitsu_persist::Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(Failure::TimedOut);
+        }
+        let mut stopped = self.clients.subscribe();
+        let mut closed = owner.connection.cancellation().map_err(agents::runtime)?;
+        let changed = async {
+            if let Some(scope) = scope {
+                scope.report_ended().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        let operation = self.pool.start(deadline - now, work).map_err(persist)?;
+        let cancel = operation.cancellation();
+        let wait = operation.wait();
+        tokio::pin!(wait);
+        let stop = tokio::select! {
+            biased;
+            _ = async { let _ = stopped.wait_for(|status| *status != Status::Running).await; } => agents::Failure::Unauthorized.into(),
+            _ = async { let _ = closed.wait_for(|closed| *closed).await; } => agents::Failure::Unauthorized.into(),
+            _ = Owner::attachment_ended(owner.attachment()) => agents::Failure::Unauthorized.into(),
+            _ = changed => agents::Failure::Changed.into(),
+            _ = time::sleep_until(deadline) => Failure::TimedOut,
+            outcome = &mut wait => {
+                return match outcome {
+                    Outcome::Finished(result) => result.map_err(persist),
+                    Outcome::TimedOut(_) | Outcome::Cancelled(_) => {
+                        cancel.settled().await;
+                        Err(Failure::TimedOut)
+                    }
+                    Outcome::CommitInProgress(pending) => {
+                        let _ = pending.wait().await;
+                        Err(agents::Failure::Internal.into())
+                    }
+                };
+            },
+        };
+        cancel.cancel();
+        let outcome = wait.await;
+        if let Outcome::CommitInProgress(pending) = outcome {
+            let _ = pending.wait().await;
+        }
+        cancel.settled().await;
+        Err(stop)
+    }
+}
+
+#[cfg(test)]
+mod tests;

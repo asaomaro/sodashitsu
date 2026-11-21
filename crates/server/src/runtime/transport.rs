@@ -235,6 +235,8 @@ pub(super) async fn finish_services(
     #[cfg(target_os = "linux")]
     let agent_usage = shared.agent_usage.drain().await;
     #[cfg(target_os = "linux")]
+    let work_transfer = shared.work_transfer.drain().await;
+    #[cfg(target_os = "linux")]
     let work_bindings = shared.work_binding.drain().await;
     #[cfg(target_os = "linux")]
     let operator_requests = shared.operator_requests.drain().await;
@@ -277,6 +279,8 @@ pub(super) async fn finish_services(
     git_history?;
     #[cfg(target_os = "linux")]
     agent_usage?;
+    #[cfg(target_os = "linux")]
+    work_transfer?;
     #[cfg(target_os = "linux")]
     work_bindings?;
     #[cfg(target_os = "linux")]

@@ -39,6 +39,8 @@ mod transport;
 mod work;
 #[cfg(target_os = "linux")]
 mod work_binding;
+#[cfg(target_os = "linux")]
+mod work_transfer;
 pub use tls::TlsConfig;
 mod ws;
 
@@ -136,6 +138,8 @@ struct Shared {
     work: Arc<work::Broker>,
     #[cfg(target_os = "linux")]
     work_binding: Arc<work_binding::Broker>,
+    #[cfg(target_os = "linux")]
+    work_transfer: Arc<work_transfer::Broker>,
     #[cfg(target_os = "linux")]
     work_memory_body: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -369,6 +373,8 @@ impl Server {
             clock,
             operator_cli,
         ));
+        #[cfg(target_os = "linux")]
+        let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
             agents,
             #[cfg(target_os = "linux")]
@@ -393,6 +399,8 @@ impl Server {
             work,
             #[cfg(target_os = "linux")]
             work_binding,
+            #[cfg(target_os = "linux")]
+            work_transfer,
             #[cfg(target_os = "linux")]
             work_memory_body: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(target_os = "linux")]

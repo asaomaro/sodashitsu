@@ -16,7 +16,7 @@
       依存: T1
       AC: AC1, AC2
       点検: 記録の世代、SHA-256、匿名FD上の位置を独立点検。固定版の本文とメモを実ファイルに置き、32MiBちょうどと1バイト超、完結行だけのバイト列、別ID・不正UTF-8/JSON、Claudeの非文字列IDのみを拒否し正しい文字列との混在は受理する例、Codexの先頭IDは一致するが後続session_metaは別IDなので拒否する例、ファイル差替え、Claudeメモの上限・大小文字の重複・リンク除外を検証する。
-- [ ] T3: 既存の状態ルートと有界I/Oから、一時FD・転送四枠・接続ごとの索引を所有する。
+- [x] T3: 既存の状態ルートと有界I/Oから、一時FD・転送四枠・接続ごとの索引を所有する。
       対象: `crates/server/src/runtime/storage.rs::StateFiles`、`runtime/agent_usage.rs` の現在の報告参照、新規 `work_transfer`、`runtime/mod.rs` の終了経路。 [所有の境界](architecture.md#容量と順序)
       依存: T2
       AC: AC2, AC3
