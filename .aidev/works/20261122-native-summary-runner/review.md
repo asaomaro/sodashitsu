@@ -11,3 +11,10 @@
 初回のCodex設定試験は一つの永続I/Oコンテキストで二度置換して失敗した（`/tmp/soda-native-summary-runner-t1-tests.log`）。設定の各置換と子プロセスの作業を独立したコンテキストに移し、認証と設定の更新は実IOまで直列に所有する。Codexの元認証だけをコピーし、削除があれば専用側からも外す。
 
 Linuxの実CLIスタブで、両方のargv・stdin・専用作業ディレクトリと設定、実親から渡した元ペイン環境の除去、stdoutの境界・診断上限、両CLIにおける取消と期限での子孫の物理終了を確認した。修正後の9件は成功（`/tmp/soda-native-summary-runner-t1-tests-final.log`）。実子孫待ち、Codexの成功終端、走査エラー時の継続を外した負対照で対象3件が失敗した（`/tmp/soda-native-summary-runner-t1-negative.log`）。元のファイルをバイト比較で復元した。
+
+### T2
+
+- R1 should。Claude用の専用IDは既存の正規UUID検査を使い、保存・再開・CLIの明示指定で共通の条件にする。
+- R2の残指摘は0件。
+
+実状態ディレクトリでClaudeとCodexの発行済みIDを再起動後に取得し、元会話・現在使用中・別エンジン・未発行・二重取得を別々に拒否した。台帳の原子的置換を保留し、別の更新が物理的な確定を待つことを確認した。Claudeに広いID文法を戻すと、台帳のデコードと実ストアの発行拒否が両方失敗した（`/tmp/soda-native-summary-runner-t2-negative.log`）。負対照の変更は元ファイルとのバイト比較で復元した。

@@ -515,6 +515,94 @@ impl StateFiles {
     }
 
     #[cfg(target_os = "linux")]
+    fn summary_sessions(
+        &self,
+        context: &Context,
+    ) -> Result<super::agent_summary::sessions::Registry> {
+        use super::agent_summary::sessions::{FILE, FILE_LIMIT, Registry};
+
+        self.read(context, FILE, FILE_LIMIT)?
+            .map(|bytes| Registry::parse(&bytes))
+            .unwrap_or_else(|| Ok(Registry::default()))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_summary_sessions(
+        &self,
+    ) -> Result<super::agent_summary::sessions::Registry> {
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start(IO_TIMEOUT, move |context| {
+                Ok(files.summary_sessions(context))
+            })
+            .map_err(|_| Error::Persistence)?;
+        settle(operation).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn record_summary_session(
+        &self,
+        issued: SummaryKey,
+        active: Vec<SummaryKey>,
+        changes: tokio::sync::OwnedMutexGuard<()>,
+        admit: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        use super::agent_summary::sessions::FILE;
+        use sodashitsu_persist::{Error as PersistError, Stage, atomic::CommitMode};
+
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |context| {
+                let _changes = changes;
+                let record = || -> Result<()> {
+                    let mut current = files.summary_sessions(context)?;
+                    if !current.issue(issued, &active)? {
+                        return admit();
+                    }
+                    let parent = files.lease.parent(context)?;
+                    let encoded = current.encode()?;
+                    let write = PreparedWrite::prepare(
+                        context,
+                        &parent,
+                        Path::new(FILE),
+                        encoded.as_bytes(),
+                    )
+                    .map_err(|_| Error::Persistence)?;
+                    let mut refused = None;
+                    let report = write
+                        .commit_with_final_check(
+                            context,
+                            None,
+                            CommitMode::Replace,
+                            || Ok(()),
+                            || {
+                                admit().map_err(|error| {
+                                    refused = Some(error);
+                                    PersistError::new(Kind::ConditionChanged, Stage::Commit)
+                                })
+                            },
+                        )
+                        .map_err(|_| refused.unwrap_or(Error::Persistence))?;
+                    if !report.replaced || report.cleanup_incomplete {
+                        return Err(Error::Persistence);
+                    }
+                    Ok(())
+                };
+                Ok(record())
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        let report = settle_domain(operation).await;
+        match report.effect {
+            TargetEffect::None if !report.cleanup_incomplete => report.result,
+            TargetEffect::Replaced if report.result.is_ok() && !report.cleanup_incomplete => Ok(()),
+            _ => Err(Error::OutcomeUnknown),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record(
         &self,
         key: SummaryKey,

@@ -104,7 +104,7 @@ impl Executor {
         prompt: &[u8],
         spawn: impl FnOnce(&mut Command) -> Result<Child, Failure>,
     ) -> Result<Output, Failure> {
-        if resume.is_some_and(|id| !id.as_str().as_bytes()[0].is_ascii_alphanumeric()) {
+        if resume.is_some_and(|id| !super::sessions::valid_dedicated_id(settings.engine, id)) {
             return Err(Failure::Invalid);
         }
         let settings = normalized(settings)?;

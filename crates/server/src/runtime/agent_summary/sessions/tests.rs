@@ -1,0 +1,185 @@
+use super::*;
+use crate::runtime::{Server, http::AgentHttpFixture};
+use serde_json::json;
+use std::time::Duration;
+
+const WAIT: Duration = Duration::from_secs(4);
+
+fn key(engine: Engine, id: &str) -> Key {
+    Key {
+        engine,
+        session: SessionId::parse(id).unwrap(),
+    }
+}
+
+#[test]
+fn summary_session_registry_is_versioned_bounded_and_retains_active_ids() {
+    let mut registry = Registry::default();
+    let keys: Vec<_> = (0..MAX_SESSIONS)
+        .map(|index| key(Engine::Codex, &format!("entry-{index}")))
+        .collect();
+    for key in &keys {
+        assert_eq!(registry.issue(key.clone(), &[]), Ok(true));
+    }
+    let new = key(Engine::Claude, "591ae789-463a-4fae-9b98-eb826a7bdc84");
+    assert_eq!(registry.issue(new.clone(), &keys), Err(Error::Busy));
+    assert_eq!(registry.issue(new.clone(), &keys[..1]), Ok(true));
+    assert!(registry.issued.contains(&keys[0]));
+    assert!(!registry.issued.contains(&keys[1]));
+    assert!(registry.issued.last() == Some(&new));
+    assert_eq!(registry.issue(new, &[]), Ok(false));
+    assert!(Registry::parse(registry.encode().unwrap().as_bytes()).unwrap() == registry);
+    for value in [
+        json!({"schema_version":2,"sessions":[]}),
+        json!({"schema_version":1,"sessions":[],"extra":true}),
+        json!({"schema_version":1,"sessions":[{"engine":"other","session_id":"issued"}]}),
+        json!({"schema_version":1,"sessions":[{"engine":"codex","session_id":"-option"}]}),
+        json!({"schema_version":1,"sessions":[{"engine":"claude","session_id":"not-a-uuid"}]}),
+        json!({"schema_version":1,"sessions":[{"engine":"claude","session_id":"00000000-0000-0000-0000-000000000000"}]}),
+        json!({"schema_version":1,"sessions":[{"engine":"claude","session_id":"591AE789-463A-4FAE-9B98-EB826A7BDC84"}]}),
+        json!({"schema_version":1,"sessions":[{"engine":"codex","session_id":"same"},{"engine":"codex","session_id":"same"}]}),
+        json!({"schema_version":1,"sessions":(0..301).map(|index| json!({"engine":"codex","session_id":format!("key-{index}")})).collect::<Vec<_>>()}),
+    ] {
+        assert!(matches!(
+            Registry::parse(value.to_string().as_bytes()),
+            Err(Error::InvalidState)
+        ));
+    }
+    assert!(matches!(
+        Registry::parse(&vec![b' '; FILE_LIMIT + 1]),
+        Err(Error::InvalidState)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn summary_session_registry_restarts_and_reserves_only_an_issued_idle_id() {
+    let mut f = AgentHttpFixture::new().await;
+    let store = &f.server.shared.files;
+    let sessions = Arc::new(Sessions::default());
+    let original = key(Engine::Claude, "original-work-session");
+    let issued = key(Engine::Codex, "dc1970d1-611e-4e63-8ef3-a9bd536788fc");
+    sessions
+        .record(store, issued.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let claude = key(Engine::Claude, "5c02dd63-470a-40d5-87bb-9ced0486aa43");
+    sessions
+        .record(store, claude.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let invalid = key(Engine::Claude, "not-a-uuid");
+    assert_eq!(
+        sessions.record(store, invalid.clone(), || Ok(())).await,
+        Err(Error::InvalidInput)
+    );
+    let denied = key(Engine::Codex, "save-denied");
+    assert_eq!(
+        sessions
+            .record(store, denied.clone(), || Err(Error::Unauthorized))
+            .await,
+        Err(Error::Unauthorized)
+    );
+    assert!(
+        !store
+            .load_summary_sessions()
+            .await
+            .unwrap()
+            .issued
+            .contains(&denied)
+    );
+    assert!(f.server.shutdown().await.unwrap().complete);
+    f.server = Server::start(f.config.clone()).await.unwrap();
+    assert!(f.server.take_initial_token().is_none());
+
+    let store = &f.server.shared.files;
+    let sessions = Arc::new(Sessions::default());
+    for requested in [
+        original.clone(),
+        invalid,
+        key(Engine::Claude, issued.session.as_str()),
+        denied,
+    ] {
+        assert!(matches!(
+            sessions.claim(store, requested, &original, false).await,
+            Err(Error::InvalidInput)
+        ));
+    }
+    assert!(matches!(
+        sessions.claim(store, issued.clone(), &issued, false).await,
+        Err(Error::InvalidInput)
+    ));
+    assert!(matches!(
+        sessions.claim(store, issued.clone(), &original, true).await,
+        Err(Error::InvalidInput)
+    ));
+    let lease = sessions
+        .claim(store, issued.clone(), &original, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        sessions
+            .claim(store, issued.clone(), &original, false)
+            .await,
+        Err(Error::Busy)
+    ));
+    drop(lease);
+    let lease = sessions
+        .claim(store, issued, &original, false)
+        .await
+        .unwrap();
+    drop(lease);
+    let claude_lease = sessions
+        .claim(store, claude, &original, false)
+        .await
+        .unwrap();
+    drop(claude_lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_session_registry_keeps_mutation_serial_until_the_physical_commit_ends() {
+    use tokio::sync::oneshot;
+
+    let f = AgentHttpFixture::new().await;
+    let store = f.server.shared.files.clone();
+    let sessions = Arc::new(Sessions::default());
+    let first = key(Engine::Claude, "1c5fb9d6-ce22-484c-817a-b2a3d6e4f571");
+    let second = key(Engine::Codex, "later-candidate");
+    let (entered, ready) = oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let first_work = tokio::spawn({
+        let (sessions, store, first) = (sessions.clone(), store.clone(), first.clone());
+        async move {
+            sessions
+                .record(&store, first, move || {
+                    let _ = entered.send(());
+                    resume.recv_timeout(WAIT).unwrap();
+                    Err(Error::Unauthorized)
+                })
+                .await
+        }
+    });
+    tokio::time::timeout(WAIT, ready).await.unwrap().unwrap();
+    first_work.abort();
+    assert!(first_work.await.unwrap_err().is_cancelled());
+
+    let mut second_work = tokio::spawn({
+        let (sessions, store, second) = (sessions.clone(), store.clone(), second.clone());
+        async move { sessions.record(&store, second, || Ok(())).await }
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(75), &mut second_work)
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    tokio::time::timeout(WAIT, second_work)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let written = store.load_summary_sessions().await.unwrap();
+    assert!(!written.issued.contains(&first));
+    assert!(written.issued.contains(&second));
+    f.finish().await;
+}
