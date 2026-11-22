@@ -159,6 +159,13 @@ def main(soda, backend):
         root = Path(directory)
         is_wayland = backend == "Wayland"
         xenv = stack.enter_context(wayland(root) if is_wayland else x11(root))
+        if is_wayland:
+            tools = root / "unexpected-x11"
+            tools.mkdir()
+            unexpected = tools / "xclip"
+            unexpected.write_text('#!/usr/bin/python3\nfrom pathlib import Path\nPath(__file__).with_suffix(".ran").touch()\n')
+            unexpected.chmod(0o700)
+            xenv["PATH"] = f"{tools}:{xenv['PATH']}"
         projects = {name: root / name for name in "ab"}
         for project in projects.values():
             project.mkdir()
@@ -277,15 +284,11 @@ def main(soda, backend):
                 assert received["a"].read_bytes() == expected and not requests(tap, start)
 
         if is_wayland:
-            tools = root / "unexpected-x11"
-            tools.mkdir()
-            unexpected = tools / "xclip"
-            unexpected.write_text('#!/usr/bin/python3\nfrom pathlib import Path\nPath(__file__).with_suffix(".ran").touch()\n')
-            unexpected.chmod(0o700)
+            assert not unexpected.with_suffix(".ran").exists(), "X11 helper ran in a live Wayland session"
             cookie = login(url, token)
             start = len(tap.commands)
             with outer(soda, tap.url, a[0], cookie, root / "missing-wayland.pid", interactive=True,
-                    extra_env={**xenv, "PATH": f"{tools}:{xenv['PATH']}", "WAYLAND_DISPLAY": str(root / "missing-wayland")}) as (terminal, attrs):
+                    extra_env={**xenv, "WAYLAND_DISPLAY": str(root / "missing-wayland")}) as (terminal, attrs):
                 baseline = start_probe(terminal)
                 painted(tap, terminal, baseline, start, *a, "A")
                 start = len(tap.commands)
@@ -293,7 +296,7 @@ def main(soda, backend):
                 assert sent(tap, start, 1) == [CONTROL_V]
                 os.write(terminal.fd, QUIT)
                 restored(terminal, baseline, attrs, 0, owned=True)
-                assert not unexpected.with_suffix(".ran").exists()
+                assert not unexpected.with_suffix(".ran").exists(), "X11 helper ran when Wayland was unavailable"
 
         helper_env, marker = slow_helper(root, "wl-paste" if is_wayland else "xclip")
         cases = [("ssh", {"SSH_TTY": "/dev/pts/test"}), ("timeout", {}), ("quit", {})]
