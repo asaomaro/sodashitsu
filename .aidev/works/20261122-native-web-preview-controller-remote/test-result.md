@@ -24,6 +24,20 @@ probe: {"error":{"code":"capacity"},"id":1}
 test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1160 filtered out; finished in 31.19s
 ```
 
+全起動32枠のリリース試験では、Bの通常WSへの15件のWatchにアプリ登録と照会が続き、先に通常の管理要求の制限で閉じた。Watchの後に次の時間枠を待つよう修正した（`/tmp/soda-native-preview-fixed-15d1b74c.log`）。
+
+```text
+expected a JSON response, received Close(Some(CloseFrame { code: Policy, reason: Utf8Bytes(b"closed") }))
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1160 filtered out; finished in 30.52s
+```
+
+Bの照会成功からAの待受開設までの期間に限って再照会しないように戻すと、Aが旧連携値を返し、再発行のRust試験が失敗した（`/tmp/soda-native-preview-probe-start-negative.log`）。変更を元のファイルへ戻し、バイト比較で一致を確認した。
+
+```text
+assertion `left != right` failed
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1170 filtered out; finished in 0.19s
+```
+
 ## 未検証の穴
 
 Linuxの実OpenSSHとChromiumで確認した。配布Vueからの自動起動と手動復帰、他OSの実機確認は別途必要。

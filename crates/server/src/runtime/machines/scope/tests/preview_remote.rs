@@ -843,6 +843,9 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
     );
 
     let (viewing, observed, release) = paused.unwrap();
+    // The fifteen B Watches share the normal management channel with
+    // registration and offer polling. Give those requests a fresh rate window.
+    tokio::time::sleep(Duration::from_millis(1050)).await;
     let mut registration = target.clone();
     registration["port"] = json!(upstream.local_addr().unwrap().port());
     registration["name"] = json!("mixed slot gateway");
