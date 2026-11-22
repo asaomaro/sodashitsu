@@ -123,7 +123,8 @@ export function readNativeClipboardImage(
           finish(null);
           return;
         }
-        bytes = Uint8Array.from(decoded, character => character.charCodeAt(0));
+        bytes = new Uint8Array(decoded.length);
+        for (let index = 0; index < decoded.length; index++) bytes[index] = decoded.charCodeAt(index);
       } catch {
         finish(null);
         return;

@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::future::{Either, select};
 use gtk::glib;
-use serde_json::{Value, json};
+use serde_json::json;
 use sodashitsu_tui::clipboard::{Image, read_image};
 use std::{
     cell::RefCell,
@@ -49,10 +49,11 @@ impl Clipboard {
         *self.active.borrow_mut() = Some(Transfer { id, reader: None });
         let deadline = Instant::now() + ACCEPTANCE_TIME;
         let (answer, mut accepted) = mpsc::channel(1);
-        let script = self.top_level(&format!(
+        let mut script = self.top_level_start();
+        script.push_str(&format!(
             "const id={}; if (document.activeElement?.dispatchEvent(new CustomEvent(\
              'soda-native-clipboard-start', {{bubbles:true,cancelable:true,detail:id}})) !== false) return false; \
-             document[{DOCUMENT_TRANSFER}]=id; return true;",
+             document[{DOCUMENT_TRANSFER}]=id; return true; }})()",
             json!(id),
         ));
         if view
@@ -118,25 +119,27 @@ impl Clipboard {
     }
 
     fn deliver(&self, id: Uuid, image: Option<Image>, view: &WebView) {
+        const END: &str = "}})); })()";
         let Some(transfer) = self.take(id) else {
             return;
         };
         if let Some(reader) = transfer.reader {
             let _ = reader.thread.join();
         }
-        let payload: Value = match image {
-            Some(image) => json!({
-                "id": id,
-                "mime": image.mime,
-                "data": STANDARD.encode(image.bytes),
-            }),
-            None => json!({ "id": id }),
-        };
-        let script = self.top_level(&format!(
-            "if (document[{DOCUMENT_TRANSFER}] !== {}) return false; delete document[{DOCUMENT_TRANSFER}]; \
-             document.dispatchEvent(new CustomEvent('soda-native-clipboard-result',{{detail:{payload}}}));",
+        let mut script = self.top_level_start();
+        script.push_str(&format!(
+            "const id={}; if (document[{DOCUMENT_TRANSFER}] !== id) return false; delete document[{DOCUMENT_TRANSFER}]; \
+             document.dispatchEvent(new CustomEvent('soda-native-clipboard-result',{{detail:{{id",
             json!(id),
         ));
+        if let Some(image) = image {
+            script.push_str(&format!(",mime:{},data:\"", json!(image.mime)));
+            let encoded = base64::encoded_len(image.bytes.len(), true).expect("bounded image");
+            script.reserve(encoded + 1 + END.len());
+            STANDARD.encode_string(image.bytes, &mut script);
+            script.push('"');
+        }
+        script.push_str(END);
         let _ = view.evaluate_script(&script);
     }
 
@@ -160,9 +163,9 @@ impl Clipboard {
         }
     }
 
-    fn top_level(&self, action: &str) -> String {
+    fn top_level_start(&self) -> String {
         format!(
-            "(() => {{ if (window.top !== window || location.origin !== {} || location.pathname !== '/') return false; {action} }})()",
+            "(() => {{ if (window.top !== window || location.origin !== {} || location.pathname !== '/') return false; ",
             json!(self.origin),
         )
     }

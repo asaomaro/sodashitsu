@@ -3,11 +3,13 @@ import base64
 from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.request import urlopen
+import zlib
 
 import desktop_accessibility as gui
 from smoke_agent_conversation import login
@@ -84,13 +86,25 @@ def key(screen, child, text):
     physical_type(text, screen.observe(child.pid, ENTRY)[ENTRY])
 
 
+def maximum_png():
+    png = base64.b64decode(IMAGES["png"])
+    title = b"Sodashitsu\0"
+    text_bytes = MAX_IMAGE_BYTES - len(png) - 12
+    chunk = b"tEXt" + title + b"x" * (text_bytes - len(title))
+    return png[:-12] + struct.pack(">I", text_bytes) + chunk + struct.pack(">I", zlib.crc32(chunk)) + png[-12:]
+
+
 def positive_images(screen, child, display, state, project, tap, target):
     focus_terminal(screen, child)
     key(screen, child, "a")
     fixture.until(lambda: received(project) == b"a")
     previous = b"a"
-    for kind, encoded in IMAGES.items():
-        image = base64.b64decode(encoded)
+    images = [(kind, base64.b64decode(encoded)) for kind, encoded in IMAGES.items()]
+    boundary = maximum_png()
+    assert len(boundary) == MAX_IMAGE_BYTES
+    images.append(("png", boundary))
+    bracketed = False
+    for kind, image in images:
         before = files(state)
         start = len(tap.commands)
         with selection(display, f"image/{kind}", image):
@@ -100,7 +114,7 @@ def positive_images(screen, child, display, state, project, tap, target):
         assert path.read_bytes() == image
         assert path.suffix == (".jpg" if kind == "jpeg" else "." + kind), path
         data = os.fsencode(path)
-        if kind == "webp":
+        if bracketed:
             data = BEGIN_PASTE + data + END_PASTE
         previous += data
         fixture.until(lambda: received(project) == previous)
@@ -110,9 +124,10 @@ def positive_images(screen, child, display, state, project, tap, target):
         if kind == "gif":
             (project / "application-mode").touch()
             visible_terminal_line(screen, child, "INPUT_APPLICATION")
+            bracketed = True
     key(screen, child, "z")
     fixture.until(lambda: received(project) == previous + b"z")
-    print("ok WebKit saved all four X11 image formats byte-for-byte and sent their paths to the same real PTY, including bracketed paste and normal keys", flush=True)
+    print("ok WebKit saved all four X11 image formats and the exact 16 MiB limit byte-for-byte, with paths and normal keys in the same real PTY", flush=True)
 
 
 def invalid_images(screen, child, display, root, state, project, tap):
