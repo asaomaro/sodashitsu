@@ -129,9 +129,7 @@ async fn play(
         Ok(input) => tokio::select! {
             biased;
             _ = &mut cancel => Err(PlaybackError::Cancelled),
-            result = timeout_at(deadline, player.send(input, wav)) => {
-                result.unwrap_or(Err(PlaybackError::Timeout))
-            }
+            result = play_before_deadline(deadline, player.send(input, wav)) => result,
         },
         Err(error) => Err(error),
     };
@@ -156,6 +154,17 @@ async fn play(
         return Err(PlaybackError::Input);
     }
     Ok(())
+}
+
+async fn play_before_deadline(
+    deadline: Instant,
+    deliver: impl Future<Output = Result<bool, PlaybackError>>,
+) -> Result<bool, PlaybackError> {
+    let result = timeout_at(deadline, deliver).await;
+    if Instant::now() >= deadline {
+        return Err(PlaybackError::Timeout);
+    }
+    result.unwrap_or(Err(PlaybackError::Timeout))
 }
 
 struct Player {
@@ -296,6 +305,19 @@ mod tests {
         assert_eq!(
             play(partial, &wav, pending(), deadline).await,
             Err(PlaybackError::Input)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deadline_wins_when_playback_finishes_on_the_same_tick() {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let deliver = async {
+            tokio::time::sleep_until(deadline).await;
+            Ok(true)
+        };
+        assert_eq!(
+            play_before_deadline(deadline, deliver).await,
+            Err(PlaybackError::Timeout)
         );
     }
 

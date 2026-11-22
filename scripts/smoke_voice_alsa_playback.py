@@ -1,4 +1,5 @@
 """Exercise the release voice CLI without sending audio to the user's speakers."""
+import io
 import os
 from pathlib import Path
 import shutil
@@ -23,66 +24,55 @@ def speak(soda, assets, runtime, data, device=None, python_path=None):
     return command
 
 
-def real_aplay(root, binary):
-    path = root / "real-player"
+def alsa_env(root, binary):
+    path = root / "aplay-path"
     path.mkdir()
-    wrapper = path / "aplay"
-    wrapper.write_text(f"""#!/usr/bin/python3
-import io
-import os
-from pathlib import Path
-import sys
-import wave
-audio = sys.stdin.buffer.read()
-with wave.open(io.BytesIO(audio), "rb") as wav:
-    Path({str(root / 'source.pcm')!r}).write_bytes(wav.readframes(wav.getnframes()))
-fd = os.memfd_create("voice-test")
-with os.fdopen(os.dup(fd), "wb") as buffer:
-    buffer.write(audio)
-os.lseek(fd, 0, os.SEEK_SET)
-os.dup2(fd, 0)
-os.execv({binary!r}, [{binary!r}, *sys.argv[1:]])
-""")
-    wrapper.chmod(0o700)
+    (path / "aplay").symlink_to(binary)
     config = root / "alsa.conf"
-    config.write_text(f"""
-pcm.null {{ type null }}
-pcm.capture {{
+    file_pcm = f'''{{
     type file
     slave.pcm "null"
     file "{root / 'capture.pcm'}"
     format "raw"
-}}
-pcm.!default {{
-    type plug
-    slave.pcm "capture"
-}}
+}}'''
+    config.write_text(f"""
+pcm.null {{ type null }}
+pcm.capture {file_pcm}
+pcm.!default {file_pcm}
 """)
     return {**os.environ, "PATH": str(path), "ALSA_CONFIG_PATH": str(config)}
 
 
+def pcm(audio):
+    with wave.open(io.BytesIO(audio), "rb") as wav:
+        return wav.readframes(wav.getnframes())
+
+
 def real_playback(soda, root, binary):
     installed = Path(os.environ.get("SODA_TEST_VOICE_HOME", Path.home() / ".local/share/sodashitsu/voice-core"))
-    env = real_aplay(root, binary)
+    env = alsa_env(root, binary)
     settings = (soda, ASSETS, installed / "runtime", root / "core-state")
+    result = subprocess.run(arguments(*settings, "-", installed / "python"), capture_output=True, timeout=35)
+    assert result.returncode == 0, result.stderr
+    validate_wav(result.stdout)
+    expected = pcm(result.stdout)
+    capture = root / "capture.pcm"
     for device in ("capture", "soda-device-that-does-not-exist", None):
-        for name in ("source.pcm", "capture.pcm"):
-            (root / name).unlink(missing_ok=True)
+        capture.unlink(missing_ok=True)
         result = subprocess.run(speak(*settings, device, installed / "python"), env=env,
             capture_output=True, timeout=35)
         assert not result.stdout
         if device == "soda-device-that-does-not-exist":
             assert result.returncode == 1 and b"Check the output device" in result.stderr, result.stderr
-            assert not (root / "capture.pcm").exists()
+            assert not capture.exists()
         else:
             assert result.returncode == 0, result.stderr
-            source = (root / "source.pcm").read_bytes()
-            assert len(source) > 1024 and any(source)
-            assert (root / "capture.pcm").read_bytes() == source
-    result = subprocess.run(arguments(*settings, "-", installed / "python"), capture_output=True, timeout=35)
-    assert result.returncode == 0, result.stderr
-    validate_wav(result.stdout)
-    print("ok real VOICEVOX WAVE matches isolated ALSA file/null PCM, including default and invalid device")
+            actual = capture.read_bytes()
+            assert actual.startswith(expected), (device, len(actual), len(expected))
+            # aplay can pad the final ALSA period with silence for a pipe.
+            padding = actual[len(expected):]
+            assert len(padding) < 6000 and not any(padding), (device, len(padding))
+    print(f"ok real VOICEVOX WAVE matches {len(expected)} bytes of direct ALSA file/null PCM, including default and invalid device")
 
 
 def stop_playback(soda, root):
@@ -90,12 +80,17 @@ def stop_playback(soda, root):
     path.mkdir()
     helper = path / "aplay"
     play_pids = root / "play-pids"
+    next_audio = root / "next.wav"
+    recover = root / "recover"
     helper.write_text(f"""#!/usr/bin/python3
 import os
 from pathlib import Path
 import subprocess
 import sys
 assert sys.argv[1:] == ["-q", "-D", "capture"]
+if Path({str(recover)!r}).exists():
+    Path({str(next_audio)!r}).write_bytes(sys.stdin.buffer.read())
+    sys.exit(0)
 assert sys.stdin.buffer.raw.read(1) == b"R"
 child = subprocess.Popen(["/bin/sleep", "60"])
 Path({str(play_pids)!r}).write_text(f"{{os.getpid()}} {{child.pid}}\\n")
@@ -132,9 +127,15 @@ child.wait()
                     if process.poll() is None:
                         process.send_signal(signal.SIGTERM)
                         process.wait(timeout=5)
+        recover.touch()
+        result = subprocess.run(args, env=env, capture_output=True, timeout=8)
+        assert result.returncode == 0 and not result.stdout, result.stderr
+        assert pcm(next_audio.read_bytes()) == b"\xe8\x03" * (256 * 1024)
+        stopped(participant)
         assert unrelated.poll() is None
 
     play_pids.unlink()
+    recover.unlink()
     bad = fixture(root, "wrong-id")
     result = subprocess.run(speak(soda, assets, root, bad, "capture"), env=env,
         capture_output=True, timeout=8)
@@ -148,7 +149,7 @@ child.wait()
         env={**env, "PATH": str(empty_path)}, capture_output=True, timeout=8)
     assert result.returncode == 1 and b"could not start ALSA playback" in result.stderr, result.stderr
     stopped(missing)
-    print("ok CLI cancels blocked actual players on both signals, reaps them, and blocks invalid WAV or absent player")
+    print("ok CLI cancels blocked actual players on both signals, reaps them, resumes on the same device, and blocks invalid WAV or absent player")
 
 
 if __name__ == "__main__":
