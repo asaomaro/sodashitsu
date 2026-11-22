@@ -5,6 +5,7 @@ use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
 use sodashitsu_protocol::agent_report::State;
 use std::sync::{Arc, Weak};
 
+#[derive(Clone)]
 pub(in crate::runtime) struct BindingScope {
     target: Target,
     run: BindingRun,

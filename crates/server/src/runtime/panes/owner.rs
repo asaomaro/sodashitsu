@@ -111,6 +111,7 @@ pub(super) struct Handle {
     observer: ExitObserver,
 }
 #[cfg(target_os = "linux")]
+#[derive(Clone)]
 pub(in crate::runtime) struct BindingRun {
     pub(in crate::runtime) send_gate: Arc<RunSendGate>,
     stop: watch::Receiver<bool>,

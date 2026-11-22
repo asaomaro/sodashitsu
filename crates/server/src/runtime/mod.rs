@@ -160,6 +160,8 @@ struct Shared {
     operator_requests: Arc<operator_requests::Broker>,
     agents: Arc<agents::Context>,
     #[cfg(target_os = "linux")]
+    agent_summaries: Arc<agent_summary::Service>,
+    #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
     #[cfg(target_os = "linux")]
     questions: Arc<questions::Broker>,
@@ -406,6 +408,8 @@ impl Server {
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
             agents,
+            #[cfg(target_os = "linux")]
+            agent_summaries: Arc::default(),
             #[cfg(target_os = "linux")]
             agent_usage,
             #[cfg(target_os = "linux")]

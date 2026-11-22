@@ -47,6 +47,21 @@ impl Sources {
         session: &SessionId,
         previous: Option<&Cursor>,
     ) -> Result<Option<SummaryInput>> {
+        self.summary_input_since(
+            context,
+            engine,
+            session,
+            previous.map(|cursor| (cursor, cursor.offset())),
+        )
+    }
+
+    pub fn summary_input_since(
+        &self,
+        context: &Context,
+        engine: Engine,
+        session: &SessionId,
+        previous: Option<(&Cursor, u64)>,
+    ) -> Result<Option<SummaryInput>> {
         let (mut snapshot, search_incomplete) = self.with_conversation_record(
             context,
             engine.into(),
@@ -55,8 +70,9 @@ impl Sources {
             |search, record| {
                 let observed_size = record.file.metadata().len;
                 let start = match previous {
-                    Some(cursor)
-                        if cursor.offset() <= observed_size
+                    Some((cursor, last_size))
+                        if cursor.offset() <= last_size
+                            && last_size <= observed_size
                             && revision(context, &record.file, cursor.offset())?
                                 == cursor.revision()
                             && (cursor.offset() == 0

@@ -163,10 +163,49 @@ impl Broker {
         + Send
         + 'static,
     ) -> RecordRead<T> {
+        let (receive, _) = self.start_record_read(scope, deadline, read)?;
+        receive.await.map_err(|_| Failure::Internal)?
+    }
+
+    pub(super) async fn read_summary_record<T: Send + 'static>(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+        read: impl FnOnce(
+            &Sources,
+            &Context,
+            ReportedEngine,
+            &SessionId,
+        ) -> sodashitsu_persist::Result<T>
+        + Send
+        + 'static,
+    ) -> RecordRead<T> {
+        let (receive, worker) = self.start_record_read(scope, deadline, read)?;
+        let result = receive.await.map_err(|_| Failure::Internal);
+        worker.await.map_err(|_| Failure::Internal)?;
+        result?
+    }
+
+    fn start_record_read<T: Send + 'static>(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        deadline: Instant,
+        read: impl FnOnce(
+            &Sources,
+            &Context,
+            ReportedEngine,
+            &SessionId,
+        ) -> sodashitsu_persist::Result<T>
+        + Send
+        + 'static,
+    ) -> Result<(
+        oneshot::Receiver<RecordRead<T>>,
+        tokio::task::JoinHandle<()>,
+    )> {
         let slot = self.reserve_read()?;
         let (send, receive) = oneshot::channel();
-        tokio::spawn(self.clone().run(scope, deadline, slot, send, read));
-        receive.await.map_err(|_| Failure::Internal)?
+        let worker = tokio::spawn(self.clone().run(scope, deadline, slot, send, read));
+        Ok((receive, worker))
     }
 
     pub(in crate::runtime) fn sources(&self) -> Arc<Sources> {

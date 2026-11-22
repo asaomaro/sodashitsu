@@ -257,6 +257,8 @@ pub(super) async fn finish_services(
 ) -> Result<StopReport> {
     shared.agents.stop();
     #[cfg(target_os = "linux")]
+    let summaries = shared.agent_summaries.drain().await;
+    #[cfg(target_os = "linux")]
     let previews = shared.preview_controller.drain().await;
     #[cfg(target_os = "linux")]
     let machines_drained = match machines.as_ref() {
@@ -316,6 +318,8 @@ pub(super) async fn finish_services(
         bridge_finished?;
     }
     work?;
+    #[cfg(target_os = "linux")]
+    summaries?;
     #[cfg(target_os = "linux")]
     previews.map_err(|_| Error::ShutdownIncomplete)?;
     #[cfg(target_os = "linux")]

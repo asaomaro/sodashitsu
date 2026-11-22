@@ -545,12 +545,12 @@ impl StateFiles {
 
         let bytes = record.encode()?;
         let name = record.key.filename();
-        let serial = self.writer.clone().lock_owned().await;
+        // The summary service serializes each source. Leave the shared
+        // authentication writer available during final source verification.
         let files = self.clone();
         let operation = self
             .pool
             .start_waiting(IO_TIMEOUT, move |context| {
-                let _serial = serial;
                 let save = || -> Result<()> {
                     let parent = files.lease.parent(context)?;
                     let write = PreparedWrite::prepare(

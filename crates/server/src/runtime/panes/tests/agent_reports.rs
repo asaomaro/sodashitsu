@@ -66,6 +66,8 @@ mod preview_ws;
 mod resume_ws;
 #[path = "subagent_reports.rs"]
 mod subagents;
+#[path = "summary_cache.rs"]
+mod summary_cache;
 #[path = "agent_transfer_ws.rs"]
 mod transfer_ws;
 #[path = "usage_cancellation.rs"]

@@ -48,7 +48,7 @@ pub(in crate::runtime) struct Settings {
 }
 
 impl Settings {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         self.model.len() <= 128
             && !self.model.chars().any(char::is_control)
             && self.effort.len() <= 32
