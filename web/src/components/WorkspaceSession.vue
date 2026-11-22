@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,provide,nextTick,onBeforeUnmount,onMounted,ref,shallowReactive,shallowRef,watch } from 'vue';
-import { Client, type Environment, type Phase, type PreviewConnection, type PreviewViewerTarget, OperationError } from '../client';
+import { Client, type Environment, type Phase, type PreviewConnection, type PreviewController, type PreviewViewerTarget, OperationError } from '../client';
 import type { MachineCapability, MachinePacket } from '../machine-model';
 import type { PendingOperation, WorkspaceProtection } from '../machine-leave';
 import { fileTerminal } from '../files';
@@ -44,6 +44,7 @@ const props = defineProps<{
   capabilities?: readonly MachineCapability[];
   controlsBlocked?: boolean;
   workspace?: UUID | null;
+  previewOperator?: (view: UUID) => PreviewController | undefined;
 }>();
 const emit = defineEmits<{
   phase: [phase: Phase];
@@ -277,6 +278,11 @@ function currentPreview(owner: PreviewOwner): boolean {
   return ready.value && owner.connection.epoch === client.appGeneration && owner.connection.binding === props.environment?.binding?.()
     && previews.get(pane) === owner && items.value.some(item => item.pane.id === pane && item.workspace.id === workspace && item.pane.content.kind === 'terminal')
     && (!known || (known.run_id === run && known.status === 'running'));
+}
+function previewController(owner: PreviewOwner, view: UUID): PreviewController | undefined {
+  if (!currentPreview(owner)) return;
+  if (remote) return props.previewOperator?.(view);
+  return { connection: owner.connection, current: () => currentPreview(owner) };
 }
 watch(() => [...previews.values()].filter(owner => !currentPreview(owner)), invalid => {
   for (const owner of invalid) previews.delete(owner.target.pane_id);
@@ -612,6 +618,7 @@ onBeforeUnmount(() => { void retire(); });
         <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
         <PreviewViewer v-for="owner in previews.values()" v-show="selected === owner.target.pane_id"
           :key="owner.target.view_id" :client="client" :connection="owner.connection" :target="owner.target"
+          :capture-controller="view => previewController(owner, view)"
           :visible="selected === owner.target.pane_id" :current="() => currentPreview(owner)"
           @close="previews.delete(owner.target.pane_id)" />
         <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" :clipboard-images="!remote" @clipboard-image="clipboardImage" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>

@@ -4,7 +4,7 @@ import WorkspaceSession from './components/WorkspaceSession.vue';
 import MachinePicker from './components/MachinePicker.vue';
 import MachineManager from './components/MachineManager.vue';
 import MachineOperatorRequests from './components/MachineOperatorRequests.vue';
-import { Client, type Phase } from './client';
+import { Client, type Phase, type PreviewController } from './client';
 import { MachineClient, MachineRequestError } from './machine-client';
 import { coversProtection, DeferredOperations, machineDestination, type DeferredOperation, type WorkspaceProtection } from './machine-leave';
 import { scopeMatches, type MachineCatalog, type MachineIntent, type MachinePacket, type MachineRow } from './machine-model';
@@ -70,6 +70,25 @@ const machineName = computed(() => {
 });
 const viewKey = computed(() => remote.value?.transport.identity.scope_id ?? 'local');
 const controlsBlocked = computed(() => open.value || manageOpen.value || operatorOpen.value || switching.value || disconnected.value);
+
+function capturePreviewOperator(view_id: UUID): PreviewController | undefined {
+  const screen = operatorScreen.value, transport = remote.value?.transport;
+  const connection_id = transport?.connection;
+  if (!screen || !transport || !connection_id) return;
+  const identity = transport.identity;
+  const current = () => {
+    const source = catalog.value, entry = row(identity.machine_id);
+    return operatorScreen.value === screen && remote.value?.transport === transport
+      && transport.connection === connection_id && !disconnected.value && !!source && !!entry
+      && scopeMatches({ ...identity, connection_id }, source.runtime_id, entry);
+  };
+  if (!current()) return;
+  return {
+    connection: screen.client.previewConnection(screen.generation), current,
+    remote: { machine_id: identity.machine_id, scope_id: identity.scope_id, connection_id, view_id },
+  };
+}
+
 const operatorTarget = computed<OperatorTarget | null>(() => {
   const current = remote.value, screen = operatorScreen.value, source = catalog.value;
   const workspace_id = workspace.value?.readyWorkspace();
@@ -656,6 +675,7 @@ onBeforeUnmount(() => {
     :environment="remote?.transport.environment"
     :workspace="remote?.workspace"
     :capabilities="remote?.transport.identity.capabilities"
+    :preview-operator="capturePreviewOperator"
     :controls-blocked="controlsBlocked"
     @phase="workspacePhase"
     @machines="packet => { if (!remote) receiveMachines(packet); }"

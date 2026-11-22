@@ -1,6 +1,6 @@
 # タスク · VueからWebプレビューヘルパーを自動起動する
 
-- [ ] T1 · 操作元と表示側の境界をClientに追加する。
+- [x] T1 · 操作元と表示側の境界をClientに追加する。
       対象: `web/src/client.ts`、`web/src/preview.ts`、`web/src/App.vue`、`web/src/components/WorkspaceSession.vue`
       依存: なし
       AC: AC1, AC2, AC3

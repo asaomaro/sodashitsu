@@ -1,5 +1,7 @@
-import { previewAccepted, previewApps, previewEndpoint, previewFlag, previewName, previewOffers, previewRegistered,
-  previewTarget, previewView, type PreviewApp, type PreviewEndpoint, type PreviewMethod, type PreviewOffer,
+import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewFlag, previewHelperProbe,
+  previewHelperProof, previewName, previewOffers, previewRegistered, previewRemoteView, previewTarget,
+  previewView, type PreviewApp, type PreviewEndpoint, type PreviewHelperMethod, type PreviewHelperProbe,
+  type PreviewHelperProof, type PreviewMethod, type PreviewOffer, type PreviewRemoteView,
   type PreviewTarget, type PreviewView } from './preview';
 import {WORK_SMALL_BYTES,WORK_LARGE_BYTES,workBody,workCatalogue,workErrorCode,workJSON,verifiedWorkRead,workKind,workResource,type WorkCatalogue,type WorkRead,type WorkKind} from './work-inspection';
 import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
@@ -58,6 +60,11 @@ export interface PreviewConnection {
 }
 export interface PreviewViewerTarget extends PreviewTarget {
   view_id: UUID;
+}
+export interface PreviewController {
+  readonly connection: PreviewConnection;
+  readonly remote?: PreviewRemoteView;
+  readonly current: () => boolean;
 }
 export interface Hooks {
   phase: (phase: Phase) => void;
@@ -151,7 +158,7 @@ export class Client {
   private attempt = 0;
   private id = 0;
   private pending = new Map<number, Pending>();
-  private expiredNotifications = new Set<number>();
+  private expiredRequests = new Set<number>();
   private entries = new Map<UUID, Entry>();
   private visible = new Set<UUID>();
   private active: UUID | null = null;
@@ -204,7 +211,7 @@ export class Client {
     const socket = this.socket; this.socket = null; this.connection = null;
     if (socket) { socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.close(); }
     for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(new OperationError(code)); }
-    this.pending.clear(); this.expiredNotifications.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
+    this.pending.clear(); this.expiredRequests.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
     this.discardInput();
@@ -408,7 +415,7 @@ export class Client {
     if ('id' in value) {
       const pending = this.pending.get(value.id);
       if (!pending) {
-        if (this.expiredNotifications.delete(value.id)) return;
+        if (this.expiredRequests.delete(value.id)) return;
         throw new ProtocolError();
       }
       this.pending.delete(value.id); clearTimeout(pending.timer);
@@ -491,6 +498,7 @@ export class Client {
   }
   private request(
     method: string, params?: unknown, apply?: (result: unknown) => void, current?: () => boolean,
+    timeoutMs = 5000,
   ): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
     if (this.id === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
@@ -500,18 +508,18 @@ export class Client {
         this.pending.delete(id);
         if (current && !current()) {
           // Monotonic request IDs let a retired selection ignore its late reply.
-          if (this.expiredNotifications.size >= 64) {
-            const oldest = this.expiredNotifications.values().next().value;
-            if (oldest !== undefined) this.expiredNotifications.delete(oldest);
+          if (this.expiredRequests.size >= 64) {
+            const oldest = this.expiredRequests.values().next().value;
+            if (oldest !== undefined) this.expiredRequests.delete(oldest);
           }
-          this.expiredNotifications.add(id);
+          this.expiredRequests.add(id);
           reject(new OperationError('stale_connection'));
           return;
         }
         reject(new OperationError('outcome_unknown'));
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
-      }, 5000);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer, apply, current });
       try { this.send({ id, method, ...(params === undefined ? {} : { params }) }); }
       catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
@@ -523,7 +531,8 @@ export class Client {
   ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
-    const releaseAfterSend = method === 'display_subscribe' || method === 'display_frame'
+    const helperOperation = method.startsWith('preview_helper_');
+    const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_update';
     let sent: (() => void) | undefined;
@@ -533,7 +542,7 @@ export class Client {
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
-      const reply = this.request(method, params, apply, current);
+      const reply = this.request(method, params, apply, current, helperOperation ? 15_000 : undefined);
       sent?.();
       const value = await reply;
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
@@ -887,6 +896,7 @@ export class Client {
   private async previewViewerControl(
     epoch: number, method: 'preview_watch' | 'preview_unwatch',
     target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean, owner?: PreviewConnection,
+    binding?: string,
   ): Promise<unknown> {
     const connection = owner ?? this.previewConnection(epoch);
     this.assertPreviewConnection(connection);
@@ -894,6 +904,7 @@ export class Client {
       workspace_id: uuid(target.workspace_id), pane_id: uuid(target.pane_id),
       run_id: uuid(target.run_id), view_id: uuid(target.view_id),
       ...(viewer === undefined ? {} : { expected_viewer: uuid(viewer) }),
+      ...(binding === undefined ? {} : { binding: previewBinding(binding) }),
     }, undefined, () => {
       this.assertPreviewConnection(connection);
       if (canRenew && !canRenew()) throw new OperationError('stale_view');
@@ -904,8 +915,10 @@ export class Client {
 
   async watchPreviewViewer(
     epoch: number, target: PreviewViewerTarget, viewer?: UUID, canRenew?: () => boolean, owner?: PreviewConnection,
+    binding?: string,
   ): Promise<{ id: UUID; helperConnected: boolean }> {
-    const result = await this.previewViewerControl(epoch, 'preview_watch', target, viewer, canRenew, owner);
+    if (binding !== undefined && (viewer !== undefined || !this.env.binding)) throw new OperationError('invalid_request');
+    const result = await this.previewViewerControl(epoch, 'preview_watch', target, viewer, canRenew, owner, binding);
     try {
       const reply = object(result, ['viewer_id', 'helper_connected']);
       const id = uuid(reply.viewer_id);
@@ -917,9 +930,9 @@ export class Client {
     }
   }
 
-  async unwatchPreviewViewer(epoch: number, target: PreviewViewerTarget, owner?: PreviewConnection): Promise<void> {
+  async unwatchPreviewViewer(epoch: number, target: PreviewViewerTarget, owner?: PreviewConnection, viewer?: UUID): Promise<void> {
     try {
-      const result = await this.previewViewerControl(epoch, 'preview_unwatch', target, undefined, undefined, owner);
+      const result = await this.previewViewerControl(epoch, 'preview_unwatch', target, viewer, undefined, owner);
       if (typeof object(result, ['removed']).removed !== 'boolean') throw new ProtocolError();
     } catch (error) {
       if (error instanceof OperationError) {
@@ -948,7 +961,7 @@ export class Client {
     this.requireReady();
   }
 
-  private async previewControl<T>(connection: PreviewConnection, method: PreviewMethod, params: object,
+  private async previewControl<T>(connection: PreviewConnection, method: PreviewMethod | PreviewHelperMethod, params: object,
     parse: (reply: unknown) => T, current?: () => boolean,
     options?: { retainReplyForRelease?: boolean; beforeDispatch?: () => void }): Promise<T> {
     const beforeSend = () => {
@@ -957,7 +970,8 @@ export class Client {
       options?.beforeDispatch?.();
     };
     beforeSend();
-    const reply = await this.control(method, params, undefined, beforeSend);
+    const reply = await this.control(method, params, undefined, beforeSend,
+      method.startsWith('preview_helper_') ? current : undefined);
     this.assertPreviewConnection(connection);
     if (!options?.retainReplyForRelease && current && !current()) throw new OperationError('stale_view');
     try {
@@ -966,6 +980,36 @@ export class Client {
       if (error instanceof ProtocolError) this.protocol(error);
       throw error;
     }
+  }
+
+  private async previewHelperControl<T>(
+    controller: PreviewController, method: PreviewHelperMethod, viewer: UUID | undefined,
+    parse: (reply: unknown) => T, current?: () => boolean, proof?: PreviewHelperProof,
+  ): Promise<T> {
+    if (controller.connection.binding !== undefined) throw new OperationError('stale_connection');
+    return this.previewControl(controller.connection, method, {
+      ...(viewer === undefined ? {} : { viewer_id: uuid(viewer) }),
+      ...(controller.remote === undefined ? {} : { remote: previewRemoteView(controller.remote) }),
+      ...(proof === undefined ? {} : { proof: previewHelperProof(proof) }),
+    }, parse, current && (() => controller.current() && current()));
+  }
+
+  async bindPreviewHelper(controller: PreviewController, current: () => boolean): Promise<string> {
+    if (controller.remote === undefined) throw new OperationError('invalid_request');
+    return this.previewHelperControl(controller, 'preview_helper_bind', undefined,
+      reply => previewBinding(object(reply, ['binding']).binding), current);
+  }
+
+  probePreviewHelper(controller: PreviewController, viewer: UUID, current: () => boolean): Promise<PreviewHelperProbe> {
+    return this.previewHelperControl(controller, 'preview_helper_probe', viewer, previewHelperProbe, current);
+  }
+
+  startPreviewHelper(controller: PreviewController, viewer: UUID, current: () => boolean, proof?: PreviewHelperProof): Promise<void> {
+    return this.previewHelperControl(controller, 'preview_helper_start', viewer, reply => { object(reply, []); }, current, proof);
+  }
+
+  stopPreviewHelper(controller: PreviewController, viewer: UUID): Promise<void> {
+    return this.previewHelperControl(controller, 'preview_helper_stop', viewer, reply => { object(reply, []); });
   }
 
   listPreviewApps(connection: PreviewConnection, target: PreviewTarget, current: () => boolean): Promise<PreviewApp[]> {

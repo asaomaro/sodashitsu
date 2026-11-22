@@ -8,6 +8,7 @@ import { commit, domain, C, header, P, R, rows, W } from './fixtures';
 import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
+import { previewHelperProbe } from '../src/preview';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
   readyState=1;onmessage:Socket['onmessage']=null;onclose:Socket['onclose']=null;onerror:Socket['onerror']=null;
@@ -846,6 +847,127 @@ describe('preview viewer permissions on the original socket', () => {
       .toEqual(['preview_watch', 'preview_unwatch']);
     expect(await renewal).toMatchObject({ code: 'stale_view' });
     expect(original.closed).toBe(false);
+  });
+});
+
+describe('managed preview uses the captured operator and display sockets', () => {
+  const remote = { machine_id: V, scope_id: W, connection_id: R, view_id: C };
+  const target = { workspace_id: W, pane_id: P, run_id: R, view_id: C };
+  const locator = { id: V, origin: `http://p${'1'.repeat(32)}.localhost:54443` };
+  const proof = { id: V, secret: 'A'.repeat(43) };
+  const binding = 'Q'.repeat(42) + 'E';
+  const current = () => true;
+
+  it('sends A’s binding once to B and keeps helper control on A', async () => {
+    const a = fixture(), b = fixture(true);
+    await a.ready();
+    await b.ready();
+    const operator = { connection: a.c.previewConnection(a.c.appGeneration), remote, current };
+    const display = b.c.previewConnection(b.c.appGeneration);
+    const aSocket = a.sockets[0]!, bSocket = b.sockets[0]!;
+    aSocket.handler = request => {
+      if (request.method === 'preview_helper_bind') aSocket.reply(request.id, { binding });
+      if (request.method === 'preview_helper_probe') aSocket.reply(request.id, { ...locator, url: locator.origin + '/probe' });
+      if (request.method === 'preview_helper_start') aSocket.reply(request.id, {});
+    };
+    bSocket.handler = request => {
+      if (request.method === 'preview_watch') bSocket.reply(request.id, { viewer_id: P, helper_connected: false });
+      if (request.method === 'preview_unwatch') bSocket.reply(request.id, { removed: true });
+    };
+    expect(await a.c.bindPreviewHelper(operator, current)).toBe(binding);
+    await b.c.watchPreviewViewer(display.epoch, target, undefined, current, display, binding);
+    await b.c.watchPreviewViewer(display.epoch, target, P, current, display);
+    expect(await a.c.probePreviewHelper(operator, P, current)).toEqual({ ...locator, url: locator.origin + '/probe' });
+    await a.c.startPreviewHelper(operator, P, current, proof);
+    await b.c.unwatchPreviewViewer(display.epoch, target, display, P);
+    await expect(b.c.startPreviewHelper({ connection: display, remote, current }, P, current))
+      .rejects.toMatchObject({ code: 'stale_connection' });
+
+    expect(aSocket.sent.filter(request => request.method.startsWith('preview_')).map(request => request.params)).toEqual([
+      { remote }, { remote, viewer_id: P }, { remote, viewer_id: P, proof },
+    ]);
+    expect(bSocket.sent.filter(request => request.method.startsWith('preview_')).map(request => request.params)).toEqual([
+      { ...target, binding }, { ...target, expected_viewer: P }, { ...target, expected_viewer: P },
+    ]);
+  });
+
+  it('allows Stop to dispatch while a local Start is waiting', async () => {
+    const f = fixture();
+    await f.ready();
+    const connection = f.c.previewConnection(f.c.appGeneration);
+    const operator = { connection, current };
+    const socket = f.sockets[0]!;
+    socket.handler = request => {
+      if (request.method === 'preview_helper_stop') socket.reply(request.id, {});
+    };
+    const pending = f.c.startPreviewHelper(operator, P, current);
+    await tick();
+    const start = socket.sent.find(request => request.method === 'preview_helper_start')!;
+    expect(start.params).toEqual({ viewer_id: P });
+    await f.c.stopPreviewHelper(operator, P);
+    expect(socket.sent.find(request => request.method === 'preview_helper_stop')?.params).toEqual({ viewer_id: P });
+    socket.reply(start.id, {});
+    await pending;
+  });
+
+  it('does not adopt a retired operator result or send old cleanup on its replacement', async () => {
+    const f = fixture();
+    await f.ready();
+    let selected = true;
+    const original = f.sockets[0]!, generation = f.c.appGeneration;
+    original.handler = () => {};
+    const old = { connection: f.c.previewConnection(generation), remote, current: () => selected };
+    const pending = f.c.probePreviewHelper(old, P, current);
+    const discarded = expect(pending).rejects.toMatchObject({ code: 'stale_connection' });
+    await tick();
+    const request = original.sent.find(frame => frame.method === 'preview_helper_probe')!;
+    selected = false;
+    original.reply(request.id, { ...locator, url: locator.origin + '/probe' });
+    await discarded;
+
+    original.drop();
+    await tick();
+    const replacement = f.sockets[1]!;
+    replacement.frame({ event: 'welcome', connection_id: C });
+    await tick();
+    expect(f.c.appGeneration).not.toBe(generation);
+    await expect(f.c.stopPreviewHelper(old, P)).rejects.toMatchObject({ code: 'stale_connection' });
+    replacement.handler = request => {
+      if (request.method === 'preview_helper_start') replacement.reply(request.id, {});
+    };
+    const renewed = { connection: f.c.previewConnection(f.c.appGeneration), remote, current };
+    await f.c.startPreviewHelper(renewed, P, current);
+    expect(replacement.sent.filter(frame => frame.method.startsWith('preview_helper_')).map(frame => frame.method))
+      .toEqual(['preview_helper_start']);
+  });
+
+  it('keeps the operator socket alive when a retired preview request expires and replies late', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    await f.ready();
+    const socket = f.sockets[0]!;
+    socket.handler = () => {};
+    const connection = f.c.previewConnection(f.c.appGeneration);
+    let open = true;
+    const abandoned = f.c.probePreviewHelper({ connection, remote, current }, P, () => open).catch(error => error);
+    await tick();
+    const request = socket.sent.find(frame => frame.method === 'preview_helper_probe')!;
+    open = false;
+    await vi.advanceTimersByTimeAsync(15_001);
+    await expect(abandoned).resolves.toMatchObject({ code: 'stale_connection' });
+    socket.reply(request.id, { ...locator, url: locator.origin + '/probe' });
+    await tick();
+    expect(f.sockets).toHaveLength(1);
+    expect(socket.closed).toBe(false);
+    socket.handler = frame => {
+      if (frame.method === 'preview_helper_start') socket.reply(frame.id, {});
+    };
+    await f.c.startPreviewHelper({ connection, remote, current }, P, current);
+  });
+
+  it('rejects a Locator with a line terminator after its origin', () => {
+    const origin = locator.origin + '\n';
+    expect(() => previewHelperProbe({ ...locator, origin, url: origin + '/probe' })).toThrow(ProtocolError);
   });
 });
 

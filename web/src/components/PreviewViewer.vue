@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue';
-import { type Client, type PreviewConnection, type PreviewViewerTarget, OperationError } from '../client';
+import { type Client, type PreviewConnection, type PreviewController, type PreviewViewerTarget, OperationError } from '../client';
 import type { PreviewApp, PreviewOffer } from '../preview';
 import type { UUID } from '../protocol';
 
@@ -8,6 +8,7 @@ const props = defineProps<{
   client: Client;
   connection: PreviewConnection;
   target: PreviewViewerTarget;
+  captureController: (view: UUID) => PreviewController | undefined;
   visible: boolean;
   current: () => boolean;
 }>();
