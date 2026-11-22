@@ -18,7 +18,7 @@ use uuid::Uuid;
 /// Owns one controller-bound helper without owning the browser WS itself.
 pub(in crate::runtime) struct ManagedRun {
     stop: Option<oneshot::Sender<()>>,
-    ready: Option<oneshot::Receiver<Attached>>,
+    ready: Option<oneshot::Receiver<(Attached, PreviewHelperProof)>>,
     starting: Arc<RunSendGate>,
     connection: ConnectionGrant,
     task: Option<JoinHandle<Result<(), Error>>>,
@@ -27,7 +27,16 @@ pub(in crate::runtime) struct ManagedRun {
 }
 
 impl ManagedRun {
+    #[cfg(test)]
     pub(in crate::runtime) async fn ready(&mut self) -> Result<Attached, io::Error> {
+        self.ready_with_proof()
+            .await
+            .map(|(attachment, _)| attachment)
+    }
+
+    pub(super) async fn ready_with_proof(
+        &mut self,
+    ) -> Result<(Attached, PreviewHelperProof), io::Error> {
         let receiver = self
             .ready
             .as_mut()
@@ -111,7 +120,7 @@ pub(in crate::runtime) async fn start(
     let (notify, ready) = oneshot::channel();
     let starting = Arc::new(RunSendGate::default());
     let notify_live = starting.clone();
-    let assignment = accepted.clone();
+    let authority = accepted.clone();
     #[cfg(test)]
     let before_ready = pauses.before_ready;
     let task = async move {
@@ -122,7 +131,7 @@ pub(in crate::runtime) async fn start(
                 tokio::select! {
                     _ = stopped => {},
                     _ = binding.ended() => {},
-                    _ = assignment_ended(assignment) => {},
+                    _ = authority_ended(authority) => {},
                 }
                 Ok(())
             },
@@ -145,7 +154,7 @@ pub(in crate::runtime) async fn start(
                     .publish(|| {
                         let _ready = notify_live.lock_open().ok_or(Failure::Cancelled)?;
                         notify
-                            .send(attached.clone())
+                            .send((attached.clone(), proof.clone()))
                             .map_err(|_| Failure::Cancelled)
                     })
                     .map_err(|_| {
@@ -174,14 +183,14 @@ pub(in crate::runtime) async fn start(
     })
 }
 
-async fn assignment_ended(mut assignment: watch::Receiver<Option<PreviewHelperProof>>) {
-    let proof = assignment
+async fn authority_ended(mut authority: watch::Receiver<Option<PreviewHelperProof>>) {
+    let proof = authority
         .wait_for(Option::is_some)
         .await
         .ok()
         .and_then(|entry| entry.as_ref().cloned());
     if let Some(proof) = proof {
-        proof.assignment_ended().await;
+        proof.ended().await;
     } else {
         std::future::pending::<()>().await;
     }

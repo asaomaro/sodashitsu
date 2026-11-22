@@ -188,6 +188,20 @@ impl HelperProof {
     pub(in crate::runtime) async fn assignment_ended(&self) {
         self.assignment.ended().await;
     }
+
+    pub(in crate::runtime) async fn ended(&self) {
+        tokio::select! {
+            _ = self.viewer.ended() => {},
+            _ = self.helper.ended() => {},
+            _ = self.scope.run_ended() => {},
+            _ = self.assignment_ended() => {},
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn close_helper_lease_for_test(&self) {
+        self.helper.grant.close_preview_lease();
+    }
 }
 
 #[derive(serde::Serialize)]

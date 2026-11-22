@@ -112,22 +112,18 @@ impl Screen {
         if stopping {
             // These futures only run on the receiving WS task. Abort before
             // retiring the table slot so an unpolled start cannot reserve anew.
-            let mut pending = false;
             for (candidate, cancel) in self.requests.values().flatten() {
-                if *candidate == viewer && !cancel.is_aborted() {
+                if *candidate == viewer {
                     cancel.abort();
-                    pending = true;
                 }
             }
-            let retirement = self.controller.retire(self.owner, viewer)?;
-            if retirement.is_none() && !pending {
-                return Err(Failure::NotFound);
-            }
+            let retirement = self
+                .controller
+                .retire(self.owner, viewer)?
+                .ok_or(Failure::NotFound)?;
             self.requests.insert(id, None);
             self.jobs.push(Box::pin(async move {
-                if let Some(retirement) = retirement {
-                    retirement.wait().await;
-                }
+                retirement.wait().await;
                 (id, Ok(Success::Stop))
             }));
             return Ok(());
@@ -383,4 +379,49 @@ pub(in crate::runtime::ws) async fn send_state(
         .map_err(|_| ())??
         .flush(socket, lease)
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::http::AgentHttpFixture;
+
+    #[tokio::test]
+    async fn preview_controller_ws_does_not_treat_an_unpolled_start_as_viewer_ownership() {
+        let fixture = AgentHttpFixture::new().await;
+        let shared = fixture.server.shared.clone();
+        let lease = shared
+            .clients
+            .register(&shared.auth, fixture.secret())
+            .unwrap();
+        let mut screen = Screen::new(&shared, &lease, true);
+        let target = Uuid::new_v4();
+        screen
+            .request(
+                Request {
+                    id: 1,
+                    method: WsMethod::PreviewHelperStart,
+                    params: Some(json!({"viewer_id": target})),
+                },
+                Method::Start,
+                &shared,
+                &lease,
+            )
+            .unwrap();
+        let stopped = screen.request(
+            Request {
+                id: 2,
+                method: WsMethod::PreviewHelperStop,
+                params: Some(json!({"viewer_id":target})),
+            },
+            Method::Stop,
+            &shared,
+            &lease,
+        );
+        assert_eq!(stopped, Err(Failure::NotFound));
+        assert!(matches!(screen.next().await, (1, Err(Failure::Cancelled))));
+        drop(screen);
+        drop(lease);
+        fixture.finish().await;
+    }
 }

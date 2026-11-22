@@ -863,3 +863,82 @@ async fn preview_managed_local_unwatch_stops_the_helper_and_retains_the_manager(
     requester.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_controller_cannot_publish_a_helper_with_a_revoked_internal_lease() {
+    use sodashitsu_preview_helper::test_support::ListenerPause;
+    use std::net::Ipv4Addr;
+    use tokio::sync::oneshot;
+
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut requester = Socket::open(&f, &f.cookie).await;
+    let secret = f.secret();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let (id, owner, _) = grant_viewer(&f, &mut viewer, secret).await;
+    let view = shared
+        .panes
+        .managed_preview_viewer(id, owner.clone())
+        .await
+        .unwrap();
+    let controller = shared.preview_controller.clone();
+    let (reached, closing) = oneshot::channel();
+    let (release, resume) = oneshot::channel();
+    controller.pause_helper(
+        id,
+        ManagedPreviewPauses {
+            listener: Some(ListenerPause {
+                reached,
+                release: resume,
+            }),
+            before_ready: None,
+        },
+    );
+    let ready = controller
+        .start(shared.clone(), caller, id, view.clone(), true, None)
+        .await
+        .unwrap();
+    let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let target = Target {
+        workspace_id: f.workspace,
+        pane_id: f.pane,
+        run_id: f.run,
+    };
+    let prepared = prepare_app(
+        &mut requester,
+        target,
+        id,
+        upstream.local_addr().unwrap().port(),
+    )
+    .await;
+    let endpoint = wait_offer(&mut viewer, id, prepared).await;
+    let address = (Ipv4Addr::LOCALHOST, offer_port(&endpoint));
+    assert!(ready.publish(|| ()).is_ok());
+    assert!(TcpStream::connect(address).await.is_ok());
+
+    ready.close_helper_lease_for_test();
+    timeout(WAIT, closing).await.unwrap().unwrap();
+    assert!(
+        TcpStream::connect(address).await.is_ok(),
+        "retirement must still own the live listener"
+    );
+    assert!(
+        view.publish(|| Ok(())).is_ok(),
+        "the browser authority is still current"
+    );
+    assert!(
+        ready.publish(|| ()).is_err(),
+        "a revoked helper lease published start success"
+    );
+    release.send(()).unwrap();
+    let _ = controller.stop(owner.id(), id).await;
+    assert_eq!(
+        TcpStream::connect(address).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    viewer.close().await;
+    requester.close().await;
+    f.finish().await;
+}

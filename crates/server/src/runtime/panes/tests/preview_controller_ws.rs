@@ -318,3 +318,39 @@ async fn end_while_physical_write_is_blocked(end: End) {
     independent.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_controller_ws_rejects_duplicate_host_and_origin_on_real_tcp() {
+    let f = AgentHttpFixture::new().await;
+    let address = f.server.address();
+    let origin = f.server.url();
+    let host = format!("Host: {address}\r\n");
+    let origin = format!("Origin: {origin}\r\n");
+    for (headers, success) in [
+        (format!("{host}{origin}"), true),
+        (format!("{host}{host}{origin}"), false),
+        (format!("{host}{origin}{origin}"), false),
+    ] {
+        let mut socket = TcpStream::connect(address).await.unwrap();
+        socket.write_all(format!(
+            "GET /api/v1/ws HTTP/1.1\r\n{headers}Cookie: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: soda.v1\r\n\r\n", f.cookie
+        ).as_bytes()).await.unwrap();
+        let response = timeout(WAIT, async {
+            let mut line = Vec::new();
+            while !line.ends_with(b"\r\n") {
+                assert!(line.len() <= 256);
+                line.push(socket.read_u8().await.unwrap());
+            }
+            line
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            response.starts_with(b"HTTP/1.1 101 "),
+            success,
+            "unexpected HTTP upgrade status {:?}",
+            String::from_utf8_lossy(&response)
+        );
+    }
+    f.finish().await;
+}

@@ -5,7 +5,7 @@ use crate::runtime::{
     agents::{Failure, Result},
     caller::CallerGrant,
     lifecycle::RunSendGate,
-    panes::ManagedPreviewViewer,
+    panes::{ManagedPreviewViewer, PreviewHelperProof},
 };
 use sodashitsu_preview_helper::{
     Error as HelperError,
@@ -52,7 +52,7 @@ struct WritePause {
     release: tokio::sync::oneshot::Receiver<()>,
 }
 
-type HelperSlot = Task<()>;
+type HelperSlot = Task<PreviewHelperProof>;
 
 pub(super) struct Retirement {
     probe: Option<Arc<ProbeSlot>>,
@@ -144,36 +144,58 @@ impl<T: Clone> Task<T> {
 
 pub(in crate::runtime) struct Ready<T> {
     pub value: T,
-    view: ManagedPreviewViewer,
+    authority: ReadyAuthority,
     live: Arc<RunSendGate>,
-    expires: Option<Instant>,
+}
+
+enum ReadyAuthority {
+    Probe {
+        view: ManagedPreviewViewer,
+        expires: Instant,
+    },
+    Helper(PreviewHelperProof),
 }
 
 impl<T> Ready<T> {
     pub(in crate::runtime) fn publish<R>(&self, effect: impl FnOnce() -> R) -> Result<R> {
-        self.view.publish(|| {
+        let guarded = || {
             let _current = self.live.lock_open().ok_or(Failure::Cancelled)?;
-            if self
-                .expires
-                .is_some_and(|deadline| Instant::now() >= deadline)
-            {
-                return Err(Failure::Cancelled);
-            }
             Ok(effect())
-        })
+        };
+        match &self.authority {
+            ReadyAuthority::Probe { view, expires } => view.publish(|| {
+                if Instant::now() >= *expires {
+                    return Err(Failure::Cancelled);
+                }
+                guarded()
+            }),
+            ReadyAuthority::Helper(proof) => proof.publish_lease(guarded),
+        }
     }
 
     pub(super) async fn ended(&self) {
         tokio::select! {
             _ = self.live.ended() => {},
-            _ = self.view.ended() => {},
             _ = async {
-                match self.expires {
-                    Some(deadline) => tokio::time::sleep_until(deadline).await,
-                    None => std::future::pending().await,
+                match &self.authority {
+                    ReadyAuthority::Probe { view, expires } => tokio::select! {
+                        _ = view.ended() => {},
+                        _ = tokio::time::sleep_until(*expires) => {},
+                    },
+                    ReadyAuthority::Helper(proof) => proof.ended().await,
                 }
             } => {},
         }
+    }
+}
+
+#[cfg(test)]
+impl Ready<()> {
+    pub(in crate::runtime) fn close_helper_lease_for_test(&self) {
+        let ReadyAuthority::Helper(proof) = &self.authority else {
+            unreachable!()
+        };
+        proof.close_helper_lease_for_test();
     }
 }
 
@@ -253,9 +275,11 @@ impl Controller {
         }
         Ok(Ready {
             value,
-            view,
+            authority: ReadyAuthority::Probe {
+                view,
+                expires: slot.expires,
+            },
             live: slot.task.live.clone(),
-            expires: Some(slot.expires),
         })
     }
 
@@ -351,12 +375,11 @@ impl Controller {
                 view.clone(),
             ));
         }
-        let value = slot.ready().await?;
+        let proof = slot.ready().await?;
         Ok(Ready {
-            value,
-            view,
+            value: (),
+            authority: ReadyAuthority::Helper(proof),
             live: slot.live.clone(),
-            expires: None,
         })
     }
 
@@ -387,13 +410,15 @@ impl Controller {
         match started {
             Err(error) => slot.failed(error),
             Ok(mut run) => {
-                let ready = tokio::select! {
+                let proof = tokio::select! {
                     biased;
-                    _ = slot.live.ended() => false,
-                    _ = view.ended() => false,
-                    ready = run.ready() => ready.is_ok(),
+                    _ = slot.live.ended() => None,
+                    _ = view.ended() => None,
+                    ready = run.ready_with_proof() => ready.ok().map(|(_, proof)| proof),
                 };
-                if ready && view.publish(|| slot.publish(())).is_ok() {
+                if let Some(proof) = proof
+                    && proof.publish_lease(|| slot.publish(proof.clone())).is_ok()
+                {
                     tokio::select! {
                         _ = slot.live.ended() => {}
                         _ = view.ended() => {}
