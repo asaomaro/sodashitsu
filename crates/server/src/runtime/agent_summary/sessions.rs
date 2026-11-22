@@ -154,6 +154,18 @@ impl Drop for Lease {
 }
 
 impl Sessions {
+    pub(super) async fn confirm_issuance(
+        &self,
+        files: &StateFiles,
+        key: &Key,
+        generation: Uuid,
+    ) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
+        // Keep the registry stable until a response exposing this ID is flushed.
+        let guard = self.changes.clone().lock_owned().await;
+        let registry = files.load_summary_sessions().await?;
+        Ok((registry.generation(key) == Some(generation)).then_some(guard))
+    }
+
     pub(super) async fn claim(
         self: &Arc<Self>,
         files: &StateFiles,

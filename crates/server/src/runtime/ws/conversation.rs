@@ -95,10 +95,26 @@ impl From<Failure> for ReadFailure {
 pub(super) struct Pending {
     id: u32,
     result: oneshot::Receiver<Result<Prepared, ReadFailure>>,
+    generates_summary: bool,
+}
+
+impl Pending {
+    pub(super) fn generates_summary(&self) -> bool {
+        self.generates_summary
+    }
+}
+
+enum Payload {
+    Encoded(String),
+    Summary {
+        value: Value,
+        issuance: Option<(agent_summary::record::Key, uuid::Uuid)>,
+        cached: bool,
+    },
 }
 
 struct Prepared {
-    encoded: String,
+    payload: Payload,
     scope: Arc<BindingScope>,
     subject: publication::Subject,
     connection: ConnectionGrant,
@@ -131,6 +147,7 @@ pub(super) fn start(
     let deadline = agent_usage::deadline();
     let params = request.params.ok_or((id, Failure::Invalid))?;
     let (location, query) = Query::parse(request.method, params).map_err(|error| (id, error))?;
+    let generates_summary = matches!(&query, Query::Summary(summary) if !matches!(summary.mode, agent_summary::Mode::Cached));
     let caller = shared
         .agents
         .caller(lease.secret())
@@ -144,7 +161,7 @@ pub(super) fn start(
         let long_running = matches!(query, Query::Summary(..));
         let read = async {
             if let Query::Summary(summary) = query {
-                return summarize(shared, caller, connection, location, id, summary).await;
+                return summarize(shared, caller, connection, location, summary).await;
             }
             let target = shared.agents.bind(caller, location)?;
             let scope = shared
@@ -181,7 +198,7 @@ pub(super) fn start(
             };
             let encoded = encoded.map_err(|_| Failure::Internal)?;
             Ok(Prepared {
-                encoded,
+                payload: Payload::Encoded(encoded),
                 scope: Arc::new(scope),
                 subject: publication::Subject::AgentReport,
                 connection,
@@ -201,7 +218,11 @@ pub(super) fn start(
         };
         let _ = send.send(read);
     });
-    Ok(Pending { id, result })
+    Ok(Pending {
+        id,
+        result,
+        generates_summary,
+    })
 }
 
 async fn summarize(
@@ -209,7 +230,6 @@ async fn summarize(
     caller: CallerGrant,
     connection: ConnectionGrant,
     location: PaneRequest,
-    id: u32,
     summary: SummaryQuery,
 ) -> Result<Prepared, ReadFailure> {
     use agent_summary::Plan;
@@ -221,7 +241,6 @@ async fn summarize(
     let cached = matches!(mode, agent_summary::Mode::Cached);
     let attachment = shared.actor.as_ref().map(Actor::downgrade);
     let service = shared.agent_summaries.clone();
-    let files = shared.files.clone();
     let planned = service
         .prepare_current(
             shared,
@@ -233,36 +252,29 @@ async fn summarize(
         )
         .await
         .map_err(summary_failure)?;
-    let (summary, authority) = match planned {
+    let (value, issuance, authority) = match planned {
         Plan::Cached(published) => (
-            Some(summary_value(&files, &published).await?),
+            summary_value(&published),
+            summary_issuance(&published),
             published.authority,
         ),
-        Plan::Missing(authority) if cached => (None, authority),
+        Plan::Missing(authority) if cached => (Value::Null, None, authority),
         Plan::Generate(input) if !cached => {
             let published = input.execute(resume).await.map_err(summary_failure)?;
             (
-                Some(summary_value(&files, &published).await?),
+                summary_value(&published),
+                summary_issuance(&published),
                 published.authority,
             )
         }
         _ => return Err(Failure::Internal.into()),
     };
-    let result = if cached {
-        json!({"summary":summary})
-    } else {
-        summary.ok_or(Failure::Internal)?
-    };
-    let encoded = wire::encode(
-        &json!({"id":id,"result":result}),
-        Limits {
-            output_bytes: FRAME_BYTES,
-            ..Limits::default()
-        },
-    )
-    .map_err(|_| Failure::Internal)?;
     Ok(Prepared {
-        encoded,
+        payload: Payload::Summary {
+            value,
+            issuance,
+            cached,
+        },
         scope: authority.scope().clone(),
         subject: publication::Subject::AgentSummary(authority),
         connection,
@@ -271,38 +283,34 @@ async fn summarize(
     })
 }
 
-async fn summary_value(
-    files: &crate::runtime::storage::StateFiles,
+fn summary_issuance(
     published: &agent_summary::Published,
-) -> Result<Value, ReadFailure> {
-    use agent_summary::record::Key;
+) -> Option<(agent_summary::record::Key, uuid::Uuid)> {
     let record = &published.record;
-    let mut resume = None;
-    if let Some(execution) = &record.execution {
-        let key = Key {
+    let execution = record.execution.as_ref()?;
+    Some((
+        agent_summary::record::Key {
             engine: record.settings.engine,
             session: execution.session.clone(),
-        };
-        let issued = files
-            .load_summary_sessions()
-            .await
-            .map_err(summary_failure)?;
-        if issued.generation(&key) == Some(execution.generation) {
-            resume = Some(execution.session.as_str());
-        }
-    }
-    Ok(json!({
+        },
+        execution.generation,
+    ))
+}
+
+fn summary_value(published: &agent_summary::Published) -> Value {
+    let record = &published.record;
+    json!({
         "source_kind":record.key.engine.as_str(),
         "source_session_id":record.key.session.as_str(),
         "kind":record.settings.engine.as_str(),
         "model":record.settings.model,
         "effort":record.settings.effort,
-        "session_id":resume,
+        "session_id":null,
         "text":record.text,
         "updated_at_ms":record.execution.as_ref().map_or(0, |execution| execution.created_at),
         "stale":published.stale,
         "partial":record.history_incomplete || published.stale,
-    }))
+    })
 }
 
 fn summary_failure(error: RuntimeError) -> ReadFailure {
@@ -346,6 +354,58 @@ pub(super) async fn deliver(
         .before_publication(prepared.deadline)
         .await;
     wait_writer(socket, lease).await?;
+    let mut issuance_guard = None;
+    let encoded = match prepared.payload {
+        Payload::Encoded(encoded) => encoded,
+        Payload::Summary {
+            mut value,
+            issuance,
+            cached,
+        } => {
+            if let Some((key, generation)) = issuance {
+                let current = tokio::select! { biased;
+                    _ = lease.cancelled() => return Err(()),
+                    current = tokio::time::timeout_at(prepared.deadline.into(),
+                        shared.agent_summaries.confirm_issuance(&shared.files, &key, generation)
+                    ) => current,
+                };
+                match current {
+                    Ok(Ok(Some(guard))) => {
+                        value["session_id"] = json!(key.session.as_str());
+                        issuance_guard = Some(guard);
+                    }
+                    Ok(Ok(None)) => {}
+                    Ok(Err(error)) => {
+                        let code = match summary_failure(error) {
+                            ReadFailure::Agent(failure) => {
+                                return reject(reply.id, failure, socket, shared, lease).await;
+                            }
+                            ReadFailure::OutcomeUnknown => "outcome_unknown",
+                        };
+                        return reject_code(reply.id, code, socket, shared, lease).await;
+                    }
+                    Err(_) => {
+                        return reject(reply.id, Failure::Cancelled, socket, shared, lease).await;
+                    }
+                }
+            }
+            let result = if cached {
+                json!({"summary":value})
+            } else {
+                value
+            };
+            match wire::encode(
+                &json!({"id":reply.id,"result":result}),
+                Limits {
+                    output_bytes: FRAME_BYTES,
+                    ..Limits::default()
+                },
+            ) {
+                Ok(encoded) => encoded,
+                Err(_) => return reject(reply.id, Failure::Internal, socket, shared, lease).await,
+            }
+        }
+    };
     let authority = publication::Authority {
         subject: prepared.subject,
         scope: prepared.scope,
@@ -353,7 +413,7 @@ pub(super) async fn deliver(
         actor: prepared.attachment,
         deadline: prepared.deadline,
     };
-    match publication::queue(socket, shared, authority, prepared.encoded) {
+    let outcome = match publication::queue(socket, shared, authority, encoded) {
         Ok(Ok(queued)) => {
             #[cfg(test)]
             shared.agent_usage.before_flush(prepared.deadline).await;
@@ -361,7 +421,9 @@ pub(super) async fn deliver(
         }
         Ok(Err(_)) => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
-    }
+    };
+    drop(issuance_guard);
+    outcome
 }
 
 pub(super) async fn reject(

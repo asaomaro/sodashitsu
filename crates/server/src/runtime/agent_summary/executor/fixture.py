@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 root = pathlib.Path(__file__).parent
 mode = (root / "mode").read_text()
@@ -27,6 +28,15 @@ if mode == "hang":
     child.wait()
     sys.exit(3)
 
+if mode == "wait-for-release":
+    while not (root / "release").exists():
+        time.sleep(0.02)
+
+text = "要約結果"
+if mode == "numbered":
+    number = len((root / "invocations").read_text().splitlines())
+    text = f"要約結果 {number}"
+
 if mode in ("denied", "unsupported"):
     sys.stderr.write(("prefix" * 5000) + "SUMMARY-SECRET-FIXTURE")
     if mode == "unsupported":
@@ -36,7 +46,7 @@ if mode in ("denied", "unsupported"):
 if pathlib.Path(__file__).name == "claude":
     flag = "--resume" if "--resume" in args else "--session-id"
     session = args[args.index(flag) + 1]
-    payload = {"result": "要約結果", "session_id": session, "is_error": False}
+    payload = {"result": text, "session_id": session, "is_error": False}
     if mode == "large-success":
         payload["result"] = "x" * (120 * 1024)
     if mode == "wrong-session":
@@ -49,13 +59,13 @@ if pathlib.Path(__file__).name == "claude":
     sys.stdout.buffer.write(json.dumps(payload).encode())
 else:
     session = args[args.index("resume") + 1] if "resume" in args else (
-        "dc1970d1-611e-4e63-8ef3-a9bd536788fc"
+        f"fixture-summary-{number}" if mode == "numbered" else "dc1970d1-611e-4e63-8ef3-a9bd536788fc"
     )
     path = pathlib.Path(args[args.index("--output-last-message") + 1])
     if mode == "output-symlink":
         path.symlink_to(root / "mode")
     else:
-        path.write_text("要約結果")
+        path.write_text(text)
     print(json.dumps({"type": "thread.started", "thread_id": session}))
     if mode == "failed-terminal":
         print(json.dumps({"type": "turn.failed"}))

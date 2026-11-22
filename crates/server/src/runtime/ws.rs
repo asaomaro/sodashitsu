@@ -904,7 +904,10 @@ pub(super) async fn run(
     {
         return;
     }
-    let mut idle = Instant::now() + Duration::from_secs(60);
+    let idle_timeout = Duration::from_secs(60);
+    #[cfg(all(test, target_os = "linux"))]
+    let idle_timeout = shared.agent_summaries.management_idle(idle_timeout);
+    let mut idle = Instant::now() + idle_timeout;
     let mut code = 1000;
     enum Event {
         Incoming(Option<Result<Message, axum::Error>>),
@@ -976,10 +979,16 @@ pub(super) async fn run(
             .map(|sub| sub.ack_deadline)
             .min()
             .unwrap_or(idle);
+        #[cfg(target_os = "linux")]
+        let generating_summary = conversation
+            .as_ref()
+            .is_some_and(ConversationPending::generates_summary);
+        #[cfg(not(target_os = "linux"))]
+        let generating_summary = false;
         let event = tokio::select! {
             biased;
             _=lease.cancelled()=>break,
-            _=tokio::time::sleep_until(idle.into())=>Event::Idle,
+            _=tokio::time::sleep_until(idle.into()),if !generating_summary=>Event::Idle,
             _=tokio::time::sleep_until(ack_deadline.into()),if subscriptions.iter().any(|sub|sub.in_flight)=>Event::AckTimeout,
             _=async{match display_deadline{Some(wait)=>tokio::time::sleep(wait).await,None=>std::future::pending().await}}=>Event::AckTimeout,
             event=async {tokio::select! {
@@ -1038,6 +1047,9 @@ pub(super) async fn run(
                     // Drop protected output without flushing another frame.
                     shared.work_transfer.owner_left(lease.id());
                     return;
+                }
+                if generating_summary && idle <= Instant::now() {
+                    idle = Instant::now() + idle_timeout;
                 }
             }
             Event::Preview(_reply) => {
@@ -1188,7 +1200,7 @@ pub(super) async fn run(
                 cursor = (index + 1) % subscriptions.len();
             }
             Event::Incoming(Some(Ok(message))) => {
-                idle = Instant::now() + Duration::from_secs(60);
+                idle = Instant::now() + idle_timeout;
                 let (request, incoming_bytes) = match message {
                     Message::Ping(data) => {
                         if send(&mut socket, &shared, &mut lease, Message::Pong(data))

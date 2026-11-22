@@ -27,6 +27,8 @@ pub(in crate::runtime) struct Service {
     sessions: Arc<Sessions>,
     #[cfg(test)]
     pauses: Mutex<[Option<Pause>; 4]>,
+    #[cfg(test)]
+    management_idle_ms: std::sync::atomic::AtomicU64,
 }
 
 #[cfg(test)]
@@ -199,7 +201,39 @@ impl Service {
             sessions: Arc::default(),
             #[cfg(test)]
             pauses: Mutex::default(),
+            #[cfg(test)]
+            management_idle_ms: std::sync::atomic::AtomicU64::default(),
         }))
+    }
+
+    pub(in crate::runtime) async fn confirm_issuance(
+        &self,
+        files: &crate::runtime::storage::StateFiles,
+        key: &Key,
+        generation: uuid::Uuid,
+    ) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
+        self.sessions.confirm_issuance(files, key, generation).await
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn set_management_idle_ms(&self, value: u64) {
+        self.management_idle_ms
+            .store(value, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn management_idle(
+        &self,
+        default: std::time::Duration,
+    ) -> std::time::Duration {
+        let value = self
+            .management_idle_ms
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if value == 0 {
+            default
+        } else {
+            std::time::Duration::from_millis(value)
+        }
     }
 
     #[cfg(test)]

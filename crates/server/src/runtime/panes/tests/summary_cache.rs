@@ -666,10 +666,17 @@ pub(super) fn install_runner_fixture(f: &AgentHttpFixture) -> PathBuf {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn summary_runner_management_ws_preserves_cache_and_requires_a_current_issued_id() {
+    for engine in ["claude", "codex"] {
+        verify_summary_runner_management_ws(engine).await;
+    }
+}
+
+async fn verify_summary_runner_management_ws(engine: &str) {
     use super::pane_question_ws::Socket;
 
     let (f, source, lease, _) = fixture().await;
     let fixture_dir = install_runner_fixture(&f);
+    fs::write(fixture_dir.join("mode"), "numbered").unwrap();
 
     let mut summary = Socket::open(&f, &f.cookie).await;
     let mut sibling = Socket::open(&f, &f.cookie).await;
@@ -680,7 +687,7 @@ async fn summary_runner_management_ws_preserves_cache_and_requires_a_current_iss
     let generate = "agent_summary";
     let cached = "agent_summary_cached";
     let mut request = target.clone();
-    request["settings"] = json!({"kind":"claude","model":"fixture-model","effort":"medium"});
+    request["settings"] = json!({"kind":engine,"model":"fixture-model","effort":"medium"});
     let child_log = || {
         fs::read_to_string(fixture_dir.join("invocations"))
             .unwrap_or_default()
@@ -712,18 +719,17 @@ async fn summary_runner_management_ws_preserves_cache_and_requires_a_current_iss
     let first = first
         .get("result")
         .unwrap_or_else(|| panic!("generation failed: {first}"));
-    assert_eq!(first["text"], "要約結果");
+    assert_eq!(first["text"], "要約結果 1");
     assert_eq!(first["source_session_id"], A_SESSION);
     assert_eq!(first["model"], "fixture-model");
     assert_eq!(first["effort"], "medium");
     assert!(first["updated_at_ms"].as_u64().unwrap() > 0);
-    let dedicated = first["session_id"]
-        .as_str()
-        .unwrap()
-        .parse::<Uuid>()
-        .unwrap();
+    let dedicated = first["session_id"].as_str().unwrap();
     let seen = child_log();
     assert_eq!(seen.len(), 1);
+    let first_args = seen[0]["args"].as_array().unwrap();
+    assert!(first_args.iter().any(|arg| arg == "--model"));
+    assert!(first_args.iter().any(|arg| arg == "fixture-model"));
     let prompt = |index: usize| -> Value {
         let rows = child_log();
         serde_json::from_str(
@@ -756,14 +762,44 @@ async fn summary_runner_management_ws_preserves_cache_and_requires_a_current_iss
     assert_eq!(child_log().len(), 1);
     append(&source, &row("user", "更新内容"));
     let update = summary.call(generate, Some(request.clone())).await;
-    assert_eq!(update["result"]["text"], "要約結果", "{update}");
+    assert_eq!(update["result"]["text"], "要約結果 2", "{update}");
     assert_eq!(child_log().len(), 2);
     let delta = prompt(1);
-    assert_eq!(delta["previousSummary"], "要約結果");
+    assert_eq!(delta["previousSummary"], "要約結果 1");
     assert_eq!(delta["additionalConversation"].as_array().unwrap().len(), 1);
     assert_eq!(delta["additionalConversation"][0]["text"], "更新内容");
 
-    let mut resume = request.clone();
+    assert_eq!(
+        summary.call(cached, Some(target.clone())).await["result"]["summary"],
+        update["result"]
+    );
+    let mut rebuild = request.clone();
+    rebuild["mode"] = json!("rebuild");
+    let rebuilt = summary.call(generate, Some(rebuild)).await;
+    assert_eq!(rebuilt["result"]["text"], "要約結果 3", "{rebuilt}");
+    assert_ne!(rebuilt["result"]["session_id"], dedicated);
+    let seen = child_log();
+    assert_eq!(seen.len(), 3);
+    let fresh_args = seen[2]["args"].as_array().unwrap();
+    assert!(
+        !fresh_args
+            .iter()
+            .any(|arg| arg == "resume" || arg == "--resume")
+    );
+    assert_eq!(prompt(2)["previousSummary"], Value::Null);
+    assert_eq!(
+        prompt(2)["additionalConversation"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        summary.call(cached, Some(target.clone())).await["result"]["summary"],
+        rebuilt["result"]
+    );
+
+    let mut resume = request;
     resume["settings"]["session_id"] = json!(dedicated);
     let resumed = summary.call(generate, Some(resume)).await;
     assert_eq!(
@@ -772,13 +808,18 @@ async fn summary_runner_management_ws_preserves_cache_and_requires_a_current_iss
         "{resumed}"
     );
     let seen = child_log();
-    assert_eq!(seen.len(), 3);
-    let args = seen[2]["args"].as_array().unwrap();
-    let resume_flag = args.iter().position(|arg| arg == "--resume").unwrap();
+    assert_eq!(seen.len(), 4);
+    let args = seen[3]["args"].as_array().unwrap();
+    let flag = if engine == "claude" {
+        "--resume"
+    } else {
+        "resume"
+    };
+    let resume_flag = args.iter().position(|arg| arg == flag).unwrap();
     assert_eq!(args[resume_flag + 1], json!(dedicated));
-    assert_eq!(prompt(2)["previousSummary"], Value::Null);
+    assert_eq!(prompt(3)["previousSummary"], Value::Null);
     assert_eq!(
-        prompt(2)["additionalConversation"]
+        prompt(3)["additionalConversation"]
             .as_array()
             .unwrap()
             .len(),
@@ -1026,6 +1067,7 @@ async fn summary_runner_management_ws_retains_capacity_until_real_descendants_ex
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn summary_runner_refuses_duplicate_fresh_ids_and_omits_retired_cache_ids() {
     use super::pane_question_ws::Socket;
+    const WAIT: Duration = Duration::from_secs(3);
 
     let (f, _, lease, _) = fixture().await;
     install_runner_fixture(&f);
@@ -1072,6 +1114,14 @@ async fn summary_runner_refuses_duplicate_fresh_ids_and_omits_retired_cache_ids(
     let resumed = peer.call("agent_summary", Some(explicit.clone())).await;
     assert_eq!(resumed["result"]["session_id"], issued, "{resumed}");
 
+    let mut queued = Socket::open(&f, &f.cookie).await;
+    let gate = f.server.shared.agent_usage.publication_fixture();
+    let queued_id = queued
+        .send_call("agent_summary_cached", Some(first.clone()))
+        .await;
+    tokio::time::timeout(WAIT, gate.ready.notified())
+        .await
+        .unwrap();
     let registry = f.config.state_dir.join("summary-session-registry.json");
     fs::write(&registry, r#"{"schema_version":2,"sessions":[]}"#).unwrap();
     let cached = peer.call("agent_summary_cached", Some(first.clone())).await;
@@ -1084,9 +1134,61 @@ async fn summary_runner_refuses_duplicate_fresh_ids_and_omits_retired_cache_ids(
 
     let fresh = peer.call("agent_summary", Some(generate(second))).await;
     assert_eq!(fresh["result"]["session_id"], issued, "{fresh}");
+    gate.resume.notify_one();
+    let pre_retirement = queued.reply(queued_id).await;
+    assert_eq!(
+        pre_retirement["result"]["summary"], without_id,
+        "{pre_retirement}"
+    );
     let old = peer.call("agent_summary_cached", Some(first)).await;
     assert_eq!(old["result"]["summary"], without_id, "{old}");
+    drop(queued);
     drop(peer);
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_finishes_without_keepalive_past_inbound_idle() {
+    use super::pane_question_ws::Socket;
+    const WAIT: Duration = Duration::from_secs(3);
+
+    let (f, _, lease, _) = fixture().await;
+    let fixture_dir = install_runner_fixture(&f);
+    fs::write(fixture_dir.join("mode"), "wait-for-release").unwrap();
+    f.server.shared.agent_summaries.set_management_idle_ms(750);
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let idle = Socket::open(&f, &f.cookie).await;
+    let summary = owner
+        .send_call(
+            "agent_summary",
+            Some(json!({
+                "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+                "kind":"claude","session_id":A_SESSION,
+                "settings":{"kind":"claude","model":"fixture-model","effort":""},
+            })),
+        )
+        .await;
+    let invocations = fixture_dir.join("invocations");
+    tokio::time::timeout(WAIT, async {
+        while !invocations.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    idle.closed_without_reply(1).await;
+    // The idle peer opened before the generation request. Cross the owner's
+    // later idle boundary as well without sending any frames on it.
+    tokio::time::sleep(Duration::from_millis(750)).await;
+    fs::write(fixture_dir.join("release"), "finish").unwrap();
+    let completed = owner.reply(summary).await;
+    assert_eq!(completed["result"]["text"], "要約結果", "{completed}");
+    assert_eq!(
+        owner.call("ping", None).await["result"],
+        json!({"pong":true})
+    );
+    drop(owner);
     drop(lease);
     f.finish().await;
 }
