@@ -52,7 +52,12 @@ async function nextReport(lines, prefix) {
         for (;;) {
           const { value, done } = await lines.next();
           if (done) throw new Error("Rust fixture closed before its expected report");
-          if (value.startsWith(prefix)) return JSON.parse(value.slice(prefix.length));
+          if (!value.startsWith(prefix)) continue;
+          try {
+            return JSON.parse(value.slice(prefix.length));
+          } catch {
+            throw new Error("Rust fixture returned an invalid report");
+          }
         }
       })(),
       new Promise((_, reject) => {
@@ -82,13 +87,17 @@ try {
     "chromium_loopback_proof_fixture", "--ignored", "--nocapture", "--quiet", "--test-threads=1",
   ], {
     env: { ...process.env, SODA_PROBE_PARENT: allowed },
-    stdio: ["pipe", "pipe", "inherit"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
-  const ended = once(child, "exit");
+  const ended = once(child, "close");
+  let fixtureStdout = "";
+  let fixtureStderr = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => { fixtureStdout += chunk; });
+  child.stderr.setEncoding("utf8").on("data", chunk => { fixtureStderr += chunk; });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const locator = await nextReport(lines, "PROBE_LOCATOR ");
-  assert.deepEqual(Object.keys(locator).sort(), ["id", "origin", "url"]);
-  assert.equal(locator.url, `${locator.origin}/probe`);
+  assert(Object.keys(locator).sort().join(",") === "id,origin,url"
+    && locator.url === `${locator.origin}/probe`, "invalid public locator");
 
   const deniedPage = await context.newPage();
   await observe(deniedPage, denied, locator, true);
@@ -97,8 +106,12 @@ try {
   const proof = await observe(allowedPage, allowed, locator, false);
   const result = nextReport(lines, "PROBE_RESULT ");
   child.stdin.end(JSON.stringify(proof) + "\n");
-  assert.deepEqual(await result, { accepted: true, replay: false });
-  assert.deepEqual(await ended, [0, null]);
+  const [report, [code, signal]] = await Promise.all([result, ended]);
+  assert(!fixtureStdout.includes(proof.secret) && !fixtureStderr.includes(proof.secret),
+    "the Rust fixture exposed the proof in process output");
+  assert(Object.keys(report).sort().join(",") === "accepted,replay"
+    && report.accepted === true && report.replay === false && code === 0 && signal === null,
+    "Rust did not report exactly one acceptance");
   console.log("Chromium rejected the other parent and delivered one matching proof; Rust accepted it once.");
 } finally {
   if (child?.exitCode === null) child.kill();

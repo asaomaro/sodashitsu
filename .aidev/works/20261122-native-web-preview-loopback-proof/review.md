@@ -153,3 +153,28 @@ error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
 ### T3
 
 開発用ビルドで実Chromiumが別親に対するframe-ancestorsの違反と一致するメッセージ0件を観測した。許可した親への1件はRustが一度だけ消費した。同じ取得値は標準入力にだけ渡した。
+
+### 横断点検
+
+- R1 should。Rustの標準出力と標準エラーを試験内で受け、ブラウザーから取得した証明がどちらにも含まれないことを確認する。報告形式を拒否する場合も値を表示しない。
+
+負対照として試験fixtureの標準エラーにだけ同じ証明を出す行を入れて再ビルドした。実Chromiumの試験は失敗し、ログに証明は現れなかった。元のfixtureとの一致を `cmp` で確認し、再ビルドと合格を確認した。
+
+```text
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: the Rust fixture exposed the proof in process output
+    at file:///workspaces/sodashiitsu-rust/web/tests/preview-loopback-proof-browser.mjs:105:3
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v26.13.1
+```
