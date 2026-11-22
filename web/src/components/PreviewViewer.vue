@@ -59,6 +59,7 @@ interface Permission {
 }
 
 const permission = shallowRef<Permission>();
+const previewPanel = ref<HTMLElement>();
 const permitWaiting = computed(() => granting.value || releasing.value);
 const manualOptions = computed(() => {
   const p = permission.value, id = viewer.value?.id;
@@ -377,13 +378,18 @@ async function renewViewer(p: Permission): Promise<boolean> {
     const result = await client.watchPreviewViewer(connection.epoch, p.target, expected,
       () => currentPermission(p), connection);
     if (!currentPermission(p)) return false;
+    if (p.controller && viewer.value?.helperConnected && !result.helperConnected && !helperAttempt) {
+      helperFailure.value = 'ヘルパーの接続が切れました。';
+    }
     viewer.value = result;
     scheduleOffers(0);
     scheduleRefresh(p);
     return result.helperConnected;
   } catch (error) {
     if (hasPermission(p)) {
-      helperFailure.value = failure(error);
+      helperFailure.value = error instanceof OperationError && error.code === 'preview_not_found'
+        ? '表示許可の期限が切れました。'
+        : failure(error);
       await release().catch(() => {});
     }
     return false;
@@ -396,6 +402,7 @@ async function startHelper(p: Permission): Promise<void> {
   clearTimeout(refreshTimer);
   const attempt = new AbortController();
   helperAttempt = attempt;
+  if (previewPanel.value?.contains(document.activeElement)) previewPanel.value.focus();
   helperStarting.value = true;
   helperFailure.value = '';
   const operation = controller.connection.client;
@@ -453,6 +460,7 @@ async function grant(manual = false): Promise<void> {
     }
   }
   const p: Permission = { target: selection, controller, manual, requested: false };
+  if (previewPanel.value?.contains(document.activeElement)) previewPanel.value.focus();
   permission.value = p;
   granting.value = true;
   feedback.value = '';
@@ -524,7 +532,10 @@ watch(() => props.visible, visible => {
     scheduleOffers(0);
   }
 });
-onMounted(() => window.addEventListener('message', bootstrapAuthorized));
+onMounted(() => {
+  window.addEventListener('message', bootstrapAuthorized);
+  if (props.visible) previewPanel.value?.focus();
+});
 onBeforeUnmount(() => {
   closed = true;
   window.removeEventListener('message', bootstrapAuthorized);
@@ -533,7 +544,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="preview-view" aria-label="Webプレビューの表示許可"
+  <section ref="previewPanel" class="preview-view" tabindex="-1" aria-label="Webプレビューの表示許可"
     @keydown.stop @keyup.stop @copy.stop @cut.stop @paste.stop @wheel.stop>
     <div class="terminal-toolbar">
       <div class="terminal-heading">

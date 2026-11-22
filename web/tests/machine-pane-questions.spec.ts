@@ -132,9 +132,9 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     const permit = (page: Page) => panel(page).getByRole('button', { name: 'このペインでの表示を許可' });
     async function allow(page: Page) {
       await opener(page).click();
-      await permit(page).click();
+      await panel(page).getByRole('button', { name: '表示を許可して手動で接続' }).click();
       await expect(panel(page).getByRole('status')).toContainText('許可済み');
-      return (await panel(page).locator('code').innerText()).trim();
+      return (await panel(page).locator('[data-preview-viewer-id]').innerText()).trim();
     }
     const a = await context.newPage(), peer = await context.newPage(), b = await context.newPage();
     const bWire = trace(b);
@@ -200,7 +200,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     const refresh = outbound.filter(frame => frame.method === 'preview_watch')[1];
     expect(refresh.params).toMatchObject({ expected_viewer: first });
     await expect.poll(() => inbound.find(frame => frame.id === refresh.id)?.result).toEqual({ viewer_id: first, helper_connected: false });
-    await expect(panel(a).locator('code')).toHaveText(first);
+    await expect(panel(a).locator('[data-preview-viewer-id]')).toHaveText(first);
     expect(await list('A')).toEqual([first, second].sort());
 
     await panel(peer).getByRole('button', { name: '許可を取り消す' }).click();
@@ -239,6 +239,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
       JSON.stringify(frame.params) === JSON.stringify(held!.frame.params))!;
     expect(revoke.id!).toBeGreaterThan(held!.frame.id!);
     await expect.poll(() => inbound.find(frame => frame.id === revoke.id)?.result).toEqual({ removed: true });
+    expect(outbound.filter(frame => frame.method === 'preview_helper_start')).toHaveLength(0);
     expect(await list('A')).toEqual([]);
     const closedAt = outbound.length;
     await a.clock.fastForward(65_000);
@@ -293,7 +294,7 @@ test('served Vue owns each preview permission across real pane and SSH lifetimes
     expect(explicit[0].params).not.toHaveProperty('expected_viewer');
     expect(replacement.received.find(frame => frame.id === explicit[0].id)?.result).toEqual({ viewer_id: current, helper_connected: false });
     expect(await list('B')).toEqual([current]);
-    await expect(panel(a).locator('code')).toHaveText(local);
+    await expect(panel(a).locator('[data-preview-viewer-id]')).toHaveText(local);
     expect(await list('A')).toEqual([local]);
 
     await a.getByRole('button', { name: '停止', exact: true }).click();

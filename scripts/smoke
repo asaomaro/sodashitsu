@@ -123,6 +123,25 @@ for line in sys.stdin:
     python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" --managed-remote
     exit 0
     ;;
+  --preview-auto-vue)
+    pnpm --dir web typecheck
+    pnpm --dir web exec vitest run tests/client.test.ts
+    pnpm --dir web build
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" --auto-vue
+    python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" --vue
+    soda_preview_test=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --no-run --message-format=json |
+      python3 -c 'import json, sys
+for line in sys.stdin:
+    event = json.loads(line)
+    if event.get("reason") == "compiler-artifact" and event["target"]["name"] == "sodashitsu_server" and event.get("executable"):
+        print(event["executable"])')
+    test -x "$soda_preview_test"
+    SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
+      SODA_PREVIEW_TEST_BACKEND="$soda_preview_test" \
+      pnpm --dir web exec playwright test --config playwright.machine.config.ts --grep 'owns each preview permission|pairs the browser PC helper'
+    exit 0
+    ;;
   --preview-controller-local)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
     exec ./scripts/smoke --preview-gateway

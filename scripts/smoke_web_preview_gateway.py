@@ -107,7 +107,7 @@ class App(BaseHTTPRequestHandler):
                 assert self.server.document_release.wait(10), "the incomplete document never disconnected"
                 self.close_connection = True
                 return
-            self.response(b"<!doctype html><p data-preview-app>fixture app</p>", "text/html")
+            self.response(self.server.document, "text/html")
         elif self.path == "/events":
             self.events()
         elif self.path == "/hmr?fixture=1" or self.path.startswith("/hmr?fixture=1&pressure="):
@@ -175,6 +175,7 @@ def application():
         server.send_final = Event()
         server.events_opened, server.events_closed = Queue(), Queue()
         server.documents, server.document_started, server.document_release = Queue(), Event(), Event()
+        server.document = b"<!doctype html><p data-preview-app>fixture app</p>"
         server.document_peers, server.document_abort = Queue(), Event()
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -210,7 +211,7 @@ def chromium(root, management=None):
         def send(operation, **args):
             child.stdin.write(json.dumps(dict(args, operation=operation)).encode() + b"\n")
             child.stdin.flush()
-            slow = operation in {"vueDenied", "vuePolicyBlocked"}
+            slow = operation in {"vueDenied", "vueDeniedHelperProof", "vuePolicyBlocked", "vueReconnectedProof"}
             observed = packet(child.stdout, 40 if slow else 30 if operation == "pressure" else 15)
             assert observed.pop("ok"), observed
             return observed
@@ -419,6 +420,7 @@ class PreviewReports:
         self.connections = {}
         self.pending = {}
         self.replies = Queue()
+        self.readiness_reports = Queue()
         self.pending_active = set()
         self.active = Queue()
         self.pending_reads = {}
@@ -451,13 +453,16 @@ class PreviewReports:
             for row in buffered_text_frames(buffer):
                 key = (channel, row.get('id'))
                 if direction == 'a' and row.get('method') == 'preview_helper_readiness':
-                    self.pending[key] = row['params']['navigation_id']
+                    self.pending[key] = row['params']
                 elif direction == 'a' and row.get('method') == 'preview_helper_active':
                     self.pending_active.add(key)
                 elif direction == 'a' and row.get('method') == 'preview_ws_read':
                     self.pending_reads[key] = row['params']['stream_id']
                 elif direction == 'b' and key in self.pending:
-                    self.replies.put((self.pending.pop(key), row.get('error')))
+                    params = self.pending.pop(key)
+                    self.replies.put((params['navigation_id'], row.get('error')))
+                    if row.get('result') == {"recorded": True}:
+                        self.readiness_reports.put(params)
                 elif direction == 'b' and key in self.pending_active:
                     self.pending_active.remove(key)
                     self.active.put((channel, row))
@@ -550,6 +555,115 @@ def vue_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
     assert a_app.requests.qsize() == before, "permission denial reached the upstream app"
     assert not peer.errors, peer.errors
     print("preview Vue smoke: bound DOM and WS, denied loopback, abort, hidden view keeps its socket until revoked, real B SSH cut leaves browser A and its PTY live")
+
+
+def automatic_vue_gateway(root, stack, cli, env, management, token, a_target, b_target, a_app, b_app,
+                          machine, b_cli, a_registered, b_registered, peer, spare):
+    a_app.document = b"<!doctype html><p data-preview-app>current app at A</p>"
+    b_app.document = b"<!doctype html><p data-preview-app>current app at B</p>"
+    b_second = stack.enter_context(application())
+    b_second.document = b"<!doctype html><p data-preview-app>second app at B</p>"
+    alternate = b_cli("register", "--name", "Second gateway", "--port", str(b_second.server_port))["app"]
+    reports = PreviewReports()
+    peer.frame_hook = reports.observe
+    cookie = login(management, token)
+    through = stack.enter_context(chromium(root, management))
+    common = dict(management=management, session=cookie, automatic=True)
+    remote = dict(common, machine=machine, pane=b_target["pane_id"], workspace=b_target["workspace_id"])
+
+    through("vuePermit", key="denied-b", helperMode="deny", **remote)
+    through("vueDeniedHelperProof", key="denied-b", pending=True)
+    denied = through("vueDeniedHelperProof", key="denied-b")
+    ssh.until(lambda: stopped({"url": denied["origin"]}), 5)
+    through("vueRetryProof", key="denied-b", machine=machine, keyboard=True)
+    through("vuePanelClose", key="denied-b")
+
+    through("vuePermit", key="auto-a", pane=a_target["pane_id"], keyboard=True, **common)
+    through("vueHelperConnected", key="auto-a")
+    through("vueOpen", key="auto-a", name=a_registered["name"], keyboard=True)
+    through("vueAppText", key="auto-a", text="current app at A")
+    through("ws", key="auto-a", action="start")
+    a_address = a_app.upgrades.get(timeout=3)
+    through("vuePreviewInput", key="auto-a")
+    through("vueHide", key="auto-a", pane=spare["pane_id"], visible=False, text="current app at A")
+    through("vuePty", key="auto-a", marker="A_SPARE_INPUT_AFTER_PREVIEW", target=spare)
+    through("ws", key="auto-a", action="echo", message="A survives selecting another pane", binary=False)
+    through("vueHide", key="auto-a", pane=a_target["pane_id"], visible=True, text="current app at A")
+
+    b_viewer = through("vuePermit", key="proof-b", helperMode="foreign", **remote)["viewer"]
+    through("vueForeignHelperProof", key="proof-b")
+    through("vueHelperConnected", key="proof-b", proof=True, machine=machine)
+    first_addr = helper_id = None
+    for index, (registration, service, text) in enumerate((
+        (b_registered, b_app, "current app at B"), (alternate, b_second, "second app at B"),
+    )):
+        through("vueTrack", key="proof-b")
+        finish, _, _ = b_cli("open", registration["id"], "--viewer", b_viewer, defer=True)
+        accepted = through("vueReady", key="proof-b")
+        assert finish() == accepted
+        reported = reports.readiness_reports.get(timeout=3)
+        assert reported["viewer_id"] == b_viewer and reported["request_id"] == accepted["request_id"]
+        through("vueAppText", key="proof-b", text=text)
+        through("ws", key="proof-b", action="start")
+        address = service.upgrades.get(timeout=3)
+        through("vueKeepFrame", key="proof-b", saved=f"proof-b-{index}")
+        if index == 0:
+            first_addr, helper_id = address, reported["helper_id"]
+        else:
+            assert reported["helper_id"] == helper_id
+            through("vueClose", key="proof-b", ready=True, remaining=1, request=accepted["request_id"])
+            assert service.closed.get(timeout=8) == address
+    through("vueChooseDisplay", key="proof-b", saved="proof-b-0", text="current app at B")
+    through("ws", key="proof-b-0", action="echo", message="B after closing the second app", binary=False)
+    through("vueHelperConnected", key="proof-b", proof=True, machine=machine)
+    through("vuePanelClose", key="proof-b")
+    assert b_app.closed.get(timeout=8) == first_addr
+
+    through("vuePermit", key="keep-b", helperMode="observe", **remote)
+    through("vueHelperConnected", key="keep-b", machine=machine)
+    through("vueOperatorDrop", key="keep-b")
+    through("vueOpen", key="keep-b", name=b_registered["name"])
+    through("vueAppText", key="keep-b", text="current app at B")
+    through("vuePanelClose", key="keep-b")
+
+    through("vuePermit", key="timeout-b", helperMode="hold", **remote)
+    ended_probe = through("vueTimeoutProof", key="timeout-b")
+    ssh.until(lambda: stopped({"url": ended_probe["origin"]}), 5)
+    through("vueRetryProof", key="timeout-b", machine=machine)
+    through("vuePanelClose", key="timeout-b")
+
+    through("ws", key="auto-a", action="echo", message="A after B confirmation retries", binary=False)
+    through("vuePermit", key="old-proof-b", helperMode="reconnect", **remote)
+    old_proof = through("vueForeignHelperProof", key="old-proof-b", keepPaused=True)
+    previous_transport = peer.transports[-1]
+    previous_transport.close()
+    through("vueReconnectedProof", key="old-proof-b", pane=b_target["pane_id"], oldOrigin=old_proof["origin"])
+    assert peer.transports[-1] is not previous_transport
+    through("vuePanelClose", key="old-proof-b")
+
+    retired = through("vuePermit", key="manual-b", helperMode="capacity", **remote)["viewer"]
+    fresh = through("vueSwitchHelper", key="manual-b", management=management, machine=machine, keyboard=True)["viewer"]
+    session = login(management, token)
+    old = subprocess.run(
+        [cli, "preview", "helper", "--url", management, "--viewer", retired, "--machine", machine],
+        env=dict(env, SODA_SESSION=session.split("=", 1)[1]), capture_output=True, timeout=6,
+    )
+    assert old.returncode == 1 and b"preview_not_found" in old.stderr and not old.stdout
+    with helper(cli, management, fresh, session, env, machine):
+        through("vueOpen", key="manual-b", name=b_registered["name"])
+        through("vueAppText", key="manual-b", text="current app at B")
+        through("vuePanelClose", key="manual-b")
+
+    through("ws", key="auto-a", action="echo", message="A stays connected throughout B operation", binary=False)
+    through("vuePanelClose", key="auto-a", keyboard=True)
+    assert a_app.closed.get(timeout=8) == a_address
+
+    through("vuePermit", key="lost-b", helperMode="observe", clock=True, **remote)
+    through("vueHelperConnected", key="lost-b", machine=machine)
+    through("vueLostHelper", key="lost-b")
+    through("vuePanelClose", key="lost-b")
+    assert not peer.errors, peer.errors
+    print("preview auto Vue smoke: Chromium Tab and PTY input, two B apps on one helper, denied and stale proofs, A-only replacement, retry and manual fallback")
 
 
 def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
@@ -1010,7 +1124,7 @@ def controller_binding(stack, url, initial_token, cookie, machine, instance, pee
     print("preview binding smoke: exact controller and SSH generation, 32 slots, owner closure, fresh B")
 
 
-def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False, managed_remote=False):
+def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False, managed_remote=False, auto_vue=False):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -1049,10 +1163,14 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         if bind_only:
             controller_binding(stack, a_url, a_token, a_cookie, machine, instance, peer, b_target)
             return
-        if vue or pane_open:
+        if auto_vue or vue or pane_open:
             spare_work = root / "spare"
             spare_work.mkdir(mode=0o700)
             _, spare = pane(stack, a_url, a_token, spare_work)
+        if auto_vue:
+            automatic_vue_gateway(root, stack, cli, env, a_url, a_token, a_target, b_target, a_app, b_app,
+                                  machine, b_cli, a_reg, b_reg, peer, spare)
+            return
         if pane_open:
             pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_app,
                               b_url, b_token, b_target, b_cli, b_app, b_reg, machine, peer, backend, spare)
@@ -1240,6 +1358,7 @@ if __name__ == "__main__":
     pane_open = "--pane-open" in args
     bind_only = "--bind-only" in args
     managed_remote = "--managed-remote" in args
+    auto_vue = "--auto-vue" in args
     if vue:
         args.remove("--vue")
     if pane_open:
@@ -1248,5 +1367,7 @@ if __name__ == "__main__":
         args.remove("--bind-only")
     if managed_remote:
         args.remove("--managed-remote")
+    if auto_vue:
+        args.remove("--auto-vue")
     main(*(str(Path(arg).resolve(strict=True)) for arg in args),
-         vue=vue, pane_open=pane_open, bind_only=bind_only, managed_remote=managed_remote)
+         vue=vue, pane_open=pane_open, bind_only=bind_only, managed_remote=managed_remote, auto_vue=auto_vue)

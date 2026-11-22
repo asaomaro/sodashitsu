@@ -159,11 +159,13 @@ async function ws({ key, action, message, binary }) {
       socket.send(binary ? new Uint8Array(message) : message);
       return;
     }
+    if (socket.readyState !== WebSocket.OPEN) throw Error("app WebSocket is closed");
     return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("app WebSocket echo timed out")), 5000);
       socket.addEventListener("message", ({ data }) => {
+        clearTimeout(timer);
         resolve(typeof data === "string" ? data : Array.from(new Uint8Array(data)));
       }, { once: true });
-      socket.addEventListener("error", () => reject(Error("app WebSocket ended")), { once: true });
       socket.send(binary ? new Uint8Array(message) : message);
     });
   }, { action, message, binary });
@@ -248,7 +250,8 @@ async function denyOtherOrigin({ key, management }) {
   }
 }
 
-async function vuePermit({ key, management, session, machine, workspace, pane, permission = 'granted' }) {
+async function vuePermit({ key, management, session, machine, workspace, pane, permission = 'granted', automatic = false,
+                           helperMode, keyboard = false, clock = false }) {
   const currentContext = permission === 'denied' ? await browser.newContext() : context;
   if (session) {
     const separator = session.indexOf('=');
@@ -267,6 +270,9 @@ async function vuePermit({ key, management, session, machine, workspace, pane, p
     trace.push('set loopback permission');
   }
   const messages = [], responses = [], network = [], managementSockets = [];
+  const confirmation = { mode: helperMode };
+  if (helperMode) await interceptHelperConfirmation(page, confirmation);
+  if (clock) await page.clock.install();
   let sequence = 0;
   page.on('response', response => {
     const url = new URL(response.url());
@@ -320,12 +326,331 @@ async function vuePermit({ key, management, session, machine, workspace, pane, p
   }
   await page.locator(`.pane-surface[data-pane-id="${pane}"][data-active=true]`).waitFor({ timeout: 8000 });
   const panel = page.getByRole('region', { name: 'Webプレビューの表示許可' });
-  await page.getByRole('button', { name: 'Webプレビュー', exact: true }).click({ timeout: 8000 });
-  await panel.getByRole('button', { name: 'このペインでの表示を許可' }).click({ timeout: 5000 });
-  const viewer = await panel.locator('code').innerText({ timeout: 5000 });
+  const opener = page.getByRole('button', { name: 'Webプレビュー', exact: true });
+  if (keyboard) {
+    await browserUntil(() => opener.isEnabled(), 'the preview opener did not become enabled');
+    await opener.focus();
+  }
+  await activate(page, opener, keyboard);
+  trace.push('preview opened');
+  const permit = panel.getByRole('button', {
+    name: automatic ? 'このペインでの表示を許可' : '表示を許可して手動で接続',
+  });
+  await activate(page, permit, keyboard);
+  trace.push('preview permission requested');
+  const viewer = await panel.locator('[data-preview-viewer-id]').innerText({ timeout: 5000 });
   assert(/^[0-9a-f-]{36}$/.test(viewer));
-  views.set(key, { page, panel, messages, responses, network, managementSockets });
+  views.set(key, { page, panel, messages, responses, network, managementSockets, confirmation, viewer });
   return { viewer };
+}
+
+async function activate(page, button, keyboard = false) {
+  if (!keyboard) {
+    await button.click({ timeout: 8000 });
+    return;
+  }
+  await button.waitFor({ timeout: 8000 });
+  for (let tab = 0; tab < 40; tab++) {
+    if (await button.evaluate(node => node === document.activeElement)) {
+      await page.keyboard.press('Enter');
+      return;
+    }
+    await page.keyboard.press('Tab');
+  }
+  trace.push('Tab did not reach preview control');
+  assert.fail('the preview action was not reachable by Tab');
+}
+
+async function interceptHelperConfirmation(page, confirmation) {
+  let refused = 0;
+  const limit = ['hold', 'reconnect', 'deny'].includes(confirmation.mode) ? 2 : 1;
+  await page.routeWebSocket('**/api/v1/ws', socket => {
+    const upstream = socket.connectToServer();
+    upstream.onMessage(raw => {
+      const frame = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (frame.id === 4_000_000_017) {
+        confirmation.externalStop = frame.result;
+        return;
+      }
+      if (frame.event === 'machines_changed' && frame.kind === 'catalog' && frame.catalog) {
+        confirmation.catalogSocket = socket;
+      }
+      socket.send(raw);
+    });
+    socket.onMessage(raw => {
+      const frame = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (frame.method === 'preview_helper_start') {
+        confirmation.operator = socket;
+        confirmation.stopManaged = () => upstream.send(JSON.stringify({
+          id: 4_000_000_017, method: 'preview_helper_stop', params: frame.params,
+        }));
+      }
+      if (confirmation.mode !== 'observe' && refused < limit && frame.method === 'preview_helper_start' && !frame.params?.proof) {
+        refused++;
+        confirmation.refused = refused;
+        socket.send(JSON.stringify({
+          id: frame.id, error: { code: confirmation.mode === 'capacity' ? 'capacity' : 'authentication_required' },
+        }));
+      } else upstream.send(raw);
+    });
+  });
+  if (!['foreign', 'hold', 'reconnect', 'deny'].includes(confirmation.mode)) return;
+  await page.addInitScript(() => {
+    window.previewProbeWitness = 0;
+    window.addEventListener('message', event => {
+      if (event.data?.type !== 'soda-preview-helper-probe') return;
+      window.previewProbeWitness++;
+      const sibling = document.getElementById('fixture-foreign-helper-window');
+      if (sibling && event.source === sibling.contentWindow) window.previewOldProof = {
+        origin: event.origin, data: event.data, source: event.source,
+      };
+    });
+  });
+  await page.route(/^http:\/\/p[0-9a-f]{32}\.localhost:\d+\/probe$/, async route => {
+    const url = route.request().url();
+    if (confirmation.mode === 'deny' && !confirmation.url) {
+      confirmation.url = url;
+      await route.abort('accessdenied');
+      return;
+    }
+    if (!confirmation.url || (confirmation.mode === 'reconnect' && confirmation.url !== url)) {
+      confirmation.url = url;
+      await new Promise(resolve => { confirmation.release = resolve; });
+    }
+    await route.continue().catch(() => {});
+  });
+}
+
+async function vueTimeoutProof({ key }) {
+  const { page, panel, confirmation, messages, responses } = views.get(key);
+  await page.locator('[data-preview-helper-probe]').waitFor({ state: 'attached' });
+  await browserUntil(() => confirmation.release, 'the loopback response did not reach the test pause');
+  // Advance the monotonic check while leaving the browser's timeout callback unrun.
+  await page.evaluate(() => {
+    const clock = performance.now.bind(performance);
+    Object.defineProperty(performance, 'now', { configurable: true, value: () => clock() + 26_000 });
+  });
+  confirmation.release();
+  await panel.locator('[data-preview-helper-failure]').filter({ hasText: 'ブラウザーでPCを確認できませんでした。' })
+    .waitFor({ timeout: 9000 });
+  await page.evaluate(() => { delete performance.now; });
+  assert.equal(messages.filter(row => row.method === 'preview_helper_start' && row.params.proof).length, 0);
+  assert.equal(await page.locator('[data-preview-helper-probe]').count(), 0);
+  await browserUntil(() => responses.some(row => row.method === 'preview_helper_stop' && row.result),
+    'the expired proof did not release its listener');
+  const oldOrigin = new URL(confirmation.url).origin;
+  return { origin: oldOrigin };
+}
+
+async function vueRetryProof({ key, machine, keyboard }) {
+  const { panel, page, messages, network, viewer, confirmation } = views.get(key);
+  await activate(page, panel.getByRole('button', { name: 'ヘルパーの自動起動を再試行' }), keyboard);
+  await panel.getByText('ヘルパー接続中', { exact: false }).waitFor({ timeout: 9000 });
+  const attempts = messages.filter(row => row.method === 'preview_helper_start');
+  assert.equal(confirmation.refused, 2);
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts.filter(row => row.params.proof).length, 1);
+  assert(attempts.every(row => row.params.viewer_id === viewer && row.params.remote.machine_id === machine));
+  assert(network.some(row => row.path === '/probe' && row.origin !== new URL(confirmation.url).origin &&
+    row.status === 200), 'the retry did not receive a different loopback confirmation response');
+  assert.equal(await page.locator('[data-preview-helper-probe]').count(), 0);
+}
+
+async function vueOperatorDrop({ key }) {
+  const view = views.get(key), { page, panel, confirmation, messages, managementSockets, viewer } = view;
+  const old = confirmation.operator;
+  const display = managementSockets.findLast(socket => new URL(socket.url()).pathname.startsWith('/api/v1/machine-channels/'));
+  assert(old && display && !display.isClosed());
+  old.close({ code: 1012 });
+  await panel.locator('[data-preview-helper-failure]').waitFor({ timeout: 8000 });
+  assert(await panel.isVisible());
+  assert.equal(await panel.locator('[data-preview-viewer-id]').count(), 0);
+  assert(!display.isClosed(), 'replacing the A operator closed the B display socket');
+  await browserUntil(() => confirmation.catalogSocket && confirmation.catalogSocket !== old,
+    'the new operator did not receive the current machine catalog', 9000);
+  const retry = panel.getByRole('button', { name: 'ヘルパーの自動起動を再試行' });
+  await retry.click();
+  await panel.getByText('ヘルパー接続中', { exact: false }).waitFor({ timeout: 9000 });
+  const renewed = await panel.locator('[data-preview-viewer-id]').innerText();
+  assert.notEqual(renewed, viewer);
+  assert(!display.isClosed() && page.frames().length > 0);
+  assert.equal(messages.filter(row => row.method === 'preview_watch' && row.socket === display &&
+    row.params.binding).length, 2);
+  assert.equal(messages.filter(row => row.method === 'preview_helper_start' && row.params.viewer_id === renewed).length, 1);
+  view.viewer = renewed;
+  return { viewer: renewed };
+}
+
+async function vueLostHelper({ key }) {
+  const { page, panel, confirmation, messages, responses, viewer } = views.get(key);
+  assert(confirmation.stopManaged);
+  const start = messages.length;
+  confirmation.stopManaged();
+  await browserUntil(() => confirmation.externalStop, 'the managed helper did not stop');
+  await page.clock.fastForward(30_010);
+  await browserUntil(() => responses.some(row => row.method === 'preview_watch' &&
+    messages.indexOf(row.request) >= start && row.result?.viewer_id === viewer && row.result?.helper_connected === false),
+  'the renewal did not observe the disconnected helper');
+  await panel.getByText('ヘルパーの接続が切れました。', { exact: true }).waitFor({ timeout: 4000 });
+  await panel.getByRole('button', { name: '表示を許可して手動で接続', exact: true }).waitFor();
+  await activate(page, panel.getByRole('button', { name: 'ヘルパーの自動起動を再試行' }), true);
+  await panel.getByText('ヘルパー接続中').waitFor({ timeout: 9000 });
+  assert.equal(await panel.locator('[data-preview-viewer-id]').innerText(), viewer);
+  assert.equal(messages.filter(row => row.method === 'preview_helper_bind').length, 1);
+  assert.equal(messages.filter(row => row.method === 'preview_helper_start' && row.params.viewer_id === viewer).length, 2);
+}
+
+async function vuePanelClose({ key, keyboard }) {
+  const { page, panel, messages, responses, viewer } = views.get(key);
+  await activate(page, panel.getByRole('button', { name: '閉じる', exact: true }), keyboard);
+  await panel.waitFor({ state: 'detached' });
+  await browserUntil(() => messages.some(row => row.method === 'preview_unwatch' &&
+    row.params.expected_viewer === viewer && responses.some(reply => reply.request === row && reply.result?.removed === true)),
+    'closing the preview did not unwatch its exact permission');
+  assert(await page.getByRole('button', { name: 'Webプレビュー', exact: true }).evaluate(
+    node => document.activeElement === node), 'focus did not return to the preview button');
+}
+
+async function vuePreviewInput({ key }) {
+  const { page, panel, messages } = views.get(key);
+  const control = panel.getByRole('button', { name: 'プレビューを閉じる', exact: true });
+  await control.focus();
+  const before = messages.length;
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('PREVIEW_ONLY');
+  await control.hover();
+  await page.mouse.wheel(0, 50);
+  assert(await control.evaluate(node => node === document.activeElement));
+  assert(messages.slice(before).every(row => row.method !== 'pane_input'));
+}
+
+async function vueAppText({ key, text }) {
+  const { frame } = views.get(key);
+  assert(frame);
+  assert.equal(await frame.locator('[data-preview-app]').textContent(), text);
+}
+
+async function vueForeignHelperProof({ key, keepPaused = false }) {
+  const { page, panel, confirmation, messages, managementSockets } = views.get(key);
+  const expected = page.locator('[data-preview-helper-probe]');
+  await expected.waitFor({ state: 'attached' });
+  await browserUntil(() => confirmation.release, 'the genuine loopback request was not paused');
+  const src = await expected.getAttribute('src');
+  assert.equal(src, confirmation.url);
+  await page.evaluate(src => {
+    const windowPeer = document.createElement('iframe');
+    const origin = new URL(src).origin;
+    windowPeer.id = 'fixture-foreign-helper-window';
+    windowPeer.hidden = true;
+    windowPeer.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    windowPeer.allow = `local-network-access ${origin}; local-network ${origin}; loopback-network ${origin}`;
+    windowPeer.src = src;
+    document.body.append(windowPeer);
+  }, src);
+  await browserUntil(() => page.evaluate(() => window.previewProbeWitness > 0),
+    'the browser did not receive the genuine contents from the other iframe');
+  assert.equal(messages.filter(row => row.method === 'preview_helper_start' && row.params?.proof).length, 0);
+  assert(!await panel.getByText('ヘルパー接続中', { exact: false }).isVisible());
+  if (keepPaused) {
+    confirmation.oldDisplay = managementSockets.findLast(socket =>
+      new URL(socket.url()).pathname.startsWith('/api/v1/machine-channels/'));
+    assert(confirmation.oldDisplay && !confirmation.oldDisplay.isClosed());
+    assert(await page.evaluate(() => !!window.previewOldProof));
+    return { origin: new URL(src).origin };
+  }
+  await page.locator('#fixture-foreign-helper-window').evaluate(node => node.remove());
+  confirmation.release();
+}
+
+async function vueReconnectedProof({ key, pane, oldOrigin }) {
+  const view = views.get(key), { page, panel, confirmation, managementSockets, messages } = view;
+  const { oldDisplay } = confirmation;
+  await panel.waitFor({ state: 'detached', timeout: 8000 });
+  trace.push('old preview detached');
+  await page.locator('[data-preview-helper-probe]').waitFor({ state: 'detached', timeout: 3000 });
+  await browserUntil(() => oldDisplay.isClosed(), 'the old machine display socket did not close', 3000);
+  trace.push('old machine socket closed');
+  confirmation.release();
+  await page.locator(`.pane-surface[data-pane-id="${pane}"][data-active=true]`).waitFor({ timeout: 9000 });
+  await browserUntil(() => managementSockets.some(socket => socket !== oldDisplay && !socket.isClosed() &&
+    new URL(socket.url()).pathname.startsWith('/api/v1/machine-channels/')),
+  'the browser did not bind a replacement display socket', 9000);
+  await page.getByRole('button', { name: 'Webプレビュー', exact: true }).click({ timeout: 8000 });
+  trace.push('replacement preview opened');
+  await panel.getByRole('button', { name: 'このペインでの表示を許可', exact: true }).click();
+  const fresh = await panel.locator('[data-preview-viewer-id]').innerText({ timeout: 5000 });
+  assert.notEqual(fresh, view.viewer);
+  await browserUntil(() => new URL(confirmation.url).origin !== oldOrigin, 'the new run did not request confirmation');
+  await page.locator('[data-preview-helper-probe]').waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    const old = window.previewOldProof;
+    delete window.previewOldProof;
+    window.dispatchEvent(new MessageEvent('message', old));
+    document.getElementById('fixture-foreign-helper-window').remove();
+  });
+  trace.push('old proof delivered after fresh permission');
+  assert.equal(messages.filter(row => row.method === 'preview_helper_start' && row.params.proof).length, 0);
+  assert(!await panel.getByText('ヘルパー接続中').isVisible());
+  confirmation.release();
+  await panel.getByText('ヘルパー接続中').waitFor({ timeout: 9000 });
+  const starts = messages.filter(row => row.method === 'preview_helper_start');
+  assert.equal(confirmation.refused, 2);
+  assert.equal(starts.length, 1);
+  assert(starts[0].params.proof && starts[0].params.viewer_id === fresh);
+  view.viewer = fresh;
+}
+
+async function vueDeniedHelperProof({ key, pending = false }) {
+  const { panel, page, confirmation, messages, network } = views.get(key);
+  await browserUntil(() => network.some(row => row.path === '/probe' && row.error?.includes('ACCESS_DENIED')),
+    'the browser did not refuse loopback confirmation');
+  const locator = page.locator('[data-preview-helper-probe]');
+  if (pending) {
+    assert.equal(await locator.count(), 1);
+    assert.equal(await locator.getAttribute('tabindex'), '-1');
+    assert(!await locator.evaluate(node => document.activeElement === node));
+    return;
+  }
+  await panel.locator('[data-preview-helper-failure]').filter({ hasText: 'ブラウザーでPCを確認できませんでした。' })
+    .waitFor({ timeout: 30_000 });
+  assert.equal(await locator.count(), 0);
+  assert.equal(messages.filter(row => row.method === 'preview_helper_start' && row.params.proof).length, 0);
+  return { origin: new URL(confirmation.url).origin };
+}
+
+async function vueHelperConnected({ key, proof = false, machine }) {
+  const { page, panel, messages, viewer, confirmation } = views.get(key);
+  await panel.getByText('ヘルパー接続中', { exact: false }).waitFor({ timeout: 10_000 });
+  const starts = messages.filter(row => row.method === 'preview_helper_start');
+  assert.equal(confirmation.refused ?? 0, proof ? 1 : 0);
+  assert.equal(starts.length, 1);
+  assert(starts.every(row => row.params.viewer_id === viewer &&
+    new URL(row.socket.url()).pathname === '/api/v1/ws'));
+  assert.equal(starts.at(-1)?.params.remote?.machine_id, machine);
+  assert.equal(starts.filter(row => row.params.proof).length, proof ? 1 : 0);
+  assert.equal(await page.locator('[data-preview-helper-probe]').count(), 0);
+}
+
+async function vueSwitchHelper({ key, management, machine, keyboard }) {
+  const { page, panel, messages, responses, viewer } = views.get(key);
+  await panel.locator('[data-preview-helper-failure]').waitFor({ timeout: 9000 });
+  assert.equal(messages.filter(row => row.method === 'preview_helper_probe').length, 0);
+  await activate(page, panel.getByRole('button', { name: '表示を許可して手動で接続', exact: true }), keyboard);
+  const commands = panel.locator('[data-preview-helper-command]');
+  await commands.waitFor();
+  const next = await panel.locator('[data-preview-viewer-id]').innerText();
+  assert.notEqual(next, viewer);
+  const command = await commands.innerText();
+  assert(command.includes(`--url '${management}' --viewer ${next}`));
+  assert(command.includes(`--machine ${machine}`));
+  const original = messages.find(row => row.method === 'preview_watch' && row.params.binding);
+  const removed = messages.find(row => row.method === 'preview_unwatch' && row.params.expected_viewer === viewer);
+  const replacement = messages.find(row => row.method === 'preview_watch' && row.params.view_id !== original?.params.view_id);
+  assert(original && removed && replacement && removed.at < replacement.at);
+  assert.equal(replacement.params.binding, undefined);
+  assert(responses.some(reply => reply.request === removed && reply.result?.removed === true && reply.at < replacement.at));
+  assert.equal(await page.locator('[data-preview-helper-probe]').count(), 0);
+  return { viewer: next };
 }
 
 async function vueRegister({ key, name, port }) {
@@ -342,11 +667,13 @@ async function vueTrack({ key }) {
   view.networkFrom = view.network.length;
 }
 
-async function vueClick({ key, name }) {
+async function vueClick({ key, name, keyboard }) {
   await vueTrack({ key });
-  const { panel } = views.get(key);
+  const { page, panel } = views.get(key);
+  const check = panel.getByRole('button', { name: '接続を確認', exact: true });
+  if (await check.isVisible()) await check.click();
   const selected = panel.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '開く', exact: true });
-  await selected.click({ timeout: 8000 });
+  await activate(page, selected, keyboard);
 }
 
 async function vueReady({ key }) {
@@ -386,13 +713,13 @@ async function vueKeepFrame({ key, saved }) {
   views.set(saved, { frame: views.get(key).frame });
 }
 
-async function vueChooseDisplay({ key, saved, request }) {
+async function vueChooseDisplay({ key, saved, request, text = 'fixture app' }) {
   const view = views.get(key), { frame } = views.get(saved);
   if (request) await view.panel.getByLabel('表示するアプリ').selectOption(request);
   assert(view.page.frames().includes(frame), 'the selected display replaced its original iframe');
   const node = await frame.frameElement();
   await node.waitForElementState('visible', { timeout: 5000 });
-  assert.equal(await frame.locator('[data-preview-app]').textContent(), 'fixture app');
+  assert.equal(await frame.locator('[data-preview-app]').textContent(), text);
   view.frame = frame;
 }
 
@@ -607,12 +934,12 @@ async function vueClose({ key, prepared = false, ready = false, remaining = 0, r
   assert.equal(await panel.locator('iframe').count(), remaining);
 }
 
-async function vueHide({ key, visible, pane }) {
+async function vueHide({ key, visible, pane, text = 'fixture app' }) {
   const { page, panel, frame } = views.get(key);
   await selectPane(page, pane);
   assert.equal(await panel.isVisible(), visible);
   assert(page.frames().includes(frame), 'original iframe was detached while switching panes');
-  assert.equal(await frame.locator('[data-preview-app]').textContent(), 'fixture app');
+  assert.equal(await frame.locator('[data-preview-app]').textContent(), text);
 }
 
 async function selectPane(page, pane) {
@@ -673,7 +1000,8 @@ async function vueDenied({ key }) {
 
 const actions = { open, post, sse, ws, pressure, denyOtherOrigin, vuePermit, vueRegister, vueOpen,
   vueTrack, vueClick, vueReady, vueKeepFrame, vueChooseDisplay, vueHeld, vueIncomplete, vuePendingRemoved, vueSelect, vueRevoke, vueNoOffer, vueHiddenRead, vuePolicyBlocked, vueTrapBootstrap, vueBootstrapPaused, vueAbortBootstrap, vueForeignSignals, vueBroken, vueStillWaiting, vueClose, vueHide, vueRemoved, vueRevokeWhileSwitching,
-  vuePty, vueDenied };
+  vuePty, vueDenied, vueForeignHelperProof, vueHelperConnected, vueSwitchHelper, vueOperatorDrop, vuePanelClose, vueAppText, vuePreviewInput,
+  vueTimeoutProof, vueRetryProof, vueReconnectedProof, vueDeniedHelperProof, vueLostHelper };
 
 try {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {

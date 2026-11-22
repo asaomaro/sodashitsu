@@ -51,9 +51,9 @@ const badge = (page: Page) => panel(page).getByRole('status');
 
 async function permit(page: Page): Promise<string> {
   await open(page).click();
-  await panel(page).getByRole('button', { name: 'このペインでの表示を許可' }).click();
+  await panel(page).getByRole('button', { name: '表示を許可して手動で接続' }).click();
   await expect(badge(page)).toContainText('ヘルパー未接続');
-  return (await panel(page).locator('code').innerText()).trim();
+  return (await panel(page).locator('[data-preview-viewer-id]').innerText()).trim();
 }
 
 async function request(page: Page, socketUrl: string, method: string, params: unknown) {
@@ -243,7 +243,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     expect(nextReady.helper_id).not.toBe(cutLease.helper_id);
     expect(nextReady.origin).toBe(bOrigins.get(freshUrl));
     await a.clock.fastForward(30_000);
-    await expect(panel(a).locator('code')).toHaveText(localViewer);
+    await expect(panel(a).locator('[data-preview-viewer-id]')).toHaveText(localViewer);
     await expect(badge(a)).toContainText('ヘルパー接続中');
     expect(JSON.parse(liveA.output()).helper_id).toBe(aReady.helper_id);
     // Keep the physical SSH link and CLI authenticated. Only the browser's B WebSocket retires.
@@ -337,7 +337,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
       expect((await rawHelperA.call('preview_helper_work', aLease)).result?.job).toEqual({
         request_id: heldA.result?.request_id, app: appA,
       });
-      await expect(panel(a).locator('code')).toHaveText(localViewer);
+      await expect(panel(a).locator('[data-preview-viewer-id]')).toHaveText(localViewer);
       await nextHelper.close();
       await nextRequester.close();
       await rawHelperA.close();
