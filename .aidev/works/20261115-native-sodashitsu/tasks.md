@@ -215,7 +215,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | ID | 機能 | 状態 | 根拠・残る作業 |
 |---|---|---|---|
 | T10.01 | 立ち絵・会話・通知・設定のネイティブ表示 | 部分受入 | LinuxのGTK通知ウィンドウで、認証済みの実PTYの入力待ち・解消・run交代を表示した。接続切断で旧行を消去して再接続し、認証失効・通常のウィンドウ終了・別セッションの継続を隔離X11で確認した。Webの共有判断を取り込み、先送りを別に表示し対応済みを隠す経路を受入。立ち絵、会話、設定、端末別リマインダー、ネイティブ側からの操作と他OSが残る。 [待機表示](../20261122-native-desktop-notice-window/test-result.md) [共有判断](../20261122-native-desktop-notice-decisions/test-result.md) |
-| T10.02 | 操舵室・エージェント端末のWebViewとウィンドウ連携 | 部分受入 | LinuxのWry/WebKitGTK専用窓で現行Vueを開き、通常のログイン、実キーボードとPTY表示、同一オリジンの制限、窓・WebKit・管理WSの解放と同じPTYの継続を確認した。通知からの導線、専用エージェント窓、画像ペースト、IME、他OSが残る。 [検証](../20261122-native-desktop-gtk-webview/test-result.md) |
+| T10.02 | 操舵室・エージェント端末のWebViewとウィンドウ連携 | 部分受入 | LinuxのWry/WebKitGTK専用窓で現行Vueを開き、通常のログイン、実キーボードとPTY表示、同一オリジンの制限、窓・WebKit・管理WSの解放と同じPTYの継続を確認した。Linux X11の画像貼り付けも受け入れ、同じ実行の保存・入力と、失効時の生データの破棄を確認した。通知からの導線、専用エージェント窓、Wayland・他OSの画像貼り付け、IME、他OSが残る。 [通常WebView](../20261122-native-desktop-gtk-webview/test-result.md) [X11画像](../20261122-native-webview-clipboard-x11/test-result.md) |
 | T10.03 | 録音・画面取得・素材取り込み・OS読み上げ | 未受入 | 各OSの権限と取得・取消・終了を確認する。 |
 | T10.04 | 既存Python音声合成とRust側の再生・停止 | 部分受入 | LinuxでRustのCLIと既存Pythonを結線し、VOICEVOX CORE 0.17.1から実際に読み上げWAVを取得した。固定Python資産29ファイルを維持し、同じワーカーで2件の合成、不正応答、プロセス群の停止と回収を確認した。LinuxのALSA再生と停止を受入。実COREの全PCMを実 `aplay` に渡し、明示・既定出力、停止後の再生、利用不可の出力先、所有プロセスの回収と期限を確認した。デスクトップ接続と他OSが残る。 [Python合成](../20261122-native-voice-python-worker/test-result.md) [ALSA再生](../20261122-native-voice-alsa-playback/test-result.md) |
 
@@ -452,3 +452,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T10.01・T8.17のデスクトップ通知への共有判断を受け入れた。** 実Chromiumの配布Vueから行った先送り・対応済みをGTKの画面で確認した。旧runの判断と新しい待機、初回の片方だけが届いた状態、再接続を実環境で観測した。固定候補 `2fadce11` は20件と外部起動確認3コマンドが成功し、最終独立再レビューの残指摘は0件。全体は45/67項目（67.2%）、部分受入10項目。 [検証](../20261122-native-desktop-notice-decisions/test-result.md)
 
 **T10.02のLinuxの独立WebViewを受け入れた。** Wry/WebKitGTKで配布Vueの通常ログイン・実PTY入力を観測し、閉じた窓の描画子・ネットワーク子・管理WSの終了と別接続の継続を確認した。固定候補 `f0e395ef` は21件と外部起動確認4コマンドが成功し、最終独立再レビューの残指摘は0件。全体は45/67項目（67.2%）、部分受入11項目。 [検証](../20261122-native-desktop-gtk-webview/test-result.md)
+
+**T10.02のLinux X11画像貼り付けを受け入れた。** 実WebKitからPNG・JPEG・GIF・WebPと16 MiBちょうどの画像を保存し、同じ実行へのパスを確認した。失効後の生画像イベントを修正前で再現し、修正版で消えることを確認した。固定候補 `f3d3e000` は外部起動6本と独立再レビューを通過した。全体は45/67項目（67.2%）、部分受入11項目。 [検証](../20261122-native-webview-clipboard-x11/test-result.md)
