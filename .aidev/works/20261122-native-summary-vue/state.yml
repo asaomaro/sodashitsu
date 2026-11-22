@@ -1,0 +1,10 @@
+schema: 11
+slug: native-summary-vue
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261122-native-summary-runner]
+harnessRev: 197e65302d9d
