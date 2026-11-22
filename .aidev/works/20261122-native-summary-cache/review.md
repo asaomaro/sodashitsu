@@ -66,3 +66,60 @@ R2の修正を絞った独立確認の残指摘は0件。閉じた型、別sourc
 - R2 should。置換後に共有読み取り枠で照合できなければ `outcome_unknown` とする。通常のWebSocket二接続の実ログFDで枠を占有し、両方の読取りを終えた後に保存済み本文が再読できることを確認した。
 
 修正後の13件はすべて成功した。各判定を外した負対照では、取消2件、同名交換1件、共有枠不足1件が失敗した（9件成功、4件失敗）。元実装をバイト比較で復元して試験を再実行する。原ログは `/tmp/soda-native-summary-cache-t3-r3.log`、`/tmp/soda-native-summary-cache-t3-negative.log`、`/tmp/soda-native-summary-cache-t3-restored-t4.log`。タスク点検二巡の追加修正は横断点検と最終レビューで再確認する。
+
+### 横断点検
+
+- R1 should。作業の呼出しが失われた後に共有Readerが独自の期限まで読取りを継続していた。呼出し元と正確な接続・アタッチメント・runの失効を既存Readerの処理コンテキストまで伝え、真のIO終了後に共有読取りと要約の両方の枠を返す（`06c514ec`）。
+
+R2の残指摘は0件。接続が有効なまま、実FDの読取りへ1秒以内に取消が届く。そのFDを試験が保持し、もう一つの作業を有効に保った状態で、同じ会話と第三の会話の受付が拒否される。修正後の14件は成功した（`/tmp/soda-native-summary-cache-cross-r2.log`）。呼出し元の取消をReaderへ伝えない負対照では対象の1件が失敗した（`/tmp/soda-native-summary-cache-cross-negative.log`）。固定リリース候補は復元済みの `06c514ec`。
+
+## 最終独立レビュー R1 · 06c514ec
+
+- [should] AC1。要約の入力が型付きの会話種別・セッションIDを直接持たず、除外行だけの更新や未完末尾で識別子が失われる。両方を入力へ付けて現在の予約と照合する。根拠 `crates/agent-usage/src/source/summary.rs:15` [conv:-]
+- [should] AC3。保存先の親を検査した後で最終コールバックが実ログを読み直す。そこで保存先が交換されると移動後の旧親へ書き込める。ログの照合を保存先の再検査より前に置き、権限と取消だけを最終ゲートで判定する。根拠 `crates/server/src/runtime/storage.rs:565`、`crates/persist/src/atomic.rs:555` [conv:-]
+
+両指摘を `3b4c7e76` で修正した。ClaudeとCodexの本文あり・除外行のみ・未完末尾で同じ要約元を保持する。実ログ照合中に状態ディレクトリを交換しても、移動した旧レコードのバイト列を維持し、新ディレクトリにレコードができないことを確認した。Reader 79件と要約15件が成功した。要約元を誤ったIDにした負対照と、状態ディレクトリ再検査をログ照合より先に動かした負対照はそれぞれ失敗した。
+
+`/tmp/soda-native-summary-cache-source-id-negative.log`
+
+```text
+---- source::summary::tests::summary_reads_verified_real_claude_and_codex_files_and_carries_the_cursor stdout ----
+
+thread 'tokio-rt-worker' (1397216) panicked at crates/agent-usage/src/source/summary/tests.rs:85:13:
+assertion failed: empty.session_id == session
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'source::summary::tests::summary_reads_verified_real_claude_and_codex_files_and_carries_the_cursor' (1397215) panicked at crates/agent-usage/src/source/tests.rs:42:42:
+Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+
+
+failures:
+    source::summary::tests::summary_reads_verified_real_claude_and_codex_files_and_carries_the_cursor
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
+```
+
+`/tmp/soda-native-summary-cache-state-parent-negative.log`
+
+```text
+---- runtime::panes::hub::topology::tests::reports::summary_cache::summary_cache_state_directory_replaced_during_source_check_rejects_commit stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::summary_cache::summary_cache_state_directory_replaced_during_source_check_rejects_commit' (1401550) panicked at crates/server/src/runtime/panes/tests/summary_cache.rs:636:5:
+assertion failed: matches!(outcome, Err(Error::Persistence))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::summary_cache::summary_cache_state_directory_replaced_during_source_check_rejects_commit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1137 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+
+## 最終独立レビュー R2 · 3b4c7e76
+
+must・should・nit の残指摘は各0件。型付きの要約元、状態ディレクトリの再確認、最終許可の順、実ディレクトリの回帰試験を固定コミットで確認した。R1のshould 2件を解消した。
