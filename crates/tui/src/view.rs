@@ -171,21 +171,22 @@ impl Viewer<'_> {
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            let event = if let Some(frame) = self.controls.queued.take() {
-                Event::Frame(frame)
-            } else {
-                tokio::select! {
-                    biased;
-                    _ = self.controls.stop.wait() => return Ok(Exit::Signal),
-                    quit = self.controls.terminal.quit(&mut self.controls.quit_prefix) => {
-                        quit.map_err(|_| Error::TerminalIo)?;
-                        return Ok(Exit::Quit);
-                    }
-                    _ = expiry(deadline) => return Err(Error::ProjectionTimeout),
-                    frame = self.controls.reader.next() => Event::Frame(frame?),
-                    _ = heartbeat.tick() => Event::KeepAlive,
-                    _ = self.resize.recv() => Event::Resize,
+            let event = tokio::select! {
+                biased;
+                _ = self.controls.stop.wait() => return Ok(Exit::Signal),
+                quit = self.controls.terminal.quit(&mut self.controls.quit_prefix) => {
+                    quit.map_err(|_| Error::TerminalIo)?;
+                    return Ok(Exit::Quit);
                 }
+                _ = expiry(deadline) => return Err(Error::ProjectionTimeout),
+                frame = async {
+                    match self.controls.queued.take() {
+                        Some(frame) => Ok(frame),
+                        None => self.controls.reader.next().await,
+                    }
+                } => Event::Frame(frame?),
+                _ = heartbeat.tick() => Event::KeepAlive,
+                _ = self.resize.recv() => Event::Resize,
             };
             match event {
                 Event::Frame(frame) => {

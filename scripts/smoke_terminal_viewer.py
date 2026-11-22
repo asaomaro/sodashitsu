@@ -61,6 +61,12 @@ while True:
         ready, _, _ = select.select([0], [], [], 0.15)
         assert not ready
         emit(b'\x1b[6;1HDSR_ONCE')
+    elif command == b'H':
+        emit(b'\x1b[9;1HSTAGED_OUTPUT')
+    elif command == b'L':
+        emit(b'\x1b[10;1HLATE_MUST_NOT_DRAW')
+    elif command == b'X':
+        emit(b'\x1b[11;1HCUT_MUST_NOT_DRAW')
     elif command == b'P':
         emit(b'\x1b[7;1HPANE_STILL_RUNNING')
     else:
@@ -93,6 +99,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
     def __init__(self, origin):
         self.origin = urllib.parse.urlsplit(origin)
         self.commands = []
+        self.gate = None
         super().__init__(("127.0.0.1", 0), ManagementHandler)
 
     @property
@@ -100,10 +107,32 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         return f"http://127.0.0.1:{self.server_address[1]}"
 
 
+    def hold_commit(self, marker, cut=False, suppress_following=False):
+        assert self.gate is None
+        self.gate = CommitGate(marker, cut, suppress_following)
+        return self.gate
+
+    def acked(self, gate):
+        return any(command.get("method") == "pane_ack" and
+                   command["params"]["sequence"] == gate.sequence for command in self.commands)
+
+
+class CommitGate:
+    def __init__(self, marker, cut, suppress_following):
+        self.marker = marker
+        self.cut = cut
+        self.suppress_following = suppress_following
+        self.sequence = None
+        self.held = threading.Event()
+        self.release = threading.Event()
+        self.sent = threading.Event()
+
+
 class ManagementHandler(socketserver.BaseRequestHandler):
     def handle(self):
         local = self.request
         origin = self.server.origin
+        local.settimeout(4)
         try:
             with socket.create_connection((origin.hostname, origin.port), timeout=4) as upstream:
                 request = bytearray()
@@ -125,22 +154,71 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         line = b"Origin: " + origin.geturl().encode()
                     rewritten.append(line)
                 upstream.sendall(b"\r\n".join([start, *rewritten, b"", bytes(body)]))
-                pending = bytearray(body)
-                while True:
-                    ready, _, _ = select.select([local, upstream], [], [], 8)
-                    if not ready:
-                        return
-                    for source in ready:
-                        chunk = source.recv(65536)
-                        if not chunk:
-                            return
-                        if websocket and source is local:
-                            pending.extend(chunk)
-                            self.server.commands.extend(buffered_text_frames(pending))
-                        peer = upstream if source is local else local
-                        peer.sendall(chunk)
-        except (OSError, TimeoutError):
+                self.relay(local, upstream, websocket, bytearray(body))
+        except OSError:
             return
+
+    def relay(self, local, upstream, websocket, requests):
+        frames = bytearray()
+        header_sent = False
+        held = None
+        skip_upstream = False
+        while True:
+            if held and held[0].release.is_set():
+                gate, raw = held
+                if gate.cut:
+                    return
+                local.sendall(raw)
+                gate.sent.set()
+                skip_upstream = gate.suppress_following
+                held = None if skip_upstream else self.forward(local, frames)
+            readers = [local] if held or skip_upstream else [local, upstream]
+            ready, _, _ = select.select(readers, [], [], 0.025 if held else 8)
+            if not ready and not held:
+                return
+            for source in ready:
+                chunk = source.recv(65536)
+                if not chunk:
+                    return
+                if source is local:
+                    if websocket:
+                        requests.extend(chunk)
+                        self.server.commands.extend(buffered_text_frames(requests))
+                    upstream.sendall(chunk)
+                elif not websocket:
+                    local.sendall(chunk)
+                else:
+                    frames.extend(chunk)
+                    if not header_sent:
+                        boundary = frames.find(b"\r\n\r\n")
+                        if boundary < 0:
+                            assert len(frames) < 16384
+                            continue
+                        end = boundary + 4
+                        local.sendall(frames[:end])
+                        del frames[:end]
+                        header_sent = True
+                    held = self.forward(local, frames)
+
+    def forward(self, local, frames):
+        before = bytes(frames)
+        offset = 0
+        for packet in buffered_text_frames(frames):
+            end = len(before) - len(frames)
+            gate = self.server.gate
+            if gate and packet.get("event") == "terminal_rows":
+                if any(gate.marker in row["text"] for row in packet["rows"]):
+                    gate.sequence = packet["sequence"]
+            if gate and packet.get("event") == "terminal_commit" and packet["sequence"] == gate.sequence:
+                self.server.gate = None
+                gate.held.set()
+                return gate, before[offset:end]
+            local.sendall(before[offset:end])
+            offset = end
+        end = len(before) - len(frames)
+        if end > offset:
+            local.sendall(before[offset:end])
+        return None
 
 
 @contextmanager
@@ -173,9 +251,12 @@ class Outer:
         self.fd = fd
         self.data = bytearray()
 
-    def until(self, marker, after=0):
+    def until(self, marker, after=0, forbidden=None):
         deadline = time.monotonic() + 8
-        while (found := self.data.find(marker, after)) < 0:
+        while True:
+            assert forbidden is None or self.data.find(forbidden, after) < 0, f"outer PTY rendered {forbidden!r} before restoration"
+            if (found := self.data.find(marker, after)) >= 0:
+                return found + len(marker)
             left = deadline - time.monotonic()
             assert left > 0, f"outer PTY did not display {marker!r}"
             ready, _, _ = select.select([self.fd], [], [], left)
@@ -189,7 +270,6 @@ class Outer:
             assert chunk, f"outer PTY closed before {marker!r}"
             self.data.extend(chunk)
             assert len(self.data) < 2 * 1024 * 1024
-        return found + len(marker)
 
 
 @contextmanager
@@ -233,6 +313,21 @@ def wait_for_panel(socket, text):
         socket.event()
 
 
+
+@contextmanager
+def suspended_output(pid_path):
+    fixture.until(lambda: pid_path.exists() and pid_path.stat().st_size > 0)
+    pid = int(pid_path.read_text())
+    fd = os.open(os.readlink(f"/proc/{pid}/fd/1"), os.O_RDWR | os.O_NOCTTY)
+    try:
+        termios.tcflow(fd, termios.TCOOFF)
+        try:
+            yield
+        finally:
+            termios.tcflow(fd, termios.TCOON)
+    finally:
+        os.close(fd)
+
 def main(soda):
     fixture.binary = soda
     with tempfile.TemporaryDirectory(prefix="soda-native-tui-") as directory, ExitStack() as stack:
@@ -257,7 +352,7 @@ def main(soda):
         wait_for_panel(supervisor, "TUI_WIDE_界")
         size = f'{supervisor.view["cols"]}x{supervisor.view["rows"]}'
 
-        for mode in ("quit", "early-quit", "signal", "disconnect"):
+        for mode in ("quit", "early-quit", "signal", "logout", "fragment-cut", "late-commit"):
             status, _, current = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=operator)
             assert status == 200 and current["run_id"] == run
             cookie = login(url, token)
@@ -301,16 +396,56 @@ def main(soda):
                     normal = terminal.until(b"NORMAL_RESUMED", alternate)
                     supervisor.input(pane, run, b"R")
                     terminal.until(b"DSR_ONCE", normal)
+                    gate = tap.hold_commit("STAGED_OUTPUT")
+                    supervisor.input(pane, run, b"H")
+                    assert gate.held.wait(3)
+                    before = len(terminal.data)
+                    resize(terminal.fd, COLUMNS - 1, ROWS)
+                    previous = terminal.until(b"DSR_ONCE", before)
+                    terminal.until(b"\x1b[?25h", previous)
+                    assert b"STAGED_OUTPUT" not in terminal.data and not tap.acked(gate)
+                    with suspended_output(pid_path):
+                        gate.release.set()
+                        assert gate.sent.wait(3)
+                        # The old snapshot remains observable and writes are blocked in the kernel.
+                        assert not select.select([terminal.fd], [], [], 0.15)[0]
+                        assert not tap.acked(gate)
+                    terminal.until(b"STAGED_OUTPUT", before)
+                    fixture.until(lambda: tap.acked(gate))
+                    resize(terminal.fd, COLUMNS, ROWS)
                     os.write(terminal.fd, b"\x02q")
                 elif mode == "signal":
                     fixture.until(lambda: pid_path.exists() and pid_path.stat().st_size > 0)
                     os.kill(int(pid_path.read_text()), signal.SIGTERM)
-                else:
+                elif mode == "logout":
                     status, _, _ = fixture.http(url, "POST", "/api/v1/logout", cookie=cookie)
                     assert status == 200
+                elif mode == "fragment-cut":
+                    gate = tap.hold_commit("CUT_MUST_NOT_DRAW", cut=True)
+                    supervisor.input(pane, run, b"X")
+                    assert gate.held.wait(3) and not tap.acked(gate)
+                    gate.release.set()
+                else:
+                    gate = tap.hold_commit("LATE_MUST_NOT_DRAW", suppress_following=True)
+                    supervisor.input(pane, run, b"L")
+                    assert gate.held.wait(3)
+                    # Begin a resize redraw while the transaction is current, then
+                    # make its queued commit arrive beyond the five-second deadline.
+                    staged_at = time.monotonic()
+                    wait_for_panel(supervisor, gate.marker)
+                    time.sleep(max(0, staged_at + 3.6 - time.monotonic()))
+                    with suspended_output(pid_path):
+                        resize(terminal.fd, COLUMNS - 1, ROWS)
+                        time.sleep(max(0, staged_at + 5.15 - time.monotonic()))
+                        gate.release.set()
+                        assert gate.sent.wait(0.4) and not tap.acked(gate)
 
-                end = terminal.until(RESTORE, baseline)
-                terminal.until(b"VIEWER_STATUS_1" if mode == "disconnect" else b"VIEWER_STATUS_0", end)
+                forbidden = gate.marker.encode() if mode in ("fragment-cut", "late-commit") else None
+                end = terminal.until(RESTORE, baseline, forbidden=forbidden)
+                failed = mode in ("logout", "fragment-cut", "late-commit")
+                terminal.until(b"VIEWER_STATUS_1" if failed else b"VIEWER_STATUS_0", end)
+                if mode in ("fragment-cut", "late-commit"):
+                    assert gate.marker.encode() not in terminal.data and not tap.acked(gate)
                 assert termios.tcgetattr(terminal.fd) == before_attrs
                 assert query_session(cookie).encode() not in terminal.data
                 expected_screen = screen(terminal.data[:baseline])
@@ -335,7 +470,7 @@ def main(soda):
 
         methods = [command["method"] for command in tap.commands]
         assert set(methods) == {"state_read", "pane_subscribe", "pane_ack"}
-        assert methods.count("pane_subscribe") == 4 and methods.count("pane_ack") >= 4
+        assert methods.count("pane_subscribe") == 6 and methods.count("pane_ack") >= 4
         for command in tap.commands:
             if command["method"] == "pane_ack":
                 assert command["params"]["pane_id"] == pane and command["params"]["run_id"] == run
