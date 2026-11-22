@@ -165,8 +165,10 @@ def local_namespaces():
     return tuple(os.readlink(f"/proc/self/ns/{name}") for name in ("mnt", "net", "pid"))
 
 
-def calibration(args, *, observe=observed_tab, identify=artifact_digest, context=None):
+def calibration(args, *, observe=observed_tab, identify=artifact_digest, expected_artifact=None, context=None):
     before = identify(args.binary)
+    if expected_artifact is not None and before != expected_artifact:
+        raise SystemExit("reference artifact does not match the supplied build record")
     conditions = ROOT / "fixtures/perf/conditions.json"
     conditions_bytes = conditions.read_bytes()
     settings = json.loads(conditions_bytes)

@@ -194,15 +194,14 @@ def run(args):
         return sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     expected_digest = sha256(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    if artifact(args.binary) != expected_digest:
-        raise SystemExit("Node artifact does not match the supplied build record")
     context = {
         "kind": "linux-node-idle-calibration",
         "scenario": "standard interactive TUI, one synthetic blocking PTY per pane, no preloaded scrollback",
         "buildRecord": expected,
         "extraConnection": "one authenticated desktop size owner, outside the measured role group",
     }
-    return calibration(args, observe=partial(observed_node_tab, source=source), identify=artifact, context=context)
+    return calibration(args, observe=partial(observed_node_tab, source=source), identify=artifact,
+                       expected_artifact=expected_digest, context=context)
 
 
 def main():

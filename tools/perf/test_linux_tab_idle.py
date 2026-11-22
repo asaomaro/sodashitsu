@@ -26,6 +26,16 @@ def observed(*_args):
 
 
 class CalibrationFailureTests(unittest.TestCase):
+    def test_mismatched_reference_is_rejected_before_any_trial(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "result.json"
+            args = argparse.Namespace(binary=Path("soda"), commit="f" * 40, quick=True, out=output)
+            with patch.object(idle, "take_trial") as trial:
+                with self.assertRaises(SystemExit):
+                    idle.calibration(args, identify=lambda _: "actual", expected_artifact="expected")
+            trial.assert_not_called()
+            self.assertFalse(output.exists())
+
     def test_geometry_checks_the_latest_complete_size(self):
         def reject_wrong_size(ready):
             self.assertFalse(ready())
