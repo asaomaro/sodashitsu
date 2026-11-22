@@ -14,7 +14,7 @@ T1は表示領域、T2は認証・投影、T3は所有権と終了に関わる�
       AC: AC2, AC3
       対象タブと最大64購読、初回確認、現行state、同じrunとsequenceを結ぶ。
 
-- [ ] T3 · 閲覧専用のCLIと外側端末の描画・終了をつなぐ。
+- [x] T3 · 閲覧専用のCLIと外側端末の描画・終了をつなぐ。
       対象: `crates/server/src/bin/soda.rs`、`crates/tui/src/view.rs` とタブ閲覧ループ。
       依存: T1, T2
       AC: AC1, AC2, AC3

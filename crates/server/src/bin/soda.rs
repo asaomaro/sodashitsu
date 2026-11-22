@@ -12,7 +12,7 @@ use std::{
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -230,13 +230,9 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         [flag, rest @ ..] if flag == "--input" => (true, rest),
         _ => (false, options),
     };
-    let (url, pane) = match options {
-        [url_flag, url, pane_flag, pane] if url_flag == "--url" && pane_flag == "--pane" => {
-            (url, pane)
-        }
-        [pane_flag, pane, url_flag, url] if pane_flag == "--pane" && url_flag == "--url" => {
-            (url, pane)
-        }
+    let (url, scope, id) = match options {
+        [url_flag, url, scope, id] if url_flag == "--url" => (url, scope, id),
+        [scope, id, url_flag, url] if url_flag == "--url" => (url, scope, id),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -249,8 +245,14 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Some(pane) = pane.to_str().and_then(parse_id) else {
-        eprintln!("a full pane UUID is required");
+    let tab = scope == "--tab";
+    if (tab && interactive) || (!tab && scope != "--pane") {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    let Some(id) = id.to_str().and_then(parse_id) else {
+        let kind = if tab { "tab" } else { "pane" };
+        eprintln!("a full {kind} UUID is required");
         return ExitCode::from(2);
     };
     let Some(session) = std::env::var("SODA_SESSION")
@@ -267,7 +269,13 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         eprintln!("terminal viewer runtime unavailable");
         return ExitCode::from(1);
     };
-    match runtime.block_on(view::run(&endpoint, pane, session.expose(), interactive)) {
+    match runtime.block_on(async {
+        if tab {
+            view::run_tab(&endpoint, id, session.expose()).await
+        } else {
+            view::run(&endpoint, id, session.expose(), interactive).await
+        }
+    }) {
         Ok(reason) => {
             eprintln!("{reason}");
             ExitCode::SUCCESS

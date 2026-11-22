@@ -22,6 +22,8 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 use uuid::Uuid;
 
+mod tab;
+
 const PROJECTION_TIME: Duration = Duration::from_secs(5);
 const SEND_TIME: Duration = Duration::from_millis(600);
 const RECONNECT_TIME: Duration = Duration::from_secs(12);
@@ -51,6 +53,7 @@ pub enum Error {
     AlternateUnavailable,
     PasteUnavailable,
     TerminalIo,
+    TabTooSmall,
     Connection(connection::Error),
     Projection(projection::Error),
     ProjectionTimeout,
@@ -71,6 +74,7 @@ impl fmt::Display for Error {
                 f.write_str("outer terminal bracketed paste cannot be enabled")
             }
             Self::TerminalIo => f.write_str("outer terminal I/O failed"),
+            Self::TabTooSmall => f.write_str("outer terminal is too small for the selected tab"),
             Self::Connection(error) => error.fmt(f),
             Self::Projection(error) => error.fmt(f),
             Self::ProjectionTimeout => f.write_str("terminal projection did not finish"),
@@ -124,13 +128,41 @@ pub async fn run(
     session: &str,
     interactive: bool,
 ) -> Result<Exit, Error> {
+    run_target(endpoint, session, ViewTarget::Pane(pane), interactive).await
+}
+
+pub async fn run_tab(endpoint: &Endpoint, tab: Uuid, session: &str) -> Result<Exit, Error> {
+    run_target(endpoint, session, ViewTarget::Tab(tab), false).await
+}
+
+enum ViewTarget {
+    Pane(Uuid),
+    Tab(Uuid),
+}
+
+enum Attached {
+    Pane(Connection),
+    Tab(connection::tab::TabConnection),
+}
+
+async fn run_target(
+    endpoint: &Endpoint,
+    session: &str,
+    target: ViewTarget,
+    interactive: bool,
+) -> Result<Exit, Error> {
     let mut terminal = Terminal::open().map_err(|_| Error::NotTerminal)?;
     let mut stop = Stop::new()?;
     let resize = signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?;
     let connection = tokio::select! {
         biased;
         _ = stop.wait() => return Ok(Exit::Signal),
-        connection = endpoint.connect(pane, session) => connection?,
+        connection = async {
+            match target {
+                ViewTarget::Pane(pane) => endpoint.connect(pane, session).await.map(Attached::Pane),
+                ViewTarget::Tab(tab) => endpoint.connect_tab(tab, session).await.map(Attached::Tab),
+            }
+        } => connection?,
     };
     let mut quit_prefix = false;
     let mut input = interactive.then(Interactive::new);
@@ -148,20 +180,33 @@ pub async fn run(
         Some(Ok(Entered::AlreadyAlternate)) => Err(Error::TerminalBusy),
         Some(Ok(Entered::AlternateUnavailable)) => Err(Error::AlternateUnavailable),
         Some(Ok(Entered::PasteUnavailable)) => Err(Error::PasteUnavailable),
-        Some(Ok(Entered::Viewer(cursor_mode))) => {
-            TerminalSession {
-                terminal: &terminal,
-                endpoint,
-                session,
-                stop,
-                resize,
-                quit_prefix,
-                input,
-                cursor_mode,
+        Some(Ok(Entered::Viewer(cursor_mode))) => match connection {
+            Attached::Pane(connection) => {
+                TerminalSession {
+                    terminal: &terminal,
+                    endpoint,
+                    session,
+                    stop,
+                    resize,
+                    quit_prefix,
+                    input,
+                    cursor_mode,
+                }
+                .drive(connection)
+                .await
             }
-            .drive(connection)
-            .await
-        }
+            Attached::Tab(connection) => {
+                tab::run(
+                    &terminal,
+                    connection,
+                    stop,
+                    resize,
+                    quit_prefix,
+                    cursor_mode,
+                )
+                .await
+            }
+        },
     };
     let restored = terminal.restore().await;
     match (result, restored) {
