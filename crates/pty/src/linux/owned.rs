@@ -55,6 +55,26 @@ pub(super) fn register(fd: OwnedFd) -> io::Result<Master> {
     })
 }
 
+/// An owned, nonblocking descriptor registered with the current Tokio reactor.
+pub struct ReadyFd(Master);
+
+impl ReadyFd {
+    pub fn new(fd: OwnedFd) -> io::Result<Self> {
+        if !rustix::fs::fcntl_getfl(&fd)?.contains(rustix::fs::OFlags::NONBLOCK) {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        register(fd).map(Self)
+    }
+}
+
+impl std::ops::Deref for ReadyFd {
+    type Target = AsyncFd<OwnedFd>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 pub(super) struct Prepared {
     pub master: Arc<Master>,
     pub reader: Master,

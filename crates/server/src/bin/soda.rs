@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda --help\nThis native slice provides HTTP/WebSocket state access. TLS is required for LAN; TUI is not implemented yet.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -148,6 +148,12 @@ async fn run(action: Action) -> Result<(), Error> {
 }
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if let Some((command, options)) = args.split_first()
+        && command == "tui"
+    {
+        return terminal_viewer(options);
+    }
     let action = match parse(&args) {
         Ok(Action::Help) => {
             println!("{USAGE}");
@@ -198,6 +204,68 @@ fn main() -> ExitCode {
                 serde_json::json!({"error":{"code":format!("{error:?}"),"message":error.to_string()}})
             );
             ExitCode::from(code)
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn terminal_viewer(options: &[OsString]) -> ExitCode {
+    use sodashitsu_protocol::pane_invocation::parse_id;
+    use sodashitsu_server::auth::Secret;
+    use sodashitsu_tui::{
+        connection::{Endpoint, Error as ConnectionError},
+        view::{self, Error as ViewError},
+    };
+
+    let (url, pane) = match options {
+        [url_flag, url, pane_flag, pane] if url_flag == "--url" && pane_flag == "--pane" => {
+            (url, pane)
+        }
+        [pane_flag, pane, url_flag, url] if pane_flag == "--pane" && url_flag == "--url" => {
+            (url, pane)
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let endpoint = match url.to_str().and_then(|url| Endpoint::parse(url).ok()) {
+        Some(endpoint) => endpoint,
+        None => {
+            eprintln!("{}", ConnectionError::Address);
+            return ExitCode::from(2);
+        }
+    };
+    let Some(pane) = pane.to_str().and_then(parse_id) else {
+        eprintln!("a full pane UUID is required");
+        return ExitCode::from(2);
+    };
+    let Some(session) = std::env::var("SODA_SESSION")
+        .ok()
+        .and_then(|value| Secret::parse(&value).ok())
+    else {
+        eprintln!("a current SODA_SESSION is required");
+        return ExitCode::from(3);
+    };
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        eprintln!("terminal viewer runtime unavailable");
+        return ExitCode::from(1);
+    };
+    match runtime.block_on(view::run(&endpoint, pane, session.expose())) {
+        Ok(reason) => {
+            eprintln!("{reason}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            match error {
+                ViewError::NotTerminal => ExitCode::from(2),
+                ViewError::Connection(ConnectionError::Unauthorized) => ExitCode::from(3),
+                _ => ExitCode::from(1),
+            }
         }
     }
 }

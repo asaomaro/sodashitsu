@@ -16,7 +16,14 @@ sodashitsu-domain.workspace = true
 sodashitsu-management-client.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-terminal.workspace = true
-tokio = { version = "=1.54.1", features = ["net", "rt", "time"] }
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt", "signal", "time"] }
 tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
 unicode-width = "=0.2.3"
 uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs", "process", "termios"] }
+sodashitsu-pty = { workspace = true, features = ["process"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix-openpty = "=0.2.0"

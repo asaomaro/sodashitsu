@@ -4,3 +4,7 @@
 pub mod connection;
 pub mod projection;
 pub mod screen;
+#[cfg(target_os = "linux")]
+mod tty;
+#[cfg(target_os = "linux")]
+pub mod view;

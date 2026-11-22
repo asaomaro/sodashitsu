@@ -12,8 +12,8 @@ T1・T2・T3はそれぞれ投影、接続、端末の所有を独立点検す�
       依存: T1
       AC: AC1, AC3, AC4
       数値loopbackのURLと通常セッション、HTTPでの現行run、ソケットのアップグレード、welcome・state_read・pane_subscribeを照合する。通知と応答を一つずつ扱い、閲覧ループから渡されたペイン・run・連番でACKを送る操作と、アイドル時のPingを提供する。最初の出力から60秒を超えても同じrunの次の出力を読めることを実接続で確認する。拒否・切断・別run・ペイン消失・期限切れでは余分なACK、入力転送、リサイズを出さない。実サーバーと意図的に中断するWSで検証する。[構造設計](architecture.md)
-- [ ] T3 · Linuxのsodaコマンドから外側の端末を所有し、復元する。
-      対象: `crates/tui/src/{lib,tty,view}.rs`、`crates/server/src/bin/soda.rs` の起動分岐、依存定義
+- [x] T3 · Linuxのsodaコマンドから外側の端末を所有し、復元する。
+      対象: `crates/tui/src/{lib,tty,view}.rs`、`crates/server/src/bin/soda.rs` の起動分岐、`crates/pty` の既存FD登録経路、依存定義
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC-I1
       認証前と非端末のエラーは代替画面の外で表示する。所有後は保存した端末属性、カーソル表示、代替画面を終了キー、シグナル、WS失効、書込み失敗で復元する。閲覧ループは外側への書込み成功を待ってからT2のACKを呼び、無出力の間もPingを送る。書込みとACKを待ちながら終了と接続失効を監視する。復元後に終了理由を表示する。外側の通常キーと寸法変化を既存PTYに渡さない。復元可能な出力で描画の失敗を選択的に再現する。[構造設計](architecture.md)

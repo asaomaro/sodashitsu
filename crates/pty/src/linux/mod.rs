@@ -9,7 +9,7 @@ pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new
 use crate::*;
 use io::{Counters, InputPacket, TrackedInput, WriteAuthorization};
 use owned::Master;
-pub use owned::ProjectDirectoryGuard;
+pub use owned::{ProjectDirectoryGuard, ReadyFd};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
