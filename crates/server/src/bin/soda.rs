@@ -8,7 +8,11 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda --help\nTLS is required for LAN.";
+#[cfg(target_os = "linux")]
+#[path = "soda/voice.rs"]
+mod voice;
+
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -96,8 +100,8 @@ impl Signals {
             terminate: signal(SignalKind::terminate()).map_err(|_| Error::Internal)?,
         })
     }
-    async fn wait(&mut self) {
-        tokio::select! { _=self.interrupt.recv()=>(), _=self.terminate.recv()=>() }
+    async fn wait(&mut self) -> u8 {
+        tokio::select! { _=self.interrupt.recv()=>130, _=self.terminate.recv()=>143 }
     }
 }
 #[cfg(not(unix))]
@@ -107,8 +111,9 @@ impl Signals {
     fn new() -> Result<Self, Error> {
         Ok(Self)
     }
-    async fn wait(&mut self) {
+    async fn wait(&mut self) -> u8 {
         let _ = tokio::signal::ctrl_c().await;
+        130
     }
 }
 async fn run(action: Action) -> Result<(), Error> {
@@ -149,10 +154,13 @@ async fn run(action: Action) -> Result<(), Error> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(target_os = "linux")]
-    if let Some((command, options)) = args.split_first()
-        && command == "tui"
-    {
-        return terminal_viewer(options);
+    if let Some((command, options)) = args.split_first() {
+        if command == "tui" {
+            return terminal_viewer(options);
+        }
+        if command == "voice" {
+            return voice::run(options);
+        }
     }
     let action = match parse(&args) {
         Ok(Action::Help) => {

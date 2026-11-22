@@ -8,7 +8,7 @@ T2とT3のうち外部仕様とプロセス所有に触る差分を個別点検�
       AC: AC1
       固定コミットのライセンスと29ファイルをそのまま配置し、全ファイルを比較する。モデルやライブラリは導入済みの外部環境から読む。
 
-- [ ] T2 · 固定Pythonとやり取りするLinuxのRustワーカーを実装する。
+- [x] T2 · 固定Pythonとやり取りするLinuxのRustワーカーを実装する。
       対象: `crates/server/src/runtime/voice/`、`runtime/mod.rs`と共有子プロセスの所有
       依存: T1
       AC: AC1, AC2, AC3
