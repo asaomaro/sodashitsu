@@ -7,7 +7,7 @@ use crate::runtime::{
     agents,
     lifecycle::RunSendGate,
     notifications::{Failure, Reply, Subscription},
-    panes::{NotificationRequest, ObservedNotice},
+    panes::{NotificationRequest, ObservedLiveNotices, ObservedNotice},
 };
 use serde_json::{Value, json};
 use sodashitsu_protocol::notifications::{LIMITS, Method, Request as Command, Snapshot};
@@ -18,12 +18,20 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+mod live;
+
 const DEADLINE: Duration = Duration::from_secs(4);
+
+pub(super) enum ScreenMethod {
+    Shared(Method),
+    Live,
+}
 
 #[derive(Default)]
 pub(super) struct Screen {
     pending: Option<Pending>,
     subscription: Option<Subscription>,
+    live: Option<live::Live>,
 }
 
 struct Pending {
@@ -47,6 +55,7 @@ pub(super) enum Event {
     Response(u32, Reply),
     Current(u32, ObservedNotice),
     Changed(Arc<Snapshot>),
+    Live(agents::Result<ObservedLiveNotices>),
     End,
 }
 
@@ -54,15 +63,19 @@ impl Screen {
     pub(super) fn clear(&mut self) {
         self.pending = None;
         self.subscription = None;
+        self.live = None;
     }
 
     pub(super) fn request(
         &mut self,
         request: Request,
-        method: Method,
+        method: ScreenMethod,
         shared: &Arc<Shared>,
         lease: &ClientLease,
     ) -> Option<Event> {
+        let ScreenMethod::Shared(method) = method else {
+            return live::Live::subscribe(&mut self.live, request, shared, lease);
+        };
         let id = request.id;
         let command = match Command::parse(method, request.params.unwrap_or_else(|| json!({}))) {
             Ok(command) => command,
@@ -111,7 +124,28 @@ impl Screen {
         tokio::select! {
             reply = next_reply(&mut self.pending) => reply,
             snapshot = next_snapshot(&mut self.subscription) => snapshot,
+            current = live::Live::next(&mut self.live) => current,
         }
+    }
+
+    pub(super) async fn deliver(
+        &mut self,
+        event: Event,
+        socket: &mut WebSocket,
+        shared: &Shared,
+        lease: &mut ClientLease,
+    ) -> Result<(), ()> {
+        let value: Value = match event {
+            Event::Response(id, Ok(value)) => json!({"id":id,"result":value}),
+            Event::Response(id, Err(error)) => json!({"id":id,"error":{"code":error.code()}}),
+            Event::Current(id, notice) => return current(id, notice, socket, shared, lease).await,
+            Event::Changed(snapshot) => snapshot.event(agents::now().map_err(|_| ())?),
+            Event::Live(current) => {
+                return live::Live::deliver(&mut self.live, current, socket, shared, lease).await;
+            }
+            Event::End => return Ok(()),
+        };
+        send(&value, socket, shared, lease).await
     }
 }
 
@@ -127,25 +161,27 @@ fn start(
         .map_err(Failure::Target)?;
     let session = lease.secret();
     let deadline = Instant::now() + DEADLINE;
+    let actor = shared.actor.as_ref().map(|actor| actor.downgrade());
+    let scoped = |target, expected| NotificationRequest {
+        target,
+        connection,
+        session,
+        actor,
+        expected,
+        deadline,
+        admission,
+    };
     match command {
         Command::Update(decision) => shared
             .notifications
-            .update(connection, session, decision, deadline, admission)
+            .update(scoped(decision.target, Some(decision.notice_id)), decision)
             .map(Receive::Update),
         Command::Current(target) => {
             let panes = shared.panes.clone();
             let (reply, receive) = oneshot::channel();
+            let scoped = scoped(target, None);
             tokio::spawn(async move {
-                let result = panes
-                    .notification(NotificationRequest {
-                        target,
-                        connection,
-                        session,
-                        expected: None,
-                        deadline,
-                        admission,
-                    })
-                    .await;
+                let result = panes.notification(scoped).await;
                 let _ = reply.send(result);
             });
             Ok(Receive::Current(receive))
@@ -187,22 +223,6 @@ async fn next_snapshot(subscription: &mut Option<Subscription>) -> Event {
     Event::Changed(current.borrow_and_update().clone())
 }
 
-pub(super) async fn deliver(
-    event: Event,
-    socket: &mut WebSocket,
-    shared: &Shared,
-    lease: &mut ClientLease,
-) -> Result<(), ()> {
-    let value: Value = match event {
-        Event::Response(id, Ok(value)) => json!({"id":id,"result":value}),
-        Event::Response(id, Err(error)) => json!({"id":id,"error":{"code":error.code()}}),
-        Event::Current(id, notice) => return current(id, notice, socket, shared, lease).await,
-        Event::Changed(snapshot) => snapshot.event(agents::now().map_err(|_| ())?),
-        Event::End => return Ok(()),
-    };
-    send(&value, socket, shared, lease).await
-}
-
 async fn current(
     id: u32,
     observed: ObservedNotice,
@@ -218,7 +238,7 @@ async fn current(
         subject: publication::Subject::Notice(observed.generation),
         scope: Arc::new(observed.scope),
         connection: observed.connection,
-        actor: None,
+        actor: observed.actor,
         deadline: observed.deadline,
     };
     #[cfg(test)]

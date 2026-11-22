@@ -272,11 +272,16 @@ async fn notification_ws_writer_bounds_backlog_while_an_update_waits_for_pane_ad
     };
     let enqueue = || {
         shared.notifications.update(
-            grant.clone(),
-            secret.clone(),
+            crate::runtime::panes::NotificationRequest {
+                target,
+                connection: grant.clone(),
+                session: secret.clone(),
+                actor: None,
+                expected: Some(decision.notice_id),
+                deadline: Instant::now() + WAIT,
+                admission: std::sync::Arc::default(),
+            },
             decision,
-            Instant::now() + WAIT,
-            std::sync::Arc::default(),
         )
     };
     let queued: Vec<_> = (0..8).map(|_| enqueue().unwrap()).collect();
@@ -382,4 +387,185 @@ async fn notification_ws_uncertain_save_closes_without_publishing_and_reopens_di
     assert_eq!(settled["notices"][0]["status"], "resolved");
     assert!(restarted.shutdown().await.unwrap().complete);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn live_selection(workspace: Uuid, watch_id: Uuid) -> Option<Value> {
+    Some(json!({"workspace_id":workspace,"watch_id":watch_id}))
+}
+
+async fn live_changed(socket: &mut Socket, watch_id: Uuid) -> Value {
+    timeout(WAIT, async {
+        loop {
+            let value = socket.value().await;
+            if value["event"] == "notification_live_changed" {
+                assert_eq!(value["watch_id"], json!(watch_id));
+                return value;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_live_ws_reports_only_current_waiting_on_the_same_pty_run() {
+    use sodashitsu_protocol::notifications::live::SUBSCRIBE;
+
+    let f = AgentHttpFixture::new().await;
+    let mut producer = Socket::open(&f, &f.cookie).await;
+    let mut subscriber = Socket::open(&f, &f.cookie).await;
+    let watch_id = Uuid::from_u128(1);
+    let initial = subscriber
+        .call(SUBSCRIBE, live_selection(f.workspace, watch_id))
+        .await;
+    assert_eq!(
+        initial["result"],
+        json!({
+            "workspace_id":f.workspace, "watch_id":watch_id, "revision":"1", "notices":[]
+        })
+    );
+    announce(&f).await;
+    let notice_id = observe(&f, &mut producer).await;
+    let first = live_changed(&mut subscriber, watch_id).await;
+    assert_eq!(first["revision"], "2");
+    assert_eq!(
+        first["notices"],
+        json!([{
+            "workspace_id":f.workspace, "pane_id":f.pane, "run_id":f.run,
+            "notice_id":notice_id, "kind":"waiting"
+        }])
+    );
+
+    let input = producer
+        .call(
+            "pane_input",
+            Some(json!({
+                "pane_id":f.pane, "run_id":f.run, "data_base64":"Cg"
+            })),
+        )
+        .await;
+    assert_eq!(input["result"]["accepted_bytes"], 1);
+    let retired = live_changed(&mut subscriber, watch_id).await;
+    assert_eq!(retired["revision"], "3");
+    assert_eq!(retired["notices"], json!([]));
+
+    let reporter = prompt_reporter(&f, f.pane, f.run).await;
+    reporter
+        .send(Event::InputActivity {
+            engine: Engine::Claude,
+            session: SessionId::parse(A_SESSION).unwrap(),
+            state: InputActivity::Waiting,
+        })
+        .await;
+    let next = live_changed(&mut subscriber, watch_id).await;
+    assert_eq!(next["revision"], "4");
+    assert_eq!(next["notices"][0]["run_id"], json!(f.run));
+    assert_ne!(next["notices"][0]["notice_id"], notice_id);
+    assert_eq!(
+        next["notices"][0]["notice_id"],
+        observe(&f, &mut producer).await
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_live_ws_supersedes_an_old_a_candidate_and_preserves_a_peer() {
+    use sodashitsu_protocol::notifications::live::SUBSCRIBE;
+
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let other = shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Create {
+                cwd: f.root.to_str().unwrap().to_owned(),
+                shell: "/bin/cat".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let other_workspace: Uuid = serde_json::from_value(other["workspace_id"].clone()).unwrap();
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let mut peer = Socket::open(&f, &f.cookie).await;
+    let peer_watch = Uuid::from_u128(4);
+    assert_eq!(
+        peer.call(SUBSCRIBE, live_selection(f.workspace, peer_watch))
+            .await["result"]["revision"],
+        "1"
+    );
+
+    let (held, release) = shared.notifications.pause(Point::BeforeLiveCandidate);
+    let first = screen
+        .send_call(SUBSCRIBE, live_selection(f.workspace, Uuid::from_u128(1)))
+        .await;
+    timeout(WAIT, held).await.unwrap().unwrap();
+    let b_watch = Uuid::from_u128(2);
+    let b = screen
+        .send_call(SUBSCRIBE, live_selection(other_workspace, b_watch))
+        .await;
+    let cancelled = screen.reply(first).await;
+    assert!(cancelled.get("error").is_some());
+    assert!(cancelled.get("result").is_none());
+    assert_eq!(screen.reply(b).await["result"]["watch_id"], json!(b_watch));
+
+    let newest = Uuid::from_u128(3);
+    let reopened = screen
+        .call(SUBSCRIBE, live_selection(f.workspace, newest))
+        .await;
+    assert_eq!(reopened["result"]["watch_id"], json!(newest));
+    release.send(()).unwrap();
+    announce(&f).await;
+    let unchanged_peer = live_changed(&mut peer, peer_watch).await;
+    assert_eq!(unchanged_peer["notices"][0]["run_id"], json!(f.run));
+    timeout(WAIT, async {
+        loop {
+            let frame = screen.value().await;
+            assert_ne!(frame["id"], first, "old initial response was sent again");
+            if frame["event"] == "notification_live_changed" {
+                assert_eq!(frame["watch_id"], json!(newest));
+                assert_eq!(frame["notices"], unchanged_peer["notices"]);
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_live_ws_revokes_a_held_snapshot_on_logout_and_preserves_another_login() {
+    use sodashitsu_protocol::notifications::live::SUBSCRIBE;
+
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let other_cookie = super::pane_question_ws::another_cookie(&f).await;
+    let mut retired = Socket::open(&f, &other_cookie).await;
+    let mut observer = Socket::open(&f, &f.cookie).await;
+    let watch_id = Uuid::from_u128(2);
+    assert_eq!(
+        observer
+            .call(SUBSCRIBE, live_selection(f.workspace, watch_id))
+            .await["result"]["revision"],
+        "1"
+    );
+    let (held, release) = shared.notifications.pause(Point::BeforeLiveCandidate);
+    let pending = retired
+        .send_call(SUBSCRIBE, live_selection(f.workspace, Uuid::from_u128(1)))
+        .await;
+    timeout(WAIT, held).await.unwrap().unwrap();
+    let response = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", other_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    release.send(()).unwrap();
+    retired.closed_without_reply(pending).await;
+    announce(&f).await;
+    assert_eq!(
+        live_changed(&mut observer, watch_id).await["notices"][0]["run_id"],
+        json!(f.run)
+    );
 }

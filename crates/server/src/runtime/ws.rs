@@ -218,6 +218,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     NotificationUpdate,
     #[cfg(target_os = "linux")]
+    NotificationLiveSubscribe,
+    #[cfg(target_os = "linux")]
     WorkExportStart,
     #[cfg(target_os = "linux")]
     WorkExportRead,
@@ -260,15 +262,17 @@ enum Method {
 }
 #[cfg(target_os = "linux")]
 impl Method {
-    fn notification(&self) -> Option<sodashitsu_protocol::notifications::Method> {
+    fn notification(&self) -> Option<notifications::ScreenMethod> {
+        use notifications::ScreenMethod;
         use sodashitsu_protocol::notifications::Method as Notice;
-        Some(match self {
+        Some(ScreenMethod::Shared(match self {
             Self::NotificationCurrent => Notice::Current,
             Self::NotificationState => Notice::State,
             Self::NotificationSubscribe => Notice::Subscribe,
             Self::NotificationUpdate => Notice::Update,
+            Self::NotificationLiveSubscribe => return Some(ScreenMethod::Live),
             _ => return None,
-        })
+        }))
     }
 
     fn preview(&self) -> Option<preview::Method> {
@@ -977,7 +981,8 @@ pub(super) async fn run(
             }
             Event::Notification(_event) => {
                 #[cfg(target_os = "linux")]
-                if notifications::deliver(_event, &mut socket, &shared, &mut lease)
+                if notification
+                    .deliver(_event, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
                 {
@@ -1358,7 +1363,8 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.notification() {
                     if let Some(event) = notification.request(request, method, &shared, &lease)
-                        && notifications::deliver(event, &mut socket, &shared, &mut lease)
+                        && notification
+                            .deliver(event, &mut socket, &shared, &mut lease)
                             .await
                             .is_err()
                     {

@@ -8,7 +8,7 @@ use crate::runtime::{
         stream::MuxStream,
     },
     lifecycle::{ConnectionGrant, RunSendGate},
-    panes::{BindingScope, PreviewHelperProof, PreviewPreparationProof},
+    panes::{BindingScope, ObservedLiveNotices, PreviewHelperProof, PreviewPreparationProof},
 };
 use std::{
     sync::{Arc, Mutex, Weak},
@@ -69,8 +69,37 @@ impl Authority {
 
 enum State {
     Idle,
-    Protected(Arc<Authority>),
+    Protected(Arc<Protection>),
     Aborted,
+}
+
+enum Protection {
+    Pane(Authority),
+    Notices(ObservedLiveNotices, Option<WeakActor>),
+}
+
+impl Protection {
+    fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+        match self {
+            Self::Pane(authority) => authority.publish(effect),
+            Self::Notices(notices, actor) => notices.publish(actor.as_ref(), effect),
+        }
+    }
+
+    fn deadline(&self) -> Instant {
+        match self {
+            Self::Pane(authority) => authority.deadline,
+            Self::Notices(notices, _) => notices.deadline(),
+        }
+    }
+
+    #[cfg(test)]
+    fn connection(&self) -> uuid::Uuid {
+        match self {
+            Self::Pane(authority) => authority.connection.id(),
+            Self::Notices(notices, _) => notices.connection_id(),
+        }
+    }
 }
 
 pub(in crate::runtime) struct Output {
@@ -105,7 +134,7 @@ impl Output {
                 let state = state.clone();
                 move || {
                     let connection = state.lock().ok().and_then(|slot| match &*slot {
-                        State::Protected(authority) => Some(authority.connection.id()),
+                        State::Protected(authority) => Some(authority.connection()),
                         _ => None,
                     });
                     if let Some(connection) = connection {
@@ -121,7 +150,7 @@ impl Output {
         })
     }
 
-    fn begin(&self, authority: Arc<Authority>) -> Option<Protected> {
+    fn begin(&self, authority: Arc<Protection>) -> Option<Protected> {
         let mut state = self.state.lock().ok()?;
         if !matches!(*state, State::Idle) {
             return None;
@@ -158,7 +187,7 @@ impl Drop for Protected {
 }
 
 pub(super) struct Queued {
-    authority: Arc<Authority>,
+    authority: Arc<Protection>,
     protected: Option<Protected>,
 }
 
@@ -166,6 +195,30 @@ pub(super) fn queue(
     socket: &mut WebSocket,
     shared: &Shared,
     authority: Authority,
+    encoded: String,
+) -> agents::Result<Result<Queued, ()>> {
+    enqueue(socket, shared, Protection::Pane(authority), encoded)
+}
+
+pub(super) fn queue_live_notices(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    observed: ObservedLiveNotices,
+    encoded: String,
+) -> agents::Result<Result<Queued, ()>> {
+    let actor = shared.actor.as_ref().map(Actor::downgrade);
+    enqueue(
+        socket,
+        shared,
+        Protection::Notices(observed, actor),
+        encoded,
+    )
+}
+
+fn enqueue(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    authority: Protection,
     encoded: String,
 ) -> agents::Result<Result<Queued, ()>> {
     let authority = Arc::new(authority);
@@ -219,7 +272,7 @@ impl Queued {
         });
         tokio::select! { biased;
             _ = lease.cancelled() => return Err(()),
-            result = tokio::time::timeout_at(self.authority.deadline.into(), flush) => result.map_err(|_| ())??,
+            result = tokio::time::timeout_at(self.authority.deadline().into(), flush) => result.map_err(|_| ())??,
         }
         if let Some(guard) = self.protected {
             // MuxStream only flushes when the queue and in-flight frame are gone.

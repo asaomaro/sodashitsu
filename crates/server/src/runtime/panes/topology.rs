@@ -1,4 +1,4 @@
-use super::{PaneRun, Slot, State, now};
+use super::{PaneRun, State, now};
 use crate::runtime::{Error, Result};
 use sodashitsu_domain::{Change, Edit, EditError, SessionDocument};
 use std::sync::Arc;
@@ -58,15 +58,16 @@ impl State {
             .added
             .iter()
             .filter(|pane| pane.content.terminal().is_some())
-            .collect();
+            .map(|pane| Self::workspace_for_pane(&change.document, pane.id).map(|id| (pane, id)))
+            .collect::<Result<Vec<_>>>()?;
         let runs = terminals
             .iter()
             .map(|_| self.prepare_run())
             .collect::<Result<Vec<_>>>()?;
         let mut launched = Vec::new();
-        for (pane, run) in terminals.into_iter().zip(runs) {
+        for ((pane, workspace), run) in terminals.into_iter().zip(runs) {
             match self.launch(pane, &run).await {
-                Ok(handle) => launched.push((pane.clone(), run, handle)),
+                Ok(handle) => launched.push((pane.clone(), workspace, run, handle)),
                 Err(error) => {
                     rollback(&mut launched).await?;
                     return Err(error);
@@ -124,8 +125,8 @@ impl State {
         for id in change.removed {
             self.slots.remove(&id);
         }
-        for (pane, run, handle) in launched {
-            let mut slot = Slot::new(pane);
+        for (pane, workspace, run, handle) in launched {
+            let mut slot = self.fresh_slot(pane, workspace);
             slot.install(run, handle);
             self.slots.insert(slot.pane.id, slot);
         }
@@ -209,13 +210,13 @@ pub(super) fn workspace_has_apps(w: &sodashitsu_domain::Workspace) -> bool {
     })
 }
 async fn rollback(
-    launched: &mut [(sodashitsu_domain::Pane, PaneRun, super::Handle)],
+    launched: &mut [(sodashitsu_domain::Pane, Uuid, PaneRun, super::Handle)],
 ) -> Result<()> {
-    for (_, _, handle) in launched.iter() {
+    for (_, _, _, handle) in launched.iter() {
         handle.stop();
     }
     let mut incomplete = false;
-    for (_, _, handle) in launched.iter_mut() {
+    for (_, _, _, handle) in launched.iter_mut() {
         incomplete |= match handle.finish().await {
             Ok(final_pane) => {
                 !final_pane.owner_joined || !super::snapshot::complete(&final_pane.exit)

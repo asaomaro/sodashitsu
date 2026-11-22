@@ -1,7 +1,7 @@
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
-use super::notifications::{NoticeState, ObservedNotice};
+use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
     owner::{self, Handle},
@@ -78,7 +78,7 @@ struct Slot {
     error: Option<&'static str>,
 }
 impl Slot {
-    fn new(pane: Pane) -> Self {
+    fn new(pane: Pane, #[cfg(target_os = "linux")] notices: WorkspaceChanges) -> Self {
         Self {
             stop_pending: false,
             #[cfg(target_os = "linux")]
@@ -94,7 +94,7 @@ impl Slot {
             #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
             #[cfg(target_os = "linux")]
-            notices: NoticeState::default(),
+            notices: NoticeState::new(notices),
             #[cfg(target_os = "linux")]
             report_generation: None,
             #[cfg(target_os = "linux")]
@@ -241,6 +241,8 @@ pub(super) struct State {
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
     #[cfg(target_os = "linux")]
+    pub(super) notice_changes: NoticeChanges,
+    #[cfg(target_os = "linux")]
     preview: super::preview::Registry,
     #[cfg(target_os = "linux")]
     pane_socket: Option<String>,
@@ -282,11 +284,18 @@ impl State {
         )
         .map_err(|_| Error::Internal)?;
         let mut slots = BTreeMap::new();
+        #[cfg(target_os = "linux")]
+        let notice_changes = NoticeChanges::default();
         for workspace in &source.current()?.snapshot().workspaces {
             for tab in &workspace.tabs {
                 for pane in &tab.panes {
                     if pane.content.terminal().is_some() {
-                        slots.insert(pane.id, Slot::new(pane.clone()));
+                        let slot = Slot::new(
+                            pane.clone(),
+                            #[cfg(target_os = "linux")]
+                            notice_changes.workspace(workspace.id),
+                        );
+                        slots.insert(pane.id, slot);
                     }
                 }
             }
@@ -299,6 +308,8 @@ impl State {
             clients: clients.clone(),
             agents,
             slots,
+            #[cfg(target_os = "linux")]
+            notice_changes,
             #[cfg(target_os = "linux")]
             preview: super::preview::Registry::new(0),
             #[cfg(target_os = "linux")]
@@ -314,6 +325,30 @@ impl State {
                 complete: false,
             },
         })
+    }
+
+    fn fresh_slot(&self, pane: Pane, _workspace: Uuid) -> Slot {
+        Slot::new(
+            pane,
+            #[cfg(target_os = "linux")]
+            self.notice_changes.workspace(_workspace),
+        )
+    }
+
+    fn workspace_for_pane(document: &SessionDocument, pane_id: Uuid) -> Result<Uuid> {
+        document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| {
+                workspace
+                    .tabs
+                    .iter()
+                    .flat_map(|tab| &tab.panes)
+                    .any(|pane| pane.id == pane_id)
+            })
+            .map(|workspace| workspace.id)
+            .ok_or(Error::InvalidState)
     }
     #[cfg(target_os = "linux")]
     pub(super) fn with_pane_socket(mut self, name: Option<String>) -> Self {
@@ -545,7 +580,7 @@ impl State {
                     }
                 };
                 let pane_id = pane.id;
-                let mut slot = Slot::new(pane);
+                let mut slot = self.fresh_slot(pane, workspace_id);
                 slot.install(run, handle);
                 self.slots.insert(pane_id, slot);
                 publication.saved.result?;
@@ -775,6 +810,8 @@ impl State {
             Job::ReportRead(job) => self.report_read(job),
             #[cfg(target_os = "linux")]
             Job::Notification(job) => self.notification_lookup(job),
+            #[cfg(target_os = "linux")]
+            Job::LiveNotices(job) => self.live_notice_lookup(job),
             #[cfg(all(test, target_os = "linux"))]
             Job::RetainedAgentReport(pane, reply) => {
                 if let Some(slot) = self.slots.get(&pane) {
@@ -986,25 +1023,27 @@ impl State {
     #[cfg(target_os = "linux")]
     fn notification_lookup(&mut self, job: super::notifications::Lookup) {
         use crate::runtime::agents::Failure;
-        let result = job.scope.publish_run(&job.connection, None, || {
-            let _admission = job.admission.lock_open().ok_or(Failure::Cancelled)?;
-            if job.reply.is_closed() || std::time::Instant::now() >= job.deadline {
-                return Err(Failure::Cancelled);
-            }
-            let slot = self
-                .slots
-                .get_mut(&job.target.pane_id)
-                .filter(|slot| slot.active_run(job.target.run_id))
-                .ok_or(Failure::Changed)?;
-            let (notice, generation) = slot.notices.observe();
-            if job
-                .expected
-                .is_some_and(|id| notice.is_none_or(|current| current.notice_id != id))
-            {
-                return Err(Failure::NotFound);
-            }
-            Ok((notice, generation))
-        });
+        let result = job
+            .scope
+            .publish_run(&job.connection, job.actor.as_ref(), || {
+                let _admission = job.admission.lock_open().ok_or(Failure::Cancelled)?;
+                if job.reply.is_closed() || std::time::Instant::now() >= job.deadline {
+                    return Err(Failure::Cancelled);
+                }
+                let slot = self
+                    .slots
+                    .get_mut(&job.target.pane_id)
+                    .filter(|slot| slot.active_run(job.target.run_id))
+                    .ok_or(Failure::Changed)?;
+                let (notice, generation) = slot.notices.observe();
+                if job
+                    .expected
+                    .is_some_and(|id| notice.is_none_or(|current| current.notice_id != id))
+                {
+                    return Err(Failure::NotFound);
+                }
+                Ok((notice, generation))
+            });
         let _ = job
             .reply
             .send(result.map(|(notice, generation)| ObservedNotice {
@@ -1012,8 +1051,74 @@ impl State {
                 generation,
                 scope: job.scope,
                 connection: job.connection,
+                actor: job.actor,
                 deadline: job.deadline,
             }));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn live_notice_lookup(&self, job: super::notifications::LiveLookup) {
+        use crate::runtime::agents::{Failure, runtime};
+        use sodashitsu_protocol::notifications::{Target, live::LiveNotice};
+
+        let result = (|| {
+            if job.reply.is_closed() || std::time::Instant::now() >= job.deadline {
+                return Err(Failure::Cancelled);
+            }
+            job.connection.check().map_err(runtime)?;
+            let _admitted = job.admission.lock_open().ok_or(Failure::Cancelled)?;
+            let (document, revision) = self.source.current_with_revision().map_err(runtime)?;
+            let workspace = document
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == job.workspace)
+                .ok_or(Failure::NotFound)?;
+            let mut rows = Vec::new();
+            let mut runs = Vec::new();
+            let mut notices = Vec::new();
+            for pane in workspace.tabs.iter().flat_map(|tab| &tab.panes) {
+                let Some(slot) = self.slots.get(&pane.id) else {
+                    continue;
+                };
+                let Some((run_id, run)) = slot
+                    .run_id
+                    .filter(|run| slot.active_run(*run))
+                    .zip(slot.handle.as_ref())
+                else {
+                    continue;
+                };
+                let Some(waiting) = slot.notices.waiting() else {
+                    continue;
+                };
+                let Some(notice) = waiting.current() else {
+                    continue;
+                };
+                rows.push(LiveNotice {
+                    target: Target {
+                        workspace_id: workspace.id,
+                        pane_id: pane.id,
+                        run_id,
+                    },
+                    notice,
+                });
+                runs.push(run.binding_run());
+                notices.push(waiting);
+            }
+            Ok(super::ObservedLiveNotices {
+                rows,
+                runs,
+                notices,
+                document,
+                revision,
+                changes: self.notice_changes.workspace(job.workspace).current(),
+                source: self.source.clone(),
+                connection: job.connection.clone(),
+                admission: job.admission.clone(),
+                deadline: job.deadline,
+            })
+        })();
+        let _ = job.reply.send(result);
     }
 
     #[cfg(target_os = "linux")]

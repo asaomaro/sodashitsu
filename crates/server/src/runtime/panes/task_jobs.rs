@@ -51,6 +51,8 @@ impl State {
             .filter(|p| p.content.terminal().is_some())
             .cloned()
             .ok_or(Failure::Code(ErrorCode::TaskInternal))?;
+        let workspace = Self::workspace_for_pane(&change.document, pane.id)
+            .map_err(|error| rejected(job, error))?;
         let run = self.prepare_run().map_err(|error| rejected(job, error))?;
         job.creating(pane.id)
             .map_err(|error| rejected(job, error))?;
@@ -79,7 +81,8 @@ impl State {
         )
         .map_err(|_| Failure::Unknown)?;
         if publication.published {
-            self.slots.insert(pane.id, Slot::new(pane.clone()));
+            let slot = self.fresh_slot(pane.clone(), workspace);
+            self.slots.insert(pane.id, slot);
         }
         if publication.saved.effect == sodashitsu_persist::TargetEffect::Unknown {
             return Err(Failure::Unknown);

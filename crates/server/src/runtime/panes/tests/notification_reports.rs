@@ -40,6 +40,7 @@ async fn notification_hub_attests_only_the_current_pty_waiting_event() {
             target,
             connection: connection.clone(),
             session,
+            actor: None,
             expected,
             deadline: Instant::now() + Duration::from_secs(3),
             admission: std::sync::Arc::default(),

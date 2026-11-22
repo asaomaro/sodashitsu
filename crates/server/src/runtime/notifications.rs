@@ -1,14 +1,13 @@
 //! Shared decisions are serialized by their writer through actual settlement.
 use super::{
     Error, Result, agents,
-    lifecycle::{Clients, ConnectionGrant, RunSendGate, Status},
+    lifecycle::{Clients, Status},
     panes::{Hub, NotificationRequest},
     storage::StateFiles,
 };
-use crate::auth::Secret;
 use serde_json::Value;
 use sodashitsu_protocol::notifications::{Decision, Snapshot};
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 use tokio::{
     sync::{Mutex, mpsc, oneshot, watch},
     task::JoinHandle,
@@ -108,21 +107,10 @@ impl Broker {
 
     pub(super) fn update(
         &self,
-        connection: ConnectionGrant,
-        session: Secret,
+        request: NotificationRequest,
         decision: Decision,
-        deadline: Instant,
-        admission: Arc<RunSendGate>,
     ) -> std::result::Result<oneshot::Receiver<Reply>, Failure> {
         let (reply, result) = oneshot::channel();
-        let request = NotificationRequest {
-            target: decision.target,
-            connection,
-            session,
-            expected: Some(decision.notice_id),
-            deadline,
-            admission,
-        };
         self.send
             .try_send(Update {
                 request,
@@ -208,6 +196,7 @@ pub(super) enum Point {
     AfterAdmission,
     AfterAttempt,
     BeforeCurrentPublication,
+    BeforeLiveCandidate,
 }
 
 #[cfg(test)]
@@ -215,7 +204,7 @@ type Pause = (oneshot::Sender<()>, oneshot::Receiver<()>);
 
 #[cfg(test)]
 #[derive(Default)]
-struct Gate(std::sync::Mutex<[Option<Pause>; 4]>);
+struct Gate(std::sync::Mutex<[Option<Pause>; 5]>);
 
 #[cfg(test)]
 impl Gate {

@@ -1371,22 +1371,45 @@ async fn actual_link_revocation_is_ordered_with_the_pty_body_and_blocks_enter() 
     b.finish().await;
 }
 
+async fn receive_notice_frame(
+    socket: &mut WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+    expected: impl Fn(&Value) -> bool,
+) -> Value {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let frame = socket.next().await.unwrap().unwrap();
+            let value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            if expected(&value) {
+                return value;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
     use crate::runtime::panes::{
         NotificationRequest, Operation as PaneOperation, PromptReadiness, PromptScope,
     };
+    use futures_util::SinkExt;
     use sodashitsu_protocol::{
         agent_report::{Engine, Event, InputActivity, SessionId, Source},
-        notifications::Target,
+        notifications::{
+            Target,
+            live::{CHANGED, SUBSCRIBE},
+        },
     };
     use sodashitsu_pty::InputWrite;
     use sodashitsu_tasks::operator::Location;
+    use tokio_tungstenite::tungstenite::Message;
 
     let a = AgentHttpFixture::new().await;
     let b = AgentHttpFixture::with_project().await;
     let caller = caller(&a);
-    let (_screen, grant) = screen(&a, &caller).await;
+    let (mut observer, grant) = screen(&a, &caller).await;
+    let (mut buffered, _) = screen(&a, &caller).await;
     let (link, mut peer) = attach(&b).await;
     let pin = a
         .server
@@ -1410,6 +1433,7 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
                 },
                 connection: grant.clone(),
                 session: secret.clone(),
+                actor: None,
                 expected: None,
                 deadline: std::time::Instant::now() + WAIT,
                 admission: std::sync::Arc::default(),
@@ -1525,6 +1549,27 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         .unwrap()
         .waiting
         .unwrap();
+    let broadcast_watch = id();
+    let subscribe =
+        |watch_id| {
+            Message::Text(json!({
+        "id":1,"method":SUBSCRIBE,"params":{"workspace_id":a.workspace,"watch_id":watch_id}
+    }).to_string().into())
+        };
+    observer.send(subscribe(broadcast_watch)).await.unwrap();
+    let live = receive_notice_frame(&mut observer, |value| value["id"] == 1).await;
+    assert_eq!(
+        live["result"]["notices"][0]["notice_id"],
+        json!(before_rejection.notice_id)
+    );
+    let (waiting, release_candidate) = a
+        .server
+        .shared
+        .notifications
+        .pause(crate::runtime::notifications::Point::BeforeLiveCandidate);
+    let previous_watch = id();
+    buffered.send(subscribe(previous_watch)).await.unwrap();
+    tokio::time::timeout(WAIT, waiting).await.unwrap().unwrap();
     let fixed = b"one tracked instruction\r";
     let pending = panes
         .submit_prompt(
@@ -1544,6 +1589,14 @@ async fn actual_prompt_pane_accepts_only_the_current_waiting_observation() {
         InputWrite::Written(fixed.len())
     );
     assert_eq!(notice().await.unwrap(), None);
+    let retired = receive_notice_frame(&mut observer, |value| value["event"] == CHANGED).await;
+    assert_eq!(retired["watch_id"], json!(broadcast_watch));
+    assert_eq!(retired["notices"], json!([]));
+    release_candidate.send(()).unwrap();
+    let refreshed = receive_notice_frame(&mut buffered, |value| value["id"] == 1).await;
+    assert_eq!(refreshed["result"]["watch_id"], json!(previous_watch));
+    assert_eq!(refreshed["result"]["notices"], json!([]));
+
     assert!(matches!(
         panes
             .submit_prompt(

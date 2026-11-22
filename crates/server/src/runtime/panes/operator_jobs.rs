@@ -487,7 +487,7 @@ impl State {
             }
         };
         if publication.published {
-            let mut slot = Slot::new(pane);
+            let mut slot = self.fresh_slot(pane, workspace_id);
             slot.operator_hold = Some(Arc::downgrade(job));
             if let (OperatorLaunch::Machine(machine), Some(capability)) =
                 (job.as_ref(), &run.capability)

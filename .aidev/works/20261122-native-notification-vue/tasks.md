@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC3
       `notification_live_subscribe` に正規のworkspaceとwatch UUIDを要求する。初回応答と変更イベントはworkspace、同じwatch、正規の単調revisionと現行通知行だけ。通知行に既存のTargetとNoticeを使い、別workspace、重複ペイン・通知ID、nil、既存の最大ペイン数の64件を超えた出力を拒否する。要求のnil・非正規UUID・追加キーを各々拒否し、両出力で別workspace、nil、重複ペインと重複通知ID、零revisionを拒否する。単体で各拒否と規定のJSON、64件の許可・65件の拒否を確認する。Rust側のrevisionは整数からのみ両出力の正規文字列を生成する。受信側の非正規表記はT3で検査する。
-- [ ] T2 · 認定Hub、現在の機器と管理WSへ結線する。
+- [x] T2 · 認定Hub、現在の機器と管理WSへ結線する。
       対象: `runtime/panes/{hub.rs,mod.rs,notifications.rs}`、`runtime/ws{.rs,/notifications.rs}` / 調査 R2
       依存: T1
       AC: AC1, AC2, AC3

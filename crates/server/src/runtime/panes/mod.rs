@@ -6,7 +6,9 @@ mod hub;
 #[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use notifications::{NotificationRequest, ObservedNotice};
+pub(in crate::runtime) use notifications::{
+    NotificationRequest, ObservedLiveNotices, ObservedNotice, WorkspaceChanges,
+};
 mod source;
 pub(super) use source::Source;
 #[cfg(test)]
@@ -240,6 +242,8 @@ enum Job {
     #[cfg(target_os = "linux")]
     Notification(notifications::Lookup),
     #[cfg(target_os = "linux")]
+    LiveNotices(notifications::LiveLookup),
+    #[cfg(target_os = "linux")]
     PromptRead(hub::prompt_input::Read),
     #[cfg(target_os = "linux")]
     PromptWrite(hub::prompt_input::Write),
@@ -385,6 +389,8 @@ pub(super) struct Hub {
     clients: Arc<Clients>,
     agents: Arc<super::agents::Context>,
     #[cfg(target_os = "linux")]
+    notice_changes: notifications::NoticeChanges,
+    #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
     preview_http: super::preview_http::Manager,
@@ -480,6 +486,8 @@ impl Hub {
         #[cfg(all(test, target_os = "linux"))]
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
+        #[cfg(target_os = "linux")]
+        let notice_changes = state.notice_changes.clone();
         #[cfg(not(target_os = "linux"))]
         drop(live);
         let future = hub::run(state, receive, live_jobs);
@@ -495,6 +503,8 @@ impl Hub {
             auth,
             clients,
             agents,
+            #[cfg(target_os = "linux")]
+            notice_changes,
             #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(all(test, target_os = "linux"))]

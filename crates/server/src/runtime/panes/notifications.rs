@@ -1,51 +1,111 @@
 //! The pane Hub attests to a live notification before its decision is stored.
-use super::{BindingScope, ConnectionGrant, Hub, Job};
+use super::{BindingScope, ConnectionGrant, Hub, Job, Source, owner::BindingRun};
 use crate::{
     auth::Secret,
-    runtime::{Error, agents, lifecycle::RunSendGate},
+    runtime::{Error, agents, bridge::realm::WeakActor, lifecycle::RunSendGate},
 };
 use sodashitsu_agent_observation::Request;
-use sodashitsu_protocol::notifications::{Kind, Notice, Target};
+use sodashitsu_protocol::notifications::{Kind, Notice, Target, live::LiveNotice};
 use std::{
-    sync::{Arc, Weak},
+    collections::HashMap,
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
+const _: () =
+    assert!(sodashitsu_protocol::notifications::live::MAX_NOTICES == sodashitsu_domain::MAX_PANES);
+
 #[derive(Clone)]
-pub(super) struct WaitingNotice {
+pub(super) struct WaitingNotice(Arc<Waiting>);
+
+struct Waiting {
     notice: Notice,
     live: Arc<RunSendGate>,
+    retired: AtomicBool,
+    changes: WorkspaceChanges,
 }
 
 impl WaitingNotice {
-    pub(super) fn new() -> Option<Self> {
-        Some(Self {
+    fn new(changes: WorkspaceChanges) -> Option<Self> {
+        Some(Self(Arc::new(Waiting {
             notice: Notice {
                 notice_id: sodashitsu_domain::new_id().ok()?,
                 kind: Kind::Waiting,
             },
             live: Arc::default(),
-        })
+            retired: AtomicBool::new(false),
+            changes,
+        })))
     }
 
     pub(super) fn current(&self) -> Option<Notice> {
-        self.live.while_open(|| self.notice)
+        self.0.live.while_open(|| self.0.notice)
     }
 
     pub(super) fn retire(&self) {
-        self.live.close();
+        if !self.0.retired.swap(true, Ordering::AcqRel) {
+            self.0.live.close();
+            self.0.changes.advance();
+        }
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
+pub(super) struct NoticeChanges(Arc<Mutex<HashMap<Uuid, Weak<watch::Sender<Arc<RunSendGate>>>>>>);
+
+impl NoticeChanges {
+    pub(super) fn workspace(&self, id: Uuid) -> WorkspaceChanges {
+        let mut workspaces = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(scope) = workspaces.get(&id).and_then(Weak::upgrade) {
+            return WorkspaceChanges(scope);
+        }
+        workspaces.retain(|_, scope| scope.strong_count() != 0);
+        let scope = Arc::new(watch::channel(Arc::default()).0);
+        workspaces.insert(id, Arc::downgrade(&scope));
+        WorkspaceChanges(scope)
+    }
+}
+
+#[derive(Clone)]
+pub(in crate::runtime) struct WorkspaceChanges(Arc<watch::Sender<Arc<RunSendGate>>>);
+
+impl WorkspaceChanges {
+    pub(in crate::runtime) fn subscribe(&self) -> watch::Receiver<Arc<RunSendGate>> {
+        self.0.subscribe()
+    }
+
+    pub(super) fn current(&self) -> Arc<RunSendGate> {
+        self.0.borrow().clone()
+    }
+
+    fn advance(&self) {
+        self.0.send_modify(|generation| {
+            generation.close();
+            *generation = Arc::default();
+        });
+    }
+}
+
 pub(super) struct NoticeState {
     waiting: Option<WaitingNotice>,
     empty: Option<Arc<RunSendGate>>,
+    changes: WorkspaceChanges,
 }
 
 impl NoticeState {
+    pub(super) fn new(changes: WorkspaceChanges) -> Self {
+        Self {
+            waiting: None,
+            empty: None,
+            changes,
+        }
+    }
+
     pub(super) fn begin_waiting(&mut self) {
         if self
             .waiting
@@ -55,11 +115,12 @@ impl NoticeState {
         {
             return;
         }
-        if let Some(waiting) = WaitingNotice::new() {
+        if let Some(waiting) = WaitingNotice::new(self.changes.clone()) {
             if let Some(empty) = self.empty.take() {
                 empty.close();
             }
             self.waiting = Some(waiting);
+            self.changes.advance();
         }
     }
 
@@ -77,7 +138,7 @@ impl NoticeState {
         if let Some(waiting) = &self.waiting
             && let Some(notice) = waiting.current()
         {
-            return (Some(notice), Arc::downgrade(&waiting.live));
+            return (Some(notice), Arc::downgrade(&waiting.0.live));
         }
         (
             None,
@@ -91,6 +152,7 @@ pub(in crate::runtime) struct ObservedNotice {
     pub generation: Weak<RunSendGate>,
     pub scope: BindingScope,
     pub connection: ConnectionGrant,
+    pub actor: Option<WeakActor>,
     pub deadline: Instant,
 }
 
@@ -98,6 +160,7 @@ pub(in crate::runtime) struct NotificationRequest {
     pub target: Target,
     pub connection: ConnectionGrant,
     pub session: Secret,
+    pub actor: Option<WeakActor>,
     pub expected: Option<Uuid>,
     pub deadline: Instant,
     pub admission: Arc<RunSendGate>,
@@ -107,13 +170,111 @@ pub(super) struct Lookup {
     pub(super) target: Target,
     pub(super) scope: BindingScope,
     pub(super) connection: ConnectionGrant,
+    pub(super) actor: Option<WeakActor>,
     pub(super) expected: Option<Uuid>,
     pub(super) deadline: Instant,
     pub(super) admission: Arc<RunSendGate>,
     pub(super) reply: oneshot::Sender<agents::Result<ObservedNotice>>,
 }
 
+pub(super) struct LiveLookup {
+    pub(super) workspace: Uuid,
+    pub(super) connection: ConnectionGrant,
+    pub(super) admission: Arc<RunSendGate>,
+    pub(super) deadline: Instant,
+    pub(super) reply: oneshot::Sender<agents::Result<ObservedLiveNotices>>,
+}
+
+pub(in crate::runtime) struct ObservedLiveNotices {
+    pub rows: Vec<LiveNotice>,
+    pub(super) runs: Vec<BindingRun>,
+    pub(super) notices: Vec<WaitingNotice>,
+    pub(super) document: Arc<sodashitsu_domain::SessionDocument>,
+    pub(super) revision: u64,
+    pub(super) changes: Arc<RunSendGate>,
+    pub(super) source: Source,
+    pub(super) connection: ConnectionGrant,
+    pub(super) admission: Arc<RunSendGate>,
+    pub(super) deadline: Instant,
+}
+
+impl ObservedLiveNotices {
+    pub(in crate::runtime) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn connection_id(&self) -> Uuid {
+        self.connection.id()
+    }
+
+    pub(in crate::runtime) fn publish<T>(
+        &self,
+        actor: Option<&WeakActor>,
+        effect: impl FnOnce() -> T,
+    ) -> agents::Result<T> {
+        self.source
+            .with_version(&self.document, self.revision, || {
+                self.connection
+                    .publish_with_attachment(actor, || {
+                        let _admitted = self
+                            .admission
+                            .lock_open()
+                            .ok_or(agents::Failure::Cancelled)?;
+                        let _runs = self
+                            .runs
+                            .iter()
+                            .map(BindingRun::lock_current)
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or(agents::Failure::Changed)?;
+                        let _notices = self
+                            .notices
+                            .iter()
+                            .map(|notice| notice.0.live.lock_open())
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or(agents::Failure::Changed)?;
+                        let _changes = self.changes.lock_open().ok_or(agents::Failure::Changed)?;
+                        if Instant::now() >= self.deadline {
+                            return Err(agents::Failure::Cancelled);
+                        }
+                        Ok(effect())
+                    })
+                    .map_err(agents::runtime)?
+            })
+            .map_err(agents::runtime)?
+    }
+}
+
 impl Hub {
+    pub(in crate::runtime) fn notice_changes(&self, workspace: Uuid) -> WorkspaceChanges {
+        self.notice_changes.workspace(workspace)
+    }
+
+    pub(in crate::runtime) fn live_notices(
+        &self,
+        workspace: Uuid,
+        connection: ConnectionGrant,
+        admission: Arc<RunSendGate>,
+        deadline: Instant,
+    ) -> agents::Result<oneshot::Receiver<agents::Result<ObservedLiveNotices>>> {
+        if !connection.belongs_to(&self.clients) {
+            return Err(agents::Failure::Unauthorized);
+        }
+        connection.check().map_err(agents::runtime)?;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::LiveNotices(LiveLookup {
+                workspace,
+                connection,
+                admission,
+                deadline,
+                reply,
+            }))
+            .map_err(super::queue_error)
+            .map_err(agents::runtime)?;
+        Ok(receive)
+    }
+
     pub(in crate::runtime) async fn notification(
         &self,
         request: NotificationRequest,
@@ -122,11 +283,20 @@ impl Hub {
             target,
             connection,
             session,
+            actor,
             expected,
             deadline,
             admission,
         } = request;
-        if !connection.is_normal_for(&self.clients) {
+        let qualified = match &actor {
+            Some(actor) => {
+                connection.belongs_to(&self.clients)
+                    && actor.owns_terminal_session(&session)
+                    && actor.current()
+            }
+            None => connection.is_normal_for(&self.clients),
+        };
+        if !qualified {
             return Err(agents::Failure::Unauthorized);
         }
         if Instant::now() >= deadline {
@@ -146,6 +316,7 @@ impl Hub {
                 target,
                 scope,
                 connection,
+                actor,
                 expected,
                 deadline,
                 admission,
