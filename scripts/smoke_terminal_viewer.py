@@ -208,6 +208,8 @@ class ConfirmationGate:
 
 
 class ManagementHandler(socketserver.BaseRequestHandler):
+    http_keep_alive = True
+
     def handle(self):
         local = self.request
         origin = self.server.origin
@@ -237,6 +239,9 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                     elif name == b"origin":
                         line = b"Origin: " + origin.geturl().encode()
                     rewritten.append(line)
+                if not websocket and not self.http_keep_alive:
+                    rewritten = [line for line in rewritten if not line.lower().startswith(b"connection:")]
+                    rewritten.append(b"Connection: close")
                 upstream.sendall(b"\r\n".join([start, *rewritten, b"", bytes(body)]))
                 self.relay(local, upstream, websocket, bytearray(body), status_gate)
         except OSError:

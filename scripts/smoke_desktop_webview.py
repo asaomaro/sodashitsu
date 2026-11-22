@@ -16,6 +16,7 @@ from smoke_agent_conversation import login
 from smoke_agent_extra_detection import output, pane_status, terminal_view, with_socket
 import smoke_machine_ssh as fixture
 from smoke_terminal_clipboard import x11
+from smoke_terminal_viewer import ManagementHandler, ManagementTap
 from smoke_web_preview_registration import pane
 
 WINDOW = "操舵室 WebView"
@@ -83,6 +84,34 @@ def window(binary, url):
             if child.poll() is None:
                 child.terminate()
                 child.wait(timeout=5)
+
+
+class WebViewTrace(ManagementHandler):
+    http_keep_alive = False
+
+    def relay(self, local, upstream, websocket, requests, status_gate):
+        closed = threading.Event() if websocket else None
+        if closed is not None:
+            self.server.browser_sockets.append(closed)
+        try:
+            super().relay(local, upstream, websocket, requests, status_gate)
+        finally:
+            if closed is not None:
+                closed.set()
+
+
+@contextmanager
+def trace_browser(origin):
+    with ManagementTap(origin) as tap:
+        tap.RequestHandlerClass = WebViewTrace
+        tap.browser_sockets = []
+        listener = threading.Thread(target=tap.serve_forever, daemon=True)
+        listener.start()
+        try:
+            yield tap
+        finally:
+            tap.shutdown()
+            listener.join(timeout=5)
 
 
 def processes_of(parent):
@@ -163,25 +192,32 @@ def real_vue(soda, desktop, screen, root, stack):
     server, url, token = stack.enter_context(fixture.server(root / "state", server_env, project))
     _, target = pane(stack, url, token, project)
     other_session = login(url, token)
+    observer = with_socket(url, other_session)
+    stack.callback(observer.socket.close)
+    trace = stack.enter_context(trace_browser(url))
 
-    with window(desktop, url) as first:
+    with window(desktop, trace.url) as first:
         current = connect(screen, first, token)
         physical_type("pwd\n", current[TERMINAL], click=True)
         visible_terminal_line(screen, first, str(project))
         terminal_output(url, other_session, target, str(project))
+        output(observer, target, "echo ws-before-close\r")
+        visible_terminal_line(screen, first, "ws-before-close")
+        assert len(trace.browser_sockets) == 1 and not trace.browser_sockets[0].is_set()
         close(screen, first)
+        assert trace.browser_sockets[0].wait(3), "closed WebView retained its management WebSocket"
 
     assert server.poll() is None
     assert pane_status(url, other_session, target["pane_id"])["run_id"] == target["run_id"]
-    observer = with_socket(url, other_session)
-    stack.callback(observer.socket.close)
     output(observer, target, "echo pty-alive\r")
     terminal_output(url, other_session, target, "pty-alive")
-    with window(desktop, url) as reopened:
+    with window(desktop, trace.url) as reopened:
         screen.observe(reopened.pid, WINDOW, TOKEN, "ログイン", absent=(ENTRY,))
         connect(screen, reopened, token)
         visible_terminal_line(screen, reopened, "pty-alive")
+        assert len(trace.browser_sockets) == 2 and not trace.browser_sockets[1].is_set()
         close(screen, reopened)
+        assert trace.browser_sockets[1].wait(3), "reopened WebView retained its management WebSocket"
     assert pane_status(url, other_session, target["pane_id"])["run_id"] == target["run_id"]
     print("ok GTK WebView runs ordinary Vue login and real PTY keys, then releases WebKit while the server and PTY continue")
 
@@ -223,9 +259,13 @@ def policies(desktop, screen):
                   f'<a href="{escape(other)}/cross">Other origin</a>'
                   '<a href="/redirect">Redirect to other origin</a>'
                   '<a href="/popup" target="_blank">Open new window</a>'
+                  '<h3 id="action">No activation</h3>'
                   '<h2 id="bridge"></h2>'
                   '<script>document.querySelector("#bridge").textContent=typeof window.ipc === "undefined"'
-                  '?"No native bridge":"Unexpected native bridge";</script>')
+                  '?"No native bridge":"Unexpected native bridge";'
+                  'for(const link of document.querySelectorAll("a")){link.addEventListener("click",()=>{'
+                  'document.querySelector("#action").textContent="Activated "+link.textContent;});}'
+                  '</script>')
 
         def route(path):
             if path == "/redirect":
@@ -239,6 +279,7 @@ def policies(desktop, screen):
             for name in ("Other origin", "Redirect to other origin", "Open new window"):
                 visible = screen.observe(child.pid, "Same origin loaded", name)
                 physical_type("\n", visible[name])
+                screen.observe(child.pid, "Activated " + name)
                 if name == "Redirect to other origin":
                     fixture.until(lambda: "/redirect" in requests)
                 end = time.monotonic() + 0.25
