@@ -32,3 +32,21 @@ Timeout: 2500ms
 ## 外部worktreeでの配布検証
 
 `dbbae1c9` でクライアント107件、Rustモデル候補6件とワイヤ3件、実Chromium・OpenSSHと従来の専用要約経路を確認した。書式とクリーン状態を含むスモーク3本が通過した（`/tmp/soda-native-summary-vue-fixed-dbbae1c9.log`）。旧キャッシュの回収を修正した `6a532d54` でも外部のリリースビルドと実ブラウザー、従来の専用要約、書式、クリーン状態の5本が通過した（`/tmp/soda-native-summary-vue-fixed-6a532d54.log`）。通常の同じ管理WSで専用生成がまだ稼働中でも、新しい報告の購読に応答するRust試験が通過した（`/tmp/soda-native-summary-vue-held-cache-rust.log`）。
+
+## フォーカスと推論設定の再確認
+
+前候補は、要約中に作業先を選んだ後に選択先の操作へフォーカスが残らず、試験の述語が失敗した（`/tmp/soda-native-summary-vue-focus-negative.log`）。独立した試行では、既に保存された推論 `high` に対して現在のモデルが `medium` だけを返すと、選び直しの案内が無かった（`/tmp/soda-native-summary-vue-effort-negative.log`）。
+
+```text
+Expected: true
+Received: false
+- Timeout 5000ms exceeded while waiting on the predicate
+```
+
+```text
+Locator: getByRole('dialog', { name: '会話の要約' }).getByText('現在のモデルから推論設定を選び直してください。')
+Expected: visible
+Timeout: 5000ms
+```
+
+修正候補 `10baf885` では、移動先のフォーカスを維持し、前の保存値を画面に表示して生成と保存を止め、対応する推論を選んだ後の実行を確認した。外部のクリーンなworktreeで型検査・Vitest107件、リリースビルド、実Chromium・OpenSSH、クリーン状態のスモーク4本が通過した（`/tmp/soda-native-summary-vue-fixed-10baf885.log`）。
