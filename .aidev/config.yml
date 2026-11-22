@@ -15,6 +15,7 @@ smokeCommands:
   - ./scripts/smoke --launch
   - ./scripts/smoke --terminal
   - ./scripts/smoke --tui-terminal-view
+  - ./scripts/smoke --tui-terminal-input
   - ./scripts/smoke --server
   - ./scripts/smoke --extensions
   - ./scripts/smoke --web

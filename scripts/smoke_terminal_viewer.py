@@ -78,16 +78,19 @@ OUTER = r"""IFS= read -r ready
 if [ -n "$6" ]; then
     printf '\033[?1049h'
 fi
+if [ -n "$9" ]; then
+    printf '\033[?2004h'
+fi
 printf '\033[2J\033[HOUTER_BASELINE\033[3;5H\033[?25l'
 if [ -n "$5" ]; then
-    "$1" tui --url "$2" --pane "$3" <"$5" >"$5" &
+    "$1" tui ${8:+"$8"} --url "$2" --pane "$3" <"$5" >"$5" &
     viewer=$!
 else
     exec 3<&0
     if [ -n "$7" ]; then
-        "$1" tui --url "$2" --pane "$3" <&3 2>"$7" &
+        "$1" tui ${8:+"$8"} --url "$2" --pane "$3" <&3 2>"$7" &
     else
-        "$1" tui --url "$2" --pane "$3" <&3 &
+        "$1" tui ${8:+"$8"} --url "$2" --pane "$3" <&3 &
     fi
     viewer=$!
     exec 3<&-
@@ -120,20 +123,51 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.gate = CommitGate(marker, cut, suppress_following)
         return self.gate
 
+    def hold_input_reply(self, cut=False):
+        assert self.gate is None
+        self.gate = InputReplyGate(self.commands, cut)
+        return self.gate
+
     def acked(self, gate):
         return any(command.get("method") == "pane_ack" and
                    command["params"]["sequence"] == gate.sequence for command in self.commands)
 
 
-class CommitGate:
-    def __init__(self, marker, cut, suppress_following):
-        self.marker = marker
+class FrameGate:
+    block_following = True
+
+    def __init__(self, cut, suppress_following):
         self.cut = cut
         self.suppress_following = suppress_following
-        self.sequence = None
         self.held = threading.Event()
         self.release = threading.Event()
         self.sent = threading.Event()
+
+
+class CommitGate(FrameGate):
+    def __init__(self, marker, cut, suppress_following):
+        super().__init__(cut, suppress_following)
+        self.marker = marker
+        self.sequence = None
+
+    def takes(self, packet):
+        if packet.get("event") == "terminal_rows":
+            if any(self.marker in row["text"] for row in packet["rows"]):
+                self.sequence = packet["sequence"]
+        return packet.get("event") == "terminal_commit" and packet["sequence"] == self.sequence
+
+
+class InputReplyGate(FrameGate):
+    block_following = False
+
+    def __init__(self, requests, cut):
+        super().__init__(cut, False)
+        self.requests = requests
+        self.first = len(requests)
+
+    def takes(self, packet):
+        return any(request.get("method") == "pane_input" and request["id"] == packet.get("id")
+                   for request in self.requests[self.first:])
 
 
 class ManagementHandler(socketserver.BaseRequestHandler):
@@ -180,7 +214,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                 gate.sent.set()
                 skip_upstream = gate.suppress_following
                 held = None if skip_upstream else self.forward(local, frames)
-            readers = [local] if held or skip_upstream else [local, upstream]
+            readers = [local] if skip_upstream or held and held[0].block_following else [local, upstream]
             ready, _, _ = select.select(readers, [], [], 0.025 if held else 8)
             if not ready and not held:
                 return
@@ -206,7 +240,10 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         local.sendall(frames[:end])
                         del frames[:end]
                         header_sent = True
-                    held = self.forward(local, frames)
+                    next_held = self.forward(local, frames)
+                    if next_held:
+                        assert held is None
+                        held = next_held
 
     def forward(self, local, frames):
         before = bytes(frames)
@@ -214,10 +251,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
         for packet in buffered_text_frames(frames):
             end = len(before) - len(frames)
             gate = self.server.gate
-            if gate and packet.get("event") == "terminal_rows":
-                if any(gate.marker in row["text"] for row in packet["rows"]):
-                    gate.sequence = packet["sequence"]
-            if gate and packet.get("event") == "terminal_commit" and packet["sequence"] == gate.sequence:
+            if gate and gate.takes(packet):
                 self.server.gate = None
                 gate.held.set()
                 return gate, before[offset:end]
@@ -281,7 +315,7 @@ class Outer:
 
 
 @contextmanager
-def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log=""):
+def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False):
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -290,7 +324,9 @@ def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate
                 "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C.UTF-8",
                 "SODA_SESSION": query_session(cookie),
             }
-            os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", soda, url, pane, str(pid_path), alternate_tty, "1" if initial_alternate else "", str(stderr_log)], environment)
+            os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", soda, url, pane,
+                                 str(pid_path), alternate_tty, "1" if initial_alternate else "",
+                                 str(stderr_log), "--input" if interactive else "", "1" if initial_paste else ""], environment)
         finally:
             os._exit(127)
     try:
