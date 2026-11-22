@@ -31,6 +31,8 @@ mod notifications;
 mod preview;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use preview::LocalRpc as PreviewLocalRpc;
+#[cfg(target_os = "linux")]
+pub(super) use preview::controller::Controller as PreviewController;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use preview::managed::{
     ManagedRun as ManagedPreviewRun, Pauses as ManagedPreviewPauses,

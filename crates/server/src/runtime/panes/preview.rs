@@ -111,6 +111,10 @@ pub(in crate::runtime) struct ManagedViewer {
 }
 
 impl ManagedViewer {
+    pub(in crate::runtime) fn id(&self) -> Uuid {
+        self.id
+    }
+
     pub(in crate::runtime) fn owner(&self) -> &super::ConnectionGrant {
         &self.owner.grant
     }

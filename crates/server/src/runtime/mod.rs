@@ -164,6 +164,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     notifications: Arc<notifications::Broker>,
     #[cfg(target_os = "linux")]
+    preview_controller: Arc<ws::PreviewController>,
+    #[cfg(target_os = "linux")]
     schedules: schedules::Broker,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
@@ -408,6 +410,8 @@ impl Server {
             questions,
             #[cfg(target_os = "linux")]
             notifications,
+            #[cfg(target_os = "linux")]
+            preview_controller: Arc::default(),
             #[cfg(target_os = "linux")]
             schedules,
             auth,

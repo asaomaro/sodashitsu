@@ -22,6 +22,7 @@ use tokio::sync::oneshot;
 
 const DEADLINE: Duration = Duration::from_secs(4);
 
+pub(super) mod controller;
 mod local;
 pub(super) mod managed;
 #[cfg(test)]

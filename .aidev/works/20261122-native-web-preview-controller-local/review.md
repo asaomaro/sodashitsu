@@ -104,3 +104,10 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1103 filtered ou
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+### T3
+
+- R1 must。Locatorの `.localhost` 名から実ポートを取り出し、確認の実IPv4待受へ接続するように試験を直した。失敗時の原ログは `/tmp/soda-native-preview-controller-t3-retirement-rerun.log`。
+- R1 should。八つの実ヘルパーを開始し、実転送TCP待受がまだ開いている回収中に、九件目を有効な証明付きで送って枠超過を確認した。物理回収と停止の完了後に同じ証明で開始できた。
+
+R2の残指摘は0件。表の枠・期限・再利用の4件、実リスナーと表示取消・リース閉鎖の4件が成功した。ログは `/tmp/soda-native-preview-controller-t3-table-r2.log` と `/tmp/soda-native-preview-controller-t3-physical-r2.log`。通常管理WSへの公開はT4。

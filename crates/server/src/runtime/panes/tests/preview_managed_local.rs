@@ -21,6 +21,236 @@ mod e2e;
 
 const WAIT: Duration = Duration::from_secs(3);
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_controller_joins_direct_starts_and_physically_retires_only_the_stopped_owner() {
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let controller = shared.preview_controller.clone();
+    let secret = f.secret();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut independent = Socket::open(&f, &f.cookie).await;
+    let (id, owner, _) = grant_viewer(&f, &mut viewer, secret.clone()).await;
+    let (other_id, other, _) = grant_viewer(&f, &mut independent, secret).await;
+    let view = shared
+        .panes
+        .managed_preview_viewer(id, owner.clone())
+        .await
+        .unwrap();
+    let other_view = shared
+        .panes
+        .managed_preview_viewer(other_id, other.clone())
+        .await
+        .unwrap();
+
+    let probe = controller.probe(id, view.clone()).await.unwrap();
+    let other_probe = controller
+        .probe(other_id, other_view.clone())
+        .await
+        .unwrap();
+    let address = |origin: &str| -> SocketAddr {
+        let port = origin.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
+        SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+    };
+    let first_address = address(probe.value.origin());
+    let second_address = address(other_probe.value.origin());
+    assert_eq!(first_address.ip(), Ipv4Addr::LOCALHOST);
+    assert!(TcpStream::connect(first_address).await.is_ok());
+    assert!(TcpStream::connect(second_address).await.is_ok());
+
+    let before = shared.clients.count();
+    let (first, duplicate) = timeout(WAIT, async {
+        tokio::join!(
+            controller.start(shared.clone(), caller.clone(), id, view.clone(), true, None),
+            controller.start(shared.clone(), caller, id, view.clone(), true, None),
+        )
+    })
+    .await
+    .unwrap();
+    let first = first.unwrap();
+    let duplicate = duplicate.unwrap();
+    assert!(first.publish(|| ()).is_ok() && duplicate.publish(|| ()).is_ok());
+    assert_eq!(shared.clients.count(), before + 1);
+
+    controller.owner_left(owner.id());
+    let stopped = timeout(WAIT, controller.stop(owner.id(), id))
+        .await
+        .unwrap();
+    assert!(stopped.is_ok() || matches!(stopped, Err(crate::runtime::agents::Failure::NotFound)));
+    assert!(first.publish(|| ()).is_err() && duplicate.publish(|| ()).is_err());
+    assert!(probe.publish(|| ()).is_err());
+    assert_eq!(shared.clients.count(), before);
+    assert_eq!(
+        TcpStream::connect(first_address).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    assert!(TcpStream::connect(second_address).await.is_ok());
+    assert!(other_probe.publish(|| ()).is_ok());
+
+    timeout(WAIT, controller.drain()).await.unwrap().unwrap();
+    assert_eq!(
+        TcpStream::connect(second_address).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    assert!(controller.probe(other_id, other_view).await.is_err());
+    viewer.close().await;
+    independent.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_controller_keeps_capacity_until_the_actual_helper_listener_exits() {
+    use sodashitsu_preview_helper::test_support::ListenerPause;
+    use sodashitsu_protocol::web_preview::probe::Proof;
+    use std::net::Ipv4Addr;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        sync::oneshot,
+    };
+
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let controller = shared.preview_controller.clone();
+    let secret = f.secret();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut requester = Socket::open(&f, &f.cookie).await;
+    let mut views = Vec::new();
+    for _ in 0..9 {
+        let (id, owner, _) = grant_viewer(&f, &mut viewer, secret.clone()).await;
+        views.push((
+            id,
+            shared
+                .panes
+                .managed_preview_viewer(id, owner)
+                .await
+                .unwrap(),
+        ));
+    }
+    let (reached, closing) = oneshot::channel();
+    let (release, resume) = oneshot::channel();
+    let (first_id, first) = &views[0];
+    controller.pause_helper(
+        *first_id,
+        ManagedPreviewPauses {
+            listener: Some(ListenerPause {
+                reached,
+                release: resume,
+            }),
+            before_ready: None,
+        },
+    );
+    for (id, view) in &views[..8] {
+        timeout(
+            WAIT,
+            controller.start(
+                shared.clone(),
+                caller.clone(),
+                *id,
+                view.clone(),
+                true,
+                None,
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let target = Target {
+        workspace_id: f.workspace,
+        pane_id: f.pane,
+        run_id: f.run,
+    };
+    let request = prepare_app(
+        &mut requester,
+        target,
+        *first_id,
+        upstream.local_addr().unwrap().port(),
+    )
+    .await;
+    let endpoint = wait_offer(&mut viewer, *first_id, request).await;
+    let bound = (Ipv4Addr::LOCALHOST, offer_port(&endpoint));
+    assert!(TcpStream::connect(bound).await.is_ok());
+
+    let (next_id, next) = &views[8];
+    let probe = controller.probe(*next_id, next.clone()).await.unwrap();
+    let host = probe.value.origin().strip_prefix("http://").unwrap();
+    let port = host.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
+    let mut browser = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    browser
+        .write_all(format!("GET /probe HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut body = String::new();
+    timeout(WAIT, browser.read_to_string(&mut body))
+        .await
+        .unwrap()
+        .unwrap();
+    let object = body
+        .split_once("parent.postMessage(")
+        .unwrap()
+        .1
+        .split_once("},")
+        .unwrap()
+        .0;
+    let payload: Value = serde_json::from_str(&format!("{object}}}")).unwrap();
+    let proof = || Proof::parse(json!({"id":payload["id"],"secret":payload["secret"]})).unwrap();
+
+    let retiring = tokio::spawn({
+        let controller = controller.clone();
+        let (owner, id) = (first.owner().id(), *first_id);
+        async move { controller.stop(owner, id).await }
+    });
+    timeout(WAIT, closing).await.unwrap().unwrap();
+    assert!(!retiring.is_finished());
+    assert!(TcpStream::connect(bound).await.is_ok());
+    assert!(matches!(
+        controller
+            .start(
+                shared.clone(),
+                caller.clone(),
+                *next_id,
+                next.clone(),
+                false,
+                Some(proof())
+            )
+            .await,
+        Err(crate::runtime::agents::Failure::Busy)
+    ));
+
+    release.send(()).unwrap();
+    timeout(WAIT, retiring).await.unwrap().unwrap().unwrap();
+    assert_eq!(
+        TcpStream::connect(bound).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    let started = timeout(
+        WAIT,
+        controller.start(
+            shared.clone(),
+            caller,
+            *next_id,
+            next.clone(),
+            false,
+            Some(proof()),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(started.publish(|| ()).is_ok());
+    viewer.close().await;
+    requester.close().await;
+    f.finish().await;
+}
+
 async fn connect(
     f: &AgentHttpFixture,
     viewer: &mut Socket,
