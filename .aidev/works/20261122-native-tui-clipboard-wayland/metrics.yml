@@ -18,3 +18,14 @@ events:
   - { ts: 2026-11-22T17:06:08Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 0 } }
   - { ts: 2026-11-22T17:06:19Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
   - { ts: 2026-11-22T17:07:22Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 1 } }
+  - { ts: 2026-11-22T17:07:55Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-22T17:08:27Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-22T17:08:27Z, phase: coding, event: approved, metrics: { tasks_done: 2, unplanned_lookups: 0, task_checks: 1, task_check_findings: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-22T17:08:27Z, phase: test, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-22T17:10:13Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 8 } }
+  - { ts: 2026-11-22T17:10:49Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 3 } }
+  - { ts: 2026-11-22T17:11:57Z, phase: test, event: approved, metrics: { passed: 66, failed: 0 } }
+  - { ts: 2026-11-22T17:11:57Z, phase: review, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-22T17:11:57Z, phase: review, event: approved, metrics: { must: 0, should: 0, nit: 0, ac_total: 4, ac_covered: 4, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-22T17:11:57Z, phase: deliver, event: start }
+  - { ts: 2026-11-22T17:11:57Z, phase: deliver, event: approved, metrics: { files_changed: 4, insertions: 201, deletions: 62, remote: none } }
