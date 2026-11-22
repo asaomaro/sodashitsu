@@ -28,7 +28,10 @@ const live = () => !closed && socket() && props.current();
 const engineName = (kind: SummaryEngine) => kind === 'claude' ? 'Claude Code' : 'Codex';
 const availableEfforts = computed(() => catalog.value?.models.find(row => row.id === settings.value.model)?.efforts
   ?? summaryEfforts[settings.value.kind]);
+const unsupportedEffort = computed(() => settings.value.effort !== '' &&
+  !availableEfforts.value.includes(settings.value.effort));
 const validSelection = computed(() => {
+  if (unsupportedEffort.value) return false;
   try { summarySettings(settings.value); return true; } catch { return false; }
 });
 
@@ -105,7 +108,8 @@ async function subscribe(): Promise<void> {
 function sourceChanged(id: UUID): void {
   if (id === subscription && live()) void subscribe();
 }
-defineExpose({ sourceChanged });
+function ownsFocus(): boolean { return !!dialog.value?.contains(document.activeElement); }
+defineExpose({ sourceChanged, ownsFocus });
 
 async function queryModels(): Promise<void> {
   if (!live()) return;
@@ -255,6 +259,7 @@ onBeforeUnmount(() => {
         <label for="summary-effort">推論</label>
         <select id="summary-effort" v-model="settings.effort">
           <option value="">CLIの既定値</option>
+          <option v-if="unsupportedEffort" :value="settings.effort" disabled>{{ settings.effort }}（保存済み）</option>
           <option v-for="effort in availableEfforts" :key="effort" :value="effort">{{ effort }}</option>
         </select>
       </div>
@@ -263,6 +268,7 @@ onBeforeUnmount(() => {
         {{ catalog.source === 'cli' ? 'この機器のCLIから取得' : catalog.source === 'local-cache' ? 'この機器のローカルキャッシュ' : '候補を取得できませんでした' }}
         · {{ date(catalog.checked_at_ms) }}
       </p>
+      <p v-if="unsupportedEffort" role="status">現在のモデルから推論設定を選び直してください。</p>
       <p v-if="settingsProblem" role="status">{{ settingsProblem }}</p>
       <button type="button" class="quiet" :disabled="modelLoading" @click="queryModels">候補を再取得</button>
       <button type="button" :disabled="!validSelection" @click="saveSettings">設定を保存</button>

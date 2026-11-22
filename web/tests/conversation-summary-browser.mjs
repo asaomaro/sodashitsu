@@ -51,9 +51,16 @@ try {
   const opener = page.getByRole('button', { name: '会話の要約', exact: true });
   const dialog = page.getByRole('dialog', { name: '会話の要約' });
   const body = dialog.getByRole('textbox', { name: '保存済みの要約' });
-  const selectPane = async pane => {
-    await page.locator('.workspace-list button', { has: page.locator('small', { hasText: pane.slice(0, 8) }) }).click();
-    await expect(page.locator('.pane-surface[data-pane-id="' + pane + '"][data-active=true]')).toBeVisible();
+  const selectPane = async (pane, preserveFocus = false) => {
+    const choice = page.locator('.workspace-list button', { has: page.locator('small', { hasText: pane.slice(0, 8) }) });
+    const surface = page.locator('.pane-surface[data-pane-id="' + pane + '"][data-active=true]');
+    await choice.focus();
+    await choice.press('Enter');
+    await expect(surface).toBeVisible();
+    if (preserveFocus) await expect.poll(async () => (
+      await choice.evaluate(node => document.activeElement === node) ||
+      await surface.evaluate(node => node.contains(document.activeElement))
+    )).toBe(true);
   };
   const close = async () => {
     await page.keyboard.press('Escape');
@@ -121,7 +128,7 @@ try {
   await checkGone(retiringOnClose);
 
   const retiringOnPane = await hangA();
-  await selectPane(fixture.spare);
+  await selectPane(fixture.spare, true);
   await expect(dialog).not.toBeVisible();
   await checkGone(retiringOnPane);
   await selectPane(fixture.aTarget.pane_id);
@@ -137,6 +144,8 @@ try {
   await expect(bPane).toBeVisible();
   await expect(dialog).not.toBeVisible();
   await checkGone(retiringOnMachine);
+  await page.evaluate(machine => localStorage.setItem('sodashitsu.summary.settings.' + machine,
+    JSON.stringify({ kind: 'claude', model: 'fixture-model-B', effort: 'high' })), fixture.machine);
   await open();
   assert.equal(await body.count(), 0);
   assert.deepEqual(await invocationRows(fixture.b), []);
@@ -146,10 +155,15 @@ try {
   await expect(dialog.getByText('この機器のCLIから取得', { exact: false })).toBeVisible();
   await expect(dialog.locator('datalist option')).toHaveAttribute('value', 'fixture-model-B');
   assert.equal((await readFile(join(fixture.b, 'model-queries'), 'utf8')).trim(), 'initialize');
+  await expect(dialog.getByText('現在のモデルから推論設定を選び直してください。')).toBeVisible();
+  await expect(dialog.getByLabel('推論', { exact: true })).toHaveValue('high');
+  await expect(dialog.getByRole('button', { name: '要約を作成' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '設定を保存' })).toBeDisabled();
   const inputBefore = messages.filter(row => row.method === 'pane_input').length;
   await page.evaluate(() => navigator.clipboard.writeText('fixture-model-B'));
   const model = dialog.getByLabel('モデル', { exact: true });
   await model.focus();
+  await model.press('Control+a');
   await model.press('Control+v');
   await expect(model).toHaveValue('fixture-model-B');
   await dialog.getByLabel('推論', { exact: true }).selectOption('medium');

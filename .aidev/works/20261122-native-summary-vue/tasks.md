@@ -20,7 +20,7 @@
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       通常送信列の受付と生成待機を分け、長い生成中に端末とpingを許す。対象の購読世代、接続、機器、候補取得を相関させる。要約をテキストで表示し、初回・差分・再作成、失敗時の旧本文、古さ、部分、取消、キーボード・フォーカスを扱う。疑似WSで遅れた結果、世代変更、150秒と最後の回収の境界を確認する。[調査 F1–F4](research.md)
       仮想時刻で150秒の表示と取消を観測し、元応答が来る時と来ない時を分ける。後者は5秒後の元WS終了と保留IDの回収まで観測する。
-- [ ] T4 · 配布Vueと実OpenSSHで要約パネルの操作を受け入れる。
+- [x] T4 · 配布Vueと実OpenSSHで要約パネルの操作を受け入れる。
       対象: `web/tests/` のChromiumシナリオ、`scripts/smoke_agent_conversation.py`、`scripts/smoke`
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

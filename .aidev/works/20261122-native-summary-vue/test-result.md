@@ -28,3 +28,7 @@ Timeout: 2500ms
 ## 旧応答と読取り上限
 
 修正後の実Chromium・OpenSSHでは、旧キャッシュの成功応答を保留したまま新しい報告を表示できた。成功応答を同じ表示WSで遅れて渡す場合と、実SSH切断後に旧表示WSから渡す場合を分け、新しい会話の本文が入れ替わらないことを確認した。110,000文字を含む実記録を要約し、モデル入力に先頭があり末尾が無いことと、画面の部分要約表示を確認した（`/tmp/soda-native-summary-vue-browser-r7.log`）。
+
+## 外部worktreeでの配布検証
+
+`dbbae1c9` でクライアント107件、Rustモデル候補6件とワイヤ3件、実Chromium・OpenSSHと従来の専用要約経路を確認した。書式とクリーン状態を含むスモーク3本が通過した（`/tmp/soda-native-summary-vue-fixed-dbbae1c9.log`）。旧キャッシュの回収を修正した `6a532d54` でも外部のリリースビルドと実ブラウザー、従来の専用要約、書式、クリーン状態の5本が通過した（`/tmp/soda-native-summary-vue-fixed-6a532d54.log`）。通常の同じ管理WSで専用生成がまだ稼働中でも、新しい報告の購読に応答するRust試験が通過した（`/tmp/soda-native-summary-vue-held-cache-rust.log`）。

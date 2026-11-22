@@ -222,17 +222,24 @@ function currentSummary(owner: SummaryOwner): boolean {
     owner.pane.workspace_id === current.value?.workspace.id &&
     owner.pane.pane_id === selected.value && owner.pane.run_id === status.value?.run_id;
 }
-async function closeSummary(): Promise<void> {
+async function closeSummary(explicit = true): Promise<void> {
   const owner = summaryOwner.value;
   if (!owner) return;
+  const active = document.activeElement, restoreFocus = explicit || summaryView.value?.ownsFocus();
   summaryOwner.value = undefined;
   await nextTick();
-  if (!ready.value) return;
-  if (owner.pane.pane_id === selected.value && usable(summaryOpener.value ?? null)) summaryOpener.value?.focus();
+  if (!restoreFocus || !ready.value || (document.activeElement !== active && document.activeElement !== document.body)) return;
+  if (owner.pane.pane_id === selected.value && usable(summaryOpener.value ?? null)) {
+    summaryOpener.value?.focus();
+    return;
+  }
+  const selectedPane = selected.value && document.getElementById(`layout-${selected.value}`);
+  const paneControl = selectedPane ? selectedPane.querySelector<HTMLButtonElement>('.pane-heading button') : null;
+  if (usable(paneControl)) paneControl.focus();
   else focusUI();
 }
 watch(() => !!summaryOwner.value && !currentSummary(summaryOwner.value), expired => {
-  if (expired) void closeSummary();
+  if (expired) void closeSummary(false);
 }, { flush: 'sync' });
 
 watch([() => current.value?.workspace.id ?? null, ready], ([workspace, connected]) => {
