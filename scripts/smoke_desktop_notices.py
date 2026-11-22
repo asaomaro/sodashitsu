@@ -7,9 +7,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+from uuid import UUID
 
 from desktop_accessibility import Screen, WINDOW
-from native_ws import buffered_text_frames
+from native_ws import buffered_frames, buffered_text_frames
 from smoke_agent_conversation import login
 from smoke_agent_extra_detection import output, pane_status, with_socket
 import smoke_machine_ssh as fixture
@@ -36,6 +38,27 @@ class HoldSharedReply(FrameGate):
         return packet.get("id") == 2 and "result" in packet
 
 
+class ClientFrames:
+    def __init__(self, stream, pongs):
+        self.stream = stream
+        self.received = bytearray()
+        self.pongs = pongs
+
+    def fileno(self):
+        return self.stream.fileno()
+
+    def recv(self, size):
+        chunk = self.stream.recv(size)
+        self.received.extend(chunk)
+        for opcode, data in buffered_frames(self.received):
+            if opcode == 10:
+                self.pongs.add(data)
+        return chunk
+
+    def sendall(self, data):
+        self.stream.sendall(data)
+
+
 class NoticeRelay(ManagementHandler):
     def relay(self, local, upstream, websocket, requests, status_gate):
         assert websocket
@@ -44,7 +67,8 @@ class NoticeRelay(ManagementHandler):
         try:
             if len(self.server.connections) == 1:
                 assert self.server.allow_first.wait(5), "test did not release the first welcome"
-            super().relay(local, upstream, websocket, requests, status_gate)
+            client = ClientFrames(local, self.server.pongs)
+            super().relay(client, upstream, websocket, requests, status_gate)
         finally:
             closed.set()
 
@@ -57,7 +81,10 @@ class NoticeRelay(ManagementHandler):
         forwarded = bytearray(pending[:len(pending) - len(frames)])
         for packet in buffered_text_frames(forwarded):
             if packet.get("id") == 1 and "result" in packet:
-                self.server.live_replies.append(packet["result"])
+                watch = UUID(packet["result"]["watch_id"]).bytes
+                self.server.live_replies.append(watch)
+                # Matching Pong fences consumption of the preceding live reply.
+                local.sendall(bytes([0x89, len(watch)]) + watch)
         return result
 
 
@@ -68,6 +95,7 @@ def relay(origin):
         tap.RequestHandlerClass = NoticeRelay
         tap.connections = []
         tap.live_replies = []
+        tap.pongs = set()
         tap.allow_first = threading.Event()
         listener = threading.Thread(target=tap.serve_forever, daemon=True)
         listener.start()
@@ -77,6 +105,17 @@ def relay(origin):
             tap.allow_first.set()
             tap.shutdown()
             listener.join(timeout=5)
+
+
+def observe_partial(screen, child, tap, number, *old_rows):
+    fixture.until(lambda: len(tap.live_replies) == number and tap.live_replies[-1] in tap.pongs)
+    end = time.monotonic() + 0.25
+    while time.monotonic() < end:
+        names = screen.tree(child.pid)
+        assert CONNECTING in names, f"GTK published before shared reply: {list(names)!r}"
+        assert not any(name.startswith(("入力待ち ", "先送り ")) for name in names if name), list(names)
+        assert all(row not in names for row in old_rows), list(names)
+        time.sleep(0.015)
 
 
 def cut(trace):
@@ -143,8 +182,7 @@ def main(soda, cli, desktop):
             assert all(observer_cookie.split("=", 1)[1] not in name for name in frame if name)
             watch_server.allow_first.set()
             assert first_shared.held.wait(4), "missing first shared subscription result"
-            fixture.until(lambda: len(watch_server.live_replies) == 1)
-            screen.observe(child.pid, WINDOW, CONNECTING, absent=(EMPTY, ONE, "先送り 0件"))
+            observe_partial(screen, child, watch_server, 1)
             first_shared.release.set()
             screen.observe(child.pid, WINDOW, EMPTY)
             assert len(watch_server.connections) == 1
@@ -167,9 +205,7 @@ def main(soda, cli, desktop):
             cut(previous)
             screen.observe(child.pid, LOST, absent=(row(selected), row(unselected), "先送り 0件"))
             assert reconnect_shared.held.wait(4), "missing replacement shared subscription result"
-            fixture.until(lambda: len(watch_server.live_replies) == 2)
-            screen.observe(child.pid, CONNECTING,
-                           absent=(EMPTY, ONE, row(selected), row(unselected), "先送り 0件"))
+            observe_partial(screen, child, watch_server, 2, row(selected), row(unselected))
             reconnect_shared.release.set()
             screen.observe(child.pid, ONE, row(selected), absent=(row(unselected),))
             assert len(watch_server.connections) == 2

@@ -2,8 +2,8 @@
 import base64, hashlib, json, secrets, socket, struct, urllib.parse
 
 
-def buffered_text_frames(buffer, maximum=4 * 1024 * 1024 + 8192):
- """Consume complete text frames from the isolated bridge trace."""
+def buffered_frames(buffer, maximum=4 * 1024 * 1024 + 8192):
+ """Consume complete frames from an isolated test connection."""
  while len(buffer) >= 2:
   opcode, mask, size = buffer[0] & 15, bool(buffer[1] & 128), buffer[1] & 127
   start = 2
@@ -16,12 +16,18 @@ def buffered_text_frames(buffer, maximum=4 * 1024 * 1024 + 8192):
   assert size <= maximum
   if len(buffer) < content + size:
    return
-  data = bytes(buffer[content:content + size]) if opcode == 1 else None
-  if data is not None and mask:
+  data = bytes(buffer[content:content + size])
+  if mask:
    key = buffer[start:content]
    data = bytes(byte ^ key[index % 4] for index, byte in enumerate(data))
   del buffer[:content + size]
-  if data is not None:
+  yield opcode, data
+
+
+def buffered_text_frames(buffer, maximum=4 * 1024 * 1024 + 8192):
+ """Consume complete text frames from the isolated bridge trace."""
+ for opcode, data in buffered_frames(buffer, maximum):
+  if opcode == 1:
    yield json.loads(data)
 
 class WebSocket:
