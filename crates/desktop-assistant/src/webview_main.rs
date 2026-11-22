@@ -10,7 +10,11 @@ mod linux {
     use std::{ffi::OsString, net::IpAddr, process::ExitCode, rc::Rc};
     use url::{Host, Url};
     use uuid::Uuid;
-    use wry::{NewWindowResponse, PermissionResponse, WebViewBuilder, WebViewBuilderExtUnix};
+    use webkit2gtk::{InputMethodContextExt, WebViewExt};
+    use wry::{
+        NewWindowResponse, PermissionResponse, WebViewBuilder, WebViewBuilderExtUnix,
+        WebViewExtUnix,
+    };
 
     const USAGE: &str = "Usage: soda-desktop-webview --url http://IP:PORT [--workspace UUID --pane UUID --run UUID]";
 
@@ -128,6 +132,10 @@ mod linux {
                 .with_devtools(false)
                 .build_gtk(&content)?,
         );
+        // Let the existing terminal receive the full native composition lifecycle.
+        if let Some(input_method) = view.webview().input_method_context() {
+            input_method.set_enable_preedit(true);
+        }
 
         let close = gtk::Button::with_label("閉じる");
         close.set_halign(gtk::Align::End);

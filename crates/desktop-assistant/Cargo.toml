@@ -18,7 +18,7 @@ uuid.workspace = true
 
 [features]
 native-ui = ["dep:gtk"]
-native-webview = ["dep:base64", "dep:gtk", "dep:sodashitsu-tui", "dep:url", "dep:wry"]
+native-webview = ["dep:base64", "dep:gtk", "dep:sodashitsu-tui", "dep:url", "dep:webkit2gtk", "dep:wry"]
 
 [[bin]]
 name = "soda-desktop-assistant"
@@ -35,4 +35,5 @@ base64 = { version = "=0.22.1", optional = true }
 gtk = { version = "=0.18.2", optional = true }
 sodashitsu-tui = { path = "../tui", optional = true }
 url = { version = "=2.5.8", optional = true }
+webkit2gtk = { version = "=2.0.2", optional = true }
 wry = { version = "=0.57.2", default-features = false, features = ["os-webview"], optional = true }
