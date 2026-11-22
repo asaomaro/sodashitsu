@@ -11,8 +11,8 @@ pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
 #[cfg(target_os = "linux")]
 pub use source::{
-    NativeHistory, NativePresence, NativeTarget, ResumeRecord, Sources, rewrite_verified_transfer,
-    verify_archived_transfer, verify_transfer,
+    NativeHistory, NativePresence, NativeTarget, ResumeRecord, Sources, SummaryInput,
+    rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
 };
 
 use serde_json::Value;

@@ -2,7 +2,7 @@
 
 会話Reader、専用レコード、作業と権限、配布検証の順に進める。既存プロトコルの振る舞いを支えるReader、保存、権限を扱うT1〜T3は独立点検を行い、T4は横断点検に含める。各タスクを検証後にローカルコミットする。
 
-- [ ] T1 · 既存Readerで要約用の記録範囲を用意する。
+- [x] T1 · 既存Readerで要約用の記録範囲を用意する。
       対象: `crates/agent-usage/src/{conversation.rs,source/conversation.rs,source/summary.rs}` と既存会話試験 / 調査 F2、F4、F5・A1
       依存: なし
       AC: AC1, AC2

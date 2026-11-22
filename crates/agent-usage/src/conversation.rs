@@ -25,6 +25,7 @@ pub struct PageContent {
     pub end: u64,
     pub more: bool,
     pub partial: bool,
+    pub(crate) history_incomplete: bool,
 }
 
 pub(crate) fn text_at_limit(text: &str, limit: usize) -> (&str, bool) {
@@ -148,6 +149,17 @@ pub fn page<E>(
     session: &SessionId,
     size: u64,
     offset: u64,
+    read_exact: impl FnMut(u64, usize) -> Result<Vec<u8>, E>,
+) -> Result<PageContent, E> {
+    page_with_scan_limit(engine, session, size, offset, SCAN_BYTES, read_exact)
+}
+
+pub(crate) fn page_with_scan_limit<E>(
+    engine: ReportedEngine,
+    session: &SessionId,
+    size: u64,
+    offset: u64,
+    long_record_bytes: u64,
     mut read_exact: impl FnMut(u64, usize) -> Result<Vec<u8>, E>,
 ) -> Result<PageContent, E> {
     let bytes = read_exact(offset, size.saturating_sub(offset).min(WINDOW) as usize)?;
@@ -156,6 +168,7 @@ pub fn page<E>(
         end: offset,
         more: false,
         partial: false,
+        history_incomplete: false,
     };
     let mut encoded = 0;
     for raw in bytes.split_inclusive(|byte| *byte == b'\n') {
@@ -171,9 +184,11 @@ pub fn page<E>(
                 encoded += additional;
                 result.messages.push(message);
                 result.partial |= shortened;
+                result.history_incomplete |= shortened;
             }
         } else {
             result.partial = true;
+            result.history_incomplete = true;
         }
         result.end += raw.len() as u64;
         if result.messages.len() == MESSAGE_COUNT {
@@ -185,7 +200,7 @@ pub fn page<E>(
     if result.end == offset && window_end < size {
         // The first record extends beyond a whole window. Scan for its
         // newline using one window of memory and a fixed total I/O budget.
-        let limit = size.min(offset + SCAN_BYTES);
+        let limit = size.min(offset.saturating_add(long_record_bytes));
         let mut cursor = window_end;
         drop(bytes);
         result.partial = true;
@@ -193,6 +208,7 @@ pub fn page<E>(
             let part = read_exact(cursor, (limit - cursor).min(WINDOW) as usize)?;
             if let Some(index) = part.iter().position(|byte| *byte == b'\n') {
                 result.end = cursor + index as u64 + 1;
+                result.history_incomplete = true;
                 result.more = result.end < size
                     && !unfinished_at_eof(cursor + part.len() as u64, size, &part[index + 1..]);
                 break;

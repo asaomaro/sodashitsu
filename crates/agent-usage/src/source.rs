@@ -7,10 +7,12 @@ mod copilot_usage;
 mod export;
 mod history;
 mod native_history;
+mod summary;
 
 pub use export::{rewrite_verified_transfer, verify_archived_transfer, verify_transfer};
 pub use history::ResumeRecord;
 pub use native_history::{NativeHistory, NativePresence, NativeTarget};
+pub use summary::SummaryInput;
 
 use crate::READ_BYTES;
 use sodashitsu_persist::{
