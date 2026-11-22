@@ -14,7 +14,7 @@
       AC: AC1, AC2, AC3
       既定、ID、64〜512、実描画、GTKの閉鎖を通常のCLIから使えるようにする。
 
-- [ ] T3 · 実GTKの描画と独立した終了を検証する。
+- [x] T3 · 実GTKの描画と独立した終了を検証する。
       対象: `scripts/smoke`、X11隔離試験、`docs/desktop-assistant.md`。
       依存: T1, T2
       AC: AC1, AC2, AC3

@@ -1,8 +1,20 @@
-# Linuxでエージェントの待機通知を見る
-
-認証済みのローカル操舵室から、指定したワークスペースで入力を待っているエージェントをLinuxのネイティブウィンドウに表示します。行にはペインと現在の端末実行の短縮IDが出ます。「入力待ち 0件」は、現在の待機を取得して該当する行が無かった状態です。切断や認証の失敗時は接続状態を表示します。
+# Linuxのデスクトップアシスタント
 
 LinuxでGTK 3の開発ライブラリを用意し、`cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui` でビルドします。実行先にはGTK 3の実行ライブラリが必要です。
+
+## 立ち絵を表示する
+
+`soda-desktop-assistant portrait` で女性船長を表示します。男性船長は `captain-male`、女性船長は `captain-female`、ロボット船長は `captain-robot`、操舵室アイコンは `sodashitsu-icon` を指定します。アイコンのSVG表示にはGdkPixbufのSVGローダーが必要です。
+
+```sh
+soda-desktop-assistant portrait --character captain-robot --size 192
+```
+
+大きさは立ち絵の長辺で64〜512、既定値は192です。立ち絵だけの窓はサーバーや認証なしで起動でき、「閉じる」で終了します。
+
+## エージェントの待機通知を見る
+
+認証済みのローカル操舵室から、指定したワークスペースで入力を待っているエージェントをLinuxのネイティブウィンドウに表示します。行にはペインと現在の端末実行の短縮IDが出ます。「入力待ち 0件」は、現在の待機を取得して該当する行が無かった状態です。切断や認証の失敗時は接続状態を表示します。
 
 ローカルサーバのURLとワークスペースUUIDを指定します。起動する環境には `soda_rust_session` の値を `SODA_SESSION` として渡してください。
 
