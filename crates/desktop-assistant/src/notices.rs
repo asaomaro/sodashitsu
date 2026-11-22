@@ -9,7 +9,7 @@ use sodashitsu_management_client::{
 use sodashitsu_protocol::{
     json as wire,
     notifications::{
-        LIMITS,
+        self, LIMITS, Snapshot as Decisions, Status,
         live::{self, Selection, Snapshot},
     },
     pane_invocation::parse_id,
@@ -27,12 +27,16 @@ const WRITE_TIME: Duration = Duration::from_secs(3);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const MAX_RETRY: Duration = Duration::from_secs(30);
-const SUBSCRIBE_ID: u32 = 1;
+const LIVE_ID: u32 = 1;
+const DECISIONS_ID: u32 = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum View {
     Connecting,
-    Connected(Vec<Row>),
+    Connected {
+        waiting: Vec<Row>,
+        deferred: Vec<Row>,
+    },
     Disconnected,
     AuthorizationRequired,
 }
@@ -139,7 +143,7 @@ async fn open(
     endpoint: Loopback,
     session: &str,
     workspace_id: Uuid,
-) -> Result<(WebSocket, Snapshot), Error> {
+) -> Result<(WebSocket, Feed), Error> {
     before_deadline(Instant::now() + OPEN_TIME, async {
         let mut socket = endpoint.open(session).await?;
         let welcome = wire::parse(read_text(&mut socket).await?.as_bytes(), LIMITS)
@@ -160,7 +164,7 @@ async fn open(
             &mut socket,
             Message::Text(
                 json!({
-                    "id": SUBSCRIBE_ID,
+                    "id": LIVE_ID,
                     "method": live::SUBSCRIBE,
                     "params": selection,
                 })
@@ -169,28 +173,32 @@ async fn open(
             ),
         )
         .await?;
-        let snapshot = loop {
+        send(
+            &mut socket,
+            Message::Text(
+                json!({
+                    "id": DECISIONS_ID,
+                    "method": notifications::SUBSCRIBE,
+                    "params": {},
+                })
+                .to_string()
+                .into(),
+            ),
+        )
+        .await?;
+        let mut feed = Feed::new(selection);
+        while !feed.ready() {
             let text = read_text(&mut socket).await?;
-            match packet(&text)? {
-                Packet::Subscribed(snapshot) => break snapshot,
-                Packet::Changed(_) | Packet::Other => {}
-            }
-        };
-        if snapshot.selection() != selection {
-            return Err(Error::Protocol);
+            feed.apply(packet(&text)?)?;
         }
-        Ok((socket, snapshot))
+        Ok((socket, feed))
     })
     .await
     .ok_or(Error::Transport)?
 }
 
-async fn receive(
-    socket: &mut WebSocket,
-    mut snapshot: Snapshot,
-    updates: &watch::Sender<Update>,
-) -> Error {
-    updates.send_replace(view(&snapshot).into());
+async fn receive(socket: &mut WebSocket, mut feed: Feed, updates: &watch::Sender<Update>) -> Error {
+    updates.send_replace(feed.view().into());
     let mut ticker = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut ping = 0u64;
@@ -209,16 +217,12 @@ async fn receive(
                 waiting = true;
             }
             frame = socket.next() => match frame {
-                Some(Ok(Message::Text(text))) => match packet(&text) {
-                    Ok(Packet::Changed(next)) => {
-                        if same_newer_snapshot(&snapshot, &next) {
-                            updates.send_replace(view(&next).into());
-                            snapshot = next;
-                        }
+                Some(Ok(Message::Text(text))) => {
+                    match packet(&text).and_then(|packet| feed.apply(packet)) {
+                        Ok(true) => { updates.send_replace(feed.view().into()); }
+                        Ok(false) => {}
+                        Err(error) => return error,
                     }
-                    Ok(Packet::Other) => {}
-                    Ok(Packet::Subscribed(_)) => return Error::Protocol,
-                    Err(error) => return error,
                 },
                 Some(Ok(Message::Pong(bytes))) => {
                     if bytes.as_ref() == ping.to_be_bytes() {
@@ -237,26 +241,95 @@ async fn receive(
     }
 }
 
-fn same_newer_snapshot(current: &Snapshot, next: &Snapshot) -> bool {
-    next.selection() == current.selection() && next.revision() > current.revision()
+struct Feed {
+    selection: Selection,
+    live: Option<Snapshot>,
+    decisions: Option<Decisions>,
 }
 
-fn view(snapshot: &Snapshot) -> View {
-    View::Connected(
-        snapshot
-            .notices()
-            .iter()
-            .map(|row| Row {
-                pane_id: row.target.pane_id,
-                run_id: row.target.run_id,
-            })
-            .collect(),
-    )
+impl Feed {
+    fn new(selection: Selection) -> Self {
+        Self {
+            selection,
+            live: None,
+            decisions: None,
+        }
+    }
+
+    fn ready(&self) -> bool {
+        self.live.is_some() && self.decisions.is_some()
+    }
+
+    fn apply(&mut self, packet: Packet) -> Result<bool, Error> {
+        match packet {
+            Packet::LiveReply(snapshot) => {
+                if self.live.is_some() || snapshot.selection() != self.selection {
+                    return Err(Error::Protocol);
+                }
+                self.live = Some(snapshot);
+            }
+            Packet::DecisionsReply(snapshot) => {
+                if self.decisions.is_some() {
+                    return Err(Error::Protocol);
+                }
+                self.decisions = Some(snapshot);
+            }
+            Packet::LiveChanged(snapshot) => {
+                if snapshot.selection() != self.selection
+                    || !self
+                        .live
+                        .as_ref()
+                        .is_some_and(|current| snapshot.revision() > current.revision())
+                {
+                    return Ok(false);
+                }
+                self.live = Some(snapshot);
+            }
+            Packet::DecisionsChanged(snapshot) => {
+                if !self
+                    .decisions
+                    .as_ref()
+                    .is_some_and(|current| snapshot.revision() > current.revision())
+                {
+                    return Ok(false);
+                }
+                self.decisions = Some(snapshot);
+            }
+            Packet::Other => return Ok(false),
+        }
+        Ok(self.ready())
+    }
+
+    fn view(&self) -> View {
+        match (&self.live, &self.decisions) {
+            (Some(live), Some(decisions)) => view(live, decisions),
+            _ => View::Connecting,
+        }
+    }
+}
+
+fn view(live: &Snapshot, decisions: &Decisions) -> View {
+    let mut waiting = Vec::new();
+    let mut deferred = Vec::new();
+    for notice in live.notices() {
+        let row = Row {
+            pane_id: notice.target.pane_id,
+            run_id: notice.target.run_id,
+        };
+        match decisions.decision_for(*notice) {
+            None => waiting.push(row),
+            Some(Status::Deferred) => deferred.push(row),
+            Some(Status::Resolved) => {}
+        }
+    }
+    View::Connected { waiting, deferred }
 }
 
 enum Packet {
-    Subscribed(Snapshot),
-    Changed(Snapshot),
+    LiveReply(Snapshot),
+    DecisionsReply(Decisions),
+    LiveChanged(Snapshot),
+    DecisionsChanged(Decisions),
     Other,
 }
 
@@ -269,17 +342,26 @@ fn packet(text: &str) -> Result<Packet, Error> {
     }
     let header: Header<'_> = serde_json::from_str(text).map_err(|_| Error::Protocol)?;
     if let Some(event) = header.event {
-        if event != live::CHANGED {
-            return Ok(Packet::Other);
-        }
-        let event = wire::parse(text.as_bytes(), LIMITS).map_err(|_| Error::Protocol)?;
-        return Snapshot::parse(event, true)
-            .map(Packet::Changed)
-            .map_err(|_| Error::Protocol);
+        return match event {
+            live::CHANGED => {
+                let value = wire::parse(text.as_bytes(), LIMITS).map_err(|_| Error::Protocol)?;
+                Snapshot::parse(value, true)
+                    .map(Packet::LiveChanged)
+                    .map_err(|_| Error::Protocol)
+            }
+            notifications::CHANGED => {
+                let value = wire::parse(text.as_bytes(), LIMITS).map_err(|_| Error::Protocol)?;
+                Decisions::read_event(value)
+                    .map(Packet::DecisionsChanged)
+                    .map_err(|_| Error::Protocol)
+            }
+            _ => Ok(Packet::Other),
+        };
     }
-    if header.id != Some(SUBSCRIBE_ID) {
-        return Err(Error::Protocol);
-    }
+    let id = header
+        .id
+        .filter(|id| matches!(*id, LIVE_ID | DECISIONS_ID))
+        .ok_or(Error::Protocol)?;
     let Value::Object(mut reply) =
         wire::parse(text.as_bytes(), LIMITS).map_err(|_| Error::Protocol)?
     else {
@@ -290,9 +372,15 @@ fn packet(text: &str) -> Result<Packet, Error> {
         return Err(Error::Protocol);
     }
     if let Some(result) = reply.remove("result") {
-        return Snapshot::parse(result, false)
-            .map(Packet::Subscribed)
-            .map_err(|_| Error::Protocol);
+        return if id == LIVE_ID {
+            Snapshot::parse(result, false)
+                .map(Packet::LiveReply)
+                .map_err(|_| Error::Protocol)
+        } else {
+            Decisions::read_state(result)
+                .map(Packet::DecisionsReply)
+                .map_err(|_| Error::Protocol)
+        };
     }
     if reply.get("error").and_then(|err| err["code"].as_str()) == Some("authentication_required") {
         return Err(Error::Unauthorized);
@@ -363,9 +451,15 @@ mod tests {
         let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
         let mut request: Value = serde_json::from_str(&request).unwrap();
         assert_eq!(request["method"], live::SUBSCRIBE);
-        assert_eq!(request["id"], SUBSCRIBE_ID);
+        assert_eq!(request["id"], LIVE_ID);
         let selection = Selection::parse(request["params"].take()).unwrap();
         assert_eq!(selection.workspace_id, WORKSPACE);
+        let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        let request: Value = serde_json::from_str(&request).unwrap();
+        assert_eq!(
+            request,
+            json!({"id":DECISIONS_ID,"method":notifications::SUBSCRIBE,"params":{}})
+        );
         (socket, selection)
     }
 
@@ -392,6 +486,10 @@ mod tests {
             }],
         )
         .unwrap()
+    }
+
+    async fn shared_reply(peer: &mut Peer, shared: &Decisions) {
+        server_send(peer, json!({"id":DECISIONS_ID,"result":shared.state(500)})).await;
     }
 
     async fn observe(receive: &mut watch::Receiver<Update>, expected: View) {
@@ -421,13 +519,10 @@ mod tests {
             let (stop, cancelled) = oneshot::channel();
             let worker = tokio::spawn(follow(endpoint, SESSION, WORKSPACE, updates, cancelled));
             let (mut first, watch) = peer(&listener).await;
+            shared_reply(&mut first, &Decisions::default()).await;
             let initial = snapshot(watch, 2, 10);
-            server_send(
-                &mut first,
-                json!({"id":SUBSCRIBE_ID,"result":initial.state()}),
-            )
-            .await;
-            observe(&mut display, view(&initial)).await;
+            server_send(&mut first, json!({"id":LIVE_ID,"result":initial.state()})).await;
+            observe(&mut display, view(&initial, &Decisions::default())).await;
             server_send(&mut first, snapshot(watch, 1, 11).event()).await;
             let wrong = Selection {
                 watch_id: Uuid::from_u128(33),
@@ -435,10 +530,10 @@ mod tests {
             };
             server_send(&mut first, snapshot(wrong, 3, 12).event()).await;
             inspection_fence(&mut first).await;
-            assert_eq!(display.borrow().view, view(&initial));
+            assert_eq!(display.borrow().view, view(&initial, &Decisions::default()));
             let latest = snapshot(watch, 3, 13);
             server_send(&mut first, latest.event()).await;
-            observe(&mut display, view(&latest)).await;
+            observe(&mut display, view(&latest, &Decisions::default())).await;
             drop(first);
             let clearing = display
                 .wait_for(|update| update.view == View::Disconnected)
@@ -455,21 +550,105 @@ mod tests {
             clearing.rendered();
 
             let (mut second, next_watch) = peer(&listener).await;
+            shared_reply(&mut second, &Decisions::default()).await;
             assert_ne!(next_watch.watch_id, watch.watch_id);
             let current = snapshot(next_watch, 1, 14);
-            server_send(
-                &mut second,
-                json!({"id":SUBSCRIBE_ID,"result":current.state()}),
-            )
-            .await;
-            observe(&mut display, view(&current)).await;
+            server_send(&mut second, json!({"id":LIVE_ID,"result":current.state()})).await;
+            observe(&mut display, view(&current, &Decisions::default())).await;
             server_send(&mut second, snapshot(watch, u64::MAX, 15).event()).await;
             inspection_fence(&mut second).await;
-            assert_eq!(display.borrow().view, view(&current));
+            assert_eq!(display.borrow().view, view(&current, &Decisions::default()));
 
             stop.send(()).unwrap();
             worker.await.unwrap();
             assert!(!matches!(second.next().await, Some(Ok(Message::Text(_)))));
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_window_waits_for_both_feeds_and_matches_only_current_decisions() {
+        timeout(Duration::from_secs(5), async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint =
+                Loopback::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let (updates, mut display) = watch::channel(Update::connecting());
+            let (stop, cancelled) = oneshot::channel();
+            let worker = tokio::spawn(follow(endpoint, SESSION, WORKSPACE, updates, cancelled));
+            let (mut connection, watch) = peer(&listener).await;
+            let initial = snapshot(watch, 1, 10);
+            server_send(
+                &mut connection,
+                json!({"id":LIVE_ID,"result":initial.state()}),
+            )
+            .await;
+            let latest = snapshot(watch, 2, 20);
+            server_send(&mut connection, latest.event()).await;
+            inspection_fence(&mut connection).await;
+            assert_eq!(display.borrow().view, View::Connecting);
+
+            let notice = latest.notices()[0];
+            let (deferred, _) = Decisions::default()
+                .updated(
+                    notifications::Decision {
+                        target: notice.target,
+                        notice_id: notice.notice.notice_id,
+                        status: Status::Deferred,
+                    },
+                    notice.notice,
+                    100,
+                )
+                .unwrap();
+            shared_reply(&mut connection, &deferred).await;
+            let row = Row {
+                pane_id: notice.target.pane_id,
+                run_id: notice.target.run_id,
+            };
+            let postponed = View::Connected {
+                waiting: vec![],
+                deferred: vec![row],
+            };
+            observe(&mut display, postponed.clone()).await;
+            server_send(&mut connection, Decisions::default().event(500)).await;
+            inspection_fence(&mut connection).await;
+            assert_eq!(display.borrow().view, postponed);
+
+            let (resolved, _) = deferred
+                .updated(
+                    notifications::Decision {
+                        target: notice.target,
+                        notice_id: notice.notice.notice_id,
+                        status: Status::Resolved,
+                    },
+                    notice.notice,
+                    200,
+                )
+                .unwrap();
+            server_send(&mut connection, resolved.event(500)).await;
+            observe(
+                &mut display,
+                View::Connected {
+                    waiting: vec![],
+                    deferred: vec![],
+                },
+            )
+            .await;
+
+            let mut newer = notice;
+            newer.notice.notice_id = Uuid::from_u128(4999);
+            let next = Snapshot::new(watch, 3, vec![newer]).unwrap();
+            server_send(&mut connection, next.event()).await;
+            observe(
+                &mut display,
+                View::Connected {
+                    waiting: vec![row],
+                    deferred: vec![],
+                },
+            )
+            .await;
+            stop.send(()).unwrap();
+            worker.await.unwrap();
         })
         .await
         .unwrap();

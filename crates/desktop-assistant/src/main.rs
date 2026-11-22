@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use gtk::{glib, prelude::*};
-    use sodashitsu_desktop_assistant::notices::{self, Update, View};
+    use sodashitsu_desktop_assistant::notices::{self, Row, Update, View};
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
     use sodashitsu_protocol::pane_invocation::parse_id;
     use std::process::ExitCode;
@@ -172,24 +172,30 @@ mod linux {
             View::Connecting => "接続中".to_owned(),
             View::Disconnected => "接続が切断されました".to_owned(),
             View::AuthorizationRequired => "認証が必要です".to_owned(),
-            View::Connected(rows) => {
-                for row in rows {
-                    let pane = row.pane_id.as_hyphenated().to_string();
-                    let run = row.run_id.as_hyphenated().to_string();
-                    let label = gtk::Label::new(Some(&format!(
-                        "ペイン {}  実行 {}",
-                        &pane[..8],
-                        &run[..8]
-                    )));
-                    label.set_xalign(0.0);
-                    label.set_margin_top(6);
-                    label.set_margin_bottom(6);
-                    list.add(&label);
-                }
-                format!("入力待ち {}件", rows.len())
+            View::Connected { waiting, deferred } => {
+                add_rows(list, waiting);
+                let heading = gtk::Label::new(Some(&format!("先送り {}件", deferred.len())));
+                heading.set_xalign(0.0);
+                heading.set_margin_top(12);
+                list.add(&heading);
+                add_rows(list, deferred);
+                format!("入力待ち {}件", waiting.len())
             }
         });
         list.show_all();
+    }
+
+    fn add_rows(list: &gtk::ListBox, rows: &[Row]) {
+        for row in rows {
+            let pane = row.pane_id.as_hyphenated().to_string();
+            let run = row.run_id.as_hyphenated().to_string();
+            let label =
+                gtk::Label::new(Some(&format!("ペイン {}  実行 {}", &pane[..8], &run[..8])));
+            label.set_xalign(0.0);
+            label.set_margin_top(6);
+            label.set_margin_bottom(6);
+            list.add(&label);
+        }
     }
 }
 
