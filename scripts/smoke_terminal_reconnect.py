@@ -1,11 +1,15 @@
 """Cut the ordinary TUI WebSocket while both real PTYs stay open."""
 from contextlib import ExitStack, contextmanager
+import fcntl
 import os
 from pathlib import Path
 import select
+import signal
 import socket
+import struct
 import sys
 import tempfile
+import termios
 import threading
 import time
 
@@ -172,6 +176,39 @@ def exit_while_confirming(soda, tap, target, cookie, root):
     print("ok a replacement projection timed out behind the real confirmation gate without drawing or ACK", flush=True)
 
 
+def split_key_during_cut(soda, tap, target, cookie, root, received):
+    pid_path = root / "split-key.pid"
+    with view(soda, tap, target, cookie, pid_path, interactive=True) as (terminal, attrs, baseline):
+        start = len(tap.commands)
+        current = received.read_bytes()
+        pid = int(pid_path.read_text())
+        process = Path(f"/proc/{pid}")
+        descriptor = os.open(process / "fd/0", os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+        partial = "日".encode()[:2]
+
+        def in_kernel():
+            return struct.unpack("i", fcntl.ioctl(descriptor, termios.FIONREAD, bytes(4)))[0]
+
+        try:
+            os.kill(pid, signal.SIGSTOP)
+            try:
+                fixture.until(lambda: "\nState:\tT " in (process / "status").read_text())
+                assert os.write(terminal.fd, partial) == len(partial)
+                fixture.until(lambda: in_kernel() == len(partial))
+            finally:
+                os.kill(pid, signal.SIGCONT)
+            fixture.until(lambda: in_kernel() == 0)
+        finally:
+            os.close(descriptor)
+
+        tap.disconnect_viewer()
+        end = restored(terminal, baseline, attrs, 1, owned=True)
+        assert b"management connection closed or unavailable" in terminal.data[end:]
+        assert WAITING not in terminal.data[baseline:end]
+        assert received.read_bytes() == current and not requests(tap, start)
+    print("ok cutting the socket with an unfinished physical UTF-8 key restored the surrounding terminal", flush=True)
+
+
 def logout_during_reconnect(soda, tap, target, cookie, root, url):
     with view(soda, tap, target, cookie, root / "logout.pid") as (terminal, attrs, baseline):
         checked = tap.hold_status(target[0])
@@ -234,6 +271,7 @@ def main(soda):
         exit_while_disconnected(soda, tap, target, login(url, token), root, timeout=False)
         exit_while_disconnected(soda, tap, target, login(url, token), root, timeout=True)
         exit_while_confirming(soda, tap, target, login(url, token), root)
+        split_key_during_cut(soda, tap, target, login(url, token), root, received)
         logout_during_reconnect(soda, tap, target, login(url, token), root, url)
         run_replaced_during_reconnect(soda, tap, target, login(url, token), root, url, operator, supervisor)
 

@@ -26,6 +26,30 @@ fn key(bytes: &[u8]) -> Action {
 }
 
 #[test]
+fn a_split_paste_opener_or_utf8_key_is_unfinished_input() {
+    let now = Instant::now();
+    let mut decoder = Decoder::default();
+    assert!(decoder.feed(b"\x1b[20", true, now).is_empty());
+    assert!(decoder.input_unfinished());
+    assert!(decoder.feed(b"0~body", true, now).is_empty());
+    assert!(decoder.input_unfinished());
+    assert_eq!(
+        decoder.feed(b"\x1b[201~", true, now),
+        [Action::Paste(b"body".to_vec())]
+    );
+    assert!(!decoder.input_unfinished());
+
+    let key_bytes = "日".as_bytes();
+    assert!(decoder.feed(&key_bytes[..2], true, now).is_empty());
+    assert!(decoder.input_unfinished());
+    assert_eq!(decoder.feed(&key_bytes[2..], true, now), [key(key_bytes)]);
+    assert!(!decoder.input_unfinished());
+
+    assert!(decoder.feed(b"\x1b[20", false, now).is_empty());
+    assert!(!decoder.input_unfinished());
+}
+
+#[test]
 fn only_live_unwrapped_control_v_is_a_clipboard_request() {
     let mut decoder = Decoder::default();
     let now = Instant::now();

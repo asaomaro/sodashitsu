@@ -16,3 +16,35 @@ interactive::tests::an_unfinished_outer_paste_is_not_an_idle_input --- FAILED
 assertion failed: !input.input_idle()
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s
 ```
+
+## 外部起動確認
+
+修正済み固定候補 `70f4e575` をクリーンな別作業ツリーからビルドした。Rust49件、実PTY再接続7シナリオ、既存の4機能の起動確認および整形確認をすべて通過した。既存の表示試験ではアイドル時のログアウト前に対象接続のACKを観測し、応答待ちの入力と投影の途中で切断したときは、従来どおり保留を捨てて終了することを確認した。
+
+```text
+$ ./scripts/smoke --tui-reconnect
+ok view restored the same run with a confirmed paint and discarded old keystrokes
+ok input restored the same run after a retry with a confirmed paint and discarded old keystrokes
+ok quit restored the surrounding terminal with no available management connection
+ok retry-timeout restored the surrounding terminal with no available management connection
+ok a replacement projection timed out behind the real confirmation gate without drawing or ACK
+ok reconnect did not renew revoked authentication
+ok a moved run identity could not be substituted on reconnect
+$ ./scripts/smoke --tui-terminal-view
+$ ./scripts/smoke --tui-terminal-input
+$ ./scripts/smoke --tui-pane-cycle
+$ ./scripts/smoke --tui-clipboard-x11
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 6 本)
+```
+
+## 分割入力の失敗対照
+
+最終レビューの指摘に合わせ、貼り付けの開始記号とUTF-8のバイト境界を追加した。別作業ツリーで新規に受理した未確定バイトを確認する条件だけを外すと、開始記号が途中まで届いた時点で失敗した。試験後に対象の3ファイルを戻し、`cmp` ときれいな作業ツリーを確認した。
+
+```text
+$ cargo test --locked --quiet -p sodashitsu-tui --lib input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input -- --exact
+input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input --- FAILED
+assertion failed: decoder.input_unfinished()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 49 filtered out; finished in 0.00s
+```

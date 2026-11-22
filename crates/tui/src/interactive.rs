@@ -71,7 +71,7 @@ impl Interactive {
     }
 
     pub(crate) fn input_idle(&self) -> bool {
-        self.bytes == 0 && !self.decoder.pasting()
+        self.bytes == 0 && !self.decoder.input_unfinished()
     }
 
     pub(crate) fn begin_switch(&mut self) {

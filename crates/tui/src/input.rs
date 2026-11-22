@@ -112,6 +112,10 @@ impl Decoder {
         self.paste.is_some()
     }
 
+    pub(crate) fn input_unfinished(&self) -> bool {
+        self.pasting() || self.pending.len() > self.blocked
+    }
+
     pub(crate) fn deadline(&self) -> Option<Instant> {
         self.activation_probe_until.or(self.pending_until)
     }
