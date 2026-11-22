@@ -14,3 +14,11 @@
 Aの操作WSだけを失った場合にBまで終了する旧候補では、`vueOperatorDrop` がタイムアウトした（`/tmp/soda-native-preview-auto-vue-live-negative-r3.log`）。同じ表示先でヘルパーが消えた時の修正だけを外したVueでは、実サーバーが停止を受理し、同じIDのWatchが `helper_connected:false` を返した後、再試行の表示が出なかった（`/tmp/soda-native-preview-loss-control.log`）。最新版は両方の操作を通過した。
 
 手動ヘルパーの既存Playwright試験では、仮想時刻を短時間で繰り返し進めると、表示接続が入れ替わった（`/tmp/soda-native-preview-auto-vue-fixed-9d62055e.log`）。接続済みの手動ヘルパーも画面から「接続を確認」できるようにし、実際の更新操作で同じ状態遷移を確認した。自動更新と期限は別の実WebSocket試験で検証した。
+
+## 個別閉鎖の再確認
+
+前候補はB表示WSの閉鎖応答を保留すると、個別閉鎖の直後にプレビューの操作へフォーカスが戻らず、アサーションで失敗した（`/tmp/soda-native-preview-close-focus-negative.log`）。修正候補 `0d318a3c` は外部worktreeでリリースビルド、同じ実Chromium・OpenSSHの自動接続試験とクリーン状態の確認が通過した（`/tmp/soda-native-preview-close-focus-fixed-0d318a3c.log`）。Bの二つ目のアプリをTabとEnterで閉じ、応答前に許可操作へフォーカスが戻る点と、利用者がその後選んだアプリ名欄のフォーカスを応答後も維持する点を観測した。別表示のWebSocketは応答し続けた。
+
+```text
+AssertionError: {'operation': 'vueClose', 'type': 'AssertionError', 'trace': ['display close reply withheld']}
+```
