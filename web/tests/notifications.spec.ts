@@ -1,4 +1,4 @@
-import { expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { chromium, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
@@ -698,7 +698,7 @@ async function runInPane(page: Page, soda: Harness, wire: ReturnType<typeof fram
   return run.run_id;
 }
 
-test('served Vue delivers new waiting reports according to pane visibility and browser permission', async ({ browser, page, soda }) => {
+test('served Vue delivers new waiting reports according to pane visibility and browser permission', async ({ page, soda }) => {
   test.setTimeout(70_000);
   await installReports(soda.project, undefined, undefined, true);
   await observeBrowserNotifications(page);
@@ -713,8 +713,10 @@ test('served Vue delivers new waiting reports according to pane visibility and b
   const second = await insertTab(page, soda, initial.workspace_id);
   await expect(page.locator(`#tab-${second.tab_id}`)).toBeVisible();
 
-  const peerContext = await browser.newContext();
+  // OS notification tags can be shared by contexts of one Chromium process.
+  const peerBrowser = await chromium.launch({ channel: 'chromium' });
   try {
+    const peerContext = await peerBrowser.newContext();
     const peer = await peerContext.newPage();
     await observeBrowserNotifications(peer);
     await login(peer, soda);
@@ -822,7 +824,7 @@ test('served Vue delivers new waiting reports according to pane visibility and b
     await expect(toasts(page)).toHaveCount(0);
     await expect(toasts(peer)).toHaveCount(0);
   } finally {
-    await peerContext.close();
+    await peerBrowser.close();
   }
 });
 
