@@ -12,16 +12,18 @@ use serde_json::Value;
 use sodashitsu_agent_observation::Request as PaneRequest;
 use sodashitsu_protocol::{
     agent_conversation::Request as ReadRequest,
-    agent_report::SessionId,
+    agent_report::{ReportedEngine, SessionId, State},
     agent_summary as wire_summary,
     json::{self as wire, Limits},
 };
 use tokio::sync::oneshot;
+use uuid::Uuid;
 
 enum Query {
     Conversation(ReadRequest),
     Usage,
     Summary(SummaryQuery),
+    Source(Uuid),
 }
 
 struct SummaryQuery {
@@ -36,6 +38,13 @@ impl Query {
             Method::AgentUsage => {
                 let location = PaneRequest::parse_value(params).map_err(|_| Failure::Invalid)?;
                 return Ok((location, Self::Usage));
+            }
+            Method::AgentConversationSourceWatch => {
+                let source =
+                    wire_summary::SourceWatch::parse(params).map_err(|_| Failure::Invalid)?;
+                let location = PaneRequest::new(source.workspace_id, source.pane_id, source.run_id)
+                    .map_err(|_| Failure::Invalid)?;
+                return Ok((location, Self::Source(source.subscription_id)));
             }
             Method::AgentSummaryCached => {
                 let source = wire_summary::parse_cached(params).map_err(|_| Failure::Invalid)?;
@@ -73,7 +82,7 @@ impl Query {
         let request = match &query {
             Self::Conversation(request) => request,
             Self::Summary(summary) => &summary.source,
-            Self::Usage => unreachable!(),
+            Self::Usage | Self::Source(_) => unreachable!(),
         };
         let location = PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
             .map_err(|_| Failure::Invalid)?;
@@ -95,7 +104,9 @@ impl From<Failure> for ReadFailure {
 pub(super) struct Pending {
     id: u32,
     result: oneshot::Receiver<Result<Prepared, ReadFailure>>,
+    completed: Option<Result<Prepared, ReadFailure>>,
     generates_summary: bool,
+    subscription: Option<Uuid>,
 }
 
 impl Pending {
@@ -120,11 +131,17 @@ struct Prepared {
     connection: ConnectionGrant,
     attachment: Option<WeakActor>,
     deadline: Instant,
+    subscription: Option<Uuid>,
 }
 
 pub(super) struct Reply {
     id: u32,
     result: Result<Prepared, ReadFailure>,
+}
+
+pub(super) struct SourceSubscription {
+    id: Uuid,
+    scope: Arc<BindingScope>,
 }
 
 pub(super) fn start(
@@ -148,6 +165,10 @@ pub(super) fn start(
     let params = request.params.ok_or((id, Failure::Invalid))?;
     let (location, query) = Query::parse(request.method, params).map_err(|error| (id, error))?;
     let generates_summary = matches!(&query, Query::Summary(summary) if !matches!(summary.mode, agent_summary::Mode::Cached));
+    let subscription = match &query {
+        Query::Source(id) => Some(*id),
+        _ => None,
+    };
     let caller = shared
         .agents
         .caller(lease.secret())
@@ -194,6 +215,26 @@ pub(super) fn start(
                         scope,
                     )
                 }
+                Query::Source(subscription_id) => {
+                    let report = match scope.check_report()? {
+                        State::Reported {
+                            engine: ReportedEngine::Core(engine),
+                            session,
+                            ..
+                        } => json!({"kind":engine.as_str(),"session_id":session.as_str()}),
+                        _ => Value::Null,
+                    };
+                    let encoded = wire::encode(
+                        &json!({
+                            "id":id,"result":{"subscription_id":subscription_id,"source":report},
+                        }),
+                        Limits {
+                            output_bytes: 1024,
+                            ..Limits::default()
+                        },
+                    );
+                    (encoded, scope)
+                }
                 Query::Summary(..) => unreachable!(),
             };
             let encoded = encoded.map_err(|_| Failure::Internal)?;
@@ -204,6 +245,7 @@ pub(super) fn start(
                 connection,
                 attachment: shared.actor.as_ref().map(Actor::downgrade),
                 deadline,
+                subscription,
             })
         };
         let read = tokio::select! { biased;
@@ -221,7 +263,9 @@ pub(super) fn start(
     Ok(Pending {
         id,
         result,
+        completed: None,
         generates_summary,
+        subscription,
     })
 }
 
@@ -280,6 +324,7 @@ async fn summarize(
         connection,
         attachment,
         deadline: agent_usage::deadline(),
+        subscription: None,
     })
 }
 
@@ -324,9 +369,12 @@ fn summary_failure(error: RuntimeError) -> ReadFailure {
 pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
     if let Some(pending) = slot.as_mut() {
         let id = pending.id;
-        let result = (&mut pending.result)
-            .await
-            .unwrap_or(Err(Failure::Internal.into()));
+        let result = match pending.completed.take() {
+            Some(result) => result,
+            None => (&mut pending.result)
+                .await
+                .unwrap_or(Err(Failure::Internal.into())),
+        };
         slot.take();
         return Reply { id, result };
     }
@@ -338,6 +386,7 @@ pub(super) async fn deliver(
     socket: &mut WebSocket,
     shared: &Shared,
     lease: &mut ClientLease,
+    source: &mut Option<SourceSubscription>,
 ) -> Result<(), ()> {
     let prepared = match reply.result {
         Ok(prepared) => prepared,
@@ -348,6 +397,10 @@ pub(super) async fn deliver(
             return reject_code(reply.id, "outcome_unknown", socket, shared, lease).await;
         }
     };
+    let subscription = prepared.subscription.map(|id| SourceSubscription {
+        id,
+        scope: prepared.scope.clone(),
+    });
     #[cfg(test)]
     shared
         .agent_usage
@@ -417,13 +470,104 @@ pub(super) async fn deliver(
         Ok(Ok(queued)) => {
             #[cfg(test)]
             shared.agent_usage.before_flush(prepared.deadline).await;
-            queued.flush(socket, lease).await
+            queued.flush(socket, lease).await?;
+            if let Some(subscription) = subscription {
+                *source = Some(subscription);
+            }
+            Ok(())
         }
         Ok(Err(_)) => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
     };
     drop(issuance_guard);
     outcome
+}
+
+pub(super) async fn source_changed(source: &mut Option<SourceSubscription>) -> Uuid {
+    let Some(current) = source.as_ref() else {
+        return std::future::pending().await;
+    };
+    let id = current.id;
+    current.scope.report_ended().await;
+    source.take();
+    id
+}
+
+pub(super) async fn withdraw(
+    request: Request,
+    pending: &mut Option<Pending>,
+    source: &mut Option<SourceSubscription>,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    let params = request.params.unwrap_or(Value::Null);
+    let outcome = match request.method {
+        Method::AgentSummaryCancel => wire_summary::cancel_request(params).map(|id| {
+            let cancelled = cancel_generation(pending, id);
+            (json!({"cancelled":cancelled.is_some()}), cancelled)
+        }),
+        Method::AgentConversationSourceUnwatch => wire_summary::source_unwatch(params).map(|id| {
+            let cancelled = pending.take_if(|pending| pending.subscription == Some(id));
+            let removed = source.take_if(|source| source.id == id).is_some();
+            (json!({"removed":removed || cancelled.is_some()}), cancelled)
+        }),
+        _ => unreachable!(),
+    };
+    let Ok((result, cancelled)) = outcome else {
+        return reject(request.id, Failure::Invalid, socket, shared, lease).await;
+    };
+    if let Some(cancelled) = cancelled {
+        let id = cancelled.id;
+        drop(cancelled);
+        reject(id, Failure::Cancelled, socket, shared, lease).await?;
+    }
+    json_send(
+        socket,
+        shared,
+        lease,
+        &json!({"id":request.id,"result":result}),
+        1024,
+    )
+    .await
+}
+
+fn cancel_generation(slot: &mut Option<Pending>, id: u32) -> Option<Pending> {
+    let pending = slot
+        .as_mut()
+        .filter(|pending| pending.generates_summary && pending.id == id)?;
+    if pending.completed.is_some() {
+        return None;
+    }
+    // Prevent a future send without discarding a result the worker already sent.
+    pending.result.close();
+    match pending.result.try_recv() {
+        Ok(result) => {
+            pending.completed = Some(result);
+            None
+        }
+        Err(_) => slot.take(),
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn completed_summary_wins_cancel_before_the_socket_reads_the_result() {
+    let (send, result) = oneshot::channel();
+    let mut pending = Some(Pending {
+        id: 41,
+        result,
+        completed: None,
+        generates_summary: true,
+        subscription: None,
+    });
+    assert!(send.send(Err(ReadFailure::OutcomeUnknown)).is_ok());
+    assert!(cancel_generation(&mut pending, 41).is_none());
+    assert!(cancel_generation(&mut pending, 41).is_none());
+    let reply = next(&mut pending).await;
+    assert_eq!(reply.id, 41);
+    assert!(matches!(reply.result, Err(ReadFailure::OutcomeUnknown)));
+    assert!(pending.is_none());
 }
 
 pub(super) async fn reject(

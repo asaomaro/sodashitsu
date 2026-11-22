@@ -106,6 +106,74 @@ async fn current_conversation_socket_rejects_missing_and_stale_reports_and_accep
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_conversation_source_watch_follows_only_the_current_subscription() {
+    const WATCH: &str = "agent_conversation_source_watch";
+    const UNWATCH: &str = "agent_conversation_source_unwatch";
+    let f = fixture().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let watch = |subscription_id| {
+        json!({
+            "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":subscription_id,
+        })
+    };
+    let first = Uuid::from_u128(1);
+    assert_eq!(
+        screen.call(WATCH, Some(watch(first))).await["result"],
+        json!({"subscription_id":first,"source":null})
+    );
+    report(&f, A_SESSION).await;
+    assert_eq!(
+        screen.value().await,
+        json!({"event":"agent_conversation_source_changed","subscription_id":first})
+    );
+
+    let second = Uuid::from_u128(2);
+    let newest = Uuid::from_u128(3);
+    for subscription in [second, newest] {
+        assert_eq!(
+            screen.call(WATCH, Some(watch(subscription))).await["result"],
+            json!({"subscription_id":subscription,"source":{"kind":"claude","session_id":A_SESSION}})
+        );
+    }
+    let mut invalid = watch(Uuid::from_u128(4));
+    invalid["run_id"] = json!(Uuid::from_u128(99));
+    rejected(screen.call(WATCH, Some(invalid)).await, "agent_changed");
+    assert_eq!(
+        screen
+            .call(UNWATCH, Some(json!({"subscription_id":second})))
+            .await["result"],
+        json!({"removed":false})
+    );
+    report(&f, B_SESSION).await;
+    assert_eq!(
+        screen.value().await,
+        json!({"event":"agent_conversation_source_changed","subscription_id":newest})
+    );
+    assert_eq!(
+        screen.call(WATCH, Some(watch(first))).await["result"]["source"]["session_id"],
+        B_SESSION
+    );
+    assert_eq!(
+        screen
+            .call(UNWATCH, Some(json!({"subscription_id":first})))
+            .await["result"],
+        json!({"removed":true})
+    );
+    report(&f, A_SESSION).await;
+    assert!(
+        timeout(Duration::from_millis(200), screen.value())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        screen.call("ping", None).await["result"],
+        json!({"pong":true})
+    );
+    screen.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn current_conversation_does_not_read_a_different_engine_with_the_same_id() {
     let f = fixture().await;
     let session = "11111111-1111-4111-8111-111111111111";

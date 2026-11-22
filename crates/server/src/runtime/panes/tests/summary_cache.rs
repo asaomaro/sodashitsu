@@ -1192,3 +1192,79 @@ async fn summary_runner_management_ws_finishes_without_keepalive_past_inbound_id
     drop(lease);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_cancels_only_its_own_pending_generation() {
+    use super::pane_question_ws::Socket;
+    use crate::runtime::agent_summary::fixture_process_alive;
+    use std::time::Duration;
+    const WAIT: Duration = Duration::from_secs(4);
+    const CANCEL: &str = "agent_summary_cancel";
+
+    let (f, _, lease, _) = fixture().await;
+    let dir = install_runner_fixture(&f);
+    fs::write(dir.join("mode"), "hang").unwrap();
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let mut sibling = Socket::open(&f, &f.cookie).await;
+    let input = json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "kind":"claude","session_id":A_SESSION,
+        "settings":{"kind":"claude","model":"","effort":""},
+    });
+    let request_id = owner.send_call("agent_summary", Some(input.clone())).await;
+    let pids: [u32; 2] = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(bytes) = fs::read(dir.join("processes")) {
+                break serde_json::from_slice(&bytes).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(pids.into_iter().all(fixture_process_alive));
+    let params = json!({"request_id":request_id});
+    assert_eq!(
+        sibling.call(CANCEL, Some(params.clone())).await["result"],
+        json!({"cancelled":false})
+    );
+    assert!(pids.into_iter().all(fixture_process_alive));
+    let cancel = owner.send_call(CANCEL, Some(params.clone())).await;
+    assert_eq!(
+        owner.reply(request_id).await["error"],
+        json!({"code":"agent_cancelled"})
+    );
+    assert_eq!(
+        owner.reply(cancel).await["result"],
+        json!({"cancelled":true})
+    );
+    tokio::time::timeout(WAIT, async {
+        while pids.into_iter().any(fixture_process_alive) {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        owner.call(CANCEL, Some(params)).await["result"],
+        json!({"cancelled":false})
+    );
+
+    fs::write(dir.join("mode"), "normal").unwrap();
+    let replacement = tokio::time::timeout(WAIT, async {
+        loop {
+            let reply = owner.call("agent_summary", Some(input.clone())).await;
+            if reply["error"]["code"] != "capacity" {
+                break reply;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(replacement["result"]["text"], "要約結果", "{replacement}");
+    owner.close().await;
+    sibling.close().await;
+    drop(lease);
+    f.finish().await;
+}

@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::agent_summary::fixture_process_alive as still_live;
 use serde_json::Value;
 use sodashitsu_persist::operation::{Operation, OperationPool, Outcome};
 use std::{
@@ -236,15 +237,6 @@ async fn summary_runner_distinguishes_valid_output_limit_and_fixed_failures() {
         );
     }
     assert_eq!(fixture.invocations().len(), 9);
-}
-
-fn still_live(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .is_some_and(|stat| {
-            stat.rsplit_once(") ")
-                .is_some_and(|(_, fields)| !fields.starts_with(['Z', 'X']))
-        })
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

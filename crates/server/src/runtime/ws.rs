@@ -152,11 +152,17 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
+    AgentConversationSourceWatch,
+    #[cfg(target_os = "linux")]
+    AgentConversationSourceUnwatch,
+    #[cfg(target_os = "linux")]
     AgentUsage,
     #[cfg(target_os = "linux")]
     AgentSummary,
     #[cfg(target_os = "linux")]
     AgentSummaryCached,
+    #[cfg(target_os = "linux")]
+    AgentSummaryCancel,
     #[cfg(target_os = "linux")]
     AgentSessions,
     #[cfg(target_os = "linux")]
@@ -461,6 +467,18 @@ type ConversationReply = ();
 async fn next_conversation(_pending: &mut Option<ConversationPending>) -> ConversationReply {
     #[cfg(target_os = "linux")]
     return conversation::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type ConversationSource = conversation::SourceSubscription;
+#[cfg(not(target_os = "linux"))]
+type ConversationSource = ();
+
+async fn changed_conversation_source(_source: &mut Option<ConversationSource>) -> uuid::Uuid {
+    #[cfg(target_os = "linux")]
+    return conversation::source_changed(_source).await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -873,6 +891,7 @@ pub(super) async fn run(
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut conversation_source: Option<ConversationSource> = None;
     let mut preview: Option<PreviewPending> = None;
     #[cfg(target_os = "linux")]
     let mut preview_controller = PreviewControllerScreen::new(
@@ -917,6 +936,7 @@ pub(super) async fn run(
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        ConversationSource(uuid::Uuid),
         Preview(PreviewReply),
         PreviewController(PreviewControllerReply),
         Notification(NotificationEvent),
@@ -1002,6 +1022,7 @@ pub(super) async fn run(
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                id=changed_conversation_source(&mut conversation_source)=>Event::ConversationSource(id),
                 value=async { match deferred_preview.pop_front() {
                     Some(reply) => reply,
                     None => next_preview(&mut preview).await,
@@ -1040,9 +1061,15 @@ pub(super) async fn run(
             Event::Schedules(None) => schedules = None,
             Event::Conversation(_reply) => {
                 #[cfg(target_os = "linux")]
-                if conversation::deliver(_reply, &mut socket, &shared, &mut lease)
-                    .await
-                    .is_err()
+                if conversation::deliver(
+                    _reply,
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &mut conversation_source,
+                )
+                .await
+                .is_err()
                 {
                     // Drop protected output without flushing another frame.
                     shared.work_transfer.owner_left(lease.id());
@@ -1050,6 +1077,20 @@ pub(super) async fn run(
                 }
                 if generating_summary && idle <= Instant::now() {
                     idle = Instant::now() + idle_timeout;
+                }
+            }
+            Event::ConversationSource(id) => {
+                if json_send(
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &json!({"event":"agent_conversation_source_changed","subscription_id":id}),
+                    1024,
+                )
+                .await
+                .is_err()
+                {
+                    break;
                 }
             }
             Event::Preview(_reply) => {
@@ -1255,6 +1296,10 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentSummary | Method::AgentSummaryCached => 2048,
                     #[cfg(target_os = "linux")]
+                    Method::AgentConversationSourceWatch
+                    | Method::AgentConversationSourceUnwatch
+                    | Method::AgentSummaryCancel => 1024,
+                    #[cfg(target_os = "linux")]
                     Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
                         transfer::REQUEST_BYTES
                     }
@@ -1443,6 +1488,7 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::AgentConversation
+                        | Method::AgentConversationSourceWatch
                         | Method::AgentUsage
                         | Method::AgentSummary
                         | Method::AgentSummaryCached
@@ -1457,6 +1503,26 @@ pub(super) async fn run(
                                 break;
                             }
                         }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::AgentConversationSourceUnwatch | Method::AgentSummaryCancel
+                ) {
+                    if conversation::withdraw(
+                        request,
+                        &mut conversation,
+                        &mut conversation_source,
+                        &mut socket,
+                        &shared,
+                        &mut lease,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
                     }
                     continue;
                 }

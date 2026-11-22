@@ -133,19 +133,73 @@ async fn scoped_agent_conversation_retires_old_ssh_and_holds_the_current_b_recor
     b.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn summary_runner_bridge_cannot_complete_a_success_after_the_first_physical_bytes() {
-    use futures_util::SinkExt;
-    use std::{fs, os::unix::fs::PermissionsExt};
-    use tokio_tungstenite::tungstenite::Message;
-
+#[tokio::test]
+async fn scoped_conversation_source_notifies_only_the_current_machine_socket() {
+    const WATCH: &str = "agent_conversation_source_watch";
     let a = AgentHttpFixture::new().await;
     let b = AgentHttpFixture::new().await;
-    let (sources, mut target) = record(&b, "first physical frame").await;
-    b.server.shared.agent_usage.fixture_sources(sources);
-    let programs = b.root.join("bridge-summary-programs");
+    let (_, a_target) = record(&a, "local text").await;
+    let (_, b_target) = record(&b, "remote text").await;
+    let grant = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let scope = service
+        .scopes
+        .open(&grant, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let mut peer = browser(&a, &scope).await;
+    let subscription = id();
+    let watch = |target: &Value, subscription| {
+        json!({
+            "workspace_id":target["workspace_id"],"pane_id":target["pane_id"],"run_id":target["run_id"],
+            "subscription_id":subscription,
+        })
+    };
+    send(&mut peer, request(12, WATCH, watch(&a_target, id()))).await;
+    assert_eq!(
+        reply(&mut peer, 12).await["error"]["code"],
+        "agent_not_found"
+    );
+    send(
+        &mut peer,
+        request(13, WATCH, watch(&b_target, subscription)),
+    )
+    .await;
+    assert_eq!(
+        reply(&mut peer, 13).await["result"],
+        json!({"subscription_id":subscription,"source":{"kind":"claude","session_id":SESSION}})
+    );
+    let changed_session = "new-b-current-session";
+    prompt_reporter(&b, b.pane, b.run)
+        .await
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: SessionId::parse(changed_session).unwrap(),
+            source: Source::Startup,
+        })
+        .await;
+    assert_eq!(
+        event(&mut peer).await,
+        json!({"event":"agent_conversation_source_changed","subscription_id":subscription})
+    );
+    send(&mut peer, request(14, WATCH, watch(&b_target, id()))).await;
+    assert_eq!(
+        reply(&mut peer, 14).await["result"]["source"]["session_id"],
+        changed_session
+    );
+    link.stop();
+    close_without_reply(&mut peer).await;
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}
+
+fn fixture_summary_programs(f: &AgentHttpFixture, mode: &str) -> std::path::PathBuf {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let programs = f.root.join("bridge-summary-programs");
     fs::create_dir(&programs).unwrap();
-    fs::write(programs.join("mode"), "large-success").unwrap();
+    fs::write(programs.join("mode"), mode).unwrap();
     let executables = ["claude", "codex"].map(|name| {
         let path = programs.join(name);
         fs::write(
@@ -156,10 +210,101 @@ async fn summary_runner_bridge_cannot_complete_a_success_after_the_first_physica
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         path
     });
-    b.server
+    f.server
         .shared
         .agent_summaries
         .fixture_programs(executables, programs.join("codex-home"));
+    programs
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn scoped_conversation_source_cancels_the_b_generation_from_its_original_socket() {
+    use crate::runtime::agent_summary::fixture_process_alive;
+    use std::fs;
+    const CANCEL: &str = "agent_summary_cancel";
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let (sources, mut target) = record(&b, "scoped cancellation fixture").await;
+    b.server.shared.agent_usage.fixture_sources(sources);
+    let programs = fixture_summary_programs(&b, "hang");
+    target["settings"] = json!({"kind":"claude","model":"","effort":""});
+    let grant = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let service = a.server.shared.machines.get().unwrap();
+    let scope = service
+        .scopes
+        .open(&grant, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let mut owner = browser(&a, &scope).await;
+    let mut sibling = browser(&a, &scope).await;
+    send(&mut owner, request(41, "agent_summary", target.clone())).await;
+    let pids: [u32; 2] = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(bytes) = fs::read(programs.join("processes")) {
+                break serde_json::from_slice(&bytes).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let cancellation = json!({"request_id":41});
+    send(&mut sibling, request(42, CANCEL, cancellation.clone())).await;
+    assert_eq!(
+        reply(&mut sibling, 42).await["result"],
+        json!({"cancelled":false})
+    );
+    assert!(pids.into_iter().all(fixture_process_alive));
+    send(&mut owner, request(43, CANCEL, cancellation)).await;
+    assert_eq!(
+        reply(&mut owner, 41).await["error"]["code"],
+        "agent_cancelled"
+    );
+    assert_eq!(
+        reply(&mut owner, 43).await["result"],
+        json!({"cancelled":true})
+    );
+    tokio::time::timeout(WAIT, async {
+        while pids.into_iter().any(fixture_process_alive) {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .unwrap();
+    fs::write(programs.join("mode"), "normal").unwrap();
+    let response = tokio::time::timeout(WAIT, async {
+        for id in 50.. {
+            send(&mut owner, request(id, "agent_summary", target.clone())).await;
+            let response = reply(&mut owner, id).await;
+            if response["error"]["code"] != "capacity" {
+                return response;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        unreachable!()
+    })
+    .await
+    .unwrap();
+    assert_eq!(response["result"]["text"], "要約結果", "{response}");
+    link.stop();
+    close_without_reply(&mut owner).await;
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_bridge_cannot_complete_a_success_after_the_first_physical_bytes() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let (sources, mut target) = record(&b, "first physical frame").await;
+    b.server.shared.agent_usage.fixture_sources(sources);
+    fixture_summary_programs(&b, "large-success");
     let grant = caller(&a);
     let (link, mut owner) = attach(&b).await;
     let scope = a

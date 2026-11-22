@@ -3,9 +3,61 @@ use crate::{
     agent_conversation::Request as Conversation,
     agent_report::{Engine, SessionId},
     json::Error,
+    pane_invocation::parse_id,
 };
 use serde::Deserialize;
 use serde_json::Value;
+use uuid::Uuid;
+
+pub struct SourceWatch {
+    pub workspace_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+    pub subscription_id: Uuid,
+}
+
+impl SourceWatch {
+    pub fn parse(value: Value) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            workspace_id: String,
+            pane_id: String,
+            run_id: String,
+            subscription_id: String,
+        }
+        let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+        let id = |value: &str| parse_id(value).ok_or(Error::InvalidJson);
+        Ok(Self {
+            workspace_id: id(&fields.workspace_id)?,
+            pane_id: id(&fields.pane_id)?,
+            run_id: id(&fields.run_id)?,
+            subscription_id: id(&fields.subscription_id)?,
+        })
+    }
+}
+
+pub fn source_unwatch(value: Value) -> Result<Uuid, Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Fields {
+        subscription_id: String,
+    }
+    let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+    parse_id(&fields.subscription_id).ok_or(Error::InvalidJson)
+}
+
+pub fn cancel_request(value: Value) -> Result<u32, Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Fields {
+        request_id: u32,
+    }
+    let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+    (fields.request_id > 0)
+        .then_some(fields.request_id)
+        .ok_or(Error::InvalidJson)
+}
 
 pub struct Generation {
     pub source: Conversation,
@@ -133,5 +185,30 @@ mod tests {
         }
         request["settings"].as_object_mut().unwrap().remove("model");
         assert!(Generation::parse(request).is_err());
+    }
+
+    #[test]
+    fn summary_view_watch_uses_a_canonical_id_and_cancel_uses_an_issued_number() {
+        let subscription = Uuid::from_u128(5);
+        let watch = json!({
+            "workspace_id":Uuid::from_u128(1),"pane_id":Uuid::from_u128(2),
+            "run_id":Uuid::from_u128(3),"subscription_id":subscription,
+        });
+        assert_eq!(
+            SourceWatch::parse(watch.clone()).unwrap().subscription_id,
+            subscription
+        );
+        let mut unknown = watch;
+        unknown["kind"] = json!("claude");
+        assert!(SourceWatch::parse(unknown).is_err());
+        assert_eq!(
+            source_unwatch(json!({"subscription_id":subscription})).unwrap(),
+            subscription
+        );
+        assert!(source_unwatch(json!({"subscription_id":Uuid::nil()})).is_err());
+        assert_eq!(cancel_request(json!({"request_id":7})).unwrap(), 7);
+        for value in [json!(0), json!("7"), json!(u64::from(u32::MAX) + 1)] {
+            assert!(cancel_request(json!({"request_id":value})).is_err());
+        }
     }
 }

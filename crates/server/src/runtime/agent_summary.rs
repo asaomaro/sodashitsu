@@ -6,3 +6,13 @@ pub(super) use jobs::{Authority, Mode, Plan, Published, Service};
 pub(super) use jobs::{Input, Point};
 pub(super) mod record;
 pub(super) mod sessions;
+
+#[cfg(test)]
+pub(super) fn fixture_process_alive(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .is_some_and(|stat| {
+            stat.rsplit_once(") ")
+                .is_some_and(|(_, fields)| !fields.starts_with(['Z', 'X']))
+        })
+}

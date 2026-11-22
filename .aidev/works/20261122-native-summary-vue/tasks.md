@@ -2,7 +2,7 @@
 
 安全と状態に関わるT1、T2、T3は個別に独立点検する。T4は全体の横断点検に含める。各タスクの実装と検証をローカル履歴に残す。
 
-- [ ] T1 · 現在の会話の購読と要約要求の取消を管理WSに追加する。
+- [x] T1 · 現在の会話の購読と要約要求の取消を管理WSに追加する。
       対象: `crates/protocol/src/agent_summary.rs`、`crates/server/src/runtime/ws.rs`、`crates/server/src/runtime/ws/conversation.rs`、`crates/server/src/runtime/panes/tests/`
       依存: なし
       AC: AC1, AC3, AC-I2
