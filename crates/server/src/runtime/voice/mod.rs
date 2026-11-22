@@ -1,4 +1,6 @@
 //! Own the unchanged Python VOICEVOX supervisor and its inference process.
+#[cfg(test)]
+mod tests;
 mod wire;
 
 use super::child_group::{ChildGroup, wait_for_group};
