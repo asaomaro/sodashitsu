@@ -10,10 +10,10 @@ use std::{
     io::{self, IsTerminal},
     time::Duration,
 };
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
-const CURSOR_QUERY_BYTES: &[u8] = b"\x1b[?25$p";
-const CURSOR_QUERY_TIME: Duration = Duration::from_millis(200);
+const MODE_QUERY_BYTES: &[u8] = b"\x1b[?25$p\x1b[?1049$p";
+const MODE_QUERY_TIME: Duration = Duration::from_millis(200);
 const WRITE_TIME: Duration = Duration::from_millis(2200);
 const RESTORE_TIME: Duration = Duration::from_millis(250);
 const ALTERNATE: &[u8] = b"\x1b[?1049h";
@@ -24,6 +24,12 @@ pub(crate) struct Terminal {
     raw: bool,
     alternate: bool,
     cursor_visible: Option<bool>,
+}
+
+pub(crate) enum Entered {
+    Quit,
+    AlreadyAlternate,
+    Viewer(CursorMode),
 }
 
 impl Terminal {
@@ -57,21 +63,22 @@ impl Terminal {
         })
     }
 
-    pub(crate) async fn enter(&mut self, prefixed: &mut bool) -> io::Result<Option<CursorMode>> {
+    pub(crate) async fn enter(&mut self, prefixed: &mut bool) -> io::Result<Entered> {
         let mut raw = self.original.clone();
         raw.make_raw();
         tcsetattr(self.fd.get_ref(), OptionalActions::Now, &raw)?;
         self.raw = true;
-        self.cursor_visible = match timeout(CURSOR_QUERY_TIME, self.query_cursor(prefixed)).await {
-            Ok(Ok(Probe::Quit)) => return Ok(None),
-            Ok(Ok(Probe::Reply(visible))) => Some(visible),
-            Ok(Err(error)) => return Err(error),
-            Err(_) => None,
+        let Some(modes) = self.query_modes(prefixed).await? else {
+            return Ok(Entered::Quit);
         };
+        if modes.alternate == Some(Some(true)) {
+            return Ok(Entered::AlreadyAlternate);
+        }
+        self.cursor_visible = modes.cursor.flatten();
         // A completed portion of a write already belongs to this viewer.
         self.alternate = true;
         self.write(ALTERNATE).await?;
-        Ok(Some(if self.cursor_visible.is_some() {
+        Ok(Entered::Viewer(if self.cursor_visible.is_some() {
             CursorMode::Terminal
         } else {
             CursorMode::Cell
@@ -93,25 +100,41 @@ impl Terminal {
         })
     }
 
-    async fn query_cursor(&self, prefixed: &mut bool) -> io::Result<Probe> {
-        self.write_all(CURSOR_QUERY_BYTES).await?;
-        let mut scan = CursorReply::default();
+    async fn query_modes(&self, prefixed: &mut bool) -> io::Result<Option<Modes>> {
+        timeout(MODE_QUERY_TIME, self.write_all(MODE_QUERY_BYTES))
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        let deadline = Instant::now() + MODE_QUERY_TIME;
+        let mut scan = ModeReply::default();
+        let mut modes = Modes::default();
         let mut bytes = [0; 128];
         loop {
-            let length = read(&self.fd, &mut bytes).await?;
+            let Ok(length) = timeout_at(deadline, read(&self.fd, &mut bytes)).await else {
+                return Ok(Some(modes));
+            };
+            let length = length?;
             if length == 0 {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
             }
-            let mut answer = None;
             for &byte in &bytes[..length] {
-                let (part_of_reply, visible) = scan.push(byte);
-                answer = visible.or(answer);
+                let (part_of_reply, reply) = scan.push(byte);
                 if !part_of_reply && quit_key(prefixed, byte) {
-                    return Ok(Probe::Quit);
+                    return Ok(None);
+                }
+                match reply {
+                    Some(Reply::Cursor(value)) => {
+                        modes.cursor.get_or_insert(value);
+                    }
+                    Some(Reply::Alternate(value)) => {
+                        modes.alternate.get_or_insert(value);
+                    }
+                    None => {}
                 }
             }
-            if let Some(visible) = answer {
-                return Ok(Probe::Reply(visible));
+            if modes.alternate == Some(Some(true))
+                || modes.cursor.is_some() && modes.alternate.is_some()
+            {
+                return Ok(Some(modes));
             }
             tokio::task::yield_now().await;
         }
@@ -207,9 +230,11 @@ impl Drop for Terminal {
     }
 }
 
-enum Probe {
-    Reply(bool),
-    Quit,
+#[derive(Default)]
+struct Modes {
+    // The outer Option distinguishes an unanswered query from an unsupported mode.
+    cursor: Option<Option<bool>>,
+    alternate: Option<Option<bool>>,
 }
 
 fn quit_key(prefixed: &mut bool, byte: u8) -> bool {
@@ -219,19 +244,28 @@ fn quit_key(prefixed: &mut bool, byte: u8) -> bool {
 }
 
 #[derive(Default)]
-struct CursorReply {
+struct ModeReply {
     matched: [usize; 2],
+    values: [u8; 2],
 }
 
-impl CursorReply {
-    fn push(&mut self, byte: u8) -> (bool, Option<bool>) {
+#[derive(Debug, PartialEq, Eq)]
+enum Reply {
+    Cursor(Option<bool>),
+    Alternate(Option<bool>),
+}
+
+impl ModeReply {
+    fn push(&mut self, byte: u8) -> (bool, Option<Reply>) {
         let mut part_of_reply = false;
-        for (offset, reply) in self
-            .matched
-            .iter_mut()
-            .zip([b"\x1b[?25;1$y", b"\x1b[?25;2$y"])
-        {
-            let advanced = byte == reply[*offset];
+        let patterns = [b"\x1b[?25;#$y".as_slice(), b"\x1b[?1049;#$y".as_slice()];
+        for (index, (offset, reply)) in self.matched.iter_mut().zip(patterns).enumerate() {
+            let advanced = if reply[*offset] == b'#' {
+                self.values[index] = byte;
+                matches!(byte, b'0'..=b'4')
+            } else {
+                byte == reply[*offset]
+            };
             part_of_reply |= advanced || byte == reply[0];
             *offset = if advanced {
                 *offset + 1
@@ -239,9 +273,20 @@ impl CursorReply {
                 usize::from(byte == reply[0])
             };
             if *offset == reply.len() {
-                let visible = reply[6] == b'1';
+                let value = match self.values[index] {
+                    b'1' | b'3' => Some(true),
+                    b'2' | b'4' => Some(false),
+                    _ => None,
+                };
                 self.matched = [0; 2];
-                return (true, Some(visible));
+                return (
+                    true,
+                    Some(if index == 0 {
+                        Reply::Cursor(value)
+                    } else {
+                        Reply::Alternate(value)
+                    }),
+                );
             }
         }
         (part_of_reply, None)
@@ -271,7 +316,7 @@ mod tests {
         };
         assert!(matches!(
             terminal.enter(&mut false).await.unwrap(),
-            Some(CursorMode::Cell)
+            Entered::Viewer(CursorMode::Cell)
         ));
         tcflow(terminal.fd.get_ref(), Action::OOff).unwrap();
         let problem = terminal
@@ -310,7 +355,7 @@ mod tests {
 
     #[test]
     fn an_incomplete_cursor_reply_does_not_consume_the_quit_prefix() {
-        let mut scan = CursorReply::default();
+        let mut scan = ModeReply::default();
         let mut prefix = false;
         let mut stopped = false;
         for &byte in b"\x1b[?25;\x02q" {
@@ -321,12 +366,22 @@ mod tests {
     }
 
     #[test]
-    fn cursor_query_ignores_partial_and_unrelated_input() {
-        let mut scan = CursorReply::default();
-        let replies: Vec<_> = b"q\x1b[?1049;2$y\x1b[?25;8$y\x1b[?25;2$y\x1b[?25;1$y"
-            .iter()
-            .filter_map(|byte| scan.push(*byte).1)
-            .collect();
-        assert_eq!(replies, [false, true]);
+    fn mode_queries_ignore_partial_and_unrelated_input() {
+        let mut scan = ModeReply::default();
+        let replies: Vec<_> =
+            b"q\x1b[?1049;2$y\x1b[?25;8$y\x1b[?25;4$y\x1b[?25;1$y\x1b[?1049;3$y\x1b[?1049;0$y"
+                .iter()
+                .filter_map(|byte| scan.push(*byte).1)
+                .collect();
+        assert_eq!(
+            replies,
+            [
+                Reply::Alternate(Some(false)),
+                Reply::Cursor(Some(false)),
+                Reply::Cursor(Some(true)),
+                Reply::Alternate(Some(true)),
+                Reply::Alternate(None)
+            ]
+        );
     }
 }

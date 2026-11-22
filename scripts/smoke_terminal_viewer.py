@@ -25,6 +25,7 @@ import smoke_machine_ssh as fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 QUERY = b"\x1b[?25$p"
+QUERY_ALTERNATE = b"\x1b[?1049$p"
 OPEN = b"\x1b[?1049h"
 RESTORE = b"\x1b[?1049l\x1b[?25l"
 COLUMNS = 48
@@ -74,13 +75,20 @@ while True:
 """
 
 OUTER = r"""IFS= read -r ready
+if [ -n "$6" ]; then
+    printf '\033[?1049h'
+fi
 printf '\033[2J\033[HOUTER_BASELINE\033[3;5H\033[?25l'
 if [ -n "$5" ]; then
     "$1" tui --url "$2" --pane "$3" <"$5" >"$5" &
     viewer=$!
 else
     exec 3<&0
-    "$1" tui --url "$2" --pane "$3" <&3 &
+    if [ -n "$7" ]; then
+        "$1" tui --url "$2" --pane "$3" <&3 2>"$7" &
+    else
+        "$1" tui --url "$2" --pane "$3" <&3 &
+    fi
     viewer=$!
     exec 3<&-
 fi
@@ -273,7 +281,7 @@ class Outer:
 
 
 @contextmanager
-def outer(soda, url, pane, cookie, pid_path, alternate_tty=""):
+def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log=""):
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -282,7 +290,7 @@ def outer(soda, url, pane, cookie, pid_path, alternate_tty=""):
                 "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C.UTF-8",
                 "SODA_SESSION": query_session(cookie),
             }
-            os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", soda, url, pane, str(pid_path), alternate_tty], environment)
+            os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", soda, url, pane, str(pid_path), alternate_tty, "1" if initial_alternate else "", str(stderr_log)], environment)
         finally:
             os._exit(127)
     try:
@@ -352,6 +360,24 @@ def main(soda):
         wait_for_panel(supervisor, "TUI_WIDE_界")
         size = f'{supervisor.view["cols"]}x{supervisor.view["rows"]}'
 
+        alternate_log = root / "used-alternate.stderr"
+        for stderr_log in ("", alternate_log):
+            cookie = login(url, token)
+            with outer(soda, tap.url, pane, cookie, root / "used-alternate.pid",
+                       initial_alternate=True, stderr_log=stderr_log) as (terminal, before_attrs):
+                baseline = terminal.until(QUERY)
+                os.write(terminal.fd, b"\x1b[?1049;1$y\x1b[?25;2$y")
+                end = terminal.until(b"VIEWER_STATUS_2", baseline, forbidden=b"TUI_WIDE_")
+                assert QUERY_ALTERNATE in terminal.data
+                assert terminal.data.count(OPEN) == 1 and b"\x1b[?1049l" not in terminal.data[:end]
+                status = terminal.data.index(b"VIEWER_STATUS_2", baseline)
+                assert screen(terminal.data[:baseline]) == screen(terminal.data[:status].rstrip(b"\r\n"))
+                if stderr_log:
+                    assert stderr_log.read_text().strip() == "outer terminal alternate screen is already in use"
+                assert termios.tcgetattr(terminal.fd) == before_attrs
+                os.write(terminal.fd, b"shell\n")
+                terminal.until(b"RESTORED_READ_shell", end)
+
         for mode in ("quit", "early-quit", "signal", "logout", "fragment-cut", "late-commit"):
             status, _, current = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=operator)
             assert status == 200 and current["run_id"] == run
@@ -367,6 +393,10 @@ def main(soda):
                     os.write(terminal.fd, b"shell\n")
                     terminal.until(b"RESTORED_READ_shell", end)
                     continue
+                # The signal case also covers emulators without a screen-mode report.
+                if mode != "signal":
+                    terminal.until(QUERY_ALTERNATE, baseline)
+                    os.write(terminal.fd, b"\x1b[?1049;2$y")
                 os.write(terminal.fd, b"\x1b[?25;2$y")
                 terminal.until(OPEN, baseline)
                 expected = "TUI_WIDE_界" if mode == "quit" else "NORMAL_RESUMED"
@@ -470,7 +500,7 @@ def main(soda):
 
         methods = [command["method"] for command in tap.commands]
         assert set(methods) == {"state_read", "pane_subscribe", "pane_ack"}
-        assert methods.count("pane_subscribe") == 6 and methods.count("pane_ack") >= 4
+        assert methods.count("pane_subscribe") == 8 and methods.count("pane_ack") >= 4
         for command in tap.commands:
             if command["method"] == "pane_ack":
                 assert command["params"]["pane_id"] == pane and command["params"]["run_id"] == run

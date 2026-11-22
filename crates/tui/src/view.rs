@@ -3,7 +3,7 @@ use crate::{
     connection::{self, Endpoint, KEEPALIVE_INTERVAL, Reader, Writer},
     projection::{self, Projection},
     screen::{CursorMode, paint},
-    tty::Terminal,
+    tty::{Entered, Terminal},
 };
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{fmt, future::pending, time::Duration};
@@ -36,6 +36,7 @@ impl fmt::Display for Exit {
 #[derive(Debug)]
 pub enum Error {
     NotTerminal,
+    TerminalBusy,
     TerminalIo,
     Connection(connection::Error),
     Projection(projection::Error),
@@ -47,6 +48,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotTerminal => f.write_str("a foreground Linux terminal is required"),
+            Self::TerminalBusy => f.write_str("outer terminal alternate screen is already in use"),
             Self::TerminalIo => f.write_str("outer terminal I/O failed"),
             Self::Connection(error) => error.fmt(f),
             Self::Projection(error) => error.fmt(f),
@@ -113,8 +115,9 @@ pub async fn run(endpoint: &Endpoint, pane: Uuid, session: &str) -> Result<Exit,
     let result = match entered {
         None => Ok(Exit::Signal),
         Some(Err(error)) => Err(error),
-        Some(Ok(None)) => Ok(Exit::Quit),
-        Some(Ok(Some(mode))) => {
+        Some(Ok(Entered::Quit)) => Ok(Exit::Quit),
+        Some(Ok(Entered::AlreadyAlternate)) => Err(Error::TerminalBusy),
+        Some(Ok(Entered::Viewer(mode))) => {
             Viewer {
                 controls: Controls {
                     terminal: &terminal,
@@ -190,6 +193,7 @@ impl Viewer<'_> {
             };
             match event {
                 Event::Frame(frame) => {
+                    check_deadline(deadline)?;
                     let already_pending = projection.has_pending();
                     let Some(snapshot) = projection.receive(frame.as_bytes())? else {
                         if !already_pending {
@@ -197,8 +201,9 @@ impl Viewer<'_> {
                         }
                         continue;
                     };
-                    deadline = None;
                     let bytes = self.paint(snapshot)?;
+                    check_deadline(deadline)?;
+                    deadline = None;
                     if let Some(exit) = self.controls.write_frame(bytes.as_bytes(), false).await? {
                         return Ok(exit);
                     }
@@ -299,7 +304,27 @@ async fn send_with_deadline(
 
 async fn expiry(deadline: Option<Instant>) {
     match deadline {
-        Some(deadline) => sleep_until(deadline).await,
+        Some(at) if Instant::now() < at => sleep_until(at).await,
+        Some(_) => {}
         None => pending().await,
+    }
+}
+
+fn check_deadline(deadline: Option<Instant>) -> Result<(), Error> {
+    if deadline.is_some_and(|at| Instant::now() >= at) {
+        return Err(Error::ProjectionTimeout);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::FutureExt;
+
+    #[tokio::test]
+    async fn an_expired_projection_is_ready_before_the_timer_driver_ticks() {
+        let deadline = Instant::now();
+        assert!(expiry(Some(deadline)).now_or_never().is_some());
     }
 }

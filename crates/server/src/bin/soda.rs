@@ -216,6 +216,7 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         connection::{Endpoint, Error as ConnectionError},
         view::{self, Error as ViewError},
     };
+    use std::io::IsTerminal;
 
     let (url, pane) = match options {
         [url_flag, url, pane_flag, pane] if url_flag == "--url" && pane_flag == "--pane" => {
@@ -260,9 +261,11 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("{error}");
+            if !matches!(error, ViewError::TerminalBusy) || !std::io::stderr().is_terminal() {
+                eprintln!("{error}");
+            }
             match error {
-                ViewError::NotTerminal => ExitCode::from(2),
+                ViewError::NotTerminal | ViewError::TerminalBusy => ExitCode::from(2),
                 ViewError::Connection(ConnectionError::Unauthorized) => ExitCode::from(3),
                 _ => ExitCode::from(1),
             }
