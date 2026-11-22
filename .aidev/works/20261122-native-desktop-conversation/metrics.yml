@@ -1,0 +1,18 @@
+events:
+  - { ts: 2026-11-22T20:57:47Z, phase: requirements, event: start }
+  - { ts: 2026-11-22T20:57:47Z, phase: requirements, event: doccheck, metrics: { stage: start, phase: requirements, mode: delegated, size: 1757 } }
+  - { ts: 2026-11-22T20:59:08Z, phase: requirements, event: doccheck, metrics: { stage: report, phase: requirements, findings: 0 } }
+  - { ts: 2026-11-22T20:59:08Z, phase: requirements, event: approved, metrics: { tasks_planned: 3, tasks_anchored: 3, doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated } }
+  - { ts: 2026-11-22T20:59:08Z, phase: research, event: start }
+  - { ts: 2026-11-22T20:59:08Z, phase: research, event: approved }
+  - { ts: 2026-11-22T20:59:09Z, phase: design, event: start }
+  - { ts: 2026-11-22T20:59:09Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 2411 } }
+  - { ts: 2026-11-22T21:00:07Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 1 } }
+  - { ts: 2026-11-22T21:00:08Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 2442 } }
+  - { ts: 2026-11-22T21:00:53Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 0 } }
+  - { ts: 2026-11-22T21:00:54Z, phase: design, event: approved, metrics: { doc_check_rounds: 2, doc_check_findings: 1, doc_check_mode: delegated } }
+  - { ts: 2026-11-22T21:00:54Z, phase: tasks, event: start }
+  - { ts: 2026-11-22T21:00:54Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 1220 } }
+  - { ts: 2026-11-22T21:01:18Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
+  - { ts: 2026-11-22T21:01:18Z, phase: tasks, event: approved, metrics: { tasks_planned: 3, tasks_anchored: 3, doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated, ac_total: 3, ac_covered: 3, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-22T21:01:18Z, phase: coding, event: start }
