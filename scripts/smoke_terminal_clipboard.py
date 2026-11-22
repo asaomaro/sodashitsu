@@ -71,13 +71,13 @@ def x11(root):
 
 
 @contextmanager
-def wayland(root):
+def wayland(root, resolution="320x200"):
     binary = os.environ.get("SODA_TEST_SWAY") or shutil.which("sway")
     assert binary, "Sway is required (or set SODA_TEST_SWAY)"
     runtime = root / "wayland"
     runtime.mkdir(mode=0o700)
     config = root / "sway.conf"
-    config.write_text("xwayland disable\noutput HEADLESS-1 resolution 320x200\n")
+    config.write_text(f"xwayland disable\noutput HEADLESS-1 resolution {resolution}\n")
     environment = {"HOME": str(root), "XDG_RUNTIME_DIR": str(runtime),
         "PATH": os.environ.get("SODA_TEST_WL_CLIPBOARD_PATH", "/usr/bin:/bin")}
     compositor_env = {**environment, "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman",

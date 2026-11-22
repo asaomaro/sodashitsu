@@ -14,7 +14,7 @@ T1とT2は取得先・所有権・外部の操作に関わるため独立タス�
       AC: AC1, AC2, AC3
       通常窓と専用窓が同じ明示指定を使い、画像取得の許可と失効条件を共有する。
 
-- [ ] T3 · 隔離Swayの実GTK・WebKit・PTYで検証する。
+- [x] T3 · 隔離Swayの実GTK・WebKit・PTYで検証する。
       対象: `scripts/smoke`、Wayland画面の試験、`docs/desktop-assistant.md`。
       依存: T1, T2
       AC: AC1, AC2, AC3
