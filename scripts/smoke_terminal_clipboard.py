@@ -1,4 +1,4 @@
-"""Exercise the native clipboard with real X11, an HTTP server and two PTYs."""
+"""Exercise the native clipboard with a real Linux display server and PTYs."""
 import base64
 from contextlib import ExitStack, contextmanager
 import os
@@ -71,13 +71,57 @@ def x11(root):
 
 
 @contextmanager
-def selection(xenv, target, value):
-    with subprocess.Popen(["xclip", "-quiet", "-selection", "clipboard", "-target", target, "-in"],
-            stdin=subprocess.PIPE, stderr=subprocess.PIPE, env={**xenv, "PATH": "/usr/bin:/bin"}) as owner:
+def wayland(root):
+    binary = os.environ.get("SODA_TEST_SWAY") or shutil.which("sway")
+    assert binary, "Sway is required (or set SODA_TEST_SWAY)"
+    runtime = root / "wayland"
+    runtime.mkdir(mode=0o700)
+    config = root / "sway.conf"
+    config.write_text("xwayland disable\noutput HEADLESS-1 resolution 320x200\n")
+    environment = {"HOME": str(root), "XDG_RUNTIME_DIR": str(runtime),
+        "PATH": os.environ.get("SODA_TEST_WL_CLIPBOARD_PATH", "/usr/bin:/bin")}
+    compositor_env = {**environment, "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman",
+        "WLR_HEADLESS_OUTPUTS": "1", "WLR_LIBINPUT_NO_DEVICES": "1"}
+    if libraries := os.environ.get("SODA_TEST_SWAY_LIBRARIES"):
+        compositor_env["LD_LIBRARY_PATH"] = libraries
+    log_path = root / "sway.log"
+    with log_path.open("wb") as log:
+        compositor = subprocess.Popen([binary, "--config", str(config)], env=compositor_env,
+            stdout=log, stderr=log)
+    try:
+        def socket():
+            assert compositor.poll() is None, log_path.read_text()
+            return next((item for item in runtime.glob("wayland-*") if item.is_socket()), None)
+
+        fixture.until(socket, timeout=4)
+        yield {**environment, "WAYLAND_DISPLAY": socket().name, "DISPLAY": ":92"}
+    finally:
+        terminate(compositor)
+
+
+@contextmanager
+def selection(environment, target, value):
+    is_wayland = "WAYLAND_DISPLAY" in environment
+    args = (["wl-copy", "--foreground", "--type", target] if is_wayland else
+        ["xclip", "-quiet", "-selection", "clipboard", "-target", target, "-in"])
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+            env={"PATH": "/usr/bin:/bin", **environment}) as owner:
         try:
             owner.stdin.write(value)
             owner.stdin.close()
-            assert select.select([owner.stderr], [], [], 3)[0] and b"Waiting" in owner.stderr.readline()
+            if is_wayland:
+                def selected():
+                    assert owner.poll() is None, owner.stderr.read()
+                    try:
+                        targets = subprocess.run(["wl-paste", "--list-types"], env=environment,
+                            capture_output=True, timeout=1)
+                    except subprocess.TimeoutExpired:
+                        return False
+                    return targets.returncode == 0 and target.encode() in targets.stdout.split()
+
+                fixture.until(selected, timeout=4)
+            else:
+                assert select.select([owner.stderr], [], [], 3)[0] and b"Waiting" in owner.stderr.readline()
             yield
         finally:
             terminate(owner)
@@ -92,28 +136,29 @@ def sent(tap, start, count):
     return [payload(item) for item in requests(tap, start)]
 
 
-def slow_helper(root):
+def slow_helper(root, name):
     tools = root / "bin"
     tools.mkdir()
-    helper = tools / "xclip"
+    helper = tools / name
     helper.write_text('''#!/usr/bin/python3
 import os
 from pathlib import Path
 import time
 
 assert "SODA_SESSION" not in os.environ
-Path(os.environ["HOME"], "helper.pid").write_text(str(os.getpid()))
+Path(__file__).parent.parent.joinpath("helper.pid").write_text(str(os.getpid()))
 time.sleep(30)
 ''')
     helper.chmod(0o700)
     return {"PATH": f"{tools}:/usr/bin:/bin"}, root / "helper.pid"
 
 
-def main(soda):
+def main(soda, backend):
     fixture.binary = soda
     with tempfile.TemporaryDirectory(prefix="soda-native-tui-clipboard-") as directory, ExitStack() as stack:
         root = Path(directory)
-        xenv = stack.enter_context(x11(root))
+        is_wayland = backend == "Wayland"
+        xenv = stack.enter_context(wayland(root) if is_wayland else x11(root))
         projects = {name: root / name for name in "ab"}
         for project in projects.values():
             project.mkdir()
@@ -166,7 +211,7 @@ def main(soda):
                 expected += b"L" + paste + b"R"
                 fixture.until(lambda: received["a"].read_bytes() == expected)
 
-            with selection(xenv, "UTF8_STRING", b"text stays in the outer clipboard"):
+            with selection(xenv, "text/plain" if is_wayland else "UTF8_STRING", b"text stays in the outer clipboard"):
                 start = len(tap.commands)
                 os.write(terminal.fd, CONTROL_V + b"f")
                 assert sent(tap, start, 2) == [CONTROL_V, b"f"]
@@ -231,9 +276,30 @@ def main(soda):
                     gate.release.set()
                 assert received["a"].read_bytes() == expected and not requests(tap, start)
 
-        helper_env, marker = slow_helper(root)
-        for case, added in [("ssh", {"SSH_TTY": "/dev/pts/test"}), ("remote-x11", {"DISPLAY": "localhost:10.0"}),
-                ("timeout", {}), ("quit", {})]:
+        if is_wayland:
+            tools = root / "unexpected-x11"
+            tools.mkdir()
+            unexpected = tools / "xclip"
+            unexpected.write_text('#!/usr/bin/python3\nfrom pathlib import Path\nPath(__file__).with_suffix(".ran").touch()\n')
+            unexpected.chmod(0o700)
+            cookie = login(url, token)
+            start = len(tap.commands)
+            with outer(soda, tap.url, a[0], cookie, root / "missing-wayland.pid", interactive=True,
+                    extra_env={**xenv, "PATH": f"{tools}:{xenv['PATH']}", "WAYLAND_DISPLAY": str(root / "missing-wayland")}) as (terminal, attrs):
+                baseline = start_probe(terminal)
+                painted(tap, terminal, baseline, start, *a, "A")
+                start = len(tap.commands)
+                os.write(terminal.fd, CONTROL_V)
+                assert sent(tap, start, 1) == [CONTROL_V]
+                os.write(terminal.fd, QUIT)
+                restored(terminal, baseline, attrs, 0, owned=True)
+                assert not unexpected.with_suffix(".ran").exists()
+
+        helper_env, marker = slow_helper(root, "wl-paste" if is_wayland else "xclip")
+        cases = [("ssh", {"SSH_TTY": "/dev/pts/test"}), ("timeout", {}), ("quit", {})]
+        if not is_wayland:
+            cases.append(("remote-x11", {"DISPLAY": "localhost:10.0"}))
+        for case, added in cases:
             cookie = login(url, token)
             start = len(tap.commands)
             pid_path = root / f"{case}.pid"
@@ -270,15 +336,17 @@ def main(soda):
                     marker.unlink()
                 if case == "quit":
                     assert not requests(tap, start)
-        print("ok Linux X11 clipboard: four real formats, ordered PTY paths, fallback, limits, switching and cancellation")
+        print(f"ok Linux {backend} clipboard: four real formats, ordered PTY paths, fallback, limits, switching and cancellation")
 
 
 if __name__ == "__main__":
     soda = str(Path(sys.argv[1]).resolve(strict=True))
     namespaces = [os.readlink(f"/proc/self/ns/{name}") for name in ("mnt", "net")]
-    if len(sys.argv) == 5 and sys.argv[2] == "--isolated":
+    if sys.argv[2:] == ["--wayland"]:
+        main(soda, "Wayland")
+    elif len(sys.argv) == 5 and sys.argv[2] == "--isolated":
         assert all(own != parent for own, parent in zip(namespaces, sys.argv[3:], strict=True))
-        main(soda)
+        main(soda, "X11")
     else:
         subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "--net", sys.executable,
             str(Path(__file__).resolve()), soda, "--isolated", *namespaces], check=True)
