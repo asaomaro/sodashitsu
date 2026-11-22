@@ -119,8 +119,10 @@ mod linux {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         window.add(&content);
         let location = launch.location();
-        let clipboard = Backend::for_display(window.display().type_().name(), socket_fd)
-            .map(|backend| Clipboard::new(location.origin().ascii_serialization(), backend));
+        let display = window.display();
+        let backend = Backend::for_display(display.type_().name(), socket_fd);
+        let clipboard =
+            backend.map(|backend| Clipboard::new(location.origin().ascii_serialization(), backend));
         let endpoint = launch.endpoint;
         let locked_location = launch.target.as_ref().map(|_| location.clone());
         let view = Rc::new(
@@ -150,19 +152,38 @@ mod linux {
         });
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let paste = gtk::Button::with_label("画像を貼り付け");
-        paste.set_sensitive(clipboard.is_some());
+        paste.set_sensitive(backend.is_some_and(|backend| backend.allows(&display)));
         paste.set_focus_on_click(false);
         paste.set_can_focus(false);
-        if let Some(clipboard) = &clipboard {
+        let mut seat_watch = None;
+        if let (Some(backend), Some(clipboard)) = (backend, &clipboard) {
             let paste_clipboard = Rc::downgrade(clipboard);
             let paste_view = Rc::downgrade(&view);
-            paste.connect_clicked(move |_| {
-                if let (Some(clipboard), Some(view)) =
-                    (paste_clipboard.upgrade(), paste_view.upgrade())
+            paste.connect_clicked(move |button| {
+                if backend.allows(&button.display())
+                    && let (Some(clipboard), Some(view)) =
+                        (paste_clipboard.upgrade(), paste_view.upgrade())
                 {
                     clipboard.paste(&view);
                 }
             });
+            if backend == Backend::Wayland {
+                let clipboard = Rc::downgrade(clipboard);
+                let view = Rc::downgrade(&view);
+                let button = paste.downgrade();
+                let seat_changed = move |display: &gtk::gdk::Display, _: &gtk::gdk::Seat| {
+                    if let (Some(clipboard), Some(view)) = (clipboard.upgrade(), view.upgrade()) {
+                        clipboard.cancel(Some(&view));
+                    }
+                    if let Some(button) = button.upgrade() {
+                        button.set_sensitive(backend.allows(display));
+                    }
+                };
+                seat_watch = Some([
+                    display.connect_seat_added(seat_changed.clone()),
+                    display.connect_seat_removed(seat_changed),
+                ]);
+            }
         }
         actions.pack_start(&paste, false, false, 0);
         actions.pack_end(&close, false, false, 0);
@@ -170,8 +191,13 @@ mod linux {
         window.connect_destroy(|_| gtk::main_quit());
         window.show_all();
         gtk::main();
+        if let Some(watch) = seat_watch {
+            for signal in watch {
+                display.disconnect(signal);
+            }
+        }
         if let Some(clipboard) = clipboard {
-            clipboard.cancel();
+            clipboard.cancel(None);
         }
         drop(view);
         Ok(())

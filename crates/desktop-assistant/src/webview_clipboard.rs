@@ -30,6 +30,10 @@ impl Backend {
             _ => None,
         }
     }
+
+    pub(super) fn allows(self, display: &gtk::gdk::Display) -> bool {
+        self == Self::X11 || display.list_seats().len() == 1
+    }
 }
 
 pub(super) struct Clipboard {
@@ -80,7 +84,7 @@ impl Clipboard {
             })
             .is_err()
         {
-            self.cancel();
+            self.cancel(None);
             return;
         }
         let clipboard = Rc::downgrade(self);
@@ -146,13 +150,17 @@ impl Clipboard {
     }
 
     fn deliver(&self, id: Uuid, image: Option<Image>, view: &WebView) {
-        const END: &str = "}})); })()";
         let Some(transfer) = self.take(id) else {
             return;
         };
         if let Some(reader) = transfer.reader {
             let _ = reader.thread.join();
         }
+        self.dispatch(id, image, view);
+    }
+
+    fn dispatch(&self, id: Uuid, image: Option<Image>, view: &WebView) {
+        const END: &str = "}})); })()";
         let mut script = self.top_level_start();
         script.push_str(&format!(
             "const id={}; if (document[{DOCUMENT_TRANSFER}] !== id) return false; delete document[{DOCUMENT_TRANSFER}]; \
@@ -178,15 +186,16 @@ impl Clipboard {
         None
     }
 
-    pub(super) fn cancel(&self) {
-        if let Some(reader) = self
-            .active
-            .borrow_mut()
-            .take()
-            .and_then(|state| state.reader)
-        {
+    pub(super) fn cancel(&self, view: Option<&WebView>) {
+        let Some(transfer) = self.active.borrow_mut().take() else {
+            return;
+        };
+        if let Some(reader) = transfer.reader {
             let _ = reader.stop.send(());
             let _ = reader.thread.join();
+        }
+        if let Some(view) = view {
+            self.dispatch(transfer.id, None, view);
         }
     }
 

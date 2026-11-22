@@ -11,6 +11,7 @@ use tokio::{
 
 const READ_TIME: Duration = Duration::from_secs(2);
 const TARGET_BYTES: usize = 4096;
+const REGISTRY_BYTES: usize = 256 * 1024;
 const FORMATS: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 pub struct Image {
@@ -39,7 +40,7 @@ pub async fn read_x11_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, 
     read_local_image(Some(Source::X11), cancel).await
 }
 
-/// Read the default named Wayland selection of a window already known to use Wayland.
+/// Read the one named seat of a window already known to use Wayland.
 pub async fn read_wayland_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
     read_local_image(Some(Source::Wayland), cancel).await
 }
@@ -51,7 +52,18 @@ async fn read_local_image(
     let Some(source) = local_source(requested, |key| env::var_os(key)) else {
         return Ok(None);
     };
-    read_selection(source, Instant::now() + READ_TIME, cancel).await
+    let deadline = Instant::now() + READ_TIME;
+    if requested != Some(Source::Wayland) {
+        return read_selection(source, None, deadline, cancel).await;
+    }
+    let Some((global, seat)) = inspect_wayland_seat(deadline, cancel).await? else {
+        return Ok(None);
+    };
+    let result = read_selection(source, Some(&seat), deadline, cancel).await?;
+    if result.is_some() && inspect_wayland_seat(deadline, cancel).await? != Some((global, seat)) {
+        return Ok(None);
+    }
+    Ok(result)
 }
 
 fn local_source(
@@ -94,10 +106,11 @@ fn local_display(value: &str) -> bool {
 
 async fn read_selection(
     source: Source,
+    seat: Option<&str>,
     deadline: Instant,
     cancel: &mut Receiver<()>,
 ) -> Result<Option<Image>, ReadError> {
-    let Some(targets) = capture(source.command(None), TARGET_BYTES, deadline, cancel)
+    let Some(targets) = capture(source.command(None, seat), TARGET_BYTES, deadline, cancel)
         .await
         .map_err(|_| ReadError::Invalid)?
     else {
@@ -107,7 +120,7 @@ async fn read_selection(
         return Ok(None);
     };
     match capture(
-        source.command(Some(mime)),
+        source.command(Some(mime), seat),
         MAX_IMAGE_BYTES,
         deadline,
         cancel,
@@ -120,6 +133,40 @@ async fn read_selection(
     }
 }
 
+async fn inspect_wayland_seat(
+    deadline: Instant,
+    cancel: &mut Receiver<()>,
+) -> Result<Option<(u32, String)>, ReadError> {
+    let registry = capture(
+        wayland_tool("wayland-info"),
+        REGISTRY_BYTES,
+        deadline,
+        cancel,
+    )
+    .await?;
+    Ok(registry
+        .as_deref()
+        .and_then(single_wayland_seat)
+        .map(|(global, seat)| (global, seat.to_owned())))
+}
+
+fn single_wayland_seat(output: &[u8]) -> Option<(u32, &str)> {
+    let mut seats = std::str::from_utf8(output)
+        .ok()?
+        .strip_prefix("interface: ")?
+        .split("\ninterface: ")
+        .filter(|section| section.starts_with("'wl_seat',"));
+    let section = seats.next()?;
+    if seats.next().is_some() {
+        return None;
+    }
+    let mut lines = section.lines();
+    let global = lines.next()?.rsplit_once(", name: ")?.1.parse().ok()?;
+    let seat = lines.find_map(|line| line.trim_start().strip_prefix("name: "))?;
+    (!seat.is_empty() && seat.len() <= 256 && !seat.chars().any(char::is_control))
+        .then_some((global, seat))
+}
+
 fn image_mime(targets: &[u8]) -> Option<&'static str> {
     FORMATS.into_iter().find(|format| {
         targets
@@ -129,12 +176,10 @@ fn image_mime(targets: &[u8]) -> Option<&'static str> {
 }
 
 impl Source {
-    fn command(self, mime: Option<&str>) -> Command {
-        let mut command;
-        let variables: &[&str];
+    fn command(self, mime: Option<&str>, seat: Option<&str>) -> Command {
         match self {
             Self::X11 => {
-                command = Command::new("xclip");
+                let mut command = tool("xclip", &["DISPLAY", "XAUTHORITY", "HOME", "PATH"]);
                 command.args([
                     "-selection",
                     "clipboard",
@@ -142,25 +187,36 @@ impl Source {
                     mime.unwrap_or("TARGETS"),
                     "-out",
                 ]);
-                variables = &["DISPLAY", "XAUTHORITY", "HOME", "PATH"];
+                command
             }
             Self::Wayland => {
-                command = Command::new("wl-paste");
+                let mut command = wayland_tool("wl-paste");
+                if let Some(seat) = seat {
+                    command.args(["--seat", seat]);
+                }
                 if let Some(mime) = mime {
                     command.args(["--type", mime]);
                 } else {
                     command.arg("--list-types");
                 }
-                variables = &["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "PATH"];
+                command
             }
         }
-        command.env_clear().envs(
-            variables
-                .iter()
-                .filter_map(|&key| env::var_os(key).map(|value| (key, value))),
-        );
-        command
     }
+}
+
+fn wayland_tool(program: &str) -> Command {
+    tool(program, &["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "PATH"])
+}
+
+fn tool(program: &str, variables: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear().envs(
+        variables
+            .iter()
+            .filter_map(|&key| env::var_os(key).map(|value| (key, value))),
+    );
+    command
 }
 
 async fn capture(
@@ -297,17 +353,30 @@ mod tests {
 
     #[test]
     fn builds_the_wayland_commands_from_fixed_arguments() {
-        let list = Source::Wayland.command(None);
-        let image = Source::Wayland.command(Some("image/png"));
+        let list = Source::Wayland.command(None, Some("seat0"));
+        let image = Source::Wayland.command(Some("image/png"), Some("seat0"));
         assert_eq!(list.as_std().get_program(), "wl-paste");
         assert_eq!(
             list.as_std().get_args().collect::<Vec<_>>(),
-            ["--list-types"]
+            ["--seat", "seat0", "--list-types"]
         );
         assert_eq!(
             image.as_std().get_args().collect::<Vec<_>>(),
-            ["--type", "image/png"]
+            ["--seat", "seat0", "--type", "image/png"]
         );
+    }
+
+    #[test]
+    fn requires_one_named_seat_from_the_compositor() {
+        let single = b"interface: 'wl_compositor', version: 4, name: 1\ninterface: 'wl_seat', version: 8, name: 12\n\tname: seat0\n\tcapabilities: keyboard\n";
+        let unnamed = b"interface: 'wl_seat', version: 1, name: 12\n";
+        assert_eq!(single_wayland_seat(single), Some((12, "seat0")));
+        assert_eq!(single_wayland_seat(unnamed), None);
+        assert_eq!(
+            single_wayland_seat(&[single.as_slice(), unnamed].concat()),
+            None
+        );
+        assert_eq!(single_wayland_seat(b""), None);
     }
 
     #[tokio::test]
