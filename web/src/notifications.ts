@@ -115,7 +115,7 @@ export function notificationPacket(value: unknown, bytes: number): NotificationP
   return null;
 }
 
-function sameNotice(
+export function sameNotice(
   left: Pick<Notice, 'workspace_id' | 'pane_id' | 'run_id' | 'notice_id'>,
   right: Pick<Notice, 'workspace_id' | 'pane_id' | 'run_id' | 'notice_id'>,
 ): boolean {
@@ -131,6 +131,7 @@ export interface NotificationPort {
 
 export interface NotificationView {
   readonly phase: 'idle' | 'loading' | 'ready' | 'disconnected' | 'unavailable';
+  readonly live: readonly Notice[];
   readonly waiting: readonly Notice[];
   readonly deferred: readonly Notice[];
   readonly pending: UUID | null;
@@ -152,7 +153,7 @@ interface Selection {
 }
 
 export const emptyNotificationView: NotificationView = {
-  phase: 'idle', waiting: [], deferred: [], pending: null, feedback: null,
+  phase: 'idle', live: [], waiting: [], deferred: [], pending: null, feedback: null,
 };
 
 export class NotificationScreen {
@@ -292,14 +293,13 @@ export class NotificationScreen {
     }
     const phase = current.unavailable ? 'unavailable'
       : current.liveInitial && current.sharedInitial ? 'ready' : 'loading';
+    const live = phase === 'ready' ? current.live?.notices ?? [] : [];
     const waiting: Notice[] = [], deferred: Notice[] = [];
-    if (phase === 'ready') {
-      for (const row of current.live?.notices ?? []) {
-        const status = this.decision(current, row)?.status;
-        if (status === 'deferred') deferred.push(row);
-        else if (status === undefined) waiting.push(row);
-      }
+    for (const row of live) {
+      const status = this.decision(current, row)?.status;
+      if (status === 'deferred') deferred.push(row);
+      else if (status === undefined) waiting.push(row);
     }
-    this.observe({ phase, waiting, deferred, pending: current.pending, feedback: current.feedback });
+    this.observe({ phase, live, waiting, deferred, pending: current.pending, feedback: current.feedback });
   }
 }

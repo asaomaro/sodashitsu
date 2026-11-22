@@ -1,0 +1,173 @@
+import { sameNotice, type Notice, type NotificationView } from './notifications';
+import type { UUID } from './protocol';
+
+const MAX_DELIVERIES = 8;
+
+export interface NotificationSettings {
+  readonly toast: boolean;
+  readonly desktop: boolean;
+}
+
+export const defaultNotificationSettings: NotificationSettings = { toast: true, desktop: false };
+export type DesktopPermission = NotificationPermission | 'unavailable';
+
+export interface DesktopNotifications {
+  permission(): DesktopPermission;
+  requestPermission(): Promise<DesktopPermission>;
+  show(notice: Notice, label: string, open: () => void, closed: () => void): (() => void) | null;
+}
+
+export function browserNotifications(window: Window & typeof globalThis, machine?: UUID): DesktopNotifications {
+  const permission = (): DesktopPermission => window.Notification?.permission ?? 'unavailable';
+  return {
+    permission,
+    async requestPermission() {
+      if (permission() !== 'default') return permission();
+      try { return await window.Notification.requestPermission(); }
+      catch { return permission(); }
+    },
+    show(notice, label, open, closed) {
+      if (permission() !== 'granted') return null;
+      try {
+        const popup = new window.Notification('ペインで入力を待っています', {
+          body: label, tag: `sodashitsu:${machine ?? 'local'}:${notice.pane_id}`,
+        });
+        popup.onclick = open;
+        popup.onclose = closed;
+        popup.onerror = closed;
+        return () => {
+          popup.onclick = null;
+          popup.onclose = null;
+          popup.onerror = null;
+          try { popup.close(); } catch { /* The permission or device may have changed. */ }
+        };
+      } catch { return null; }
+    },
+  };
+}
+
+interface Delivery {
+  readonly notice: Notice;
+  toast: boolean;
+  closeDesktop: (() => void) | null;
+}
+
+interface DeliveryScreen {
+  readonly foreground: boolean;
+  readonly visiblePanes: readonly UUID[];
+}
+
+export class NotificationDelivery {
+  private known: Set<UUID> | null = null;
+  private readonly entries = new Map<UUID, Delivery>();
+  private settings = defaultNotificationSettings;
+
+  constructor(
+    private readonly desktop: DesktopNotifications,
+    private readonly screen: () => DeliveryScreen,
+    private readonly label: (notice: Notice) => string,
+    private readonly openPane: (notice: Notice, fromDesktop: boolean) => boolean,
+    private readonly observe: (toasts: readonly Notice[]) => void,
+  ) {}
+
+  configure(settings: NotificationSettings): void {
+    this.settings = settings;
+    this.refreshPermission();
+  }
+
+  refreshPermission(): DesktopPermission {
+    const permission = this.desktop.permission();
+    let changed = false;
+    for (const entry of this.entries.values()) {
+      if (!this.settings.toast && entry.toast) { entry.toast = false; changed = true; }
+      if (!this.settings.desktop || permission !== 'granted') this.stopDesktop(entry);
+      this.prune(entry);
+    }
+    if (changed) this.publish();
+    return permission;
+  }
+
+  update(view: NotificationView): void {
+    const before = this.known;
+    this.known = view.phase === 'ready' ? new Set(view.live.map(notice => notice.notice_id)) : null;
+    const waiting = new Map(view.waiting.map(notice => [notice.pane_id, notice]));
+    let changed = false;
+    for (const entry of this.entries.values()) {
+      const stillWaiting = waiting.get(entry.notice.pane_id);
+      if (view.phase !== 'ready' || !stillWaiting || !sameNotice(stillWaiting, entry.notice)) {
+        changed = entry.toast || changed;
+        this.remove(entry);
+      }
+    }
+    if (this.known && before) {
+      const screen = this.screen(), permission = this.desktop.permission();
+      for (const notice of view.waiting) {
+        if (before.has(notice.notice_id)) continue;
+        if (screen.foreground && screen.visiblePanes.includes(notice.pane_id)) continue;
+        const toast = this.settings.toast;
+        const desktop = !screen.foreground && this.settings.desktop && permission === 'granted';
+        if (!toast && !desktop) continue;
+        if (this.entries.size === MAX_DELIVERIES) {
+          const oldest = this.entries.values().next().value!;
+          changed = oldest.toast || changed;
+          this.remove(oldest);
+        }
+        const entry: Delivery = { notice, toast, closeDesktop: null };
+        this.entries.set(notice.pane_id, entry);
+        if (desktop) entry.closeDesktop = this.desktop.show(notice, this.label(notice),
+          () => this.open(entry, true), () => this.desktopClosed(entry));
+        this.prune(entry);
+        changed = toast || changed;
+      }
+    }
+    if (changed) this.publish();
+  }
+
+  openToast(notice: Notice): void {
+    const entry = this.entries.get(notice.pane_id);
+    if (entry?.toast && sameNotice(notice, entry.notice)) this.open(entry, false);
+  }
+
+  closeToast(notice: Notice): void {
+    const entry = this.entries.get(notice.pane_id);
+    if (!entry?.toast || !sameNotice(notice, entry.notice)) return;
+    entry.toast = false;
+    this.prune(entry);
+    this.publish();
+  }
+
+  private open(entry: Delivery, fromDesktop: boolean): void {
+    if (this.entries.get(entry.notice.pane_id) !== entry) return;
+    if (fromDesktop && (!entry.closeDesktop || this.desktop.permission() !== 'granted')) return;
+    if (!this.openPane(entry.notice, fromDesktop)) return;
+    const toast = entry.toast;
+    this.remove(entry);
+    if (toast) this.publish();
+  }
+
+  private desktopClosed(entry: Delivery): void {
+    if (this.entries.get(entry.notice.pane_id) !== entry || !entry.closeDesktop) return;
+    this.stopDesktop(entry);
+    this.prune(entry);
+  }
+
+  private stopDesktop(entry: Delivery): void {
+    const close = entry.closeDesktop;
+    entry.closeDesktop = null;
+    close?.();
+  }
+
+  private remove(entry: Delivery): void {
+    if (this.entries.get(entry.notice.pane_id) !== entry) return;
+    this.entries.delete(entry.notice.pane_id);
+    this.stopDesktop(entry);
+  }
+
+  private prune(entry: Delivery): void {
+    if (!entry.toast && !entry.closeDesktop) this.entries.delete(entry.notice.pane_id);
+  }
+
+  private publish(): void {
+    this.observe([...this.entries.values()].filter(entry => entry.toast).map(entry => entry.notice));
+  }
+}
