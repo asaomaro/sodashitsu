@@ -1266,3 +1266,90 @@ async fn native_tui_input_transport_requires_an_ack_and_writes_to_the_exact_opaq
     drop(viewer);
     assert!(f.server.shutdown().await.unwrap().complete);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_tui_tab_choice_requires_same_tab_and_exact_fallback_run() {
+    use sodashitsu_tui::connection::{Endpoint, Error as ConnectionError};
+
+    async fn edit(fixture: &Fixture, command: Value) -> Value {
+        let response = fixture
+            .client
+            .post(format!(
+                "{}/api/v1/workspace-operations",
+                fixture.server.url()
+            ))
+            .header("cookie", &fixture.cookie)
+            .json(&command)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        response.json().await.unwrap()
+    }
+
+    let fixture = Fixture::new().await;
+    let (pane, workspace, run) = fixture.create().await;
+    let cwd = fixture.root.to_str().unwrap();
+    let shell = fixture.root.join("child.py");
+    let split = edit(
+        &fixture,
+        json!({
+            "op":"split_pane","pane_id":pane,"direction":"down","ratio":0.5,
+            "cwd":cwd,"shell":shell
+        }),
+    )
+    .await;
+    let another = edit(
+        &fixture,
+        json!({
+            "op":"add_tab","workspace_id":workspace,"cwd":cwd,"shell":shell
+        }),
+    )
+    .await;
+    let same_tab_pane = split["pane_id"].as_str().unwrap().parse().unwrap();
+    let other_tab_pane = another["pane_id"].as_str().unwrap().parse().unwrap();
+
+    let endpoint = Endpoint::parse(&fixture.server.url()).unwrap();
+    let session = fixture.cookie.strip_prefix("soda_rust_session=").unwrap();
+    let original = endpoint
+        .connect(pane.parse().unwrap(), session)
+        .await
+        .unwrap();
+    let tab = original.tab_scope();
+    let other = endpoint.connect(other_tab_pane, session).await.unwrap();
+    assert_eq!(original.workspace_id, other.workspace_id);
+    assert_ne!(tab, other.tab_scope());
+    assert!(matches!(
+        endpoint
+            .connect_in_tab(other_tab_pane, session, tab, None)
+            .await,
+        Err(ConnectionError::PaneUnavailable),
+    ));
+
+    let next = endpoint
+        .connect_in_tab(same_tab_pane, session, tab, None)
+        .await
+        .unwrap();
+    assert_eq!(next.target.pane_id, same_tab_pane);
+    assert_eq!(next.tab_scope(), tab);
+    assert_ne!(next.target.run_id, original.target.run_id);
+
+    let old_pane = original.target.pane_id;
+    let old_run = original.target.run_id;
+    assert!(matches!(
+        endpoint
+            .connect_in_tab(old_pane, session, tab, Some(next.target.run_id))
+            .await,
+        Err(ConnectionError::PaneUnavailable),
+    ));
+    let recovered = endpoint
+        .connect_in_tab(old_pane, session, tab, Some(old_run))
+        .await
+        .unwrap();
+    assert_eq!(recovered.target, original.target);
+    let mut observer = Stream::connect(&fixture).await;
+    observer.subscribe(&pane, &run).await;
+    fixture.input(&observer, &run, &pane, b"Z").await;
+    observer.until("normal", "INPUT_Z").await;
+    assert!(fixture.server.shutdown().await.unwrap().complete);
+}

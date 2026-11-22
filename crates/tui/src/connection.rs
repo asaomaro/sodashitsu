@@ -1,5 +1,6 @@
 //! Connect a single terminal viewer to the current management API.
 use crate::navigation::Navigation;
+pub use crate::navigation::TabScope;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{
     SinkExt, StreamExt,
@@ -68,6 +69,12 @@ impl std::error::Error for Error {}
 
 pub struct Endpoint(SocketAddr);
 
+#[derive(Clone, Copy)]
+struct Selection {
+    scope: TabScope,
+    run: Option<Uuid>,
+}
+
 impl Endpoint {
     pub fn parse(value: &str) -> Result<Self, Error> {
         let address = value.strip_prefix("http://").ok_or(Error::Address)?;
@@ -87,6 +94,26 @@ impl Endpoint {
     }
 
     pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
+        self.connect_to(pane, session, None).await
+    }
+
+    pub async fn connect_in_tab(
+        &self,
+        pane: Uuid,
+        session: &str,
+        scope: TabScope,
+        run: Option<Uuid>,
+    ) -> Result<Connection, Error> {
+        self.connect_to(pane, session, Some(Selection { scope, run }))
+            .await
+    }
+
+    async fn connect_to(
+        &self,
+        pane: Uuid,
+        session: &str,
+        selection: Option<Selection>,
+    ) -> Result<Connection, Error> {
         // The normal soda login validates the exact credential before this call.
         // Restrict the cookie alphabet here as well, regardless of the caller.
         if session.len() != 43
@@ -96,16 +123,27 @@ impl Endpoint {
         {
             return Err(Error::Unauthorized);
         }
-        timeout(OPEN_DEADLINE, self.open(pane, session))
+        timeout(OPEN_DEADLINE, self.open(pane, session, selection))
             .await
             .map_err(|_| Error::Transport)?
     }
 
-    async fn open(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
+    async fn open(
+        &self,
+        pane: Uuid,
+        session: &str,
+        selection: Option<Selection>,
+    ) -> Result<Connection, Error> {
         if pane.is_nil() {
             return Err(Error::PaneUnavailable);
         }
         let owner = self.current_run(pane, session).await?;
+        if selection
+            .and_then(|selection| selection.run)
+            .is_some_and(|run| owner.run_id != run)
+        {
+            return Err(Error::PaneUnavailable);
+        }
         let mut socket = self.socket(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
@@ -118,6 +156,8 @@ impl Endpoint {
         let text = receive_reply(&mut socket, 1, &mut state).await?;
         let doc = parse_document(response(&text, 1)?.get())?;
         let mut navigation = Navigation::read(&doc, pane).ok_or(Error::PaneUnavailable)?;
+        let required_tab = selection.map(|selection| selection.scope);
+        check_tab(&navigation, required_tab)?;
         send_json(
             &mut socket,
             json!({
@@ -135,13 +175,18 @@ impl Endpoint {
             navigation
                 .refresh(&document)
                 .ok_or(Error::PaneUnavailable)?;
+            check_tab(&navigation, required_tab)?;
         }
 
         let (sink, stream) = socket.split();
         Ok(Connection {
             target: owner,
             workspace_id: navigation.scope.workspace,
-            reader: Reader { stream, navigation },
+            reader: Reader {
+                stream,
+                navigation,
+                required_tab,
+            },
             writer: Writer {
                 sink,
                 target: owner,
@@ -256,9 +301,16 @@ pub struct Connection {
     pub writer: Writer,
 }
 
+impl Connection {
+    pub fn tab_scope(&self) -> TabScope {
+        self.reader.navigation.scope
+    }
+}
+
 pub struct Reader {
     stream: SplitStream<Socket>,
     pub(crate) navigation: Navigation,
+    required_tab: Option<TabScope>,
 }
 
 pub enum IncomingFrame {
@@ -288,11 +340,19 @@ impl Reader {
                     self.navigation
                         .refresh(&document)
                         .ok_or(Error::PaneUnavailable)?;
+                    check_tab(&self.navigation, self.required_tab)?;
                 }
                 _ => return Err(Error::Protocol),
             }
         }
     }
+}
+
+fn check_tab(navigation: &Navigation, required: Option<TabScope>) -> Result<(), Error> {
+    if required.is_some_and(|scope| navigation.scope != scope) {
+        return Err(Error::PaneUnavailable);
+    }
+    Ok(())
 }
 
 pub struct Writer {

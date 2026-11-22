@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TabScope {
+pub struct TabScope {
     pub(crate) workspace: Uuid,
     pub(crate) tab: Uuid,
 }
