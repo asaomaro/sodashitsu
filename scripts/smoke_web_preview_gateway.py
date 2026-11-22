@@ -803,7 +803,83 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
         print("preview pane smoke: accepted B survives lost CLI receipt and separate B views close during held Active and app-data replies")
 
 
-def main(soda, cli, backend=None, *, vue=False, pane_open=False):
+def controller_binding(stack, url, initial_token, cookie, machine, instance, peer, b_target):
+    def operator(session):
+        ws = WebSocket(url, session.split("=", 1)[1])
+        stack.callback(ws.socket.close)
+        return ws
+
+    owner, same_login = operator(cookie), operator(cookie)
+    independent_cookie = login(url, initial_token)
+    other_login = operator(independent_cookie)
+    remote_actor, scope = open_scope(url, cookie, instance)
+    stack.callback(remote_actor.socket.close)
+    remote = {
+        "machine_id": machine, "scope_id": scope["scope_id"],
+        "connection_id": scope["connection_id"], "view_id": str(uuid4()),
+    }
+
+    def issued(ws, view):
+        result = call(ws, "preview_helper_bind", {"remote": view})
+        assert set(result) == {"binding"} and len(result["binding"]) == 43
+        return result["binding"]
+
+    first = issued(owner, remote)
+    assert issued(owner, remote) == first
+    assert issued(same_login, remote) != first
+    call(other_login, "preview_helper_bind", {"remote": remote}, error="authentication_required")
+    call(remote_actor, "preview_helper_bind", {"remote": remote}, error="authentication_required")
+    call(owner, "preview_helper_bind", {"remote": dict(remote, machine_id=str(uuid4()))},
+         error="preview_not_found")
+    call(owner, "preview_helper_bind", {"remote": dict(remote, connection_id=str(uuid4()))},
+         error="preview_changed")
+    assert call(remote_actor, "ping") == {"pong": True}
+    # A remote request must not fall back to selecting a viewer on A.
+    call(owner, "preview_helper_start", {
+        "remote": remote, "viewer_id": str(uuid4()),
+    }, error="preview_not_found")
+
+    values = {first}
+    for index in range(30):
+        if index % 8 == 0:
+            sleep(.55)
+        values.add(issued(owner, dict(remote, view_id=str(uuid4()))))
+    assert len(values) == 31
+    extra = dict(remote, view_id=str(uuid4()))
+    call(other_login, "ping")
+    call(owner, "preview_helper_bind", {"remote": extra}, error="capacity")
+    assert issued(owner, remote) == first
+    same_login.socket.close()
+    until = monotonic() + 5
+    while monotonic() < until:
+        reply = owner.request(next(call.numbers), "preview_helper_bind", {"remote": extra})
+        if "result" in reply:
+            assert len(reply["result"]["binding"]) == 43
+            break
+        assert reply.get("error") == {"code": "capacity"}, reply
+        sleep(.1)
+    else:
+        raise AssertionError("closing one controller did not return its binding slot")
+
+    view = call(remote_actor, "preview_watch", dict(b_target, view_id=remote["view_id"]))
+    assert not view["helper_connected"]
+    peer.transports[-1].close()
+    closed_without_reply(remote_actor, -1)
+    next_actor, next_scope = open_scope(url, cookie, instance, previous=remote["connection_id"])
+    stack.callback(next_actor.socket.close)
+    observe_retired_scope(url, cookie, scope)
+    old = owner.request(next(call.numbers), "preview_helper_bind", {"remote": remote})
+    assert old.get("error", {}).get("code") in ("preview_changed", "preview_not_found"), old
+    assert "result" not in old
+    current = dict(remote, scope_id=next_scope["scope_id"], connection_id=next_scope["connection_id"])
+    assert issued(owner, current) != first
+    assert call(owner, "ping") == {"pong": True}
+    assert call(next_actor, "ping") == {"pong": True}
+    assert not peer.errors, peer.errors
+    print("preview binding smoke: exact controller and SSH generation, 32 slots, owner closure, fresh B")
+
+
+def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -839,6 +915,9 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False):
             "register", "--name", "Gateway A", "--port", str(a_app.server_port),
         )["app"]
         a_cookie = login(a_url, a_token)
+        if bind_only:
+            controller_binding(stack, a_url, a_token, a_cookie, machine, instance, peer, b_target)
+            return
         if vue or pane_open:
             spare_work = root / "spare"
             spare_work.mkdir(mode=0o700)
@@ -933,8 +1012,12 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     vue = "--vue" in args
     pane_open = "--pane-open" in args
+    bind_only = "--bind-only" in args
     if vue:
         args.remove("--vue")
     if pane_open:
         args.remove("--pane-open")
-    main(*(str(Path(arg).resolve(strict=True)) for arg in args), vue=vue, pane_open=pane_open)
+    if bind_only:
+        args.remove("--bind-only")
+    main(*(str(Path(arg).resolve(strict=True)) for arg in args),
+         vue=vue, pane_open=pane_open, bind_only=bind_only)

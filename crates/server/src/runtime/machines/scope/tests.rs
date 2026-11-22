@@ -1663,3 +1663,48 @@ async fn selected_data_blocked_before_any_physical_byte_is_before_send() {
 async fn selected_data_with_one_physical_byte_is_unconfirmed() {
     proxy_cancel_at_first_physical_write(true).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_binding_pin_rechecks_expiry_at_the_real_mux_boundary() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let caller = caller(&a);
+    let (socket, controller) = screen(&a, &caller).await;
+    let (link, mut wire) = attach(&b).await;
+    let scopes = &a.server.shared.machines.get().unwrap().scopes;
+    let mut pin = scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        pin.with_controller(&caller, &controller, || true),
+        Some(true)
+    );
+
+    let original = *pin.entry.phase.borrow();
+    let cutoff = Instant::now() + Duration::from_millis(700);
+    pin.expires = cutoff;
+    pin.entry.phase.send_replace(Phase::Active {
+        connection: pin.connection(),
+        realm: pin.realm,
+        expires: cutoff,
+    });
+    pin.before_mux = Some(Arc::new(move || {
+        assert!(Instant::now() < cutoff);
+        while Instant::now() < cutoff {
+            std::thread::sleep(cutoff.saturating_duration_since(Instant::now()));
+        }
+    }));
+    let result = pin.with_controller(&caller, &controller, || true);
+    pin.entry.phase.send_replace(original);
+    assert_eq!(
+        result, None,
+        "an expired scope reached the publication callback"
+    );
+
+    drop(socket);
+    link.stop();
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}

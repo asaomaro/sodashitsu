@@ -1,17 +1,22 @@
-//! Reservations and cleanup for locally managed preview helpers.
+//! Reservations and cleanup for managed preview helpers.
+mod remote;
 use super::managed;
 use crate::runtime::{
     Shared,
     agents::{Failure, Result},
     caller::CallerGrant,
-    lifecycle::RunSendGate,
+    lifecycle::{ConnectionGrant, RunSendGate},
+    machines::scope::Pin,
     panes::{ManagedPreviewViewer, PreviewHelperProof},
 };
 use sodashitsu_preview_helper::{
     Error as HelperError,
     probe::{Binding, LIFETIME, Probe, ProbeHandle, Route},
 };
-use sodashitsu_protocol::web_preview::probe::{Locator, Proof};
+use sodashitsu_protocol::web_preview::{
+    controller::RemoteView,
+    probe::{Locator, Proof},
+};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -39,6 +44,7 @@ struct Slots {
 #[derive(Default)]
 pub(in crate::runtime) struct Controller {
     slots: Mutex<Slots>,
+    bindings: remote::Bindings,
     #[cfg(test)]
     pauses: Mutex<HashMap<Uuid, managed::Pauses>>,
     #[cfg(test)]
@@ -149,6 +155,7 @@ pub(in crate::runtime) struct Ready<T> {
 }
 
 enum ReadyAuthority {
+    Binding(Arc<remote::Issued>),
     Probe {
         view: ManagedPreviewViewer,
         expires: Instant,
@@ -163,6 +170,7 @@ impl<T> Ready<T> {
             Ok(effect())
         };
         match &self.authority {
+            ReadyAuthority::Binding(binding) => binding.publish(guarded),
             ReadyAuthority::Probe { view, expires } => view.publish(|| {
                 if Instant::now() >= *expires {
                     return Err(Failure::Cancelled);
@@ -178,6 +186,7 @@ impl<T> Ready<T> {
             _ = self.live.ended() => {},
             _ = async {
                 match &self.authority {
+                    ReadyAuthority::Binding(binding) => binding.ended().await,
                     ReadyAuthority::Probe { view, expires } => tokio::select! {
                         _ = view.ended() => {},
                         _ = tokio::time::sleep_until(*expires) => {},
@@ -445,6 +454,25 @@ impl Controller {
         Ok(())
     }
 
+    pub(super) fn issue_remote_binding(
+        &self,
+        view: RemoteView,
+        owner: ConnectionGrant,
+        caller: CallerGrant,
+        pin: Pin,
+    ) -> Result<Ready<String>> {
+        let binding = self.bindings.issue(view, owner, caller, pin)?;
+        Ok(Ready {
+            value: binding.encode(),
+            live: binding.grant.clone(),
+            authority: ReadyAuthority::Binding(binding),
+        })
+    }
+
+    pub(super) fn check_remote_binding(&self, owner: Uuid, view: RemoteView) -> Result<()> {
+        self.bindings.get(owner, view).map(|_| ())
+    }
+
     pub(super) fn retire(&self, owner: Uuid, viewer: Uuid) -> Result<Option<Retirement>> {
         let key = Key { owner, viewer };
         let slots = self.slots.lock().map_err(|_| Failure::Internal)?;
@@ -463,6 +491,7 @@ impl Controller {
     }
 
     pub(in crate::runtime) fn owner_left(&self, owner: Uuid) {
+        self.bindings.owner_left(owner);
         if let Ok(slots) = self.slots.lock() {
             for (key, entry) in &slots.probes {
                 if key.owner == owner {

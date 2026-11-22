@@ -1,4 +1,4 @@
-//! Pending operations on the authenticated local controller socket.
+//! Pending operations on the authenticated controller socket.
 use super::{
     controller::{Controller, Ready},
     failure_code,
@@ -50,6 +50,7 @@ pub(in crate::runtime::ws) struct Screen {
 }
 
 pub(in crate::runtime::ws) enum Success {
+    Binding(Ready<String>),
     Probe(Ready<Locator>),
     Start(Ready<()>),
     Stop,
@@ -103,12 +104,37 @@ impl Screen {
         if self.requests.contains_key(&request.id) || self.requests.len() >= limit {
             return Err(Failure::Busy);
         }
-        let viewer = match &command {
-            Command::Probe { viewer_id }
-            | Command::Start { viewer_id, .. }
-            | Command::Stop { viewer_id } => *viewer_id,
-        };
         let id = request.id;
+        if let Command::Bind { remote } = command {
+            let caller =
+                CallerGrant::new(shared.auth.clone(), shared.clients.clone(), lease.secret())
+                    .map_err(agents::runtime)?;
+            let pin = shared
+                .machines
+                .get()
+                .ok_or(Failure::NotFound)?
+                .pin_current(&caller, remote.scope_id, remote.connection_id)
+                .map_err(agents::runtime)?;
+            let binding = self
+                .controller
+                .issue_remote_binding(remote, owner, caller, pin)?;
+            self.requests.insert(id, None);
+            self.jobs
+                .push(Box::pin(async move { (id, Ok(Success::Binding(binding))) }));
+            return Ok(());
+        }
+        let (viewer, remote) = match &command {
+            Command::Probe { viewer_id, remote }
+            | Command::Start {
+                viewer_id, remote, ..
+            }
+            | Command::Stop { viewer_id, remote } => (*viewer_id, *remote),
+            Command::Bind { .. } => unreachable!("bindings are handled during admission"),
+        };
+        if let Some(remote) = remote {
+            self.controller.check_remote_binding(owner.id(), remote)?;
+            return Err(Failure::NotFound);
+        }
         if stopping {
             // These futures only run on the receiving WS task. Abort before
             // retiring the table slot so an unpolled start cannot reserve anew.
@@ -151,7 +177,9 @@ impl Screen {
                         .await
                         .map(Success::Start)
                 }
-                Command::Stop { .. } => unreachable!("stop is handled during admission"),
+                Command::Bind { .. } | Command::Stop { .. } => {
+                    unreachable!("binding and stop are handled during admission")
+                }
             }
         };
         self.requests.insert(id, Some((viewer, abort)));
@@ -252,6 +280,14 @@ pub(in crate::runtime::ws) async fn deliver(
     mut incoming: ReadWhileWriting<'_>,
 ) -> std::result::Result<(), ()> {
     match reply {
+        Ok(Success::Binding(ready)) => {
+            let value = json!({"id":id,"result":{"binding":&ready.value}});
+            if let Err(error) =
+                send_ready(&ready, value, socket, shared, lease, &mut incoming).await?
+            {
+                send_state(id, Err(error), socket, shared, lease).await?;
+            }
+        }
         Ok(Success::Probe(ready)) => {
             let value = json!({"id":id,"result":&ready.value});
             if let Err(error) =

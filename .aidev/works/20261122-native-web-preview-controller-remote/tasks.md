@@ -2,7 +2,7 @@
 
 ワイヤとAの発行、Bの採用と権限、Aの既存SSH経由の制御、配布の実証の順で進める。T1〜T3はタスクごとの独立点検を行う。T4のフィクスチャ・検証は横断点検で扱う。各差分の試験後にローカルコミットする。
 
-- [ ] T1 · Aの型付き発行、開始・停止の対象指定と連携値の寿命を実装する。
+- [x] T1 · Aの型付き発行、開始・停止の対象指定と連携値の寿命を実装する。
       対象: `crates/protocol/src/web_preview/{controller.rs,viewers.rs}`、`crates/server/src/runtime/ws/preview/controller_screen.rs`、`controller` の発行記録 / 調査 F2、F3
       依存: なし
       AC: AC1, AC2

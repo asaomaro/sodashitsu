@@ -172,6 +172,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewHelperRenew,
     #[cfg(target_os = "linux")]
+    PreviewHelperBind,
+    #[cfg(target_os = "linux")]
     PreviewHelperProbe,
     #[cfg(target_os = "linux")]
     PreviewHelperStart,
@@ -268,6 +270,7 @@ impl Method {
     fn preview_controller(&self) -> Option<sodashitsu_protocol::web_preview::controller::Method> {
         use sodashitsu_protocol::web_preview::controller::Method as Command;
         match self {
+            Self::PreviewHelperBind => Some(Command::Bind),
             Self::PreviewHelperProbe => Some(Command::Probe),
             Self::PreviewHelperStart => Some(Command::Start),
             Self::PreviewHelperStop => Some(Command::Stop),

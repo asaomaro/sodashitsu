@@ -135,6 +135,8 @@ pub(in crate::runtime) struct Pin {
     link: Handle,
     realm: Uuid,
     expires: Instant,
+    #[cfg(test)]
+    before_mux: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 #[cfg_attr(
     not(test),
@@ -192,10 +194,7 @@ impl Pin {
         caller: &CallerGrant,
         publish: impl FnOnce() -> Option<T>,
     ) -> Option<T> {
-        self.with_held_scope(caller, || {
-            self.link
-                .while_mux_connected(|| (Instant::now() < self.expires).then(publish).flatten())
-        })
+        self.with_held_scope(caller, || self.with_live_mux(publish))
     }
 
     /// The callback acquires the mux lock if it needs to poll the physical link.
@@ -205,21 +204,60 @@ impl Pin {
         publish: impl FnOnce() -> Option<T>,
     ) -> Option<T> {
         self.check_owner(caller).ok()?;
-        caller.with_held_login(|| {
-            let epoch = self.entry.epoch.current.borrow();
-            let stop = self.inner.stop.borrow();
-            let released = self.entry.released.borrow();
-            let phase = self.entry.phase.borrow();
-            if !*epoch || *stop || *released || !self.matches_pin(*phase) {
+        caller.with_held_login(|| self.with_bound_scope(publish))
+    }
+
+    /// Couple the current bridge to one controller WS under a single login
+    /// check. The scope must never stand in for that exact connection.
+    pub fn with_controller<T>(
+        &self,
+        caller: &CallerGrant,
+        owner: &super::super::lifecycle::ConnectionGrant,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        self.check_owner(caller).ok()?;
+        caller.check_connection(owner).ok()?;
+        owner
+            .publish(|| self.with_bound_scope(|| self.with_live_mux(|| Some(publish()))))
+            .ok()
+            .flatten()
+    }
+
+    fn with_live_mux<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
+        #[cfg(test)]
+        if let Some(before_mux) = &self.before_mux {
+            before_mux();
+        }
+        self.link
+            .while_mux_connected(|| (Instant::now() < self.expires).then(publish).flatten())
+    }
+
+    fn with_bound_scope<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
+        let epoch = self.entry.epoch.current.borrow();
+        let stop = self.inner.stop.borrow();
+        let released = self.entry.released.borrow();
+        let phase = self.entry.phase.borrow();
+        if !*epoch || *stop || *released || !self.matches_pin(*phase) {
+            return None;
+        }
+        self.link.while_open(|| {
+            if Instant::now() >= self.expires {
                 return None;
             }
-            self.link.while_open(|| {
-                if Instant::now() >= self.expires {
-                    return None;
-                }
-                publish()
-            })
+            publish()
         })
+    }
+
+    pub async fn ended(&self, caller: &CallerGrant) {
+        let mut phase = self.changed();
+        let mut closed = self.link.closed();
+        while self.check_held(caller).is_ok() {
+            tokio::select! { biased;
+                _ = closed.changed() => return,
+                _ = tokio::time::sleep_until(self.expires) => return,
+                update = phase.changed() => if update.is_err() { return; },
+            }
+        }
     }
 
     fn check_owner(&self, caller: &CallerGrant) -> Result<()> {
@@ -450,6 +488,8 @@ impl Registry {
             link,
             realm,
             expires,
+            #[cfg(test)]
+            before_mux: None,
         };
         pin.check(caller)?;
         Ok(pin)
