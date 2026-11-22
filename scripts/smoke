@@ -62,6 +62,7 @@ for line in sys.stdin:
     export SODA_TEST_VOICE_HOME
     "$soda_cargo" test --locked --quiet -p sodashitsu-server --test voice_worker -- --include-ignored
     "$soda_cargo" test --locked --quiet -p sodashitsu-server --lib runtime::voice::tests::
+    "$soda_cargo" test --locked --quiet -p sodashitsu-server --bin soda voice::tests::
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_voice_python_worker.py "$soda_target/release/soda"
     exit 0

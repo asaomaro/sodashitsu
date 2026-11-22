@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
     },
     time::Duration,
 };
@@ -93,6 +93,13 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
         return ExitCode::from(1);
     };
     let result = runtime.block_on(synthesize(options));
+    if matches!(result, Err(Failure::Worker(voice::Error::Reap))) {
+        eprintln!("{}", voice::Error::Reap);
+        // The native CLI must outlive its blocking reaper when the worker
+        // reports that cleanup remains in progress.
+        drop(runtime);
+        return ExitCode::from(1);
+    }
     runtime.shutdown_timeout(Duration::from_secs(1));
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -139,34 +146,69 @@ async fn synthesize(options: Options) -> Result<(), Failure> {
         result = &mut shutdown => result?,
     }
 
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let output_cancelled = cancelled.clone();
+    let publication = Arc::new(Publication::default());
+    let output_publication = publication.clone();
     let output =
-        tokio::task::spawn_blocking(move || output(&options.output, &wav, &output_cancelled));
+        tokio::task::spawn_blocking(move || output(&options.output, &wav, &output_publication));
+    tokio::pin!(output);
     tokio::select! {
         biased;
         code = signals.wait() => {
-            cancelled.store(true, Ordering::Release);
-            Err(Failure::Signal(code))
+            if publication.cancel() {
+                Err(Failure::Signal(code))
+            } else {
+                output_result(output.await)
+            }
         }
-        result = output => result.map_err(|error| Failure::Output(io::Error::other(error)))?
-            .map_err(Failure::Output),
+        result = &mut output => output_result(result),
     }
 }
 
-fn output(path: &Path, wav: &[u8], cancelled: &AtomicBool) -> io::Result<()> {
-    let ensure_current = || {
-        if cancelled.load(Ordering::Acquire) {
-            Err(io::Error::from(io::ErrorKind::Interrupted))
-        } else {
-            Ok(())
+fn output_result(result: Result<io::Result<()>, tokio::task::JoinError>) -> Result<(), Failure> {
+    result
+        .map_err(|error| Failure::Output(io::Error::other(error)))?
+        .map_err(Failure::Output)
+}
+
+#[derive(Default)]
+struct Publication(AtomicU8);
+
+impl Publication {
+    const PENDING: u8 = 0;
+    const CANCELLED: u8 = 1;
+    const COMMITTING: u8 = 2;
+
+    fn cancel(&self) -> bool {
+        self.claim(Self::CANCELLED)
+    }
+
+    fn current(&self) -> io::Result<()> {
+        if self.0.load(Ordering::Acquire) == Self::CANCELLED {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
         }
-    };
-    ensure_current()?;
+        Ok(())
+    }
+
+    fn commit(&self) -> io::Result<()> {
+        if self.claim(Self::COMMITTING) {
+            return Ok(());
+        }
+        Err(io::Error::from(io::ErrorKind::Interrupted))
+    }
+
+    fn claim(&self, state: u8) -> bool {
+        self.0
+            .compare_exchange(Self::PENDING, state, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+}
+
+fn output(path: &Path, wav: &[u8], publication: &Publication) -> io::Result<()> {
+    publication.current()?;
     if path == Path::new("-") {
         let mut stdout = io::stdout().lock();
         for chunk in wav.chunks(8192) {
-            ensure_current()?;
+            publication.current()?;
             stdout.write_all(chunk)?;
         }
         return stdout.flush();
@@ -179,7 +221,30 @@ fn output(path: &Path, wav: &[u8], cancelled: &AtomicBool) -> io::Result<()> {
         .prefix(".soda-voice-")
         .tempfile_in(directory)?;
     temporary.write_all(wav)?;
-    ensure_current()?;
+    publication.commit()?;
     temporary.persist(path).map_err(|failure| failure.error)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_publication_and_signal_have_one_winner() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("audio.wav");
+        std::fs::write(&path, b"previous").unwrap();
+        let cancelled = Publication::default();
+        assert!(cancelled.cancel());
+        assert_eq!(
+            output(&path, b"discarded", &cancelled).unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        let completed = Publication::default();
+        output(&path, b"completed", &completed).unwrap();
+        assert!(!completed.cancel());
+        assert_eq!(std::fs::read(&path).unwrap(), b"completed");
+    }
 }

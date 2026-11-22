@@ -15,6 +15,7 @@ use std::{
 use tokio::{
     io::{AsyncWriteExt, BufReader},
     process::{ChildStdin, ChildStdout},
+    runtime::Handle,
     task::JoinHandle,
     time::{Instant, sleep, timeout, timeout_at},
 };
@@ -208,17 +209,25 @@ impl Worker {
         }
         let id = sodashitsu_domain::new_id().map_err(|_| Error::InvalidRequest)?;
         self.idle = false;
+        let mut request_lifetime = ActiveRequest {
+            worker: self,
+            runtime: Handle::current(),
+            armed: true,
+        };
         let result = timeout_at(deadline, async {
-            self.write(&Request {
-                id,
-                request: Synthesis {
-                    operation: "synthesize",
-                    speaker,
-                    text,
-                },
-            })
-            .await?;
-            let line = wire::read_line(&mut self.output, wire::REPLY_BYTES).await?;
+            request_lifetime
+                .worker
+                .write(&Request {
+                    id,
+                    request: Synthesis {
+                        operation: "synthesize",
+                        speaker,
+                        text,
+                    },
+                })
+                .await?;
+            let line =
+                wire::read_line(&mut request_lifetime.worker.output, wire::REPLY_BYTES).await?;
             let wav = wire::wav(&line, id)?;
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
@@ -227,6 +236,8 @@ impl Worker {
         })
         .await
         .unwrap_or(Err(Error::Timeout));
+        request_lifetime.armed = false;
+        drop(request_lifetime);
         match result {
             Ok(wav) => {
                 self.idle = true;
@@ -270,12 +281,25 @@ impl Worker {
     }
 
     async fn close_lease(&mut self) -> Result<(), Error> {
-        self.idle = false;
-        drop(self.input.take());
-        if self.group.is_some() || self.reap.is_some() {
-            self.finish(Instant::now() + LEASE_TIME).await?;
+        self.begin_lease_cleanup(&Handle::current());
+        if self.reap.is_some() {
+            self.wait_for_reaper(LEASE_TIME + REAP_TIME).await?;
         }
         Ok(())
+    }
+
+    fn begin_lease_cleanup(&mut self, runtime: &Handle) {
+        self.idle = false;
+        drop(self.input.take());
+        if let Some(mut group) = self.group.take() {
+            self.reap = Some(runtime.spawn_blocking(move || {
+                let deadline = std::time::Instant::now() + LEASE_TIME;
+                while std::time::Instant::now() < deadline && matches!(group.exited(), Ok(false)) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                group.finish_after_group(wait_for_group)
+            }));
+        }
     }
 
     async fn finish(&mut self, deadline: Instant) -> Result<ExitStatus, Error> {
@@ -293,11 +317,29 @@ impl Worker {
                 group.finish_after_group(wait_for_group)
             }));
         }
+        self.wait_for_reaper(REAP_TIME).await
+    }
+
+    async fn wait_for_reaper(&mut self, maximum: Duration) -> Result<ExitStatus, Error> {
         // A cancelled caller can still join this reaper through abort().
         let reap = self.reap.as_mut().expect("worker created a reaper");
-        let result = timeout(REAP_TIME, reap).await.map_err(|_| Error::Reap)?;
+        let result = timeout(maximum, reap).await.map_err(|_| Error::Reap)?;
         self.reap.take();
         result.map_err(|_| Error::Reap)?.map_err(|_| Error::Reap)
+    }
+}
+
+struct ActiveRequest<'a> {
+    worker: &'a mut Worker,
+    runtime: Handle,
+    armed: bool,
+}
+
+impl Drop for ActiveRequest<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.worker.begin_lease_cleanup(&self.runtime);
+        }
     }
 }
 
