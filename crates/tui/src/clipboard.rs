@@ -2,7 +2,12 @@
 
 use sodashitsu_protocol::clipboard_image::MAX_IMAGE_BYTES;
 use std::{env, ffi::OsString, process::Stdio, time::Duration};
-use tokio::{io::AsyncReadExt, process::Command, time::timeout};
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+    sync::oneshot::{Receiver, error::TryRecvError},
+    time::{Instant, sleep_until},
+};
 
 const READ_TIME: Duration = Duration::from_secs(2);
 const TARGET_BYTES: usize = 4096;
@@ -20,11 +25,11 @@ pub enum ReadError {
     Limit,
 }
 
-pub async fn read_image() -> Result<Option<Image>, ReadError> {
+pub async fn read_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
     if !local_x11(|key| env::var_os(key)) {
         return Ok(None);
     }
-    timeout(READ_TIME, read_x11()).await.unwrap_or(Ok(None))
+    read_x11(Instant::now() + READ_TIME, cancel).await
 }
 
 fn local_x11(get: impl Fn(&str) -> Option<OsString>) -> bool {
@@ -42,8 +47,11 @@ fn local_x11(get: impl Fn(&str) -> Option<OsString>) -> bool {
         .any(set)
 }
 
-async fn read_x11() -> Result<Option<Image>, ReadError> {
-    let Some(targets) = capture("TARGETS", TARGET_BYTES)
+async fn read_x11(
+    deadline: Instant,
+    cancel: &mut Receiver<()>,
+) -> Result<Option<Image>, ReadError> {
+    let Some(targets) = capture(xclip("TARGETS"), TARGET_BYTES, deadline, cancel)
         .await
         .map_err(|_| ReadError::Invalid)?
     else {
@@ -52,7 +60,7 @@ async fn read_x11() -> Result<Option<Image>, ReadError> {
     let Some(mime) = image_mime(&targets) else {
         return Ok(None);
     };
-    match capture(mime, MAX_IMAGE_BYTES).await? {
+    match capture(xclip(mime), MAX_IMAGE_BYTES, deadline, cancel).await? {
         Some(bytes) if bytes.is_empty() => Err(ReadError::Invalid),
         Some(bytes) => Ok(Some(Image { mime, bytes })),
         None => Ok(None),
@@ -67,7 +75,7 @@ fn image_mime(targets: &[u8]) -> Option<&'static str> {
     })
 }
 
-async fn capture(target: &str, limit: usize) -> Result<Option<Vec<u8>>, ReadError> {
+fn xclip(target: &str) -> Command {
     let mut command = Command::new("xclip");
     command
         .args(["-selection", "clipboard", "-target", target, "-out"])
@@ -76,7 +84,20 @@ async fn capture(target: &str, limit: usize) -> Result<Option<Vec<u8>>, ReadErro
             HELPER_ENV
                 .into_iter()
                 .filter_map(|key| env::var_os(key).map(|value| (key, value))),
-        )
+        );
+    command
+}
+
+async fn capture(
+    mut command: Command,
+    limit: usize,
+    deadline: Instant,
+    cancel: &mut Receiver<()>,
+) -> Result<Option<Vec<u8>>, ReadError> {
+    if Instant::now() >= deadline || !matches!(cancel.try_recv(), Err(TryRecvError::Empty)) {
+        return Ok(None);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -84,6 +105,20 @@ async fn capture(target: &str, limit: usize) -> Result<Option<Vec<u8>>, ReadErro
     let Ok(mut child) = command.spawn() else {
         return Ok(None);
     };
+    let result = tokio::select! {
+        biased;
+        _ = cancel => Ok(None),
+        _ = sleep_until(deadline) => Ok(None),
+        result = collect(&mut child, limit) => result,
+    };
+    if child.id().is_some() {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
+    result
+}
+
+async fn collect(child: &mut Child, limit: usize) -> Result<Option<Vec<u8>>, ReadError> {
     let Some(mut stdout) = child.stdout.take() else {
         return Ok(None);
     };
@@ -151,5 +186,54 @@ mod tests {
         assert!(local_x11(
             |name| (name == "DISPLAY").then(|| OsString::from(":0"))
         ));
+    }
+
+    #[tokio::test]
+    async fn reaps_a_real_helper_before_returning_from_cancel() {
+        use std::fs;
+        use tokio::{
+            sync::oneshot,
+            time::{sleep, timeout},
+        };
+
+        let marker = env::temp_dir().join(format!(
+            "soda-xclip-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let mut command = Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "printf '%s\\n' \"$$\" > \"$1\"; exec /bin/sleep 20",
+                "helper",
+            ])
+            .arg(&marker);
+        let (stop, mut cancel) = oneshot::channel();
+        let task = tokio::spawn(async move {
+            capture(
+                command,
+                64,
+                Instant::now() + Duration::from_secs(5),
+                &mut cancel,
+            )
+            .await
+        });
+        let process = timeout(Duration::from_secs(2), async {
+            loop {
+                if let Ok(pid) = fs::read_to_string(&marker) {
+                    if let Ok(pid) = pid.trim().parse::<u32>() {
+                        break format!("/proc/{pid}");
+                    }
+                }
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(std::path::Path::new(&process).exists());
+        stop.send(()).unwrap();
+        assert_eq!(task.await.unwrap(), Ok(None));
+        assert!(!std::path::Path::new(&process).exists());
+        fs::remove_file(marker).unwrap();
     }
 }
