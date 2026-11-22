@@ -81,7 +81,7 @@ impl Navigation {
     }
 }
 
-fn collect(layout: &Layout, terminals: &HashSet<Uuid>, order: &mut Vec<Uuid>) {
+pub(crate) fn collect(layout: &Layout, terminals: &HashSet<Uuid>, order: &mut Vec<Uuid>) {
     match layout {
         Layout::Pane { pane_id } => {
             if terminals.contains(pane_id) {

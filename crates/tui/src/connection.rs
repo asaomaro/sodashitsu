@@ -28,6 +28,8 @@ use uuid::Uuid;
 mod clipboard;
 #[cfg(target_os = "linux")]
 pub use clipboard::{ClipboardTarget, UploadError};
+#[cfg(target_os = "linux")]
+pub(crate) mod tab;
 
 // Match the existing browser's pacing and stay within the server's 60s idle lease.
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
@@ -41,6 +43,7 @@ pub enum Error {
     Address,
     Unauthorized,
     PaneUnavailable,
+    TabUnavailable,
     InputRejected,
     InputUnknown,
     Protocol,
@@ -53,6 +56,7 @@ impl fmt::Display for Error {
             Self::Address => f.write_str("expected a numeric loopback HTTP address with a port"),
             Self::Unauthorized => f.write_str("authentication rejected"),
             Self::PaneUnavailable => f.write_str("selected pane is unavailable or not running"),
+            Self::TabUnavailable => f.write_str("selected tab is unavailable or has changed"),
             Self::InputRejected => f.write_str("selected pane rejected input"),
             Self::InputUnknown => f.write_str("pane input outcome is unknown"),
             Self::Protocol => f.write_str("invalid current management response"),
