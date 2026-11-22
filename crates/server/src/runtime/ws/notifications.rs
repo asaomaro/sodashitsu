@@ -7,7 +7,9 @@ use crate::runtime::{
     panes::{NotificationRequest, ObservedLiveNotices, ObservedNotice},
 };
 use serde_json::{Value, json};
-use sodashitsu_protocol::notifications::{LIMITS, Method, Request as Command, Snapshot};
+use sodashitsu_protocol::notifications::{
+    LIMITS, Method, Open, Request as Command, Snapshot, live::LiveNotice,
+};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -38,7 +40,10 @@ struct Pending {
 
 enum Receive {
     Update(oneshot::Receiver<Reply>),
-    Current(oneshot::Receiver<agents::Result<ObservedNotice>>),
+    Current {
+        receive: oneshot::Receiver<agents::Result<ObservedNotice>>,
+        opening: Option<Open>,
+    },
 }
 
 impl Drop for Pending {
@@ -49,7 +54,7 @@ impl Drop for Pending {
 
 pub(super) enum Event {
     Response(u32, Reply),
-    Current(u32, ObservedNotice),
+    Current(u32, ObservedNotice, Option<Open>),
     Changed(Arc<Snapshot>),
     Live(agents::Result<ObservedLiveNotices>),
     End,
@@ -96,10 +101,11 @@ impl Screen {
                 });
                 Some(Event::Response(id, result))
             }
-            Command::Current(_) | Command::Update(_) if self.pending.is_some() => Some(
-                Event::Response(id, Err(Failure::Target(agents::Failure::Busy))),
-            ),
-            Command::Current(_) | Command::Update(_) => {
+            _ if self.pending.is_some() => Some(Event::Response(
+                id,
+                Err(Failure::Target(agents::Failure::Busy)),
+            )),
+            _ => {
                 let admission = Arc::new(RunSendGate::default());
                 match start(command, shared, lease, admission.clone()) {
                     Ok(receive) => {
@@ -134,7 +140,9 @@ impl Screen {
         let value: Value = match event {
             Event::Response(id, Ok(value)) => json!({"id":id,"result":value}),
             Event::Response(id, Err(error)) => json!({"id":id,"error":{"code":error.code()}}),
-            Event::Current(id, notice) => return current(id, notice, socket, shared, lease).await,
+            Event::Current(id, notice, opening) => {
+                return current(id, notice, opening, socket, shared, lease).await;
+            }
             Event::Changed(snapshot) => snapshot.event(agents::now().map_err(|_| ())?),
             Event::Live(current) => {
                 return live::Live::deliver(&mut self.live, current, socket, shared, lease).await;
@@ -167,23 +175,27 @@ fn start(
         deadline,
         admission,
     };
-    match command {
-        Command::Update(decision) => shared
-            .notifications
-            .update(scoped(decision.target, Some(decision.notice_id)), decision)
-            .map(Receive::Update),
-        Command::Current(target) => {
-            let panes = shared.panes.clone();
-            let (reply, receive) = oneshot::channel();
-            let scoped = scoped(target, None);
-            tokio::spawn(async move {
-                let result = panes.notification(scoped).await;
-                let _ = reply.send(result);
-            });
-            Ok(Receive::Current(receive))
+    let (target, opening) = match command {
+        Command::Update(decision) => {
+            return shared
+                .notifications
+                .update(scoped(decision.target, Some(decision.notice_id)), decision)
+                .map(Receive::Update);
         }
-        Command::State | Command::Subscribe => Err(Failure::Target(agents::Failure::Invalid)),
-    }
+        Command::Current(target) => (target, None),
+        Command::ConfirmOpen(open) => (open.target, Some(open)),
+        Command::State | Command::Subscribe => {
+            return Err(Failure::Target(agents::Failure::Invalid));
+        }
+    };
+    let panes = shared.panes.clone();
+    let (reply, receive) = oneshot::channel();
+    let scoped = scoped(target, opening.map(|open| open.notice_id));
+    tokio::spawn(async move {
+        let result = panes.notification(scoped).await;
+        let _ = reply.send(result);
+    });
+    Ok(Receive::Current { receive, opening })
 }
 
 async fn next_reply(pending: &mut Option<Pending>) -> Event {
@@ -198,11 +210,12 @@ async fn next_reply(pending: &mut Option<Pending>) -> Event {
                 .await
                 .unwrap_or(Err(Failure::Target(agents::Failure::Cancelled))),
         ),
-        Receive::Current(receive) => match receive.await.unwrap_or(Err(agents::Failure::Cancelled))
-        {
-            Ok(notice) => Event::Current(id, notice),
-            Err(error) => Event::Response(id, Err(Failure::Target(error))),
-        },
+        Receive::Current { receive, opening } => {
+            match receive.await.unwrap_or(Err(agents::Failure::Cancelled)) {
+                Ok(notice) => Event::Current(id, notice, *opening),
+                Err(error) => Event::Response(id, Err(Failure::Target(error))),
+            }
+        }
     };
     *pending = None;
     event
@@ -222,16 +235,39 @@ async fn next_snapshot(subscription: &mut Option<Subscription>) -> Event {
 async fn current(
     id: u32,
     observed: ObservedNotice,
+    opening: Option<Open>,
     socket: &mut WebSocket,
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> Result<(), ()> {
+    let opening = if let Some(open) = opening {
+        let Some(notice) = observed
+            .notice
+            .filter(|notice| notice.notice_id == open.notice_id)
+        else {
+            let value =
+                json!({"id":id,"error":{"code":Failure::Target(agents::Failure::Changed).code()}});
+            return send(&value, socket, shared, lease).await;
+        };
+        Some((
+            shared.notifications.clone(),
+            LiveNotice {
+                target: open.target,
+                notice,
+            },
+        ))
+    } else {
+        None
+    };
     let encoded = encode(
         &json!({"id":id,"result":{"notice":observed.notice}}),
         LIMITS.output_bytes,
     )?;
     let authority = publication::Authority {
-        subject: publication::Subject::Notice(observed.generation),
+        subject: publication::Subject::Notice {
+            generation: observed.generation,
+            opening,
+        },
         scope: Arc::new(observed.scope),
         connection: observed.connection,
         actor: observed.actor,

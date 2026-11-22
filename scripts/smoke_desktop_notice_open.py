@@ -38,13 +38,17 @@ class HoldCurrent(FrameGate):
         super().__init__(cut=False, suppress_following=False)
         self.tap = tap
         self.offset = len(tap.commands)
+        self.notice_id = None
 
     def calls(self):
         return [request for request in self.tap.commands[self.offset:]
-                if request.get("method") == "notification_current"]
+                if request.get("method") == "notification_confirm_open"]
 
     def takes(self, packet):
-        return "result" in packet and any(request["id"] == packet.get("id") for request in self.calls())
+        if "result" not in packet or not any(request["id"] == packet.get("id") for request in self.calls()):
+            return False
+        self.notice_id = packet["result"]["notice"]["notice_id"]
+        return True
 
 
 def click(screen, child, target):
@@ -61,7 +65,7 @@ def holds(screen, child, target, tap):
     click(screen, child, target)
     assert gate.held.wait(4)
     screen.observe(child.pid, CHECKING)
-    assert [call["params"] for call in gate.calls()] == [target]
+    assert [call["params"] for call in gate.calls()] == [dict(target, notice_id=gate.notice_id)]
     return gate
 
 

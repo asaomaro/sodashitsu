@@ -9,7 +9,7 @@ use sodashitsu_management_client::{
 use sodashitsu_protocol::{
     json as wire,
     notifications::{
-        self, LIMITS, Snapshot as Decisions, Status, Target,
+        self, LIMITS, Open, Snapshot as Decisions, Status, Target,
         live::{self, Selection, Snapshot},
     },
     pane_invocation::parse_id,
@@ -342,7 +342,8 @@ async fn receive(
                 issued = id;
                 let target = Target { workspace_id: request.selection.workspace_id,
                     pane_id: request.row.pane_id, run_id: request.row.run_id };
-                let outgoing = json!({"id":id,"method":"notification_current","params":target});
+                let open = Open { target, notice_id: request.row.notice_id };
+                let outgoing = json!({"id":id,"method":notifications::CONFIRM_OPEN,"params":open});
                 let deadline = Instant::now() + CONFIRM_TIME;
                 if let Err(error) = send(socket, Message::Text(outgoing.to_string().into())).await {
                     return error;
@@ -532,16 +533,18 @@ fn packet(text: &str) -> Result<Packet, Error> {
                 .map_err(|_| Error::Protocol)
         };
     }
-    if reply.get("error").and_then(|err| err["code"].as_str()) == Some("authentication_required") {
+    let code = reply.get("error").and_then(|err| err["code"].as_str());
+    if code == Some("authentication_required") {
         return Err(Error::Unauthorized);
     }
     if id > DECISIONS_ID
-        && reply
-            .get("error")
-            .and_then(|error| error["code"].as_str())
-            .is_some()
+        && let Some(code) = code
     {
-        return Ok(Packet::OpenReply(id, OpenReply::Unavailable));
+        let result = match code {
+            "notification_changed" | "notification_not_found" => OpenReply::Notice(None),
+            _ => OpenReply::Unavailable,
+        };
+        return Ok(Packet::OpenReply(id, result));
     }
     Err(Error::Protocol)
 }
@@ -686,11 +689,17 @@ mod tests {
         outcome
     }
 
-    async fn confirm_frame(peer: &mut Peer, target: Target) -> u64 {
+    async fn confirm_frame(peer: &mut Peer, notice: live::LiveNotice) -> u64 {
         let text = peer.next().await.unwrap().unwrap().into_text().unwrap();
         let frame: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(frame["method"], "notification_current");
-        assert_eq!(frame["params"], json!(target));
+        assert_eq!(frame["method"], notifications::CONFIRM_OPEN);
+        assert_eq!(
+            frame["params"],
+            json!(Open {
+                target: notice.target,
+                notice_id: notice.notice.notice_id,
+            })
+        );
         frame["id"].as_u64().unwrap()
     }
 
@@ -732,7 +741,7 @@ mod tests {
             );
 
             let outcome = request_open(&actions, selection, row).await;
-            let old_id = confirm_frame(&mut connection, notice.target).await;
+            let old_id = confirm_frame(&mut connection, notice).await;
             let empty = Snapshot::new(selection, 2, vec![]).unwrap();
             server_send(&mut connection, empty.event()).await;
             observe(&mut display, view(&empty, &Decisions::default())).await;
@@ -747,7 +756,7 @@ mod tests {
             assert_eq!(outcome.await.unwrap(), OpenCheck::Stale);
 
             let mut current = request_open(&actions, selection, row).await;
-            let fresh_id = confirm_frame(&mut connection, notice.target).await;
+            let fresh_id = confirm_frame(&mut connection, notice).await;
             assert!(fresh_id > old_id);
             server_send(
                 &mut connection,

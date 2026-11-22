@@ -6,7 +6,9 @@ use super::{
     storage::StateFiles,
 };
 use serde_json::Value;
-use sodashitsu_protocol::notifications::{Decision, Snapshot};
+use sodashitsu_protocol::notifications::{
+    Decision, Snapshot, Status as DecisionStatus, live::LiveNotice,
+};
 use std::sync::Arc;
 use tokio::{
     sync::{Mutex, mpsc, oneshot, watch},
@@ -103,6 +105,22 @@ impl Broker {
 
     pub(super) fn subscribe(&self) -> Subscription {
         self.current.clone()
+    }
+
+    pub(super) fn publish_open<T>(
+        &self,
+        live: LiveNotice,
+        effect: impl FnOnce() -> T,
+    ) -> agents::Result<T> {
+        // Hold the decision through one transport poll. The writer publishes
+        // the durable decision with send_replace and never holds a run gate here.
+        let committed = self.current.borrow();
+        if committed.active_decision_for(live, agents::now()?) == Some(DecisionStatus::Resolved) {
+            return Err(agents::Failure::Changed);
+        }
+        let published = effect();
+        drop(committed);
+        Ok(published)
     }
 
     pub(super) fn update(

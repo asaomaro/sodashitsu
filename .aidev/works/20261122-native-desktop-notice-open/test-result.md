@@ -1,0 +1,27 @@
+# 検証 · Linuxの待機通知からエージェント端末を開く
+
+固定候補 `4eac03f1` の配布用バイナリを、別のクリーンな作業ツリーで実行した。待機窓は実GTKのアクセシビリティツリーで操作し、エージェント窓は実WebKitと現行Vueで通常ログインした。管理WSの中継で呼出先と送受信を観測し、実PTYのカレントディレクトリに書かれた結果と照合した。新しい試験の表示、ネットワーク、マウント、PID、D-Busとそのユーザーデータを隔離した。
+
+- AC1。入力待ちと先送りの両方から、選んだワークスペース・ペイン・runで一度ずつ起動した。通常ログイン前に端末購読がなく、ログイン後は該当runの購読を一件だけ観測した。実キーを同じPTYだけに送り、共有判断の内容を照合した。
+- AC2。確認応答を保留し、対応済み、実入力による待機解消、run交代、接続交代、認証失効、通知窓を閉じた場合を試した。再操作による確認の重複がなく、古い応答からWebViewへの移動が起きなかった。
+- AC3。待機中にWebViewの実子やアプリのHTTP取得がなかった。実行引数は数値ループバックのURLと対象の完全なUUIDで、子プロセス環境に `SODA_SESSION` がなかった。先に専用窓、または通知窓を閉じ、各自のWSだけが閉じた。通知窓を閉じた後も、同じ専用窓から同じ実PTYへ入力できた。同梱ファイルが無い場合はGTKの状態表示を観測した。
+
+## 実行したコマンド
+
+```text
+$ ./scripts/smoke --desktop-notice-open
+ok GTK opened waiting and deferred rows on demand with exact IDs and an independent login; either window closed without the other
+ok late confirmation started no WebView after resolution, PTY input, a new run, a replaced socket or GTK closure
+ok a revoked notice session started no WebView, and GTK reported a missing companion executable
+$ ./scripts/smoke --desktop-notice-decisions
+ok native GTK shows real PTY waiting, clears rows, isolates workspaces, and ignores decisions from the replaced run
+ok native GTK waits for both feeds on initial and replacement sockets, clears on revocation, and closes only its socket
+  1 passed (12.2s)
+$ PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/smoke_desktop_agent_webview.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/soda-desktop-webview"
+ok the dedicated window painted and sent keys and an image only to the requested real run, then released WebKit and WS
+ok normal WebView launch still opened the ordinary workspace UI
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 4 本)
+```
+
+4コマンドとも成功した。Rustの通知4件と通知プロトコル13件、実Chromium1件、GTKとWebKit・PTYの実環境試験を確認した。対象はLinuxのローカル接続とX11で検証した。

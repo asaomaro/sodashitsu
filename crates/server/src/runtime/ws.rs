@@ -236,6 +236,7 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewWsCancel,
     NotificationCurrent,
+    NotificationConfirmOpen,
     NotificationState,
     NotificationSubscribe,
     NotificationUpdate,
@@ -301,6 +302,7 @@ impl Method {
         use sodashitsu_protocol::notifications::Method as Notice;
         Some(ScreenMethod::Shared(match self {
             Self::NotificationCurrent => Notice::Current,
+            Self::NotificationConfirmOpen => Notice::ConfirmOpen,
             Self::NotificationState => Notice::State,
             Self::NotificationSubscribe => Notice::Subscribe,
             Self::NotificationUpdate => Notice::Update,
@@ -1621,6 +1623,7 @@ pub(super) async fn run(
                 let result: Result<serde_json::Value, Error> = match request.method {
                     #[cfg(not(target_os = "linux"))]
                     Method::NotificationCurrent
+                    | Method::NotificationConfirmOpen
                     | Method::NotificationState
                     | Method::NotificationSubscribe
                     | Method::NotificationUpdate

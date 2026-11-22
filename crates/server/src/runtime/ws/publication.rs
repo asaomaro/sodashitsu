@@ -23,7 +23,13 @@ pub(super) enum Subject {
     Run,
     AgentReport,
     AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
-    Notice(Weak<RunSendGate>),
+    Notice {
+        generation: Weak<RunSendGate>,
+        opening: Option<(
+            Arc<crate::runtime::notifications::Broker>,
+            sodashitsu_protocol::notifications::live::LiveNotice,
+        )>,
+    },
     PreviewViewer(ManagedPreviewViewer),
     PreviewHelper(PreviewHelperProof),
     PreviewPreparation(PreviewPreparationProof),
@@ -69,11 +75,19 @@ impl Authority {
             | Subject::PreviewOffer(proof)
             | Subject::PreviewActive(proof) => proof.publish(effect),
             Subject::PreviewStream(proof) => proof.publish(effect)?,
-            Subject::Notice(generation) => {
+            Subject::Notice {
+                generation,
+                opening,
+            } => {
                 let generation = generation.upgrade().ok_or(Failure::Changed)?;
                 self.scope
                     .publish_run(&self.connection, self.actor.as_ref(), || {
-                        generation.while_open(effect).ok_or(Failure::Changed)?
+                        generation
+                            .while_open(|| match opening {
+                                Some((broker, live)) => broker.publish_open(*live, effect)?,
+                                None => effect(),
+                            })
+                            .ok_or(Failure::Changed)?
                     })
             }
         }

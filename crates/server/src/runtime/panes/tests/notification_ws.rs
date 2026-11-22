@@ -1,6 +1,6 @@
 use super::{pane_question_ws::Socket, *};
 use crate::runtime::{notifications::Point, pane_invocation::test_reporter::prompt_reporter};
-use sodashitsu_protocol::notifications::{Decision, Status, Target};
+use sodashitsu_protocol::notifications::{CONFIRM_OPEN, Decision, Status, Target};
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
 
@@ -334,6 +334,49 @@ async fn notification_ws_will_not_publish_the_previous_waiting_id() {
     assert_ne!(observe(&f, &mut screen).await, previous);
     screen.close().await;
     drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_open_refuses_resolved_before_the_decision_event_can_reach_the_socket() {
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let mut writer = Socket::open(&f, &f.cookie).await;
+    announce(&f).await;
+    let id = observe(&f, &mut writer).await;
+    let mut open = target(&f);
+    open["notice_id"] = id.clone();
+    let deferred = writer
+        .call("notification_update", Some(decision(&f, &id, "deferred")))
+        .await;
+    assert_eq!(deferred["result"]["record"]["status"], "deferred");
+    screen.call("notification_subscribe", Some(json!({}))).await;
+    let current = screen.call(CONFIRM_OPEN, Some(open.clone())).await;
+    assert_eq!(current["result"]["notice"]["notice_id"], id, "{current}");
+
+    let (prepared, release) = f
+        .server
+        .shared
+        .notifications
+        .pause(Point::BeforeCurrentPublication);
+    let pending = screen.send_call(CONFIRM_OPEN, Some(open)).await;
+    timeout(WAIT, prepared).await.unwrap().unwrap();
+    let resolved = writer
+        .call("notification_update", Some(decision(&f, &id, "resolved")))
+        .await;
+    assert_eq!(resolved["result"]["record"]["status"], "resolved");
+    release.send(()).unwrap();
+    // The paused socket publishes the reply before it can read the decision watch.
+    let reply = timeout(WAIT, screen.value()).await.unwrap();
+    assert_eq!(reply["id"], pending);
+    rejected(reply, "notification_changed");
+    assert_eq!(
+        changed(&mut screen, "2").await["notices"][0]["status"],
+        "resolved"
+    );
+    assert_eq!(observe(&f, &mut writer).await, id);
+    screen.close().await;
+    writer.close().await;
     f.finish().await;
 }
 

@@ -38,8 +38,17 @@ fn notification_requests_are_exact_and_require_current_target_and_nonnil_ids() {
         Request::parse(Method::Current, input.clone()),
         Ok(Request::Current(target()))
     );
+    assert!(Request::parse(Method::ConfirmOpen, input.clone()).is_err());
     input["notice_id"] = json!(decision.notice_id);
+    assert_eq!(
+        Request::parse(Method::ConfirmOpen, input.clone()),
+        Ok(Request::ConfirmOpen(Open {
+            target: target(),
+            notice_id: decision.notice_id,
+        }))
+    );
     input["status"] = json!("deferred");
+    assert!(Request::parse(Method::ConfirmOpen, input.clone()).is_err());
     assert_eq!(
         Request::parse(Method::Update, input.clone()),
         Ok(Request::Update(decision))
@@ -224,6 +233,11 @@ fn shared_notification_decisions_require_the_entire_live_identity() {
         },
     };
     assert_eq!(snapshot.decision_for(live), Some(Status::Resolved));
+    assert_eq!(
+        snapshot.active_decision_for(live, 100 + RETENTION_MS - 1),
+        Some(Status::Resolved)
+    );
+    assert_eq!(snapshot.active_decision_for(live, 100 + RETENTION_MS), None);
     for wrong_target in [
         Target {
             workspace_id: Uuid::from_u128(20),

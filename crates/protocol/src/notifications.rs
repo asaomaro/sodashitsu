@@ -9,6 +9,7 @@ pub mod live;
 
 pub const SUBSCRIBE: &str = "notification_subscribe";
 pub const CHANGED: &str = "notification_changed";
+pub const CONFIRM_OPEN: &str = "notification_confirm_open";
 pub const MAX_RECORDS: usize = 512;
 pub const RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_TIMESTAMP_MS: u64 = (1 << 53) - 1;
@@ -74,9 +75,17 @@ pub struct Decision {
     pub status: Status,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Open {
+    #[serde(flatten)]
+    pub target: Target,
+    pub notice_id: Uuid,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     Current,
+    ConfirmOpen,
     State,
     Subscribe,
     Update,
@@ -85,6 +94,7 @@ pub enum Method {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Current(Target),
+    ConfirmOpen(Open),
     State,
     Subscribe,
     Update(Decision),
@@ -97,6 +107,10 @@ impl Request {
         };
         let result = match method {
             Method::Current => Self::Current(Target::extract(&mut fields)?),
+            Method::ConfirmOpen => Self::ConfirmOpen(Open {
+                target: Target::extract(&mut fields)?,
+                notice_id: take_id(&mut fields, "notice_id")?,
+            }),
             Method::State => Self::State,
             Method::Subscribe => Self::Subscribe,
             Method::Update => Self::Update(Decision {
@@ -232,10 +246,19 @@ impl Snapshot {
     }
 
     pub fn decision_for(&self, live: live::LiveNotice) -> Option<Status> {
+        self.record_for(live).map(|record| record.status)
+    }
+
+    pub fn active_decision_for(&self, live: live::LiveNotice, now: u64) -> Option<Status> {
+        self.record_for(live)
+            .filter(|record| record.retained(now))
+            .map(|record| record.status)
+    }
+
+    fn record_for(&self, live: live::LiveNotice) -> Option<&Record> {
         self.records
             .iter()
             .find(|record| record.notice == live.notice && record.target == live.target)
-            .map(|record| record.status)
     }
 
     pub fn read_state(value: Value) -> wire::Result<Self> {
