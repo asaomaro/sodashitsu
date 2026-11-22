@@ -349,7 +349,11 @@ async function activate(page, button, keyboard = false) {
     await button.click({ timeout: 8000 });
     return;
   }
+  await page.bringToFront();
   await button.waitFor({ timeout: 8000 });
+  const terminalHasFocus = await page.evaluate(() =>
+    document.activeElement?.getAttribute('aria-label') === '端末への入力');
+  if (terminalHasFocus) await page.keyboard.press('Control+Shift+M');
   for (let tab = 0; tab < 40; tab++) {
     if (await button.evaluate(node => node === document.activeElement)) {
       await page.keyboard.press('Enter');
@@ -502,6 +506,11 @@ async function vueLostHelper({ key }) {
 
 async function vuePanelClose({ key, keyboard }) {
   const { page, panel, messages, responses, viewer } = views.get(key);
+  if (keyboard) {
+    await page.bringToFront();
+    const terminal = page.locator('.pane-surface[data-active=true]').getByLabel('端末への入力', { exact: true });
+    await terminal.focus();
+  }
   await activate(page, panel.getByRole('button', { name: '閉じる', exact: true }), keyboard);
   await panel.waitFor({ state: 'detached' });
   await browserUntil(() => messages.some(row => row.method === 'preview_unwatch' &&
@@ -973,16 +982,19 @@ async function vuePty({ key, marker, target }) {
   if (view.ptySocket) assert.equal(socket, view.ptySocket);
   view.ptySocket = socket;
   const pane = page.locator(`.pane-surface[data-pane-id="${target.pane_id}"][data-active=true]`);
+  await pane.locator('.terminal-host[aria-busy=false]').waitFor({ timeout: 6000 });
   const input = pane.getByLabel('端末への入力', { exact: true });
   const start = messages.length;
   trace.push('typing in the selected pane');
   await input.pressSequentially(`printf '%s%s\\n' '${marker.slice(0, 7)}' '${marker.slice(7)}'`, { delay: 10 });
   await input.press('Enter');
   trace.push('typed and sent Enter');
+  await browserUntil(() => messages.slice(start).some(row => row.method === 'pane_input' &&
+    row.params.pane_id === target.pane_id && row.params.run_id === target.run_id), 'no PTY input was sent');
+  trace.push('target PTY received input frames');
   // The accessible xterm rows must contain the shell's result. The typed
   // command deliberately contains the two parts of the marker separately.
   await pane.locator('.xterm-accessibility-tree').getByText(marker, { exact: true }).waitFor({ timeout: 7000 });
-  assert(messages.slice(start).some(row => row.method === 'pane_input' && row.params.pane_id === target.pane_id && row.params.run_id === target.run_id));
 }
 
 async function vueDenied({ key }) {
