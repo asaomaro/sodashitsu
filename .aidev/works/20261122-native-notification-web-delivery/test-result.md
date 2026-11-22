@@ -57,6 +57,17 @@ Timeout: 8000ms
 Error: element(s) not found
 ```
 
+## 最終の配布候補
+
+固定候補 `93765fbc` の外部worktreeでリリースビルドし、Vueの123件、実Chromiumの10件、実PTYスモーク、書式とクリーン状態の起動確認4本が通過した。ズーム解除を保留した間も現行通知が残り、実行の交代では二度目の照合で移動を止めた。同じ保留中にOS通知の許可を取り消した場合は画面内通知を維持し、OS経路を閉じて移動とウィンドウフォーカスを止めた（`/tmp/soda-native-notification-web-delivery-fixed-93765fbc.log`）。
+
+```text
+     Tests  123 passed (123)
+  10 passed (1.4m)
+ok notifications: real PTY reports, two WS sessions, durable decisions, fresh run after restart
+smoke: pass (exit 0, 4 本)
+```
+
 ## 未検証の穴
 
 実ChromiumはOS通知の許可と実 `Notification` オブジェクトの `show`、閉鎖を観測する。ヘッドレス環境で、通知センターの描画や利用者がトレイでクリックする操作の代わりに、そのオブジェクトから捕捉したクリックのコールバックを実行した。Linux以外のOSの表示、端末版、デスクトップエージェントは各受け入れ作業に残る。

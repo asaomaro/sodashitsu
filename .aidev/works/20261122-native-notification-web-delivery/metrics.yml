@@ -43,3 +43,19 @@ events:
   - { ts: 2026-11-22T13:56:25Z, phase: test, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-22T13:56:25Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-22T13:56:25Z, phase: coding, event: start }
+  - { ts: 2026-11-22T13:58:15Z, phase: coding, event: approved, metrics: { task_checks: 2, task_check_findings: 2, task_check_mode: delegated } }
+  - { ts: 2026-11-22T13:58:15Z, phase: test, event: start, metrics: { marks: 8 } }
+  - { ts: 2026-11-22T14:01:51Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 4 } }
+  - { ts: 2026-11-22T14:02:02Z, phase: test, event: approved, metrics: { passed: 159, failed: 0 } }
+  - { ts: 2026-11-22T14:02:02Z, phase: review, event: start, metrics: { marks: 11 } }
+  - { ts: 2026-11-22T14:03:10Z, phase: review, event: approved, metrics: { must: 0, should: 1, nit: 0, ac_total: 7, ac_covered: 7, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-22T14:03:10Z, phase: deliver, event: start }
+  - { ts: 2026-11-22T14:03:21Z, phase: deliver, event: approved, metrics: { files_changed: 13, insertions: 1252, deletions: 49, remote: none } }
+  - { ts: 2026-11-22T14:03:36Z, phase: deliver, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-22T14:03:36Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 2678 } }
+  - { ts: 2026-11-22T14:04:23Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 3 } }
+  - { ts: 2026-11-22T14:04:23Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 3203 } }
+  - { ts: 2026-11-22T14:04:48Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
+  - { ts: 2026-11-22T14:04:48Z, phase: tasks, event: approved, metrics: { doc_check_rounds: 2, doc_check_findings: 3, doc_check_mode: delegated, ac_total: 7, ac_covered: 7, tasks_no_ac: 0, tasks_ac_none: 0, amend: yes } }
+  - { ts: 2026-11-22T14:04:48Z, phase: deliver, event: start }
+  - { ts: 2026-11-22T14:04:48Z, phase: deliver, event: approved, metrics: { files_changed: 13, insertions: 1252, deletions: 49, remote: none } }
