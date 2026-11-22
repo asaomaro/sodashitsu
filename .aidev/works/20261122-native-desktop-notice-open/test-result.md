@@ -25,3 +25,14 @@ smoke: pass (exit 0, 4 本)
 ```
 
 4コマンドとも成功した。Rustの通知4件と通知プロトコル13件、実Chromium1件、GTKとWebKit・PTYの実環境試験を確認した。対象はLinuxのローカル接続とX11で検証した。
+
+## 競合修正の失敗対照
+
+固定 `adcde284` の別作業ツリーで、送信時の共有判断の照合条件だけを無効にして再ビルドした。クライアントはどちらも同じ現行の確認方法を使う。サーバー内の送信前保留点で対応済みを別の実WSから確定し、通知窓のWSには肯定応答が先に届くことを確認した。対象ファイルはビルド後に復元し、`cmp` と `git diff --exit-code` で確認した。
+
+```text
+$ cargo test --offline --locked -p sodashitsu-server --lib notification_open_refuses_resolved_before_the_decision_event_can_reach_the_socket
+assertion \`left == right\` failed: {"id":3,"result":{"notice":{"kind":"waiting","notice_id":"34a8466b-7341-43f3-b778-eb830811b1c1"}}}
+  left: Null
+ right: Object {"code": String("notification_changed")}
+```

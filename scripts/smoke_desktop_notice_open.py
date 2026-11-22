@@ -29,6 +29,7 @@ CHECKING = "通知の状態を確認中…"
 STALE = "この通知の待機は終了しました。"
 UNAVAILABLE = "通知の状態を確認できませんでした。"
 MISSING = "端末ウィンドウを起動できませんでした。"
+FAILED = "端末ウィンドウが異常終了しました。"
 
 
 class HoldCurrent(FrameGate):
@@ -256,7 +257,19 @@ def authorization_and_missing(screen, desktop, env, url, token, target, root):
         screen.observe(child.pid, MISSING)
         no_window(child, tap, 0)
         screen.close(child)
-    print("ok a revoked notice session started no WebView, and GTK reported a missing companion executable", flush=True)
+
+    failed = standalone / "soda-desktop-webview"
+    receipt = standalone / "executed"
+    failed.write_text(f"#!/bin/sh\n: > {shlex.quote(str(receipt))}\nexit 7\n")
+    failed.chmod(0o700)
+    with notice_browser(url) as tap, assistant(
+            binary, env, tap.url, target["workspace_id"], login(url, token)) as child:
+        click(screen, child, target)
+        screen.observe(child.pid, FAILED, absent=(MISSING,))
+        assert receipt.is_file()
+        no_window(child, tap, 0)
+        screen.close(child)
+    print("ok a revoked session started no WebView, and GTK reported a missing or unsuccessfully exited companion", flush=True)
 
 
 def main(soda, cli, desktop, companion):

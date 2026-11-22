@@ -128,17 +128,21 @@ mod linux {
         feedback: gtk::Label,
         pending: Cell<bool>,
         alive: Cell<bool>,
+        latest_action: Cell<u64>,
     }
 
     const STALE_NOTICE: &str = "この通知の待機は終了しました。";
     const CHECK_FAILED: &str = "通知の状態を確認できませんでした。";
     const LAUNCH_FAILED: &str = "端末ウィンドウを起動できませんでした。";
+    const CHILD_FAILED: &str = "端末ウィンドウが異常終了しました。";
 
     impl Launcher {
         fn open(self: &Rc<Self>, selection: Selection, row: Row) {
             if self.pending.get() || !self.alive.get() {
                 return;
             }
+            let action = self.latest_action.get().wrapping_add(1);
+            self.latest_action.set(action);
             if !self.updates.borrow().owns(selection, row) {
                 self.feedback.set_label(STALE_NOTICE);
                 return;
@@ -163,7 +167,7 @@ mod linux {
                     return;
                 }
                 let feedback = match result {
-                    Ok(OpenCheck::Current) => launcher.launch_current(selection, row),
+                    Ok(OpenCheck::Current) => launcher.launch_current(selection, row, action),
                     Ok(OpenCheck::Stale) => STALE_NOTICE,
                     Ok(OpenCheck::Unavailable) | Err(_) => CHECK_FAILED,
                 };
@@ -171,7 +175,12 @@ mod linux {
             });
         }
 
-        fn launch_current(&self, selection: Selection, row: Row) -> &'static str {
+        fn launch_current(
+            self: &Rc<Self>,
+            selection: Selection,
+            row: Row,
+            action: u64,
+        ) -> &'static str {
             let latest = self.updates.borrow();
             if !latest.owns(selection, row) {
                 return STALE_NOTICE;
@@ -206,7 +215,16 @@ mod linux {
             drop(latest);
             match child {
                 Ok(child) => {
-                    child.wait_async(gio::Cancellable::NONE, |_| {});
+                    let owner = Rc::downgrade(self);
+                    child.wait_check_async(gio::Cancellable::NONE, move |result| {
+                        if result.is_err()
+                            && let Some(owner) = owner.upgrade()
+                            && owner.alive.get()
+                            && owner.latest_action.get() == action
+                        {
+                            owner.feedback.set_label(CHILD_FAILED);
+                        }
+                    });
                     ""
                 }
                 Err(_) => LAUNCH_FAILED,
@@ -249,6 +267,7 @@ mod linux {
             feedback,
             pending: Cell::new(false),
             alive: Cell::new(true),
+            latest_action: Cell::new(0),
         });
 
         let close = gtk::Button::with_label("閉じる");
