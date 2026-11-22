@@ -217,7 +217,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T10.01 | 立ち絵・会話・通知・設定のネイティブ表示 | 未受入 | ウィンドウの生成・キー・フォーカス・終了と、端末別リマインダーの受信・確認を実機で確認する。 |
 | T10.02 | 操舵室・エージェント端末のWebViewとウィンドウ連携 | 未受入 | Vue、入力・画像ペースト・フォーカス・ウィンドウ解放を確認する。 |
 | T10.03 | 録音・画面取得・素材取り込み・OS読み上げ | 未受入 | 各OSの権限と取得・取消・終了を確認する。 |
-| T10.04 | 既存Python音声合成とRust側の再生・停止 | 部分受入 | LinuxでRustのCLIと既存Pythonを結線し、VOICEVOX CORE 0.17.1から実際に読み上げWAVを取得した。固定Python資産29ファイルを維持し、同じワーカーで2件の合成、不正応答、プロセス群の停止と回収を確認した。音声デバイスへの再生・停止、デスクトップ接続と他OSが残る。 [検証](../20261122-native-voice-python-worker/test-result.md) |
+| T10.04 | 既存Python音声合成とRust側の再生・停止 | 部分受入 | LinuxでRustのCLIと既存Pythonを結線し、VOICEVOX CORE 0.17.1から実際に読み上げWAVを取得した。固定Python資産29ファイルを維持し、同じワーカーで2件の合成、不正応答、プロセス群の停止と回収を確認した。LinuxのALSA再生と停止を受入。実COREの全PCMを実 `aplay` に渡し、明示・既定出力、停止後の再生、利用不可の出力先、所有プロセスの回収と期限を確認した。デスクトップ接続と他OSが残る。 [Python合成](../20261122-native-voice-python-worker/test-result.md) [ALSA再生](../20261122-native-voice-alsa-playback/test-result.md) |
 
 ### T13
 
@@ -444,3 +444,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T9.03のローカルLinux Wayland画像貼り付けを受け入れた。** SwayとXvfbに登録した実画像、管理HTTPとWS、外側・内側PTYの入力順と復元を確認した。TUI単体47件、端末配信14件、実PTY5本が合格し、最終候補 `87048a96` でWaylandとX11を再検証した。最終独立レビューの残指摘は0件、全体は45/67項目（67.2%）、部分受入8項目。 [検証](../20261122-native-tui-clipboard-wayland/test-result.md)
 
 **T10.04のLinuxのPython音声合成を受け入れた。** 固定Pythonを変更せず、Rustの所有するワーカーを通して実CORE 0.17.1が生成した24 kHzのWAVをCLIから取得した。期限・Future破棄・SIGINT/SIGTERM・実子の退出保留・出力停止を検証した。固定候補 `b48e94f7` は17件の検証が合格し、最終独立レビューの残指摘は0件。全体は45/67項目（67.2%）、部分受入は9項目。 [検証](../20261122-native-voice-python-worker/test-result.md)
+
+**T10.04のLinuxの音声再生と停止を受け入れた。** 既存Pythonが実COREで生成した音声をRust CLIからALSAへ再生し、PCM 45,056バイトを隔離して照合した。SIGINT・SIGTERM・期限・出力異常で所有プロセスを回収し、次の再生を確認した。固定候補 `c6e6635d` は15件と外部起動確認3コマンドが成功し、最終独立レビューの残指摘は0件。全体は45/67項目（67.2%）、部分受入9項目。 [検証](../20261122-native-voice-alsa-playback/test-result.md)
