@@ -75,14 +75,19 @@ impl Interactive {
     }
 
     pub(crate) fn begin_switch(&mut self) {
-        self.decoder.discard_input();
-        self.modes = None;
-        self.before_ready = 0;
-        self.queue.clear();
+        self.suspend_input();
         self.bytes = 0;
         self.working_bytes = 0;
         self.waiting = None;
         self.next_input = Instant::now();
+    }
+
+    pub(crate) fn suspend_input(&mut self) {
+        self.decoder.discard_input();
+        self.modes = None;
+        self.before_ready = 0;
+        self.queue.clear();
+        self.bytes = self.working_bytes;
         self.notice = None;
         self.repaint = false;
     }
@@ -276,6 +281,21 @@ mod tests {
         assert_eq!(input.queue.len(), QUEUE_JOBS - 1);
         assert_eq!(input.notice(), Some("input queue full"));
         assert!(input.repaint_needed());
+    }
+
+    #[test]
+    fn selection_pause_preserves_working_capacity_and_discards_queued_input() {
+        let mut input = Interactive::new();
+        input.enqueue(Job::Keys(b"in flight".to_vec()));
+        assert_eq!(input.take(), Some(Job::Keys(b"in flight".to_vec())));
+        input.enqueue(Job::Paste(b"old queued paste".to_vec()));
+        input.suspend_input();
+        assert!(input.queue.is_empty());
+        assert_eq!(input.bytes, b"in flight".len());
+        assert!(!input.input_idle());
+        input.finish_input();
+        assert!(input.input_idle());
+        assert!(input.take().is_none());
     }
 
     #[test]

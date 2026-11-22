@@ -203,6 +203,7 @@ async fn run_target(
                     resize,
                     quit_prefix,
                     cursor_mode,
+                    input,
                 )
                 .await
             }

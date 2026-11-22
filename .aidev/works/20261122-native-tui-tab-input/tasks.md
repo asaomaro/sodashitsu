@@ -8,7 +8,7 @@ T1とT2は入出力と対象の所有が壊れやすいため個別の独立点�
       AC: AC1, AC2
       対象のACKと応答ID、承認済みのバイト数、controlの期限を照合する。独立taskcheckを行う。
 
-- [ ] T2 · 入力キューと描画済み選択をまとめる。
+- [x] T2 · 入力キューと描画済み選択をまとめる。
       対象: `crates/tui/src/view/tab.rs` と `interactive.rs`。
       依存: T1
       AC: AC1, AC2, AC3

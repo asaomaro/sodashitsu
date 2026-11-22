@@ -1,15 +1,18 @@
-//! Paint only a tab's verified terminal projections on the outer TTY.
-use super::{Error, Exit, SEND_TIME, Stop, expiry};
+//! Paint verified tab projections and optionally operate one of those runs.
+use super::{Error, Exit, Outer, SEND_TIME, Stop, expiry, keyboard};
 use crate::{
     connection::{
         KEEPALIVE_INTERVAL,
         tab::{Stamp, TabConnection, TabEvent},
     },
+    interactive::{Interactive, Job, LocalAction},
+    navigation::Cycle,
     projection::Projection,
     screen::{CursorMode, clear_and_heading, pane_body, pane_heading},
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
 };
+use sodashitsu_protocol::pane_invocation::Target;
 use std::{collections::HashMap, future::Future};
 use tokio::{
     signal::unix::Signal,
@@ -24,29 +27,38 @@ pub(super) async fn run(
     resize: Signal,
     quit_prefix: bool,
     cursor_mode: CursorMode,
+    input: Option<Interactive>,
 ) -> Result<Exit, Error> {
-    let panes = connection
+    let panes: HashMap<_, _> = connection
         .targets()
         .map(|target| {
             (
                 target.pane_id,
                 Pane {
+                    target,
                     projection: Projection::new(target),
                     painted: false,
                 },
             )
         })
         .collect();
+    let active = input
+        .is_some()
+        .then_some(connection.initial_focus)
+        .filter(|pane| panes.contains_key(pane));
     Viewer {
         terminal,
         connection,
         panes,
         boxes: Vec::new(),
+        active,
         queued: None,
         signals: Signals {
             stop,
             resize,
             quit_prefix,
+            input,
+            cycle: None,
         },
         cursor_mode,
     }
@@ -55,6 +67,7 @@ pub(super) async fn run(
 }
 
 struct Pane {
+    target: Target,
     projection: Projection,
     painted: bool,
 }
@@ -64,6 +77,7 @@ struct Viewer<'a> {
     connection: TabConnection,
     panes: HashMap<Uuid, Pane>,
     boxes: Vec<PaneBox>,
+    active: Option<Uuid>,
     queued: Option<TabEvent>,
     signals: Signals,
     cursor_mode: CursorMode,
@@ -73,29 +87,64 @@ struct Signals {
     stop: Stop,
     resize: Signal,
     quit_prefix: bool,
+    input: Option<Interactive>,
+    cycle: Option<Cycle>,
 }
 
 enum Event {
     Socket(TabEvent),
+    Outer(Outer),
+    SendInput,
     Resize,
     Control,
     Keepalive,
 }
 
 impl Signals {
+    fn handle_outer(&mut self, event: Outer) -> Option<Exit> {
+        let action = match event {
+            Outer::Quit => return Some(Exit::Quit),
+            Outer::Bytes(bytes) => self.input.as_mut()?.read(&bytes),
+            Outer::DecodeTimeout => self.input.as_mut()?.expire(),
+        };
+        match action {
+            Some(LocalAction::Quit) => Some(Exit::Quit),
+            Some(LocalAction::Cycle(direction)) => {
+                self.cycle = Some(direction);
+                if let Some(input) = self.input.as_mut() {
+                    input.suspend_input();
+                }
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn reply_by(&self) -> Option<Instant> {
+        self.input.as_ref().and_then(Interactive::reply_by)
+    }
+
     async fn guard(
         &mut self,
         terminal: &Terminal,
         effect: impl Future<Output = Result<(), Error>>,
     ) -> Result<Option<Exit>, Error> {
-        tokio::select! {
-            biased;
-            _ = self.stop.wait() => Ok(Some(Exit::Signal)),
-            quit = terminal.quit(&mut self.quit_prefix) => {
-                quit.map_err(|_| Error::TerminalIo)?;
-                Ok(Some(Exit::Quit))
+        tokio::pin!(effect);
+        let mut prefer_effect = false;
+        loop {
+            let reply_by = self.reply_by();
+            tokio::select! {
+                biased;
+                _ = self.stop.wait() => return Ok(Some(Exit::Signal)),
+                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                outer = keyboard(terminal, &mut self.quit_prefix, self.input.as_ref(), prefer_effect) => {
+                    if let Some(exit) = self.handle_outer(outer?) {
+                        return Ok(Some(exit));
+                    }
+                    prefer_effect = true;
+                }
+                result = &mut effect => return result.map(|()| None),
             }
-            result = effect => result.map(|()| None),
         }
     }
 }
@@ -107,16 +156,28 @@ impl Viewer<'_> {
         }
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut prefer_socket = false;
         loop {
+            if self.signals.reply_by().is_none()
+                && let Some(direction) = self.signals.cycle.take()
+                && let Some(exit) = self.focus_next(direction).await?
+            {
+                return Ok(exit);
+            }
             let control = self.connection.control_at();
+            let reply_by = self.signals.reply_by();
+            let input = self.signals.input.as_ref();
+            let send_at = input.and_then(Interactive::send_at);
+            let repaint = input.is_some_and(Interactive::repaint_needed);
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
-                quit = self.terminal.quit(&mut self.signals.quit_prefix) => {
-                    quit.map_err(|_| Error::TerminalIo)?;
-                    return Ok(Exit::Quit);
+                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                outer = keyboard(self.terminal, &mut self.signals.quit_prefix, input, prefer_socket) => {
+                    Event::Outer(outer?)
                 }
                 _ = expiry(control) => Event::Control,
+                _ = expiry(send_at) => Event::SendInput,
                 _ = self.signals.resize.recv() => Event::Resize,
                 _ = heartbeat.tick() => Event::Keepalive,
                 event = async {
@@ -125,8 +186,15 @@ impl Viewer<'_> {
                         None => self.connection.receive().await,
                     }
                 } => Event::Socket(event?),
+                _ = async {}, if repaint => Event::Resize,
             };
+            prefer_socket = matches!(event, Event::Outer(_));
             let exit = match event {
+                Event::Outer(outer) => self.signals.handle_outer(outer),
+                Event::SendInput => {
+                    self.send_input().await?;
+                    None
+                }
                 Event::Resize => self.redraw().await?,
                 Event::Keepalive => {
                     self.signals
@@ -143,8 +211,13 @@ impl Viewer<'_> {
                         .await?
                 }
                 Event::Socket(TabEvent::Subscribed) => None,
-                Event::Socket(TabEvent::InputReply(_)) => {
-                    return Err(super::connection::Error::Protocol.into());
+                Event::Socket(TabEvent::InputReply(reply)) => {
+                    self.signals
+                        .input
+                        .as_mut()
+                        .ok_or(super::connection::Error::Protocol)?
+                        .accept(&reply)?;
+                    None
                 }
                 Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
                 Event::Socket(TabEvent::Frame(target, text)) => {
@@ -190,16 +263,34 @@ impl Viewer<'_> {
         {
             return Err(Error::TabTooSmall);
         }
-        let mut output = clear_and_heading(
-            size,
-            &format!(
-                "Sodashitsu tab {} / view",
-                &tab.scope.tab.simple().to_string()[..8]
-            ),
-            self.cursor_mode,
+        if self.signals.input.is_some() && self.active.is_none() {
+            self.active = self
+                .boxes
+                .iter()
+                .find(|entry| self.panes.contains_key(&entry.pane))
+                .map(|entry| entry.pane);
+        }
+        let input_status = match self.active {
+            Some(pane) => format!("input {}", &pane.simple().to_string()[..8]),
+            None if self.signals.input.is_some() => "no running pane".to_owned(),
+            None => "view".to_owned(),
+        };
+        let mut heading = format!(
+            "Sodashitsu tab {} / {input_status}",
+            &tab.scope.tab.simple().to_string()[..8]
         );
+        if let Some(input) = self.signals.input.as_mut() {
+            if let Some(notice) = input.notice() {
+                heading.push_str(" / ");
+                heading.push_str(notice);
+            }
+            input.consume_repaint();
+        }
+        let mut output = clear_and_heading(size, &heading, self.cursor_mode);
         for entry in &self.boxes {
-            let label = if self.panes.contains_key(&entry.pane) {
+            let label = if self.active == Some(entry.pane) {
+                "active"
+            } else if self.panes.contains_key(&entry.pane) {
                 "terminal"
             } else if tab.is_terminal(entry.pane) {
                 "stopped"
@@ -232,6 +323,71 @@ impl Viewer<'_> {
         Ok(None)
     }
 
+    async fn focus_next(&mut self, direction: Cycle) -> Result<Option<Exit>, Error> {
+        let visible = self
+            .boxes
+            .iter()
+            .map(|entry| entry.pane)
+            .filter(|pane| self.panes.contains_key(pane))
+            .collect::<Vec<_>>();
+        let Some(index) = visible.iter().position(|&pane| Some(pane) == self.active) else {
+            return Ok(None);
+        };
+        self.active = Some(match direction {
+            Cycle::Next => visible[(index + 1) % visible.len()],
+            Cycle::Previous => visible[(index + visible.len() - 1) % visible.len()],
+        });
+        let exit = self.redraw().await?;
+        if exit.is_none() {
+            self.resume_input()?;
+        }
+        Ok(exit)
+    }
+
+    fn resume_input(&mut self) -> Result<(), Error> {
+        if self.signals.cycle.is_some() {
+            return Ok(());
+        }
+        let Some(input) = self.signals.input.as_mut() else {
+            return Ok(());
+        };
+        let Some(snapshot) = self
+            .active
+            .and_then(|pane| self.panes.get(&pane))
+            .filter(|pane| pane.painted)
+            .and_then(|pane| pane.projection.current())
+        else {
+            return Ok(());
+        };
+        let pending = if input.is_ready() {
+            0
+        } else {
+            self.terminal
+                .pending_input()
+                .map_err(|_| Error::TerminalIo)?
+        };
+        input.ready(snapshot.input_modes(), pending);
+        Ok(())
+    }
+
+    async fn send_input(&mut self) -> Result<(), Error> {
+        let Some(input) = self.signals.input.as_mut() else {
+            return Ok(());
+        };
+        let bytes = match input.take() {
+            Some(Job::Keys(bytes) | Job::Paste(bytes)) => bytes,
+            Some(Job::Clipboard) => input.clipboard_input(None),
+            None => return Ok(()),
+        };
+        let target = self
+            .active
+            .and_then(|pane| self.panes.get(&pane))
+            .ok_or(super::connection::Error::PaneUnavailable)?
+            .target;
+        input.sent(self.connection.input(target, &bytes).await?);
+        Ok(())
+    }
+
     async fn present(&mut self, stamp: Stamp) -> Result<Option<Exit>, Error> {
         let entry = self
             .boxes
@@ -262,6 +418,9 @@ impl Viewer<'_> {
                 .get_mut(&stamp.target.pane_id)
                 .ok_or(super::connection::Error::Protocol)?
                 .painted = true;
+            if self.active == Some(stamp.target.pane_id) {
+                self.resume_input()?;
+            }
         }
         Ok(result)
     }
