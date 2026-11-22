@@ -1,14 +1,15 @@
 //! Own the child and its process group until bounded I/O and reaping finish.
-use crate::runtime::child_group::ChildGroup;
+#[cfg(test)]
+pub(super) use crate::runtime::child_group::wait_until_gone;
+use crate::runtime::child_group::{ChildGroup, wait_for_group};
 use nix::{
     fcntl::{FcntlArg, OFlag, SealFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
     sys::memfd::{MFdFlags, memfd_create},
-    unistd::{Pid, getpgid},
 };
 use sodashitsu_persist::operation::Context;
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{self, Read, Seek, Write},
     os::{fd::AsFd, unix::process::CommandExt},
     process::{Command, ExitStatus, Stdio},
@@ -207,61 +208,6 @@ fn read_pipes(
         }
     }
     Ok((stdout, diagnostic))
-}
-
-fn wait_for_group(group: Pid) -> io::Result<()> {
-    // This cleanup outlives the caller's deadline. The leader has not been
-    // reaped, so a recycled PID cannot make us wait for an unrelated group.
-    wait_until_gone(|| group_has_live_member(group));
-    Ok(())
-}
-
-pub(super) fn wait_until_gone(mut scan: impl FnMut() -> io::Result<bool>) {
-    while !matches!(scan(), Ok(false)) {
-        std::thread::sleep(Duration::from_millis(TICK.into()));
-    }
-}
-
-fn disappeared(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(nix::libc::ESRCH)
-}
-
-fn group_has_live_member(group: Pid) -> io::Result<bool> {
-    for entry in fs::read_dir("/proc")? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(pid) = name
-            .to_str()
-            .and_then(|name| name.parse::<i32>().ok())
-            .filter(|pid| *pid > 0)
-        else {
-            continue;
-        };
-        if getpgid(Some(Pid::from_raw(pid))) != Ok(group) {
-            continue;
-        }
-        let mut file = match File::open(entry.path().join("stat")) {
-            Ok(file) => file,
-            Err(error) if disappeared(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        let mut bytes = [0; 4096];
-        let length = match file.read(&mut bytes) {
-            Ok(0) => continue,
-            Ok(length) => length,
-            Err(error) if disappeared(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        let state = bytes[..length]
-            .iter()
-            .rposition(|byte| *byte == b')')
-            .and_then(|end| bytes[..length].get(end + 2))
-            .copied();
-        if state.is_none_or(|state| !matches!(state, b'Z' | b'X' | b'x')) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 fn read(pipe: &mut impl Read, buffer: &mut [u8]) -> Result<Option<usize>, Failure> {

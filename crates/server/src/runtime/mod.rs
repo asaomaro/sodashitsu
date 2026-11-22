@@ -46,6 +46,8 @@ mod storage;
 mod tasks;
 mod tls;
 mod transport;
+#[cfg(target_os = "linux")]
+pub mod voice;
 mod work;
 #[cfg(target_os = "linux")]
 mod work_binding;
