@@ -206,10 +206,14 @@ enum DisconnectedWait<T> {
 impl TerminalSession<'_> {
     async fn drive(mut self, mut connection: Connection) -> Result<Exit, Error> {
         let mut waiting_for_first = false;
+        let mut resuming = false;
         let mut fallback = None;
         loop {
             let target = connection.target;
-            let viewed = self.display(connection, &mut waiting_for_first).await;
+            let viewed = self
+                .display(connection, &mut waiting_for_first, resuming)
+                .await;
+            resuming = false;
             let next = match (viewed, fallback.take()) {
                 (Err(error), Some((previous, tab)))
                     if waiting_for_first && can_restore_selection(&error) =>
@@ -218,7 +222,10 @@ impl TerminalSession<'_> {
                 }
                 (Err(error), _) => return Err(error),
                 (Ok(Outcome::End(exit)), _) => return Ok(exit),
-                (Ok(Outcome::Reconnect(tab)), _) => self.reconnect(target, tab).await?,
+                (Ok(Outcome::Reconnect(tab)), _) => {
+                    resuming = true;
+                    self.reconnect(target, tab).await?
+                }
                 (
                     Ok(Outcome::Select {
                         pane,
@@ -258,6 +265,7 @@ impl TerminalSession<'_> {
         &mut self,
         connection: Connection,
         waiting_for_first: &mut bool,
+        resuming: bool,
     ) -> Result<Outcome, Error> {
         let target = connection.target;
         let pane = target.pane_id.simple().to_string();
@@ -291,6 +299,7 @@ impl TerminalSession<'_> {
             heading,
             short_pane: pane[..8].to_owned(),
             waiting_for_first,
+            resuming,
         }
         .drive()
         .await
@@ -426,6 +435,7 @@ struct Viewer<'a> {
     heading: String,
     short_pane: String,
     waiting_for_first: &'a mut bool,
+    resuming: bool,
 }
 
 struct Controls<'a> {
@@ -580,11 +590,12 @@ impl Viewer<'_> {
                     check_deadline(deadline)?;
                     let already_pending = projection.has_pending();
                     let Some(snapshot) = projection.receive(frame.as_bytes())? else {
-                        if !already_pending {
+                        if !already_pending && !self.resuming {
                             deadline = Some(Instant::now() + PROJECTION_TIME);
                         }
                         continue;
                     };
+                    let resume_by = if self.resuming { deadline } else { None };
                     if *self.waiting_for_first {
                         if snapshot.failed() || snapshot.finished() {
                             return Err(connection::Error::PaneUnavailable.into());
@@ -592,7 +603,7 @@ impl Viewer<'_> {
                         let send = self.writer.confirm(snapshot.sequence());
                         if let Wait::Exit(exit) = self
                             .controls
-                            .wait(send_with_deadline(send), During::RequestSend)
+                            .wait(send_with_deadline(send), During::RequestSend, resume_by)
                             .await?
                         {
                             return Ok(exit);
@@ -606,7 +617,7 @@ impl Viewer<'_> {
                     deadline = None;
                     if let Wait::Exit(exit) = self
                         .controls
-                        .write_frame(bytes.as_bytes(), During::Projection)
+                        .write_frame(bytes.as_bytes(), During::Projection, resume_by)
                         .await?
                     {
                         return Ok(exit);
@@ -614,7 +625,7 @@ impl Viewer<'_> {
                     let send = self.writer.ack(snapshot.sequence());
                     if let Wait::Exit(exit) = self
                         .controls
-                        .wait(send_with_deadline(send), During::Other)
+                        .wait(send_with_deadline(send), During::Other, resume_by)
                         .await?
                     {
                         return Ok(exit);
@@ -623,6 +634,7 @@ impl Viewer<'_> {
                         *self.waiting_for_first = false;
                         self.controls.reader.finish_selection();
                     }
+                    self.resuming = false;
                     if snapshot.failed() {
                         return Err(Error::PaneFailed);
                     }
@@ -708,7 +720,7 @@ impl Viewer<'_> {
                         let bytes = self.paint(snapshot)?;
                         if let Wait::Exit(exit) = self
                             .controls
-                            .write_frame(bytes.as_bytes(), During::Other)
+                            .write_frame(bytes.as_bytes(), During::Other, None)
                             .await?
                         {
                             return Ok(exit);
@@ -719,7 +731,7 @@ impl Viewer<'_> {
                     let send = self.writer.keepalive();
                     if let Wait::Exit(exit) = self
                         .controls
-                        .wait(send_with_deadline(send), During::Other)
+                        .wait(send_with_deadline(send), During::Other, None)
                         .await?
                     {
                         return Ok(exit);
@@ -733,7 +745,7 @@ impl Viewer<'_> {
         let send = self.writer.input(bytes);
         let pending = match self
             .controls
-            .wait(send_with_deadline(send), During::RequestSend)
+            .wait(send_with_deadline(send), During::RequestSend, None)
             .await?
         {
             Wait::Done(pending) => pending,
@@ -805,11 +817,17 @@ impl Controls<'_> {
         }
     }
 
-    async fn write_frame(&mut self, bytes: &[u8], during: During) -> Result<Wait<()>, Error> {
+    async fn write_frame(
+        &mut self,
+        bytes: &[u8],
+        during: During,
+        resume_by: Option<Instant>,
+    ) -> Result<Wait<()>, Error> {
         let terminal = self.terminal;
         self.wait(
             async { terminal.write(bytes).await.map_err(|_| Error::TerminalIo) },
             during,
+            resume_by,
         )
         .await
     }
@@ -849,6 +867,7 @@ impl Controls<'_> {
         &mut self,
         effect: impl Future<Output = Result<T, Error>>,
         during: During,
+        resume_by: Option<Instant>,
     ) -> Result<Wait<T>, Error> {
         tokio::pin!(effect);
         let mut other_first = false;
@@ -857,6 +876,7 @@ impl Controls<'_> {
             tokio::select! {
                 biased;
                 _ = self.stop.wait() => return Ok(Wait::Exit(Outcome::End(Exit::Signal))),
+                _ = expiry(resume_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_deref(), other_first) => {
                     if let Some(outcome) = self.handle_outer(outer?) {
