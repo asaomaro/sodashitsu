@@ -40,7 +40,7 @@ interface Packet {
   event?: string;
   watch_id?: string;
   notices?: { notice_id: string }[];
-  params?: { notice_id?: string; watch_id?: string; status?: string; workspace_id?: string };
+  params?: { notice_id?: string; watch_id?: string; status?: string; workspace_id?: string; pane_id?: string; run_id?: string };
   error?: { code?: string };
   result?: { record?: { notice_id: string; status: string }; notices?: { notice_id: string; status: string }[] };
 }
@@ -51,8 +51,10 @@ function asPacket(message: string | Buffer): Packet | null {
   catch { return null; }
 }
 
-async function holdDecision(page: Page, direction: 'request' | 'response' = 'response') {
+async function holdDecision(page: Page, direction: 'request' | 'response' = 'response', status = 'deferred') {
   let held: { route: WebSocketRoute; frame: string } | null = null;
+  let reconnect: { route: WebSocketRoute; frame: string } | null = null;
+  let waitForReconnect = false;
   let expected: number | null = null;
   let armed = true;
   let requests = 0;
@@ -61,7 +63,7 @@ async function holdDecision(page: Page, direction: 'request' | 'response' = 'res
     route.onMessage(frame => {
       const packet = asPacket(frame);
       if (packet?.method === 'notification_update') requests++;
-      if (armed && packet?.method === 'notification_update' && packet.params?.status === 'deferred') {
+      if (armed && packet?.method === 'notification_update' && packet.params?.status === status) {
         armed = false;
         if (direction === 'request' && typeof frame === 'string') {
           held = { route: server, frame };
@@ -72,7 +74,10 @@ async function holdDecision(page: Page, direction: 'request' | 'response' = 'res
       server.send(frame);
     });
     server.onMessage(frame => {
-      if (typeof frame === 'string' && expected !== null && asPacket(frame)?.id === expected) {
+      const packet = asPacket(frame);
+      if (waitForReconnect && typeof frame === 'string' && packet?.event === 'welcome') {
+        reconnect = { route, frame };
+      } else if (typeof frame === 'string' && expected !== null && packet?.id === expected) {
         expected = null;
         held = { route, frame };
       } else route.send(frame);
@@ -81,6 +86,19 @@ async function holdDecision(page: Page, direction: 'request' | 'response' = 'res
   return {
     waiting: () => held !== null,
     requests: () => requests,
+    cut() {
+      if (!held || direction !== 'response') throw new Error('no held server receipt');
+      waitForReconnect = true;
+      held.route.close({ code: 1011, reason: 'private transport interruption' });
+      held = null;
+    },
+    reconnecting: () => reconnect !== null,
+    resume() {
+      if (!reconnect) throw new Error('no replacement browser socket');
+      waitForReconnect = false;
+      reconnect.route.send(reconnect.frame);
+      reconnect = null;
+    },
     release() {
       if (!held) throw new Error('no held decision reply');
       held.route.send(held.frame);
@@ -101,6 +119,7 @@ test('served Vue shares a durable decision and cannot revive it from an older br
   const secondary = await browser.newContext();
   try {
     const other = await secondary.newPage();
+    const resolvedReceipt = await holdDecision(other, 'response', 'resolved');
     const otherWire = frames(other);
     await login(other, soda);
     expect(await selectedPane(other)).toBe(pane);
@@ -122,15 +141,33 @@ test('served Vue shares a durable decision and cannot revive it from an older br
     expect(await selectedPane(other)).toBe(pane);
     await open(other);
     await history(other).getByRole('button', { name: '対応済み', exact: true }).click();
+    await expect.poll(resolvedReceipt.waiting).toBe(true);
     await expect(liveRow(other)).toHaveCount(0);
     await expect(liveRow(page)).toHaveCount(0);
     receipt.release();
     await expect(dialog(page).getByText('判断を保存中…')).toHaveCount(0);
     await expect(liveRow(page)).toHaveCount(0);
+    const watch = primary.sent.find(frame => frame.method === 'notification_live_subscribe') as Packet | undefined;
+    expect(watch?.params?.workspace_id).toBeTruthy();
     for (const [wire, status] of [[primary, 'deferred'], [otherWire, 'resolved']] as const) {
       const request = wire.sent.find(frame => frame.method === 'notification_update') as Packet | undefined;
-      expect(request?.params).toMatchObject({ notice_id: identity, status });
+      expect(request?.params).toMatchObject({ workspace_id: watch?.params?.workspace_id, pane_id: pane, run_id: initialRun, notice_id: identity, status });
     }
+    const beforeReconnect = otherWire.received.length, sentBeforeReconnect = otherWire.sent.length;
+    await expect(dialog(other).getByText('判断を保存中…')).toBeVisible();
+    resolvedReceipt.cut();
+    await expect(other.locator('.connection')).toHaveText('再接続中');
+    await expect(dialog(other).getByText('判断を保存中…')).toHaveCount(0);
+    await expect.poll(resolvedReceipt.reconnecting).toBe(true);
+    resolvedReceipt.resume();
+    await expect(other.locator('.connection')).toHaveText('接続済み');
+    await expect(liveRow(other)).toHaveCount(0);
+    await expect.poll(() => {
+      const fresh = otherWire.sent.slice(sentBeforeReconnect).find(frame => frame.method === 'notification_subscribe');
+      const reply = otherWire.received.slice(beforeReconnect).find(frame => frame.id === fresh?.id) as Packet | undefined;
+      return reply?.result?.notices?.find(notice => notice.notice_id === identity)?.status;
+    }).toBe('resolved');
+    expect(resolvedReceipt.requests()).toBe(1);
 
     await close(page).click();
     await command(page, './next-notice.sh', 'NEXT-NOTICE-REPORTED');
@@ -410,4 +447,52 @@ test('served Vue never replays a held decision into a newly authenticated connec
   } finally {
     await second.close();
   }
+});
+
+test('served Vue keeps the same connection after an old notification subscription times out', async ({ page, soda }) => {
+  await page.clock.install();
+  const wire = frames(page);
+  let oldId: number | undefined;
+  let held: { socket: WebSocketRoute; frame: string } | null = null;
+  let connections = 0, closes = 0;
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/api/v1/ws') return;
+    connections++;
+    socket.on('close', () => closes++);
+  });
+  await page.routeWebSocket(/\/api\/v1\/ws$/, socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(frame => {
+      const packet = asPacket(frame);
+      if (oldId === undefined && packet?.method === 'notification_live_subscribe') oldId = packet.id;
+      server.send(frame);
+    });
+    server.onMessage(frame => {
+      if (typeof frame === 'string' && oldId !== undefined && asPacket(frame)?.id === oldId) held = { socket, frame };
+      else socket.send(frame);
+    });
+  });
+  await login(page, soda);
+  await create(page, soda);
+  const first = await selectedPane(page);
+  await expect.poll(() => held !== null).toBe(true);
+  await page.locator('.create-workspace').click();
+  await page.getByLabel('作業フォルダ（絶対パス）').fill(soda.project);
+  await page.getByLabel('起動するプログラム').fill('/bin/sh');
+  await page.getByRole('button', { name: '作成して起動' }).click();
+  await expect.poll(() => selectedPane(page)).not.toBe(first);
+  await open(page);
+  await expect(dialog(page).getByText('対応を待っている通知はありません。')).toBeVisible();
+  expect(connections).toBe(1);
+  await page.clock.fastForward(5100);
+  await expect(page.locator('.connection')).toHaveText('接続済み');
+  expect(closes).toBe(0);
+  const obsolete = held as { socket: WebSocketRoute; frame: string } | null;
+  if (!obsolete) throw new Error('old subscription response was not held');
+  obsolete.socket.send(obsolete.frame);
+  await expect.poll(() => wire.received.some(frame => frame.id === oldId && frame.result)).toBe(true);
+  await expect(page.locator('.connection')).toHaveText('接続済み');
+  await expect(dialog(page).getByText('対応を待っている通知はありません。')).toBeVisible();
+  expect(closes).toBe(0);
+  expect(connections).toBe(1);
 });

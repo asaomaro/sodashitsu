@@ -1072,12 +1072,18 @@ impl State {
                 .snapshot()
                 .workspaces
                 .iter()
-                .find(|workspace| workspace.id == job.workspace)
-                .ok_or(Failure::NotFound)?;
+                .find(|workspace| workspace.id == job.workspace);
+            if job.require_workspace && workspace.is_none() {
+                return Err(Failure::NotFound);
+            }
             let mut rows = Vec::new();
             let mut runs = Vec::new();
             let mut notices = Vec::new();
-            for pane in workspace.tabs.iter().flat_map(|tab| &tab.panes) {
+            for pane in workspace
+                .into_iter()
+                .flat_map(|workspace| &workspace.tabs)
+                .flat_map(|tab| &tab.panes)
+            {
                 let Some(slot) = self.slots.get(&pane.id) else {
                     continue;
                 };
@@ -1096,7 +1102,7 @@ impl State {
                 };
                 rows.push(LiveNotice {
                     target: Target {
-                        workspace_id: workspace.id,
+                        workspace_id: job.workspace,
                         pane_id: pane.id,
                         run_id,
                     },

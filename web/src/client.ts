@@ -79,6 +79,7 @@ interface Pending {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   apply?: (result: unknown) => void;
+  current?: () => boolean;
 }
 interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
@@ -150,6 +151,7 @@ export class Client {
   private attempt = 0;
   private id = 0;
   private pending = new Map<number, Pending>();
+  private expiredNotifications = new Set<number>();
   private entries = new Map<UUID, Entry>();
   private visible = new Set<UUID>();
   private active: UUID | null = null;
@@ -202,7 +204,7 @@ export class Client {
     const socket = this.socket; this.socket = null; this.connection = null;
     if (socket) { socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.close(); }
     for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(new OperationError(code)); }
-    this.pending.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
+    this.pending.clear(); this.expiredNotifications.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
     this.discardInput();
@@ -405,9 +407,13 @@ export class Client {
     }
     if ('id' in value) {
       const pending = this.pending.get(value.id);
-      if (!pending) throw new ProtocolError();
+      if (!pending) {
+        if (this.expiredNotifications.delete(value.id)) return;
+        throw new ProtocolError();
+      }
       this.pending.delete(value.id); clearTimeout(pending.timer);
-      if ('error' in value) pending.reject(new OperationError(value.error.code));
+      if (pending.current && !pending.current()) pending.reject(new OperationError('stale_connection'));
+      else if ('error' in value) pending.reject(new OperationError(value.error.code));
       else {
         try { pending.apply?.(value.result); pending.resolve(value.result); }
         catch (error) { pending.reject(error instanceof Error ? error : new ProtocolError()); throw error; }
@@ -483,23 +489,37 @@ export class Client {
     if (!this.socket || this.socket.readyState !== 1 || !this.connection) throw new OperationError('unavailable');
     try { this.socket.send(JSON.stringify(value)); } catch { throw new OperationError('outcome_unknown'); }
   }
-  private request(method: string, params?: unknown, apply?: (result: unknown) => void): Promise<unknown> {
+  private request(
+    method: string, params?: unknown, apply?: (result: unknown) => void, current?: () => boolean,
+  ): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
     if (this.id === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id); reject(new OperationError('outcome_unknown'));
+        this.pending.delete(id);
+        if (current && !current()) {
+          // Monotonic request IDs let a retired selection ignore its late reply.
+          if (this.expiredNotifications.size >= 64) {
+            const oldest = this.expiredNotifications.values().next().value;
+            if (oldest !== undefined) this.expiredNotifications.delete(oldest);
+          }
+          this.expiredNotifications.add(id);
+          reject(new OperationError('stale_connection'));
+          return;
+        }
+        reject(new OperationError('outcome_unknown'));
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, 5000);
-      this.pending.set(id, { resolve, reject, timer, apply });
+      this.pending.set(id, { resolve, reject, timer, apply, current });
       try { this.send({ id, method, ...(params === undefined ? {} : { params }) }); }
       catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
   }
   private control(
     method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
+    current?: () => boolean,
   ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
@@ -513,7 +533,7 @@ export class Client {
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
-      const reply = this.request(method, params, apply);
+      const reply = this.request(method, params, apply, current);
       sent?.();
       const value = await reply;
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
@@ -534,21 +554,21 @@ export class Client {
     await this.control('notification_live_subscribe', { workspace_id: workspace, watch_id: watch }, result => {
       snapshot = liveNotices(result);
       if (snapshot.workspace_id !== workspace || snapshot.watch_id !== watch) throw new ProtocolError();
-    }, () => this.checkNotificationScope(current));
+    }, () => this.checkNotificationScope(current), current);
     return snapshot;
   }
   async subscribeDecisions(current: () => boolean): Promise<SharedDecisions> {
     let snapshot!: SharedDecisions;
     await this.control('notification_subscribe', {}, result => {
       snapshot = sharedDecisions(result);
-    }, () => this.checkNotificationScope(current));
+    }, () => this.checkNotificationScope(current), current);
     return snapshot;
   }
   async updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt> {
     let receipt!: DecisionReceipt;
     await this.control('notification_update', decision, result => {
       receipt = notificationReceipt(result, decision);
-    }, () => this.checkNotificationScope(current));
+    }, () => this.checkNotificationScope(current), current);
     return receipt;
   }
   private checkNotificationScope(current: () => boolean): void {

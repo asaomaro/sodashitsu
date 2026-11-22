@@ -569,3 +569,53 @@ async fn notification_live_ws_revokes_a_held_snapshot_on_logout_and_preserves_an
         json!(f.run)
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn notification_live_ws_removes_the_current_notice_without_closing_the_socket() {
+    use sodashitsu_protocol::notifications::live::SUBSCRIBE;
+
+    let f = AgentHttpFixture::new().await;
+    let another = f
+        .server
+        .shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Create {
+                cwd: f.root.to_str().unwrap().to_owned(),
+                shell: "/bin/cat".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let next: Uuid = serde_json::from_value(another["workspace_id"].clone()).unwrap();
+    announce(&f).await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let watch = Uuid::from_u128(12);
+    let before = screen
+        .call(SUBSCRIBE, live_selection(f.workspace, watch))
+        .await;
+    assert_eq!(before["result"]["notices"][0]["run_id"], json!(f.run));
+    let producer = super::pane_question_ws::another_cookie(&f).await;
+    let deleted = f
+        .client
+        .post(format!("{}/api/v1/workspace-operations", f.server.url()))
+        .header("cookie", producer)
+        .json(&json!({"op":"close_pane", "pane_id":f.pane}))
+        .send()
+        .await
+        .unwrap();
+    assert!(deleted.status().is_success());
+    assert_eq!(live_changed(&mut screen, watch).await["notices"], json!([]));
+    assert_eq!(
+        screen.call("ping", None).await["result"],
+        json!({"pong":true})
+    );
+    let next_watch = Uuid::from_u128(13);
+    let selected = screen
+        .call(SUBSCRIBE, live_selection(next, next_watch))
+        .await;
+    assert_eq!(selected["result"]["watch_id"], json!(next_watch));
+    screen.close().await;
+    f.finish().await;
+}

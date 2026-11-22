@@ -127,6 +127,30 @@ describe('current browser connection and input ownership',()=>{
     expect(f.sockets[0]!.closed).toBe(true);expect(f.sockets).toHaveLength(2);
     expect(f.sockets[1]!.sent.filter(v=>v.method==='pane_input')).toHaveLength(0);
   });
+  it('ignores a timed-out notification reply from a replaced workspace without closing the current terminal', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    await f.selected();
+    const socket = f.sockets[0]!;
+    socket.handler = () => {};
+    let current = true;
+    const old = f.c.subscribeLive(W, P, () => current).catch(error => error);
+    await tick();
+    const first = socket.sent.at(-1)!;
+    current = false;
+    const live = f.c.subscribeLive(P, R, () => true);
+    await tick();
+    const second = socket.sent.at(-1)!;
+    socket.reply(second.id, {workspace_id: P, watch_id: R, revision: '1', notices: []});
+    await expect(live).resolves.toMatchObject({watch_id: R});
+    await vi.advanceTimersByTimeAsync(5001);
+    expect(await old).toMatchObject({code: 'stale_connection'});
+    socket.reply(first.id, {workspace_id: W, watch_id: P, revision: '1', notices: []});
+    await tick();
+    expect(socket.closed).toBe(false);
+    expect(f.sockets).toHaveLength(1);
+    expect(f.c.phase).toBe('ready');
+  });
   it('requires reauthentication after session revocation',async()=>{
     const f=fixture();await f.selected();f.setHttp(()=>new Response('',{status:401}));f.sockets[0]!.drop();await tick();
     expect(f.c.phase).toBe('auth_required');expect(f.c.state).toBeNull();expect(f.sockets).toHaveLength(1);

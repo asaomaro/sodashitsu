@@ -193,3 +193,13 @@ AssertionError: expected [ { …(5) } ] to deeply equal []
 
 - 実OpenSSHのChromium試験で、接続先の既存通知メソッドの拒否と、通知返信が中継IOの認証ロックを再取得する問題を検出した。TerminalClientのロールと接続先の同じセッションを照合し、実送出の保護を既存の中継writerへ渡した。通知判断の対象取得にも同じ資格を適用した。
 - 通常・再起動・実OpenSSH・run交代・ワークスペースの再選択・再認証を含むChromiumの5件が通過した。実OpenSSHでは切替先の実フレームに対応済みの保存を確認し、元の別画面の通知に影響しないことを確認した。ログは `/tmp/soda-native-notification-vue-t4-all.log`。退行の原ログは `/tmp/soda-native-notification-vue-t4-machine-after-allowlist.log`（初回の切替先未表示）と `/tmp/soda-native-notification-vue-t4-machine-decision.log`（切替先判断の失敗）。
+
+## 最終独立レビュー R1
+
+確定 `ea01aefe` の配布版で二つの退行を再現した。被覆AC3件、gap 0。
+
+- [must] 購読中のワークスペースの最後のペインを別ログインで閉じると、管理WSがEOFになる。確立後は同じ現行の版の空の通知一覧を送れるようにする。 [conv:-]
+- [must] 切替前の通知応答の5秒期限で、切替先を表示中の管理WSも閉じる。古い選択の待機と遅延返信の識別を現在の接続から切り離す。 [conv:-]
+- [should] 対象ペイン・runまでの操作フレーム照合、同じ現行通知の認証済み再接続、保存済み返信保留中の通信切断を実ブラウザーで確認する。 [conv:-]
+
+R1差し戻し後、購読確立済みのワークスペースの削除を空の一覧として同じ接続に反映する。切替済み要求の期限で現在の接続を更新せず、遅れた返信を受信しても適用しない。実Chromiumで旧購読の期限切れと現行Bの継続、決定対象4 ID、保存済み返信の中断から認証済み再接続までを確認した。横断点検R2の残指摘は0件。変更したブラウザー試験を候補 `ea01aefe` の配布版でも実行し、旧接続が1件閉じることを確認した（原ログ `/tmp/soda-native-notification-vue-review-timeout-negative-exact.log`）。変更後は実Chromium6件、Vue単体105件、Rust通知14件が成功した。

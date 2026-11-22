@@ -179,6 +179,7 @@ pub(super) struct Lookup {
 
 pub(super) struct LiveLookup {
     pub(super) workspace: Uuid,
+    pub(super) require_workspace: bool,
     pub(super) connection: ConnectionGrant,
     pub(super) admission: Arc<RunSendGate>,
     pub(super) deadline: Instant,
@@ -253,6 +254,7 @@ impl Hub {
     pub(in crate::runtime) fn live_notices(
         &self,
         workspace: Uuid,
+        require_workspace: bool,
         connection: ConnectionGrant,
         admission: Arc<RunSendGate>,
         deadline: Instant,
@@ -265,6 +267,7 @@ impl Hub {
         self.send
             .try_send(Job::LiveNotices(LiveLookup {
                 workspace,
+                require_workspace,
                 connection,
                 admission,
                 deadline,

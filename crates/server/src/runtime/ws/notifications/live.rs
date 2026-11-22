@@ -101,6 +101,7 @@ impl Live {
                 self.dirty = false;
                 let request = self.hub.live_notices(
                     self.selection.workspace_id,
+                    self.initial.is_some(),
                     self.connection.clone(),
                     self.admission.clone(),
                     Instant::now() + DEADLINE,
