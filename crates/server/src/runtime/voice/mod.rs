@@ -4,7 +4,7 @@ mod wire;
 use super::child_group::{ChildGroup, wait_for_group};
 use serde::Serialize;
 use std::{
-    fmt,
+    fmt, io,
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, ExitStatus, Stdio},
@@ -13,6 +13,7 @@ use std::{
 use tokio::{
     io::{AsyncWriteExt, BufReader},
     process::{ChildStdin, ChildStdout},
+    task::JoinHandle,
     time::{Instant, sleep, timeout, timeout_at},
 };
 
@@ -34,6 +35,7 @@ pub enum Error {
     InvalidResponse,
     OutputLimit,
     Rejected,
+    Cancelled,
     Timeout,
     Shutdown,
     Reap,
@@ -50,6 +52,7 @@ impl fmt::Display for Error {
             Self::InvalidResponse => "invalid response from the Python voice worker",
             Self::OutputLimit => "Python voice worker response exceeded the size limit",
             Self::Rejected => "Python voice worker rejected synthesis",
+            Self::Cancelled => "Python voice worker operation was cancelled",
             Self::Timeout => "Python voice worker timed out",
             Self::Shutdown => "Python voice worker did not shut down cleanly",
             Self::Reap => "Python voice worker cleanup did not finish",
@@ -106,12 +109,20 @@ pub struct Worker {
     input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
     group: Option<ChildGroup>,
+    reap: Option<JoinHandle<io::Result<ExitStatus>>>,
     pid: u32,
     idle: bool,
 }
 
 impl Worker {
     pub async fn start(profile: &Profile) -> Result<Self, Error> {
+        Self::start_cancellable(profile, std::future::pending()).await
+    }
+
+    pub async fn start_cancellable(
+        profile: &Profile,
+        cancel: impl Future<Output = ()>,
+    ) -> Result<Self, Error> {
         profile.validate()?;
         let mut command = Command::new(&profile.python);
         command
@@ -139,11 +150,12 @@ impl Worker {
             input: Some(input),
             output: BufReader::new(output),
             group: Some(group),
+            reap: None,
             pid,
             idle: false,
         };
         let deadline = Instant::now() + START_TIME;
-        let ready = timeout_at(deadline, async {
+        let initialize = async {
             worker
                 .write(&Start {
                     runtime_dir: &profile.runtime_dir,
@@ -155,9 +167,12 @@ impl Worker {
                 .await?;
             let line = wire::read_line(&mut worker.output, wire::READY_BYTES).await?;
             wire::ready(&line, &profile.version)
-        })
-        .await
-        .unwrap_or(Err(Error::Timeout));
+        };
+        let ready = tokio::select! {
+            biased;
+            _ = cancel => Err(Error::Cancelled),
+            result = timeout_at(deadline, initialize) => result.unwrap_or(Err(Error::Timeout)),
+        };
         if let Err(error) = ready {
             worker.abort().await?;
             return Err(error);
@@ -255,28 +270,32 @@ impl Worker {
     async fn close_lease(&mut self) -> Result<(), Error> {
         self.idle = false;
         drop(self.input.take());
-        if self.group.is_some() {
+        if self.group.is_some() || self.reap.is_some() {
             self.finish(Instant::now() + LEASE_TIME).await?;
         }
         Ok(())
     }
 
     async fn finish(&mut self, deadline: Instant) -> Result<ExitStatus, Error> {
-        let group = self.group.as_mut().ok_or(Error::Closed)?;
-        while Instant::now() < deadline && matches!(group.exited(), Ok(false)) {
-            sleep(Duration::from_millis(10)).await;
+        if self.reap.is_none() {
+            let group = self.group.as_mut().ok_or(Error::Closed)?;
+            while Instant::now() < deadline && matches!(group.exited(), Ok(false)) {
+                sleep(Duration::from_millis(10)).await;
+            }
+            drop(self.input.take());
+            let mut group = self
+                .group
+                .take()
+                .expect("worker still owns its process group");
+            self.reap = Some(tokio::task::spawn_blocking(move || {
+                group.finish_after_group(wait_for_group)
+            }));
         }
-        drop(self.input.take());
-        let mut group = self
-            .group
-            .take()
-            .expect("worker still owns its process group");
-        let reap = tokio::task::spawn_blocking(move || group.finish_after_group(wait_for_group));
-        timeout(REAP_TIME, reap)
-            .await
-            .map_err(|_| Error::Reap)?
-            .map_err(|_| Error::Reap)?
-            .map_err(|_| Error::Reap)
+        // A cancelled caller can still join this reaper through abort().
+        let reap = self.reap.as_mut().expect("worker created a reaper");
+        let result = timeout(REAP_TIME, reap).await.map_err(|_| Error::Reap)?;
+        self.reap.take();
+        result.map_err(|_| Error::Reap)?.map_err(|_| Error::Reap)
     }
 }
 
@@ -284,7 +303,14 @@ impl Drop for Worker {
     fn drop(&mut self) {
         drop(self.input.take());
         if let Some(mut group) = self.group.take() {
-            let _ = group.finish_after_group(wait_for_group);
+            let cleanup = move || {
+                let _ = group.finish_after_group(wait_for_group);
+            };
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                drop(runtime.spawn_blocking(cleanup));
+            } else {
+                drop(std::thread::spawn(cleanup));
+            }
         }
     }
 }
