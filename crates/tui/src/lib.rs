@@ -12,6 +12,8 @@ mod navigation;
 pub mod projection;
 pub mod screen;
 #[cfg(target_os = "linux")]
+mod tab_layout;
+#[cfg(target_os = "linux")]
 mod tty;
 #[cfg(target_os = "linux")]
 pub mod view;

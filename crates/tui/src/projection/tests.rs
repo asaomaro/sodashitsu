@@ -30,6 +30,37 @@ fn fixture() -> (LiveSession, RenderCache) {
     (terminal, RenderCache::default())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge() {
+    use crate::{
+        screen::{pane_body, pane_heading},
+        tab_layout::Area,
+    };
+
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed("a界\r\nbbb".as_bytes()).unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut viewer = Projection::new(OWNER);
+    send(&mut viewer, &begin).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    let snapshot = send(&mut viewer, &commit).unwrap().unwrap();
+    let area = Area {
+        column: 12,
+        row: 5,
+        width: 2,
+        height: 3,
+    };
+    let output = pane_body(snapshot, area).unwrap();
+    assert!(output.contains("\x1b[7;13H\x1b[2X"));
+    assert!(output.contains("\x1b[8;13H\x1b[2X"));
+    assert!(!output.contains("\x1b[2J"));
+    assert!(!output.contains('界') && !output.contains("bbb"));
+    let mut name = String::new();
+    pane_heading(&mut name, area, "pane");
+    assert_eq!(name, "\x1b[6;13Hpa");
+}
+
 fn capture(
     terminal: &LiveSession,
     cache: &mut RenderCache,

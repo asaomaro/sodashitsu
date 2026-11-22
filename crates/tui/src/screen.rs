@@ -1,5 +1,7 @@
 //! Paint a committed projection into the outer terminal.
-use crate::projection::{Begin, Error, Row, Snapshot};
+use crate::projection::{Begin, Buffer, Error, Row, Snapshot};
+#[cfg(target_os = "linux")]
+use crate::tab_layout::Area;
 use sodashitsu_terminal::render::{RenderColor, Shape, Style, Underline};
 use std::fmt::Write;
 
@@ -21,20 +23,62 @@ pub(crate) fn reconnecting(size: Size, cursor_mode: CursorMode) -> String {
     clear_and_heading(size, "Reconnecting to the same pane", cursor_mode)
 }
 
-fn clear_and_heading(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
+pub(crate) fn clear_and_heading(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
     let mut output = String::new();
     if matches!(cursor_mode, CursorMode::Terminal) {
         output.push_str("\x1b[?25l");
     }
     output.push_str("\x1b[0m\x1b[2J");
     position(&mut output, 0, 0);
+    safe_heading(&mut output, heading, size.columns);
+    output
+}
+
+fn safe_heading(output: &mut String, heading: &str, columns: usize) {
     output.extend(
         heading
             .chars()
             .filter(|value| value.is_ascii_graphic() || *value == ' ')
-            .take(size.columns),
+            .take(columns),
     );
-    output
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    position(output, area.column, area.row);
+    safe_heading(output, heading, area.width);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_body(snapshot: &Snapshot, area: Area) -> Result<String, Error> {
+    if !area.can_show_content() {
+        return Err(Error::Invalid);
+    }
+    let mut output = String::new();
+    let header = &snapshot.header;
+    let buffer = snapshot.buffer();
+    let columns = area.width.min(header.cols);
+    let height = area.height - 1;
+    let (_, visible) = viewport(buffer, height);
+    let mut rows = visible.iter();
+    for index in 0..height {
+        output.push_str("\x1b[0m");
+        position(&mut output, area.column, area.row + 1 + index);
+        // Erase only this pane's columns, preserving its neighbors on the same row.
+        let _ = write!(output, "\x1b[{}X", area.width);
+        if let Some(key) = rows.next() {
+            let row = snapshot.row(key).ok_or(Error::Invalid)?;
+            paint_row(&mut output, row, header, columns, None);
+        }
+        if output.len() > DRAW_BYTES {
+            return Err(Error::Limit);
+        }
+    }
+    output.push_str("\x1b[0m");
+    Ok(output)
 }
 
 pub fn paint(
@@ -52,17 +96,14 @@ pub fn paint(
     let buffer = snapshot.buffer();
     let columns = size.columns.min(header.cols);
     let height = size.rows.saturating_sub(1);
-    let viewport = &buffer.lines[buffer.history..];
-    let start = (buffer.cursor.1 + 1)
-        .saturating_sub(height)
-        .min(viewport.len());
+    let (start, visible) = viewport(buffer, height);
     let cursor = buffer.cursor;
     let cursor = (header.cursor.visible
         && header.cursor.shape != Shape::Hidden
         && cursor.0.min(header.cols - 1) < columns
         && (start..start + height).contains(&cursor.1))
     .then(|| (cursor.0.min(header.cols - 1), cursor.1 - start));
-    for (y, key) in viewport[start..].iter().take(height).enumerate() {
+    for (y, key) in visible.iter().take(height).enumerate() {
         position(&mut output, 0, y + 1);
         let row = snapshot.row(key).ok_or(Error::Invalid)?;
         let highlighted = match cursor_mode {
@@ -82,6 +123,12 @@ pub fn paint(
         output.push_str("\x1b[?25h");
     }
     Ok(output)
+}
+
+fn viewport(buffer: &Buffer, height: usize) -> (usize, &[String]) {
+    let rows = &buffer.lines[buffer.history..];
+    let start = (buffer.cursor.1 + 1).saturating_sub(height).min(rows.len());
+    (start, &rows[start..])
 }
 
 fn position(output: &mut String, x: usize, y: usize) {
