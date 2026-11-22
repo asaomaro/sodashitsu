@@ -18,6 +18,17 @@ soda-desktop-assistant notices --url http://127.0.0.1:4400 --workspace "$workspa
 
 この操作を使うには、以下のWebView専用バイナリをビルドし、`soda-desktop-assistant` と同じディレクトリに置いてください。
 
+## 会話をネイティブウィンドウで読む
+
+GTKの会話ウィンドウでは、選んだ実行の現在のClaude CodeまたはCodexの会話を読めます。待機通知と同じ `SODA_SESSION` を使い、ワークスペース・ペイン・runの完全なUUIDを指定します。
+
+```sh
+soda-desktop-assistant conversation --url http://127.0.0.1:4400 \
+  --workspace "$workspace_uuid" --pane "$pane_uuid" --run "$run_uuid"
+```
+
+メッセージを時系列のテキストとして表示します。「更新」で新しい本文を確認し、「続きを読む」が出たときは続きのページを読みます。表示に保持するのは最新100件かつ合計1 MiBまでです。出所が変わると新しい会話を読み直します。閉じても端末の実行は続きます。
+
 ## 操舵室を独立したWebViewで開く
 
 Linuxでは、GTK 3とWebKitGTK 4.1の開発ライブラリを用意してWebView専用バイナリをビルドできます。実行先にも対応する実行ライブラリが必要です。
