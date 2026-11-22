@@ -90,6 +90,7 @@ pub(crate) struct Decoder {
     paste: Option<Paste>,
     sequence_tail: Option<SequenceTail>,
     deferred_escape: bool,
+    activation_probe_until: Option<Instant>,
 }
 
 impl Decoder {
@@ -98,7 +99,7 @@ impl Decoder {
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        self.pending_until
+        self.activation_probe_until.or(self.pending_until)
     }
 
     pub(crate) fn feed(&mut self, bytes: &[u8], ready: bool, now: Instant) -> Vec<Action> {
@@ -115,13 +116,13 @@ impl Decoder {
 
     pub(crate) fn expire(&mut self, now: Instant) -> Vec<Action> {
         let mut actions = Vec::new();
-        if self.pending_until.is_some_and(|deadline| now >= deadline) {
+        if self.deadline().is_some_and(|deadline| now >= deadline) {
             self.drain(now, true, &mut actions);
         }
         actions
     }
 
-    fn drain(&mut self, now: Instant, force: bool, actions: &mut Vec<Action>) {
+    fn drain(&mut self, now: Instant, mut force: bool, actions: &mut Vec<Action>) {
         let mut consumed = 0;
         while consumed < self.pending.len() {
             let pending = &self.pending[consumed..];
@@ -150,14 +151,27 @@ impl Decoder {
                     let blocked = self.blocked.saturating_sub(consumed);
                     let crossed_escape =
                         pending.len() > blocked && ambiguous_escape_prefix(&pending[..blocked]);
-                    let parsed = if self.deferred_escape || crossed_escape {
+                    let parsed = if crossed_escape {
                         self.deferred_escape = true;
+                        let deadline = self
+                            .activation_probe_until
+                            .get_or_insert(now + SEQUENCE_WAIT);
+                        if now >= *deadline {
+                            // The timer applied to the old candidate. Reread
+                            // its new bytes on their own decoder boundaries.
+                            force = false;
+                            Some((Token::Ignore, blocked))
+                        } else {
+                            activation_probe(pending, blocked)
+                        }
+                    } else if self.deferred_escape {
                         deferred_escape(pending, blocked)
                     } else {
                         token(pending, force)
                     };
                     let Some(parsed) = parsed else { break };
                     self.deferred_escape = false;
+                    self.activation_probe_until = None;
                     parsed
                 }
             };
@@ -364,6 +378,36 @@ fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
 
 fn ambiguous_escape_prefix(bytes: &[u8]) -> bool {
     matches!(bytes, [ESC] | [ESC, b']' | b'P' | b'_' | b'^']) || bytes.starts_with(b"\x1b[")
+}
+
+// A stale Escape can be the start of a late terminal reply or paste marker.
+// Keep newly typed bytes available until the whole candidate is confirmed.
+fn activation_probe(bytes: &[u8], blocked: usize) -> Option<(Token, usize)> {
+    let bytes = &bytes[..bytes.len().min(MAX_SEQUENCE)];
+    let reread = Some((Token::Ignore, blocked));
+    let body = &bytes[2..];
+    match bytes[1] {
+        b'[' => match deferred_csi(bytes, blocked) {
+            Some((Token::Ignore | Token::Tail(_), _)) => return reread,
+            Some((_, length)) if bytes[2..length].iter().any(|&byte| byte < 0x20) => return reread,
+            Some(result) => return Some(result),
+            None if body.iter().any(|&byte| byte < 0x20) => return reread,
+            None => {}
+        },
+        b']' | b'P' | b'_' | b'^' => match string_token(bytes, false) {
+            Some((Token::Tail(_), _)) => {
+                let body = body.strip_suffix(&[ESC]).unwrap_or(body);
+                if body.iter().any(|&byte| byte < 0x20) {
+                    return reread;
+                }
+            }
+            Some((Token::Ignore, length)) => return Some((Token::Ignore, length)),
+            Some(_) => return reread,
+            None => {}
+        },
+        _ => return reread,
+    }
+    (bytes.len() == MAX_SEQUENCE).then_some((Token::Ignore, blocked))
 }
 
 // A report can finish after activation or after the key timer. Retain its

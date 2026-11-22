@@ -52,3 +52,7 @@
 ## 最終独立再レビュー R5 · `f52a9773`
 
 - [must] 初回ACKをまたいだ単独Escape候補でOSC・DCSを既存の解析に渡すこと。新しいテキストを復帰し、端末の応答を全分割位置で消費する。 [conv:regression-negative-control]
+
+## 最終独立再レビュー R6 · `74d363b4`
+
+- [must] 確認できない応答の候補を無期限に保持しない。受付後の普通の文字を有界な待機の後に再解釈し、応答の完結、Ctrl+B qと正規のペーストも確認する。 [conv:regression-negative-control]

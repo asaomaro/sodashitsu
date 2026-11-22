@@ -408,3 +408,87 @@ fn an_incomplete_csi_from_before_activation_keeps_later_plain_text() {
         }
     }
 }
+
+#[test]
+fn an_unconfirmed_control_probe_releases_new_typing_and_keeps_local_quit() {
+    for text in [b"]123".as_slice(), b"P1", b"_Git", b"[", b"[123"] {
+        let expected: Vec<_> = text.iter().map(|byte| key(&[*byte])).collect();
+        let mut decoder = Decoder::default();
+        let now = Instant::now();
+        let after_ack = now + Duration::from_millis(200);
+        assert!(decoder.feed(b"\x1b", false, now).is_empty());
+        assert!(decoder.feed(text, true, after_ack).is_empty());
+        assert_eq!(
+            decoder.expire(after_ack + SEQUENCE_WAIT),
+            expected,
+            "{text:?}"
+        );
+        assert_eq!(
+            decoder.feed(b"\x02q", true, after_ack + SEQUENCE_WAIT),
+            vec![Action::Quit]
+        );
+    }
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x1b", false, now).is_empty());
+    let after_ack = now + Duration::from_millis(200);
+    assert!(decoder.feed(b"]123", true, after_ack).is_empty());
+    assert!(
+        decoder
+            .feed(b"\x02q", true, after_ack + Duration::from_millis(1))
+            .contains(&Action::Quit)
+    );
+}
+
+#[test]
+fn real_string_reports_can_still_complete_after_activation_in_separate_reads() {
+    for (header, data) in [
+        (b"]11;rgb:".as_slice(), b"00/00/00\x07x".as_slice()),
+        (b"P1$r".as_slice(), b"0m\x1b\\x".as_slice()),
+    ] {
+        let mut decoder = Decoder::default();
+        let now = Instant::now();
+        let after_ack = now + Duration::from_millis(200);
+        assert!(decoder.feed(b"\x1b", false, now).is_empty());
+        assert!(decoder.feed(header, true, after_ack).is_empty());
+        assert_eq!(
+            decoder.feed(data, true, after_ack + Duration::from_millis(70)),
+            vec![key(b"x")]
+        );
+    }
+}
+
+#[test]
+fn another_typing_fragment_cannot_extend_the_ambiguous_control_deadline() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    let after_ack = now + Duration::from_millis(200);
+    assert!(decoder.feed(b"\x1b", false, now).is_empty());
+    assert!(decoder.feed(b"]", true, after_ack).is_empty());
+    assert!(
+        decoder
+            .feed(
+                b"1",
+                true,
+                after_ack + SEQUENCE_WAIT - Duration::from_millis(1)
+            )
+            .is_empty()
+    );
+    assert_eq!(
+        decoder.expire(after_ack + SEQUENCE_WAIT),
+        vec![key(b"]"), key(b"1")]
+    );
+}
+
+#[test]
+fn an_oversized_unconfirmed_string_releases_the_ordinary_bytes() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    let after_ack = now + Duration::from_millis(200);
+    assert!(decoder.feed(b"\x1b", false, now).is_empty());
+    let mut text = vec![b'1'; MAX_SEQUENCE * 2];
+    text[0] = b']';
+    let expected: Vec<_> = text.iter().map(|byte| key(&[*byte])).collect();
+    assert_eq!(decoder.feed(&text, true, after_ack), expected);
+    assert!(decoder.pending.len() < MAX_SEQUENCE);
+}

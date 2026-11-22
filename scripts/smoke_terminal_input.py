@@ -245,6 +245,8 @@ def main(soda):
 
         for name, after_ack, forwarded in (
             ("bracket-text", b"[cat [x", b"[cat [x"),
+            ("literal-OSC-prefix", b"]123", b"]123"),
+            ("literal-DCS-prefix", b"P1", b"P1"),
             ("OSC-reply", b"]11;rgb:00/00/00\x07z", b"z"),
             ("DCS-reply", b"P1$r0m\x1b\\y", b"y"),
         ):
