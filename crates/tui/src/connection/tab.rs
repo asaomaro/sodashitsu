@@ -1,8 +1,8 @@
-//! One paced management connection for a read-only tab and its selected runs.
+//! One paced management connection for a tab and its selected runs.
 use super::{
-    Endpoint, Error, OPEN_DEADLINE, SessionDocument, Socket, Subscribed, Welcome, decode, json,
-    kind, load_state, loopback, parse_document, parse_id, read_text, receive_reply, response,
-    send_json,
+    Endpoint, Error, INPUT_REQUEST_BYTES, OPEN_DEADLINE, PendingInput, SessionDocument, Socket,
+    Subscribed, Welcome, decode, json, kind, load_state, loopback, pane_input_request,
+    parse_document, parse_id, read_text, receive_reply, response, send_json,
 };
 use crate::navigation::{TabScope, collect};
 use futures_util::SinkExt;
@@ -33,7 +33,7 @@ pub(crate) struct TabSelection {
 }
 
 impl TabSelection {
-    fn read(document: &SessionDocument, id: Uuid) -> Result<Self, Error> {
+    fn read(document: &SessionDocument, id: Uuid) -> Result<(Self, Uuid), Error> {
         let (workspace, tab) = document
             .snapshot()
             .workspaces
@@ -46,7 +46,7 @@ impl TabSelection {
                     .map(|tab| (workspace, tab))
             })
             .ok_or(Error::TabUnavailable)?;
-        Ok(Self {
+        let selection = Self {
             scope: TabScope {
                 workspace: workspace.id,
                 tab: tab.id,
@@ -59,7 +59,8 @@ impl TabSelection {
                 .filter(|pane| pane.content.terminal().is_some())
                 .map(|pane| pane.id)
                 .collect(),
-        })
+        };
+        Ok((selection, tab.focused_pane_id))
     }
 
     fn terminal_order(&self) -> Vec<Uuid> {
@@ -75,7 +76,7 @@ impl TabSelection {
     }
 
     fn verify(&self, document: &SessionDocument) -> Result<(), Error> {
-        if Self::read(document, self.scope.tab)? == *self {
+        if Self::read(document, self.scope.tab)?.0 == *self {
             Ok(())
         } else {
             Err(Error::TabUnavailable)
@@ -97,6 +98,7 @@ pub(crate) enum TabEvent {
     Subscribed,
     Frame(Target, Utf8Bytes),
     Confirmed(Stamp),
+    InputReply(Utf8Bytes),
 }
 
 struct Subscription {
@@ -104,6 +106,17 @@ struct Subscription {
     subscribed: bool,
     confirmed: bool,
     acknowledged: Option<u64>,
+}
+
+impl Subscription {
+    fn accepts_input(&self, target: Target, bytes: &[u8]) -> bool {
+        self.target == target
+            && self.subscribed
+            && self.confirmed
+            && self.acknowledged.is_some()
+            && !bytes.is_empty()
+            && bytes.len() <= INPUT_REQUEST_BYTES
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -121,11 +134,13 @@ struct Pending {
 pub(crate) struct TabConnection {
     socket: Socket,
     pub(crate) selection: TabSelection,
+    pub(crate) initial_focus: Uuid,
     subscriptions: HashMap<Uuid, Subscription>,
     remaining: VecDeque<Target>,
     starting: Option<(Target, Instant)>,
     validation: Option<Stamp>,
     pending: Option<Pending>,
+    input_id: Option<u32>,
     next_send: Instant,
     next_id: u32,
 }
@@ -152,7 +167,7 @@ impl Endpoint {
         send_json(&mut socket, json!({"id":1,"method":"state_read"})).await?;
         let text = receive_reply(&mut socket, 1, &mut None).await?;
         let document = parse_document(response(&text, 1)?.get())?;
-        let selection = TabSelection::read(&document, id)?;
+        let (selection, initial_focus) = TabSelection::read(&document, id)?;
         let mut remaining = VecDeque::new();
         let mut subscriptions = HashMap::new();
         for pane in selection.terminal_order() {
@@ -178,11 +193,13 @@ impl Endpoint {
         Ok(TabConnection {
             socket,
             selection,
+            initial_focus,
             subscriptions,
             remaining,
             starting: None,
             validation: None,
             pending: None,
+            input_id: None,
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
         })
@@ -259,8 +276,7 @@ impl TabConnection {
         } else {
             return Err(Error::Protocol);
         };
-        let id = self.next_id;
-        self.next_id = id.checked_add(1).ok_or(Error::Protocol)?;
+        let id = self.request_id()?;
         let (method, params) = match command {
             Control::Subscribe(target) => (
                 "pane_subscribe",
@@ -293,7 +309,12 @@ impl TabConnection {
                     self.subscription(target)?;
                     return Ok(TabEvent::Frame(target, text));
                 }
-                "" => return self.reply(&text),
+                "" => {
+                    if take_input_reply(&mut self.input_id, &text)? {
+                        return Ok(TabEvent::InputReply(text));
+                    }
+                    return self.reply(&text);
+                }
                 _ => return Err(Error::Protocol),
             }
         }
@@ -371,11 +392,47 @@ impl TabConnection {
         .map_err(|_| Error::Transport)
     }
 
+    pub(crate) async fn input(
+        &mut self,
+        target: Target,
+        bytes: &[u8],
+    ) -> Result<PendingInput, Error> {
+        let subscription = self.subscriptions.get(&target.pane_id);
+        if self.input_id.is_some()
+            || subscription.is_none_or(|entry| !entry.accepts_input(target, bytes))
+        {
+            return Err(Error::InputRejected);
+        }
+        let id = self.request_id()?;
+        let (pending, message) = pane_input_request(id, target, bytes);
+        self.send(message).await?;
+        self.input_id = Some(id);
+        Ok(pending)
+    }
+
+    fn request_id(&mut self) -> Result<u32, Error> {
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).ok_or(Error::Protocol)?;
+        Ok(id)
+    }
+
     async fn send(&mut self, value: serde_json::Value) -> Result<(), Error> {
         timeout(WRITE_TIME, send_json(&mut self.socket, value))
             .await
             .map_err(|_| Error::Transport)?
     }
+}
+
+fn take_input_reply(input_id: &mut Option<u32>, text: &Utf8Bytes) -> Result<bool, Error> {
+    #[derive(Deserialize)]
+    struct ReplyId {
+        id: u32,
+    }
+    if input_id.is_some() && *input_id == Some(decode::<ReplyId>(text.as_bytes())?.id) {
+        input_id.take();
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 impl Stamp {
@@ -422,7 +479,8 @@ mod tests {
             .unwrap()
         };
         let initial = document(chosen.clone(), other.clone());
-        let selection = TabSelection::read(&initial, tab).unwrap();
+        let (selection, initial_focus) = TabSelection::read(&initial, tab).unwrap();
+        assert_eq!(initial_focus, pane);
         assert_eq!(selection.terminal_order(), [pane]);
         let mut changed_other = other;
         changed_other.tabs[0].label = "after".into();
@@ -437,5 +495,42 @@ mod tests {
             selection.verify(&document(zoomed, changed_other)),
             Err(Error::TabUnavailable)
         );
+    }
+
+    #[test]
+    fn input_requires_the_acknowledged_target_and_run() {
+        let target = Target {
+            pane_id: Uuid::from_u128(1),
+            run_id: Uuid::from_u128(2),
+        };
+        let mut entry = Subscription {
+            target,
+            subscribed: true,
+            confirmed: true,
+            acknowledged: None,
+        };
+        assert!(!entry.accepts_input(target, b"before paint"));
+        entry.acknowledged = Some(1);
+        assert!(entry.accepts_input(target, b"after ACK"));
+        assert!(!entry.accepts_input(
+            Target {
+                run_id: Uuid::from_u128(3),
+                ..target
+            },
+            b"new run"
+        ));
+        assert!(!entry.accepts_input(target, &[]));
+    }
+
+    #[test]
+    fn input_and_control_replies_do_not_consume_one_another() {
+        let mut id = Some(3);
+        assert!(!take_input_reply(&mut id, &r#"{"id":4,"result":{}}"#.into()).unwrap());
+        assert_eq!(id, Some(3));
+        let reply = r#"{"id":3,"result":{"accepted_bytes":3}}"#.into();
+        assert!(take_input_reply(&mut id, &reply).unwrap());
+        assert_eq!(id, None);
+        PendingInput { id: 3, bytes: 3 }.accept(&reply).unwrap();
+        assert!(!take_input_reply(&mut id, &reply).unwrap());
     }
 }

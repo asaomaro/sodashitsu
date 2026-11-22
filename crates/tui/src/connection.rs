@@ -406,23 +406,9 @@ impl Writer {
         }
         let id = self.next_input_id;
         self.next_input_id = id.checked_add(1).ok_or(Error::Protocol)?;
-        send_json(
-            &mut self.sink,
-            json!({
-                "id": id,
-                "method": "pane_input",
-                "params": {
-                    "pane_id": self.target.pane_id,
-                    "run_id": self.target.run_id,
-                    "data_base64": URL_SAFE_NO_PAD.encode(bytes),
-                }
-            }),
-        )
-        .await?;
-        Ok(PendingInput {
-            id,
-            bytes: bytes.len(),
-        })
+        let (pending, request) = pane_input_request(id, self.target, bytes);
+        send_json(&mut self.sink, request).await?;
+        Ok(pending)
     }
 
     pub async fn keepalive(&mut self) -> Result<(), Error> {
@@ -452,6 +438,23 @@ impl Writer {
 pub struct PendingInput {
     id: u32,
     bytes: usize,
+}
+
+fn pane_input_request(id: u32, target: Target, bytes: &[u8]) -> (PendingInput, serde_json::Value) {
+    let pending = PendingInput {
+        id,
+        bytes: bytes.len(),
+    };
+    let request = json!({
+        "id": id,
+        "method": "pane_input",
+        "params": {
+            "pane_id": target.pane_id,
+            "run_id": target.run_id,
+            "data_base64": URL_SAFE_NO_PAD.encode(bytes),
+        }
+    });
+    (pending, request)
 }
 
 impl PendingInput {

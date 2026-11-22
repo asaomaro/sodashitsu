@@ -2,7 +2,7 @@
 
 T1とT2は入出力と対象の所有が壊れやすいため個別の独立点検を行う。T3とT4は全体点検にまとめる。
 
-- [ ] T1 · タブの同じ管理WSで現在のrunへの入力を許可する。
+- [x] T1 · タブの同じ管理WSで現在のrunへの入力を許可する。
       対象: `crates/tui/src/connection.rs` と `connection/tab.rs`、応答の照合。
       依存: なし
       AC: AC1, AC2

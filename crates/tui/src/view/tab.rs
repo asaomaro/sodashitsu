@@ -143,6 +143,9 @@ impl Viewer<'_> {
                         .await?
                 }
                 Event::Socket(TabEvent::Subscribed) => None,
+                Event::Socket(TabEvent::InputReply(_)) => {
+                    return Err(super::connection::Error::Protocol.into());
+                }
                 Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
                 Event::Socket(TabEvent::Frame(target, text)) => {
                     let pane = self
