@@ -4,11 +4,19 @@ mod linux {
     use sodashitsu_desktop_assistant::notices::{self, OpenCheck, OpenRequest, Row, Update, View};
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
     use sodashitsu_protocol::{notifications::live::Selection, pane_invocation::parse_id};
-    use std::{cell::Cell, ffi::OsStr, process::ExitCode, rc::Rc};
+    use std::{cell::Cell, ffi::OsStr, future::Future, process::ExitCode, rc::Rc};
     use tokio::sync::{mpsc, oneshot, watch};
     use uuid::Uuid;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices --url http://IP:PORT --workspace UUID\nUse SODA_SESSION from an authenticated local Sodashitsu session.";
+    mod conversation_window;
+
+    const USAGE: &str = "Usage: soda-desktop-assistant notices --url http://IP:PORT --workspace UUID\n       soda-desktop-assistant conversation --url http://IP:PORT --workspace UUID --pane UUID --run UUID\nUse SODA_SESSION from an authenticated local Sodashitsu session.";
+
+    fn session() -> Result<String, &'static str> {
+        let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
+        validate_session(&session).map_err(|_| "invalid SODA_SESSION")?;
+        Ok(session)
+    }
 
     struct Options {
         endpoint: Loopback,
@@ -32,12 +40,10 @@ mod linux {
             let endpoint = Loopback::parse(url)
                 .map_err(|_| "expected a numeric HTTP loopback address with a port")?;
             let workspace = parse_id(workspace).ok_or("invalid workspace UUID")?;
-            let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
-            validate_session(&session).map_err(|_| "invalid SODA_SESSION")?;
             Ok(Self {
                 endpoint,
                 workspace,
-                session,
+                session: session()?,
             })
         }
     }
@@ -48,27 +54,20 @@ mod linux {
     }
 
     impl Worker {
-        fn start(
-            options: Options,
-            updates: watch::Sender<Update>,
-            actions: mpsc::Receiver<OpenRequest>,
-        ) -> std::io::Result<Self> {
+        fn start<F>(
+            name: &str,
+            operation: impl FnOnce(oneshot::Receiver<()>) -> F + Send + 'static,
+        ) -> std::io::Result<Self>
+        where
+            F: Future<Output = ()>,
+        {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
             let (stop, cancelled) = oneshot::channel();
             let thread = std::thread::Builder::new()
-                .name("soda-notices".to_owned())
-                .spawn(move || {
-                    runtime.block_on(notices::follow(
-                        options.endpoint,
-                        &options.session,
-                        options.workspace,
-                        updates,
-                        Some(actions),
-                        cancelled,
-                    ));
-                })?;
+                .name(name.to_owned())
+                .spawn(move || runtime.block_on(operation(cancelled)))?;
             Ok(Self { stop, thread })
         }
 
@@ -91,6 +90,11 @@ mod linux {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
+        if let [verb, flags @ ..] = args.as_slice()
+            && verb == "conversation"
+        {
+            return conversation_window::run(flags);
+        }
         let options = match Options::parse(&args) {
             Ok(options) => options,
             Err(error) => {
@@ -105,7 +109,17 @@ mod linux {
         let (updates, display) = watch::channel(Update::connecting());
         let (actions, requests) = mpsc::channel(1);
         let endpoint = options.endpoint;
-        let worker = match Worker::start(options, updates, requests) {
+        let worker = match Worker::start("soda-notices", move |cancelled| async move {
+            notices::follow(
+                options.endpoint,
+                &options.session,
+                options.workspace,
+                updates,
+                Some(requests),
+                cancelled,
+            )
+            .await;
+        }) {
             Ok(worker) => worker,
             Err(_) => {
                 eprintln!("could not start the desktop notice connection");
