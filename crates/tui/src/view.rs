@@ -4,6 +4,7 @@ use crate::{
         self, Connection, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader, TabScope, Writer,
     },
     interactive::{Interactive, LocalAction},
+    navigation::Neighbor,
     projection::{self, Projection},
     screen::{CursorMode, paint},
     tty::{Entered, Terminal},
@@ -12,7 +13,7 @@ use sodashitsu_protocol::pane_invocation::Target;
 use std::{fmt, future::pending, time::Duration};
 use tokio::{
     signal::unix::{Signal, SignalKind, signal},
-    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout, timeout_at},
 };
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 use uuid::Uuid;
@@ -174,7 +175,11 @@ struct TerminalSession<'a> {
 
 enum Outcome {
     End(Exit),
-    Select { pane: Uuid, tab: TabScope },
+    Select {
+        pane: Uuid,
+        tab: TabScope,
+        neighbor: Neighbor,
+    },
 }
 
 enum ConnectionAttempt {
@@ -198,11 +203,21 @@ impl TerminalSession<'_> {
                 }
                 (Err(error), _) => return Err(error),
                 (Ok(Outcome::End(exit)), _) => return Ok(exit),
-                (Ok(Outcome::Select { pane, tab }), _) => {
+                (
+                    Ok(Outcome::Select {
+                        pane,
+                        tab,
+                        neighbor,
+                    }),
+                    _,
+                ) => {
                     if let Some(input) = self.input.as_mut() {
                         input.begin_switch();
                     }
-                    match self.connect(pane, tab, None).await? {
+                    match self
+                        .connect(pane, tab, Destination::Neighbor(neighbor))
+                        .await?
+                    {
                         attempt @ ConnectionAttempt::Connected(_) => {
                             fallback = Some((target, tab));
                             attempt
@@ -241,6 +256,8 @@ impl TerminalSession<'_> {
             &pane[..8]
         );
         Viewer {
+            endpoint: self.endpoint,
+            session: self.session,
             controls: Controls {
                 terminal: self.terminal,
                 reader: connection.reader,
@@ -267,16 +284,30 @@ impl TerminalSession<'_> {
             input.begin_switch();
             input.switch_failed();
         }
-        self.connect(prior.pane_id, tab, Some(prior.run_id)).await
+        self.connect(prior.pane_id, tab, Destination::PreviousRun(prior.run_id))
+            .await
     }
 
     async fn connect(
         &mut self,
         pane: Uuid,
         tab: TabScope,
-        run: Option<Uuid>,
+        destination: Destination,
     ) -> Result<ConnectionAttempt, Error> {
-        let connect = self.endpoint.connect_in_tab(pane, self.session, tab, run);
+        let connect = async {
+            match destination {
+                Destination::Neighbor(neighbor) => {
+                    self.endpoint
+                        .connect_neighbor(pane, self.session, tab, neighbor)
+                        .await
+                }
+                Destination::PreviousRun(run) => {
+                    self.endpoint
+                        .connect_in_tab(pane, self.session, tab, Some(run))
+                        .await
+                }
+            }
+        };
         tokio::pin!(connect);
         let mut other_first = false;
         loop {
@@ -298,6 +329,11 @@ impl TerminalSession<'_> {
     }
 }
 
+enum Destination {
+    Neighbor(Neighbor),
+    PreviousRun(Uuid),
+}
+
 fn can_restore_selection(error: &Error) -> bool {
     matches!(
         error,
@@ -307,6 +343,8 @@ fn can_restore_selection(error: &Error) -> bool {
 }
 
 struct Viewer<'a> {
+    endpoint: &'a Endpoint,
+    session: &'a str,
     controls: Controls<'a>,
     writer: Writer,
     target: Target,
@@ -406,8 +444,32 @@ impl Viewer<'_> {
                         }
                         continue;
                     };
-                    if *self.waiting_for_first && (snapshot.failed() || snapshot.finished()) {
-                        return Err(connection::Error::PaneUnavailable.into());
+                    if *self.waiting_for_first {
+                        if snapshot.failed() || snapshot.finished() {
+                            return Err(connection::Error::PaneUnavailable.into());
+                        }
+                        let recheck = self.endpoint.recheck_selection(
+                            self.session,
+                            self.target,
+                            self.controls.reader.navigation.scope,
+                            self.controls.reader.neighbor(),
+                        );
+                        let cutoff = deadline.expect("first projection has a deadline");
+                        if let Wait::Exit(exit) = self
+                            .controls
+                            .wait(
+                                async {
+                                    timeout_at(cutoff, recheck)
+                                        .await
+                                        .map_err(|_| Error::ProjectionTimeout)??;
+                                    Ok(())
+                                },
+                                During::Projection,
+                            )
+                            .await?
+                        {
+                            return Ok(exit);
+                        }
                     }
                     let bytes = self.paint(snapshot)?;
                     check_deadline(deadline)?;
@@ -427,7 +489,10 @@ impl Viewer<'_> {
                     {
                         return Ok(exit);
                     }
-                    *self.waiting_for_first = false;
+                    if *self.waiting_for_first {
+                        *self.waiting_for_first = false;
+                        self.controls.reader.finish_selection();
+                    }
                     if snapshot.failed() {
                         return Err(Error::PaneFailed);
                     }
@@ -554,6 +619,10 @@ impl Controls<'_> {
                 Some(Outcome::Select {
                     pane,
                     tab: navigation.scope,
+                    neighbor: Neighbor {
+                        from: navigation.pane,
+                        direction,
+                    },
                 })
             }
         }

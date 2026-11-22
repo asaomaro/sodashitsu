@@ -15,9 +15,15 @@ pub(crate) enum Cycle {
     Previous,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Neighbor {
+    pub(crate) from: Uuid,
+    pub(crate) direction: Cycle,
+}
+
 pub(crate) struct Navigation {
     pub(crate) scope: TabScope,
-    pane: Uuid,
+    pub(crate) pane: Uuid,
     order: Vec<Uuid>,
 }
 

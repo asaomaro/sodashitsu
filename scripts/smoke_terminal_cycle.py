@@ -84,7 +84,7 @@ def main(soda):
         program = root / "inner"
         program.write_text(INNER)
         program.chmod(0o700)
-        projects = {name: root / name for name in "abcd"}
+        projects = {name: root / name for name in "abcdx"}
         for project in projects.values():
             project.mkdir()
         received = {name: project / "received" for name, project in projects.items()}
@@ -102,7 +102,7 @@ def main(soda):
             ws.subscribe(*target)
             wait_for_panel(ws, f"VISIBLE_{name}")
             supervisors.append(ws)
-        a_controller, _, c_controller, unrelated = supervisors
+        a_controller, b_controller, c_controller, unrelated = supervisors
         tap = stack.enter_context(management_tap(url))
         cookie = login(url, token)
 
@@ -165,6 +165,25 @@ def main(soda):
             os.write(terminal.fd, b"r")
             fixture.until(lambda: received["a"].read_bytes() == b"ar")
 
+            # The live commit was already generated when the selected run ended.
+            stale_run = tap.hold_commit("VISIBLE_B")
+            first_request = len(tap.commands)
+            before = len(terminal.data)
+            os.write(terminal.fd, NEXT)
+            assert stale_run.held.wait(3)
+            stop(url, operator, b_controller, b)
+            status, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{b[0]}/start", cookie=operator)
+            assert status == 200
+            status, _, current = fixture.http(url, "GET", f"/api/v1/panes/{b[0]}/status", cookie=operator)
+            assert status == 200 and current["status"] == "running" and current["run_id"] != b[1]
+            stale_run.release.set()
+            assert stale_run.sent.wait(3)
+            terminal.until(b"pane unavailable", before)
+            recovered = painted(tap, terminal, before, first_request, *a, "A")
+            assert b"VISIBLE_B" not in terminal.data[before:recovered]
+            assert not tap.acked(stale_run)
+            assert not requests(tap, first_request)
+
             # A genuine HTTP status from a live pane becomes stale before the WS opens.
             stale = tap.hold_status(b[0])
             first_request = len(tap.commands)
@@ -180,6 +199,24 @@ def main(soda):
             fixture.until(lambda: received["a"].read_bytes() == b"aru")
             assert received["b"].read_bytes() == b"b"
 
+            # Revalidate the order after opening a new connection. A newly split
+            # pane can become the next leaf while the old candidate is still live.
+            stale_order = tap.hold_status(c[0])
+            first_request = len(tap.commands)
+            before = len(terminal.data)
+            os.write(terminal.fd, NEXT)
+            assert stale_order.held.wait(3)
+            x = split(url, operator, a[0], projects["x"], program)
+            stale_order.release.set()
+            terminal.until(b"pane unavailable", before)
+            recovered = painted(tap, terminal, before, first_request, *a, "A")
+            assert b"VISIBLE_C" not in terminal.data[before:recovered]
+            assert not any(command.get("method") == "pane_subscribe" and
+                           command["params"]["pane_id"] == c[0]
+                           for command in tap.commands[first_request:])
+            move(tap, terminal, NEXT, x, "X")
+            move(tap, terminal, PREVIOUS, a, "A")
+
             # Both actions arise from the same read. Quit wins without another subscription.
             first_request = len(tap.commands)
             os.write(terminal.fd, NEXT + QUIT)
@@ -187,6 +224,27 @@ def main(soda):
             assert terminal.data[:end].count(OPEN) == 1
             assert not any(command.get("method") == "pane_subscribe"
                            for command in tap.commands[first_request:])
+
+        edit(url, operator, {"op": "close_pane", "pane_id": x[0]})
+        cookie = login(url, token)
+        first_request = len(tap.commands)
+        with outer(soda, tap.url, a[0], cookie, root / "quit-recheck.pid", interactive=True) as (terminal, attrs):
+            baseline = start_probe(terminal)
+            painted(tap, terminal, baseline, first_request, *a, "A")
+            first = tap.hold_commit("VISIBLE_C")
+            before = len(terminal.data)
+            os.write(terminal.fd, NEXT)
+            assert first.held.wait(3)
+            recheck = tap.hold_status(c[0])
+            first.release.set()
+            assert recheck.held.wait(3)
+            os.write(terminal.fd, QUIT)
+            try:
+                end = restored(terminal, baseline, attrs, 0, owned=True)
+                assert b"VISIBLE_C" not in terminal.data[before:end]
+                assert not tap.acked(first)
+            finally:
+                recheck.release.set()
 
         cookie = login(url, token)
         first_request = len(tap.commands)
