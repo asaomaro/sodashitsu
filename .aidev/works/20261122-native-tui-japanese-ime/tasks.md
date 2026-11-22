@@ -8,7 +8,7 @@
       AC: AC1, AC3
       XDG、D-Bus、マウント・ネットワーク・PIDの境界を二つの試験で使えるようにする。
 
-- [ ] T2 · 実VTEとFcitx5/MozcからRust TUIの日本語入力を確認する。
+- [x] T2 · 実VTEとFcitx5/MozcからRust TUIの日本語入力を確認する。
       対象: GTK VTEの試験と既存の実PTY・WS中継部品。
       依存: T1
       AC: AC1, AC2, AC3
