@@ -32,6 +32,7 @@ import {
   type PendingQuestion, type QuestionAnswers, type QuestionSummary,
 } from './pane-questions';
 import { clipboardImageBytes, clipboardImagePath, clipboardReplyBytes, type ClipboardImageInput } from './clipboard-image';
+import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
   currentNoticeMatches, liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
@@ -184,7 +185,9 @@ export class Client {
   private machineRetry: ReturnType<typeof setTimeout> | null = null;
   private machineRetries = 0;
   private readonly env: Environment;
-  constructor(private readonly hooks: Hooks, env?: Environment) { this.env = env ?? defaultEnvironment(); }
+  constructor(private readonly hooks: Hooks, env?: Environment, private readonly terminalTarget?: DesktopAgentTarget) {
+    this.env = env ?? defaultEnvironment();
+  }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
   private setStatus(pane: UUID, value: PaneStatus | null): void {
     if (value) this.statuses.set(pane, value); else this.statuses.delete(pane);
@@ -496,6 +499,10 @@ export class Client {
   }
   private publish(value: Document): void {
     this.state = value; this.hooks.state(value);
+    if (this.terminalTarget && !desktopAgentPane(value, this.terminalTarget)) {
+      void this.view([], null).catch(error => this.report(error));
+      return;
+    }
     const existing = new Set(value.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.filter(p => p.content.kind === 'terminal').map(p => p.id))));
     for (const [pane, entry] of this.entries) if (!existing.has(pane)) {
       entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
@@ -720,6 +727,11 @@ export class Client {
     if (panes.length > 64 || new Set(panes).size !== panes.length) throw new OperationError('observation_limit');
     for (const pane of panes) uuid(pane);
     if (active !== null && !panes.includes(uuid(active))) throw new OperationError('invalid_input');
+    const target = this.terminalTarget;
+    if (target) {
+      if (panes.some(pane => pane !== target.pane_id)) throw new OperationError('invalid_input');
+      if (!desktopAgentPane(this.state, target)) { panes = []; active = null; }
+    }
     const apps = new Set(this.state?.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.filter(p => p.content.kind === 'app').map(p => p.id))) ?? []);
     if (panes.some(pane => apps.has(pane))) throw new OperationError('invalid_input');
     const previous = this.active;
@@ -778,9 +790,17 @@ export class Client {
           if (epoch !== this.epoch) return;
           if (entry.draining || !this.visible.has(pane)) continue;
           entry.status = status; this.setStatus(pane, status);
-          if (!status.run_id) { entry.settle(); continue; }
-          entry.model.expect(pane, status.run_id); entry.subscribed = true;
-          await this.control('pane_subscribe', { pane_id: pane, run_id: status.run_id });
+          const target = this.terminalTarget;
+          if (!status.run_id || target && (entry.draining || status.run_id !== target.run_id || status.status !== 'running')) {
+            entry.settle(); continue;
+          }
+          entry.model.expect(pane, status.run_id);
+          await this.control('pane_subscribe', { pane_id: pane, run_id: status.run_id }, undefined, () => {
+            if (target && (entry.draining || !desktopAgentPane(this.state, target))) {
+              throw new OperationError('stale_connection');
+            }
+            entry.subscribed = true;
+          });
         } catch (error) {
           if (error instanceof ProtocolError) throw error;
           if (epoch !== this.epoch || entry.draining) continue;

@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto';
 import {appCatalogFixture,rawAppOperationFixture,publicOperationsFixture,appSelectionFixture,I,V} from './app-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, OperationError, type Hooks, type Socket } from '../src/client';
-import { commit, domain, C, header, P, R, rows, W } from './fixtures';
+import { desktopAgentTarget, type DesktopAgentTarget } from '../src/desktop-agent-target';
+import { commit, domain, emptyDocument, C, header, P, R, rows, W } from './fixtures';
 import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
@@ -23,7 +24,7 @@ class FakeSocket implements Socket {
 const tick=async()=>{for(let i=0;i<50;i++)await Promise.resolve();};
 const clients:Client[]=[];
 afterEach(()=>{for(const c of clients.splice(0))c.dispose();vi.useRealTimers();});
-function fixture(scoped=false){
+function fixture(scoped=false, target?: DesktopAgentTarget){
   const sockets:FakeSocket[]=[], notices:string[]=[], phases:string[]=[], rendered:unknown[]=[];
   let inputReply=true, status:PaneStatus={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
   const fetches:{path:string;init:RequestInit|undefined}[]=[];
@@ -48,7 +49,7 @@ function fixture(scoped=false){
         });
       };sockets.push(s);return s;
     },
-  });clients.push(c);
+  }, target);clients.push(c);
   return {c,sockets,notices,phases,rendered,fetches,hooks,
     setBinding:(value:object|null)=>{physical=value;},
     setHttp:(value:typeof http)=>{http=value;},setSleep:(value:typeof sleep)=>{sleep=value;},setInputReply:(v:boolean)=>{inputReply=v;},setStatus:(v:PaneStatus)=>{status=v;},
@@ -56,6 +57,59 @@ function fixture(scoped=false){
     async selected(){await this.ready();await c.view([P],P);await tick();},
   };
 }
+
+describe('desktop agent terminal target', () => {
+  const target = { workspace_id: W, pane_id: P, run_id: R };
+
+  it('accepts a single exact launch and distinguishes unrelated fragments from an invalid target', () => {
+    const launch = `#soda-native-agent=${W}&pane=${P}&run=${R}`;
+    expect(desktopAgentTarget(launch)).toEqual(target);
+    expect(desktopAgentTarget('#other')).toBeUndefined();
+    expect(desktopAgentTarget(`${launch}&run=${R}`)).toBeNull();
+    expect(desktopAgentTarget(`#soda-native-agent=${W}&pane=${P}`)).toBeNull();
+    expect(desktopAgentTarget('#soda-native-agent')).toBeNull();
+  });
+
+  it('keeps an unrelated workspace and a superseded run off the subscription wire', async () => {
+    for (const altered of [{ ...target, workspace_id: C }, { ...target, run_id: C }]) {
+      const f = fixture(false, altered);
+      await f.selected();
+      const socket = f.sockets[0]!;
+      await expect(f.c.view([C], C)).rejects.toMatchObject({ code: 'invalid_input' });
+      expect(socket.sent.some(command => command.method === 'pane_subscribe')).toBe(false);
+      expect(f.rendered).toEqual([]);
+      expect(() => f.c.input(P, Uint8Array.of(1))).toThrow(new OperationError('not_running'));
+    }
+  });
+
+  it('withdraws the target before a queued subscription can be sent', async () => {
+    const f = fixture(false, target);
+    await f.ready();
+    let release!: () => void;
+    f.setSleep(() => new Promise<void>(resolve => { release = resolve; }));
+    const selecting = f.c.view([P], P);
+    await tick();
+    const socket = f.sockets[0]!;
+    expect(release).toBeTypeOf('function');
+    socket.frame({ event: 'state_changed', state: emptyDocument() });
+    await tick();
+    release();
+    await selecting;
+    expect(socket.sent.filter(command => command.method.startsWith('pane_'))).toEqual([]);
+  });
+
+  it('releases an already painted run as soon as its workspace stops owning it', async () => {
+    const f = fixture(false, target);
+    await f.selected();
+    const socket = f.sockets[0]!;
+    expect(socket.sent.find(command => command.method === 'pane_subscribe')?.params).toEqual({ pane_id: P, run_id: R });
+    socket.frame({ event: 'state_changed', state: emptyDocument() });
+    await tick();
+    expect(() => f.c.input(P, Uint8Array.of(1))).toThrow(new OperationError('not_running'));
+    expect(socket.sent.find(command => command.method === 'pane_unsubscribe')?.params).toEqual({ pane_id: P });
+  });
+});
+
 describe('current browser connection and input ownership',()=>{
   it('keeps an incomplete remote exit report from confirming stop', async () => {
     const f = fixture(true);
