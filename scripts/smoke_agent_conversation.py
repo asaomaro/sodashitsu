@@ -3,6 +3,7 @@ from contextlib import ExitStack, suppress
 import json
 from pathlib import Path
 import shlex
+import shutil
 import sys
 import tempfile
 import threading
@@ -101,9 +102,43 @@ def closed_without_reply(socket, missing_id):
         socket.socket.close()
 
 
+def summary_fixture(root):
+    root.mkdir(mode=0o700)
+    source = Path(__file__).resolve().parents[1] / "crates/server/src/runtime/agent_summary/executor/fixture.py"
+    program = root / "claude"
+    shutil.copyfile(source, program)
+    program.chmod(0o700)
+    (root / "mode").write_text("normal")
+    return root / "invocations"
+
+
+def observe_summary(remote, target, evidence, state):
+    cached = remote.request(61, "agent_summary_cached", target)
+    assert cached.get("result") == {"summary": None}, cached
+    settings = {"kind": "claude", "model": "fixture-model", "effort": "medium"}
+    summary = remote.request(62, "agent_summary", dict(target, settings=settings))
+    result = summary.get("result")
+    assert result is not None, summary
+    assert result["text"] == "要約結果" and result["kind"] == "claude", result
+    assert result["source_session_id"] == SESSION and result["model"] == "fixture-model", result
+    assert uuid.UUID(result["session_id"]), result
+    cached = remote.request(63, "agent_summary_cached", target)
+    assert cached.get("result") == {"summary": result}, cached
+    rows = [json.loads(line) for line in evidence.read_text().splitlines()]
+    assert len(rows) == 1, rows
+    assert TEXT_B in rows[0]["prompt"] and TEXT_A not in rows[0]["prompt"]
+    assert rows[0]["args"][rows[0]["args"].index("--session-id") + 1] == result["session_id"]
+
+    registry = state / "summary-session-registry.json"
+    registry.write_text('{"schema_version":1,"sessions":[]}\n')
+    retired = remote.request(64, "agent_summary_cached", target)
+    assert retired.get("result") == {"summary": dict(result, session_id=None)}, retired
+
+
 def main():
     ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
     cli = Path(sys.argv[2]).resolve(strict=True)
+    summary = "--summary-runner" in sys.argv[3:]
     with tempfile.TemporaryDirectory(prefix='soda-native-conversation-') as temp, ExitStack() as stack:
         root = Path(temp)
         root.chmod(0o700)
@@ -112,7 +147,11 @@ def main():
             path.mkdir(mode=0o700)
         env = {'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
         bstate = root / 'B'
-        b, burl, btoken = stack.enter_context(ssh.server(bstate, dict(env, HOME=str(home_b)), work_b))
+        b_env = dict(env, HOME=str(home_b))
+        if summary:
+            evidence = summary_fixture(root / "summary-bin")
+            b_env["PATH"] = f"{evidence.parent}:{env['PATH']}"
+        b, burl, btoken = stack.enter_context(ssh.server(bstate, b_env, work_b))
         bterm, bpane, brun, bwork = workspace(stack, burl, btoken, work_b)
         btarget = report(bterm, home_b, work_b, cli, TEXT_B, bpane, brun, bwork)
         instance = json.loads((bstate / 'bridge.json').read_text())['server_instance_id']
@@ -131,6 +170,9 @@ def main():
         observe(aterm.request(52, METHOD, atarget), TEXT_A)
         assert aterm.request(53, METHOD, btarget).get('error') == {'code': 'agent_not_found'}
         assert remote.request(54, METHOD, atarget).get('error') == {'code': 'agent_not_found'}
+        if summary:
+            observe_summary(remote, btarget, evidence, bstate)
+            print('ok OpenSSH summary: generated and cached only the selected B conversation')
 
         caught = threading.Event()
         release = threading.Event()

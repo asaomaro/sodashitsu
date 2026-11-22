@@ -87,7 +87,9 @@ for line in sys.stdin:
   --summary-runner)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json agent_summary
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib summary_runner -- --test-threads=4
-    exec ./scripts/smoke --summary-cache
+    ./scripts/smoke --summary-cache
+    python3 scripts/smoke_agent_conversation.py "$soda_target/release/soda" "$soda_target/release/sodactl" --summary-runner
+    exit 0
     ;;
   --summary-cache)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-agent-usage

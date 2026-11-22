@@ -1022,3 +1022,65 @@ async fn summary_runner_management_ws_retains_capacity_until_real_descendants_ex
     drop(lease);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_refuses_duplicate_fresh_ids_and_omits_retired_cache_ids() {
+    use super::pane_question_ws::Socket;
+
+    let (f, _, lease, _) = fixture().await;
+    install_runner_fixture(&f);
+    let other = another_source(&f, "other-source-for-duplicate-id").await;
+    let mut peer = Socket::open(&f, &f.cookie).await;
+    let source = |workspace, pane, run, session| {
+        json!({
+            "workspace_id":workspace,"pane_id":pane,"run_id":run,
+            "kind":"claude","session_id":session,
+        })
+    };
+    let first = source(f.workspace, f.pane, f.run, A_SESSION);
+    let second = source(
+        other.workspace_id(),
+        other.pane_id(),
+        other.run_id(),
+        "other-source-for-duplicate-id",
+    );
+    let generate = |mut base: Value| {
+        base["settings"] = json!({"kind":"codex","model":"fixture-model","effort":""});
+        base
+    };
+    let reply = peer
+        .call("agent_summary", Some(generate(first.clone())))
+        .await;
+    let initial = reply
+        .get("result")
+        .unwrap_or_else(|| panic!("fresh run: {reply}"));
+    let issued = initial["session_id"].as_str().unwrap();
+    assert!(!issued.is_empty());
+
+    let duplicate = peer
+        .call("agent_summary", Some(generate(second.clone())))
+        .await;
+    assert_eq!(duplicate["error"]["code"], "invalid_request", "{duplicate}");
+    assert!(duplicate.get("result").is_none());
+    assert_eq!(
+        peer.call("agent_summary_cached", Some(second)).await["result"],
+        json!({"summary":null})
+    );
+    let mut explicit = generate(first.clone());
+    explicit["settings"]["session_id"] = json!(issued);
+    let resumed = peer.call("agent_summary", Some(explicit.clone())).await;
+    assert_eq!(resumed["result"]["session_id"], issued, "{resumed}");
+
+    let registry = f.config.state_dir.join("summary-session-registry.json");
+    fs::write(&registry, r#"{"schema_version":1,"sessions":[]}"#).unwrap();
+    let cached = peer.call("agent_summary_cached", Some(first)).await;
+    let mut without_id = resumed["result"].clone();
+    without_id["session_id"] = Value::Null;
+    assert_eq!(cached["result"]["summary"], without_id, "{cached}");
+
+    let retired = peer.call("agent_summary", Some(explicit)).await;
+    assert_eq!(retired["error"]["code"], "invalid_request", "{retired}");
+    drop(peer);
+    drop(lease);
+    f.finish().await;
+}

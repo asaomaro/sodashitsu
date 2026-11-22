@@ -545,6 +545,7 @@ impl StateFiles {
         &self,
         issued: SummaryKey,
         active: Vec<SummaryKey>,
+        resumed: bool,
         changes: tokio::sync::OwnedMutexGuard<()>,
         idle: Option<Arc<super::lifecycle::RunSendGate>>,
         admit: impl FnOnce() -> Result<()> + Send + 'static,
@@ -559,13 +560,17 @@ impl StateFiles {
                 let _changes = changes;
                 let record = || -> Result<()> {
                     let mut current = files.summary_sessions(context)?;
-                    if !current.issue(issued, &active)? {
+                    if resumed {
+                        if !current.contains(&issued) {
+                            return Err(Error::InvalidInput);
+                        }
                         admit()?;
                         if let Some(idle) = &idle {
                             let _guard = idle.lock_open().ok_or(Error::InvalidInput)?;
                         }
                         return Ok(());
                     }
+                    current.issue(issued, &active)?;
                     let parent = files.lease.parent(context)?;
                     let encoded = current.encode()?;
                     let write = PreparedWrite::prepare(

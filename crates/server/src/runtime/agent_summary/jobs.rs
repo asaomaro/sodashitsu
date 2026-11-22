@@ -546,7 +546,7 @@ impl Job {
     ) -> Result<()> {
         let service = &self.reservation.service;
         let settings = record.settings.clone();
-        let _dedicated = match &resume {
+        let dedicated = match &resume {
             Some(id) => Some(
                 service
                     .sessions
@@ -651,14 +651,20 @@ impl Job {
         let waiting = waiting.clone();
         service
             .sessions
-            .record_current(&self.shared.files, issued, Some(idle), move || {
-                #[cfg(test)]
-                if let Some(pause) = issue_service.take_pause(Point::BeforeIssue) {
-                    wait_for_test(pause)?;
-                }
-                admission
-                    .publish(|| waiting.has_changed().map(|_| ()).map_err(|_| Error::Closed))?
-            })
+            .record_current(
+                &self.shared.files,
+                issued,
+                dedicated.as_ref(),
+                Some(idle),
+                move || {
+                    #[cfg(test)]
+                    if let Some(pause) = issue_service.take_pause(Point::BeforeIssue) {
+                        wait_for_test(pause)?;
+                    }
+                    admission
+                        .publish(|| waiting.has_changed().map(|_| ()).map_err(|_| Error::Closed))?
+                },
+            )
             .await?;
         record.execution = Some(super::record::Execution {
             session: output.session_id,

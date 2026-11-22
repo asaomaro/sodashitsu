@@ -221,6 +221,7 @@ async fn summarize(
     let cached = matches!(mode, agent_summary::Mode::Cached);
     let attachment = shared.actor.as_ref().map(Actor::downgrade);
     let service = shared.agent_summaries.clone();
+    let files = shared.files.clone();
     let planned = service
         .prepare_current(
             shared,
@@ -233,11 +234,17 @@ async fn summarize(
         .await
         .map_err(summary_failure)?;
     let (summary, authority) = match planned {
-        Plan::Cached(published) => (Some(summary_value(&published)), published.authority),
+        Plan::Cached(published) => (
+            Some(summary_value(&files, &published).await?),
+            published.authority,
+        ),
         Plan::Missing(authority) if cached => (None, authority),
         Plan::Generate(input) if !cached => {
             let published = input.execute(resume).await.map_err(summary_failure)?;
-            (Some(summary_value(&published)), published.authority)
+            (
+                Some(summary_value(&files, &published).await?),
+                published.authority,
+            )
         }
         _ => return Err(Failure::Internal.into()),
     };
@@ -264,20 +271,38 @@ async fn summarize(
     })
 }
 
-fn summary_value(published: &agent_summary::Published) -> Value {
+async fn summary_value(
+    files: &crate::runtime::storage::StateFiles,
+    published: &agent_summary::Published,
+) -> Result<Value, ReadFailure> {
+    use agent_summary::record::Key;
     let record = &published.record;
-    json!({
+    let mut resume = None;
+    if let Some(execution) = &record.execution {
+        let key = Key {
+            engine: record.settings.engine,
+            session: execution.session.clone(),
+        };
+        let issued = files
+            .load_summary_sessions()
+            .await
+            .map_err(summary_failure)?;
+        if issued.contains(&key) {
+            resume = Some(execution.session.as_str());
+        }
+    }
+    Ok(json!({
         "source_kind":record.key.engine.as_str(),
         "source_session_id":record.key.session.as_str(),
         "kind":record.settings.engine.as_str(),
         "model":record.settings.model,
         "effort":record.settings.effort,
-        "session_id":record.execution.as_ref().map(|execution| execution.session.as_str()),
+        "session_id":resume,
         "text":record.text,
         "updated_at_ms":record.execution.as_ref().map_or(0, |execution| execution.created_at),
         "stale":published.stale,
         "partial":record.history_incomplete || published.stale,
-    })
+    }))
 }
 
 fn summary_failure(error: RuntimeError) -> ReadFailure {

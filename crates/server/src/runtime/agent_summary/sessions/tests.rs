@@ -19,15 +19,15 @@ fn summary_session_registry_is_versioned_bounded_and_retains_active_ids() {
         .map(|index| key(Engine::Codex, &format!("entry-{index}")))
         .collect();
     for key in &keys {
-        assert_eq!(registry.issue(key.clone(), &[]), Ok(true));
+        assert_eq!(registry.issue(key.clone(), &[]), Ok(()));
     }
     let new = key(Engine::Claude, "591ae789-463a-4fae-9b98-eb826a7bdc84");
     assert_eq!(registry.issue(new.clone(), &keys), Err(Error::Busy));
-    assert_eq!(registry.issue(new.clone(), &keys[..1]), Ok(true));
+    assert_eq!(registry.issue(new.clone(), &keys[..1]), Ok(()));
     assert!(registry.issued.contains(&keys[0]));
     assert!(!registry.issued.contains(&keys[1]));
     assert!(registry.issued.last() == Some(&new));
-    assert_eq!(registry.issue(new, &[]), Ok(false));
+    assert_eq!(registry.issue(new, &[]), Err(Error::InvalidInput));
     assert!(Registry::parse(registry.encode().unwrap().as_bytes()).unwrap() == registry);
     for value in [
         json!({"schema_version":2,"sessions":[]}),
@@ -114,6 +114,20 @@ async fn summary_session_registry_restarts_and_reserves_only_an_issued_idle_id()
     ));
     let lease = sessions
         .claim(store, issued.clone(), &original, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        sessions.record(store, issued.clone(), || Ok(())).await,
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(
+        sessions
+            .record_current(store, claude.clone(), Some(&lease), None, || Ok(()))
+            .await,
+        Err(Error::InvalidInput)
+    );
+    sessions
+        .record_current(store, issued.clone(), Some(&lease), None, || Ok(()))
         .await
         .unwrap();
     assert!(matches!(

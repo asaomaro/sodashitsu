@@ -74,12 +74,13 @@ impl Registry {
         encode(&value, LIMITS).map_err(|_| Error::Persistence)
     }
 
-    pub(in crate::runtime) fn issue(&mut self, key: Key, active: &[Key]) -> Result<bool> {
-        if !valid(&key) {
+    pub(in crate::runtime) fn contains(&self, key: &Key) -> bool {
+        self.issued.contains(key)
+    }
+
+    pub(in crate::runtime) fn issue(&mut self, key: Key, active: &[Key]) -> Result<()> {
+        if !valid(&key) || self.contains(&key) || active.contains(&key) {
             return Err(Error::InvalidInput);
-        }
-        if self.issued.contains(&key) {
-            return Ok(false);
         }
         if self.issued.len() == MAX_SESSIONS {
             let retired = self
@@ -90,7 +91,7 @@ impl Registry {
             self.issued.remove(retired);
         }
         self.issued.push(key);
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -139,12 +140,7 @@ impl Sessions {
             return Err(Error::InvalidInput);
         }
         let _changes = self.changes.lock().await;
-        if !files
-            .load_summary_sessions()
-            .await?
-            .issued
-            .contains(&requested)
-        {
+        if !files.load_summary_sessions().await?.contains(&requested) {
             return Err(Error::InvalidInput);
         }
         let mut active = self.active.lock().map_err(|_| Error::Internal)?;
@@ -160,25 +156,31 @@ impl Sessions {
 
     #[cfg(test)]
     pub(super) async fn record(
-        &self,
+        self: &Arc<Self>,
         files: &StateFiles,
         issued: Key,
         admit: impl FnOnce() -> Result<()> + Send + 'static,
     ) -> Result<()> {
-        self.record_current(files, issued, None, admit).await
+        self.record_current(files, issued, None, None, admit).await
     }
 
     pub(super) async fn record_current(
-        &self,
+        self: &Arc<Self>,
         files: &StateFiles,
         issued: Key,
+        resumed: Option<&Lease>,
         idle: Option<Arc<crate::runtime::lifecycle::RunSendGate>>,
         admit: impl FnOnce() -> Result<()> + Send + 'static,
     ) -> Result<()> {
         let changes = self.changes.clone().lock_owned().await;
+        if let Some(lease) = resumed
+            && (!Arc::ptr_eq(self, &lease.sessions) || lease.key != issued)
+        {
+            return Err(Error::InvalidInput);
+        }
         let active = self.active.lock().map_err(|_| Error::Internal)?.clone();
         files
-            .record_summary_session(issued, active, changes, idle, admit)
+            .record_summary_session(issued, active, resumed.is_some(), changes, idle, admit)
             .await
     }
 }
