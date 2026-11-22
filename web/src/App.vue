@@ -187,11 +187,11 @@ function receiveMachines(packet: MachinePacket): void {
 }
 
 function checkCurrentScope(): void {
-  const current = remote.value;
-  if (!current) return;
+  const current = remote.value, observed = catalog.value;
+  if (!current || !observed) return;
   const identity = current.transport.identity;
   const machine = row(identity.machine_id);
-  if (catalog.value?.runtime_id !== identity.runtime_id || !machine ||
+  if (observed.runtime_id !== identity.runtime_id || !machine ||
     machine.profile_generation !== identity.profile_generation || machine.peer_instance_id !== identity.peer_instance_id ||
     machine.status !== 'online') {
     suspend();
@@ -208,7 +208,6 @@ function resetMachines(): void {
   catalog.value = null;
   summaries.value = new Map();
   opening?.abort();
-  suspend();
 }
 
 function startMonitor(): void {
@@ -676,6 +675,7 @@ onBeforeUnmount(() => {
     :workspace="remote?.workspace"
     :capabilities="remote?.transport.identity.capabilities"
     :preview-operator="capturePreviewOperator"
+    :preview-machine="remote?.transport.identity.machine_id"
     :controls-blocked="controlsBlocked"
     @phase="workspacePhase"
     @machines="packet => { if (!remote) receiveMachines(packet); }"

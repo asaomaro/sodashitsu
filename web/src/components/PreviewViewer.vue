@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { type Client, type PreviewConnection, type PreviewController, type PreviewViewerTarget, OperationError } from '../client';
 import type { PreviewApp, PreviewOffer } from '../preview';
+import { readPreviewHelperProof } from '../preview-helper-proof';
 import type { UUID } from '../protocol';
 
 const props = defineProps<{
@@ -9,6 +10,7 @@ const props = defineProps<{
   connection: PreviewConnection;
   target: PreviewViewerTarget;
   captureController: (view: UUID) => PreviewController | undefined;
+  machine?: UUID;
   visible: boolean;
   current: () => boolean;
 }>();
@@ -17,6 +19,11 @@ const { client, connection, target } = props;
 const viewer = shallowRef<{ id: UUID; helperConnected: boolean } | null>(null);
 const busy = ref(false);
 const feedback = ref('');
+const helperFailure = ref('');
+const helperStarting = ref(false);
+const granting = ref(false);
+const releasing = ref(false);
+const permissionAction = ref<HTMLButtonElement>();
 const apps = shallowRef<PreviewApp[]>([]);
 const name = ref('');
 const port = ref<number>();
@@ -41,14 +48,41 @@ const mountedViews = computed(() => {
   const accepted = [...displays.values()];
   return pending?.origin ? [...accepted, pending] : accepted;
 });
+
+interface Permission {
+  target: PreviewViewerTarget;
+  controller?: PreviewController;
+  manual: boolean;
+  requested: boolean;
+  viewer?: UUID;
+  renewal?: Promise<boolean>;
+}
+
+const permission = shallowRef<Permission>();
+const permitWaiting = computed(() => granting.value || releasing.value);
+const manualOptions = computed(() => {
+  const p = permission.value, id = viewer.value?.id;
+  if (!p?.manual || !id) return;
+  const origin = "'" + location.origin.replaceAll("'", "'\\''") + "'";
+  const machine = props.machine ? ` --machine ${props.machine}` : '';
+  return {
+    login: 'export SODA_SESSION="$(sodactl login --url ' + origin + ')"',
+    helper: `sodactl preview helper --url ${origin} --viewer ${id}${machine}`,
+  };
+});
+
 let closed = false;
-let requested = false;
+let firstGrant = true;
+let helperAttempt: AbortController | undefined;
+let removal: Promise<void> | undefined;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let offerTimer: ReturnType<typeof setTimeout> | undefined;
 let openingTimer: ReturnType<typeof setTimeout> | undefined;
 let polling = false;
 
 function current(): boolean { return !closed && props.current(); }
+function hasPermission(p: Permission): boolean { return current() && permission.value === p; }
+function currentPermission(p: Permission): boolean { return hasPermission(p) && (p.controller?.current() ?? true); }
 function watching(id: UUID): boolean { return current() && viewer.value?.id === id; }
 function owns(item: Opening): boolean { return watching(item.viewer) && opening.value === item; }
 
@@ -61,6 +95,7 @@ function failure(error: unknown): string {
         return 'この表示にヘルパーを接続してから開いてください。';
       case 'preview_name_exists': return '同じ名前のアプリが登録済みです。';
       case 'capacity': case 'preview_capacity': return 'この機器のプレビューが上限に達しました。';
+      case 'stale_connection': case 'stale_view': return '操作元の接続が変わりました。もう一度接続してください。';
     }
   }
   return 'プレビューの操作を完了できませんでした。';
@@ -128,7 +163,7 @@ async function registerApp(): Promise<void> {
 
 async function openApp(app: PreviewApp): Promise<void> {
   const id = viewer.value?.id;
-  if (!id || opening.value || !current()) return;
+  if (!id || !viewer.value?.helperConnected || opening.value || !current()) return;
   const item = beginOpening(id, app);
   try {
     item.request = await client.preparePreview(connection, target, app, id, () => owns(item));
@@ -290,52 +325,198 @@ async function closeDisplay(): Promise<void> {
   try { await releaseOpening(item); }
   catch (error) { if (current()) feedback.value = failure(error); }
   scheduleOffers();
+  await nextTick();
+  if (props.visible && current()) permissionAction.value?.focus();
 }
 
-async function release(): Promise<void> {
+function release(): Promise<void> {
+  if (removal) return removal;
+  const old = permission.value;
+  permission.value = undefined;
+  helperAttempt?.abort();
+  helperAttempt = undefined;
+  helperStarting.value = false;
+  granting.value = false;
   clearTimeout(refreshTimer);
   clearTimeout(offerTimer);
   viewer.value = null;
   apps.value = [];
   displays.clear();
   selectedDisplay.value = undefined;
-  const hadPermission = requested;
-  requested = false;
-  try { await clearOpening(); }
-  finally {
-    if (hadPermission) await client.unwatchPreviewViewer(connection.epoch, target, connection);
+  releasing.value = true;
+  const cleanup = clearOpening();
+  const stop = old?.controller && old.viewer
+    ? old.controller.connection.client.stopPreviewHelper(old.controller, old.viewer) : Promise.resolve();
+  const unwatch = old?.requested
+    ? client.unwatchPreviewViewer(connection.epoch, old.target, connection, old.viewer) : Promise.resolve();
+  removal = Promise.allSettled([cleanup, stop, unwatch]).then(([, , result]) => {
+    if (result.status === 'rejected') throw result.reason;
+  }).finally(() => {
+    removal = undefined;
+    releasing.value = false;
+  });
+  return removal;
+}
+
+function scheduleRefresh(p: Permission): void {
+  clearTimeout(refreshTimer);
+  if (!currentPermission(p) || !p.viewer) return;
+  refreshTimer = setTimeout(() => { void renew(p); }, 30_000);
+}
+
+function renew(p: Permission): Promise<boolean> {
+  p.renewal ??= renewViewer(p).finally(() => { p.renewal = undefined; });
+  return p.renewal;
+}
+
+async function renewViewer(p: Permission): Promise<boolean> {
+  const expected = p.viewer;
+  if (!expected || !currentPermission(p)) return false;
+  clearTimeout(refreshTimer);
+  try {
+    const result = await client.watchPreviewViewer(connection.epoch, p.target, expected,
+      () => currentPermission(p), connection);
+    if (!currentPermission(p)) return false;
+    viewer.value = result;
+    scheduleOffers(0);
+    scheduleRefresh(p);
+    return result.helperConnected;
+  } catch (error) {
+    if (hasPermission(p)) {
+      helperFailure.value = failure(error);
+      await release().catch(() => {});
+    }
+    return false;
   }
 }
 
-async function watchViewer(expected?: UUID): Promise<void> {
-  if (!current()) return;
-  requested = true;
-  if (!expected) busy.value = true;
+async function startHelper(p: Permission): Promise<void> {
+  const { controller, viewer: id } = p;
+  if (!controller || !id || !currentPermission(p) || helperAttempt) return;
+  clearTimeout(refreshTimer);
+  const attempt = new AbortController();
+  helperAttempt = attempt;
+  helperStarting.value = true;
+  helperFailure.value = '';
+  const operation = controller.connection.client;
+  const active = () => currentPermission(p) && helperAttempt === attempt && !attempt.signal.aborted;
   try {
-    const result = await client.watchPreviewViewer(connection.epoch, target, expected,
-      () => current() && requested, connection);
-    if (!current() || !requested) return;
-    viewer.value = result;
-    refreshTimer = setTimeout(() => { void watchViewer(result.id); }, 30_000);
-    if (!expected) await loadApps(result.id);
-    scheduleOffers(0);
+    try {
+      await operation.startPreviewHelper(controller, id, active);
+    } catch (error) {
+      if (!active() || !(error instanceof OperationError) || error.code !== 'authentication_required') throw error;
+      const locator = await operation.probePreviewHelper(controller, id, active);
+      if (!active()) return;
+      const proof = await readPreviewHelperProof(locator, attempt.signal);
+      if (!active()) return;
+      await operation.startPreviewHelper(controller, id, active, proof);
+    }
+    if (p.renewal) await p.renewal;
+    if (active() && !await renewViewer(p) && active()) {
+      helperFailure.value = 'ヘルパーの接続を確認できませんでした。';
+      await operation.stopPreviewHelper(controller, id).catch(() => {});
+    }
   } catch (error) {
-    if (current() && requested) {
-      feedback.value = failure(error);
+    if (!active()) return;
+    helperFailure.value = error instanceof DOMException && error.name === 'TimeoutError'
+      ? 'ブラウザーでPCを確認できませんでした。ローカルネットワークへのアクセス権限を確認してください。'
+      : failure(error);
+    if (error instanceof OperationError && ['preview_not_found', 'preview_changed', 'stale_connection'].includes(error.code)) {
+      await release().catch(() => {});
+    } else {
+      await operation.stopPreviewHelper(controller, id).catch(() => {});
+    }
+  } finally {
+    if (helperAttempt === attempt) {
+      helperAttempt = undefined;
+      helperStarting.value = false;
+      scheduleRefresh(p);
+    }
+  }
+}
+
+async function grant(manual = false): Promise<void> {
+  if (!current() || permission.value || removal) return;
+  const selection = { ...target, view_id: firstGrant ? target.view_id : crypto.randomUUID() };
+  firstGrant = false;
+  let controller: PreviewController | undefined;
+  if (!manual) {
+    try {
+      controller = props.captureController(selection.view_id);
+    } catch (error) {
+      helperFailure.value = failure(error);
+      return;
+    }
+    if (!controller) {
+      helperFailure.value = '操作元の接続を確認できませんでした。';
+      return;
+    }
+  }
+  const p: Permission = { target: selection, controller, manual, requested: false };
+  permission.value = p;
+  granting.value = true;
+  feedback.value = '';
+  helperFailure.value = '';
+  try {
+    const binding = controller?.remote
+      ? await controller.connection.client.bindPreviewHelper(controller, () => currentPermission(p)) : undefined;
+    if (!currentPermission(p)) return;
+    p.requested = true;
+    const selected = await client.watchPreviewViewer(connection.epoch, selection, undefined,
+      () => currentPermission(p), connection, binding);
+    if (!currentPermission(p)) return;
+    p.viewer = selected.id;
+    viewer.value = selected;
+    void loadApps(selected.id).catch(error => { if (watching(selected.id)) feedback.value = failure(error); });
+    scheduleOffers(0);
+    if (controller && !selected.helperConnected) await startHelper(p);
+    else scheduleRefresh(p);
+  } catch (error) {
+    if (hasPermission(p)) {
+      helperFailure.value = failure(error);
       await release().catch(() => {});
     }
   } finally {
-    if (!expected) busy.value = false;
+    if (permission.value === p) granting.value = false;
   }
 }
 
+function retryHelper(): void {
+  if (permitWaiting.value || helperStarting.value) return;
+  if (permission.value) void startHelper(permission.value);
+  else void grant();
+}
+
+async function manualHelper(): Promise<void> {
+  if (!current() || releasing.value) return;
+  try {
+    if (permission.value) await release();
+    if (current()) await grant(true);
+  } catch (error) {
+    if (current()) helperFailure.value = failure(error);
+  }
+}
+
+function checkManualHelper(): void {
+  const active = permission.value;
+  if (active?.manual) void renew(active);
+}
+
 async function revoke(): Promise<void> {
-  busy.value = true;
   feedback.value = '';
+  helperFailure.value = '';
   try { await release(); }
   catch (error) { if (current()) feedback.value = failure(error); }
-  finally { busy.value = false; }
+  await nextTick();
+  if (current() && props.visible) permissionAction.value?.focus();
 }
+
+watch(() => permission.value?.controller?.current(), ready => {
+  if (ready === false && current()) {
+    helperFailure.value = '操作元の接続が変わりました。もう一度接続してください。';
+    void release().catch(() => {});
+  }
+}, { flush: 'sync' });
 
 watch(() => props.visible, visible => {
   if (visible) {
@@ -352,16 +533,28 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="preview-view" aria-label="Webプレビューの表示許可">
+  <section class="preview-view" aria-label="Webプレビューの表示許可"
+    @keydown.stop @keyup.stop @copy.stop @cut.stop @paste.stop @wheel.stop>
     <div class="terminal-toolbar">
       <div class="terminal-heading">
         <strong>Webプレビュー</strong>
-        <small v-if="viewer" role="status">許可済み <code>{{ viewer.id }}</code> · {{ viewer.helperConnected ? 'ヘルパー接続中' : 'ヘルパー未接続' }}</small>
+        <small v-if="viewer" role="status">許可済み <code data-preview-viewer-id>{{ viewer.id }}</code> · {{ viewer.helperConnected ? 'ヘルパー接続中' : helperStarting ? 'ヘルパーを自動起動しています…' : 'ヘルパー未接続' }}</small>
         <small v-if="feedback" role="status">{{ feedback }}</small>
+        <small v-if="helperFailure" data-preview-helper-failure role="status">{{ helperFailure }}</small>
       </div>
-      <button v-if="viewer" :disabled="busy" @click="revoke">許可を取り消す</button>
-      <button v-else :disabled="busy" @click="watchViewer()">このペインでの表示を許可</button>
+      <button v-if="permission" ref="permissionAction" @click="revoke">許可を取り消す</button>
+      <button v-else ref="permissionAction" :disabled="permitWaiting" @click="grant()">このペインでの表示を許可</button>
+      <button v-if="helperFailure && !viewer?.helperConnected && !permission?.manual"
+        class="quiet" :disabled="permitWaiting || helperStarting" @click="retryHelper">ヘルパーの自動起動を再試行</button>
+      <button v-if="!permission?.manual && !viewer?.helperConnected"
+        class="quiet" :disabled="permitWaiting || helperStarting" @click="manualHelper">表示を許可して手動で接続</button>
       <button class="quiet" @click="emit('close')">閉じる</button>
+    </div>
+    <div v-if="manualOptions && !viewer?.helperConnected" class="preview-manual">
+      <p>このブラウザーを使うPCのsodactlで、現在のURLにログインしてから実行してください。</p>
+      <code data-preview-helper-login>{{ manualOptions.login }}</code>
+      <code data-preview-helper-command>{{ manualOptions.helper }}</code>
+      <button type="button" class="quiet" @click="checkManualHelper">接続を確認</button>
     </div>
     <template v-if="viewer">
       <form class="preview-register" @submit.prevent="registerApp">
@@ -373,7 +566,7 @@ onBeforeUnmount(() => {
       <ul v-if="apps.length" class="preview-apps" aria-label="登録済みアプリ">
         <li v-for="app in apps" :key="app.id">
           <span>{{ app.name }} · {{ app.port }}</span>
-          <button v-if="app.state === 'registered'" :disabled="!!opening || busy" @click="openApp(app)">開く</button>
+          <button v-if="app.state === 'registered'" :disabled="!viewer.helperConnected || !!opening || busy" @click="openApp(app)">開く</button>
           <span v-else>停止済み</span>
         </li>
       </ul>

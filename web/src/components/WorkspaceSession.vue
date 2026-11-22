@@ -45,6 +45,7 @@ const props = defineProps<{
   controlsBlocked?: boolean;
   workspace?: UUID | null;
   previewOperator?: (view: UUID) => PreviewController | undefined;
+  previewMachine?: UUID;
 }>();
 const emit = defineEmits<{
   phase: [phase: Phase];
@@ -261,6 +262,7 @@ watch(()=>[visibleKey.value,phase.value,...[...statuses].map(([pane,status])=>pa
 const running=computed(()=>ready.value&&current.value?.pane.content.kind==='terminal'&&status.value?.status==='running');
 interface PreviewOwner { connection: PreviewConnection; target: PreviewViewerTarget }
 const previews = shallowReactive(new Map<UUID, PreviewOwner>());
+const previewOpener = ref<HTMLButtonElement>();
 const canOpenPreview = computed(() => running.value && !!status.value?.run_id && typeof crypto.randomUUID === 'function');
 function openPreview(): void {
   const item = current.value, run = status.value?.run_id;
@@ -283,6 +285,12 @@ function previewController(owner: PreviewOwner, view: UUID): PreviewController |
   if (!currentPreview(owner)) return;
   if (remote) return props.previewOperator?.(view);
   return { connection: owner.connection, current: () => currentPreview(owner) };
+}
+async function closePreview(owner: PreviewOwner): Promise<void> {
+  previews.delete(owner.target.pane_id);
+  await nextTick();
+  if (selected.value === owner.target.pane_id && usable(previewOpener.value ?? null)) previewOpener.value?.focus();
+  else focusUI();
 }
 watch(() => [...previews.values()].filter(owner => !currentPreview(owner)), invalid => {
   for (const owner of invalid) previews.delete(owner.target.pane_id);
@@ -615,12 +623,12 @@ onBeforeUnmount(() => { void retire(); });
           <div class="pane-picker"><label for="tab-pane-select">このタブの入力先</label><select id="tab-pane-select" :value="selected" :disabled="!ready" @change="choose(($event.target as HTMLSelectElement).value,false)"><option v-for="(pane,index) in current.tab.panes" :key="pane.id" :value="pane.id">{{pane.label||`端末 ${index+1}`}} · {{pane.id.slice(0,8)}}</option></select></div>
           <p v-if="closeNeedsAppOwner" class="workspace-action-reason">アプリや追加ビューを含むため、閉じる操作は接続先の操舵室で行ってください。</p>
         </div>
-        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
+        <div v-if="current" class="terminal-toolbar"><div class="terminal-heading"><strong>{{title||paneCaption(current.pane)}}</strong><small>{{current.pane.content.kind==='terminal'?current.pane.content.cwd:current.workspace.cwd}} · {{statusLabel}}</small></div><template v-if="current.pane.content.kind==='terminal'"><button v-if="status?.status!=='running'" :disabled="!ready||pending||!status" @click="start">起動</button><button v-else :disabled="!ready||pending" @click="openModal('stop')">停止</button></template><button class="quiet" :disabled="!ready||pending" @click="zoom">{{current.tab.zoomed_pane_id?'分割表示に戻す':'拡大'}}</button><button ref="previewOpener" class="quiet" :disabled="!canOpenPreview||pending||modal!==null||managementOpen||(selected!==null&&previews.has(selected))" @click="openPreview">Webプレビュー</button><button :disabled="!running" @click="terminal?.fit()">サイズ調整</button><button :disabled="!status?.run_id||!terminal?.ready" @click="terminal?.selectAll()">全選択</button><button class="danger quiet" :disabled="!ready||pending||protectedWorkspace" :title="protectedWorkspace?(remote?'削除は接続先の操舵室で行ってください':'アプリと追加ビューを先に閉じてください'):undefined" @click="openModal('delete')">削除</button></div>
         <PreviewViewer v-for="owner in previews.values()" v-show="selected === owner.target.pane_id"
           :key="owner.target.view_id" :client="client" :connection="owner.connection" :target="owner.target"
-          :capture-controller="view => previewController(owner, view)"
+          :capture-controller="view => previewController(owner, view)" :machine="previewMachine"
           :visible="selected === owner.target.pane_id" :current="() => currentPreview(owner)"
-          @close="previews.delete(owner.target.pane_id)" />
+          @close="closePreview(owner)" />
         <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" :clipboard-images="!remote" @clipboard-image="clipboardImage" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
         <div v-else-if="workspaceUnavailable" class="empty" role="alert">選択したワークスペースを利用できません。一覧から選び直してください。</div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
