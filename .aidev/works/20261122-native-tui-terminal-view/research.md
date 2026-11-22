@@ -17,3 +17,5 @@
 既存の `crates/pty/src/linux/owned.rs` が `rustix::termios::tcgetwinsize` を使う。同じ固定依存に `tcgetattr`、`Termios::make_raw`、`tcsetattr` がある。起動前の属性を所有が始まる前に保存し、失敗時を含めて復元する。外側の実PTYの通常入力と寸法変更を試験する。対象側のPTYには入力とサイズを送らず、接続を閉じた後も別の接続が同じrunを使えることを試験する。行やANSIコードを書けたこととエミュレーターに見える画面が復元したことを分けて観測する。
 
 外側エミュレーターのカーソル表示の照合には、ルールを固定した `third_party/vte/src/ansi.rs` のprivate mode 25と `third_party/alacritty_terminal/src/term/mod.rs` のprivate mode報告が使える。問い合わせ未対応の外側端末も扱うため、応答を得た場合にだけハードウェアカーソルの表示状態を変更する。
+
+管理WSは受信で60秒の無通信期限を延長する。既存Vueの送信周期は20秒。閲覧中にサーバー発行の投影が来ない場合も、同じWSのPingで接続を保持できる（`crates/server/src/runtime/ws.rs` の受信ループ、`web/src/client.ts` のwelcome以降）。

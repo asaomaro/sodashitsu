@@ -2186,6 +2186,7 @@ dependencies = [
  "sodashitsu-schedules",
  "sodashitsu-tasks",
  "sodashitsu-terminal",
+ "sodashitsu-tui",
  "sodashitsu-work-inspection",
  "sodashitsu-workspace-files",
  "subtle",
@@ -2230,10 +2231,18 @@ dependencies = [
 name = "sodashitsu-tui"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "serde",
  "serde_json",
+ "sodashitsu-domain",
+ "sodashitsu-management-client",
  "sodashitsu-protocol",
  "sodashitsu-terminal",
+ "tokio",
+ "tokio-tungstenite",
  "unicode-width",
  "uuid",
 ]

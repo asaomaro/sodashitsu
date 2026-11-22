@@ -1,0 +1,520 @@
+//! Connect a single read-only viewer to the current management API.
+use futures_util::{
+    SinkExt, StreamExt,
+    stream::{SplitSink, SplitStream},
+};
+use http_body_util::{BodyExt, Empty};
+use hyper::{
+    Request, Response, StatusCode,
+    body::{Bytes, Incoming},
+    client::conn::http1,
+    header,
+    upgrade::Upgraded,
+};
+use hyper_util::rt::TokioIo;
+use serde::Deserialize;
+use serde_json::{json, value::RawValue};
+use sodashitsu_domain::SessionDocument;
+use sodashitsu_management_client::{PROTOCOL, accepted_upgrade};
+use sodashitsu_protocol::pane_invocation::{Target, parse_id};
+use std::{fmt, net::SocketAddr, time::Duration};
+use tokio::{net::TcpStream, time::timeout};
+use tokio_tungstenite::{
+    WebSocketStream,
+    tungstenite::{
+        Message, Utf8Bytes,
+        handshake::client::generate_key,
+        protocol::{Role, WebSocketConfig},
+    },
+};
+use uuid::Uuid;
+
+// Match the existing browser's pacing and stay within the server's 60s idle lease.
+pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
+const OPEN_DEADLINE: Duration = Duration::from_secs(10);
+const STATUS_BYTES: usize = 8192;
+const MESSAGE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
+type Socket = WebSocketStream<TokioIo<Upgraded>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Address,
+    Unauthorized,
+    PaneUnavailable,
+    Protocol,
+    Transport,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Address => f.write_str("expected a numeric loopback HTTP address with a port"),
+            Self::Unauthorized => f.write_str("authentication rejected"),
+            Self::PaneUnavailable => f.write_str("selected pane is unavailable or not running"),
+            Self::Protocol => f.write_str("invalid current management response"),
+            Self::Transport => f.write_str("management connection closed or unavailable"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub struct Endpoint(SocketAddr);
+
+impl Endpoint {
+    pub fn parse(value: &str) -> Result<Self, Error> {
+        let address = value.strip_prefix("http://").ok_or(Error::Address)?;
+        let address: SocketAddr = address
+            .strip_suffix('/')
+            .unwrap_or(address)
+            .parse()
+            .map_err(|_| Error::Address)?;
+        if !address.ip().is_loopback() || address.port() == 0 {
+            return Err(Error::Address);
+        }
+        Ok(Self(address))
+    }
+
+    pub fn address(&self) -> SocketAddr {
+        self.0
+    }
+
+    pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
+        // The normal soda login validates the exact credential before this call.
+        // Restrict the cookie alphabet here as well, regardless of the caller.
+        if session.len() != 43
+            || !session
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+        {
+            return Err(Error::Unauthorized);
+        }
+        timeout(OPEN_DEADLINE, self.open(pane, session))
+            .await
+            .map_err(|_| Error::Transport)?
+    }
+
+    async fn open(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
+        if pane.is_nil() {
+            return Err(Error::PaneUnavailable);
+        }
+        let owner = self.current_run(pane, session).await?;
+        let mut socket = self.socket(session).await?;
+        let welcome = read_text(&mut socket).await?;
+        let event: Welcome<'_> = decode(welcome.as_bytes())?;
+        if event.event != "welcome" || parse_id(event.connection_id).is_none() {
+            return Err(Error::Protocol);
+        }
+
+        send_json(&mut socket, json!({"id":1,"method":"state_read"})).await?;
+        let mut state = None;
+        let text = receive_reply(&mut socket, 1, &mut state).await?;
+        let doc = parse_document(response(&text, 1)?.get())?;
+        let workspace = workspace_for(&doc, pane).ok_or(Error::PaneUnavailable)?;
+        send_json(
+            &mut socket,
+            json!({
+                "id":2,"method":"pane_subscribe","params":{"pane_id":pane,"run_id":owner.run_id}
+            }),
+        )
+        .await?;
+        state = None;
+        let text = receive_reply(&mut socket, 2, &mut state).await?;
+        let subscribed: Subscribed = decode(response(&text, 2)?.get().as_bytes())?;
+        if !subscribed.subscribed
+            || state
+                .as_ref()
+                .is_some_and(|doc| workspace_for(doc, pane) != Some(workspace))
+        {
+            return Err(Error::PaneUnavailable);
+        }
+
+        let (sink, stream) = socket.split();
+        Ok(Connection {
+            target: owner,
+            workspace_id: workspace,
+            reader: Reader {
+                stream,
+                pane,
+                workspace,
+            },
+            writer: Writer {
+                sink,
+                target: owner,
+                acknowledged: None,
+            },
+        })
+    }
+
+    async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
+        let request = self
+            .request(&format!("/api/v1/panes/{pane}/status"), session)
+            .body(Empty::new())
+            .map_err(|_| Error::Protocol)?;
+        let response = self.send(request).await?;
+        match response.status() {
+            StatusCode::OK => {}
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(Error::Unauthorized),
+            StatusCode::NOT_FOUND => return Err(Error::PaneUnavailable),
+            _ => return Err(Error::Protocol),
+        }
+        let mut body = response.into_body();
+        let mut bytes = Vec::new();
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|_| Error::Transport)?;
+            let data = frame.into_data().map_err(|_| Error::Protocol)?;
+            if bytes.len() + data.len() > STATUS_BYTES {
+                return Err(Error::Protocol);
+            }
+            bytes.extend_from_slice(&data);
+        }
+        let status: Status<'_> = decode(&bytes)?;
+        if parse_id(status.pane_id) != Some(pane) || status._terminal.get() != "null" {
+            return Err(Error::Protocol);
+        }
+        if !matches!(status.status, PaneState::Running) {
+            return Err(Error::PaneUnavailable);
+        }
+        let run_id = status.run_id.and_then(parse_id).ok_or(Error::Protocol)?;
+        if status.pid.is_none_or(|value| value == 0) {
+            return Err(Error::Protocol);
+        }
+        Ok(Target {
+            pane_id: pane,
+            run_id,
+        })
+    }
+
+    async fn socket(&self, session: &str) -> Result<Socket, Error> {
+        let key = generate_key();
+        let request = self
+            .request("/api/v1/ws", session)
+            .header(header::ORIGIN, format!("http://{}", self.0))
+            .header(header::CONNECTION, "Upgrade")
+            .header(header::UPGRADE, "websocket")
+            .header(header::SEC_WEBSOCKET_VERSION, "13")
+            .header(header::SEC_WEBSOCKET_PROTOCOL, PROTOCOL)
+            .header(header::SEC_WEBSOCKET_KEY, &key)
+            .body(Empty::new())
+            .map_err(|_| Error::Protocol)?;
+        let response = self.send(request).await?;
+        if matches!(
+            response.status(),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            return Err(Error::Unauthorized);
+        }
+        if response.status() != StatusCode::SWITCHING_PROTOCOLS
+            || !accepted_upgrade(response.headers(), &key)
+        {
+            return Err(Error::Protocol);
+        }
+        let upgraded = hyper::upgrade::on(response)
+            .await
+            .map_err(|_| Error::Transport)?;
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(MESSAGE_BYTES))
+            .max_frame_size(Some(MESSAGE_BYTES));
+        Ok(
+            WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Client, Some(config))
+                .await,
+        )
+    }
+
+    fn request(&self, path: &str, session: &str) -> hyper::http::request::Builder {
+        Request::get(path)
+            .header(header::HOST, self.0.to_string())
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+    }
+
+    async fn send(&self, request: Request<Empty<Bytes>>) -> Result<Response<Incoming>, Error> {
+        let tcp = TcpStream::connect(self.0)
+            .await
+            .map_err(|_| Error::Transport)?;
+        let (mut sender, connection) = http1::handshake(TokioIo::new(tcp))
+            .await
+            .map_err(|_| Error::Transport)?;
+        tokio::spawn(async move {
+            let _ = connection.with_upgrades().await;
+        });
+        sender
+            .send_request(request)
+            .await
+            .map_err(|_| Error::Transport)
+    }
+}
+
+pub struct Connection {
+    pub target: Target,
+    pub workspace_id: Uuid,
+    pub reader: Reader,
+    pub writer: Writer,
+}
+
+pub struct Reader {
+    stream: SplitStream<Socket>,
+    pane: Uuid,
+    workspace: Uuid,
+}
+
+impl Reader {
+    /// The only published events are the original terminal frames. A state event
+    /// may revoke the selected pane even while the viewer is writing its last frame.
+    pub async fn next(&mut self) -> Result<Utf8Bytes, Error> {
+        loop {
+            let text = read_text(&mut self.stream).await?;
+            match kind(&text)? {
+                "terminal_begin" | "terminal_rows" | "terminal_commit" => return Ok(text),
+                "state_changed" => {
+                    let document = load_state(&text)?;
+                    if workspace_for(&document, self.pane) != Some(self.workspace) {
+                        return Err(Error::PaneUnavailable);
+                    }
+                }
+                _ => return Err(Error::Protocol),
+            }
+        }
+    }
+}
+
+pub struct Writer {
+    sink: SplitSink<Socket, Message>,
+    target: Target,
+    acknowledged: Option<u64>,
+}
+
+impl Writer {
+    pub async fn keepalive(&mut self) -> Result<(), Error> {
+        self.sink
+            .send(Message::Ping(Bytes::new()))
+            .await
+            .map_err(|_| Error::Transport)
+    }
+
+    pub async fn ack(&mut self, sequence: u64) -> Result<(), Error> {
+        if sequence == 0
+            || self
+                .acknowledged
+                .is_some_and(|previous| sequence <= previous)
+        {
+            return Err(Error::Protocol);
+        }
+        send_json(&mut self.sink, json!({
+            "id":0,"method":"pane_ack",
+            "params":{"pane_id":self.target.pane_id,"run_id":self.target.run_id,"sequence":sequence.to_string()}
+        })).await?;
+        self.acknowledged = Some(sequence);
+        Ok(())
+    }
+}
+
+fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, Error> {
+    serde_json::from_slice(bytes).map_err(|_| Error::Protocol)
+}
+
+async fn send_json(
+    sink: &mut (impl futures_util::Sink<Message> + Unpin),
+    value: serde_json::Value,
+) -> Result<(), Error> {
+    sink.send(Message::Text(value.to_string().into()))
+        .await
+        .map_err(|_| Error::Transport)
+}
+
+async fn read_text(
+    stream: &mut (
+             impl futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
+             + Unpin
+         ),
+) -> Result<Utf8Bytes, Error> {
+    loop {
+        match stream.next().await {
+            Some(Ok(Message::Text(text))) => return Ok(text),
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return Err(Error::Transport),
+            Some(Ok(_)) => return Err(Error::Protocol),
+        }
+    }
+}
+
+async fn receive_reply(
+    socket: &mut Socket,
+    expected: u32,
+    state: &mut Option<SessionDocument>,
+) -> Result<Utf8Bytes, Error> {
+    loop {
+        let text = read_text(socket).await?;
+        if kind(&text)? == "state_changed" {
+            *state = Some(load_state(&text)?);
+            continue;
+        }
+        response(&text, expected)?;
+        return Ok(text);
+    }
+}
+
+fn kind(text: &Utf8Bytes) -> Result<&str, Error> {
+    #[derive(Deserialize)]
+    struct Indicator<'a> {
+        #[serde(borrow)]
+        event: Option<&'a str>,
+    }
+    Ok(decode::<Indicator<'_>>(text.as_bytes())?
+        .event
+        .unwrap_or(""))
+}
+
+fn response(text: &Utf8Bytes, expected: u32) -> Result<&RawValue, Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Success<'a> {
+        id: u32,
+        #[serde(borrow)]
+        result: &'a RawValue,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Failure<'a> {
+        id: u32,
+        #[serde(borrow)]
+        error: Rejection<'a>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Rejection<'a> {
+        code: &'a str,
+    }
+
+    if let Ok(reply) = decode::<Success<'_>>(text.as_bytes()) {
+        return if reply.id == expected {
+            Ok(reply.result)
+        } else {
+            Err(Error::Protocol)
+        };
+    }
+    let reply: Failure<'_> = decode(text.as_bytes())?;
+    if reply.id != expected {
+        return Err(Error::Protocol);
+    }
+    Err(match reply.error.code {
+        "authentication_required" => Error::Unauthorized,
+        "not_found" | "run_changed" => Error::PaneUnavailable,
+        "capacity" | "observation_limit" | "unavailable" => Error::Transport,
+        _ => Error::Protocol,
+    })
+}
+
+fn load_state(text: &Utf8Bytes) -> Result<SessionDocument, Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct State<'a> {
+        event: &'a str,
+        #[serde(borrow)]
+        state: &'a RawValue,
+    }
+    let value: State<'_> = decode(text.as_bytes())?;
+    if value.event != "state_changed" {
+        return Err(Error::Protocol);
+    }
+    parse_document(value.state.get())
+}
+
+fn parse_document(raw: &str) -> Result<SessionDocument, Error> {
+    SessionDocument::parse(raw.as_bytes()).map_err(|_| Error::Protocol)
+}
+
+fn workspace_for(document: &SessionDocument, pane: Uuid) -> Option<Uuid> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|workspace| {
+            workspace.tabs.iter().any(|tab| {
+                tab.panes
+                    .iter()
+                    .any(|entry| entry.id == pane && entry.content.terminal().is_some())
+            })
+        })
+        .map(|workspace| workspace.id)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Welcome<'a> {
+    event: &'a str,
+    connection_id: &'a str,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Subscribed {
+    subscribed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PaneState {
+    Running,
+    NotRunning,
+    Exited,
+    Failed,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Status<'a> {
+    pane_id: &'a str,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    run_id: Option<&'a str>,
+    status: PaneState,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pid: Option<u32>,
+    #[serde(rename = "exit")]
+    _exit: &'a RawValue,
+    #[serde(rename = "terminal")]
+    _terminal: &'a RawValue,
+    #[serde(rename = "error")]
+    _error: &'a RawValue,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_accepts_only_a_numeric_loopback_origin_with_a_port() {
+        assert_eq!(
+            Endpoint::parse("http://[::1]:7315/").unwrap().address(),
+            "[::1]:7315".parse().unwrap()
+        );
+        assert!(Endpoint::parse("http://127.0.0.1:7315").is_ok());
+        for invalid in [
+            "http://localhost:7315",
+            "http://127.0.0.1:0",
+            "https://127.0.0.1:7315",
+            "http://192.0.2.1:7315",
+            "http://127.0.0.1:7315/path",
+            "http://127.0.0.1:7315/?a=b",
+            "http://127.0.0.1:7315//",
+            "http://user@127.0.0.1:7315",
+        ] {
+            assert!(matches!(Endpoint::parse(invalid), Err(Error::Address)));
+        }
+    }
+
+    #[test]
+    fn response_requires_the_current_request_and_does_not_print_peer_messages() {
+        let accepted = Utf8Bytes::from_static(r#"{"id":2,"result":{"subscribed":true}}"#);
+        assert_eq!(
+            response(&accepted, 2).unwrap().get(),
+            r#"{"subscribed":true}"#
+        );
+        assert!(matches!(response(&accepted, 3), Err(Error::Protocol)));
+        let rejected =
+            Utf8Bytes::from_static(r#"{"id":2,"error":{"code":"authentication_required"}}"#);
+        assert!(matches!(response(&rejected, 2), Err(Error::Unauthorized)));
+        let untrusted =
+            Utf8Bytes::from_static(r#"{"id":2,"error":{"code":"secret-supplied-by-peer"}}"#);
+        assert!(matches!(response(&untrusted, 2), Err(Error::Protocol)));
+    }
+}

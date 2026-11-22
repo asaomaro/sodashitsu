@@ -895,3 +895,306 @@ async fn current_ws_controls_keep_their_small_limit_when_raw_input_has_a_larger_
     let complete = f.server.shutdown().await.unwrap().complete;
     assert!(expected && complete);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_tui_transport_observes_live_pty_and_releases_only_its_authentication() {
+    native_tui_transport_case(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "traverses the real 60-second socket inactivity deadline"]
+async fn native_tui_transport_keeps_the_same_idle_run_past_the_lease() {
+    native_tui_transport_case(true).await;
+}
+
+async fn native_tui_transport_case(check_idle_lease: bool) {
+    use sodashitsu_tui::{
+        connection::{Connection, Endpoint, Error as ConnectionError},
+        projection::Projection,
+        screen::{CursorMode, Size, paint},
+    };
+
+    async fn next_frame(viewer: &mut Connection, projection: &mut Projection) -> (u64, String) {
+        tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                let frame = viewer.reader.next().await.unwrap();
+                if let Some(snapshot) = projection.receive(frame.as_bytes()).unwrap() {
+                    let painted = paint(
+                        snapshot,
+                        Size {
+                            columns: 132,
+                            rows: 44,
+                        },
+                        "viewer",
+                        CursorMode::Terminal,
+                    )
+                    .unwrap();
+                    break (snapshot.sequence(), painted);
+                }
+            }
+        })
+        .await
+        .expect("current terminal frame")
+    }
+
+    let f = Fixture::new().await;
+    let (pane, workspace, run) = f.create().await;
+    let pane_id = pane.parse().unwrap();
+    let endpoint = Endpoint::parse(&f.server.url()).unwrap();
+    assert!(matches!(
+        endpoint.connect(pane_id, &"A".repeat(43)).await,
+        Err(ConnectionError::Unauthorized)
+    ));
+    let mut operator = Stream::connect(&f).await;
+    operator.subscribe(&pane, &run).await;
+    operator.until("normal", "RED").await;
+
+    let response = f
+        .client
+        .post(format!("{}/api/v1/login", f.server.url()))
+        .json(&json!({"token": f.token}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let cookie = response.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let session = cookie.strip_prefix("soda_rust_session=").unwrap();
+    let mut viewer = endpoint.connect(pane_id, session).await.unwrap();
+    assert_eq!(viewer.workspace_id.to_string(), workspace);
+    assert_eq!(viewer.target.pane_id, pane_id);
+    assert_eq!(viewer.target.run_id.to_string(), run);
+
+    let mut projection = Projection::new(viewer.target);
+    let (first, display) = next_frame(&mut viewer, &mut projection).await;
+    assert!(display.contains("RED"), "{display:?}");
+    f.input(&operator, &run, &pane, b"C").await;
+    operator.until("normal", "COMPLETE").await;
+    // The actual producer will not start another transaction for this viewer
+    // while its first frame awaits acknowledgment.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), viewer.reader.next())
+            .await
+            .is_err()
+    );
+    viewer.writer.ack(first).await.unwrap();
+    assert_eq!(
+        viewer.writer.ack(first).await,
+        Err(ConnectionError::Protocol)
+    );
+    let (next, display) = next_frame(&mut viewer, &mut projection).await;
+    assert!(next > first);
+    assert!(display.contains("COMPLETE"));
+    viewer.writer.ack(next).await.unwrap();
+    if check_idle_lease {
+        let mut silent = endpoint.connect(pane_id, session).await.unwrap();
+        let mut silent_projection = Projection::new(silent.target);
+        let (silent_first, _) = next_frame(&mut silent, &mut silent_projection).await;
+        silent.writer.ack(silent_first).await.unwrap();
+        let before = tokio::time::Instant::now();
+        for _ in 0..3 {
+            tokio::time::sleep(sodashitsu_tui::connection::KEEPALIVE_INTERVAL).await;
+            viewer.writer.keepalive().await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(before.elapsed() > Duration::from_secs(60));
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(6), silent.reader.next())
+                .await
+                .unwrap(),
+            Err(ConnectionError::Transport)
+        ));
+        // The operator's deliberately idle connection has its own lease.
+        operator = Stream::connect(&f).await;
+        operator.subscribe(&pane, &run).await;
+        operator.until("normal", "COMPLETE").await;
+        f.input(&operator, &run, &pane, b"I").await;
+        let (after_idle, display) = next_frame(&mut viewer, &mut projection).await;
+        assert!(after_idle > next);
+        assert!(display.contains("INPUT_I"));
+        viewer.writer.ack(after_idle).await.unwrap();
+    }
+
+    let logout = f
+        .client
+        .post(format!("{}/api/v1/logout", f.server.url()))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), 200);
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(6), viewer.reader.next())
+            .await
+            .unwrap(),
+        Err(ConnectionError::Transport)
+    ));
+    f.input(&operator, &run, &pane, b"Q").await;
+    operator.until("normal", "INPUT_Q").await;
+    operator.socket.close(None).await.unwrap();
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_tui_transport_rejects_a_replaced_run_and_a_cut_subscription_reply() {
+    use axum::{Json, Router, extract::ws, routing::get};
+    use sodashitsu_tui::connection::{Endpoint, Error as ConnectionError};
+    use std::sync::{Arc, Mutex};
+    use tokio::{net::TcpListener, sync::Notify, time::timeout};
+
+    let fixture = Fixture::new().await;
+    let (pane, _, _) = fixture.create().await;
+    let pane_id = pane.parse().unwrap();
+    let operator = Stream::connect(&fixture).await;
+    for cut_reply in [false, true] {
+        let status: Value = fixture
+            .client
+            .get(format!(
+                "{}/api/v1/panes/{pane}/status",
+                fixture.server.url()
+            ))
+            .header("cookie", &fixture.cookie)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let old_run = status["run_id"].as_str().unwrap().to_owned();
+        let requested = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let transcript = Arc::new(Mutex::new(Vec::new()));
+        let subscription = Arc::new(Mutex::new(None));
+        let target = format!("ws://{}/api/v1/ws", fixture.server.address());
+        let origin = fixture.server.url();
+        let cookie = fixture.cookie.clone();
+
+        let app = Router::new().route(
+            &format!("/api/v1/panes/{pane}/status"),
+            get({
+                let requested = requested.clone();
+                let release = release.clone();
+                move || {
+                    let (requested, release, status) = (requested.clone(), release.clone(), status.clone());
+                    async move {
+                        requested.notify_one();
+                        release.notified().await;
+                        Json(status)
+                    }
+                }
+            }),
+        ).route("/api/v1/ws", get({
+            let transcript = transcript.clone();
+            let subscription = subscription.clone();
+            move |upgrade: ws::WebSocketUpgrade| {
+                let (target, origin, cookie) = (target.clone(), origin.clone(), cookie.clone());
+                let (transcript, subscription) = (transcript.clone(), subscription.clone());
+                async move {
+                    upgrade.protocols(["soda.v1"]).on_upgrade(move |mut browser| async move {
+                        let mut request = target.into_client_request().unwrap();
+                        for (key, value) in [("cookie", cookie), ("origin", origin), ("sec-websocket-protocol", "soda.v1".into())] {
+                            request.headers_mut().insert(key, value.parse().unwrap());
+                        }
+                        let (mut upstream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+                        loop {
+                            tokio::select! {
+                                frame = browser.recv() => {
+                                    let Some(Ok(ws::Message::Text(text))) = frame else { break; };
+                                    let packet: Value = serde_json::from_str(text.as_str()).unwrap();
+                                    transcript.lock().unwrap().push(packet);
+                                    if upstream.send(Message::Text(text.as_str().into())).await.is_err() { break; }
+                                }
+                                frame = upstream.next() => {
+                                    let Some(Ok(Message::Text(text))) = frame else { break; };
+                                    let packet: Value = serde_json::from_str(text.as_str()).unwrap();
+                                    if packet["id"] == 2 {
+                                        let accepted = packet["result"]["subscribed"] == true;
+                                        *subscription.lock().unwrap() = Some(accepted);
+                                        if cut_reply { break; }
+                                    }
+                                    if browser.send(ws::Message::Text(text.as_str().into())).await.is_err() { break; }
+                                }
+                            }
+                        }
+                    })
+                }
+            }
+        }));
+        let listen = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_origin = format!("http://{}", listen.local_addr().unwrap());
+        let proxy = tokio::spawn(async move {
+            let _ = axum::serve(listen, app).await;
+        });
+        let cookie = fixture
+            .cookie
+            .strip_prefix("soda_rust_session=")
+            .unwrap()
+            .to_owned();
+        let viewer = tokio::spawn(async move {
+            Endpoint::parse(&proxy_origin)
+                .unwrap()
+                .connect(pane_id, &cookie)
+                .await
+        });
+        timeout(Duration::from_secs(3), requested.notified())
+            .await
+            .unwrap();
+
+        if !cut_reply {
+            assert_eq!(
+                fixture
+                    .post(
+                        &operator.connection,
+                        &old_run,
+                        &pane,
+                        "stop",
+                        Vec::new(),
+                        None
+                    )
+                    .await
+                    .status(),
+                200
+            );
+            let started = fixture
+                .client
+                .post(format!(
+                    "{}/api/v1/panes/{pane}/start",
+                    fixture.server.url()
+                ))
+                .header("cookie", &fixture.cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(started.status(), 200);
+            let new_status: Value = started.json().await.unwrap();
+            assert_ne!(new_status["run_id"], old_run);
+        }
+        release.notify_one();
+        let result = timeout(Duration::from_secs(5), viewer)
+            .await
+            .unwrap()
+            .unwrap();
+        let expected = if cut_reply {
+            ConnectionError::Transport
+        } else {
+            ConnectionError::PaneUnavailable
+        };
+        assert_eq!(
+            result.err(),
+            Some(expected),
+            "cut subscribe reply: {cut_reply}"
+        );
+        assert_eq!(*subscription.lock().unwrap(), Some(cut_reply));
+        let requests = transcript.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0]["method"], "state_read");
+        assert_eq!(requests[1]["method"], "pane_subscribe");
+        assert_eq!(requests[1]["params"]["run_id"], old_run);
+        proxy.abort();
+    }
+    assert!(fixture.server.shutdown().await.unwrap().complete);
+}
