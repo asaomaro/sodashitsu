@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -218,6 +218,10 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
     };
     use std::io::IsTerminal;
 
+    let (interactive, options) = match options {
+        [flag, rest @ ..] if flag == "--input" => (true, rest),
+        _ => (false, options),
+    };
     let (url, pane) = match options {
         [url_flag, url, pane_flag, pane] if url_flag == "--url" && pane_flag == "--pane" => {
             (url, pane)
@@ -255,7 +259,7 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         eprintln!("terminal viewer runtime unavailable");
         return ExitCode::from(1);
     };
-    match runtime.block_on(view::run(&endpoint, pane, session.expose())) {
+    match runtime.block_on(view::run(&endpoint, pane, session.expose(), interactive)) {
         Ok(reason) => {
             eprintln!("{reason}");
             ExitCode::SUCCESS
@@ -271,7 +275,8 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
             match error {
                 ViewError::NotTerminal
                 | ViewError::TerminalBusy
-                | ViewError::AlternateUnavailable => ExitCode::from(2),
+                | ViewError::AlternateUnavailable
+                | ViewError::PasteUnavailable => ExitCode::from(2),
                 ViewError::Connection(ConnectionError::Unauthorized) => ExitCode::from(3),
                 _ => ExitCode::from(1),
             }

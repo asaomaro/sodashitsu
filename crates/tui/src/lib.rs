@@ -4,6 +4,8 @@
 pub mod connection;
 #[cfg(target_os = "linux")]
 mod input;
+#[cfg(target_os = "linux")]
+mod interactive;
 pub mod projection;
 pub mod screen;
 #[cfg(target_os = "linux")]

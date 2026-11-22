@@ -1,5 +1,8 @@
 //! Own only the outer Linux terminal and restore the modes that the viewer changes.
-use crate::screen::{CursorMode, Size};
+use crate::{
+    input::{Action, Decoder},
+    screen::{CursorMode, Size},
+};
 use rustix::{
     fs::{Mode, OFlags, fstat, open},
     process::getpgrp,
@@ -13,16 +16,19 @@ use std::{
 use tokio::time::{Instant, timeout, timeout_at};
 
 const MODE_QUERY_BYTES: &[u8] = b"\x1b[?25$p\x1b[?1049$p";
+const INPUT_MODE_QUERY_BYTES: &[u8] = b"\x1b[?25$p\x1b[?1049$p\x1b[?2004$p";
 const MODE_QUERY_TIME: Duration = Duration::from_millis(200);
 const WRITE_TIME: Duration = Duration::from_millis(2200);
 const RESTORE_TIME: Duration = Duration::from_millis(250);
 const ALTERNATE: &[u8] = b"\x1b[?1049h";
+const ALTERNATE_AND_PASTE: &[u8] = b"\x1b[?1049h\x1b[?2004h";
 
 pub(crate) struct Terminal {
     fd: ReadyFd,
     original: Termios,
     raw: bool,
     alternate: bool,
+    paste_owned: bool,
     cursor_visible: Option<bool>,
 }
 
@@ -30,6 +36,7 @@ pub(crate) enum Entered {
     Quit,
     AlreadyAlternate,
     AlternateUnavailable,
+    PasteUnavailable,
     Viewer(CursorMode),
 }
 
@@ -60,16 +67,22 @@ impl Terminal {
             original,
             raw: false,
             alternate: false,
+            paste_owned: false,
             cursor_visible: None,
         })
     }
 
-    pub(crate) async fn enter(&mut self, prefixed: &mut bool) -> io::Result<Entered> {
+    pub(crate) async fn enter(
+        &mut self,
+        prefixed: &mut bool,
+        decoder: Option<&mut Decoder>,
+    ) -> io::Result<Entered> {
         let mut raw = self.original.clone();
         raw.make_raw();
         tcsetattr(self.fd.get_ref(), OptionalActions::Now, &raw)?;
         self.raw = true;
-        let Some(modes) = self.query_modes(prefixed).await? else {
+        let interactive = decoder.is_some();
+        let Some(modes) = self.query_modes(prefixed, decoder).await? else {
             return Ok(Entered::Quit);
         };
         match modes.alternate {
@@ -79,6 +92,9 @@ impl Terminal {
             Some(ModeState::PermanentlyReset) => return Ok(Entered::AlternateUnavailable),
             _ => {}
         }
+        if interactive && modes.paste == Some(ModeState::PermanentlyReset) {
+            return Ok(Entered::PasteUnavailable);
+        }
         self.cursor_visible = match modes.cursor {
             Some(ModeState::Set) => Some(true),
             Some(ModeState::Reset) => Some(false),
@@ -86,7 +102,17 @@ impl Terminal {
         };
         // A completed portion of a write already belongs to this viewer.
         self.alternate = true;
-        self.write(ALTERNATE).await?;
+        self.paste_owned = interactive
+            && !matches!(
+                modes.paste,
+                Some(ModeState::Set | ModeState::PermanentlySet)
+            );
+        self.write(if self.paste_owned {
+            ALTERNATE_AND_PASTE
+        } else {
+            ALTERNATE
+        })
+        .await?;
         Ok(Entered::Viewer(if self.cursor_visible.is_some() {
             CursorMode::Terminal
         } else {
@@ -109,8 +135,18 @@ impl Terminal {
         })
     }
 
-    async fn query_modes(&self, prefixed: &mut bool) -> io::Result<Option<Modes>> {
-        timeout(MODE_QUERY_TIME, self.write_all(MODE_QUERY_BYTES))
+    async fn query_modes(
+        &self,
+        prefixed: &mut bool,
+        mut decoder: Option<&mut Decoder>,
+    ) -> io::Result<Option<Modes>> {
+        let interactive = decoder.is_some();
+        let query = if interactive {
+            INPUT_MODE_QUERY_BYTES
+        } else {
+            MODE_QUERY_BYTES
+        };
+        timeout(MODE_QUERY_TIME, self.write_all(query))
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
         let deadline = Instant::now() + MODE_QUERY_TIME;
@@ -118,16 +154,23 @@ impl Terminal {
         let mut modes = Modes::default();
         let mut bytes = [0; 128];
         loop {
-            let Ok(length) = timeout_at(deadline, read(&self.fd, &mut bytes)).await else {
+            let Ok(length) = timeout_at(deadline, self.read_input(&mut bytes)).await else {
                 return Ok(Some(modes));
             };
             let length = length?;
-            if length == 0 {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-            }
+            let now = Instant::now();
             for &byte in &bytes[..length] {
+                if let Some(decoder) = decoder.as_deref_mut() {
+                    let pasted = decoder.pasting();
+                    if decoder.feed(&[byte], false, now).contains(&Action::Quit) {
+                        return Ok(None);
+                    }
+                    if pasted || decoder.pasting() {
+                        continue;
+                    }
+                }
                 let (part_of_reply, reply) = scan.push(byte);
-                if !part_of_reply && quit_key(prefixed, byte) {
+                if !interactive && !part_of_reply && quit_key(prefixed, byte) {
                     return Ok(None);
                 }
                 match reply {
@@ -137,10 +180,16 @@ impl Terminal {
                     Some(Reply::Alternate(value)) => {
                         modes.alternate.get_or_insert(value);
                     }
+                    Some(Reply::Paste(value)) => {
+                        modes.paste.get_or_insert(value);
+                    }
                     None => {}
                 }
             }
-            if modes.cursor.is_some() && modes.alternate.is_some() {
+            if modes.cursor.is_some()
+                && modes.alternate.is_some()
+                && (!interactive || modes.paste.is_some())
+            {
                 return Ok(Some(modes));
             }
             tokio::task::yield_now().await;
@@ -150,10 +199,7 @@ impl Terminal {
     pub(crate) async fn quit(&self, prefixed: &mut bool) -> io::Result<()> {
         let mut input = [0; 256];
         loop {
-            let read = read(&self.fd, &mut input).await?;
-            if read == 0 {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-            }
+            let read = self.read_input(&mut input).await?;
             for &byte in &input[..read] {
                 if quit_key(prefixed, byte) {
                     return Ok(());
@@ -161,6 +207,19 @@ impl Terminal {
             }
             tokio::task::yield_now().await;
         }
+    }
+
+    pub(crate) async fn read_input(&self, bytes: &mut [u8]) -> io::Result<usize> {
+        let length = read(&self.fd, bytes).await?;
+        if length == 0 {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+        Ok(length)
+    }
+
+    pub(crate) fn pending_input(&self) -> io::Result<usize> {
+        usize::try_from(rustix::io::ioctl_fionread(self.fd.get_ref())?)
+            .map_err(|_| io::Error::other("terminal input count is out of range"))
     }
 
     pub(crate) async fn write(&self, data: &[u8]) -> io::Result<()> {
@@ -185,12 +244,13 @@ impl Terminal {
 
     pub(crate) async fn restore(&mut self) -> io::Result<()> {
         let screen = if self.alternate {
-            let result = timeout(RESTORE_TIME, self.write_all(self.restore_sequence()))
+            let result = timeout(RESTORE_TIME, self.write_all(&self.restore_sequence()))
                 .await
                 .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))
                 .and_then(|result| result);
             if result.is_ok() {
                 self.alternate = false;
+                self.paste_owned = false;
             }
             result
         } else {
@@ -200,12 +260,16 @@ impl Terminal {
         screen.and(attributes)
     }
 
-    fn restore_sequence(&self) -> &'static [u8] {
-        match self.cursor_visible {
-            Some(true) => b"\x1b[0m\x1b[?1049l\x1b[?25h",
-            Some(false) => b"\x1b[0m\x1b[?1049l\x1b[?25l",
-            None => b"\x1b[0m\x1b[?1049l",
+    fn restore_sequence(&self) -> Vec<u8> {
+        let mut output = Vec::with_capacity(32);
+        if self.paste_owned {
+            output.extend_from_slice(b"\x1b[?2004l");
         }
+        output.extend_from_slice(b"\x1b[0m\x1b[?1049l");
+        if let Some(visible) = self.cursor_visible {
+            output.extend_from_slice(if visible { b"\x1b[?25h" } else { b"\x1b[?25l" });
+        }
+        output
     }
 
     fn restore_attributes(&mut self) -> io::Result<()> {
@@ -231,7 +295,7 @@ async fn read(fd: &ReadyFd, bytes: &mut [u8]) -> io::Result<usize> {
 impl Drop for Terminal {
     fn drop(&mut self) {
         if self.alternate {
-            let _ = rustix::io::write(self.fd.get_ref(), self.restore_sequence());
+            let _ = rustix::io::write(self.fd.get_ref(), &self.restore_sequence());
         }
         let _ = self.restore_attributes();
     }
@@ -241,6 +305,7 @@ impl Drop for Terminal {
 struct Modes {
     cursor: Option<ModeState>,
     alternate: Option<ModeState>,
+    paste: Option<ModeState>,
 }
 
 fn quit_key(prefixed: &mut bool, byte: u8) -> bool {
@@ -251,14 +316,15 @@ fn quit_key(prefixed: &mut bool, byte: u8) -> bool {
 
 #[derive(Default)]
 struct ModeReply {
-    matched: [usize; 2],
-    values: [u8; 2],
+    matched: [usize; 3],
+    values: [u8; 3],
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Reply {
     Cursor(ModeState),
     Alternate(ModeState),
+    Paste(ModeState),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,7 +339,11 @@ enum ModeState {
 impl ModeReply {
     fn push(&mut self, byte: u8) -> (bool, Option<Reply>) {
         let mut part_of_reply = false;
-        let patterns = [b"\x1b[?25;#$y".as_slice(), b"\x1b[?1049;#$y".as_slice()];
+        let patterns = [
+            b"\x1b[?25;#$y".as_slice(),
+            b"\x1b[?1049;#$y".as_slice(),
+            b"\x1b[?2004;#$y".as_slice(),
+        ];
         for (index, (offset, reply)) in self.matched.iter_mut().zip(patterns).enumerate() {
             let advanced = if reply[*offset] == b'#' {
                 self.values[index] = byte;
@@ -295,13 +365,13 @@ impl ModeReply {
                     b'4' => ModeState::PermanentlyReset,
                     _ => ModeState::Unsupported,
                 };
-                self.matched = [0; 2];
+                self.matched = [0; 3];
                 return (
                     true,
-                    Some(if index == 0 {
-                        Reply::Cursor(value)
-                    } else {
-                        Reply::Alternate(value)
+                    Some(match index {
+                        0 => Reply::Cursor(value),
+                        1 => Reply::Alternate(value),
+                        _ => Reply::Paste(value),
                     }),
                 );
             }
@@ -329,10 +399,11 @@ mod tests {
             original,
             raw: false,
             alternate: false,
+            paste_owned: false,
             cursor_visible: None,
         };
         assert!(matches!(
-            terminal.enter(&mut false).await.unwrap(),
+            terminal.enter(&mut false, None).await.unwrap(),
             Entered::Viewer(CursorMode::Cell)
         ));
         tcflow(terminal.fd.get_ref(), Action::OOff).unwrap();

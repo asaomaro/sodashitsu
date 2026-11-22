@@ -1,10 +1,10 @@
 //! Decode the outer TTY before routing any bytes to the selected pane.
 
+use crate::connection::INPUT_REQUEST_BYTES as REQUEST_BYTES;
 use sodashitsu_terminal::render::InputModes;
 use std::time::Duration;
 use tokio::time::Instant;
 
-pub(crate) const REQUEST_BYTES: usize = 8192;
 const BEGIN_PASTE: &[u8] = b"\x1b[200~";
 const END_PASTE: &[u8] = b"\x1b[201~";
 const ESC: u8 = 0x1b;
@@ -91,6 +91,10 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
+    pub(crate) fn pasting(&self) -> bool {
+        self.paste.is_some()
+    }
+
     pub(crate) fn deadline(&self) -> Option<Instant> {
         self.pending_until
     }

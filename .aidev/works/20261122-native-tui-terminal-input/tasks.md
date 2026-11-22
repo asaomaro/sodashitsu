@@ -12,7 +12,7 @@
       AC: AC1, AC2, AC3, AC4
       点検: taskcheck。固定runと正規base64url、要求IDとaccepted_bytes、ACKと入力応答の多重化を照合する。切断・run不整合・同じ返信の再着で不成立となることを確認し、操作ループに終了・失効の結果を返す。
 
-- [ ] T3 · 操作用コマンドにTTY・現在の投影・入力のキューを結線する
+- [x] T3 · 操作用コマンドにTTY・現在の投影・入力のキューを結線する
       対象: `crates/tui/src/{tty,view}.rs` と `crates/server/src/bin/soda.rs`
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4, AC-I1

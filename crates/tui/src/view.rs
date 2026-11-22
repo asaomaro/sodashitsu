@@ -1,6 +1,7 @@
-//! Run one read-only view until its owner stops it or the selected run is gone.
+//! Run a terminal view until its owner stops it or the selected run is gone.
 use crate::{
-    connection::{self, Endpoint, KEEPALIVE_INTERVAL, Reader, Writer},
+    connection::{self, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader, Writer},
+    interactive::Interactive,
     projection::{self, Projection},
     screen::{CursorMode, paint},
     tty::{Entered, Terminal},
@@ -38,10 +39,12 @@ pub enum Error {
     NotTerminal,
     TerminalBusy,
     AlternateUnavailable,
+    PasteUnavailable,
     TerminalIo,
     Connection(connection::Error),
     Projection(projection::Error),
     ProjectionTimeout,
+    InputTimeout,
     PaneFailed,
 }
 
@@ -53,10 +56,14 @@ impl fmt::Display for Error {
             Self::AlternateUnavailable => {
                 f.write_str("outer terminal alternate screen cannot be enabled")
             }
+            Self::PasteUnavailable => {
+                f.write_str("outer terminal bracketed paste cannot be enabled")
+            }
             Self::TerminalIo => f.write_str("outer terminal I/O failed"),
             Self::Connection(error) => error.fmt(f),
             Self::Projection(error) => error.fmt(f),
             Self::ProjectionTimeout => f.write_str("terminal projection did not finish"),
+            Self::InputTimeout => f.write_str("pane input response timed out"),
             Self::PaneFailed => f.write_str("selected pane's run failed"),
         }
     }
@@ -99,7 +106,12 @@ impl Stop {
     }
 }
 
-pub async fn run(endpoint: &Endpoint, pane: Uuid, session: &str) -> Result<Exit, Error> {
+pub async fn run(
+    endpoint: &Endpoint,
+    pane: Uuid,
+    session: &str,
+    interactive: bool,
+) -> Result<Exit, Error> {
     let mut terminal = Terminal::open().map_err(|_| Error::NotTerminal)?;
     let mut stop = Stop::new()?;
     let resize = signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?;
@@ -109,19 +121,28 @@ pub async fn run(endpoint: &Endpoint, pane: Uuid, session: &str) -> Result<Exit,
         connection = endpoint.connect(pane, session) => connection?,
     };
     let mut quit_prefix = false;
+    let mut input = interactive.then(Interactive::new);
     let entered = tokio::select! {
         biased;
         _ = stop.wait() => None,
-        mode = terminal.enter(&mut quit_prefix) => Some(mode.map_err(|_| Error::TerminalIo)),
+        mode = terminal.enter(&mut quit_prefix, input.as_mut().map(|input| &mut input.decoder)) => {
+            Some(mode.map_err(|_| Error::TerminalIo))
+        },
     };
     let pane_id = pane.simple().to_string();
-    let heading = format!("Sodashitsu {} / {}", endpoint.address(), &pane_id[..8]);
+    let heading = format!(
+        "Sodashitsu {} / {} / {}",
+        endpoint.address(),
+        &pane_id[..8],
+        if interactive { "input" } else { "view" }
+    );
     let result = match entered {
         None => Ok(Exit::Signal),
         Some(Err(error)) => Err(error),
         Some(Ok(Entered::Quit)) => Ok(Exit::Quit),
         Some(Ok(Entered::AlreadyAlternate)) => Err(Error::TerminalBusy),
         Some(Ok(Entered::AlternateUnavailable)) => Err(Error::AlternateUnavailable),
+        Some(Ok(Entered::PasteUnavailable)) => Err(Error::PasteUnavailable),
         Some(Ok(Entered::Viewer(mode))) => {
             Viewer {
                 controls: Controls {
@@ -130,6 +151,8 @@ pub async fn run(endpoint: &Endpoint, pane: Uuid, session: &str) -> Result<Exit,
                     stop,
                     quit_prefix,
                     queued: None,
+                    held_reply: None,
+                    input,
                 },
                 writer: connection.writer,
                 target: connection.target,
@@ -164,12 +187,34 @@ struct Controls<'a> {
     stop: Stop,
     quit_prefix: bool,
     queued: Option<Utf8Bytes>,
+    held_reply: Option<Utf8Bytes>,
+    input: Option<Interactive>,
 }
 
 enum Event {
-    Frame(Utf8Bytes),
+    Socket(IncomingFrame),
+    Outer(Outer),
     Resize,
     KeepAlive,
+    SendInput,
+}
+
+enum Outer {
+    Bytes(Vec<u8>),
+    DecodeTimeout,
+    Quit,
+}
+
+enum Wait<T> {
+    Done(T),
+    Exit(Exit),
+}
+
+#[derive(Clone, Copy)]
+enum During {
+    Projection,
+    Other,
+    InputSend,
 }
 
 impl Viewer<'_> {
@@ -178,26 +223,34 @@ impl Viewer<'_> {
         let mut deadline = Some(Instant::now() + PROJECTION_TIME);
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut other_first = false;
         loop {
+            let input = self.controls.input.as_ref();
+            let reply_by = input.and_then(Interactive::reply_by);
+            let send_at = input.and_then(Interactive::send_at);
+            let local_repaint = input.is_some_and(Interactive::repaint_needed);
             let event = tokio::select! {
                 biased;
                 _ = self.controls.stop.wait() => return Ok(Exit::Signal),
-                quit = self.controls.terminal.quit(&mut self.controls.quit_prefix) => {
-                    quit.map_err(|_| Error::TerminalIo)?;
-                    return Ok(Exit::Quit);
-                }
                 _ = expiry(deadline) => return Err(Error::ProjectionTimeout),
-                frame = async {
+                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                outer = keyboard(self.controls.terminal, &mut self.controls.quit_prefix, input, other_first) => {
+                    Event::Outer(outer?)
+                }
+                message = async {
                     match self.controls.queued.take() {
-                        Some(frame) => Ok(frame),
-                        None => self.controls.reader.next().await,
+                        Some(frame) => Ok(IncomingFrame::Terminal(frame)),
+                        None => self.controls.reader.next_frame().await,
                     }
-                } => Event::Frame(frame?),
+                } => Event::Socket(message?),
+                _ = expiry(send_at) => Event::SendInput,
                 _ = heartbeat.tick() => Event::KeepAlive,
                 _ = self.resize.recv() => Event::Resize,
+                _ = async {}, if local_repaint => Event::Resize,
             };
+            other_first = matches!(event, Event::Outer(_));
             match event {
-                Event::Frame(frame) => {
+                Event::Socket(IncomingFrame::Terminal(frame)) => {
                     check_deadline(deadline)?;
                     let already_pending = projection.has_pending();
                     let Some(snapshot) = projection.receive(frame.as_bytes())? else {
@@ -209,11 +262,22 @@ impl Viewer<'_> {
                     let bytes = self.paint(snapshot)?;
                     check_deadline(deadline)?;
                     deadline = None;
-                    if let Some(exit) = self.controls.write_frame(bytes.as_bytes(), false).await? {
+                    if let Wait::Exit(exit) = self
+                        .controls
+                        .write_frame(bytes.as_bytes(), During::Projection)
+                        .await?
+                    {
                         return Ok(exit);
                     }
+                    if let Some(input) = self.controls.input.as_mut() {
+                        input.repainted();
+                    }
                     let send = self.writer.ack(snapshot.sequence());
-                    if let Some(exit) = self.controls.wait(send_with_deadline(send), true).await? {
+                    if let Wait::Exit(exit) = self
+                        .controls
+                        .wait(send_with_deadline(send), During::Other)
+                        .await?
+                    {
                         return Ok(exit);
                     }
                     if snapshot.failed() {
@@ -222,20 +286,71 @@ impl Viewer<'_> {
                     if snapshot.finished() {
                         return Ok(Exit::PaneEnded);
                     }
+                    if let Some(input) = self.controls.input.as_mut() {
+                        let pending = if input.is_ready() {
+                            0
+                        } else {
+                            // The socket can make progress during continuous TTY
+                            // input. Fence bytes already queued before enabling it.
+                            self.controls
+                                .terminal
+                                .pending_input()
+                                .map_err(|_| Error::TerminalIo)?
+                        };
+                        input.ready(snapshot.input_modes(), pending);
+                    }
+                }
+                Event::Socket(IncomingFrame::Reply(text)) => self.controls.accept_reply(&text)?,
+                Event::Outer(event) => {
+                    if self.controls.handle_outer(event) {
+                        return Ok(Exit::Quit);
+                    }
+                }
+                Event::SendInput => {
+                    let Some(bytes) = self.controls.input.as_mut().and_then(Interactive::take)
+                    else {
+                        continue;
+                    };
+                    let send = self.writer.input(&bytes);
+                    let pending = match self
+                        .controls
+                        .wait(send_with_deadline(send), During::InputSend)
+                        .await?
+                    {
+                        Wait::Done(pending) => pending,
+                        Wait::Exit(exit) => return Ok(exit),
+                    };
+                    self.controls
+                        .input
+                        .as_mut()
+                        .expect("an input was queued")
+                        .sent(pending);
+                    if let Some(text) = self.controls.held_reply.take() {
+                        self.controls.accept_reply(&text)?;
+                    }
                 }
                 Event::Resize => {
                     if let Some(snapshot) = projection.current() {
                         let bytes = self.paint(snapshot)?;
-                        if let Some(exit) =
-                            self.controls.write_frame(bytes.as_bytes(), true).await?
+                        if let Wait::Exit(exit) = self
+                            .controls
+                            .write_frame(bytes.as_bytes(), During::Other)
+                            .await?
                         {
                             return Ok(exit);
                         }
                     }
+                    if let Some(input) = self.controls.input.as_mut() {
+                        input.repainted();
+                    }
                 }
                 Event::KeepAlive => {
                     let send = self.writer.keepalive();
-                    if let Some(exit) = self.controls.wait(send_with_deadline(send), true).await? {
+                    if let Wait::Exit(exit) = self
+                        .controls
+                        .wait(send_with_deadline(send), During::Other)
+                        .await?
+                    {
                         return Ok(exit);
                     }
                 }
@@ -249,62 +364,115 @@ impl Viewer<'_> {
             .terminal
             .size()
             .map_err(|_| Error::TerminalIo)?;
-        Ok(paint(snapshot, size, &self.heading, self.cursor_mode)?)
+        let heading;
+        let text = if let Some(notice) = self.controls.input.as_ref().and_then(Interactive::notice)
+        {
+            heading = format!("{notice} / {}", self.heading);
+            &heading
+        } else {
+            &self.heading
+        };
+        Ok(paint(snapshot, size, text, self.cursor_mode)?)
     }
 }
 
 impl Controls<'_> {
-    async fn write_frame(
-        &mut self,
-        bytes: &[u8],
-        can_receive: bool,
-    ) -> Result<Option<Exit>, Error> {
+    async fn write_frame(&mut self, bytes: &[u8], during: During) -> Result<Wait<()>, Error> {
         let terminal = self.terminal;
         self.wait(
             async { terminal.write(bytes).await.map_err(|_| Error::TerminalIo) },
-            can_receive,
+            during,
         )
         .await
     }
 
-    async fn wait(
+    fn handle_outer(&mut self, event: Outer) -> bool {
+        match event {
+            Outer::Quit => true,
+            Outer::Bytes(bytes) => self.input.as_mut().is_some_and(|input| input.read(&bytes)),
+            Outer::DecodeTimeout => self.input.as_mut().is_some_and(Interactive::expire),
+        }
+    }
+
+    fn accept_reply(&mut self, text: &Utf8Bytes) -> Result<(), Error> {
+        self.input
+            .as_mut()
+            .ok_or(connection::Error::Protocol)?
+            .accept(text)
+    }
+
+    async fn wait<T>(
         &mut self,
-        effect: impl Future<Output = Result<(), Error>>,
-        can_receive: bool,
-    ) -> Result<Option<Exit>, Error> {
+        effect: impl Future<Output = Result<T, Error>>,
+        during: During,
+    ) -> Result<Wait<T>, Error> {
         tokio::pin!(effect);
+        let mut other_first = false;
         loop {
+            let reply_by = self.input.as_ref().and_then(Interactive::reply_by);
             tokio::select! {
                 biased;
-                _ = self.stop.wait() => return Ok(Some(Exit::Signal)),
-                quit = self.terminal.quit(&mut self.quit_prefix) => {
-                    quit.map_err(|_| Error::TerminalIo)?;
-                    return Ok(Some(Exit::Quit));
-                }
-                frame = self.reader.next(), if self.queued.is_none() => {
-                    let frame = frame?;
-                    if !can_receive {
-                        // The server sends one transaction at a time per viewer.
-                        return Err(projection::Error::Invalid.into());
+                _ = self.stop.wait() => return Ok(Wait::Exit(Exit::Signal)),
+                _ = expiry(reply_by) => return Err(Error::InputTimeout),
+                outer = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_ref(), other_first) => {
+                    if self.handle_outer(outer?) {
+                        return Ok(Wait::Exit(Exit::Quit));
                     }
-                    self.queued = Some(frame);
+                    other_first = true;
                 }
-                result = &mut effect => {
-                    result?;
-                    return Ok(None);
+                frame = self.reader.next_frame(), if self.queued.is_none() => {
+                    other_first = false;
+                    match frame? {
+                        IncomingFrame::Terminal(_) if matches!(during, During::Projection) => {
+                            return Err(projection::Error::Invalid.into());
+                        }
+                        IncomingFrame::Terminal(frame) => self.queued = Some(frame),
+                        IncomingFrame::Reply(text) if matches!(during, During::InputSend) && self.held_reply.is_none() => {
+                            self.held_reply = Some(text);
+                        }
+                        IncomingFrame::Reply(text) => self.accept_reply(&text)?,
+                    }
                 }
+                result = &mut effect => return result.map(Wait::Done),
             }
         }
     }
 }
 
-async fn send_with_deadline(
-    send: impl Future<Output = Result<(), connection::Error>>,
-) -> Result<(), Error> {
-    timeout(SEND_TIME, send)
+async fn keyboard(
+    terminal: &Terminal,
+    quit_prefix: &mut bool,
+    input: Option<&Interactive>,
+    other_first: bool,
+) -> Result<Outer, Error> {
+    let Some(input) = input else {
+        terminal
+            .quit(quit_prefix)
+            .await
+            .map_err(|_| Error::TerminalIo)?;
+        return Ok(Outer::Quit);
+    };
+    if other_first {
+        // Yield on the first poll of this branch, so a ready socket or write
+        // gets its turn even when the kernel already has another input chunk.
+        tokio::task::yield_now().await;
+    }
+    let mut bytes = [0; 256];
+    tokio::select! {
+        biased;
+        _ = expiry(input.decoder.deadline()) => Ok(Outer::DecodeTimeout),
+        length = terminal.read_input(&mut bytes) => {
+            Ok(Outer::Bytes(bytes[..length.map_err(|_| Error::TerminalIo)?].to_vec()))
+        }
+    }
+}
+
+async fn send_with_deadline<T>(
+    send: impl Future<Output = Result<T, connection::Error>>,
+) -> Result<T, Error> {
+    Ok(timeout(SEND_TIME, send)
         .await
-        .map_err(|_| connection::Error::Transport)??;
-    Ok(())
+        .map_err(|_| connection::Error::Transport)??)
 }
 
 async fn expiry(deadline: Option<Instant>) {
