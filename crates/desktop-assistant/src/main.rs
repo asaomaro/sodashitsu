@@ -61,6 +61,7 @@ mod linux {
                         &options.session,
                         options.workspace,
                         updates,
+                        None,
                         cancelled,
                     ));
                 })?;
