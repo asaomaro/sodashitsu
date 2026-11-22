@@ -1,6 +1,8 @@
 //! Native client for the current terminal projection stream.
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "linux")]
+pub mod clipboard;
 pub mod connection;
 #[cfg(target_os = "linux")]
 mod input;

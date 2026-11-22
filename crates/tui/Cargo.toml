@@ -25,6 +25,7 @@ uuid.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", features = ["fs", "process", "termios"] }
 sodashitsu-pty = { workspace = true, features = ["process"] }
+tokio = { version = "=1.54.1", features = ["io-util", "process"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix-openpty = "=0.2.0"
