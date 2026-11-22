@@ -156,10 +156,11 @@ def hold(screen, child, root, display, arrivals):
     gate.touch()
     try:
         with selection(display, "image/png", PNG):
+            clicked = time.monotonic()
             click_and_observe(screen, child, arrivals, START + b"terminal/true")
             fixture.until(lambda: marker.exists() and len(marker.read_text().split()) == 2, timeout=1)
             pid, started = marker.read_text().split()
-            yield gate, {pid: ("wl-paste", started)}
+            yield gate, {pid: ("wl-paste", started)}, clicked
     finally:
         gate.unlink(missing_ok=True)
 
@@ -182,7 +183,7 @@ def denied(screen, child, display, root, project, state, tap, arrivals, target):
         click_and_observe(screen, child, arrivals, START + b"terminal/true")
         fixture.until(lambda: reads(root)[len(before_read):] == ["--list-types", "image/png"], timeout=1)
         fixture.until(lambda: arrivals.count(EMPTY) == empty + 1)
-    with hold(screen, child, root, display, arrivals) as (_, process):
+    with hold(screen, child, root, display, arrivals) as (_, process, _):
         assert not no_living_process(process)
         fixture.until(lambda: no_living_process(process), timeout=3)
     focus(screen.observe(child.pid, "ログアウト")["ログアウト"], screen)
@@ -197,7 +198,7 @@ def expired_document(screen, child, root, display, state, tap, arrivals, target)
     before = files(state)
     observed = arrivals.count(DATA)
     posts = upload_count(tap, target)
-    with hold(screen, child, root, display, arrivals) as (gate, process):
+    with hold(screen, child, root, display, arrivals) as (gate, process, _):
         activate(screen.observe(child.pid, "ログアウト")["ログアウト"])
         screen.observe(child.pid, TOKEN, absent=(ENTRY, TERMINAL))
         assert not no_living_process(process)
@@ -223,14 +224,13 @@ def observe_rejected_click(screen, child, arrivals):
     assert [path for path in arrivals[offset:] if path.startswith(START)][0] == OTHER
 
 
-def close_while_held(screen, child, process):
+def close_while_held(screen, child, process, clicked):
     helpers = processes_of(child.pid)
     assert any(name.startswith("WebKitWebProc") for name, _ in helpers.values())
     assert not no_living_process(process)
-    started = time.monotonic()
     activate(screen.observe(child.pid, "閉じる")["閉じる"])
     fixture.until(lambda: no_living_process(process), timeout=1)
-    assert time.monotonic() - started < 1.2
+    assert time.monotonic() - clicked < 1.5
     assert child.wait(timeout=6) == 0
     fixture.until(lambda: no_living_process(helpers))
 
@@ -245,9 +245,8 @@ def second_seat(screen, child, root, display, state, tap, arrivals, target):
     tool_env = dict(display)
     if libraries := os.environ.get("SODA_TEST_SWAY_LIBRARIES"):
         tool_env["LD_LIBRARY_PATH"] = libraries
-    with hold(screen, child, root, display, arrivals) as (gate, process):
+    with hold(screen, child, root, display, arrivals) as (gate, process, clicked):
         assert not no_living_process(process)
-        start = time.monotonic()
         subprocess.run(["swaymsg", "-s", str(ipc), "seat", "soda_second", "fallback", "false"],
                        check=True, timeout=1, env=tool_env, stdout=subprocess.DEVNULL)
         registry = subprocess.check_output(["wayland-info"], timeout=1, env=display)
@@ -260,7 +259,7 @@ def second_seat(screen, child, root, display, state, tap, arrivals, target):
             fixture.until(lambda: arrivals.count(EMPTY) == empty + 1, timeout=1)
         except AssertionError as error:
             raise AssertionError(("WebKit events after adding a second seat", arrivals[offset:])) from error
-        assert time.monotonic() - start < 1.5
+        assert time.monotonic() - clicked < 1.5
     previous = reads(root)
     if screen.observe(child.pid, PASTE)[PASTE].get_state_set().contains(screen.atspi.StateType.SENSITIVE):
         click_and_observe(screen, child, arrivals, START + b"terminal/true")
@@ -309,8 +308,8 @@ def main(soda, desktop):
         with window(desktop, tap.url, arguments(target)) as child:
             connect(screen, child, token, "INPUT_READY")
             positive(screen, child, display, state, project, tap, arrivals, target, [("png", PNG)])
-            with hold(screen, child, root, display, arrivals) as (_, process):
-                close_while_held(screen, child, process)
+            with hold(screen, child, root, display, arrivals) as (_, process, clicked):
+                close_while_held(screen, child, process, clicked)
 
         gui.WINDOW = WINDOW
         with window(desktop, tap.url) as child:
