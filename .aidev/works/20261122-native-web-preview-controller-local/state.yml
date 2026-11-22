@@ -1,0 +1,10 @@
+schema: 11
+slug: native-web-preview-controller-local
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261121-native-web-preview-managed-local, 20261122-native-web-preview-loopback-proof]
+harnessRev: 197e65302d9d
