@@ -499,6 +499,7 @@ def main(soda):
             assert status == 200 and current["run_id"] == run
             cookie = login(url, token)
             pid_path = root / (mode + ".pid")
+            first_request = len(tap.commands)
             with outer(soda, tap.url, pane, cookie, pid_path) as (terminal, before_attrs):
                 baseline = terminal.until(QUERY)
                 if mode == "early-quit":
@@ -564,6 +565,8 @@ def main(soda):
                     fixture.until(lambda: pid_path.exists() and pid_path.stat().st_size > 0)
                     os.kill(int(pid_path.read_text()), signal.SIGTERM)
                 elif mode == "logout":
+                    fixture.until(lambda: any(command.get("method") == "pane_ack"
+                                              for command in tap.commands[first_request:]))
                     status, _, _ = fixture.http(url, "POST", "/api/v1/logout", cookie=cookie)
                     assert status == 200
                 elif mode == "fragment-cut":
