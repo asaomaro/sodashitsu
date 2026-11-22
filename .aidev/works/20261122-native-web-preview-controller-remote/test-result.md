@@ -6,7 +6,21 @@
 
 ## 起動確認
 
-初回の固定候補のスモーク4コマンドは成功した（`/tmp/soda-native-preview-fixed-6614d03f.log`）。独立レビューで見つかった最初の照会前の失効と共有確認枠について、修正候補を検証中。
+最終固定候補 `28df0af2` は本作業フォルダの外のクリーンなworktreeで起動した。遠隔機能11件と共通枠1件がリリース試験で通過し、実OpenSSH・Chromiumの管理経路と手動経路が続けて成功した。隔離スモークは4コマンド（`/tmp/soda-native-preview-fixed-28df0af2.log`）。
+
+- AC1。Aの操作WS、Bの現行realmと表示、親Origin、発行済みの証明を照合した。以前の接続の証明、別操作WS、別の組、証明の再提出を拒否した。初回照会・開始の前、照会が成功した直後、Bの返答を出す前、Aの実送信の前を区別して検証した。
+- AC2。Aの直接並行開始、実上流のPOST・SSEとテキスト・バイナリのWebSocket、BのPTY・PID・子プロセス集合を観測した。確認と起動の両方でそれぞれを混在32枠まで使い、同じWSの3件目・9件目と全体33件目を拒否した。Aの実TCP待受の回収保留中は拒否が続き、終了後は再受付した。
+- AC3。Bの表示解除・ペイン停止・実OpenSSH切断と、Aの操作WS終了・ログアウトを別々に行った。旧開始の応答を抑止し、転送中のBの上流SSE・WSとAの該当待受を回収した。Aの別表示と既存PTYは動き続け、同じBの新規接続から再び開けた。
+
+```text
+managed remote preview smoke: owner revokes live B SSE and WebSocket
+managed remote preview smoke: logout revokes live B SSE and WebSocket
+managed remote preview smoke: run revokes live B SSE and WebSocket
+managed remote preview smoke: Chromium authorization, POST, upstream and browser SSE closure, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A
+managed remote preview smoke: concurrent direct starts, one proof consumption, later replay and pre-reconnect proof denied, fresh B generation and unwatch
+preview gateway smoke: Chromium authorization, POST, upstream and browser SSE closure, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A
+smoke: pass (exit 0, 4 本)
+```
 
 ## 失敗の証跡
 
