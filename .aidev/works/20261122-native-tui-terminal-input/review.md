@@ -48,3 +48,7 @@
 ## 最終独立再レビュー R4 · `59907090`
 
 - [must] 空の数値引数を問い合わせ応答と判定し、普通の `[cat`、`[note`、`[today` の先頭2文字を落とす。曖昧なCSIの後から通常入力へ戻す処理で、実際の応答の引数形だけを一致と扱う。 [conv:regression-negative-control]
+
+## 最終独立再レビュー R5 · `f52a9773`
+
+- [must] 初回ACKをまたいだ単独Escape候補でOSC・DCSを既存の解析に渡すこと。新しいテキストを復帰し、端末の応答を全分割位置で消費する。 [conv:regression-negative-control]

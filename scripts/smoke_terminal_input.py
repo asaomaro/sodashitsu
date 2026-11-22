@@ -243,22 +243,28 @@ def main(soda):
         observer.input(other_pane, other_run, b"OTHER")
         fixture.until(lambda: other_bytes.read_bytes() == b"OTHER")
 
-        cookie = login(url, token)
-        initial_commit = tap.hold_commit(MARKER)
-        with outer(soda, tap.url, pane, cookie, root / "escape-before-ack.pid", interactive=True) as (terminal, attrs):
-            baseline = start_probe(terminal)
-            terminal.until(PASTE_ON, baseline)
-            assert initial_commit.held.wait(3)
-            os.write(terminal.fd, b"\x1b")
-            time.sleep(0.20)
-            initial_commit.release.set()
-            terminal.until(MARKER.encode(), baseline)
-            fixture.until(lambda: tap.acked(initial_commit))
-            os.write(terminal.fd, b"[cat [x")
-            expected += b"[cat [x"
-            fixture.until(lambda: selected_bytes.read_bytes() == expected)
-            os.write(terminal.fd, b"\x02q")
-            restored(terminal, baseline, attrs, 0, owned=True)
+        for name, after_ack, forwarded in (
+            ("bracket-text", b"[cat [x", b"[cat [x"),
+            ("OSC-reply", b"]11;rgb:00/00/00\x07z", b"z"),
+            ("DCS-reply", b"P1$r0m\x1b\\y", b"y"),
+        ):
+            cookie = login(url, token)
+            initial_commit = tap.hold_commit(MARKER)
+            pid_path = root / f"{name}.pid"
+            with outer(soda, tap.url, pane, cookie, pid_path, interactive=True) as (terminal, attrs):
+                baseline = start_probe(terminal)
+                terminal.until(PASTE_ON, baseline)
+                assert initial_commit.held.wait(3)
+                os.write(terminal.fd, b"\x1b")
+                time.sleep(0.20)
+                initial_commit.release.set()
+                terminal.until(MARKER.encode(), baseline)
+                fixture.until(lambda: tap.acked(initial_commit))
+                os.write(terminal.fd, after_ack)
+                expected += forwarded
+                fixture.until(lambda: selected_bytes.read_bytes() == expected)
+                os.write(terminal.fd, b"\x02q")
+                restored(terminal, baseline, attrs, 0, owned=True)
 
         cookie = login(url, token)
         with outer(soda, tap.url, pane, cookie, root / "cannot-paste.pid", interactive=True) as (terminal, attrs):

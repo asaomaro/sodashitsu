@@ -89,7 +89,7 @@ pub(crate) struct Decoder {
     prefix: Option<(Instant, bool)>,
     paste: Option<Paste>,
     sequence_tail: Option<SequenceTail>,
-    deferred_csi: bool,
+    deferred_escape: bool,
 }
 
 impl Decoder {
@@ -148,16 +148,16 @@ impl Decoder {
                 }
                 None => {
                     let blocked = self.blocked.saturating_sub(consumed);
-                    let crossed_single_escape =
-                        blocked == 1 && pending.starts_with(&[ESC]) && pending.len() > 1;
-                    let parsed = if self.deferred_csi || crossed_single_escape {
-                        self.deferred_csi = true;
-                        deferred_csi(pending, blocked)
+                    let crossed_escape =
+                        pending.len() > blocked && ambiguous_escape_prefix(&pending[..blocked]);
+                    let parsed = if self.deferred_escape || crossed_escape {
+                        self.deferred_escape = true;
+                        deferred_escape(pending, blocked)
                     } else {
                         token(pending, force)
                     };
                     let Some(parsed) = parsed else { break };
-                    self.deferred_csi = false;
+                    self.deferred_escape = false;
                     parsed
                 }
             };
@@ -166,7 +166,7 @@ impl Decoder {
                 Token::Paste => self.paste = Some(Paste::new(eligible)),
                 Token::Tail(reply) => self.sequence_tail = Some(reply),
                 Token::DeferredCsi => {
-                    self.deferred_csi = true;
+                    self.deferred_escape = true;
                     break;
                 }
                 Token::Key => {
@@ -175,10 +175,9 @@ impl Decoder {
                     {
                         actions.push(action);
                     }
-                    if !eligible && force && pending[..length] == [ESC] {
-                        // An Escape received before activation was not a key for
-                        // this pane. If it begins a late CSI, keep that boundary.
-                        self.deferred_csi = true;
+                    if !eligible && force && ambiguous_escape_prefix(&pending[..length]) {
+                        // Preserve the boundary if a report starts before activation.
+                        self.deferred_escape = true;
                         break;
                     }
                 }
@@ -191,7 +190,7 @@ impl Decoder {
         self.pending_until = self
             .pending
             .first()
-            .filter(|&&first| first == ESC && !self.deferred_csi)
+            .filter(|&&first| first == ESC && !self.deferred_escape)
             .map(|_| {
                 now + if self.pending.len() <= 2 {
                     ESC_WAIT
@@ -363,16 +362,27 @@ fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     }
 }
 
-// After the key timer, a possible control sequence can still be split.
-// Keep the bounded prefix until we can tell what it is. If it is not a CSI,
-// resume with the new bytes, or preserve a genuine Alt+[ as an ordinary key.
+fn ambiguous_escape_prefix(bytes: &[u8]) -> bool {
+    matches!(bytes, [ESC] | [ESC, b']' | b'P' | b'_' | b'^']) || bytes.starts_with(b"\x1b[")
+}
+
+// A report can finish after activation or after the key timer. Retain its
+// prefix until the parser can identify it or resume with the new bytes.
+fn deferred_escape(bytes: &[u8], blocked: usize) -> Option<(Token, usize)> {
+    match bytes.get(1)? {
+        b'[' => deferred_csi(bytes, blocked),
+        b']' | b'P' | b'_' | b'^' => {
+            let (item, length) = string_token(bytes, false)?;
+            if matches!(item, Token::Key) && blocked == 1 {
+                return Some((Token::Ignore, 1));
+            }
+            Some((item, length))
+        }
+        _ => Some((Token::Ignore, 1)),
+    }
+}
+
 fn deferred_csi(bytes: &[u8], blocked: usize) -> Option<(Token, usize)> {
-    if bytes.len() == 1 {
-        return None;
-    }
-    if bytes[1] != b'[' {
-        return Some((Token::Ignore, 1));
-    }
     let (item, length) = sequence(bytes, false)?;
     let known_key = blocked != 1 && known_csi_key(&bytes[..length]);
     if matches!(item, Token::Ignore) || matches!(item, Token::Key) && !known_key {

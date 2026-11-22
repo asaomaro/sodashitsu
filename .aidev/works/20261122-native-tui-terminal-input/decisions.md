@@ -9,3 +9,8 @@
 - 確認方法: Check every lowercase bracket prefix, ordinary numeric and private-looking text, actual CSI response and paste split points through both PTYs
 - 確度: high
 - 次の行動: retry
+
+## デバッグ D2: review の原因究明を省いた（2026-11-22T15:55:27Z）
+- 背景: review の差し戻しが 4 回（上限 3）。
+- 決定: 原因究明（aidev debug start）の委譲を省いた。
+- 理由: 新しい退行の根因は独立レビューと赤試験で特定済み。曖昧なESCの分岐が既存の文字列応答認識を迂回するため、同じ認識を呼ぶよう修正する。

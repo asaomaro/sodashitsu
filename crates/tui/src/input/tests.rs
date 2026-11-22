@@ -355,3 +355,56 @@ fn all_lowercase_bracket_text_survives_a_stale_escape_probe() {
         }
     }
 }
+
+#[test]
+fn string_reports_keep_every_split_across_activation() {
+    for report in [
+        b"\x1b]11;rgb:00/00/00\x07".as_slice(),
+        b"\x1bP1$r0m\x1b\\".as_slice(),
+        b"\x1b_Gi=1;OK\x1b\\".as_slice(),
+    ] {
+        for split in 1..report.len() {
+            for millis in [0, 24, 25, 26, 200] {
+                let mut decoder = Decoder::default();
+                let now = Instant::now();
+                assert!(decoder.feed(&report[..split], false, now).is_empty());
+                let mut tail = report[split..].to_vec();
+                tail.push(b'x');
+                assert_eq!(
+                    decoder.feed(&tail, true, now + Duration::from_millis(millis)),
+                    vec![key(b"x")],
+                    "report {report:?}, split {split}, delay {millis}ms",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn stale_escape_leaves_unrecognized_string_introducers_as_typing() {
+    for text in [b"]ordinary".as_slice(), b"Ptext", b"_word", b"^caret"] {
+        let expected: Vec<_> = text.iter().map(|byte| key(&[*byte])).collect();
+        for ms in [24, 26] {
+            let mut decoder = Decoder::default();
+            let now = Instant::now();
+            assert!(decoder.feed(b"\x1b", false, now).is_empty());
+            let actual = decoder.feed(text, true, now + Duration::from_millis(ms));
+            assert_eq!(actual, expected, "raw text {text:?}, delay {ms}ms");
+        }
+    }
+}
+
+#[test]
+fn an_incomplete_csi_from_before_activation_keeps_later_plain_text() {
+    for prefix in [b"\x1b[".as_slice(), b"\x1b[25", b"\x1b[?25;"] {
+        for millis in [0, 24, 25, 149, 150, 200] {
+            let mut decoder = Decoder::default();
+            let now = Instant::now();
+            assert!(decoder.feed(prefix, false, now).is_empty());
+            assert_eq!(
+                decoder.feed(b"xyz", true, now + Duration::from_millis(millis)),
+                vec![key(b"x"), key(b"y"), key(b"z")]
+            );
+        }
+    }
+}

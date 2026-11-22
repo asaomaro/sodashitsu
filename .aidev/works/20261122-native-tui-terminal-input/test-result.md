@@ -50,3 +50,5 @@ smoke: fail (exit 1, 4 本)
 - 受付前にEscapeを押してから、受付後に普通の `[x` と `[A` を打つ候補では、新しい文字を保持した。別のケースでは認識した端末応答、開始の全分割、期限後の貼り付け、単独Escape、Alt+[の後続文字を確認した。関連修正後は単体29件通過（`/tmp/soda-native-tui-input-final-r3-positive.log`）。
 - `59907090` は外部worktreeのTUI29件と配布版の実PTY両モード、起動確認4本を通過した。独立再点検で角括弧の後の小文字が空引数の端末応答と誤認される問題が残り、既存の実行候補に追加の単体試験を掛けると失敗した（`/tmp/soda-native-tui-terminal-input-fixed-59907090.log`、`/tmp/soda-native-tui-input-final-r4-negative.log`）。
 - 独立した原因調査を受け、遅れたCSIについて、実際の応答の引数・末尾を照合してから除外する処理に切り分けた。通常の角括弧の小文字26種と数字・記号を含む入力を、0、24、25、26、200msおよび一括・1バイト分割で確認した。TUI単体30件が通過し、実際の応答・貼り付けを除く試験も通過した（`/tmp/soda-native-tui-input-final-r4-positive.log`）。
+- `f52a9773` は外部worktreeでTUI30件、配布版の操作・閲覧の実PTYと起動確認4本に成功した。最終点検でOSCの認識が受付をまたぐ場合に残りを送る退行を確認した。追加試験で実報告の本文とBELが普通キーになることを再現した（`/tmp/soda-native-tui-terminal-input-fixed-f52a9773.log`、`/tmp/soda-native-tui-input-final-r5-negative.log`）。
+- 文字列応答の認識を共有し、キュー受付をまたいだOSC・DCS・APCを全分割位置と複数の待機時間で確認した。普通の文字、途中のCSIから先へ届いた新しい文字も保持した。単体33件に成功した（`/tmp/soda-native-tui-input-final-r5-positive.log`）。旧配布版はOSC応答を送った実PTYで後続文字だけになる条件に失敗した（`/tmp/soda-native-tui-input-osc-release-negative.log`）。
