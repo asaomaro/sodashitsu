@@ -9,13 +9,14 @@ import tempfile
 import threading
 
 from desktop_accessibility import Screen, WINDOW
+from native_ws import buffered_text_frames
 from smoke_agent_conversation import login
 from smoke_agent_extra_detection import output, pane_status, with_socket
 import smoke_machine_ssh as fixture
 from smoke_notification_state import begin_report, browser as notification_client
 from smoke_terminal_clipboard import x11
 from smoke_terminal_cycle import stop
-from smoke_terminal_viewer import ManagementHandler, ManagementTap
+from smoke_terminal_viewer import FrameGate, ManagementHandler, ManagementTap
 from smoke_web_preview_registration import pane
 
 CONNECTING = "接続中"
@@ -23,6 +24,16 @@ EMPTY = "入力待ち 0件"
 ONE = "入力待ち 1件"
 LOST = "接続が切断されました"
 LOGIN = "認証が必要です"
+
+
+class HoldSharedReply(FrameGate):
+    block_following = False
+
+    def __init__(self):
+        super().__init__(cut=False, suppress_following=False)
+
+    def takes(self, packet):
+        return packet.get("id") == 2 and "result" in packet
 
 
 class NoticeRelay(ManagementHandler):
@@ -37,6 +48,18 @@ class NoticeRelay(ManagementHandler):
         finally:
             closed.set()
 
+    def forward(self, local, frames):
+        pending = bytes(frames)
+        result = super().forward(local, frames)
+        if result:
+            # The live response can share a TCP packet with the held reply.
+            assert super().forward(local, frames) is None
+        forwarded = bytearray(pending[:len(pending) - len(frames)])
+        for packet in buffered_text_frames(forwarded):
+            if packet.get("id") == 1 and "result" in packet:
+                self.server.live_replies.append(packet["result"])
+        return result
+
 
 @contextmanager
 def relay(origin):
@@ -44,6 +67,7 @@ def relay(origin):
     with ManagementTap(origin) as tap:
         tap.RequestHandlerClass = NoticeRelay
         tap.connections = []
+        tap.live_replies = []
         tap.allow_first = threading.Event()
         listener = threading.Thread(target=tap.serve_forever, daemon=True)
         listener.start()
@@ -111,11 +135,17 @@ def main(soda, cli, desktop):
         observer_cookie = login(url, token)
         supervisor_cookie = login(url, token)
         watch_server = stack.enter_context(relay(url))
+        first_shared = HoldSharedReply()
+        watch_server.gate = first_shared
 
         with assistant(desktop, gui_env, watch_server.url, selected["workspace_id"], observer_cookie) as child:
             frame = screen.observe(child.pid, WINDOW, CONNECTING, absent=(EMPTY, ONE))
             assert all(observer_cookie.split("=", 1)[1] not in name for name in frame if name)
             watch_server.allow_first.set()
+            assert first_shared.held.wait(4), "missing first shared subscription result"
+            fixture.until(lambda: len(watch_server.live_replies) == 1)
+            screen.observe(child.pid, WINDOW, CONNECTING, absent=(EMPTY, ONE, "先送り 0件"))
+            first_shared.release.set()
             screen.observe(child.pid, WINDOW, EMPTY)
             assert len(watch_server.connections) == 1
             report(cli, other, other_terminal, unselected, True)
@@ -132,8 +162,15 @@ def main(soda, cli, desktop):
             screen.observe(child.pid, ONE, row(selected), absent=(row(unselected),))
 
             previous = watch_server.connections[-1]
+            reconnect_shared = HoldSharedReply()
+            watch_server.gate = reconnect_shared
             cut(previous)
-            screen.observe(child.pid, LOST, absent=(row(selected), row(unselected)))
+            screen.observe(child.pid, LOST, absent=(row(selected), row(unselected), "先送り 0件"))
+            assert reconnect_shared.held.wait(4), "missing replacement shared subscription result"
+            fixture.until(lambda: len(watch_server.live_replies) == 2)
+            screen.observe(child.pid, CONNECTING,
+                           absent=(EMPTY, ONE, row(selected), row(unselected), "先送り 0件"))
+            reconnect_shared.release.set()
             screen.observe(child.pid, ONE, row(selected), absent=(row(unselected),))
             assert len(watch_server.connections) == 2
             subscriptions = watch_server.commands
@@ -147,18 +184,24 @@ def main(soda, cli, desktop):
             assert scope[0]["watch_id"] != scope[1]["watch_id"]
 
             old = dict(selected)
+            old_notice = mutate("current", old)["notice"]
+            old_decision = mutate("update", dict(old, notice_id=old_notice["notice_id"], status="deferred"))
+            screen.observe(child.pid, EMPTY, "先送り 1件", row(old), absent=(row(unselected),))
             # This WS carries its own authenticated ownership for the real stop.
             control = with_socket(url, supervisor_cookie)
             stack.callback(control.socket.close)
             stop(url, supervisor_cookie, control, (old["pane_id"], old["run_id"]))
-            screen.observe(child.pid, EMPTY, absent=(row(old), row(unselected)))
+            screen.observe(child.pid, EMPTY, "先送り 0件", absent=(row(old), row(unselected)))
+            assert old_decision["record"] in mutate("state", {})["notices"]
             started, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{old['pane_id']}/start",
                                          cookie=supervisor_cookie)
             assert started == 200
             selected["run_id"] = pane_status(url, supervisor_cookie, old["pane_id"])["run_id"]
             assert selected["run_id"] != old["run_id"]
             report(cli, project, terminal, selected, True)
-            frame = screen.observe(child.pid, ONE, row(selected), absent=(row(old), row(unselected)))
+            frame = screen.observe(child.pid, ONE, "先送り 0件", row(selected),
+                                   absent=(row(old), row(unselected)))
+            assert old_decision["record"] in mutate("state", {})["notices"]
             assert all(observer_cookie.split("=", 1)[1] not in name for name in frame if name)
 
             active = watch_server.connections[-1]
@@ -166,7 +209,7 @@ def main(soda, cli, desktop):
             assert active[2].wait(3), "closed GTK window retained its management connection"
             assert pane_status(url, supervisor_cookie, selected["pane_id"])["run_id"] == selected["run_id"]
             assert pane_status(url, supervisor_cookie, unselected["pane_id"])["run_id"] == unselected["run_id"]
-        print("ok native GTK shows real PTY waiting, clearing, run replacement and workspace isolation")
+        print("ok native GTK shows real PTY waiting, clears rows, isolates workspaces, and ignores decisions from the replaced run")
 
         with assistant(desktop, gui_env, watch_server.url, selected["workspace_id"], observer_cookie) as child:
             screen.observe(child.pid, ONE, row(selected), absent=(row(unselected),))
@@ -175,7 +218,7 @@ def main(soda, cli, desktop):
             screen.observe(child.pid, LOGIN, absent=(row(selected), row(unselected)))
             screen.close(child)
         assert pane_status(url, supervisor_cookie, selected["pane_id"])["run_id"] == selected["run_id"]
-        print("ok native GTK drops obsolete rows on real disconnect and revocation, restores the live subscription, and closes only its socket")
+        print("ok native GTK waits for both feeds on initial and replacement sockets, clears on revocation, and closes only its socket")
 
 
 if __name__ == "__main__":
