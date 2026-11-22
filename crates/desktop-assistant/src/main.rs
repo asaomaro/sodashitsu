@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use gtk::{glib, prelude::*};
-    use sodashitsu_desktop_assistant::notices::{self, View};
+    use sodashitsu_desktop_assistant::notices::{self, Update, View};
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
     use sodashitsu_protocol::pane_invocation::parse_id;
     use std::process::ExitCode;
@@ -48,7 +48,7 @@ mod linux {
     }
 
     impl Worker {
-        fn start(options: Options, updates: watch::Sender<View>) -> std::io::Result<Self> {
+        fn start(options: Options, updates: watch::Sender<Update>) -> std::io::Result<Self> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
@@ -97,7 +97,7 @@ mod linux {
             eprintln!("could not open the Linux desktop display");
             return ExitCode::from(1);
         }
-        let (updates, display) = watch::channel(View::Connecting);
+        let (updates, display) = watch::channel(Update::connecting());
         let worker = match Worker::start(options, updates) {
             Ok(worker) => worker,
             Err(_) => {
@@ -114,7 +114,7 @@ mod linux {
         ExitCode::SUCCESS
     }
 
-    fn window(mut updates: watch::Receiver<View>) -> gtk::Window {
+    fn window(mut updates: watch::Receiver<Update>) -> gtk::Window {
         let window = gtk::Window::builder()
             .title("操舵室の待機通知")
             .default_width(380)
@@ -146,13 +146,15 @@ mod linux {
         window.add(&layout);
 
         let initial = updates.borrow_and_update().clone();
-        render(&status, &list, &initial);
+        render(&status, &list, &initial.view);
+        initial.rendered();
         window.show_all();
 
         let watcher = glib::MainContext::default().spawn_local(async move {
             while updates.changed().await.is_ok() {
-                let view = updates.borrow_and_update().clone();
-                render(&status, &list, &view);
+                let update = updates.borrow_and_update().clone();
+                render(&status, &list, &update.view);
+                update.rendered();
             }
         });
         window.connect_destroy(move |_| {

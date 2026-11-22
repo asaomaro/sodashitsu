@@ -14,9 +14,9 @@ use sodashitsu_protocol::{
     },
     pane_invocation::parse_id,
 };
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::{
-    sync::{oneshot, watch},
+    sync::{Notify, oneshot, watch},
     time::{Instant, MissedTickBehavior, interval_at, sleep, timeout},
 };
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
@@ -37,6 +37,34 @@ pub enum View {
     AuthorizationRequired,
 }
 
+/// A disconnected display replaces the previous rows before another watch starts.
+#[derive(Clone)]
+pub struct Update {
+    pub view: View,
+    cleared: Option<Arc<Notify>>,
+}
+
+impl Update {
+    pub fn connecting() -> Self {
+        Self::from(View::Connecting)
+    }
+
+    pub fn rendered(&self) {
+        if let Some(cleared) = &self.cleared {
+            cleared.notify_one();
+        }
+    }
+}
+
+impl From<View> for Update {
+    fn from(view: View) -> Self {
+        Self {
+            view,
+            cleared: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Row {
     pub pane_id: Uuid,
@@ -47,7 +75,7 @@ pub async fn follow(
     endpoint: Loopback,
     session: &str,
     workspace_id: Uuid,
-    updates: watch::Sender<View>,
+    updates: watch::Sender<Update>,
     stop: oneshot::Receiver<()>,
 ) {
     tokio::select! {
@@ -79,11 +107,11 @@ async fn watch_connection(
     endpoint: Loopback,
     session: &str,
     workspace_id: Uuid,
-    updates: &watch::Sender<View>,
+    updates: &watch::Sender<Update>,
 ) {
     let mut delay = FIRST_RETRY;
     loop {
-        updates.send_replace(View::Connecting);
+        updates.send_replace(Update::connecting());
         let connection = open(endpoint, session, workspace_id).await;
         let error = match connection {
             Ok((mut socket, snapshot)) => {
@@ -93,11 +121,16 @@ async fn watch_connection(
             Err(error) => error,
         };
         if error == Error::Unauthorized {
-            updates.send_replace(View::AuthorizationRequired);
+            updates.send_replace(View::AuthorizationRequired.into());
             return;
         }
-        updates.send_replace(View::Disconnected);
-        sleep(delay).await;
+        let cleared = Arc::new(Notify::new());
+        updates.send_replace(Update {
+            view: View::Disconnected,
+            cleared: Some(Arc::clone(&cleared)),
+        });
+        // Keep the clearing update visible to even a temporarily stalled GUI.
+        tokio::join!(sleep(delay), cleared.notified());
         delay = (delay * 2).min(MAX_RETRY);
     }
 }
@@ -155,9 +188,9 @@ async fn open(
 async fn receive(
     socket: &mut WebSocket,
     mut snapshot: Snapshot,
-    updates: &watch::Sender<View>,
+    updates: &watch::Sender<Update>,
 ) -> Error {
-    updates.send_replace(view(&snapshot));
+    updates.send_replace(view(&snapshot).into());
     let mut ticker = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut ping = 0u64;
@@ -179,7 +212,7 @@ async fn receive(
                 Some(Ok(Message::Text(text))) => match packet(&text) {
                     Ok(Packet::Changed(next)) => {
                         if same_newer_snapshot(&snapshot, &next) {
-                            updates.send_replace(view(&next));
+                            updates.send_replace(view(&next).into());
                             snapshot = next;
                         }
                     }
@@ -361,8 +394,12 @@ mod tests {
         .unwrap()
     }
 
-    async fn observe(receive: &mut watch::Receiver<View>, expected: View) {
-        receive.wait_for(|item| *item == expected).await.unwrap();
+    async fn observe(receive: &mut watch::Receiver<Update>, expected: View) {
+        receive
+            .wait_for(|item| item.view == expected)
+            .await
+            .unwrap()
+            .rendered();
     }
 
     async fn inspection_fence(peer: &mut Peer) {
@@ -380,7 +417,7 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let endpoint =
                 Loopback::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
-            let (updates, mut display) = watch::channel(View::Connecting);
+            let (updates, mut display) = watch::channel(Update::connecting());
             let (stop, cancelled) = oneshot::channel();
             let worker = tokio::spawn(follow(endpoint, SESSION, WORKSPACE, updates, cancelled));
             let (mut first, watch) = peer(&listener).await;
@@ -398,12 +435,24 @@ mod tests {
             };
             server_send(&mut first, snapshot(wrong, 3, 12).event()).await;
             inspection_fence(&mut first).await;
-            assert_eq!(*display.borrow(), view(&initial));
+            assert_eq!(display.borrow().view, view(&initial));
             let latest = snapshot(watch, 3, 13);
             server_send(&mut first, latest.event()).await;
             observe(&mut display, view(&latest)).await;
             drop(first);
-            observe(&mut display, View::Disconnected).await;
+            let clearing = display
+                .wait_for(|update| update.view == View::Disconnected)
+                .await
+                .unwrap()
+                .clone();
+            assert!(
+                timeout(FIRST_RETRY + Duration::from_millis(150), listener.accept())
+                    .await
+                    .is_err(),
+                "the GUI has not yet cleared the previous rows"
+            );
+            assert_eq!(display.borrow().view, View::Disconnected);
+            clearing.rendered();
 
             let (mut second, next_watch) = peer(&listener).await;
             assert_ne!(next_watch.watch_id, watch.watch_id);
@@ -416,7 +465,7 @@ mod tests {
             observe(&mut display, view(&current)).await;
             server_send(&mut second, snapshot(watch, u64::MAX, 15).event()).await;
             inspection_fence(&mut second).await;
-            assert_eq!(*display.borrow(), view(&current));
+            assert_eq!(display.borrow().view, view(&current));
 
             stop.send(()).unwrap();
             worker.await.unwrap();
@@ -431,7 +480,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint =
             Loopback::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
-        let (updates, mut display) = watch::channel(View::Connecting);
+        let (updates, mut display) = watch::channel(Update::connecting());
         let (_stop, cancelled) = oneshot::channel();
         let worker = tokio::spawn(follow(endpoint, SESSION, WORKSPACE, updates, cancelled));
         timeout(Duration::from_secs(3), async {
