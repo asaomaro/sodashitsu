@@ -171,6 +171,7 @@ impl Broker {
         self: &Arc<Self>,
         scope: BindingScope,
         deadline: Instant,
+        ended: impl std::future::Future<Output = ()> + Send,
         read: impl FnOnce(
             &Sources,
             &Context,
@@ -180,10 +181,16 @@ impl Broker {
         + Send
         + 'static,
     ) -> RecordRead<T> {
-        let (receive, worker) = self.start_record_read(scope, deadline, read)?;
-        let result = receive.await.map_err(|_| Failure::Internal);
+        let (mut receive, worker) = self.start_record_read(scope, deadline, read)?;
+        let result = tokio::select! { biased;
+            _ = ended => {
+                receive.close();
+                Err(Failure::Cancelled)
+            }
+            result = &mut receive => result.unwrap_or(Err(Failure::Internal)),
+        };
         worker.await.map_err(|_| Failure::Internal)?;
-        result?
+        result
     }
 
     fn start_record_read<T: Send + 'static>(

@@ -328,9 +328,17 @@ async fn summary_cache_service_retains_reservations_until_physical_reads_finish(
                 .await
         })
     };
-    let (first_opened, release_first) = paused_read();
+    let (opened, first_opened) = oneshot::channel();
+    let (cancelled, first_cancelled) = oneshot::channel();
+    let (release_first, resume) = std::sync::mpsc::channel();
+    sources.after_conversation_open_for_test(move |context| {
+        let _ = opened.send(());
+        let result = context.wait(Duration::from_secs(8));
+        let _ = cancelled.send(result);
+        resume.recv_timeout(WAIT).unwrap();
+    });
     let old_lease = std::sync::Arc::new(shared.clients.register(&shared.auth, f.secret()).unwrap());
-    let old = prepare(first, old_lease);
+    let old = prepare(first, old_lease.clone());
     tokio::time::timeout(WAIT, first_opened)
         .await
         .unwrap()
@@ -345,6 +353,14 @@ async fn summary_cache_service_retains_reservations_until_physical_reads_finish(
         .unwrap();
     old.abort();
     assert!(old.await.err().unwrap().is_cancelled());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), first_cancelled)
+            .await
+            .expect("caller cancellation must reach the live file reader before its own deadline")
+            .unwrap()
+            .is_err()
+    );
+    assert!(old_lease.grant(&shared.auth).is_ok());
     release_second.send(()).unwrap();
     let peer = generate(
         tokio::time::timeout(WAIT, peer)
@@ -378,6 +394,7 @@ async fn summary_cache_service_retains_reservations_until_physical_reads_finish(
     assert!(matches!(next, Plan::Generate(_)));
     drop(next);
     drop(peer);
+    drop(old_lease);
     drop(peer_lease);
     drop(lease);
     f.finish().await;
@@ -385,8 +402,8 @@ async fn summary_cache_service_retains_reservations_until_physical_reads_finish(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn summary_cache_cancelled_prepare_keeps_the_previous_filtered_checkpoint() {
+    use crate::runtime::agent_summary::Point;
     use std::{sync::Arc, time::Duration};
-    use tokio::sync::oneshot;
     const WAIT: Duration = Duration::from_secs(3);
     let (f, source, lease, target) = fixture().await;
     let lease = Arc::new(lease);
@@ -398,15 +415,7 @@ async fn summary_cache_cancelled_prepare_keeps_the_previous_filtered_checkpoint(
 
     let shared = f.server.shared.clone();
     let service = shared.agent_summaries.clone();
-    let (opened, ready) = oneshot::channel();
-    let (release, resume) = std::sync::mpsc::channel();
-    shared
-        .agent_usage
-        .sources()
-        .after_conversation_open_for_test(move |_| {
-            let _ = opened.send(());
-            resume.recv_timeout(WAIT).unwrap();
-        });
+    let (ready, release) = service.pause(Point::BeforeSave);
     let work = {
         let (shared, service, lease) = (shared.clone(), service.clone(), lease.clone());
         tokio::spawn(async move {

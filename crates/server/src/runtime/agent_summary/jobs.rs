@@ -9,7 +9,7 @@ use sodashitsu_agent_observation::Request;
 use sodashitsu_agent_usage::SummaryInput;
 use sodashitsu_protocol::agent_report::{ReportedEngine, State as Report};
 use std::sync::{Arc, Mutex};
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, oneshot, watch};
 
 #[derive(Default)]
 pub(in crate::runtime) struct Service {
@@ -84,6 +84,13 @@ impl Authority {
             .map_err(failure)
     }
 
+    async fn read_ended(&self, mut waiting: watch::Receiver<()>) {
+        tokio::select! { biased;
+            _ = waiting.changed() => {},
+            _ = self.ended() => {},
+        }
+    }
+
     async fn ended(&self) {
         let Ok(mut cancelled) = self.connection.cancellation() else {
             return;
@@ -123,8 +130,13 @@ impl Input {
     pub(in crate::runtime) async fn complete(self, text: String) -> Result<Published> {
         let (reply, receive) = oneshot::channel();
         self.authority.publish(|| ())?;
+        let (_waiting, waiting) = watch::channel(());
         self.complete
-            .send(Completion { text, reply })
+            .send(Completion {
+                text,
+                reply,
+                waiting,
+            })
             .map_err(|_| Error::Closed)?;
         receive.await.map_err(|_| Error::Closed)?
     }
@@ -133,6 +145,7 @@ impl Input {
 struct Completion {
     text: String,
     reply: oneshot::Sender<Result<Published>>,
+    waiting: watch::Receiver<()>,
 }
 
 struct Job {
@@ -238,7 +251,8 @@ impl Service {
             connection,
             actor,
         };
-        tokio::spawn(job.run(scope, mode, reply));
+        let (_waiting, waiting) = watch::channel(());
+        tokio::spawn(job.run(scope, mode, reply, waiting));
         receive.await.map_err(|_| Error::Closed)?
     }
 }
@@ -253,25 +267,25 @@ impl Job {
         })
     }
 
-    async fn run(self, scope: BindingScope, mode: Mode, reply: oneshot::Sender<Result<Plan>>) {
+    async fn run(
+        self,
+        scope: BindingScope,
+        mode: Mode,
+        reply: oneshot::Sender<Result<Plan>>,
+        waiting: watch::Receiver<()>,
+    ) {
         if reply.is_closed() {
             return;
         }
-        let reply = Arc::new(reply);
-        let waiting = reply.clone();
-        let result = self.read(scope, mode, move || waiting.is_closed()).await;
-        let Ok(reply) = Arc::try_unwrap(reply) else {
-            return;
-        };
-        let (authority, mut record, snapshot, previous) = match result {
+        let authority = self.qualify(scope);
+        let result = self.read(authority.clone(), mode, waiting).await;
+        let (mut record, snapshot, previous) = match result {
             Ok(Staged::Done(plan)) => {
                 drop(self);
                 let _ = reply.send(Ok(plan));
                 return;
             }
-            Ok(Staged::Generate(authority, record, snapshot, previous)) => {
-                (authority, record, snapshot, previous)
-            }
+            Ok(Staged::Generate(record, snapshot, previous)) => (record, snapshot, previous),
             Err(error) => {
                 drop(self);
                 let _ = reply.send(Err(error));
@@ -290,28 +304,25 @@ impl Job {
         {
             return;
         }
-        let Completion { text, reply } = tokio::select! { biased;
+        let Completion {
+            text,
+            reply,
+            waiting,
+        } = tokio::select! { biased;
             _ = authority.ended() => return,
             result = receive => { let Ok(completion) = result else { return }; completion }
         };
         record.replace_text(text);
-        let reply = Arc::new(reply);
-        let nobody_waiting = {
-            let reply = reply.clone();
-            move || reply.is_closed()
-        };
-        let result = self.store(authority, record, nobody_waiting).await;
+        let result = self.store(authority, record, waiting).await;
         drop(self);
-        if let Ok(reply) = Arc::try_unwrap(reply) {
-            let _ = reply.send(result);
-        }
+        let _ = reply.send(result);
     }
 
     async fn read(
         &self,
-        scope: BindingScope,
+        authority: Arc<Authority>,
         mode: Mode,
-        abandoned: impl FnOnce() -> bool + Send + 'static,
+        waiting: watch::Receiver<()>,
     ) -> Result<Staged> {
         let key = self.reservation.key.clone();
         let cached = if matches!(&mode, Mode::Rebuild(_)) {
@@ -319,24 +330,14 @@ impl Job {
         } else {
             self.shared.files.load_summary_record(key.clone()).await?
         };
-        scope
-            .publish_report(&self.connection, self.actor.as_ref(), || {
-                let _live = self
-                    .reservation
-                    .live
-                    .lock_open()
-                    .ok_or(agents::Failure::Cancelled)?;
-                Ok(())
-            })
-            .map_err(failure)?;
+        authority.publish(|| ())?;
         let engine = key.engine;
         match mode {
             Mode::Cached => {
                 let Some(record) = cached else {
                     return Ok(Staged::Done(Plan::Cached(None)));
                 };
-                let (record, scope) = self.read_cached(scope, record).await?;
-                let authority = self.qualify(scope);
+                let record = self.read_cached(&authority, waiting, record).await?;
                 let cached = authority.publish(|| {
                     record.map(|(record, size)| {
                         let stale = record.cursor.offset() < size;
@@ -364,12 +365,13 @@ impl Job {
                 let checkpoint = cached
                     .as_ref()
                     .map(|record| (record.cursor.clone(), record.observed_size));
-                let (snapshot, scope) = self
+                let (snapshot, _) = self
                     .shared
                     .agent_usage
                     .read_summary_record(
-                        scope,
+                        (*authority.scope).clone(),
                         agent_usage::deadline(),
+                        authority.read_ended(waiting.clone()),
                         move |sources, context, _, session| {
                             sources.summary_input_since(
                                 context,
@@ -382,7 +384,6 @@ impl Job {
                     .await
                     .map_err(failure)?;
                 let snapshot = snapshot.ok_or(Error::NotFound)?;
-                let authority = self.qualify(scope);
                 authority.publish(|| ())?;
                 let previous = cached.filter(|record| record.cursor == snapshot.start);
                 if snapshot.blocked_by_record {
@@ -403,7 +404,7 @@ impl Job {
                     record.cursor = snapshot.end;
                     record.observed_size = snapshot.observed_size;
                     record.history_incomplete |= snapshot.history_incomplete;
-                    let saved = self.store(authority, record, abandoned).await?;
+                    let saved = self.store(authority, record, waiting).await?;
                     return Ok(Staged::Done(Plan::Cached(Some(saved))));
                 }
                 let history_incomplete = snapshot.history_incomplete
@@ -419,7 +420,6 @@ impl Job {
                     history_incomplete,
                 };
                 Ok(Staged::Generate(
-                    authority,
                     record,
                     snapshot,
                     previous.map(|record| record.text),
@@ -430,30 +430,34 @@ impl Job {
 
     async fn read_cached(
         &self,
-        scope: BindingScope,
+        authority: &Authority,
+        waiting: watch::Receiver<()>,
         record: Record,
-    ) -> Result<(Option<(Record, u64)>, BindingScope)> {
-        let (size, scope) = self
+    ) -> Result<Option<(Record, u64)>> {
+        let expected = record.cursor.clone();
+        let engine = record.key.engine;
+        let (size, _) = self
             .shared
             .agent_usage
-            .read_summary_record(scope, agent_usage::deadline(), {
-                let expected = record.cursor.clone();
-                let engine = record.key.engine;
+            .read_summary_record(
+                (*authority.scope).clone(),
+                agent_usage::deadline(),
+                authority.read_ended(waiting),
                 move |sources, context, _, session| {
                     sources.verify_summary_cursor(context, engine, session, &expected)
-                }
-            })
+                },
+            )
             .await
             .map_err(failure)?;
         let size = size.filter(|size| *size >= record.observed_size);
-        Ok((size.map(|size| (record, size)), scope))
+        Ok(size.map(|size| (record, size)))
     }
 
     async fn store(
         &self,
         authority: Arc<Authority>,
         record: Record,
-        abandoned: impl FnOnce() -> bool + Send + 'static,
+        waiting: watch::Receiver<()>,
     ) -> Result<Published> {
         authority.publish(|| ())?;
         let sources = self.shared.agent_usage.sources();
@@ -466,6 +470,7 @@ impl Job {
             .files
             .save_summary_record(&record, {
                 let authority = authority.clone();
+                let waiting = waiting.clone();
                 move |context| {
                     #[cfg(test)]
                     if let Some(pause) = service.take_pause(Point::BeforeSave) {
@@ -481,7 +486,7 @@ impl Job {
                         if let Some(pause) = service.take_pause(Point::CommitAdmission) {
                             wait_for_test(pause)?;
                         }
-                        if abandoned() {
+                        if waiting.has_changed().is_err() {
                             return Err(Error::Closed);
                         }
                         Ok(())
@@ -494,11 +499,11 @@ impl Job {
             tokio::task::block_in_place(|| wait_for_test(pause))?;
         }
         authority.publish(|| ())?;
-        let current = self.read_cached((*authority.scope).clone(), record).await;
+        let current = self.read_cached(&authority, waiting, record).await;
         authority.publish(|| ())?;
         let (record, size) = match current {
-            Ok((Some(current), _)) => current,
-            Ok((None, _)) | Err(Error::Conflict | Error::NotFound) => return Err(Error::Conflict),
+            Ok(Some(current)) => current,
+            Ok(None) | Err(Error::Conflict | Error::NotFound) => return Err(Error::Conflict),
             Err(_) => return Err(Error::OutcomeUnknown),
         };
         Ok(Published {
@@ -519,7 +524,7 @@ fn wait_for_test((entered, resume): Pause) -> Result<()> {
 
 enum Staged {
     Done(Plan),
-    Generate(Arc<Authority>, Record, SummaryInput, Option<String>),
+    Generate(Record, SummaryInput, Option<String>),
 }
 
 fn failure(error: agents::Failure) -> Error {
