@@ -45,7 +45,7 @@ for line in sys.stdin:
     ;;
   --notification-vue)
     pnpm --dir web typecheck
-    pnpm --dir web exec vitest run tests/notifications.test.ts tests/client.test.ts
+    pnpm --dir web exec vitest run tests/notifications.test.ts tests/notification-delivery.test.ts tests/client.test.ts
     pnpm --dir web build
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json notifications::
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib notification_ -- --test-threads=4
