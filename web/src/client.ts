@@ -28,6 +28,10 @@ import {
 } from './pane-questions';
 import { clipboardImageBytes, clipboardImagePath, clipboardReplyBytes, type ClipboardImageInput } from './clipboard-image';
 import { pasteInput } from './keyboard';
+import {
+  liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
+  type Decision, type DecisionReceipt, type LiveNotices, type NotificationPacket, type SharedDecisions,
+} from './notifications';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
 export class OperationError extends Error {
@@ -62,6 +66,7 @@ export interface Hooks {
   render: (snapshot: Snapshot) => Promise<boolean>;
   notice: (code: string) => void;
   questionsChanged?: () => void;
+  notifications?: (packet: NotificationPacket) => void;
   displays?: (packet: DisplayPacket) => boolean;
   displayReset?: () => void;
   machines?: (packet: MachinePacket) => void;
@@ -373,6 +378,12 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
+    const notification = notificationPacket(parsed, wireBytes);
+    if (notification) {
+      if (!this.connection || !this.hooks.notifications) throw new ProtocolError();
+      if (this.env.binding?.() !== null) this.hooks.notifications(notification);
+      return;
+    }
     if (questionChanged(parsed)) {
       if (!this.connection || !this.hooks.questionsChanged) throw new ProtocolError();
       if (this.env.binding?.() !== null) this.hooks.questionsChanged();
@@ -492,9 +503,11 @@ export class Client {
   ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
-    const display = method === 'display_subscribe' || method === 'display_frame';
+    const releaseAfterSend = method === 'display_subscribe' || method === 'display_frame'
+      || method === 'notification_live_subscribe' || method === 'notification_subscribe'
+      || method === 'notification_update';
     let sent: (() => void) | undefined;
-    const dispatched = display ? new Promise<void>(resolve => { sent = resolve; }) : null;
+    const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       await this.env.sleep(80);
@@ -515,6 +528,33 @@ export class Client {
       if (epoch === this.epoch && error instanceof ProtocolError) this.protocol(error);
       throw error;
     }).finally(() => { if (epoch === this.epoch) this.controlCount--; });
+  }
+  async subscribeLive(workspace: UUID, watch: UUID, current: () => boolean): Promise<LiveNotices> {
+    let snapshot!: LiveNotices;
+    await this.control('notification_live_subscribe', { workspace_id: workspace, watch_id: watch }, result => {
+      snapshot = liveNotices(result);
+      if (snapshot.workspace_id !== workspace || snapshot.watch_id !== watch) throw new ProtocolError();
+    }, () => this.checkNotificationScope(current));
+    return snapshot;
+  }
+  async subscribeDecisions(current: () => boolean): Promise<SharedDecisions> {
+    let snapshot!: SharedDecisions;
+    await this.control('notification_subscribe', {}, result => {
+      snapshot = sharedDecisions(result);
+    }, () => this.checkNotificationScope(current));
+    return snapshot;
+  }
+  async updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt> {
+    let receipt!: DecisionReceipt;
+    await this.control('notification_update', decision, result => {
+      receipt = notificationReceipt(result, decision);
+    }, () => this.checkNotificationScope(current));
+    return receipt;
+  }
+  private checkNotificationScope(current: () => boolean): void {
+    if (!current() || this.phase !== 'ready' || this.env.binding?.() === null) {
+      throw new OperationError('stale_connection');
+    }
   }
   /** Mount visible components first. Completion includes the requested active pane's first paint. */
   async view(panes: UUID[], active: UUID | null): Promise<void> {

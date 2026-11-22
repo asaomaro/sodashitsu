@@ -84,3 +84,107 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1103 filtered ou
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+### T3
+
+- R1 should。通知IDが失効したときの実際の `notification_not_found` を対象変更として表示する。
+- R1 should。送信待ちの通知に対応済みが届いたら、その以前の判断をWSに送らない。
+
+R2の残指摘は0件。Vue型検査と単体104件が通過。二つの初回値の順、A→B→Aの旧watch、同一runのID、遅延返信と新しい全体snapshotの順序、切断後の旧操作の送信なしを検証した。Linux以外の通常WSでも通知メソッドは解析され、未対応応答で通常接続を維持する。この環境はLinuxのみのため他のターゲットの実行は後続。
+
+次は個別の修正だけを外した負対照と、復元後の合格。復元ファイルとの一致は `cmp` で確認した。
+
+#### code
+
+```text
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/notifications.test.ts (10 tests | 1 failed | 9 skipped) 11ms
+   ❯ notification screen (8)
+     × reports notification_not_found while the old row is still present 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/notifications.test.ts > notification screen > reports notification_not_found while the old row is still present
+AssertionError: expected { phase: 'ready', …(4) } to match object { waiting: [ { …(5) } ], …(3) }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+@@ -1,8 +1,8 @@
+  {
+    "deferred": [],
+-   "feedback": "changed",
++   "feedback": "failed",
+    "pending": null,
+    "waiting": [
+      {
+        "kind": "waiting",
+        "notice_id": "00000000-0000-0000-0000-00000000000c",
+
+ ❯ tests/notifications.test.ts:169:22
+    167|     h.updates[0]!.reject(Object.assign(new Error('changed'), { code })…
+    168|     await action;
+    169|     expect(h.view()).toMatchObject({ waiting: [row], deferred: [], pen…
+       |                      ^
+    170|   });
+    171|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 skipped (10)
+   Start at  10:45:22
+   Duration  208ms (transform 77%, import 12%, tests 9%, worker 2%)
+
+```
+
+#### pace
+
+```text
+
+ RUN  v5.0.1 /workspaces/sodashiitsu-rust/web
+
+ ❯ tests/notifications.test.ts (10 tests | 1 failed | 9 skipped) 8ms
+   ❯ notification screen (8)
+     × prevents a paced update from being sent after the notice is resolved elsewhere 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/notifications.test.ts > notification screen > prevents a paced update from being sent after the notice is resolved elsewhere
+AssertionError: expected [ { …(5) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "notice_id": "00000000-0000-0000-0000-00000000000c",
++     "pane_id": "00000000-0000-0000-0000-00000000000a",
++     "run_id": "00000000-0000-0000-0000-00000000000b",
++     "status": "deferred",
++     "workspace_id": "00000000-0000-0000-0000-000000000001",
++   },
++ ]
+
+ ❯ tests/notifications.test.ts:196:21
+    194|     dispatch.resolve();
+    195|     await action;
+    196|     expect(packets).toEqual([]);
+       |                     ^
+    197|     expect(view).toMatchObject({ waiting: [], deferred: [], pending: n…
+    198|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 skipped (10)
+   Start at  10:45:23
+   Duration  246ms (transform 72%, import 16%, tests 9%, worker 3%)
+
+```

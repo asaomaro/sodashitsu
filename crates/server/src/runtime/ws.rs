@@ -209,15 +209,10 @@ enum Method {
     PreviewWsRead,
     #[cfg(target_os = "linux")]
     PreviewWsCancel,
-    #[cfg(target_os = "linux")]
     NotificationCurrent,
-    #[cfg(target_os = "linux")]
     NotificationState,
-    #[cfg(target_os = "linux")]
     NotificationSubscribe,
-    #[cfg(target_os = "linux")]
     NotificationUpdate,
-    #[cfg(target_os = "linux")]
     NotificationLiveSubscribe,
     #[cfg(target_os = "linux")]
     WorkExportStart,
@@ -1403,6 +1398,12 @@ pub(super) async fn run(
                     Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
                 );
                 let result: Result<serde_json::Value, Error> = match request.method {
+                    #[cfg(not(target_os = "linux"))]
+                    Method::NotificationCurrent
+                    | Method::NotificationState
+                    | Method::NotificationSubscribe
+                    | Method::NotificationUpdate
+                    | Method::NotificationLiveSubscribe => Err(Error::Unavailable),
                     #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {

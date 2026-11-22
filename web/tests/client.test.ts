@@ -1022,3 +1022,32 @@ describe('current preview application and navigation', () => {
   });
 
 });
+
+describe('notification requests on the management socket', () => {
+  it('can select a newer live watch while the first reply is held and drops invalidated writes before send', async () => {
+    const f = fixture();
+    await f.ready();
+    const socket = f.sockets[0]!;
+    const original = socket.handler;
+    const live: Sent[] = [];
+    socket.handler = request => {
+      if (request.method === 'notification_live_subscribe') live.push(request);
+      else original(request);
+    };
+    const first = f.c.subscribeLive(W, C, () => true);
+    await tick();
+    expect(live).toHaveLength(1);
+    const newer = f.c.subscribeLive(W, R, () => true);
+    await tick();
+    expect(live).toHaveLength(2);
+    socket.reply(live[1]!.id, { workspace_id: W, watch_id: R, revision: '1', notices: [] });
+    expect((await newer).watch_id).toBe(R);
+    socket.reply(live[0]!.id, { workspace_id: W, watch_id: C, revision: '1', notices: [] });
+    expect((await first).watch_id).toBe(C);
+    await expect(f.c.updateDecision({
+      workspace_id: W, pane_id: P, run_id: R, notice_id: C, status: 'resolved',
+    }, () => false)).rejects.toMatchObject({ code: 'stale_connection' });
+    expect(socket.sent.some(request => request.method === 'notification_update')).toBe(false);
+    expect(f.c.phase).toBe('ready');
+  });
+});
