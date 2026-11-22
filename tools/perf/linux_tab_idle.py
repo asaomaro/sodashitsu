@@ -36,7 +36,7 @@ def check_geometry(url, cookie, setup, targets, projects, settings):
         assert status == 200
         expected_size = f"{cols}x{rows}".encode()
         sizes = projects[pane] / "sizes"
-        fixture.until(lambda: sizes.read_bytes().rstrip().endswith(expected_size))
+        fixture.until(lambda: sizes.read_bytes().splitlines()[-1:] == [expected_size])
         other = WebSocket(url, query_session(cookie))
         try:
             other.subscribe(pane, run)
@@ -96,6 +96,20 @@ def artifact_digest(binary):
         return hashlib.file_digest(artifact, "sha256").hexdigest()
 
 
+def schedule_errors(trial, tolerance):
+    interval = trial["sampleIntervalMs"]
+    previous = 0
+    errors = []
+    for slot, sample in enumerate(trial["samples"], start=1):
+        elapsed = sample["elapsedMs"]
+        if abs(elapsed - slot * interval) > tolerance:
+            errors.append(f"sample {slot} exceeded the scheduled time tolerance")
+        if abs(elapsed - previous - interval) > tolerance:
+            errors.append(f"sample {slot} exceeded the sample interval tolerance")
+        previous = elapsed
+    return errors
+
+
 def take_trial(binary, settings, panes, index, sample_count, warmup):
     entry = {"panes": panes, "round": index + 1, "startedAt": utc_now(), "failure": None}
     stage = "prepare"
@@ -111,9 +125,10 @@ def take_trial(binary, settings, panes, index, sample_count, warmup):
             elif len(trial["samples"]) != sample_count:
                 entry["failure"] = "incomplete sample schedule"
             tolerance = settings["idle"]["schedulingToleranceMs"]
-            for slot, sample in enumerate(trial["samples"], start=1):
-                if abs(sample["elapsedMs"] - slot * trial["sampleIntervalMs"]) > tolerance:
-                    trial["noise"].append(f"sample {slot} exceeded the scheduling tolerance")
+            errors = schedule_errors(trial, tolerance)
+            trial["noise"].extend(errors)
+            if errors and entry["failure"] is None:
+                entry["failure"] = "sampling schedule exceeded tolerance"
             stage = "restore"
     except (OSError, ValueError, KeyError, AssertionError, subprocess.SubprocessError) as error:
         entry["failure"] = f"{stage}: {type(error).__name__}"
@@ -179,12 +194,20 @@ def calibration(args):
             record["trials"].append(trial)
             print(f"round {index + 1}, {panes} pane(s): {trial['failure'] or 'sampled'}", flush=True)
     record["finishedAt"] = utc_now()
-    record["artifactChanged"] = artifact_digest(args.binary) != before
-    record["summary"] = [summarize(panes, record["trials"]) for panes in settings["panes"]]
+    record["artifactIntegrityFailure"] = None
+    try:
+        record["artifactChanged"] = artifact_digest(args.binary) != before
+        if record["artifactChanged"]:
+            record["artifactIntegrityFailure"] = "artifact changed during calibration"
+    except OSError:
+        record["artifactChanged"] = None
+        record["artifactIntegrityFailure"] = "artifact unreadable at the end of calibration"
+    eligible = [] if record["artifactIntegrityFailure"] else record["trials"]
+    record["summary"] = [summarize(panes, eligible) for panes in settings["panes"]]
     with args.out.open("x") as destination:
         json.dump(record, destination, indent=2)
         destination.write("\n")
-    return 3 if record["artifactChanged"] or any(trial["failure"] for trial in record["trials"]) else 0
+    return 3 if record["artifactIntegrityFailure"] or any(trial["failure"] for trial in record["trials"]) else 0
 
 
 def main():
