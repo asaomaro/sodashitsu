@@ -1,11 +1,11 @@
 #[cfg(target_os = "linux")]
 mod linux {
-    use gtk::{glib, prelude::*};
-    use sodashitsu_desktop_assistant::notices::{self, Row, Update, View};
+    use gtk::{gio, glib, prelude::*};
+    use sodashitsu_desktop_assistant::notices::{self, OpenCheck, OpenRequest, Row, Update, View};
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
-    use sodashitsu_protocol::pane_invocation::parse_id;
-    use std::process::ExitCode;
-    use tokio::sync::{oneshot, watch};
+    use sodashitsu_protocol::{notifications::live::Selection, pane_invocation::parse_id};
+    use std::{cell::Cell, ffi::OsStr, process::ExitCode, rc::Rc};
+    use tokio::sync::{mpsc, oneshot, watch};
     use uuid::Uuid;
 
     const USAGE: &str = "Usage: soda-desktop-assistant notices --url http://IP:PORT --workspace UUID\nUse SODA_SESSION from an authenticated local Sodashitsu session.";
@@ -48,7 +48,11 @@ mod linux {
     }
 
     impl Worker {
-        fn start(options: Options, updates: watch::Sender<Update>) -> std::io::Result<Self> {
+        fn start(
+            options: Options,
+            updates: watch::Sender<Update>,
+            actions: mpsc::Receiver<OpenRequest>,
+        ) -> std::io::Result<Self> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
@@ -61,7 +65,7 @@ mod linux {
                         &options.session,
                         options.workspace,
                         updates,
-                        None,
+                        Some(actions),
                         cancelled,
                     ));
                 })?;
@@ -99,14 +103,16 @@ mod linux {
             return ExitCode::from(1);
         }
         let (updates, display) = watch::channel(Update::connecting());
-        let worker = match Worker::start(options, updates) {
+        let (actions, requests) = mpsc::channel(1);
+        let endpoint = options.endpoint;
+        let worker = match Worker::start(options, updates, requests) {
             Ok(worker) => worker,
             Err(_) => {
                 eprintln!("could not start the desktop notice connection");
                 return ExitCode::from(1);
             }
         };
-        let _window = window(display);
+        let _window = window(display, endpoint, actions);
         gtk::main();
         if !worker.stop() {
             eprintln!("the desktop notice connection ended unexpectedly");
@@ -115,7 +121,104 @@ mod linux {
         ExitCode::SUCCESS
     }
 
-    fn window(mut updates: watch::Receiver<Update>) -> gtk::Window {
+    struct Launcher {
+        endpoint: Loopback,
+        actions: mpsc::Sender<OpenRequest>,
+        updates: watch::Receiver<Update>,
+        feedback: gtk::Label,
+        pending: Cell<bool>,
+        alive: Cell<bool>,
+    }
+
+    const STALE_NOTICE: &str = "この通知の待機は終了しました。";
+    const CHECK_FAILED: &str = "通知の状態を確認できませんでした。";
+    const LAUNCH_FAILED: &str = "端末ウィンドウを起動できませんでした。";
+
+    impl Launcher {
+        fn open(self: &Rc<Self>, selection: Selection, row: Row) {
+            if self.pending.get() || !self.alive.get() {
+                return;
+            }
+            if !self.updates.borrow().owns(selection, row) {
+                self.feedback.set_label(STALE_NOTICE);
+                return;
+            }
+            let (reply, confirmed) = oneshot::channel();
+            let request = OpenRequest {
+                selection,
+                row,
+                reply,
+            };
+            if self.actions.try_send(request).is_err() {
+                self.feedback.set_label(CHECK_FAILED);
+                return;
+            }
+            self.pending.set(true);
+            self.feedback.set_label("通知の状態を確認中…");
+            let launcher = Rc::clone(self);
+            glib::MainContext::default().spawn_local(async move {
+                let result = confirmed.await;
+                launcher.pending.set(false);
+                if !launcher.alive.get() {
+                    return;
+                }
+                let feedback = match result {
+                    Ok(OpenCheck::Current) => launcher.launch_current(selection, row),
+                    Ok(OpenCheck::Stale) => STALE_NOTICE,
+                    Ok(OpenCheck::Unavailable) | Err(_) => CHECK_FAILED,
+                };
+                launcher.feedback.set_label(feedback);
+            });
+        }
+
+        fn launch_current(&self, selection: Selection, row: Row) -> &'static str {
+            let latest = self.updates.borrow();
+            if !latest.owns(selection, row) {
+                return STALE_NOTICE;
+            }
+            let Ok(executable) = std::env::current_exe() else {
+                return LAUNCH_FAILED;
+            };
+            let Some(directory) = executable.parent() else {
+                return LAUNCH_FAILED;
+            };
+            let companion = directory.join("soda-desktop-webview");
+            let url = format!("http://{}", self.endpoint.address());
+            let workspace = selection.workspace_id.to_string();
+            let pane = row.pane_id.to_string();
+            let run = row.run_id.to_string();
+            let argv = [
+                companion.as_os_str(),
+                OsStr::new("--url"),
+                OsStr::new(&url),
+                OsStr::new("--workspace"),
+                OsStr::new(&workspace),
+                OsStr::new("--pane"),
+                OsStr::new(&pane),
+                OsStr::new("--run"),
+                OsStr::new(&run),
+            ];
+            let launcher = gio::SubprocessLauncher::new(
+                gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
+            );
+            launcher.unsetenv("SODA_SESSION");
+            let child = launcher.spawn(&argv);
+            drop(latest);
+            match child {
+                Ok(child) => {
+                    child.wait_async(gio::Cancellable::NONE, |_| {});
+                    ""
+                }
+                Err(_) => LAUNCH_FAILED,
+            }
+        }
+    }
+
+    fn window(
+        mut updates: watch::Receiver<Update>,
+        endpoint: Loopback,
+        actions: mpsc::Sender<OpenRequest>,
+    ) -> gtk::Window {
         let window = gtk::Window::builder()
             .title("操舵室の待機通知")
             .default_width(380)
@@ -135,6 +238,19 @@ mod linux {
         scroll.add(&list);
         layout.pack_start(&scroll, true, true, 0);
 
+        let feedback = gtk::Label::new(None);
+        feedback.set_xalign(0.0);
+        feedback.set_line_wrap(true);
+        layout.pack_start(&feedback, false, false, 0);
+        let launcher = Rc::new(Launcher {
+            endpoint,
+            actions,
+            updates: updates.clone(),
+            feedback,
+            pending: Cell::new(false),
+            alive: Cell::new(true),
+        });
+
         let close = gtk::Button::with_label("閉じる");
         close.set_halign(gtk::Align::End);
         let reference = window.downgrade();
@@ -147,55 +263,74 @@ mod linux {
         window.add(&layout);
 
         let initial = updates.borrow_and_update().clone();
-        render(&status, &list, &initial.view);
+        render(&status, &list, &initial, &launcher);
         initial.rendered();
         window.show_all();
 
+        let render_launcher = Rc::clone(&launcher);
         let watcher = glib::MainContext::default().spawn_local(async move {
             while updates.changed().await.is_ok() {
                 let update = updates.borrow_and_update().clone();
-                render(&status, &list, &update.view);
+                render(&status, &list, &update, &render_launcher);
                 update.rendered();
             }
         });
         window.connect_destroy(move |_| {
+            launcher.alive.set(false);
             watcher.abort();
             gtk::main_quit();
         });
         window
     }
 
-    fn render(status: &gtk::Label, list: &gtk::ListBox, update: &View) {
+    fn render(status: &gtk::Label, list: &gtk::ListBox, update: &Update, launcher: &Rc<Launcher>) {
         for child in list.children() {
             list.remove(&child);
         }
-        status.set_label(&match update {
+        status.set_label(&match &update.view {
             View::Connecting => "接続中".to_owned(),
             View::Disconnected => "接続が切断されました".to_owned(),
             View::AuthorizationRequired => "認証が必要です".to_owned(),
             View::Connected { waiting, deferred } => {
-                add_rows(list, waiting);
+                add_rows(list, waiting, update.selection, launcher);
                 let heading = gtk::Label::new(Some(&format!("先送り {}件", deferred.len())));
                 heading.set_xalign(0.0);
                 heading.set_margin_top(12);
                 list.add(&heading);
-                add_rows(list, deferred);
+                add_rows(list, deferred, update.selection, launcher);
                 format!("入力待ち {}件", waiting.len())
             }
         });
         list.show_all();
     }
 
-    fn add_rows(list: &gtk::ListBox, rows: &[Row]) {
+    fn add_rows(
+        list: &gtk::ListBox,
+        rows: &[Row],
+        selection: Option<Selection>,
+        launcher: &Rc<Launcher>,
+    ) {
         for row in rows {
             let pane = row.pane_id.as_hyphenated().to_string();
             let run = row.run_id.as_hyphenated().to_string();
             let label =
                 gtk::Label::new(Some(&format!("ペイン {}  実行 {}", &pane[..8], &run[..8])));
             label.set_xalign(0.0);
-            label.set_margin_top(6);
-            label.set_margin_bottom(6);
-            list.add(&label);
+            let item = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            item.set_margin_top(6);
+            item.set_margin_bottom(6);
+            item.pack_start(&label, true, true, 0);
+            if let Some(selection) = selection {
+                let open = gtk::Button::with_label("端末を開く");
+                if let Some(accessible) = open.accessible() {
+                    accessible.set_name(&format!("端末を開く {} {}", &pane[..8], &run[..8]));
+                }
+                let launcher = Rc::clone(launcher);
+                let row = *row;
+                open.connect_clicked(move |_| launcher.open(selection, row));
+                item.pack_end(&open, false, false, 0);
+            }
+            list.add(&item);
         }
     }
 }
