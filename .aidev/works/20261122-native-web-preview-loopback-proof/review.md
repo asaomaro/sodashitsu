@@ -215,3 +215,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
 ```
+
+## 最終レビュー R2
+
+最終候補 `96997c4b` の残指摘は0件。HTTPとHTTPSのIPv6リテラル拒否、DNS・IPv4の受理、負対照、配布候補のRust230実行と実Chromium・OpenSSHを確認した。

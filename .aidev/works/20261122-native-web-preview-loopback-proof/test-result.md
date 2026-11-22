@@ -2,39 +2,40 @@
 
 ## 検証条件
 
-候補 `d535683d` を隔離した外部worktreeへ固定し、Linuxのreleaseビルド、実Chromium、配布の `soda` と `sodactl`、実OpenSSHで検証した。証明の試験は認証済みの呼出し元を表す固定の試験用Bindingで動かした。
+最終候補 `96997c4b` を隔離した外部worktreeへ固定し、Linuxのreleaseビルド、実Chromium、配布の `soda` と `sodactl`、実OpenSSHで検証した。証明の試験は認証済みの呼出し元を表す固定の試験用Bindingで動かした。
 
 ## 受け入れ基準
 
-- AC1 合格。公開locatorはID、Origin、同じOriginと固定パスのURLだけ。正しいHostの直下へのGETだけでnonce付きのHTMLを返した。誤Host・重複Host、通常のupstream Host、別パス・クエリ・メソッド・絶対URIでは証明本文が0件だった。実Chromiumが別親のiframeをCSPの `frame-ancestors` で拒否し、該当するメッセージは0件。許可済みの親では実iframeのsource・Origin・IDに一致するメッセージが1件。
+- AC1 合格。公開locatorはID、Origin、同じOriginと固定パスのURLだけ。正しいHostの直下へのGETだけでnonce付きのHTMLを返した。誤Host・重複Host、通常のupstream Host、別パス・クエリ・メソッド・絶対URIでは証明本文が0件だった。IPv6リテラルを親とするBindingは待受作成前に拒否した。実Chromiumが別親のiframeをCSPの `frame-ancestors` で拒否し、該当するメッセージは0件。許可済みの親では実iframeのsource・Origin・IDに一致するメッセージが1件。
 - AC2 合格。異なる操作元・経路・物理接続・表示先・親Origin、誤ID・誤secret、再消費を拒否。並行した二つの正しい入力は一つだけ成功した。30秒の直前では消費でき、同じ期限の等号で拒否した。TCPの16枠、17件目、片方を閉じた後の再受付、8192/8193バイト、物理ソケットの5秒直前と等号を確認した。実Chromiumから取得した証明をfixtureの標準入力に渡し、標準出力・標準エラーの両方に現れないことを検査した。
 - AC3 合格。明示停止、所有の破棄、期限等号を各々起こし、保留中のTCPとループバック待受が実際に閉じ、接続枠がすべて返った。最初の物理writeの直前、部分writeのあとで止めた実GET応答も失効後の本文を送らなかった。配布CLIの実ChromiumとOpenSSHを使った従来の手動転送も確認した。
 
 ## 失敗の証跡
 
-releaseの受け入れラウンドでは失敗は発生しなかった。実装工程で意図的に修正を外した負対照のログは [独立点検](review.md#タスク点検ログ) にある。
+最終releaseの受け入れラウンドでは失敗が発生しなかった。前の候補 `d535683d` はRust228実行と起動確認3コマンドを通ったが、最終レビューが別途、IPv6リテラル親での実Chromiumの拒否を再現した。実装工程で意図的に修正を外した負対照のログは [独立点検](review.md#タスク点検ログ) にある。
 
 ## 未検証の穴
 
+- IPv6リテラルで開いた管理Originは証明発行の対象外。証明が必要な場合は設定済みのホスト名で接続する。
 - 操作WSへの実結線、ブラウザーへの起動導線と選択されたBへの内部管理経路は後続の作業。ここでのRustの呼出し元は項目別にBindingを差し替え、通常のWSを経由するE2Eは手動CLIの回帰試験を実行した。
 - 試験専用のChromium入口はsmokeから単独で実行する。サーバー側の他のignored試験はこの工程の公開入口に変化が無いため実行対象外。新しいsmokeの入口は `scripts/smoke --preview-loopback-proof`。外部worktreeを固定した工程の設定に追加して実行した。
 
 ## 実行結果
 
-Rust試験228実行と、実Chromiumでの証明、実Chromium・OpenSSHでの手動ヘルパーが成功した。待受の9件は共用ヘルパー試験と重複する。起動確認は3コマンドが成功した。
+Rust試験230実行と、実Chromiumでの証明、実Chromium・OpenSSHでの手動ヘルパーが成功した。待受の10件は共用ヘルパー試験と重複する。起動確認は3コマンドが成功した。製品側の操作WSへ結線する前の既存dead_code警告はreleaseログに記載した。
 
 ## 起動確認
 
 ```text
-Previous HEAD position was 54a6bff8 test(preview): verify in-process helper transfer and resource cleanup
-HEAD is now at d535683d test(preview): verify the browser proof stays out of process logs
+Previous HEAD position was d535683d test(preview): verify the browser proof stays out of process logs
+HEAD is now at 96997c4b fix(preview): reject IPv6 literal parents before issuing proof
 smoke: 20261122-native-web-preview-loopback-proof
 $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
 $ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --preview-loopback-proof
 
-running 10 tests
-i.........
-test result: ok. 9 passed; 0 failed; 1 ignored; 0 measured; 32 filtered out; finished in 0.01s
+running 11 tests
+i..........
+test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 32 filtered out; finished in 0.01s
 
 Chromium rejected the other parent and delivered one matching proof; Rust accepted it once.
 
@@ -43,9 +44,9 @@ running 4 tests
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 
-running 42 tests
-............i.............................
-test result: ok. 41 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.50s
+running 43 tests
+............i..............................
+test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.52s
 
 
 running 4 tests
@@ -65,7 +66,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 26 tests
 ..........................
-test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.01s
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.00s
 
 
 running 0 tests
@@ -80,12 +81,12 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; fini
 
 running 65 tests
 .................................................................
-test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
 
 
 running 81 tests
 ..................ii.............................................................
-test result: ok. 79 passed; 0 failed; 2 ignored; 0 measured; 1015 filtered out; finished in 6.40s
+test result: ok. 79 passed; 0 failed; 2 ignored; 0 measured; 1015 filtered out; finished in 6.41s
 
 warning: method `close_preview_lease` is never used
    --> crates/server/src/runtime/lifecycle.rs:310:19
