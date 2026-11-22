@@ -59,3 +59,16 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_tab_idle.py \
 ```
 
 Linuxのユーザー名前空間を利用できる環境と `unshare`、`ip`、既存の実PTY試験の依存が必要。外側端末の描画確認には `web/` のNode.js依存を使い、CPUとPSSの採取対象はRustの二つのPID。出力先には新規ファイルを指定し、`--quick` で各条件の採取経路を約数秒ずつ観測できる。正式なNode/Rust比較と削減率は引き続き未測定。
+
+## 固定Node版のアイドル校正
+
+固定TypeScriptソースをクリーンに展開し、既定のビルドで通常のサーバーとTUIを生成する。ソース、依存ロック、Node実体、ビルド出力と実際に使ったnode-ptyを識別してから起動する。Linuxで名前空間と状態を分離し、通常のTUIを実PTYに表示してから採取する。 [ビルド手順](../../.aidev/works/20261122-native-node-reference-calibration/build.md) [実測値と生データ](../../.aidev/works/20261122-native-node-reference-calibration/test-result.md)
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_node_idle.py \
+  --binary "$node_binary" --archive "$node_dir/reference-source.tar" \
+  --source "$node_dir/source" --provenance "$node_dir/provenance.json" \
+  --out "$node_dir/idle-calibration.json"
+```
+
+Nodeの通常TUIは操作可能で、内側PTYの132×43を保持するため制御WSを1本追加する。その接続の処理はNodeサーバーに含まれる。Rustの短時間校正は読み取り専用タブと一つの接続を使う。両版それぞれの数値を示し、正式な削減率は同じ有効機能と接続数で負荷・長時間も含めて比較できた段階で報告する。
