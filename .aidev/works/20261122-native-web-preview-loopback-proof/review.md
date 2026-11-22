@@ -39,3 +39,113 @@
 ### T1
 
 R1の残指摘は0件。プレビューのプロトコル回帰26件が通った。公開値の三項目、正規OriginとUUID、パディングと末尾ビットの拒否、既存EndpointのOrigin判定を確認した。
+
+### T2
+
+- R1 must。親Originに既存の文字種・長さ検査を適用し、URLの正規形との両方を確認する。
+- R1 should。実GETのHyper応答を最初の物理writeの手前、または接頭部を書いた直後で止め、失効後は新しいバイトが届かないことを実TCP側で確認する。
+
+R2の残指摘は0件。9件が通過。ちょうど8192バイトは上限でのEOFをHyperのhalf-closeで扱い、応答を許可する。8193バイトでは本文が届かない。物理ソケットの期限と証明期限を各々照合した。
+
+修正箇所だけを戻した各試験の結果。修正を戻したことを `cmp` で確認し、9件を再実行した。
+
+#### origin
+
+```text
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+warning: unused import: `helper::origin_text_valid`
+  --> crates/preview-helper/src/probe.rs:17:5
+   |
+17 |     helper::origin_text_valid,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-preview-helper` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-preview-helper --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.62s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-preview-helper/748a5818a6aed9e8/out/sodashitsu_preview_helper-748a5818a6aed9e8)
+
+running 1 test
+test probe::tests::binding_only_accepts_a_single_canonical_management_origin ... FAILED
+
+failures:
+
+---- probe::tests::binding_only_accepts_a_single_canonical_management_origin stdout ----
+
+thread 'probe::tests::binding_only_accepts_a_single_canonical_management_origin' (829812) panicked at crates/preview-helper/src/probe/tests.rs:390:9:
+assertion failed: Binding::new(OWNER, Route::Local, VIEWER, parent.to_owned()).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    probe::tests::binding_only_accepts_a_single_canonical_management_origin
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```
+
+#### write
+
+```text
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+warning: unused variable: `live`
+   --> crates/preview-helper/src/probe.rs:323:13
+    |
+323 |         let live = this
+    |             ^^^^ help: if this is intentional, prefix it with an underscore: `_live`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sodashitsu-preview-helper` (lib test) generated 1 warning (run `cargo fix --lib -p sodashitsu-preview-helper --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.97s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-preview-helper/748a5818a6aed9e8/out/sodashitsu_preview_helper-748a5818a6aed9e8)
+
+running 1 test
+test probe::tests::revoking_at_physical_write_does_not_leak_the_buffered_body ... FAILED
+
+failures:
+
+---- probe::tests::revoking_at_physical_write_does_not_leak_the_buffered_body stdout ----
+
+thread 'probe::tests::revoking_at_physical_write_does_not_leak_the_buffered_body' (829989) panicked at crates/preview-helper/src/probe/tests.rs:427:9:
+unexpected HTTP bytes after revocation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    probe::tests::revoking_at_physical_write_does_not_leak_the_buffered_body
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```
+
+#### head
+
+```text
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.79s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-preview-helper/748a5818a6aed9e8/out/sodashitsu_preview_helper-748a5818a6aed9e8)
+
+running 1 test
+test probe::tests::both_header_lengths_and_the_read_deadline_are_physically_bounded ... FAILED
+
+failures:
+
+---- probe::tests::both_header_lengths_and_the_read_deadline_are_physically_bounded stdout ----
+
+thread 'probe::tests::both_header_lengths_and_the_read_deadline_are_physically_bounded' (830169) panicked at crates/preview-helper/src/probe/tests.rs:127:9:
+assertion `left == right` failed: unexpected status for 8192 request bytes: None
+  left: false
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    probe::tests::both_header_lengths_and_the_read_deadline_are_physically_bounded
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```

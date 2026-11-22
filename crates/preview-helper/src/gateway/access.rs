@@ -299,7 +299,7 @@ fn upgrade_requested(headers: &HeaderMap) -> bool {
 }
 
 /// Outer None means multiple or invalid values, inner None means absent.
-pub(super) fn unique(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&str>> {
+pub(crate) fn unique(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&str>> {
     let list = headers.get_all(name);
     let mut values = list.iter();
     let first = values
@@ -311,9 +311,13 @@ pub(super) fn unique(headers: &HeaderMap, name: header::HeaderName) -> Option<Op
 }
 
 pub(super) fn random_value<const N: usize>() -> Result<String, Error> {
+    Ok(URL_SAFE_NO_PAD.encode(random_bytes::<N>()?))
+}
+
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], Error> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| random_failure())?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
+    Ok(bytes)
 }
 
 fn random_failure() -> Error {

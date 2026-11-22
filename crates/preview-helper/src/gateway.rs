@@ -2,7 +2,7 @@ mod access;
 mod navigation;
 mod transport;
 
-pub(super) use access::valid_parent;
+pub(super) use access::{random_bytes, unique, valid_parent};
 pub(super) use transport::{Control, Transport};
 
 use crate::Error;

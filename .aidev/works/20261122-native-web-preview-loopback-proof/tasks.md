@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2
       既存のループバックOrigin判定を使い、公開locatorの三項目と入力証明の二項目を分ける。正規UUID、同じOriginと完全一致する `/probe` URL、パディング無しの正規Base64で32バイトになる値を受け入れる。余分なキー、非正規の末尾ビット、パディングを個別に拒否し、locatorの実JSONにsecretを出さない。既存表示のEndpointと同じauthority制約を維持する。
-- [ ] T2 · IPv4ループバックの一時待受、消費、停止を実装する。
+- [x] T2 · IPv4ループバックの一時待受、消費、停止を実装する。
       対象: `crates/preview-helper/src/{probe.rs,probe/,gateway.rs,gateway/access.rs}` / 調査 R1、R2
       依存: T1
       AC: AC1, AC2, AC3

@@ -1,6 +1,7 @@
 //! Run the browser's loopback preview gateways over one current management connection.
 
 mod gateway;
+pub mod probe;
 mod session;
 
 use serde_json::{Value, json};
