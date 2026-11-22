@@ -100,21 +100,22 @@ def use_webview(screen, notice, tap, desktop, token, target, project, other, nam
             try:
                 if os.path.samefile(f"/proc/{pid}/exe", desktop):
                     candidates.append(int(pid))
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 continue
         assert len(candidates) <= 1, candidates
         return bool(candidates)
 
     fixture.until(find_child)
     agent = SimpleNamespace(pid=candidates[0])
+    gui.WINDOW = AGENT_WINDOW
+    screen.observe(agent.pid, AGENT_WINDOW, TOKEN, absent=(ENTRY, TERMINAL))
     directory = Path(f"/proc/{agent.pid}")
     args = directory.joinpath("cmdline").read_bytes().rstrip(b"\0").split(b"\0")
     exact = target["workspace_id"], target["pane_id"], target["run_id"]
-    assert [os.fsdecode(arg) for arg in args] == [str(desktop), "--url", tap.url, *arguments(exact)]
+    expected = [str(desktop), "--url", tap.url, *arguments(exact)]
+    assert [os.fsdecode(arg) for arg in args] == expected, (args, expected)
     assert all(not item.startswith(b"SODA_SESSION=")
                for item in directory.joinpath("environ").read_bytes().split(b"\0"))
-    gui.WINDOW = AGENT_WINDOW
-    screen.observe(agent.pid, AGENT_WINDOW, TOKEN, absent=(ENTRY, TERMINAL))
     assert not any(command.get("method") == "pane_subscribe" for command in tap.commands[offset:])
     surface = enter_target(screen, agent, token, "NOTICE_PANE_READY")
     subscriptions = [command["params"] for command in tap.commands[offset:]
