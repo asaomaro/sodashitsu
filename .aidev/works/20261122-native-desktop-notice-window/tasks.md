@@ -8,7 +8,7 @@
       AC: AC1, AC2, AC3
       数値ループバックの厳格な解釈、認証、管理プロトコルとWebSocketの境界を共有し、既存端末の回帰を検証する。
 
-- [ ] T2 · 現在の待機を、接続に結び付いた有界なスナップショットとして扱う。
+- [x] T2 · 現在の待機を、接続に結び付いた有界なスナップショットとして扱う。
       対象: `crates/protocol/src/notifications/live.rs`、`crates/desktop-assistant`
       依存: T1
       AC: AC1, AC2

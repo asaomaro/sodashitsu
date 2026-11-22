@@ -82,6 +82,79 @@ impl Snapshot {
         })
     }
 
+    pub fn parse(value: Value, is_event: bool) -> wire::Result<Self> {
+        let Value::Object(mut fields) = value else {
+            return Err(wire::Error::InvalidJson);
+        };
+        if is_event
+            && fields
+                .remove("event")
+                .and_then(|field| field.as_str().map(|event| event == CHANGED))
+                != Some(true)
+        {
+            return Err(wire::Error::InvalidJson);
+        }
+        let selection = Selection {
+            workspace_id: take_id(&mut fields, "workspace_id")?,
+            watch_id: take_id(&mut fields, "watch_id")?,
+        };
+        let revision = fields
+            .remove("revision")
+            .and_then(|revision| {
+                revision
+                    .as_str()
+                    .filter(|encoded| {
+                        !encoded.starts_with('0')
+                            && encoded.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+                    .and_then(|encoded| encoded.parse().ok())
+            })
+            .ok_or(wire::Error::InvalidJson)?;
+        let Some(Value::Array(rows)) = fields.remove("notices") else {
+            return Err(wire::Error::InvalidJson);
+        };
+        if !fields.is_empty() || rows.len() > MAX_NOTICES {
+            return Err(wire::Error::InvalidJson);
+        }
+        let notices = rows
+            .into_iter()
+            .map(|row| {
+                let Value::Object(mut fields) = row else {
+                    return Err(wire::Error::InvalidJson);
+                };
+                let target = Target::extract(&mut fields)?;
+                let notice_id = take_id(&mut fields, "notice_id")?;
+                if fields.remove("kind").as_ref().and_then(Value::as_str) != Some("waiting")
+                    || !fields.is_empty()
+                {
+                    return Err(wire::Error::InvalidJson);
+                }
+                Ok(LiveNotice {
+                    target,
+                    notice: Notice {
+                        notice_id,
+                        kind: super::Kind::Waiting,
+                    },
+                })
+            })
+            .collect::<wire::Result<Vec<_>>>()?;
+        Self::new(selection, revision, notices)
+    }
+
+    pub fn selection(&self) -> Selection {
+        self.selection
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+            .parse()
+            .expect("validated live notice revision")
+    }
+
+    pub fn notices(&self) -> &[LiveNotice] {
+        &self.notices
+    }
+
     pub fn state(&self) -> Value {
         json!(self)
     }
@@ -215,6 +288,40 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn parse_validates_both_snapshot_envelopes_with_the_same_live_contract() {
+        let live = waiting(0);
+        let snapshot = Snapshot::new(selection(), u64::MAX, vec![live]).unwrap();
+        let state = snapshot.state();
+        let event = snapshot.event();
+        let parsed = Snapshot::parse(state.clone(), false).unwrap();
+        assert_eq!(parsed.selection(), selection());
+        assert_eq!(parsed.revision(), u64::MAX);
+        assert_eq!(parsed.notices(), &[live]);
+        assert_eq!(Snapshot::parse(event.clone(), true).unwrap().state(), state);
+        assert!(Snapshot::parse(event, false).is_err());
+        assert!(Snapshot::parse(state.clone(), true).is_err());
+        for revision in [
+            json!(""),
+            json!("00"),
+            json!("+1"),
+            json!("-1"),
+            json!(1),
+            json!("18446744073709551616"),
+        ] {
+            let mut invalid = state.clone();
+            invalid["revision"] = revision;
+            assert!(Snapshot::parse(invalid, false).is_err());
+        }
+        let mut invalid = state.clone();
+        invalid["notices"][0]["workspace_id"] = json!(Uuid::from_u128(555));
+        assert!(Snapshot::parse(invalid, false).is_err());
+        let mut invalid = state;
+        let duplicate = invalid["notices"][0].clone();
+        invalid["notices"].as_array_mut().unwrap().push(duplicate);
+        assert!(Snapshot::parse(invalid, false).is_err());
     }
 
     #[test]

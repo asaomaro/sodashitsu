@@ -1995,6 +1995,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-desktop-assistant"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sodashitsu-domain",
+ "sodashitsu-management-client",
+ "sodashitsu-protocol",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+]
+
+[[package]]
 name = "sodashitsu-display"
 version = "0.1.0"
 dependencies = [
