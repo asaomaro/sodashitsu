@@ -48,7 +48,7 @@ def focused(terminal, pane, projects, after):
     output = screen(terminal.data, DIMENSIONS)
     assert output["active"] == "alternate"
     assert f"input {pane[:8]}" in output["lines"][0]
-    assert any(f"{pane[:8]} active" in line for line in output["lines"][1:])
+    assert any(f"> {pane[:8]}" in line or f"{pane[:8]} active" in line for line in output["lines"][1:])
     for project in projects.values():
         marker = project.name.upper()
         assert sum(line.count(marker) for line in output["lines"]) == 1

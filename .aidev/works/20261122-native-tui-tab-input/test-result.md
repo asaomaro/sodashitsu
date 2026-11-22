@@ -95,3 +95,13 @@ AssertionError: narrow screen hides the active pane ID
            ^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: sent a key before processing the queued tab change
 ```
+
+固定候補 `355526cb` の最初の外部試験では、32ペインの狭い枠に長い `active` が残ると仮定した試験が失敗した。選択先の短いIDと先頭の `>` を実画面で確認する条件に直した。
+
+```text
+  File "/tmp/soda-summary-vue-fixed.IOrvVTub/worktree/scripts/smoke_terminal_tab_input.py", line 51, in focused
+    assert any(f"{pane[:8]} active" in line for line in output["lines"][1:])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1, 8 本)
+```
