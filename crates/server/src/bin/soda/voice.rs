@@ -7,6 +7,10 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -62,6 +66,7 @@ impl Options {
 
 enum Failure {
     Worker(voice::Error),
+    Output(io::Error),
     Signal(u8),
 }
 
@@ -87,16 +92,14 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
         eprintln!("voice worker runtime unavailable");
         return ExitCode::from(1);
     };
-    let result = runtime.block_on(synthesize(&options));
+    let result = runtime.block_on(synthesize(options));
     runtime.shutdown_timeout(Duration::from_secs(1));
     match result {
-        Ok(wav) => match output(&options.output, &wav) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("could not write voice output: {error}");
-                ExitCode::from(1)
-            }
-        },
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::Output(error)) => {
+            eprintln!("could not write voice output: {error}");
+            ExitCode::from(1)
+        }
         Err(Failure::Signal(code)) => ExitCode::from(code),
         Err(Failure::Worker(error)) => {
             eprintln!("{error}");
@@ -108,7 +111,7 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
     }
 }
 
-async fn synthesize(options: &Options) -> Result<Vec<u8>, Failure> {
+async fn synthesize(options: Options) -> Result<(), Failure> {
     let mut signals = Signals::new().map_err(|_| voice::Error::Launch)?;
     let stopped = Cell::new(None);
     let cancel_start = async { stopped.set(Some(signals.wait().await)) };
@@ -131,19 +134,41 @@ async fn synthesize(options: &Options) -> Result<Vec<u8>, Failure> {
         biased;
         code = signals.wait() => {
             shutdown.await?;
+            return Err(Failure::Signal(code));
+        }
+        result = &mut shutdown => result?,
+    }
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let output_cancelled = cancelled.clone();
+    let output =
+        tokio::task::spawn_blocking(move || output(&options.output, &wav, &output_cancelled));
+    tokio::select! {
+        biased;
+        code = signals.wait() => {
+            cancelled.store(true, Ordering::Release);
             Err(Failure::Signal(code))
         }
-        result = &mut shutdown => {
-            result?;
-            Ok(wav)
-        }
+        result = output => result.map_err(|error| Failure::Output(io::Error::other(error)))?
+            .map_err(Failure::Output),
     }
 }
 
-fn output(path: &Path, wav: &[u8]) -> io::Result<()> {
+fn output(path: &Path, wav: &[u8], cancelled: &AtomicBool) -> io::Result<()> {
+    let ensure_current = || {
+        if cancelled.load(Ordering::Acquire) {
+            Err(io::Error::from(io::ErrorKind::Interrupted))
+        } else {
+            Ok(())
+        }
+    };
+    ensure_current()?;
     if path == Path::new("-") {
         let mut stdout = io::stdout().lock();
-        stdout.write_all(wav)?;
+        for chunk in wav.chunks(8192) {
+            ensure_current()?;
+            stdout.write_all(chunk)?;
+        }
         return stdout.flush();
     }
     let directory = path
@@ -154,6 +179,7 @@ fn output(path: &Path, wav: &[u8]) -> io::Result<()> {
         .prefix(".soda-voice-")
         .tempfile_in(directory)?;
     temporary.write_all(wav)?;
+    ensure_current()?;
     temporary.persist(path).map_err(|failure| failure.error)?;
     Ok(())
 }
