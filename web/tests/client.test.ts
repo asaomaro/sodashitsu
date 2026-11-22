@@ -1197,3 +1197,172 @@ describe('notification requests on the management socket', () => {
     expect(f.c.phase).toBe('ready');
   });
 });
+
+describe('conversation summary on the current management socket', () => {
+  const pane = { workspace_id: W, pane_id: P, run_id: R };
+  const source = { kind: 'claude', session_id: 'pane-session' } as const;
+  const settings = { kind: 'codex', model: 'example-model', effort: 'medium' } as const;
+  const summary = { ...settings, source_kind: source.kind, source_session_id: source.session_id,
+    session_id: null, text: 'Saved summary', updated_at_ms: 1000, stale: true, partial: true };
+  const current = () => true;
+
+  function hold(socket: FakeSocket, ...methods: string[]) {
+    const normal = socket.handler;
+    socket.handler = request => { if (!methods.includes(request.method)) normal(request); };
+    return (method: string) => socket.sent.filter(request => request.method === method).at(-1)!;
+  }
+
+  it('associates the source notification and cached result with the exact request', async () => {
+    const f = fixture(true), changed = vi.fn();
+    f.hooks.summarySourceChanged = changed;
+    await f.ready();
+    const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_conversation_source_watch', 'agent_summary_cached');
+    const watch = f.c.watchSummarySource(pane, C, current);
+    await tick();
+    expect(frame('agent_conversation_source_watch').params).toEqual({ ...pane, subscription_id: C });
+    socket.reply(frame('agent_conversation_source_watch').id, { subscription_id: C, source });
+    await expect(watch).resolves.toEqual(source);
+    socket.frame({ event: 'agent_conversation_source_changed', subscription_id: C });
+    await tick();
+    expect(changed).toHaveBeenCalledExactlyOnceWith(C);
+
+    let currentSelection = true;
+    const stale = f.c.readConversationSummary(pane, source, () => currentSelection).catch(error => error);
+    await tick();
+    const request = frame('agent_summary_cached');
+    currentSelection = false;
+    socket.reply(request.id, { summary });
+    expect(await stale).toMatchObject({ code: 'stale_connection' });
+    const fresh = f.c.readConversationSummary(pane, source, current);
+    await tick();
+    socket.reply(frame('agent_summary_cached').id, { summary });
+    await expect(fresh).resolves.toEqual(summary);
+    expect(socket.closed).toBe(false);
+  });
+
+  it('unwatches a held source immediately but never uses the replacement socket', async () => {
+    const f = fixture(true);
+    await f.ready();
+    const old = f.sockets[0]!, originalSocket = f.c.summaryConnection();
+    const frame = hold(old, 'agent_conversation_source_watch', 'agent_conversation_source_unwatch');
+    let visible = true;
+    const reading = f.c.watchSummarySource(pane, C, () => visible).catch(error => error);
+    await tick();
+    visible = false;
+    const withdraw = f.c.unwatchSummarySource(C, originalSocket);
+    await tick();
+    expect(frame('agent_conversation_source_unwatch').params).toEqual({ subscription_id: C });
+    old.frame({ id: frame('agent_conversation_source_watch').id, error: { code: 'agent_cancelled' } });
+    old.reply(frame('agent_conversation_source_unwatch').id, { removed: true });
+    await expect(withdraw).resolves.toBeUndefined();
+    expect(await reading).toMatchObject({ code: 'stale_connection' });
+    old.drop();
+    await tick();
+    const fresh = f.sockets[1]!;
+    fresh.frame({ event: 'welcome', connection_id: R });
+    await tick();
+    await expect(f.c.unwatchSummarySource(C, originalSocket)).rejects.toMatchObject({ code: 'stale_connection' });
+    expect(fresh.sent.some(row => row.method === 'agent_conversation_source_unwatch')).toBe(false);
+  });
+
+  it('allows input and heartbeat while generating, then cancels at 150s without replacing an answered socket', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    await f.selected();
+    const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary', 'agent_summary_cancel');
+    const timeout = vi.fn();
+    const result = f.c.generateConversationSummary(pane, source, settings, 'rebuild',
+      current, new AbortController().signal, timeout).catch(error => error);
+    await tick();
+    const generation = frame('agent_summary');
+    expect(generation.params).toEqual({ ...pane, ...source, settings, mode: 'rebuild' });
+    f.c.input(P, Uint8Array.from([65]));
+    await tick();
+    expect(frame('pane_input').params).toMatchObject({ pane_id: P, run_id: R });
+    await vi.advanceTimersByTimeAsync(149_999);
+    expect(frame('ping')).toBeDefined();
+    expect(timeout).not.toHaveBeenCalled();
+    expect(frame('agent_summary_cancel')).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(timeout).toHaveBeenCalledTimes(1);
+    const cancel = frame('agent_summary_cancel');
+    expect(cancel.params).toEqual({ request_id: generation.id });
+    socket.reply(cancel.id, { cancelled: true });
+    socket.frame({ id: generation.id, error: { code: 'agent_cancelled' } });
+    expect(await result).toMatchObject({ code: 'summary_timeout' });
+    await vi.advanceTimersByTimeAsync(5001);
+    expect(socket.closed).toBe(false);
+    expect(socket.sent.filter(row => row.method === 'agent_summary')).toHaveLength(1);
+  });
+
+  it('closes at 155s only when the original reply never arrives and never replays generation', async () => {
+    vi.useFakeTimers();
+    const f = fixture(true);
+    await f.ready();
+    const old = f.sockets[0]!;
+    const frame = hold(old, 'agent_summary', 'agent_summary_cancel');
+    const timeout = vi.fn();
+    const result = f.c.generateConversationSummary(pane, source, settings, 'update',
+      current, new AbortController().signal, timeout).catch(error => error);
+    await tick();
+    await vi.advanceTimersByTimeAsync(150_000);
+    const cancel = frame('agent_summary_cancel');
+    expect(cancel.params).toEqual({ request_id: frame('agent_summary').id });
+    old.reply(cancel.id, { cancelled: true });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(old.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ code: 'summary_timeout' });
+    expect(old.closed).toBe(true);
+    await tick();
+    const next = f.sockets[1]!;
+    next.frame({ event: 'welcome', connection_id: R });
+    await tick();
+    expect(next.sent.some(row => row.method.startsWith('agent_summary'))).toBe(false);
+    expect(timeout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([150_001, 155_001])('checks a reply delivered after %d monotonic milliseconds before callbacks run',
+    async elapsed => {
+      const f = fixture();
+      await f.ready();
+      const socket = f.sockets[0]!, frame = hold(socket, 'agent_summary');
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(10);
+      try {
+        const timeout = vi.fn();
+        const result = f.c.generateConversationSummary(pane, source, settings, 'update',
+          current, new AbortController().signal, timeout).catch(error => error);
+        await tick();
+        expect(frame('agent_summary')).toBeDefined();
+        clock.mockReturnValue(10 + elapsed);
+        socket.reply(frame('agent_summary').id, summary);
+        expect(await result).toMatchObject({ code: 'summary_timeout' });
+        expect(timeout).toHaveBeenCalledTimes(1);
+        expect(socket.closed).toBe(elapsed > 155_000);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+  it('ignores a completed result after explicit abort and keeps the accepted socket', async () => {
+    const f = fixture();
+    await f.ready();
+    const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary', 'agent_summary_cancel');
+    const abort = new AbortController();
+    const result = f.c.generateConversationSummary(pane, source, settings, 'update',
+      current, abort.signal, () => {}).catch(error => error);
+    await tick();
+    const generation = frame('agent_summary');
+    abort.abort();
+    await tick();
+    const cancel = frame('agent_summary_cancel');
+    expect(cancel.params).toEqual({ request_id: generation.id });
+    socket.reply(generation.id, summary);
+    socket.reply(cancel.id, { cancelled: false });
+    expect(await result).toMatchObject({ code: 'agent_cancelled' });
+    expect(socket.closed).toBe(false);
+  });
+});

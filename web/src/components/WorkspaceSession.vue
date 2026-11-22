@@ -20,6 +20,8 @@ import WorkspaceFiles from './WorkspaceFiles.vue';
 import WorkInspection from './WorkInspection.vue';
 import {WorkClient} from '../work-client';
 import AgentObservation from './AgentObservation.vue';
+import ConversationSummary from './ConversationSummary.vue';
+import type { SummaryPane } from '../agent-summary';
 import {AgentClient} from '../agent-client';
 import {FileClient} from '../file-client';
 import {FileOperations} from '../file-operations';
@@ -72,6 +74,9 @@ const extensionOpen=ref(false),registrationOpen=ref(false),displaySettingsOpen=r
 const filesOpen=ref(false),filesRevision=ref(0);
 const workOpen=ref(false),workRevision=ref(0),agentRevision=ref(0);
 const agentOpen=computed(()=>{void agentRevision.value;return agents?.visible??false;});
+interface SummaryOwner { pane: SummaryPane; connection: () => boolean }
+const summaryOwner = shallowRef<SummaryOwner>();
+const summaryView = ref<InstanceType<typeof ConversationSummary>>(), summaryOpener = ref<HTMLButtonElement>();
 const questionView = shallowRef<QuestionView>({ rows: [], selected: null, form: null, busy: false, feedback: null });
 const notificationOpen = ref(false);
 const notificationView = shallowRef<NotificationView>(emptyNotificationView);
@@ -96,6 +101,7 @@ const messages:Record<string,string>={view_changed:'表示するペインが変�
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
+  summarySourceChanged: subscription => summaryView.value?.sourceChanged(subscription),
   notifications: packet => notifications.receive(packet),
   ...(questionsSupported ? { questionsChanged: () => questions?.changed() } : {}),
   ...(remote ? {} : {
@@ -199,6 +205,36 @@ const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
 const items=computed(()=>workspaces.value.flatMap(w=>w.tabs.flatMap(t=>t.panes.map(p=>({workspace:w,tab:t,pane:p})))));
 const current=computed(()=>items.value.find(item=>item.pane.id===selected.value));
 const ready=computed(()=>phase.value==='ready' && !retiring.value);
+function canSummarize(): boolean {
+  return agentsSupported && ready.value && current.value?.pane.content.kind === 'terminal' &&
+    status.value?.status === 'running' && !!status.value.run_id;
+}
+function openSummary(): void {
+  const item = current.value, run = status.value?.run_id;
+  if (!item || !run || !canSummarize() || pending.value || modal.value || managementOpen.value || summaryOwner.value) return;
+  summaryOwner.value = {
+    pane: { workspace_id: item.workspace.id, pane_id: item.pane.id, run_id: run },
+    connection: client.summaryConnection(),
+  };
+}
+function currentSummary(owner: SummaryOwner): boolean {
+  return summaryOwner.value === owner && owner.connection() && canSummarize() &&
+    owner.pane.workspace_id === current.value?.workspace.id &&
+    owner.pane.pane_id === selected.value && owner.pane.run_id === status.value?.run_id;
+}
+async function closeSummary(): Promise<void> {
+  const owner = summaryOwner.value;
+  if (!owner) return;
+  summaryOwner.value = undefined;
+  await nextTick();
+  if (!ready.value) return;
+  if (owner.pane.pane_id === selected.value && usable(summaryOpener.value ?? null)) summaryOpener.value?.focus();
+  else focusUI();
+}
+watch(() => !!summaryOwner.value && !currentSummary(summaryOwner.value), expired => {
+  if (expired) void closeSummary();
+}, { flush: 'sync' });
+
 watch([() => current.value?.workspace.id ?? null, ready], ([workspace, connected]) => {
   notifications.select(workspace, client.appGeneration, connected);
 }, { immediate: true, flush: 'sync' });
@@ -604,7 +640,7 @@ onBeforeUnmount(() => { void retire(); });
 <template>
   <LoginView v-if="!remote && phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="notificationOpen=true">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="notificationOpen=true">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
@@ -641,6 +677,8 @@ onBeforeUnmount(() => { void retire(); });
     <PaneQuestions v-if="questions" :view="questionView" :open="questionDialogOpen" :load-media="loadQuestionMedia" @select="chooseQuestion"
       @respond="answerQuestion" @close="questions.close()" @focus-fallback="focusUI" />
     <AgentObservation v-if="agents" :open="agentOpen" :phase="phase" :revision="agentRevision" :owner="agents" @close="agents.close()" />
+    <ConversationSummary v-if="summaryOwner" ref="summaryView" :client="client" :pane="summaryOwner.pane"
+      :machine="previewMachine" :current="() => !!summaryOwner && currentSummary(summaryOwner)" @close="closeSummary" />
     <WorkInspection v-if="work" :open="workOpen" :phase="phase" :revision="workRevision" :owner="work" :workspace="current?.workspace??null" :remote="remote" @close="workOpen=false" />
     <WorkspaceFiles v-if="files && fileOps" :open="filesOpen" :phase="phase" :revision="filesRevision" :explorer="files" :owner="fileOps" :workspace="current?.workspace??null" @close="filesOpen=false" @choose-machine="chooseMachineFromFiles" />
     <AppManager v-if="apps && appOps" ref="appManager" :open="appOpen" :phase="phase" :revision="appRevision" :client="client" :catalog-owner="apps" :owner="appOps" :operations="appRecords" :workspace="current?.workspace??null" :tab-id="current?.tab.id??null" :pane-id="selected" @close="appOpen=false" />

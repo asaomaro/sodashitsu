@@ -1,3 +1,6 @@
+import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
+  summarySourceChanged, summarySubscription, type ConversationSource, type ConversationSummary, type SummaryCatalog,
+  type SummaryEngine, type SummaryPane, type SummarySettings } from './agent-summary';
 import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewFlag, previewHelperProbe,
   previewHelperProof, previewName, previewOffers, previewRegistered, previewRemoteView, previewTarget,
   previewView, type PreviewApp, type PreviewEndpoint, type PreviewHelperMethod, type PreviewHelperProbe,
@@ -73,6 +76,7 @@ export interface Hooks {
   render: (snapshot: Snapshot) => Promise<boolean>;
   notice: (code: string) => void;
   questionsChanged?: () => void;
+  summarySourceChanged?: (subscription: UUID) => void;
   notifications?: (packet: NotificationPacket) => void;
   displays?: (packet: DisplayPacket) => boolean;
   displayReset?: () => void;
@@ -404,6 +408,12 @@ export class Client {
       if (this.machineOverview && this.machineSubscribed) this.hooks.machines(machines);
       return;
     }
+    const summarySource = summarySourceChanged(parsed);
+    if (summarySource) {
+      if (!this.connection || !this.hooks.summarySourceChanged) throw new ProtocolError();
+      if (this.env.binding?.() !== null) this.hooks.summarySourceChanged(summarySource);
+      return;
+    }
     const value = displayPacket(parsed, wireBytes) ?? packetValue(parsed, wireBytes);
     if ('event' in value && (value.event === 'displays_changed' || value.event === 'display_message')) {
       if (!this.connection || !this.hooks.displays) throw new ProtocolError();
@@ -498,7 +508,7 @@ export class Client {
   }
   private request(
     method: string, params?: unknown, apply?: (result: unknown) => void, current?: () => boolean,
-    timeoutMs = 5000,
+    timeoutMs = 5000, afterSend?: (id: number) => void,
   ): Promise<unknown> {
     if (this.pending.size >= 32) return Promise.reject(new OperationError('busy'));
     if (this.id === 0xffffffff) return Promise.reject(new OperationError('request_limit'));
@@ -521,20 +531,24 @@ export class Client {
         this.lost(this.epoch);
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer, apply, current });
-      try { this.send({ id, method, ...(params === undefined ? {} : { params }) }); }
-      catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
+      try {
+        this.send({ id, method, ...(params === undefined ? {} : { params }) });
+        afterSend?.(id);
+      } catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
   }
   private control(
     method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
-    current?: () => boolean,
+    current?: () => boolean, afterSend?: (id: number) => void,
   ): Promise<unknown> {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const helperOperation = method.startsWith('preview_helper_');
     const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
-      || method === 'notification_update';
+      || method === 'notification_update' || method === 'agent_summary'
+      || method === 'agent_summary_models' || method === 'agent_summary_cancel'
+      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -542,7 +556,9 @@ export class Client {
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
-      const reply = this.request(method, params, apply, current, helperOperation ? 15_000 : undefined);
+      const timeout = method === 'agent_summary' ? 156_000
+        : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
+      const reply = this.request(method, params, apply, current, timeout, afterSend);
       sent?.();
       const value = await reply;
       const field = ({ ping: 'pong', pane_subscribe: 'subscribed', pane_unsubscribe: 'unsubscribed' } as Record<string,string>)[method];
@@ -558,6 +574,112 @@ export class Client {
       throw error;
     }).finally(() => { if (epoch === this.epoch) this.controlCount--; });
   }
+  summaryConnection(): () => boolean {
+    const epoch = this.epoch, binding = this.env.binding?.();
+    return () => epoch === this.epoch && this.phase === 'ready' && binding !== null &&
+      binding === this.env.binding?.();
+  }
+
+  private async summaryControl<T>(
+    method: string, params: unknown, parse: (reply: unknown) => T, current?: () => boolean,
+  ): Promise<T> {
+    const connection = this.summaryConnection();
+    const valid = () => connection() && (current?.() ?? true);
+    let result!: T;
+    await this.control(method, params, reply => { result = parse(reply); },
+      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+    return result;
+  }
+
+  watchSummarySource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ConversationSource | null> {
+    const id = uuid(subscription);
+    return this.summaryControl('agent_conversation_source_watch', { ...summaryPane(pane), subscription_id: id },
+      reply => summarySubscription(reply, id), current);
+  }
+
+  unwatchSummarySource(subscription: UUID, originalSocket: () => boolean): Promise<void> {
+    return this.summaryControl('agent_conversation_source_unwatch', { subscription_id: uuid(subscription) }, reply => {
+      if (typeof object(reply, ['removed']).removed !== 'boolean') throw new ProtocolError();
+    }, originalSocket);
+  }
+
+  readConversationSummary(pane: SummaryPane, source: ConversationSource,
+    current: () => boolean): Promise<ConversationSummary | null> {
+    const origin = conversationSource(source);
+    return this.summaryControl('agent_summary_cached', { ...summaryPane(pane), ...origin }, reply => {
+      const { summary } = object(reply, ['summary']);
+      return summary === null ? null : conversationSummary(summary, origin);
+    }, current);
+  }
+
+  readSummaryModels(pane: SummaryPane, engine: SummaryEngine, current: () => boolean): Promise<SummaryCatalog> {
+    const kind = summaryEngine(engine);
+    return this.summaryControl('agent_summary_models', { ...summaryPane(pane), kind },
+      reply => summaryCatalog(reply, kind), current);
+  }
+
+  async generateConversationSummary(
+    pane: SummaryPane, source: ConversationSource, settings: SummarySettings, mode: 'update' | 'rebuild',
+    current: () => boolean, signal: AbortSignal, onTimeout: () => void,
+  ): Promise<ConversationSummary> {
+    const origin = conversationSource(source);
+    const selection = summarySettings(settings);
+    const params = { ...summaryPane(pane), ...origin, settings: selection, mode };
+    const connection = this.summaryConnection(), epoch = this.epoch;
+    let id: number | undefined, result!: ConversationSummary;
+    let cancelled = false, timedOut = false, deadline: ReturnType<typeof setTimeout> | undefined;
+    let expiresAt = Infinity, closeAt = Infinity;
+    const expire = () => {
+      if (timedOut || signal.aborted) return;
+      timedOut = true;
+      if (connection() && current()) onTimeout();
+    };
+    const valid = () => {
+      const now = performance.now();
+      if (now >= expiresAt) expire();
+      if (now >= closeAt && connection()) this.lost(epoch);
+      return connection() && current() && !signal.aborted && !timedOut;
+    };
+    const cancel = () => {
+      if (cancelled || id === undefined || !connection()) return;
+      const task = id, pending = this.pending.get(task);
+      if (!pending) return;
+      cancelled = true;
+      closeAt = Math.min(closeAt, performance.now() + 5000);
+      clearTimeout(pending.timer);
+      pending.timer = setTimeout(() => {
+        if (epoch === this.epoch && this.pending.get(task) === pending) this.lost(epoch);
+      }, Math.max(0, closeAt - performance.now()));
+      const pendingOnThisSocket = () => connection() && this.pending.get(task) === pending;
+      void this.control('agent_summary_cancel', { request_id: task }, reply => {
+        if (typeof object(reply, ['cancelled']).cancelled !== 'boolean') throw new ProtocolError();
+      }, () => { if (!pendingOnThisSocket()) throw new OperationError('stale_connection'); },
+      pendingOnThisSocket).catch(() => {});
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      await this.control('agent_summary', params, reply => { result = conversationSummary(reply, origin); },
+        () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, request => {
+          id = request;
+          expiresAt = performance.now() + 150_000;
+          closeAt = expiresAt + 5000;
+          deadline = setTimeout(() => {
+            expire();
+            cancel();
+          }, 150_000);
+          if (signal.aborted) cancel();
+        });
+      return result;
+    } catch (error) {
+      if (timedOut) throw new OperationError('summary_timeout');
+      if (signal.aborted) throw new OperationError('agent_cancelled');
+      throw error;
+    } finally {
+      clearTimeout(deadline);
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
   async subscribeLive(workspace: UUID, watch: UUID, current: () => boolean): Promise<LiveNotices> {
     let snapshot!: LiveNotices;
     await this.control('notification_live_subscribe', { workspace_id: workspace, watch_id: watch }, result => {
