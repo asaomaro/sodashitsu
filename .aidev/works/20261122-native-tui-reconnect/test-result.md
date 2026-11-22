@@ -48,3 +48,21 @@ input::tests::a_split_paste_opener_or_utf8_key_is_unfinished_input --- FAILED
 assertion failed: decoder.input_unfinished()
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 49 filtered out; finished in 0.00s
 ```
+
+実PTYでは、停止したビューアーの端末にUTF-8の最初の2バイトを置き、再開後にカーネル入力数が0へ戻ったことを `FIONREAD` で確認してから実WSを切る。修正前の固定候補 `70f4e575` に同じ試験を渡すと端末の復元が発生せず、以下の失敗となった。
+
+```text
+$ python3 scripts/smoke_terminal_reconnect.py /tmp/soda-tui-reconnect-paste-guard.XXXXXXXX/soda
+  File ".../scripts/smoke_terminal_reconnect.py", line 205, in split_key_during_cut
+    end = restored(terminal, baseline, attrs, 1, owned=True)
+AssertionError: outer PTY did not display b'\x1b[?1049l\x1b[?25l'
+```
+
+## 最終レビュー指摘の再検証
+
+修正済み固定候補 `d626be14` をクリーンな別作業ツリーで再ビルドした。Rust50件、実PTY再接続8シナリオ、従来の表示・入力・ペイン巡回・X11画像と整形を含む外部起動6本に合格した。不足しているUTF-8の末尾が届かない状態でも再接続を始めず、外側端末を復元し、実行中のペインに入力が増えなかった。
+
+```text
+ok cutting the socket with an unfinished physical UTF-8 key restored the surrounding terminal
+smoke: pass (exit 0, 6 本)
+```
