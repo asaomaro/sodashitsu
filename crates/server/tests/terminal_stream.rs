@@ -1198,3 +1198,71 @@ async fn native_tui_transport_rejects_a_replaced_run_and_a_cut_subscription_repl
     }
     assert!(fixture.server.shutdown().await.unwrap().complete);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_tui_input_transport_requires_an_ack_and_writes_to_the_exact_opaque_pty() {
+    use sodashitsu_tui::{
+        connection::{Endpoint, Error as ConnectionError, IncomingFrame},
+        projection::Projection,
+    };
+
+    let f = Fixture::new().await;
+    let (pane, _, run) = f.create().await;
+    let (other_pane, _, other_run) = f.create().await;
+    let mut operator = Stream::connect(&f).await;
+    operator.subscribe(&pane, &run).await;
+    let mut other = Stream::connect(&f).await;
+    other.subscribe(&other_pane, &other_run).await;
+    other.until("normal", "RED").await;
+
+    let endpoint = Endpoint::parse(&f.server.url()).unwrap();
+    let session = f.cookie.strip_prefix("soda_rust_session=").unwrap();
+    let mut viewer = endpoint
+        .connect(pane.parse().unwrap(), session)
+        .await
+        .unwrap();
+    assert!(matches!(
+        viewer.writer.input(b"B").await,
+        Err(ConnectionError::InputRejected)
+    ));
+
+    let mut projection = Projection::new(viewer.target);
+    let first = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = viewer.reader.next().await.unwrap();
+            if let Some(snapshot) = projection.receive(text.as_bytes()).unwrap() {
+                break snapshot.sequence();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    viewer.writer.ack(first).await.unwrap();
+    assert!(matches!(
+        viewer.writer.input(&[42; 8193]).await,
+        Err(ConnectionError::InputRejected)
+    ));
+
+    let pending = viewer.writer.input(b"\xff").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match viewer.reader.next_frame().await.unwrap() {
+                IncomingFrame::Reply(text) => break pending.accept(&text).unwrap(),
+                IncomingFrame::Terminal(text) => {
+                    if let Some(snapshot) = projection.receive(text.as_bytes()).unwrap() {
+                        viewer.writer.ack(snapshot.sequence()).await.unwrap();
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    operator.until("normal", "RAW_FF").await;
+    assert!(!operator.text("normal").contains("INPUT_B"));
+    f.input(&other, &other_run, &other_pane, b"Y").await;
+    other.until("normal", "INPUT_Y").await;
+    assert!(!other.text("normal").contains("RAW_FF"));
+    drop(viewer);
+    assert!(f.server.shutdown().await.unwrap().complete);
+}

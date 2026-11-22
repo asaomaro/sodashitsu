@@ -95,8 +95,7 @@ pub(crate) struct Begin {
     alternate: Buffer,
     alternate_active: bool,
     pub(crate) cursor: Cursor,
-    #[serde(rename = "input")]
-    _input: InputModes,
+    input: InputModes,
     pub(crate) palette: Vec<(RenderColor, [u8; 3])>,
     pub(crate) host_palette: HostPalette,
     limits: RenderLimits,
@@ -319,6 +318,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn input_modes(&self) -> &InputModes {
+        &self.header.input
+    }
+
     pub fn sequence(&self) -> u64 {
         self.sequence
     }

@@ -1,4 +1,5 @@
-//! Connect a single read-only viewer to the current management API.
+//! Connect a single terminal viewer to the current management API.
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{
     SinkExt, StreamExt,
     stream::{SplitSink, SplitStream},
@@ -34,6 +35,7 @@ pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 const STATUS_BYTES: usize = 8192;
 const MESSAGE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
+pub(crate) const INPUT_REQUEST_BYTES: usize = 8192;
 type Socket = WebSocketStream<TokioIo<Upgraded>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,8 @@ pub enum Error {
     Address,
     Unauthorized,
     PaneUnavailable,
+    InputRejected,
+    InputUnknown,
     Protocol,
     Transport,
 }
@@ -51,6 +55,8 @@ impl fmt::Display for Error {
             Self::Address => f.write_str("expected a numeric loopback HTTP address with a port"),
             Self::Unauthorized => f.write_str("authentication rejected"),
             Self::PaneUnavailable => f.write_str("selected pane is unavailable or not running"),
+            Self::InputRejected => f.write_str("selected pane rejected input"),
+            Self::InputUnknown => f.write_str("pane input outcome is unknown"),
             Self::Protocol => f.write_str("invalid current management response"),
             Self::Transport => f.write_str("management connection closed or unavailable"),
         }
@@ -142,6 +148,7 @@ impl Endpoint {
                 sink,
                 target: owner,
                 acknowledged: None,
+                next_input_id: 3,
             },
         })
     }
@@ -257,14 +264,28 @@ pub struct Reader {
     workspace: Uuid,
 }
 
+pub enum IncomingFrame {
+    Terminal(Utf8Bytes),
+    Reply(Utf8Bytes),
+}
+
 impl Reader {
-    /// The only published events are the original terminal frames. A state event
-    /// may revoke the selected pane even while the viewer is writing its last frame.
     pub async fn next(&mut self) -> Result<Utf8Bytes, Error> {
+        match self.next_frame().await? {
+            IncomingFrame::Terminal(text) => Ok(text),
+            IncomingFrame::Reply(_) => Err(Error::Protocol),
+        }
+    }
+
+    /// A state event can still revoke the pane while the viewer is drawing.
+    pub async fn next_frame(&mut self) -> Result<IncomingFrame, Error> {
         loop {
             let text = read_text(&mut self.stream).await?;
             match kind(&text)? {
-                "terminal_begin" | "terminal_rows" | "terminal_commit" => return Ok(text),
+                "terminal_begin" | "terminal_rows" | "terminal_commit" => {
+                    return Ok(IncomingFrame::Terminal(text));
+                }
+                "" => return Ok(IncomingFrame::Reply(text)),
                 "state_changed" => {
                     let document = load_state(&text)?;
                     if workspace_for(&document, self.pane) != Some(self.workspace) {
@@ -281,9 +302,35 @@ pub struct Writer {
     sink: SplitSink<Socket, Message>,
     target: Target,
     acknowledged: Option<u64>,
+    next_input_id: u32,
 }
 
 impl Writer {
+    pub async fn input(&mut self, bytes: &[u8]) -> Result<PendingInput, Error> {
+        if self.acknowledged.is_none() || bytes.is_empty() || bytes.len() > INPUT_REQUEST_BYTES {
+            return Err(Error::InputRejected);
+        }
+        let id = self.next_input_id;
+        self.next_input_id = id.checked_add(1).ok_or(Error::Protocol)?;
+        send_json(
+            &mut self.sink,
+            json!({
+                "id": id,
+                "method": "pane_input",
+                "params": {
+                    "pane_id": self.target.pane_id,
+                    "run_id": self.target.run_id,
+                    "data_base64": URL_SAFE_NO_PAD.encode(bytes),
+                }
+            }),
+        )
+        .await?;
+        Ok(PendingInput {
+            id,
+            bytes: bytes.len(),
+        })
+    }
+
     pub async fn keepalive(&mut self) -> Result<(), Error> {
         self.sink
             .send(Message::Ping(Bytes::new()))
@@ -304,6 +351,26 @@ impl Writer {
             "params":{"pane_id":self.target.pane_id,"run_id":self.target.run_id,"sequence":sequence.to_string()}
         })).await?;
         self.acknowledged = Some(sequence);
+        Ok(())
+    }
+}
+
+pub struct PendingInput {
+    id: u32,
+    bytes: usize,
+}
+
+impl PendingInput {
+    pub fn accept(self, text: &Utf8Bytes) -> Result<(), Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Accepted {
+            accepted_bytes: usize,
+        }
+        let accepted: Accepted = decode(response(text, self.id)?.get().as_bytes())?;
+        if accepted.accepted_bytes != self.bytes {
+            return Err(Error::Protocol);
+        }
         Ok(())
     }
 }
@@ -399,6 +466,8 @@ fn response(text: &Utf8Bytes, expected: u32) -> Result<&RawValue, Error> {
     Err(match reply.error.code {
         "authentication_required" => Error::Unauthorized,
         "not_found" | "run_changed" => Error::PaneUnavailable,
+        "invalid_request" => Error::InputRejected,
+        "outcome_unknown" => Error::InputUnknown,
         "capacity" | "observation_limit" | "unavailable" => Error::Transport,
         _ => Error::Protocol,
     })
@@ -516,5 +585,28 @@ mod tests {
         let untrusted =
             Utf8Bytes::from_static(r#"{"id":2,"error":{"code":"secret-supplied-by-peer"}}"#);
         assert!(matches!(response(&untrusted, 2), Err(Error::Protocol)));
+    }
+
+    #[test]
+    fn input_reply_requires_the_exact_request_and_accepted_bytes() {
+        let accept = |text| PendingInput { id: 3, bytes: 4 }.accept(&Utf8Bytes::from_static(text));
+        assert_eq!(accept(r#"{"id":3,"result":{"accepted_bytes":4}}"#), Ok(()));
+        for invalid in [
+            r#"{"id":0,"result":{"accepted_bytes":4}}"#,
+            r#"{"id":2,"result":{"accepted_bytes":4}}"#,
+            r#"{"id":3,"result":{"accepted_bytes":3}}"#,
+            r#"{"id":3,"result":{"accepted_bytes":5}}"#,
+            r#"{"id":3,"result":{"accepted_bytes":4,"observed":true}}"#,
+        ] {
+            assert_eq!(accept(invalid), Err(Error::Protocol));
+        }
+        assert_eq!(
+            accept(r#"{"id":3,"error":{"code":"outcome_unknown"}}"#),
+            Err(Error::InputUnknown)
+        );
+        assert_eq!(
+            accept(r#"{"id":3,"error":{"code":"run_changed"}}"#),
+            Err(Error::PaneUnavailable)
+        );
     }
 }
