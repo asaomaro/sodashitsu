@@ -1,4 +1,4 @@
-//! Read one local X11 clipboard image using the existing xclip convention.
+//! Read one local clipboard image using the native Linux session helper.
 
 use sodashitsu_protocol::clipboard_image::MAX_IMAGE_BYTES;
 use std::{env, ffi::OsString, process::Stdio, time::Duration};
@@ -12,7 +12,6 @@ use tokio::{
 const READ_TIME: Duration = Duration::from_secs(2);
 const TARGET_BYTES: usize = 4096;
 const FORMATS: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const HELPER_ENV: [&str; 4] = ["DISPLAY", "XAUTHORITY", "HOME", "PATH"];
 
 pub struct Image {
     pub mime: &'static str,
@@ -25,28 +24,40 @@ pub enum ReadError {
     Limit,
 }
 
-pub async fn read_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
-    if !local_x11(|key| env::var_os(key)) {
-        return Ok(None);
-    }
-    read_x11(Instant::now() + READ_TIME, cancel).await
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    X11,
+    Wayland,
 }
 
-fn local_x11(get: impl Fn(&str) -> Option<OsString>) -> bool {
+pub async fn read_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
+    let Some(source) = local_source(|key| env::var_os(key)) else {
+        return Ok(None);
+    };
+    read_selection(source, Instant::now() + READ_TIME, cancel).await
+}
+
+fn local_source(get: impl Fn(&str) -> Option<OsString>) -> Option<Source> {
     let set = |name| get(name).is_some_and(|value| !value.is_empty());
+    if [
+        "SSH_CONNECTION",
+        "SSH_TTY",
+        "SSH_CLIENT",
+        "WSL_INTEROP",
+        "WSL_DISTRO_NAME",
+    ]
+    .into_iter()
+    .any(set)
+    {
+        return None;
+    }
+    if set("WAYLAND_DISPLAY") {
+        return Some(Source::Wayland);
+    }
     get("DISPLAY")
         .and_then(|value| value.into_string().ok())
-        .is_some_and(|value| local_display(&value))
-        && ![
-            "SSH_CONNECTION",
-            "SSH_TTY",
-            "SSH_CLIENT",
-            "WAYLAND_DISPLAY",
-            "WSL_INTEROP",
-            "WSL_DISTRO_NAME",
-        ]
-        .into_iter()
-        .any(set)
+        .filter(|value| local_display(value))
+        .map(|_| Source::X11)
 }
 
 fn local_display(value: &str) -> bool {
@@ -61,11 +72,12 @@ fn local_display(value: &str) -> bool {
         }
 }
 
-async fn read_x11(
+async fn read_selection(
+    source: Source,
     deadline: Instant,
     cancel: &mut Receiver<()>,
 ) -> Result<Option<Image>, ReadError> {
-    let Some(targets) = capture(xclip("TARGETS"), TARGET_BYTES, deadline, cancel)
+    let Some(targets) = capture(source.command(None), TARGET_BYTES, deadline, cancel)
         .await
         .map_err(|_| ReadError::Invalid)?
     else {
@@ -74,7 +86,14 @@ async fn read_x11(
     let Some(mime) = image_mime(&targets) else {
         return Ok(None);
     };
-    match capture(xclip(mime), MAX_IMAGE_BYTES, deadline, cancel).await? {
+    match capture(
+        source.command(Some(mime)),
+        MAX_IMAGE_BYTES,
+        deadline,
+        cancel,
+    )
+    .await?
+    {
         Some(bytes) if bytes.is_empty() => Err(ReadError::Invalid),
         Some(bytes) => Ok(Some(Image { mime, bytes })),
         None => Ok(None),
@@ -89,17 +108,39 @@ fn image_mime(targets: &[u8]) -> Option<&'static str> {
     })
 }
 
-fn xclip(target: &str) -> Command {
-    let mut command = Command::new("xclip");
-    command
-        .args(["-selection", "clipboard", "-target", target, "-out"])
-        .env_clear()
-        .envs(
-            HELPER_ENV
-                .into_iter()
-                .filter_map(|key| env::var_os(key).map(|value| (key, value))),
+impl Source {
+    fn command(self, mime: Option<&str>) -> Command {
+        let mut command;
+        let variables: &[&str];
+        match self {
+            Self::X11 => {
+                command = Command::new("xclip");
+                command.args([
+                    "-selection",
+                    "clipboard",
+                    "-target",
+                    mime.unwrap_or("TARGETS"),
+                    "-out",
+                ]);
+                variables = &["DISPLAY", "XAUTHORITY", "HOME", "PATH"];
+            }
+            Self::Wayland => {
+                command = Command::new("wl-paste");
+                if let Some(mime) = mime {
+                    command.args(["--type", mime]);
+                } else {
+                    command.arg("--list-types");
+                }
+                variables = &["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "PATH"];
+            }
+        }
+        command.env_clear().envs(
+            variables
+                .iter()
+                .filter_map(|&key| env::var_os(key).map(|value| (key, value))),
         );
-    command
+        command
+    }
 }
 
 async fn capture(
@@ -183,29 +224,55 @@ mod tests {
     }
 
     #[test]
-    fn requires_a_local_x11_session_before_running_the_helper() {
+    fn selects_the_declared_local_session_and_excludes_ssh_and_wsl() {
         for key in [
             "SSH_CONNECTION",
             "SSH_TTY",
             "SSH_CLIENT",
-            "WAYLAND_DISPLAY",
             "WSL_INTEROP",
             "WSL_DISTRO_NAME",
         ] {
-            assert!(!local_x11(
-                |name| (name == "DISPLAY" || name == key).then(|| OsString::from("1"))
-            ));
+            assert_eq!(
+                local_source(|name| ["DISPLAY", "WAYLAND_DISPLAY", key]
+                    .contains(&name)
+                    .then(|| OsString::from("1"))),
+                None
+            );
         }
-        assert!(!local_x11(|_| None));
-        assert!(local_x11(
-            |name| (name == "DISPLAY").then(|| OsString::from(":0"))
-        ));
+        assert_eq!(local_source(|_| None), None);
+        assert_eq!(
+            local_source(|name| (name == "DISPLAY").then(|| OsString::from(":0"))),
+            Some(Source::X11)
+        );
+        assert_eq!(
+            local_source(|name| match name {
+                "DISPLAY" => Some(OsString::from(":0")),
+                "WAYLAND_DISPLAY" => Some(OsString::from("wayland-0")),
+                _ => None,
+            }),
+            Some(Source::Wayland)
+        );
         for local in [":92.0", "unix:0", "unix/:20.1"] {
             assert!(local_display(local));
         }
         for remote_or_invalid in ["localhost:10.0", "remote.example:0", "tcp/:0", ":", ":0."] {
             assert!(!local_display(remote_or_invalid));
         }
+    }
+
+    #[test]
+    fn builds_the_wayland_commands_from_fixed_arguments() {
+        let list = Source::Wayland.command(None);
+        let image = Source::Wayland.command(Some("image/png"));
+        assert_eq!(list.as_std().get_program(), "wl-paste");
+        assert_eq!(
+            list.as_std().get_args().collect::<Vec<_>>(),
+            ["--list-types"]
+        );
+        assert_eq!(
+            image.as_std().get_args().collect::<Vec<_>>(),
+            ["--type", "image/png"]
+        );
     }
 
     #[tokio::test]
