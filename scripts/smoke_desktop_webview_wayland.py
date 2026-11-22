@@ -13,14 +13,30 @@ import desktop_accessibility as gui
 from smoke_agent_conversation import login
 from smoke_desktop_agent_webview import AGENT_WINDOW, arguments, start_pane
 from smoke_desktop_webview import (
-    ENTRY, TERMINAL, TOKEN, WINDOW, close, no_living_process, trace_browser, visible_terminal_line, window,
+    ENTRY, TERMINAL, TOKEN, WINDOW, close, no_living_process, observe_vue, processes_of, trace_browser,
+    visible_terminal_line, window,
 )
-from smoke_desktop_webview_clipboard import PASTE, files, maximum_png, observe_result_events, reads, received
+from smoke_desktop_webview_clipboard import PASTE, files, maximum_png, reads, received
 import smoke_machine_ssh as fixture
 from smoke_terminal_clipboard import IMAGES, MAX_IMAGE_BYTES, selection, wayland, x11
 from smoke_terminal_input import INNER, payload, requests
 
 PNG = base64.b64decode(IMAGES["png"])
+READY = b"/clipboard-observer-ready"
+DATA = b"/clipboard-observed"
+EMPTY = b"/clipboard-empty"
+START = b"/clipboard-start/"
+OTHER = START + b"other/false"
+OBSERVE = b"""document.addEventListener('soda-native-clipboard-start', event => {
+  const scope = event.target instanceof Element && event.target.classList.contains('xterm-helper-textarea')
+    ? 'terminal' : 'other';
+  queueMicrotask(() => fetch('/clipboard-start/' + scope + '/' + (
+    event.defaultPrevented && document[Symbol.for('soda-native-clipboard-transfer')] === event.detail)));
+}, true);
+document.addEventListener('soda-native-clipboard-result', event => {
+  fetch(event.detail.data ? '/clipboard-observed' : '/clipboard-empty');
+}, true);
+fetch('/clipboard-observer-ready');"""
 
 
 def probe(root, display):
@@ -38,7 +54,8 @@ import time
 root = Path(__file__).parent.parent
 assert "SODA_SESSION" not in os.environ
 assert "DISPLAY" not in os.environ
-args = sys.argv[1:]
+assert sys.argv[1:3] == ["--seat", "seat0"]
+args = sys.argv[3:]
 assert args == ["--list-types"] or (len(args) == 2 and args[0] == "--type")
 target = args[-1]
 with (root / "clipboard-reads").open("a") as trace:
@@ -94,12 +111,19 @@ def paste(screen, child):
     activate(screen.observe(child.pid, PASTE)[PASTE])
 
 
+def click_and_observe(screen, child, arrivals, expected):
+    offset = len(arrivals)
+    paste(screen, child)
+    fixture.until(lambda: any(path.startswith(START) for path in arrivals[offset:]))
+    assert [path for path in arrivals[offset:] if path.startswith(START)] == [expected]
+
+
 def upload_count(tap, target):
     prefix = f"POST /api/v1/panes/{target[1]}/clipboard-image ".encode()
     return sum(line.startswith(prefix) for line in tap.http_requests)
 
 
-def positive(screen, child, display, state, project, tap, target, images):
+def positive(screen, child, display, state, project, tap, arrivals, target, images):
     previous = received(project)
     type_keys("--", "a")
     previous += b"a"
@@ -108,9 +132,11 @@ def positive(screen, child, display, state, project, tap, target, images):
         before = files(state)
         offset = len(tap.commands)
         posts = upload_count(tap, target)
+        observed = arrivals.count(DATA)
         with selection(display, f"image/{kind}", image):
-            paste(screen, child)
+            click_and_observe(screen, child, arrivals, START + b"terminal/true")
             fixture.until(lambda: len(files(state) - before) == 1, timeout=6)
+            fixture.until(lambda: arrivals.count(DATA) == observed + 1)
         path, = files(state) - before
         assert path.read_bytes() == image and upload_count(tap, target) == posts + 1
         previous += os.fsencode(path)
@@ -123,14 +149,14 @@ def positive(screen, child, display, state, project, tap, target, images):
 
 
 @contextmanager
-def hold(screen, child, root, display):
+def hold(screen, child, root, display, arrivals):
     marker = root / "image-reader"
     marker.unlink(missing_ok=True)
     gate = root / "hold-image"
     gate.touch()
     try:
         with selection(display, "image/png", PNG):
-            paste(screen, child)
+            click_and_observe(screen, child, arrivals, START + b"terminal/true")
             fixture.until(lambda: marker.exists() and len(marker.read_text().split()) == 2, timeout=1)
             pid, started = marker.read_text().split()
             yield gate, {pid: ("wl-paste", started)}
@@ -142,49 +168,105 @@ def denied(screen, child, display, root, project, state, tap, arrivals, target):
     before = files(state)
     posts = upload_count(tap, target)
     data = received(project)
-    observed = arrivals.count(b"/clipboard-observed")
+    observed = arrivals.count(DATA)
     before_read = reads(root)
     offset = len(tap.commands)
     focus(screen.observe(child.pid, "ログアウト")["ログアウト"], screen)
     with selection(display, "image/png", PNG):
-        paste(screen, child)
-        # Let GTK evaluate the click while the non-terminal focus is observable.
-        time.sleep(0.3)
+        click_and_observe(screen, child, arrivals, OTHER)
         assert reads(root) == before_read
     focus(screen.observe(child.pid, ENTRY)[ENTRY], screen)
     oversized = PNG + bytes(MAX_IMAGE_BYTES - len(PNG) + 1)
+    empty = arrivals.count(EMPTY)
     with selection(display, "image/png", oversized):
-        paste(screen, child)
+        click_and_observe(screen, child, arrivals, START + b"terminal/true")
         fixture.until(lambda: reads(root)[len(before_read):] == ["--list-types", "image/png"], timeout=1)
-        fixture.until(lambda: not any(name.startswith("wl-paste") for name, _ in child_processes(child).values()))
-    with hold(screen, child, root, display) as (_, process):
+        fixture.until(lambda: arrivals.count(EMPTY) == empty + 1)
+    with hold(screen, child, root, display, arrivals) as (_, process):
         assert not no_living_process(process)
         fixture.until(lambda: no_living_process(process), timeout=3)
-    assert arrivals.count(b"/clipboard-observed") == observed
+    focus(screen.observe(child.pid, "ログアウト")["ログアウト"], screen)
+    observe_rejected_click(screen, child, arrivals)
+    focus(screen.observe(child.pid, ENTRY)[ENTRY], screen)
+    assert arrivals.count(DATA) == observed
     assert files(state) == before and upload_count(tap, target) == posts
     assert received(project) == data and not requests(tap, offset)
 
 
 def expired_document(screen, child, root, display, state, tap, arrivals, target):
     before = files(state)
-    observed = arrivals.count(b"/clipboard-observed")
+    observed = arrivals.count(DATA)
     posts = upload_count(tap, target)
-    with hold(screen, child, root, display) as (gate, process):
+    with hold(screen, child, root, display, arrivals) as (gate, process):
         activate(screen.observe(child.pid, "ログアウト")["ログアウト"])
         screen.observe(child.pid, TOKEN, absent=(ENTRY, TERMINAL))
         assert not no_living_process(process)
         gate.unlink()
         fixture.until(lambda: no_living_process(process))
-    # Wait for another real GTK click to be observed while the view is unauthenticated.
-    paste(screen, child)
-    time.sleep(0.3)
-    assert arrivals.count(b"/clipboard-observed") == observed
+    # A click after Rust has finished the previous transfer yields a new browser
+    # start event, even though the current document rejects it.
+    observe_rejected_click(screen, child, arrivals)
+    assert arrivals.count(DATA) == observed
     assert files(state) == before and upload_count(tap, target) == posts
 
 
-def child_processes(child):
-    from smoke_desktop_webview import processes_of
-    return processes_of(child.pid)
+def observe_rejected_click(screen, child, arrivals):
+    offset = len(arrivals)
+
+    def processed():
+        if any(path.startswith(START) for path in arrivals[offset:]):
+            return True
+        paste(screen, child)
+        return False
+
+    fixture.until(processed)
+    assert [path for path in arrivals[offset:] if path.startswith(START)][0] == OTHER
+
+
+def close_while_held(screen, child, process):
+    helpers = processes_of(child.pid)
+    assert any(name.startswith("WebKitWebProc") for name, _ in helpers.values())
+    assert not no_living_process(process)
+    started = time.monotonic()
+    activate(screen.observe(child.pid, "閉じる")["閉じる"])
+    fixture.until(lambda: no_living_process(process), timeout=1)
+    assert time.monotonic() - started < 1.2
+    assert child.wait(timeout=6) == 0
+    fixture.until(lambda: no_living_process(helpers))
+
+
+def second_seat(screen, child, root, display, state, tap, arrivals, target):
+    before = files(state)
+    posts = upload_count(tap, target)
+    observed = arrivals.count(DATA)
+    empty = arrivals.count(EMPTY)
+    offset = len(arrivals)
+    ipc, = Path(display["XDG_RUNTIME_DIR"]).glob("sway-ipc.*.sock")
+    tool_env = dict(display)
+    if libraries := os.environ.get("SODA_TEST_SWAY_LIBRARIES"):
+        tool_env["LD_LIBRARY_PATH"] = libraries
+    with hold(screen, child, root, display, arrivals) as (gate, process):
+        assert not no_living_process(process)
+        start = time.monotonic()
+        subprocess.run(["swaymsg", "-s", str(ipc), "seat", "soda_second", "fallback", "false"],
+                       check=True, timeout=1, env=tool_env, stdout=subprocess.DEVNULL)
+        registry = subprocess.check_output(["wayland-info"], timeout=1, env=display)
+        assert b"name: seat0\n" in registry and b"name: soda_second\n" in registry
+        # GTK may omit a seat that has no active input devices. Release the
+        # original read and observe the independent registry check rejecting it.
+        gate.unlink()
+        fixture.until(lambda: no_living_process(process), timeout=1)
+        try:
+            fixture.until(lambda: arrivals.count(EMPTY) == empty + 1, timeout=1)
+        except AssertionError as error:
+            raise AssertionError(("WebKit events after adding a second seat", arrivals[offset:])) from error
+        assert time.monotonic() - start < 1.5
+    previous = reads(root)
+    if screen.observe(child.pid, PASTE)[PASTE].get_state_set().contains(screen.atspi.StateType.SENSITIVE):
+        click_and_observe(screen, child, arrivals, START + b"terminal/true")
+        fixture.until(lambda: arrivals.count(EMPTY) == empty + 2, timeout=1)
+    assert reads(root) == previous and arrivals.count(DATA) == observed
+    assert files(state) == before and upload_count(tap, target) == posts
 
 
 def main(soda, desktop):
@@ -208,17 +290,17 @@ def main(soda, desktop):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root), "LANG": "C.UTF-8"}
         _, url, token = stack.enter_context(fixture.server(state, env, project))
         target = start_pane(url, login(url, token), project, program)
-        observe, arrivals = observe_result_events(url)
+        observe, arrivals = observe_vue(url, OBSERVE, (READY, DATA, EMPTY, START))
         tap = stack.enter_context(trace_browser(url, local_http=observe, capture_requests=True))
         stack.enter_context(selection(xdisplay, "image/png", PNG))
 
         gui.WINDOW = WINDOW
         with window(desktop, tap.url) as child:
             connect(screen, child, token, "INPUT_READY")
-            fixture.until(lambda: b"/clipboard-observer-ready" in arrivals)
+            fixture.until(lambda: READY in arrivals)
             images = [(kind, base64.b64decode(encoded)) for kind, encoded in IMAGES.items()]
             images.append(("png", maximum_png()))
-            positive(screen, child, display, state, project, tap, target, images)
+            positive(screen, child, display, state, project, tap, arrivals, target, images)
             denied(screen, child, display, root, project, state, tap, arrivals, target)
             expired_document(screen, child, root, display, state, tap, arrivals, target)
             close(screen, child)
@@ -226,14 +308,19 @@ def main(soda, desktop):
         gui.WINDOW = AGENT_WINDOW
         with window(desktop, tap.url, arguments(target)) as child:
             connect(screen, child, token, "INPUT_READY")
-            positive(screen, child, display, state, project, tap, target, [("png", PNG)])
-            with hold(screen, child, root, display) as (_, process):
-                assert not no_living_process(process)
-                close(screen, child)
-                assert no_living_process(process)
+            positive(screen, child, display, state, project, tap, arrivals, target, [("png", PNG)])
+            with hold(screen, child, root, display, arrivals) as (_, process):
+                close_while_held(screen, child, process)
+
+        gui.WINDOW = WINDOW
+        with window(desktop, tap.url) as child:
+            connect(screen, child, token, "INPUT_READY")
+            second_seat(screen, child, root, display, state, tap, arrivals, target)
+            close(screen, child)
         assert not (root / "wrong-backend").exists()
         print("ok real Sway and WebKit: correct backend, four image formats, 16 MiB limit, same-run terminal keys and paths")
         print("ok Wayland image reads require focus; expiry, document logout and GTK closure discard or reap the reader")
+        print("ok Sway seat0 was used for both reads, and adding a second seat discarded the in-flight image before its deadline")
 
 
 if __name__ == "__main__":
