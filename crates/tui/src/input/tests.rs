@@ -276,6 +276,15 @@ fn each_partial_paste_start_remains_blocked_at_activation_even_after_timeout() {
 fn even_the_two_byte_csi_introducer_can_hold_a_late_reply() {
     let mut decoder = Decoder::default();
     let now = Instant::now();
+    assert!(decoder.feed(b"\x1b", false, now).is_empty());
+    assert!(decoder.expire(now + ESC_WAIT).is_empty());
+    assert_eq!(
+        decoder.feed(b"[A", true, now + ESC_WAIT),
+        vec![key(b"["), key(b"A")]
+    );
+
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
     assert!(decoder.feed(b"\x1b[", true, now).is_empty());
     let late = now + ESC_WAIT + Duration::from_millis(10);
     assert!(decoder.expire(late).is_empty());
@@ -284,4 +293,33 @@ fn even_the_two_byte_csi_introducer_can_hold_a_late_reply() {
     let later = late + ESC_WAIT;
     assert!(decoder.expire(later).is_empty());
     assert_eq!(decoder.feed(b"[12;34Ry", true, later), vec![key(b"y")]);
+}
+
+#[test]
+fn an_ambiguous_escape_probe_does_not_consume_new_bracket_text() {
+    for (prefix, expected) in [
+        (b"\x1b".as_slice(), vec![key(b"["), key(b"x")]),
+        (b"\x1b[".as_slice(), vec![key(b"x")]),
+    ] {
+        let mut decoder = Decoder::default();
+        let now = Instant::now();
+        assert!(decoder.feed(prefix, false, now).is_empty());
+        let late = now + ESC_WAIT;
+        assert!(decoder.expire(late).is_empty());
+        let new_text = if prefix.len() == 1 {
+            b"[x".as_slice()
+        } else {
+            b"x".as_slice()
+        };
+        assert_eq!(decoder.feed(new_text, true, late), expected);
+    }
+
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x1b[", true, now).is_empty());
+    assert!(decoder.expire(now + ESC_WAIT).is_empty());
+    assert_eq!(
+        decoder.feed(b"x", true, now + ESC_WAIT),
+        vec![key(b"\x1b["), key(b"x")],
+    );
 }

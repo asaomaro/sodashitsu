@@ -46,3 +46,5 @@ smoke: fail (exit 1, 4 本)
 ```
 
 初回ACK前のペースト開始を全5箇所で分割し、期限を越えて残りと本文が届いても次の通常キーだけが出ることを照合した。CSI導入の2バイトと、受付前の単独ESCの続きも別に確認した。修正前は2件が失敗し、修正後はTUI単体28件が通過した（`/tmp/soda-native-tui-input-final-r2-negative.log`、`/tmp/soda-native-tui-input-final-r2-positive.log`）。
+固定候補 `a7a1db78` は外部worktreeのTUI28件、配布版の実PTY両モードと起動確認4本に成功した（`/tmp/soda-native-tui-terminal-input-fixed-a7a1db78.log`）。最終独立再レビューでは受付前の単独Escapeの後で普通の角括弧テキストを消す退行が見つかり、旧候補の追加単体試験が失敗した（`/tmp/soda-native-tui-input-final-r3-negative.log`）。
+- 受付前にEscapeを押してから、受付後に普通の `[x` と `[A` を打つ候補では、新しい文字を保持した。別のケースでは認識した端末応答、開始の全分割、期限後の貼り付け、単独Escape、Alt+[の後続文字を確認した。関連修正後は単体29件通過（`/tmp/soda-native-tui-input-final-r3-positive.log`）。

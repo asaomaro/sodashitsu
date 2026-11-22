@@ -89,6 +89,7 @@ pub(crate) struct Decoder {
     prefix: Option<(Instant, bool)>,
     paste: Option<Paste>,
     sequence_tail: Option<SequenceTail>,
+    deferred_csi: bool,
 }
 
 impl Decoder {
@@ -132,11 +133,6 @@ impl Decoder {
                         consumed += 1;
                     }
                     SequenceStep::Reread => self.sequence_tail = None,
-                    SequenceStep::Paste(eligible) => {
-                        self.sequence_tail = None;
-                        self.paste = Some(Paste::new(eligible));
-                        consumed += 1;
-                    }
                 }
                 continue;
             }
@@ -150,17 +146,24 @@ impl Decoder {
                     consumed += 1;
                     continue;
                 }
-                None => match token(pending, force) {
-                    Some(parsed) => parsed,
-                    None => break,
-                },
+                None => {
+                    let parsed = if self.deferred_csi {
+                        deferred_csi(pending, self.blocked.saturating_sub(consumed))
+                    } else {
+                        token(pending, force)
+                    };
+                    let Some(parsed) = parsed else { break };
+                    self.deferred_csi = false;
+                    parsed
+                }
             };
             let eligible = consumed >= self.blocked;
             match item {
                 Token::Paste => self.paste = Some(Paste::new(eligible)),
                 Token::Tail(reply) => self.sequence_tail = Some(reply),
-                Token::PasteStart(matched) => {
-                    self.sequence_tail = Some(SequenceTail::PasteStart { matched, eligible });
+                Token::DeferredCsi => {
+                    self.deferred_csi = true;
+                    break;
                 }
                 Token::Key => {
                     if let Some(action) =
@@ -171,7 +174,8 @@ impl Decoder {
                     if !eligible && force && pending[..length] == [ESC] {
                         // An Escape received before activation was not a key for
                         // this pane. If it begins a late CSI, keep that boundary.
-                        self.sequence_tail = Some(SequenceTail::BeforeReadyEscape);
+                        self.deferred_csi = true;
+                        break;
                     }
                 }
                 Token::Ignore => {}
@@ -183,7 +187,7 @@ impl Decoder {
         self.pending_until = self
             .pending
             .first()
-            .filter(|&&first| first == ESC)
+            .filter(|&&first| first == ESC && !self.deferred_csi)
             .map(|_| {
                 now + if self.pending.len() <= 2 {
                     ESC_WAIT
@@ -266,47 +270,23 @@ impl Paste {
 #[derive(Clone, Copy)]
 enum SequenceTail {
     Csi,
-    BeforeReadyEscape,
     String { osc: bool, escape: bool },
-    PasteStart { matched: usize, eligible: bool },
 }
 
 enum SequenceStep {
     Continue,
     Finished,
     Reread,
-    Paste(bool),
 }
 
 impl SequenceTail {
     fn push(&mut self, byte: u8) -> SequenceStep {
         match self {
-            Self::BeforeReadyEscape => {
-                if byte != b'[' {
-                    return SequenceStep::Reread;
-                }
-                *self = Self::PasteStart {
-                    matched: 2,
-                    eligible: false,
-                };
-                SequenceStep::Continue
-            }
             Self::Csi => match byte {
                 0x20..=0x3f => SequenceStep::Continue,
                 0x40..=0x7e => SequenceStep::Finished,
                 _ => SequenceStep::Reread,
             },
-            Self::PasteStart { matched, eligible } => {
-                if byte == BEGIN_PASTE[*matched] {
-                    *matched += 1;
-                    if *matched == BEGIN_PASTE.len() {
-                        return SequenceStep::Paste(*eligible);
-                    }
-                    return SequenceStep::Continue;
-                }
-                *self = Self::Csi;
-                self.push(byte)
-            }
             Self::String { osc, escape } => {
                 if (*osc && byte == 7) || (*escape && byte == b'\\') {
                     return SequenceStep::Finished;
@@ -324,7 +304,7 @@ enum Token {
     Paste,
     Ignore,
     Tail(SequenceTail),
-    PasteStart(usize),
+    DeferredCsi,
 }
 
 fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
@@ -341,7 +321,7 @@ fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
         b'[' | b'O' => {
             if tail.is_empty() {
                 let item = if *next == b'[' {
-                    Token::PasteStart(2)
+                    Token::DeferredCsi
                 } else {
                     Token::Key
                 };
@@ -376,6 +356,38 @@ fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
         }
         _ => character(remaining).map(|(item, length)| (item, length + 1)),
     }
+}
+
+// After the key timer, a possible control sequence can still be split.
+// Keep the bounded prefix until we can tell what it is. If it is not a CSI,
+// resume with the new bytes, or preserve a genuine Alt+[ as an ordinary key.
+fn deferred_csi(bytes: &[u8], blocked: usize) -> Option<(Token, usize)> {
+    if bytes.len() == 1 {
+        return None;
+    }
+    if bytes[1] != b'[' {
+        return Some((Token::Ignore, 1));
+    }
+    let (item, length) = sequence(bytes, false)?;
+    let known_key = blocked != 1 && known_csi_key(&bytes[..length]);
+    if matches!(item, Token::Key) && !known_key {
+        return if blocked == 0 {
+            Some((Token::Key, 2))
+        } else {
+            Some((Token::Ignore, blocked.min(length)))
+        };
+    }
+    Some((item, length))
+}
+
+fn known_csi_key(bytes: &[u8]) -> bool {
+    let [ESC, b'[', body @ .., final_byte] = bytes else {
+        return false;
+    };
+    body.iter()
+        .all(|byte| byte.is_ascii_digit() || *byte == b';')
+        && (matches!(final_byte, b'A'..=b'D' | b'F' | b'H' | b'P'..=b'S' | b'Z')
+            || *final_byte == b'~' && !body.is_empty())
 }
 
 fn character(bytes: &[u8]) -> Option<(Token, usize)> {
@@ -429,13 +441,8 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
         if !force {
             return None;
         }
-        // Once a CSI has parameters, retain its framing through a late tail.
-        // A standalone ESC and the bare CSI introducer are handled separately.
-        if csi && BEGIN_PASTE.starts_with(bytes) {
-            return Some((Token::PasteStart(end), end));
-        }
         if csi {
-            return Some((Token::Tail(SequenceTail::Csi), end));
+            return Some((Token::DeferredCsi, end));
         }
         return Some((Token::Key, 1));
     };
