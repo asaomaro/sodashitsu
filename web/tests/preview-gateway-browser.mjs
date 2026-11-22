@@ -491,10 +491,12 @@ async function vueLostHelper({ key }) {
   const start = messages.length;
   confirmation.stopManaged();
   await browserUntil(() => confirmation.externalStop, 'the managed helper did not stop');
+  trace.push('managed helper stopped');
   await page.clock.fastForward(30_010);
   await browserUntil(() => responses.some(row => row.method === 'preview_watch' &&
     messages.indexOf(row.request) >= start && row.result?.viewer_id === viewer && row.result?.helper_connected === false),
   'the renewal did not observe the disconnected helper');
+  trace.push('renewal observed the same viewer with no helper');
   await panel.getByText('ヘルパーの接続が切れました。', { exact: true }).waitFor({ timeout: 4000 });
   await panel.getByRole('button', { name: '表示を許可して手動で接続', exact: true }).waitFor();
   await activate(page, panel.getByRole('button', { name: 'ヘルパーの自動起動を再試行' }), true);
@@ -931,16 +933,19 @@ async function vueStillWaiting({ key }) {
   await page.locator('#fixture-other-window').evaluate(element => element.remove());
 }
 
-async function vueClose({ key, prepared = false, ready = false, remaining = 0, request }) {
-  const { panel, messages, responses, actionsFrom } = views.get(key);
+async function vueClose({ key, prepared = false, ready = false, remaining = 0, request, keyboard }) {
+  const { page, panel, messages, responses, actionsFrom } = views.get(key);
   if (prepared) await browserUntil(() => responses.some(row => row.method === 'preview_prepare' && row.result?.request_id &&
     messages.slice(actionsFrom).some(request => request.id === row.id && request.method === row.method)), 'prepare did not finish');
   const method = prepared ? 'preview_cancel_prepare' : 'preview_view_close';
   const from = messages.length;
-  await panel.getByRole('button', { name: ready ? 'プレビューを閉じる' : '開くのを取り消す', exact: true }).click();
+  const button = panel.getByRole('button', { name: ready ? 'プレビューを閉じる' : '開くのを取り消す', exact: true });
+  await activate(page, button, keyboard);
   await browserUntil(() => messages.slice(from).some(row => row.method === method && (!request || row.params.request_id === request) &&
     responses.some(reply => reply.request === row && reply.result?.removed)), 'preview close was not confirmed');
   assert.equal(await panel.locator('iframe').count(), remaining);
+  if (keyboard && ready) await browserUntil(() => panel.getByRole('button', { name: '許可を取り消す' })
+    .evaluate(node => document.activeElement === node), 'focus did not return to the preview controls');
 }
 
 async function vueHide({ key, visible, pane, text = 'fixture app' }) {

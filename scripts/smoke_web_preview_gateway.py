@@ -611,7 +611,7 @@ def automatic_vue_gateway(root, stack, cli, env, management, token, a_target, b_
             first_addr, helper_id = address, reported["helper_id"]
         else:
             assert reported["helper_id"] == helper_id
-            through("vueClose", key="proof-b", ready=True, remaining=1, request=accepted["request_id"])
+            through("vueClose", key="proof-b", ready=True, remaining=1, request=accepted["request_id"], keyboard=True)
             assert service.closed.get(timeout=8) == address
     through("vueChooseDisplay", key="proof-b", saved="proof-b-0", text="current app at B")
     through("ws", key="proof-b-0", action="echo", message="B after closing the second app", binary=False)
