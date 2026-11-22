@@ -35,3 +35,13 @@ $ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab.py target/release
     assert subscribed == [first], f"subscribed to another pane before the first paint: {len(subscribed)}"
 AssertionError: subscribed to another pane before the first paint: 2
 ```
+
+修正候補 `e3a9aaf4` では、保留を解除すると各ペインの購読・確認・描画後ACKが揃うまで次の購読を待った。初回確認済みの二つのペインに異なる出力を起こすと、元の位置に描き直され、同じrunに追加のACKを返した。終了後に別の管理接続で同じ二つのrunに入力し、実PTYのバイトと出力を確認した。
+
+書込みとACKの準備が期限と同時に成立したときは期限を優先するようにした。最終候補 `0fda2191` をクリーンな別作業ツリーで再ビルドし、Rust54件と、追加した保留・追加入力を含む同じ7コマンドが合格した。
+
+```text
+ok a held first projection blocked every later subscription until confirm, visible paint and ACK
+ok two established panes repainted later output in the same cells and kept the same runs through quit
+smoke: pass (exit 0, 7 本)
+```
