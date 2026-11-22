@@ -14,7 +14,7 @@
       AC: AC1, AC2, AC3
       合成と再生の境界、ALSAのデバイス指定、SIGINT・SIGTERM、以前のWAV出力入口を確認する。
 
-- [ ] T3 · 実COREおよび隔離ALSAで結合試験を行う。
+- [x] T3 · 実COREおよび隔離ALSAで結合試験を行う。
       対象: CLIのスモーク、ALSAの実出力と停止の検証
       依存: T1, T2
       AC: AC1, AC2, AC3
