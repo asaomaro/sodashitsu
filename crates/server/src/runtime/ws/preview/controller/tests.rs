@@ -12,6 +12,7 @@ fn key(owner: u128, viewer: u128) -> Key {
     Key {
         owner: Uuid::from_u128(owner),
         viewer: Uuid::from_u128(viewer),
+        remote: None,
     }
 }
 

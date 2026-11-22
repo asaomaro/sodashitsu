@@ -9,7 +9,7 @@ use sodashitsu_protocol::{
     },
     json::{self as wire, Limits},
     pane_invocation::parse_id,
-    web_preview::{helper as preview_helper, offers, preparations},
+    web_preview::{helper as preview_helper, managed, offers, preparations},
 };
 use std::{
     borrow::Cow,
@@ -62,12 +62,14 @@ pub enum Method {
     ImportFinish,
     ImportInstall,
     Preview(PreviewMethod),
+    PreviewSelect,
 }
 
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
             Self::Preview(method) => method.wire(),
+            Self::PreviewSelect => (managed::SELECT, SMALL_REQUEST_BYTES, SMALL_REQUEST_BYTES),
             Self::ExportStart => ("work_export_start", SMALL_REQUEST_BYTES, START_REPLY_BYTES),
             Self::ExportRead => ("work_export_read", SMALL_REQUEST_BYTES, CHUNK_REPLY_BYTES),
             Self::ImportStart => (
@@ -215,12 +217,20 @@ pub struct Socket<Io> {
 
 impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
     pub async fn from_upgraded(io: Io, deadline: Instant) -> Result<Self, CallError> {
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(MESSAGE_BYTES))
+            .max_frame_size(Some(MESSAGE_BYTES));
+        let socket = WebSocketStream::from_raw_socket(io, Role::Client, Some(config)).await;
+        Self::from_websocket(socket, deadline).await
+    }
+
+    pub async fn from_websocket(
+        ws: WebSocketStream<Io>,
+        deadline: Instant,
+    ) -> Result<Self, CallError> {
         before_deadline(deadline, async {
-            let config = WebSocketConfig::default()
-                .max_message_size(Some(MESSAGE_BYTES))
-                .max_frame_size(Some(MESSAGE_BYTES));
             let mut socket = Self {
-                ws: WebSocketStream::from_raw_socket(io, Role::Client, Some(config)).await,
+                ws,
                 next: 1,
                 reusable: true,
                 #[cfg(any(test, feature = "test-support"))]

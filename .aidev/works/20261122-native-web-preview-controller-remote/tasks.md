@@ -12,7 +12,7 @@
       依存: T1
       AC: AC1, AC3
       Bの既存の実端末WSがWatchで受け取った値を両ID・親Origin・現行run・アタッチメントに結び付ける。Bの制限付き管理呼出しで照会だけの有効な参照と通知を得る。照会でBの割当てを作らず、実割当ては同じ認可のattachで取得する。別端末WS・別run・別Origin・別bridge、切断後の旧参照を個別に拒否する。照会中にBでUnwatchまたはrun終了を行い、それぞれでBの照会WSが製品により閉じられてEOFになることを確認する。元画面と同じログインの別画面のPINGが継続する。既存の手動attachも確認する。
-- [ ] T3 · Aの共通レジストリと既存のSSH・共用ゲートウェイを接続する。
+- [x] T3 · Aの共通レジストリと既存のSSH・共用ゲートウェイを接続する。
       対象: `crates/server/src/runtime/ws/preview/{controller.rs,controller_screen.rs,managed.rs}`、`runtime/machines/{scope.rs,proxy/websocket.rs}`、`crates/management-client/src/lib.rs` / 調査 F1–F3
       依存: T1, T2
       AC: AC1, AC2, AC3

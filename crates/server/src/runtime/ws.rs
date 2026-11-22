@@ -875,8 +875,12 @@ pub(super) async fn run(
     let mut conversation: Option<ConversationPending> = None;
     let mut preview: Option<PreviewPending> = None;
     #[cfg(target_os = "linux")]
-    let mut preview_controller =
-        PreviewControllerScreen::new(&shared, &lease, directly_local_preview);
+    let mut preview_controller = PreviewControllerScreen::new(
+        &shared,
+        &lease,
+        directly_local_preview,
+        _preview_origin.clone(),
+    );
     #[cfg(not(target_os = "linux"))]
     let mut preview_controller = ();
     let mut notification = NotificationScreen::default();

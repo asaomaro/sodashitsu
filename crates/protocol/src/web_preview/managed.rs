@@ -3,6 +3,8 @@ use super::{Target, controller::ViewerBinding, parse_id, wire};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+pub const SELECT: &str = "preview_helper_select";
+
 #[derive(Clone, Copy)]
 pub struct Select {
     pub view_id: Uuid,

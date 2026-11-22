@@ -1,17 +1,23 @@
 //! Bind a browser-chosen view to its exact controller and SSH attachment.
 use crate::runtime::{
-    agents::{Failure, Result},
+    agents::{self, Failure, Result},
+    bridge::stream::PeerStatus,
     caller::CallerGrant,
+    http::preview_origin::{ManagedChannel, PreviewOrigin},
     lifecycle::{ConnectionGrant, RunSendGate},
+    machines::proxy::managed_preview::Channel,
     machines::scope::Pin,
 };
-use sodashitsu_protocol::web_preview::controller::{RemoteView, ViewerBinding};
+use sodashitsu_protocol::web_preview::{
+    controller::{RemoteView, ViewerBinding},
+    managed::{Description, Select},
+};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::time::Instant;
+use tokio::{sync::watch, time::Instant};
 use uuid::Uuid;
 
 const LIMIT: usize = 32;
@@ -29,8 +35,38 @@ pub(super) struct Issued {
     owner: ConnectionGrant,
     caller: CallerGrant,
     pin: Pin,
-    expires: Instant,
     binding: ViewerBinding,
+    adoption: watch::Sender<Adoption>,
+}
+
+#[derive(Clone, Copy)]
+struct Adoption {
+    viewer: Option<Uuid>,
+    observers: u32,
+    idle_until: Instant,
+}
+
+impl Adoption {
+    fn retirement(self) -> Option<Instant> {
+        (self.observers == 0).then_some(self.idle_until)
+    }
+
+    fn current(self) -> bool {
+        self.retirement().is_none_or(|until| Instant::now() < until)
+    }
+}
+
+pub(super) struct Observation(Arc<Issued>);
+
+impl Drop for Observation {
+    fn drop(&mut self) {
+        self.0.adoption.send_modify(|adoption| {
+            adoption.observers -= 1;
+            if adoption.observers == 0 {
+                adoption.idle_until = Instant::now() + LIFETIME;
+            }
+        });
+    }
 }
 
 impl Issued {
@@ -40,13 +76,32 @@ impl Issued {
 
     pub(super) fn publish<T>(&self, send: impl FnOnce() -> Result<T>) -> Result<T> {
         self.pin
-            .with_controller(&self.caller, &self.owner, || {
-                if Instant::now() >= self.expires {
-                    return Err(Failure::Cancelled);
-                }
-                send()
+            .with_controller(&self.caller, &self.owner, || self.publish_current(send))
+            .ok_or(Failure::Changed)?
+    }
+
+    pub(super) fn publish_peer<T>(
+        &self,
+        peer: &PeerStatus,
+        send: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.pin
+            .with_controller_scope(&self.caller, &self.owner, || {
+                peer.with_incoming(|| {
+                    if Instant::now() >= self.pin.expires_at() {
+                        return Err(Failure::Cancelled);
+                    }
+                    self.publish_current(send)
+                })
             })
             .ok_or(Failure::Changed)?
+    }
+
+    fn publish_current<T>(&self, send: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.adoption.borrow().current() {
+            return Err(Failure::Cancelled);
+        }
+        self.grant.while_open(send).ok_or(Failure::Cancelled)?
     }
 
     pub(super) async fn ended(&self) {
@@ -57,12 +112,88 @@ impl Issued {
             _ = self.grant.ended() => {},
             _ = owner_closed.wait_for(|closed| *closed) => {},
             _ = self.pin.ended(&self.caller) => {},
-            _ = tokio::time::sleep_until(self.expires) => {},
+            _ = self.retired() => {},
+        }
+    }
+
+    async fn retired(&self) {
+        let mut adopted = self.adoption.subscribe();
+        loop {
+            let retiring = adopted.borrow_and_update().retirement();
+            tokio::select! { biased;
+                changed = adopted.changed() => if changed.is_err() { return; },
+                _ = async {
+                    if let Some(until) = retiring {
+                        tokio::time::sleep_until(until).await;
+                    } else {
+                        std::future::pending().await
+                    }
+                } => return,
+            }
         }
     }
 
     fn current(&self) -> bool {
-        Instant::now() < self.expires && self.pin.check_held(&self.caller).is_ok()
+        let current = self.adoption.borrow().current();
+        current
+            && self.grant.while_open(|| ()).is_some()
+            && self.pin.check_held(&self.caller).is_ok()
+    }
+
+    pub(super) async fn connect(
+        self: &Arc<Self>,
+        view: RemoteView,
+        viewer: Uuid,
+        origin: &PreviewOrigin,
+        purpose: ManagedChannel,
+        task: Arc<RunSendGate>,
+    ) -> Result<(Channel, Description, Observation)> {
+        let allowed = |current: Option<Uuid>| {
+            if current.is_some_and(|id| id != viewer) {
+                Err(Failure::Changed)
+            } else {
+                Ok(())
+            }
+        };
+        self.publish(|| allowed(self.adoption.borrow().viewer))?;
+        let mut peer = Channel::connect(
+            self.pin.clone(),
+            self.caller.clone(),
+            self.owner.clone(),
+            task.clone(),
+            self.grant.clone(),
+            origin.clone(),
+            purpose,
+        )
+        .await
+        .map_err(agents::runtime)?;
+        let selection = Select {
+            view_id: view.view_id,
+            viewer_id: viewer,
+            binding: self.binding,
+        };
+        let result = tokio::select! { biased;
+            _ = task.ended() => Err(Failure::Cancelled),
+            _ = self.ended() => Err(Failure::Cancelled),
+            result = peer.select(selection, origin) => result.map_err(agents::runtime),
+        };
+        let result = result.and_then(|description| {
+            self.publish(|| {
+                allowed(self.adoption.borrow().viewer)?;
+                self.adoption.send_modify(|adopted| {
+                    adopted.viewer = Some(viewer);
+                    adopted.observers += 1;
+                });
+                Ok((description, Observation(self.clone())))
+            })
+        });
+        match result {
+            Ok((description, observing)) => Ok((peer, description, observing)),
+            Err(error) => {
+                peer.close().await;
+                Err(error)
+            }
+        }
     }
 }
 
@@ -104,8 +235,13 @@ impl Bindings {
             owner,
             caller,
             pin,
-            expires: Instant::now() + LIFETIME,
             binding: ViewerBinding::new(secret),
+            adoption: watch::channel(Adoption {
+                viewer: None,
+                observers: 0,
+                idle_until: Instant::now() + LIFETIME,
+            })
+            .0,
         });
         values.insert(key, issued.clone());
         Ok(issued)
@@ -119,7 +255,7 @@ impl Bindings {
             .get(&(owner, remote))
             .cloned()
             .ok_or(Failure::NotFound)?;
-        issued.publish(|| issued.grant.while_open(|| ()).ok_or(Failure::Cancelled))?;
+        issued.publish(|| Ok(()))?;
         Ok(issued)
     }
 

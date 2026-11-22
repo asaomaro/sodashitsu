@@ -4,9 +4,11 @@ use super::managed;
 use crate::runtime::{
     Shared,
     agents::{Failure, Result},
+    bridge::stream::PeerStatus,
     caller::CallerGrant,
+    http::preview_origin::{ManagedChannel, PreviewOrigin},
     lifecycle::{ConnectionGrant, RunSendGate},
-    machines::scope::Pin,
+    machines::{proxy::managed_preview::Channel, scope::Pin},
     panes::{ManagedPreviewViewer, PreviewHelperProof},
 };
 use sodashitsu_preview_helper::{
@@ -32,6 +34,50 @@ const HELPERS_PER_WS: usize = 8;
 struct Key {
     owner: Uuid,
     viewer: Uuid,
+    remote: Option<RemoteView>,
+}
+
+#[derive(Clone)]
+struct RemoteDisplay {
+    view: RemoteView,
+    viewer: Uuid,
+    binding: Arc<remote::Issued>,
+    origin: PreviewOrigin,
+}
+
+#[derive(Clone)]
+enum ProbeView {
+    Local(ManagedPreviewViewer),
+    Remote(RemoteDisplay),
+}
+
+impl ProbeView {
+    fn publish<T>(&self, effect: impl FnOnce() -> Result<T>) -> Result<T> {
+        match self {
+            Self::Local(view) => view.publish(effect),
+            Self::Remote(view) => view.binding.publish(effect),
+        }
+    }
+
+    fn publish_peer<T>(
+        &self,
+        peer: Option<&PeerStatus>,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        match self {
+            Self::Local(view) => view.publish(effect),
+            Self::Remote(view) => view
+                .binding
+                .publish_peer(peer.ok_or(Failure::Cancelled)?, effect),
+        }
+    }
+
+    async fn ended(&self) {
+        match self {
+            Self::Local(view) => view.ended().await,
+            Self::Remote(view) => view.binding.ended().await,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -49,6 +95,14 @@ pub(in crate::runtime) struct Controller {
     pauses: Mutex<HashMap<Uuid, managed::Pauses>>,
     #[cfg(test)]
     output: Mutex<Option<WritePause>>,
+    #[cfg(test)]
+    retirement: Mutex<HashMap<Uuid, RemoteRetirement>>,
+}
+
+#[cfg(test)]
+struct RemoteRetirement {
+    reached: tokio::sync::oneshot::Sender<()>,
+    release: tokio::sync::oneshot::Receiver<()>,
 }
 
 #[cfg(test)]
@@ -58,7 +112,13 @@ struct WritePause {
     release: tokio::sync::oneshot::Receiver<()>,
 }
 
-type HelperSlot = Task<PreviewHelperProof>;
+#[derive(Clone)]
+enum HelperReady {
+    Local(PreviewHelperProof),
+    Remote(Arc<remote::Issued>, PeerStatus),
+}
+
+type HelperSlot = Task<HelperReady>;
 
 pub(super) struct Retirement {
     probe: Option<Arc<ProbeSlot>>,
@@ -76,8 +136,14 @@ impl Retirement {
     }
 }
 
+#[derive(Clone)]
+struct OpenProbe {
+    locator: Locator,
+    peer: Option<PeerStatus>,
+}
+
 struct ProbeSlot {
-    task: Task<Locator>,
+    task: Task<OpenProbe>,
     expires: Instant,
     binding: Binding,
     handle: Mutex<Option<ProbeHandle>>,
@@ -157,27 +223,38 @@ pub(in crate::runtime) struct Ready<T> {
 enum ReadyAuthority {
     Binding(Arc<remote::Issued>),
     Probe {
-        view: ManagedPreviewViewer,
+        view: ProbeView,
         expires: Instant,
+        peer: Option<PeerStatus>,
     },
-    Helper(PreviewHelperProof),
+    Helper(HelperReady),
 }
 
 impl<T> Ready<T> {
     pub(in crate::runtime) fn publish<R>(&self, effect: impl FnOnce() -> R) -> Result<R> {
+        if let ReadyAuthority::Binding(binding) = &self.authority {
+            return binding.publish(|| Ok(effect()));
+        }
         let guarded = || {
             let _current = self.live.lock_open().ok_or(Failure::Cancelled)?;
             Ok(effect())
         };
         match &self.authority {
-            ReadyAuthority::Binding(binding) => binding.publish(guarded),
-            ReadyAuthority::Probe { view, expires } => view.publish(|| {
+            ReadyAuthority::Binding(_) => unreachable!(),
+            ReadyAuthority::Probe {
+                view,
+                expires,
+                peer,
+            } => view.publish_peer(peer.as_ref(), || {
                 if Instant::now() >= *expires {
                     return Err(Failure::Cancelled);
                 }
                 guarded()
             }),
-            ReadyAuthority::Helper(proof) => proof.publish_lease(guarded),
+            ReadyAuthority::Helper(HelperReady::Local(proof)) => proof.publish_lease(guarded),
+            ReadyAuthority::Helper(HelperReady::Remote(binding, peer)) => {
+                binding.publish_peer(peer, guarded)
+            }
         }
     }
 
@@ -187,11 +264,12 @@ impl<T> Ready<T> {
             _ = async {
                 match &self.authority {
                     ReadyAuthority::Binding(binding) => binding.ended().await,
-                    ReadyAuthority::Probe { view, expires } => tokio::select! {
+                    ReadyAuthority::Probe { view, expires, .. } => tokio::select! {
                         _ = view.ended() => {},
                         _ = tokio::time::sleep_until(*expires) => {},
                     },
-                    ReadyAuthority::Helper(proof) => proof.ended().await,
+                    ReadyAuthority::Helper(HelperReady::Local(proof)) => proof.ended().await,
+                    ReadyAuthority::Helper(HelperReady::Remote(binding, _)) => binding.ended().await,
                 }
             } => {},
         }
@@ -201,7 +279,7 @@ impl<T> Ready<T> {
 #[cfg(test)]
 impl Ready<()> {
     pub(in crate::runtime) fn close_helper_lease_for_test(&self) {
-        let ReadyAuthority::Helper(proof) = &self.authority else {
+        let ReadyAuthority::Helper(HelperReady::Local(proof)) = &self.authority else {
             unreachable!()
         };
         proof.close_helper_lease_for_test();
@@ -255,6 +333,23 @@ impl Controller {
     }
 
     #[cfg(test)]
+    pub(in crate::runtime) fn pause_remote_retirement(
+        &self,
+        viewer: Uuid,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (reached, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        self.retirement
+            .lock()
+            .unwrap()
+            .insert(viewer, RemoteRetirement { reached, release });
+        (observed, resume)
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn pause_helper(&self, viewer: Uuid, pause: managed::Pauses) {
         self.pauses.lock().unwrap().insert(viewer, pause);
     }
@@ -270,39 +365,95 @@ impl Controller {
         let key = Key {
             owner: view.owner().id(),
             viewer,
+            remote: None,
         };
+        let origin = view.origin().to_owned();
+        self.probe_view(key, &origin, ProbeView::Local(view)).await
+    }
+
+    pub(super) async fn probe_remote(
+        self: &Arc<Self>,
+        owner: Uuid,
+        viewer: Uuid,
+        view: RemoteView,
+        origin: PreviewOrigin,
+    ) -> Result<Ready<Locator>> {
+        let binding = self.bindings.get(owner, view)?;
+        let key = Key {
+            owner,
+            viewer,
+            remote: Some(view),
+        };
+        let display = RemoteDisplay {
+            view,
+            viewer,
+            binding,
+            origin: origin.clone(),
+        };
+        self.probe_view(key, origin.as_str(), ProbeView::Remote(display))
+            .await
+    }
+
+    async fn probe_view(
+        self: &Arc<Self>,
+        key: Key,
+        origin: &str,
+        view: ProbeView,
+    ) -> Result<Ready<Locator>> {
         let (slot, created) = view.publish(|| {
             let mut slots = self.slots.lock().map_err(|_| Failure::Internal)?;
-            slots.reserve_probe(key, view.origin())
+            slots.reserve_probe(key, origin)
         })?;
         if created {
             tokio::spawn(self.clone().serve_probe(key, slot.clone(), view.clone()));
         }
-        let value = slot.task.ready().await?;
+        let opened = slot.task.ready().await?;
         if Instant::now() >= slot.expires {
             return Err(Failure::Cancelled);
         }
         Ok(Ready {
-            value,
+            value: opened.locator,
             authority: ReadyAuthority::Probe {
                 view,
                 expires: slot.expires,
+                peer: opened.peer,
             },
             live: slot.task.live.clone(),
         })
     }
 
-    async fn serve_probe(
-        self: Arc<Self>,
-        key: Key,
-        slot: Arc<ProbeSlot>,
-        view: ManagedPreviewViewer,
-    ) {
+    async fn serve_probe(self: Arc<Self>, key: Key, slot: Arc<ProbeSlot>, view: ProbeView) {
+        let mut channel = match &view {
+            ProbeView::Local(_) => None,
+            ProbeView::Remote(remote) => match remote
+                .binding
+                .connect(
+                    remote.view,
+                    remote.viewer,
+                    &remote.origin,
+                    ManagedChannel::Inspect,
+                    slot.task.live.clone(),
+                )
+                .await
+            {
+                Ok((channel, _, observed)) => Some((channel, observed)),
+                Err(error) => {
+                    slot.task.failed(error);
+                    if let Ok(mut slots) = self.slots.lock() {
+                        remove(&mut slots.probes, key, &slot);
+                    }
+                    slot.task.finished();
+                    return;
+                }
+            },
+        };
+        let peer = channel.as_ref().map(|(channel, _)| channel.status());
+        let protected_peer = peer.clone();
         let protected_view = view.clone();
         let protected_slot = Arc::downgrade(&slot);
         let fence = Arc::new(move |write: &mut dyn FnMut()| {
             if let Some(slot) = protected_slot.upgrade() {
-                let _ = protected_view.publish(|| {
+                let _ = protected_view.publish_peer(protected_peer.as_ref(), || {
                     let _current = slot.task.live.lock_open().ok_or(Failure::Cancelled)?;
                     write();
                     Ok(())
@@ -313,6 +464,7 @@ impl Controller {
             biased;
             _ = slot.task.live.ended() => Err(Failure::Cancelled),
             _ = view.ended() => Err(Failure::Cancelled),
+            _ = remote_ended(&mut channel) => Err(Failure::Cancelled),
             opened = Probe::listen_with_fence(slot.binding.clone(), slot.expires, fence) =>
                 opened.map_err(|error| match error {
                     HelperError::InvalidInput(_) => Failure::Invalid,
@@ -324,19 +476,25 @@ impl Controller {
             Err(error) => slot.task.failed(error),
             Ok(mut probe) => {
                 let handle = probe.handle();
-                let published = view.publish(|| {
+                let published = view.publish_peer(peer.as_ref(), || {
                     let _current = slot.task.live.lock_open().ok_or(Failure::Cancelled)?;
                     if Instant::now() >= slot.expires {
                         return Err(Failure::Cancelled);
                     }
                     *slot.handle.lock().map_err(|_| Failure::Internal)? = Some(handle.clone());
-                    slot.task
-                        .ready
-                        .send_replace(Some(Ok(handle.locator().clone())));
+                    slot.task.ready.send_replace(Some(Ok(OpenProbe {
+                        locator: handle.locator().clone(),
+                        peer: peer.clone(),
+                    })));
                     Ok(())
                 });
                 if published.is_ok() {
-                    tokio::select! {
+                    tokio::select! { biased;
+                        _ = remote_ended(&mut channel) => {
+                            if let ProbeView::Remote(remote) = &view {
+                                remote.binding.grant.close();
+                            }
+                        }
                         _ = slot.task.live.ended() => {}
                         _ = view.ended() => {}
                         _ = probe.wait() => {}
@@ -345,6 +503,9 @@ impl Controller {
                 slot.task.stop();
                 probe.close().await;
             }
+        }
+        if let Some((channel, _observed)) = channel {
+            channel.close().await;
         }
         if let Ok(mut slots) = self.slots.lock() {
             remove(&mut slots.probes, key, &slot);
@@ -370,6 +531,7 @@ impl Controller {
         let key = Key {
             owner: view.owner().id(),
             viewer,
+            remote: None,
         };
         let (slot, created) = view.publish(|| {
             let mut slots = self.slots.lock().map_err(|_| Failure::Internal)?;
@@ -426,7 +588,9 @@ impl Controller {
                     ready = run.ready_with_proof() => ready.ok().map(|(_, proof)| proof),
                 };
                 if let Some(proof) = proof
-                    && proof.publish_lease(|| slot.publish(proof.clone())).is_ok()
+                    && proof
+                        .publish_lease(|| slot.publish(HelperReady::Local(proof.clone())))
+                        .is_ok()
                 {
                     tokio::select! {
                         _ = slot.live.ended() => {}
@@ -445,9 +609,143 @@ impl Controller {
         slot.finished();
     }
 
+    pub(super) async fn start_remote(
+        self: &Arc<Self>,
+        owner: Uuid,
+        viewer: Uuid,
+        view: RemoteView,
+        origin: PreviewOrigin,
+        directly_local: bool,
+        proof: Option<Proof>,
+    ) -> Result<Ready<()>> {
+        let binding = self.bindings.get(owner, view)?;
+        let key = Key {
+            owner,
+            viewer,
+            remote: Some(view),
+        };
+        let (slot, created) = binding.publish(|| {
+            let mut slots = self.slots.lock().map_err(|_| Failure::Internal)?;
+            slots.reserve_helper(key, origin.as_str(), directly_local, proof.as_ref())
+        })?;
+        if created {
+            let display = RemoteDisplay {
+                view,
+                viewer,
+                binding,
+                origin,
+            };
+            tokio::spawn(self.clone().serve_remote_helper(key, slot.clone(), display));
+        }
+        let authority = slot.ready().await?;
+        Ok(Ready {
+            value: (),
+            authority: ReadyAuthority::Helper(authority),
+            live: slot.live.clone(),
+        })
+    }
+
+    async fn serve_remote_helper(
+        self: Arc<Self>,
+        key: Key,
+        slot: Arc<HelperSlot>,
+        view: RemoteDisplay,
+    ) {
+        match view
+            .binding
+            .connect(
+                view.view,
+                view.viewer,
+                &view.origin,
+                ManagedChannel::Helper,
+                slot.live.clone(),
+            )
+            .await
+        {
+            Ok((mut channel, description, _observed)) => {
+                let peer = channel.status();
+                let mut lost_peer = false;
+                #[cfg(test)]
+                let pause = self.retirement.lock().unwrap().remove(&view.viewer);
+                match channel.rpc() {
+                    Ok(rpc) => {
+                        let _ = sodashitsu_preview_helper::run(
+                            rpc,
+                            view.viewer,
+                            async {
+                                tokio::select! { biased;
+                                    _ = channel.ended() => lost_peer = true,
+                                    _ = slot.live.ended() => {},
+                                    _ = view.binding.ended() => {},
+                                }
+                                slot.stop();
+                                #[cfg(test)]
+                                if lost_peer && let Some(pause) = pause {
+                                    let _ = pause.reached.send(());
+                                    let _ = pause.release.await;
+                                }
+                                Ok(())
+                            },
+                            |attached| {
+                                if attached.target != description.target
+                                    || attached.origin != description.origin
+                                {
+                                    return Err(std::io::Error::other(
+                                        "preview assignment changed",
+                                    ));
+                                }
+                                view.binding
+                                    .publish_peer(&peer, || {
+                                        slot.publish(HelperReady::Remote(
+                                            view.binding.clone(),
+                                            peer.clone(),
+                                        ))
+                                    })
+                                    .map_err(|_| std::io::Error::other("preview assignment closed"))
+                            },
+                        )
+                        .await;
+                        lost_peer |= slot.check().is_ok() && peer.with_incoming(|| ()).is_none();
+                        slot.failed(Failure::Cancelled);
+                    }
+                    Err(error) => slot.failed(crate::runtime::agents::runtime(error)),
+                }
+                slot.stop();
+                channel.close().await;
+                if lost_peer {
+                    self.recheck_remote_display(&view).await;
+                }
+            }
+            Err(error) => slot.failed(error),
+        }
+        if let Ok(mut slots) = self.slots.lock() {
+            remove(&mut slots.helpers, key, &slot);
+        }
+        slot.finished();
+    }
+
+    async fn recheck_remote_display(&self, view: &RemoteDisplay) {
+        // An expired helper lease need not remove the browser's viewing
+        // permission. Ask the same target realm before retiring the binding.
+        match view
+            .binding
+            .connect(
+                view.view,
+                view.viewer,
+                &view.origin,
+                ManagedChannel::Inspect,
+                Arc::default(),
+            )
+            .await
+        {
+            Ok((channel, _, _observation)) => channel.close().await,
+            Err(_) => view.binding.grant.close(),
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::runtime) async fn stop(&self, owner: Uuid, viewer: Uuid) -> Result<()> {
-        self.retire(owner, viewer)?
+        self.retire(owner, viewer, None)?
             .ok_or(Failure::NotFound)?
             .wait()
             .await;
@@ -473,8 +771,17 @@ impl Controller {
         self.bindings.get(owner, view).map(|_| ())
     }
 
-    pub(super) fn retire(&self, owner: Uuid, viewer: Uuid) -> Result<Option<Retirement>> {
-        let key = Key { owner, viewer };
+    pub(super) fn retire(
+        &self,
+        owner: Uuid,
+        viewer: Uuid,
+        remote: Option<RemoteView>,
+    ) -> Result<Option<Retirement>> {
+        let key = Key {
+            owner,
+            viewer,
+            remote,
+        };
         let slots = self.slots.lock().map_err(|_| Failure::Internal)?;
         let probe = slots.probes.get(&key).cloned();
         let helper = slots.helpers.get(&key).cloned();
@@ -613,7 +920,11 @@ impl ProbeSlot {
 }
 
 fn binding(key: Key, parent: &str) -> Result<Binding> {
-    Binding::new(key.owner, Route::Local, key.viewer, parent.to_owned()).ok_or(Failure::Invalid)
+    let route = key.remote.map_or(Route::Local, |remote| Route::Machine {
+        scope_id: remote.scope_id,
+        connection_id: remote.connection_id,
+    });
+    Binding::new(key.owner, route, key.viewer, parent.to_owned()).ok_or(Failure::Invalid)
 }
 
 fn room<T>(entries: &HashMap<Key, Arc<T>>, owner: Uuid, per_owner: usize) -> Result<()> {
@@ -636,3 +947,11 @@ fn remove<T>(entries: &mut HashMap<Key, Arc<T>>, key: Key, expected: &Arc<T>) {
 
 #[cfg(test)]
 mod tests;
+
+async fn remote_ended(channel: &mut Option<(Channel, remote::Observation)>) {
+    if let Some((channel, _)) = channel {
+        channel.ended().await;
+    } else {
+        std::future::pending().await
+    }
+}

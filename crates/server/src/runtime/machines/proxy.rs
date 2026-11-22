@@ -28,6 +28,7 @@ use tokio::{
     time::Instant,
 };
 
+pub(in crate::runtime) mod managed_preview;
 mod operator;
 mod websocket;
 pub(in crate::runtime) use operator::OperatorFailure;
@@ -658,7 +659,7 @@ pub(in crate::runtime) fn valid_header_budget(headers: &HeaderMap) -> bool {
     true
 }
 
-struct Boundary {
+pub(in crate::runtime) struct Boundary {
     stream: MuxStream,
     fence: Arc<SendFence>,
 }

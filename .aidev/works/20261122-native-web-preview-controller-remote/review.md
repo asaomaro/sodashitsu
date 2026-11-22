@@ -31,3 +31,13 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1138 filtered ou
 Bの実Unixブリッジと通常管理WSで、別Origin、実realm、連携値、表示IDを個別に拒否した。照会中のUnwatchと実run終了はどちらも照会・ヘルパーWSが終了し、同じログインの別WSはpingに応答した。UUIDだけでのattachとrealmごとの上限をそれぞれ外すと、保護された表示へのattachまたは独立realmでの採用が誤って変化し、対応する試験が失敗した（`/tmp/soda-native-preview-remote-t2-bound-negative.log`、`/tmp/soda-native-preview-remote-t2-realms-negative.log`）。負対照の変更は元ファイルとのバイト比較で復元した。
 
 復元後の実ブリッジ3件は全件成功した（`/tmp/soda-native-preview-remote-t2-confirmed.log`）。上限の試験で同一WSの通常の20件/秒に触れたため、連携記録の上限まで到達するよう送出間隔を直して再検証した。
+
+### T3
+
+- R1 must。Bの管理チャネルでEOFを受けたらAの開始成功をすぐ止める。ゲートを回収開始前に閉じ、保留中の実送信は同じmux内の対象チャネルの状態を再確認する。
+- R1 should。照会を伴わない直接開始でも、Bで表示許可を失った後は同じ `view_id` に新しい連携値を発行する。B側の補助割当てだけが終わった場合は現行表示の照会で区別する。
+- R2の残指摘は0件。
+
+Aの実管理TCPとBの実Unixブリッジを使い、現在のB表示だけを選択し、Bの表示解除でAの確認待受が閉じることを確認した。直接開始のB表示を解除し、同じ `view_id` に別の連携値が発行されることも確認した。Aの最初の物理送信を保留し、Bの表示解除を観測して回収をさらに保留した状態では、古い開始成功を送れなかった。確認を外すと旧成功が届き、Bへの再照会を外すと連携値が再発行されなかった（`/tmp/soda-native-preview-remote-t3-send-negative.log`、`/tmp/soda-native-preview-remote-t3-rebind-negative.log`）。負対照の変更は元ファイルとのバイト比較で復元した。
+
+復元後は遠隔6件すべてが成功した（`/tmp/soda-native-preview-remote-t3-confirmed.log`）。既存ローカル16件の初回並行実行で、停止後のポートでTCP接続が一度成功する結果が出た。単独再実行と既存16件の再実行では再現しなかった（`/tmp/soda-native-preview-controller-t3-local-retry.log`、`/tmp/soda-native-preview-controller-t3-shared-retry.log`）。

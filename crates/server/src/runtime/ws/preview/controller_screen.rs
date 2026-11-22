@@ -1,5 +1,6 @@
 //! Pending operations on the authenticated controller socket.
 use super::{
+    PreviewOrigin,
     controller::{Controller, Ready},
     failure_code,
 };
@@ -20,7 +21,7 @@ use futures_util::{
 };
 use serde_json::{Value, json};
 use sodashitsu_protocol::web_preview::{
-    controller::{Method, Request as Command},
+    controller::{Method, RemoteView, Request as Command},
     probe::Locator,
 };
 use std::{
@@ -44,9 +45,10 @@ pub(in crate::runtime::ws) struct Screen {
     owner: Uuid,
     controller: Arc<Controller>,
     jobs: FuturesUnordered<Pending>,
-    requests: HashMap<u32, Option<(Uuid, AbortHandle)>>,
+    requests: HashMap<u32, Option<(Uuid, Option<RemoteView>, AbortHandle)>>,
     errors: VecDeque<(u32, Failure)>,
     directly_local: bool,
+    origin: Option<PreviewOrigin>,
 }
 
 pub(in crate::runtime::ws) enum Success {
@@ -61,6 +63,7 @@ impl Screen {
         shared: &Shared,
         lease: &ClientLease,
         directly_local: bool,
+        origin: Option<PreviewOrigin>,
     ) -> Self {
         Self {
             owner: lease.id(),
@@ -69,6 +72,7 @@ impl Screen {
             requests: HashMap::new(),
             errors: VecDeque::new(),
             directly_local,
+            origin,
         }
     }
 
@@ -133,19 +137,18 @@ impl Screen {
         };
         if let Some(remote) = remote {
             self.controller.check_remote_binding(owner.id(), remote)?;
-            return Err(Failure::NotFound);
         }
         if stopping {
             // These futures only run on the receiving WS task. Abort before
             // retiring the table slot so an unpolled start cannot reserve anew.
-            for (candidate, cancel) in self.requests.values().flatten() {
-                if *candidate == viewer {
+            for (candidate, scope, cancel) in self.requests.values().flatten() {
+                if *candidate == viewer && *scope == remote {
                     cancel.abort();
                 }
             }
             let retirement = self
                 .controller
-                .retire(self.owner, viewer)?
+                .retire(self.owner, viewer, remote)?
                 .ok_or(Failure::NotFound)?;
             self.requests.insert(id, None);
             self.jobs.push(Box::pin(async move {
@@ -158,8 +161,23 @@ impl Screen {
         let secret = lease.secret();
         let controller = self.controller.clone();
         let directly_local = self.directly_local;
+        let origin = self.origin.clone();
         let (abort, registration) = AbortHandle::new_pair();
         let operation = async move {
+            if let Some(remote) = remote {
+                let origin = origin.ok_or(Failure::Unauthorized)?;
+                return match command {
+                    Command::Probe { .. } => controller
+                        .probe_remote(owner.id(), viewer, remote, origin)
+                        .await
+                        .map(Success::Probe),
+                    Command::Start { proof, .. } => controller
+                        .start_remote(owner.id(), viewer, remote, origin, directly_local, proof)
+                        .await
+                        .map(Success::Start),
+                    _ => unreachable!("binding and stop are handled during admission"),
+                };
+            }
             let view = tokio::time::timeout(
                 super::DEADLINE,
                 shared.panes.managed_preview_viewer(viewer, owner),
@@ -182,7 +200,7 @@ impl Screen {
                 }
             }
         };
-        self.requests.insert(id, Some((viewer, abort)));
+        self.requests.insert(id, Some((viewer, remote, abort)));
         self.jobs.push(Box::pin(async move {
             (
                 id,
@@ -430,7 +448,7 @@ mod tests {
             .clients
             .register(&shared.auth, fixture.secret())
             .unwrap();
-        let mut screen = Screen::new(&shared, &lease, true);
+        let mut screen = Screen::new(&shared, &lease, true, None);
         let target = Uuid::new_v4();
         screen
             .request(

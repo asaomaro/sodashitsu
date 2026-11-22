@@ -215,10 +215,20 @@ impl Pin {
         owner: &super::super::lifecycle::ConnectionGrant,
         publish: impl FnOnce() -> T,
     ) -> Option<T> {
+        self.with_controller_scope(caller, owner, || self.with_live_mux(|| Some(publish())))
+    }
+
+    /// The physical writer already acquires the mux around its DATA poll.
+    pub(in crate::runtime) fn with_controller_scope<T>(
+        &self,
+        caller: &CallerGrant,
+        owner: &super::super::lifecycle::ConnectionGrant,
+        publish: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
         self.check_owner(caller).ok()?;
         caller.check_connection(owner).ok()?;
         owner
-            .publish(|| self.with_bound_scope(|| self.with_live_mux(|| Some(publish()))))
+            .publish(|| self.with_bound_scope(publish))
             .ok()
             .flatten()
     }

@@ -28,6 +28,7 @@ pub(super) const CHANNEL_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) struct Signals {
     pub(super) read: AtomicWaker,
     pub(super) write: AtomicWaker,
+    pub(super) peer_end: AtomicWaker,
     pub(super) data_started: AtomicBool,
 }
 impl Signals {
@@ -35,12 +36,14 @@ impl Signals {
         Arc::new(Self {
             read: AtomicWaker::new(),
             write: AtomicWaker::new(),
+            peer_end: AtomicWaker::new(),
             data_started: AtomicBool::new(false),
         })
     }
     pub(super) fn wake(&self) {
         self.read.wake();
         self.write.wake();
+        self.peer_end.wake();
     }
 }
 pub(in crate::runtime) struct SendFence {

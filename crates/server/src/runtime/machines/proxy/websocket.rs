@@ -326,7 +326,7 @@ async fn next_downstream(
     Ok(result)
 }
 
-fn peer_request(origin: Option<PreviewOrigin>) -> Result<axum::http::Request<()>> {
+pub(super) fn peer_request(origin: Option<PreviewOrigin>) -> Result<axum::http::Request<()>> {
     let mut request = "ws://machine.invalid/api/v1/ws"
         .into_client_request()
         .map_err(|_| Error::Internal)?;
@@ -340,6 +340,19 @@ fn peer_request(origin: Option<PreviewOrigin>) -> Result<axum::http::Request<()>
             .insert(RELAY_HEADER, origin.into_header());
     }
     Ok(request)
+}
+
+pub(super) fn accept_upgrade(headers: &HeaderMap, authority: &SendFence) -> Result<()> {
+    let mut protocol = headers.get_all(header::SEC_WEBSOCKET_PROTOCOL).iter();
+    if protocol.next().map(|p| p.as_bytes()) != Some(PROTOCOL.as_bytes())
+        || protocol.next().is_some()
+        || !valid_header_budget(headers)
+        || headers.contains_key(header::SEC_WEBSOCKET_EXTENSIONS)
+        || !(authority.check)()
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
 }
 
 async fn exchange(
@@ -366,20 +379,7 @@ async fn exchange(
         .await
         .map_err(|_| Error::Unavailable)?
         .map_err(|_| Error::Unavailable)?;
-    let mut protocol = response
-        .headers()
-        .get_all(header::SEC_WEBSOCKET_PROTOCOL)
-        .iter();
-    if protocol.next().map(|p| p.as_bytes()) != Some(PROTOCOL.as_bytes())
-        || protocol.next().is_some()
-        || !valid_header_budget(response.headers())
-        || response
-            .headers()
-            .contains_key(header::SEC_WEBSOCKET_EXTENSIONS)
-        || !(authority.check)()
-    {
-        return Err(Error::InvalidInput);
-    }
+    accept_upgrade(response.headers(), &authority)?;
     remote.get_mut().established();
     upgraded.store(true, Ordering::Release);
     let (mut browser_send, mut browser_read) = socket.split();

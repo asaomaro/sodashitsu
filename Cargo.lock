@@ -2178,6 +2178,7 @@ dependencies = [
  "sodashitsu-extension-host",
  "sodashitsu-extension-package",
  "sodashitsu-machines",
+ "sodashitsu-management-client",
  "sodashitsu-persist",
  "sodashitsu-preview-helper",
  "sodashitsu-protocol",

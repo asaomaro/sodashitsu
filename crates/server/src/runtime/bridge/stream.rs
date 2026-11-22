@@ -17,6 +17,24 @@ pub(in crate::runtime) struct MuxStream {
     id: Uuid,
     signals: Arc<Signals>,
 }
+/// The exact channel status, shareable without owning another stream half.
+#[derive(Clone)]
+pub(in crate::runtime) struct PeerStatus {
+    shared: Arc<Shared>,
+    id: Uuid,
+}
+
+impl PeerStatus {
+    pub(in crate::runtime) fn with_incoming<T>(&self, publish: impl FnOnce() -> T) -> Option<T> {
+        let mut state = self.shared.lock().ok()?;
+        let status = state.flow.status(self.id).ok()?;
+        if state.closed.is_some() || status.closing || status.incoming_eof {
+            return None;
+        }
+        Some(publish())
+    }
+}
+
 impl MuxStream {
     pub(super) fn new(shared: Arc<Shared>, id: Uuid, signals: Arc<Signals>) -> Self {
         Self {
@@ -88,6 +106,27 @@ impl MuxStream {
             }
         })
     }
+    pub(in crate::runtime) fn peer_status(&self) -> PeerStatus {
+        PeerStatus {
+            shared: self.shared.clone(),
+            id: self.id,
+        }
+    }
+
+    /// A WebSocket owns both directions and must stop when its peer ends the
+    /// incoming direction. This observer has its own waker alongside reads.
+    pub(in crate::runtime) fn peer_ended(
+        &self,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static + use<> {
+        let status = self.peer_status();
+        let signals = self.signals.clone();
+        std::future::poll_fn(move |cx| {
+            signals.peer_end.register(cx.waker());
+            let open = status.with_incoming(|| ()).is_some();
+            if open { Poll::Pending } else { Poll::Ready(()) }
+        })
+    }
+
     /// Write-only consumers can observe actual channel closure without polling
     /// or confusing a peer's directional HalfClose with channel cancellation.
     /// Reserves the read waker; do not concurrently read this stream.

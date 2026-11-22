@@ -37,7 +37,9 @@ async fn channel(pin: &Pin, caller: &CallerGrant, origin: &str, purpose: Option<
     wire
 }
 
-async fn receive(wire: &mut Wire) -> Value {
+async fn receive<Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    wire: &mut WebSocketStream<Io>,
+) -> Value {
     let message = tokio::time::timeout(WAIT, wire.next())
         .await
         .unwrap()
@@ -49,7 +51,11 @@ async fn receive(wire: &mut Wire) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-async fn call(wire: &mut Wire, method: &str, params: Value) -> Value {
+async fn call<Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    wire: &mut WebSocketStream<Io>,
+    method: &str,
+    params: Value,
+) -> Value {
     wire.send(Message::Text(
         json!({"id":1,"method":method,"params":params})
             .to_string()
@@ -403,6 +409,232 @@ async fn preview_remote_channel_scopes_retired_bindings_to_their_realm() {
     assert!(
         adopted["result"]["viewer_id"].is_string(),
         "surviving realm: {adopted}"
+    );
+    link.stop();
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_remote_controller_uses_one_current_scope_until_b_unwatches() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let caller = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let service = &a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let origin = a.server.url();
+    let (mut controller, _) = screen(&a, &caller).await;
+
+    let view = id();
+    let remote = json!({
+        "machine_id":pin.machine(), "scope_id":pin.id(),
+        "connection_id":pin.connection(), "view_id":view,
+    });
+    let issued = call(
+        &mut controller,
+        "preview_helper_bind",
+        json!({"remote":remote}),
+    )
+    .await;
+    let binding = issued["result"]["binding"]
+        .as_str()
+        .unwrap_or_else(|| panic!("bind: {issued}"));
+    let mut normal = channel(&pin, &caller, &origin, None).await;
+    let mut watching = json!({
+        "workspace_id":b.workspace, "pane_id":b.pane, "run_id":b.run,
+        "view_id":view, "binding":binding,
+    });
+    let selected = call(&mut normal, "preview_watch", watching.clone()).await;
+    let viewer = selected["result"]["viewer_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("watch: {selected}"));
+    let params = json!({"remote":remote,"viewer_id":viewer});
+    let mut wrong = params.clone();
+    wrong["viewer_id"] = json!(id());
+    rejected(
+        call(&mut controller, "preview_helper_probe", wrong).await,
+        "preview_not_found",
+    );
+    let result = call(&mut controller, "preview_helper_probe", params.clone()).await;
+    let probe = sodashitsu_protocol::web_preview::probe::Locator::parse(result["result"].clone())
+        .unwrap_or_else(|_| panic!("probe: {result}"));
+    let port = probe
+        .origin()
+        .rsplit_once(':')
+        .unwrap()
+        .1
+        .parse::<u16>()
+        .unwrap();
+    assert!(
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+    );
+
+    for _ in 0..2 {
+        assert_eq!(
+            call(&mut controller, "preview_helper_start", params.clone()).await["result"],
+            json!({})
+        );
+    }
+    assert_eq!(
+        call(&mut normal, "preview_watch", watching.clone()).await["result"]["helper_connected"],
+        true
+    );
+
+    watching.as_object_mut().unwrap().remove("binding");
+    watching["expected_viewer"] = json!(viewer);
+    assert_eq!(
+        call(&mut normal, "preview_unwatch", watching).await["result"]["removed"],
+        true
+    );
+    tokio::time::timeout(WAIT, async {
+        while tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let stale = call(&mut controller, "preview_helper_start", params).await;
+    assert!(stale.get("result").is_none(), "{stale}");
+    assert_eq!(
+        call(&mut controller, "ping", Value::Null).await["result"],
+        json!({"pong":true})
+    );
+    assert_eq!(
+        call(&mut normal, "ping", Value::Null).await["result"],
+        json!({"pong":true})
+    );
+    link.stop();
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_remote_controller_retires_a_direct_binding() {
+    direct_retirement(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_remote_controller_fences_queued_success_during_retirement() {
+    direct_retirement(true).await;
+}
+
+async fn direct_retirement(pause: bool) {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let caller = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let service = &a.server.shared.machines.get().unwrap();
+    let pin = service
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let mut normal = channel(&pin, &caller, &a.server.url(), None).await;
+    let (mut controller, _) = screen(&a, &caller).await;
+    let controller_service = &a.server.shared.preview_controller;
+    let view = id();
+    let remote = json!({"machine_id":pin.machine(),"scope_id":pin.id(),"connection_id":pin.connection(),"view_id":view});
+    let bind = json!({"remote":remote});
+    let binding =
+        call(&mut controller, "preview_helper_bind", bind.clone()).await["result"]["binding"]
+            .clone();
+
+    let mut watch = json!({
+        "workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run,
+        "view_id":view,"binding":binding,
+    });
+    let watched = call(&mut normal, "preview_watch", watch.clone()).await;
+    let viewer = watched["result"]["viewer_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("watch: {watched}"))
+        .parse::<Uuid>()
+        .unwrap();
+    let start = json!({"remote":remote,"viewer_id":viewer});
+    let pending = if pause {
+        let started = 42;
+        let (write, allow) = controller_service.pause_write(started);
+        let (retiring, recover) = controller_service.pause_remote_retirement(viewer);
+        controller
+            .send(Message::Text(
+                json!({
+                    "id":started,"method":"preview_helper_start","params":start,
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        tokio::time::timeout(WAIT, write).await.unwrap().unwrap();
+        Some((started, allow, retiring, recover))
+    } else {
+        assert_eq!(
+            call(&mut controller, "preview_helper_start", start).await["result"],
+            json!({})
+        );
+        None
+    };
+
+    watch.as_object_mut().unwrap().remove("binding");
+    watch["expected_viewer"] = json!(viewer);
+    assert_eq!(
+        call(&mut normal, "preview_unwatch", watch).await["result"]["removed"],
+        true
+    );
+    if let Some((started, allow, retiring, recover)) = pending {
+        tokio::time::timeout(WAIT, retiring).await.unwrap().unwrap();
+        let _ = allow.send(());
+        tokio::time::timeout(WAIT, async {
+            loop {
+                match controller.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        let event: Value = serde_json::from_str(&text).unwrap();
+                        if event["id"] == started {
+                            assert!(
+                                event.get("result").is_none(),
+                                "retired helper published: {event}"
+                            );
+                            break;
+                        }
+                    }
+                    None | Some(Err(_) | Ok(Message::Close(_))) => break,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        recover.send(()).unwrap();
+    } else {
+        let replacement = tokio::time::timeout(WAIT, async {
+            loop {
+                let issued = call(&mut controller, "preview_helper_bind", bind.clone()).await;
+                let next = issued["result"]["binding"].clone();
+                if next.is_string() && next != binding {
+                    break next;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_ne!(replacement, binding);
+    }
+
+    assert_eq!(
+        call(&mut normal, "ping", Value::Null).await["result"],
+        json!({"pong":true})
     );
     link.stop();
     let _ = wire.wait().await;
