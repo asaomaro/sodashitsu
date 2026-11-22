@@ -1,0 +1,42 @@
+{
+  "sourceCommit": "176b20258b2082fa92b70abebc07e08e3023caef",
+  "sourceArchiveSha256": "87fadbcdcc21c5bf8b673ce17373f2557a1a27d8af8e4ba3c18567e5fbe53644",
+  "lockfileSha256": "3dcd2b45470dcad0320f2cca9abd47d9bd86ac430a0b3843a33816b714ec6965",
+  "node": {
+    "version": "26.13.1",
+    "abi": "147",
+    "sha256": "d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "typescript": "5.9.3",
+  "nodePty": {
+    "version": "1.2.0-beta.15",
+    "linuxX64Sha256": "123792d8f22f36d519b21dfb6f4b716f9b18b9e579085ea2840d0773d88d35fd"
+  },
+  "compiled": {
+    "packages/server/dist": {
+      "files": 1836,
+      "sha256": "69590c2dfaa1825cbec0060634fd24f6034817bce39bb0da2d86659b92f68f09"
+    },
+    "packages/protocol/dist": {
+      "files": 300,
+      "sha256": "e79595481e35613998da5b9f305f365527601db337cb02d6b0529ae8df07c8a4"
+    },
+    "packages/client-core/dist": {
+      "files": 364,
+      "sha256": "a21864b611c9c816016f7ca21ad917a1c3cf5c67e0798a8bf48334f792faa057"
+    },
+    "packages/tui/dist": {
+      "files": 412,
+      "sha256": "8123bf13c04bd4e693916cae25a00b928362ad11b0176baf6fac3496bff98689"
+    },
+    "packages/desktop-assistant/dist": {
+      "files": 152,
+      "sha256": "92141aefc6e1b8d1d1f18f17d4a6ea966afc7cf05b564a7f4e1d9ee284a9e9c5"
+    },
+    "packages/server/assets/assistant-host": {
+      "files": 42,
+      "sha256": "dfc3fa6d856729a8038da0cc91f111788ab5302a6d591116a69d9b591d2ff947"
+    }
+  }
+}
