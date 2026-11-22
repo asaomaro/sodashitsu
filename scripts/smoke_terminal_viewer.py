@@ -111,6 +111,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.origin = urllib.parse.urlsplit(origin)
         self.commands = []
         self.gate = None
+        self.status_gate = None
         super().__init__(("127.0.0.1", 0), ManagementHandler)
 
     @property
@@ -120,7 +121,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
 
     def hold_commit(self, marker, cut=False, suppress_following=False):
         assert self.gate is None
-        self.gate = CommitGate(marker, cut, suppress_following)
+        self.gate = CommitGate(marker, cut, suppress_following, len(self.commands))
         return self.gate
 
     def hold_input_reply(self, cut=False):
@@ -128,9 +129,16 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.gate = InputReplyGate(self.commands, cut)
         return self.gate
 
+    def hold_status(self, pane):
+        assert self.status_gate is None
+        self.status_gate = StatusGate(pane)
+        return self.status_gate
+
     def acked(self, gate):
         return any(command.get("method") == "pane_ack" and
-                   command["params"]["sequence"] == gate.sequence for command in self.commands)
+                   (command["params"]["pane_id"], command["params"]["run_id"],
+                    command["params"]["sequence"]) == gate.projection
+                   for command in self.commands[gate.first_request:])
 
 
 class FrameGate:
@@ -145,16 +153,18 @@ class FrameGate:
 
 
 class CommitGate(FrameGate):
-    def __init__(self, marker, cut, suppress_following):
+    def __init__(self, marker, cut, suppress_following, first_request):
         super().__init__(cut, suppress_following)
         self.marker = marker
-        self.sequence = None
+        self.first_request = first_request
+        self.projection = None
 
     def takes(self, packet):
         if packet.get("event") == "terminal_rows":
             if any(self.marker in row["text"] for row in packet["rows"]):
-                self.sequence = packet["sequence"]
-        return packet.get("event") == "terminal_commit" and packet["sequence"] == self.sequence
+                self.projection = packet["pane_id"], packet["run_id"], packet["sequence"]
+        return packet.get("event") == "terminal_commit" and (
+            packet["pane_id"], packet["run_id"], packet["sequence"]) == self.projection
 
 
 class InputReplyGate(FrameGate):
@@ -168,6 +178,14 @@ class InputReplyGate(FrameGate):
     def takes(self, packet):
         return any(request.get("method") == "pane_input" and request["id"] == packet.get("id")
                    for request in self.requests[self.first:])
+
+
+class StatusGate:
+    def __init__(self, pane):
+        self.request = f"GET /api/v1/panes/{pane}/status ".encode()
+        self.held = threading.Event()
+        self.release = threading.Event()
+        self.response = None
 
 
 class ManagementHandler(socketserver.BaseRequestHandler):
@@ -187,6 +205,11 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                 head, body = request.split(b"\r\n\r\n", 1)
                 start, *headers = head.split(b"\r\n")
                 websocket = start.startswith(b"GET /api/v1/ws ")
+                status_gate = self.server.status_gate
+                if status_gate and start.startswith(status_gate.request):
+                    self.server.status_gate = None
+                else:
+                    status_gate = None
                 rewritten = []
                 for line in headers:
                     name = line.split(b":", 1)[0].lower()
@@ -196,11 +219,11 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         line = b"Origin: " + origin.geturl().encode()
                     rewritten.append(line)
                 upstream.sendall(b"\r\n".join([start, *rewritten, b"", bytes(body)]))
-                self.relay(local, upstream, websocket, bytearray(body))
+                self.relay(local, upstream, websocket, bytearray(body), status_gate)
         except OSError:
             return
 
-    def relay(self, local, upstream, websocket, requests):
+    def relay(self, local, upstream, websocket, requests, status_gate):
         frames = bytearray()
         header_sent = False
         held = None
@@ -228,6 +251,12 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         self.server.commands.extend(buffered_text_frames(requests))
                     upstream.sendall(chunk)
                 elif not websocket:
+                    if status_gate:
+                        status_gate.response = chunk
+                        status_gate.held.set()
+                        if not status_gate.release.wait(8):
+                            return
+                        status_gate = None
                     local.sendall(chunk)
                 else:
                     frames.extend(chunk)
