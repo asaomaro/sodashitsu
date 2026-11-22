@@ -45,18 +45,17 @@ def physical_type(text, node, click=False):
         found = next(line.strip().split()[0] for line in listing.splitlines() if f'"{gui.WINDOW}"' in line)
         assert x11.XSetInputFocus(display, int(found, 16), 1, 0)
         x11.XSync(display, 0)
-        comp = node.get_component_iface()
         if click:
             from gi.repository import Atspi
-            rect = comp.get_extents(Atspi.CoordType.SCREEN)
+            rect = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
             assert rect.width > 10 and rect.height > 10
             xtst.XTestFakeMotionEvent(display, -1, rect.x + rect.width // 2, rect.y + rect.height // 2, 0)
             xtst.XTestFakeButtonEvent(display, 1, 1, 0)
             xtst.XTestFakeButtonEvent(display, 1, 0, 0)
             x11.XSync(display, 0)
             time.sleep(0.30)
-        else:
-            assert comp.grab_focus()
+        elif node is not None:
+            assert node.get_component_iface().grab_focus()
         shift = x11.XKeysymToKeycode(display, 0xffe1)
         for char in text:
             shifted = char.isupper() or char == "_"

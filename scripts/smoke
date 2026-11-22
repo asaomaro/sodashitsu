@@ -66,6 +66,16 @@ for line in sys.stdin:
       "$soda_target/release/soda" "$soda_target/release/soda-desktop-webview"
     exit 0
     ;;
+  --desktop-webview-clipboard-x11)
+    pnpm --dir web typecheck
+    pnpm --dir web exec vitest run tests/native-clipboard.test.ts
+    pnpm --dir web build
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-desktop-assistant --features native-webview --bin soda-desktop-webview
+    PYTHONDONTWRITEBYTECODE=1 "${SODA_TEST_GUI_PYTHON:-/usr/bin/python3}" scripts/smoke_desktop_webview_clipboard.py \
+      "$soda_target/release/soda" "$soda_target/release/soda-desktop-webview"
+    exit 0
+    ;;
   --desktop-notices|--desktop-notice-decisions)
     if [ "$1" = --desktop-notice-decisions ]; then
       pnpm --dir web typecheck
@@ -759,5 +769,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --tui-terminal-view, --tui-terminal-input, --tui-pane-cycle, --tui-clipboard-x11, --tui-clipboard-wayland, --voice-python-worker, --voice-alsa-playback, --desktop-notices, --desktop-notice-decisions, --desktop-webview, --notification-state, --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --agent-copilot-conversation, --agent-conversation, --summary-cache, --summary-runner, --agent-session-history, --agent-session-export, --agent-session-import, --agent-session-install, --agent-session-handoff, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-extra-detection, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --tui-terminal-view, --tui-terminal-input, --tui-pane-cycle, --tui-clipboard-x11, --tui-clipboard-wayland, --voice-python-worker, --voice-alsa-playback, --desktop-notices, --desktop-notice-decisions, --desktop-webview, --desktop-webview-clipboard-x11, --notification-state, --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --agent-copilot-conversation, --agent-conversation, --summary-cache, --summary-runner, --agent-session-history, --agent-session-export, --agent-session-import, --agent-session-install, --agent-session-handoff, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-extra-detection, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac
