@@ -1,0 +1,151 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { Client, type Phase } from '../client';
+import type { ClipboardImageInput } from '../clipboard-image';
+import { desktopAgentPane, type DesktopAgentTarget } from '../desktop-agent-target';
+import { paneCaption, type Pane, type PaneStatus } from '../protocol';
+import { ResizeScheduler, type Size } from '../resize';
+import LoginView from './LoginView.vue';
+import TerminalPane from './TerminalPane.vue';
+
+const props = defineProps<{ target: DesktopAgentTarget | null; fragment: string }>();
+const { target, fragment } = props;
+const phase = ref<Phase>('connecting');
+const pane = shallowRef<Pane>();
+const status = shallowRef<PaneStatus | null>(null);
+const terminal = ref<InstanceType<typeof TerminalPane> | null>(null);
+const invalid = ref(target ? '' : '起動時に指定された端末を確認できません。');
+const error = ref('');
+const loginBusy = ref(false);
+let stopped = false;
+let selected = false;
+
+const connectionLabel: Record<Phase, string> = {
+  connecting: '接続中', ready: '接続済み', reconnecting: '再接続中',
+  offline: '未接続', auth_required: 'ログインが必要です', protocol_error: '更新エラー',
+};
+const messages: Record<string, string> = {
+  unauthorized: '認証に失敗しました。トークンを確認してください。',
+  input_discarded: '未送信の入力を破棄しました。',
+  clipboard_image_limit: '画像は16 MiBまで貼り付けられます。',
+  clipboard_image_invalid: '画像の形式を確認してください。',
+  clipboard_image_failed: '画像の保存を確認できませんでした。',
+};
+const active = computed(() => !!target && !invalid.value && phase.value === 'ready' && !!pane.value &&
+  status.value?.status === 'running' && status.value.run_id === target.run_id);
+const current = () => !stopped && active.value && location.hash === fragment;
+
+function invalidate(message: string): void {
+  if (invalid.value) return;
+  invalid.value = message;
+  void client.view([], null).catch(error => client.report(error));
+}
+
+const client = new Client({
+  phase(value) {
+    phase.value = value;
+    if (value !== 'ready') status.value = null;
+  },
+  state(value) {
+    if (!target) return;
+    pane.value = desktopAgentPane(value, target);
+    if (!pane.value) {
+      invalidate('指定された端末はこのワークスペースにありません。');
+    } else if (!selected && !invalid.value && !stopped) {
+      selected = true;
+      void client.view([target.pane_id], target.pane_id).catch(error => client.report(error));
+    }
+  },
+  status(id, value) {
+    if (!target || id !== target.pane_id) return;
+    status.value = value;
+    if (value && (value.status !== 'running' || value.run_id !== target.run_id)) {
+      invalidate('指定された端末の実行は終了したか、別の実行に切り替わりました。');
+    }
+  },
+  async render(snapshot) {
+    if (!target || snapshot.header.pane_id !== target.pane_id || snapshot.header.run_id !== target.run_id || !current()) return false;
+    await nextTick();
+    const view = terminal.value;
+    if (!view || !current()) return false;
+    await view.apply(snapshot);
+    return current() && terminal.value === view;
+  },
+  notice: show,
+}, undefined, target ?? undefined);
+
+const sizes = new ResizeScheduler((pane, run, ...size) => client.resize(pane, run, ...size),
+  error => { if (current()) client.report(error); });
+watch(active, value => sizes.view(value && target ? new Map([[target.pane_id, target.run_id]]) : new Map()), { flush: 'sync' });
+
+async function login(token: string): Promise<void> {
+  loginBusy.value = true;
+  error.value = '';
+  try { await client.login(token); }
+  catch (error) { if (!stopped) client.report(error); }
+  finally {
+    if (stopped) client.dispose();
+    loginBusy.value = false;
+  }
+}
+
+function input(bytes: Uint8Array, guard?: () => boolean): void {
+  if (!target || !current()) return;
+  try { client.input(target.pane_id, bytes, guard ? () => current() && guard() : current); }
+  catch (error) { client.report(error); }
+}
+
+function paste(request: ClipboardImageInput): void {
+  if (!target || !current()) return;
+  try { client.inputClipboardImage(target.pane_id, { ...request, modes: () => current() ? request.modes() : null }); }
+  catch (error) { client.report(error); }
+}
+
+function show(code: string): void {
+  if (code === 'not_found') invalidate('指定された端末は利用できません。');
+  else error.value = messages[code] ?? `操作を完了できませんでした（${code}）。`;
+}
+
+function resize(...size: Size): void {
+  if (target && current()) sizes.resize(target.pane_id, target.run_id, ...size);
+}
+
+function changedFragment(): void {
+  if (location.hash !== fragment) invalidate('この窓の端末指定が変わりました。新しい窓を開いてください。');
+}
+
+function stop(): void {
+  if (stopped) return;
+  stopped = true;
+  sizes.dispose();
+  client.dispose();
+}
+
+onMounted(() => {
+  if (!target) return;
+  window.addEventListener('hashchange', changedFragment);
+  window.addEventListener('pagehide', stop);
+  void client.start().catch(error => client.report(error));
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', changedFragment);
+  window.removeEventListener('pagehide', stop);
+  stop();
+});
+</script>
+
+<template>
+  <LoginView v-if="!invalid && phase === 'auth_required'" :busy="loginBusy" :error="error" @login="login" />
+  <main v-else class="app-shell">
+    <header class="terminal-toolbar">
+      <div class="terminal-heading">
+        <strong>{{ pane ? paneCaption(pane) : 'エージェント端末' }}</strong>
+        <small v-if="target">ペイン {{ target.pane_id.slice(0, 8) }} · 実行 {{ target.run_id.slice(0, 8) }}</small>
+      </div>
+      <span v-if="!invalid" class="connection" :data-phase="phase" role="status">{{ connectionLabel[phase] }}</span>
+    </header>
+    <p v-if="invalid || error" class="notice" role="alert">{{ invalid || error }}</p>
+    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images
+      @input="input" @clipboard-image="paste" @resize="resize" @notice="show" />
+  </main>
+</template>
