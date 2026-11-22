@@ -83,14 +83,14 @@ if [ -n "$9" ]; then
 fi
 printf '\033[2J\033[HOUTER_BASELINE\033[3;5H\033[?25l'
 if [ -n "$5" ]; then
-    "$1" tui ${8:+"$8"} --url "$2" --pane "$3" <"$5" >"$5" &
+    "$1" tui ${8:+"$8"} --url "$2" "${10}" "$3" <"$5" >"$5" &
     viewer=$!
 else
     exec 3<&0
     if [ -n "$7" ]; then
-        "$1" tui ${8:+"$8"} --url "$2" --pane "$3" <&3 2>"$7" &
+        "$1" tui ${8:+"$8"} --url "$2" "${10}" "$3" <&3 2>"$7" &
     else
-        "$1" tui ${8:+"$8"} --url "$2" --pane "$3" <&3 &
+        "$1" tui ${8:+"$8"} --url "$2" "${10}" "$3" <&3 &
     fi
     viewer=$!
     exec 3<&-
@@ -387,11 +387,11 @@ class Outer:
 
 
 @contextmanager
-def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False, extra_env=None):
+def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False, extra_env=None, *, selector="--pane", dimensions=(COLUMNS, ROWS)):
     pid, fd = pty.fork()
     if pid == 0:
         try:
-            resize(0, COLUMNS, ROWS)
+            resize(0, *dimensions)
             environment = {
                 "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C.UTF-8",
                 "SODA_SESSION": query_session(cookie),
@@ -400,7 +400,8 @@ def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate
                 environment.update(extra_env)
             os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", soda, url, pane,
                                  str(pid_path), alternate_tty, "1" if initial_alternate else "",
-                                 str(stderr_log), "--input" if interactive else "", "1" if initial_paste else ""], environment)
+                                 str(stderr_log), "--input" if interactive else "", "1" if initial_paste else "",
+                                 selector], environment)
         finally:
             os._exit(127)
     try:
@@ -417,9 +418,9 @@ def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate
         os.waitpid(pid, 0)
 
 
-def screen(trace):
+def screen(trace, dimensions=(COLUMNS, ROWS)):
     return json.loads(subprocess.check_output(
-        [shutil.which("node"), str(ROOT / "web/scripts/observe-tui.mjs"), str(COLUMNS), str(ROWS)],
+        [shutil.which("node"), str(ROOT / "web/scripts/observe-tui.mjs"), *(str(value) for value in dimensions)],
         input=bytes(trace), timeout=6,
     ))
 
