@@ -796,7 +796,13 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn preview_remote_controller_suppresses_queued_start_on_run_owner_or_link_loss() {
-    for end in ["run", "logout", "owner", "link"] {
+    for (end, before_b_attach) in [
+        ("run", false),
+        ("logout", false),
+        ("owner", false),
+        ("link", false),
+        ("run", true),
+    ] {
         let a = AgentHttpFixture::new().await;
         let b = AgentHttpFixture::new().await;
         let caller = caller(&a);
@@ -832,8 +838,15 @@ async fn preview_remote_controller_suppresses_queued_start_on_run_owner_or_link_
             .parse::<Uuid>()
             .unwrap();
         let request = 42;
-        let (physical, release_write) = a.server.shared.preview_controller.pause_write(request);
-        let retirement = (end == "run").then(|| {
+        let (physical, release_write) = if before_b_attach {
+            b.server
+                .shared
+                .preview_controller
+                .pause_remote_attach(viewer)
+        } else {
+            a.server.shared.preview_controller.pause_write(request)
+        };
+        let retirement = (end == "run" && !before_b_attach).then(|| {
             a.server
                 .shared
                 .preview_controller
@@ -888,8 +901,8 @@ async fn preview_remote_controller_suppresses_queued_start_on_run_owner_or_link_
         } else {
             None
         };
-        if end == "owner" {
-            // A Close interrupts the started send on this same management socket.
+        if end == "owner" || before_b_attach {
+            // A Close interrupts the A send, while B run loss cancels its attach.
             without_start_success(&mut operator, request, end).await;
             let _ = release_write.send(());
         } else {

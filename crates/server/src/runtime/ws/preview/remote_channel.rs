@@ -199,7 +199,13 @@ async fn run(
         tokio::select! { biased;
             _ = viewer.ended() => return Ok(()),
             _ = helper_ended(assigned.as_ref().or(helper.as_ref())) => return Ok(()),
-            result = deliver(reply, socket, shared, lease) => result?,
+            result = async {
+                #[cfg(test)]
+                if assigned.is_some() {
+                    shared.preview_controller.before_remote_attach(viewer.description().viewer_id).await;
+                }
+                deliver(reply, socket, shared, lease).await
+            } => result?,
         }
         if assigned.is_some() {
             helper = assigned;

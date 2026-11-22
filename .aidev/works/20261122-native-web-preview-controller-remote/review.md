@@ -56,3 +56,11 @@ Aの実管理TCPとBの実Unixブリッジを使い、現在のB表示だけを�
 配布版の独立試験で、現在のBのrun・PID・子プロセス集合と実PTYの応答を開始前後で照合した。同時の直接開始と証明の並行消費を検証し、同じB接続の上流SSE・WSを別々に観測した。Bの物理切断・表示解除・run終了、Aの操作WS終了・ログアウトを個別に行い、関係する上流SSEとWS、Aの該当待受を回収した。別のAアプリとAのPTYは継続した（`/tmp/soda-native-preview-remote-live-all-r2.log`）。
 
 最初の容量試験の保留点は、RPC所有タスクが先に終了すると取り消される位置にあった。既存のゲートウェイの保留点で実TCPリスナーを保持するよう修正した（`/tmp/soda-native-preview-remote-cross-r2.log`、`/tmp/soda-native-preview-remote-cross-confirmed.log`）。Bのマーカーの初回確認では端末出力を購読しておらず、購読を追加した（`/tmp/soda-native-preview-remote-live-all.log`）。
+
+### 横断点検 R2
+
+- must [conv:-]。Bのattach応答を出す前に失効する境界を別に試す。実OpenSSHで切断前に別の証明を取得し、再接続後に旧経路と新経路の両方でその証明を拒否することを観測する。受理済みの新しい証明も時間を分けて再提出する。標準スモーク自体で2/8・32件の共通枠の試験を起動する。
+
+初回の外部worktreeでは遠隔8件とChromium/OpenSSHの管理経路が成功した。続く手動経路は終了済みポートの確認で単一のTCPタイムアウトを受け、再試行を待たずに終了した。接続拒否を観測するまでポーリングを続ける（`/tmp/soda-native-managed-preview-final-smoke.log`）。
+
+Bのattachが採用された直後、まだBのreplyをキューへ入れる前に処理を保留し、Bのrun停止で古いA開始成功を送れないことを確認した。後段のA送信の保留とは別の観測点で、実ブリッジを使う遠隔8件に含めた（`/tmp/soda-native-preview-remote-attach-r3.log`）。実OpenSSHとChromiumの管理経路では、旧SSH接続中に取得した未使用の証明を再接続後に旧経路と新経路に提出して拒否を確認した。新しい証明の並行消費と、後続要求での再提出の拒否も確認した（`/tmp/soda-native-preview-remote-proof-r3.log`）。

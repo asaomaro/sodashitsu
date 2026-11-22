@@ -358,6 +358,8 @@ def stopped(endpoint):
             return False
     except (ConnectionRefusedError, ConnectionResetError):
         return True
+    except TimeoutError:
+        return False
 
 
 def remove(through, key, app, endpoint, address):
@@ -1131,6 +1133,17 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         assert len(additional_b2) == 5
         show_a("A_GATEWAY_BEFORE_PHYSICAL")
         through("ws", key="a", action="echo", message="A before physical cut", binary=False)
+        if managed_remote:
+            _, old_viewer, old_scope = members(stack, a_url, a_cookie, instance)
+            assert old_scope["connection_id"] == scope_b["connection_id"]
+            proof_owner = WebSocket(a_url, a_cookie.split("=", 1)[1], forwarded="for=192.0.2.4")
+            stack.callback(proof_owner.socket.close)
+            old_remote = dict(remote, view_id=str(uuid4()))
+            old_binding = call(proof_owner, "preview_helper_bind", {"remote": old_remote})["binding"]
+            old_watch = dict(b_target, view_id=old_remote["view_id"], binding=old_binding)
+            old_id = call(old_viewer, "preview_watch", old_watch)["viewer_id"]
+            old_operation = {"remote": old_remote, "viewer_id": old_id}
+            old_proof = loopback_proof(call(proof_owner, "preview_helper_probe", old_operation))
         if backend:
             pending_b, pending_endpoint = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
             expect = browser_navigation(through, "b3", a_url, pending_endpoint, viewer_b, pending_b)
@@ -1155,8 +1168,11 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
             requester, viewer, current = members(stack, a_url, a_cookie, instance)
             assert current["connection_id"] != scope_b["connection_id"], current
             remote = dict(remote, scope_id=current["scope_id"], connection_id=current["connection_id"])
-            proof_owner = WebSocket(a_url, a_cookie.split("=", 1)[1], forwarded="for=192.0.2.4")
-            stack.callback(proof_owner.socket.close)
+            refused = proof_owner.request(
+                next(call.numbers), "preview_helper_start", dict(old_operation, proof=old_proof),
+            )
+            assert refused.get("error", {}).get("code") in ("preview_changed", "preview_not_found"), refused
+            assert "result" not in refused
             refreshed = call(proof_owner, "preview_helper_bind", {"remote": remote})["binding"]
             assert refreshed != watch_b["binding"]
             watching = dict(b_target, view_id=browser_view)
@@ -1164,12 +1180,14 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
             assert fresh != view_b
             fresh_view = {"remote": remote, "viewer_id": fresh}
             call(proof_owner, "preview_helper_start", fresh_view, error="authentication_required")
+            call(proof_owner, "preview_helper_start", dict(fresh_view, proof=old_proof), error="authentication_required")
             locator = call(proof_owner, "preview_helper_probe", fresh_view)
             proof = loopback_proof(locator)
             call(owner_b, "preview_helper_start", dict(fresh_view, proof=proof), error="preview_not_found")
             outcomes = simultaneous_starts(proof_owner, dict(fresh_view, proof=proof))
             assert sum(reply.get("result") == {} for reply in outcomes) == 1, outcomes
             assert sum(reply.get("error") == {"code": "authentication_required"} for reply in outcomes) == 1, outcomes
+            call(proof_owner, "preview_helper_start", dict(fresh_view, proof=proof), error="authentication_required")
             active, endpoint = new_offer(requester, viewer, fresh, b_target, b_reg)
             browser_open(through, "reconnected-b", a_url, endpoint, viewer, active)
             through("ws", key="reconnected-b", action="start")
@@ -1195,7 +1213,7 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
     kind = "managed remote preview" if managed_remote else "preview gateway"
     print(f"{kind} smoke: Chromium authorization, POST, upstream and browser SSE closure, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A")
     if managed_remote:
-        print("managed remote preview smoke: concurrent direct starts, one proof consumption, fresh B generation and unwatch")
+        print("managed remote preview smoke: concurrent direct starts, one proof consumption, later replay and pre-reconnect proof denied, fresh B generation and unwatch")
 
 
 if __name__ == "__main__":

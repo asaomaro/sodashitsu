@@ -96,11 +96,13 @@ pub(in crate::runtime) struct Controller {
     #[cfg(test)]
     output: Mutex<Option<WritePause>>,
     #[cfg(test)]
-    retirement: Mutex<HashMap<Uuid, RemoteRetirement>>,
+    retirement: Mutex<HashMap<Uuid, RemotePause>>,
+    #[cfg(test)]
+    remote_attach: Mutex<HashMap<Uuid, RemotePause>>,
 }
 
 #[cfg(test)]
-struct RemoteRetirement {
+struct RemotePause {
     reached: tokio::sync::oneshot::Sender<()>,
     release: tokio::sync::oneshot::Receiver<()>,
 }
@@ -345,8 +347,34 @@ impl Controller {
         self.retirement
             .lock()
             .unwrap()
-            .insert(viewer, RemoteRetirement { reached, release });
+            .insert(viewer, RemotePause { reached, release });
         (observed, resume)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_remote_attach(
+        &self,
+        viewer: Uuid,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (reached, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        self.remote_attach
+            .lock()
+            .unwrap()
+            .insert(viewer, RemotePause { reached, release });
+        (observed, resume)
+    }
+
+    #[cfg(test)]
+    pub(super) async fn before_remote_attach(&self, viewer: Uuid) {
+        let pause = self.remote_attach.lock().unwrap().remove(&viewer);
+        if let Some(pause) = pause {
+            let _ = pause.reached.send(());
+            let _ = pause.release.await;
+        }
     }
 
     #[cfg(test)]

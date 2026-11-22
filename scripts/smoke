@@ -118,6 +118,7 @@ for line in sys.stdin:
     ;;
   --preview-controller-remote)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_remote -- --test-threads=4
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib the_controller_enforces
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
     python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" --managed-remote
     exit 0
