@@ -2,7 +2,7 @@
 
 共通接続、購読の状態、画面との終了境界を個別に独立点検する。試験シナリオを横断と最終レビューで点検する。各タスクをローカルにコミットする。
 
-- [ ] T1 · 管理WebSocketのローカル認証済みアップグレードを共有する。
+- [x] T1 · 管理WebSocketのローカル認証済みアップグレードを共有する。
       対象: `crates/management-client`、`crates/tui/src/connection.rs`
       依存: なし
       AC: AC1, AC2, AC3

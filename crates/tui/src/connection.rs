@@ -12,24 +12,16 @@ use hyper::{
     body::{Bytes, Incoming},
     client::conn::http1,
     header,
-    upgrade::Upgraded,
 };
 use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use sodashitsu_domain::SessionDocument;
-use sodashitsu_management_client::{PROTOCOL, accepted_upgrade};
+use sodashitsu_management_client::loopback::{self, Loopback, WebSocket as Socket};
 use sodashitsu_protocol::pane_invocation::{Target, parse_id};
 use std::{fmt, net::SocketAddr, time::Duration};
 use tokio::{net::TcpStream, time::timeout};
-use tokio_tungstenite::{
-    WebSocketStream,
-    tungstenite::{
-        Message, Utf8Bytes,
-        handshake::client::generate_key,
-        protocol::{Role, WebSocketConfig},
-    },
-};
+use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
@@ -41,10 +33,8 @@ pub use clipboard::{ClipboardTarget, UploadError};
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 const STATUS_BYTES: usize = 8192;
-const MESSAGE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 pub(crate) const INPUT_REQUEST_BYTES: usize = 8192;
 const CONFIRM_ID: u32 = 3;
-type Socket = WebSocketStream<TokioIo<Upgraded>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -73,8 +63,19 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<loopback::Error> for Error {
+    fn from(error: loopback::Error) -> Self {
+        match error {
+            loopback::Error::Address => Self::Address,
+            loopback::Error::Unauthorized => Self::Unauthorized,
+            loopback::Error::Protocol => Self::Protocol,
+            loopback::Error::Transport => Self::Transport,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
-pub struct Endpoint(SocketAddr);
+pub struct Endpoint(Loopback);
 
 #[derive(Clone, Copy)]
 struct Selection {
@@ -85,20 +86,11 @@ struct Selection {
 
 impl Endpoint {
     pub fn parse(value: &str) -> Result<Self, Error> {
-        let address = value.strip_prefix("http://").ok_or(Error::Address)?;
-        let address: SocketAddr = address
-            .strip_suffix('/')
-            .unwrap_or(address)
-            .parse()
-            .map_err(|_| Error::Address)?;
-        if !address.ip().is_loopback() || address.port() == 0 {
-            return Err(Error::Address);
-        }
-        Ok(Self(address))
+        Ok(Self(Loopback::parse(value)?))
     }
 
     pub fn address(&self) -> SocketAddr {
-        self.0
+        self.0.address()
     }
 
     pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
@@ -149,15 +141,7 @@ impl Endpoint {
         session: &str,
         selection: Option<Selection>,
     ) -> Result<Connection, Error> {
-        // The normal soda login validates the exact credential before this call.
-        // Restrict the cookie alphabet here as well, regardless of the caller.
-        if session.len() != 43
-            || !session
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
-        {
-            return Err(Error::Unauthorized);
-        }
+        loopback::validate_session(session)?;
         timeout(OPEN_DEADLINE, self.open(pane, session, selection))
             .await
             .map_err(|_| Error::Transport)?
@@ -179,7 +163,7 @@ impl Endpoint {
         {
             return Err(Error::PaneUnavailable);
         }
-        let mut socket = self.socket(session).await?;
+        let mut socket = self.0.open(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
         if event.event != "welcome" {
@@ -277,50 +261,14 @@ impl Endpoint {
         })
     }
 
-    async fn socket(&self, session: &str) -> Result<Socket, Error> {
-        let key = generate_key();
-        let request = self
-            .request("/api/v1/ws", session)
-            .header(header::ORIGIN, format!("http://{}", self.0))
-            .header(header::CONNECTION, "Upgrade")
-            .header(header::UPGRADE, "websocket")
-            .header(header::SEC_WEBSOCKET_VERSION, "13")
-            .header(header::SEC_WEBSOCKET_PROTOCOL, PROTOCOL)
-            .header(header::SEC_WEBSOCKET_KEY, &key)
-            .body(Empty::new())
-            .map_err(|_| Error::Protocol)?;
-        let response = self.send(request).await?;
-        if matches!(
-            response.status(),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-        ) {
-            return Err(Error::Unauthorized);
-        }
-        if response.status() != StatusCode::SWITCHING_PROTOCOLS
-            || !accepted_upgrade(response.headers(), &key)
-        {
-            return Err(Error::Protocol);
-        }
-        let upgraded = hyper::upgrade::on(response)
-            .await
-            .map_err(|_| Error::Transport)?;
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(MESSAGE_BYTES))
-            .max_frame_size(Some(MESSAGE_BYTES));
-        Ok(
-            WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Client, Some(config))
-                .await,
-        )
-    }
-
     fn request(&self, path: &str, session: &str) -> hyper::http::request::Builder {
         Request::get(path)
-            .header(header::HOST, self.0.to_string())
+            .header(header::HOST, self.address().to_string())
             .header(header::COOKIE, format!("soda_rust_session={session}"))
     }
 
     async fn send(&self, request: Request<Empty<Bytes>>) -> Result<Response<Incoming>, Error> {
-        let tcp = TcpStream::connect(self.0)
+        let tcp = TcpStream::connect(self.address())
             .await
             .map_err(|_| Error::Transport)?;
         let (mut sender, connection) = http1::handshake(TokioIo::new(tcp))

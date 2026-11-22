@@ -31,6 +31,8 @@ use tokio_tungstenite::{
     },
 };
 
+pub mod loopback;
+
 pub const PROTOCOL: &str = "soda.v1";
 const MESSAGE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 const SMALL_REQUEST_BYTES: usize = 2048;
