@@ -9,15 +9,15 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use sodashitsu_preview_helper::{CallError, PreviewMethod, Rpc};
 use sodashitsu_protocol::web_preview::{Target, app_socket, helper::Attached};
-use std::{
-    sync::{Arc, atomic::Ordering},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 use tokio::{
     net::{TcpListener, TcpStream},
     time::{Instant, sleep, sleep_until, timeout},
 };
 use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+#[path = "preview_managed_local_e2e.rs"]
+mod e2e;
 
 const WAIT: Duration = Duration::from_secs(3);
 
@@ -251,7 +251,7 @@ async fn prepare_app(owner: &mut Socket, target: Target, id: Uuid, port: u16) ->
     let target = json!(target);
     let mut registration = target.clone();
     registration["port"] = json!(port);
-    registration["name"] = json!("local managed socket");
+    registration["name"] = json!(format!("local managed socket {port}"));
     let app = owner.call("preview_register", Some(registration)).await;
     let mut prepare = target;
     prepare["id"] = app["result"]["app"]["id"].clone();
@@ -263,7 +263,7 @@ async fn prepare_app(owner: &mut Socket, target: Target, id: Uuid, port: u16) ->
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn preview_managed_local_does_not_repeat_an_upstream_write_with_a_lost_result() {
+async fn preview_managed_local_does_not_repeat_an_upstream_write_after_reply_expiry() {
     let f = AgentHttpFixture::new().await;
     let mut viewer = Socket::open(&f, &f.cookie).await;
     let mut owner = Socket::open(&f, &f.cookie).await;
@@ -290,19 +290,21 @@ async fn preview_managed_local_does_not_repeat_an_upstream_write_with_a_lost_res
         .panes
         .preview_fixture(PreviewTestPoint::BeforePublication);
     let method = PreviewMethod::AppSocket(app_socket::Method::Write);
-    let deadline = Instant::now() + WAIT;
+    let deadline = Instant::now() + Duration::from_secs(1);
     let (result, _) = tokio::join!(
         rpc.call_with_start(method, params.clone(), deadline, deadline),
         async {
             timeout(WAIT, saw_write).await.unwrap().unwrap();
             timeout(WAIT, gate.ready.notified()).await.unwrap();
-            gate.suppress_response.store(true, Ordering::Release);
-            gate.resume.notify_one();
+            assert!(Instant::now() < deadline);
         }
     );
+    assert!(Instant::now() >= deadline);
+    gate.resume.notify_one();
     assert_eq!(result, Err(CallError::Transport));
+    let retry_deadline = Instant::now() + WAIT;
     assert_eq!(
-        rpc.call_with_start(method, params, deadline, deadline)
+        rpc.call_with_start(method, params, retry_deadline, retry_deadline)
             .await,
         Err(CallError::Transport)
     );

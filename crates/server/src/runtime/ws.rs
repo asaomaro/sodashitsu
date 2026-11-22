@@ -33,8 +33,8 @@ mod preview;
 pub(super) use preview::LocalRpc as PreviewLocalRpc;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use preview::managed::{
-    Pauses as ManagedPreviewPauses, ReadyPause as ManagedPreviewReadyPause,
-    start as start_managed_preview,
+    ManagedRun as ManagedPreviewRun, Pauses as ManagedPreviewPauses,
+    ReadyPause as ManagedPreviewReadyPause, start as start_managed_preview,
 };
 #[cfg(target_os = "linux")]
 pub(super) mod publication;

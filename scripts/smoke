@@ -83,6 +83,11 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_export.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
+  --preview-managed-local)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local -- --test-threads=4
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
+    exec ./scripts/smoke --preview-helper-core
+    ;;
   --preview-helper-core)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-management-client -p sodashitsu-preview-helper
     exec ./scripts/smoke --preview-gateway
