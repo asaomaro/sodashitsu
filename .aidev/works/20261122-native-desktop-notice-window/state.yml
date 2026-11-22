@@ -1,0 +1,10 @@
+schema: 11
+slug: native-desktop-notice-window
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261122-native-voice-alsa-playback]
+harnessRev: 197e65302d9d
