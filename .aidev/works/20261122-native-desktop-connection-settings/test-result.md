@@ -41,3 +41,12 @@ $ ./scripts/smoke --desktop-notice-open
 $ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
 smoke: pass (exit 0, 4 本)
 ```
+
+## 最終レビュー指摘の再検証
+
+修正後の固定候補 `4cbc2b5a` で同じ4コマンドをクリーンな別作業ツリーから再実行した。設定5シナリオが合格した。窓が先に消え、現行ファイルが維持され、保存失敗が標準エラーと終了コード1で返ることを確認した。
+
+```text
+ok a save that failed after closing GTK reported the error and kept the old document
+smoke: pass (exit 0, 4 本)
+```
