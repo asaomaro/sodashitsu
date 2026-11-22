@@ -54,6 +54,9 @@ url = { version = "=2.5.8", optional = true }
 nix = { version = "=0.31.3", features = ["fs", "user", "signal", "process", "poll"], optional = true }
 rustix = { version = "=1.1.6", features = ["fs"], optional = true }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+sodashitsu-preview-helper = { workspace = true, features = ["test-support"] }
+
 [dev-dependencies]
 sodashitsu-agent-usage = { workspace = true, features = ["test-support"] }
 tokio = { version = "=1.54.1", features = ["test-util"] }

@@ -12,8 +12,8 @@
       依存: T1
       AC: AC2, AC3
       通常WSと共有する型、上限、作業ゲート、保護された成功の公開を使う。内部接続で閉じた操作以外を指定できない。開始期限の等号はキュー0件。開始後は応答期限を独立に適用し、確定した容量・失効の扱いを保持する。応答待ちの取消・期限・結果不明で後続を受け付けない。T2の試験はT1の現行表示と同じログインに紐付く専用 `ClientLease` をfixtureから登録して使う。共有処理の公開直前で元runと接続を失効させて結果の引渡し0件、既存の実アプリWebSocketへの書込み後に応答を失わせて受信1件を観測する。T3の結線後には、同じ管理操作を入口から実行して初回準備通知と処理の寿命を照合する。
-- [ ] T3 · 現在のログインに閉じたサーバー内の呼出し元を実装する。
-      対象: `runtime/ws/preview` のサーバー内接続・入口、`runtime/{caller,lifecycle,transport}.rs`、`crates/server/Cargo.toml` とlockfile / 調査 R2
+- [x] T3 · 現在のログインに閉じたサーバー内の呼出し元を実装する。
+      対象: `runtime/ws/preview/{managed,local}.rs` のサーバー内接続・入口、`runtime/{caller,lifecycle,transport}.rs` と `panes/preview.rs`、`tests/preview_managed_local.rs`、`crates/preview-helper` の試験停止点とCargo設定 / 調査 R2
       依存: T1, T2
       AC: AC1, AC2, AC3
       認証済みの通常操作元と、専用のロジック接続と、run終了まで枠を保持する外側を結ぶ。元接続とrunの公開ガード内で初回準備通知を一回だけ確定する。停止と権限失効後は専用接続が追加の操作を受けず、停止元・別WS・別表示を巻き込まない。runtime停止開始後の新規登録を拒否する。既存のgatewayの閉鎖を保留し、まだ管理登録枠が残ることと、物理待受を終えた後に枠が返ることを別々に観測する。

@@ -42,13 +42,13 @@ const HEADER_LIMIT: usize = 32 * 1024;
 type Body = UnsyncBoxBody<Bytes, io::Error>;
 type Reply = Response<Body>;
 
-#[cfg(test)]
-pub(super) struct ListenerPause {
+#[cfg(any(test, feature = "test-support"))]
+pub struct ListenerPause {
     pub reached: tokio::sync::oneshot::Sender<()>,
     pub release: tokio::sync::oneshot::Receiver<()>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub(super) static PAUSE_LISTENER_SHUTDOWN: std::cell::RefCell<Option<ListenerPause>>;
 }
@@ -102,7 +102,7 @@ impl Gateway {
             stopped,
             Arc::new(app),
             requests.clone(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             PAUSE_LISTENER_SHUTDOWN
                 .try_with(|pause| pause.take())
                 .ok()
@@ -171,7 +171,7 @@ async fn serve(
     stop: watch::Receiver<bool>,
     app: Arc<impl App>,
     requests: Arc<Semaphore>,
-    #[cfg(test)] pause: Option<ListenerPause>,
+    #[cfg(any(test, feature = "test-support"))] pause: Option<ListenerPause>,
 ) {
     let sockets = Arc::new(Semaphore::new(CONNECTION_LIMIT as usize));
     let (cancel, closed) = watch::channel(false);
@@ -232,7 +232,7 @@ async fn serve(
             }
         });
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(pause) = pause {
         let _ = pause.reached.send(());
         let _ = pause.release.await;

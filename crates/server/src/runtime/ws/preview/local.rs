@@ -2,6 +2,7 @@
 use super::*;
 use crate::runtime::{lifecycle::ConnectionGrant, panes::PreviewHelperProof};
 use sodashitsu_preview_helper::{CallError, PreviewMethod, Rpc};
+use tokio::sync::watch;
 
 impl From<PreviewMethod> for Method {
     fn from(method: PreviewMethod) -> Self {
@@ -26,6 +27,7 @@ pub(in crate::runtime) struct LocalRpc {
     next: u32,
     reusable: bool,
     assignment: Option<PreviewHelperProof>,
+    ready_proof: Option<watch::Sender<Option<PreviewHelperProof>>>,
 }
 
 impl LocalRpc {
@@ -51,7 +53,20 @@ impl LocalRpc {
             next: 1,
             reusable: true,
             assignment: None,
+            ready_proof: None,
         })
+    }
+
+    pub(super) fn with_ready_proof(
+        mut self,
+        proof: watch::Sender<Option<PreviewHelperProof>>,
+    ) -> Self {
+        self.ready_proof = Some(proof);
+        self
+    }
+
+    pub(super) fn connection(&self) -> &ConnectionGrant {
+        &self.connection
     }
 }
 
@@ -138,12 +153,17 @@ impl Rpc for LocalRpc {
         };
         let deadline = pending.deadline;
         let owner = self.viewer.owner();
+        let readiness = if matches!(method, PreviewMethod::Attach) {
+            self.ready_proof.take()
+        } else {
+            None
+        };
         let result = tokio::select! {
             biased;
             _ = owner.preview_ended() => Err(CallError::Transport),
             _ = self.connection.preview_ended() => Err(CallError::Transport),
             _ = tokio::time::sleep_until(deadline.into()) => Err(CallError::Transport),
-            result = receive(pending, &self.shared, owner, &self.connection, &mut self.assignment) => result,
+            result = receive(pending, &self.shared, owner, &self.connection, &mut self.assignment, readiness) => result,
         };
         *in_flight.reusable = matches!(result, Ok(Some(_)) | Err(CallError::Rejected(_)));
         result
@@ -156,6 +176,7 @@ async fn receive(
     owner: &ConnectionGrant,
     connection: &ConnectionGrant,
     assignment: &mut Option<PreviewHelperProof>,
+    readiness: Option<watch::Sender<Option<PreviewHelperProof>>>,
 ) -> Result<Option<Value>, CallError> {
     let deadline = pending.deadline;
     let reply = next(&mut Some(pending)).await;
@@ -229,6 +250,9 @@ async fn receive(
     match authority.publish(|| result) {
         Ok(result) => {
             if let publication::Subject::PreviewHelper(proof) = authority.subject {
+                if let Some(readiness) = readiness {
+                    readiness.send_replace(Some(proof.clone()));
+                }
                 *assignment = Some(proof);
             }
             result

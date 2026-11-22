@@ -253,6 +253,13 @@ impl Clients {
             .clients
             .len()
     }
+    #[cfg(target_os = "linux")]
+    fn close_preview_lease(&self, id: Uuid) {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(entry) = state.clients.get(&id) {
+            entry.preview_closing.send_replace(true);
+        }
+    }
     pub async fn drained(&self) {
         loop {
             let notified = self.changed.notified();
@@ -298,6 +305,10 @@ pub(super) struct ConnectionGrant {
 impl ConnectionGrant {
     pub fn id(&self) -> Uuid {
         self.id
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn close_preview_lease(&self) {
+        self.clients.close_preview_lease(self.id);
     }
     #[cfg(target_os = "linux")]
     pub fn is_normal_for(&self, clients: &Arc<Clients>) -> bool {
@@ -468,14 +479,7 @@ impl ClientLease {
     }
     #[cfg(target_os = "linux")]
     pub(super) fn close_preview_lease(&self) {
-        let mut state = self
-            .clients
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if let Some(entry) = state.clients.get_mut(&self.id) {
-            entry.preview_closing.send_replace(true);
-        }
+        self.clients.close_preview_lease(self.id);
     }
 
     pub async fn cancelled(&mut self) {

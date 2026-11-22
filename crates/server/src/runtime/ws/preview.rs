@@ -23,6 +23,7 @@ use tokio::sync::oneshot;
 const DEADLINE: Duration = Duration::from_secs(4);
 
 mod local;
+pub(super) mod managed;
 #[cfg(test)]
 pub(in crate::runtime) use local::LocalRpc;
 

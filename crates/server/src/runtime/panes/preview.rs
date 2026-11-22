@@ -106,11 +106,19 @@ pub(in crate::runtime) struct ManagedViewer {
     target: Target,
     origin: PreviewOrigin,
     owner: PreviewConnection,
+    scope: Arc<super::BindingScope>,
 }
 
 impl ManagedViewer {
     pub(in crate::runtime) fn owner(&self) -> &super::ConnectionGrant {
         &self.owner.grant
+    }
+
+    pub(in crate::runtime) async fn ended(&self) {
+        tokio::select! {
+            _ = self.owner.ended() => {},
+            _ = self.scope.run_ended() => {},
+        }
     }
 }
 
@@ -156,6 +164,19 @@ impl HelperProof {
                 }
                 effect()
             })
+    }
+
+    pub(in crate::runtime) async fn assignment_ended(&self) {
+        let mut deadlines = self.assignment.deadlines();
+        loop {
+            let until = *deadlines.borrow_and_update();
+            tokio::select! {
+                biased;
+                _ = self.assignment.live.ended() => return,
+                change = deadlines.changed() => if change.is_err() { return; },
+                _ = tokio::time::sleep_until(until.into()) => return,
+            }
+        }
     }
 }
 
@@ -248,6 +269,7 @@ impl Registry {
                     target,
                     origin,
                     owner: owner.clone(),
+                    scope: viewer.scope.clone(),
                 })
             })
     }

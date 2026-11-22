@@ -1,16 +1,21 @@
 use super::*;
-use crate::runtime::{lifecycle::ConnectionGrant, panes::PreviewTestPoint, ws::PreviewLocalRpc};
+use crate::runtime::{
+    caller::CallerGrant,
+    lifecycle::ConnectionGrant,
+    panes::PreviewTestPoint,
+    ws::{ManagedPreviewPauses, ManagedPreviewReadyPause, PreviewLocalRpc, start_managed_preview},
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use sodashitsu_preview_helper::{CallError, PreviewMethod, Rpc};
-use sodashitsu_protocol::web_preview::{app_socket, helper::Attached};
+use sodashitsu_protocol::web_preview::{Target, app_socket, helper::Attached};
 use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 use tokio::{
-    net::TcpListener,
-    time::{Instant, sleep_until, timeout},
+    net::{TcpListener, TcpStream},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
@@ -21,18 +26,9 @@ async fn connect(
     viewer: &mut Socket,
     cookie: &str,
 ) -> (PreviewLocalRpc, Uuid, ConnectionGrant, Arc<ClientLease>) {
-    let response = viewer.call("preview_watch", Some(watch(f))).await;
-    let viewer_id = response["result"]["viewer_id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
     let shared = f.server.shared.clone();
     let secret = shared.auth.cookies().parse(Some(cookie)).unwrap();
-    let owner = shared
-        .clients
-        .connection(&shared.auth, secret.clone(), viewer.id.parse().unwrap())
-        .unwrap();
+    let (viewer_id, owner, _) = grant_viewer(f, viewer, secret.clone()).await;
     let binding = shared
         .panes
         .managed_preview_viewer(viewer_id, owner.clone())
@@ -41,6 +37,26 @@ async fn connect(
     let lease = Arc::new(shared.clients.register(&shared.auth, secret).unwrap());
     let control = PreviewLocalRpc::new(shared, lease.clone(), binding).unwrap();
     (control, viewer_id, owner, lease)
+}
+
+async fn grant_viewer(
+    f: &AgentHttpFixture,
+    viewer: &mut Socket,
+    secret: crate::auth::Secret,
+) -> (Uuid, ConnectionGrant, Value) {
+    let watch = watch(f);
+    let response = viewer.call("preview_watch", Some(watch.clone())).await;
+    let viewer_id = response["result"]["viewer_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let shared = &f.server.shared;
+    let owner = shared
+        .clients
+        .connection(&shared.auth, secret, viewer.id.parse().unwrap())
+        .unwrap();
+    (viewer_id, owner, watch)
 }
 
 async fn call(rpc: &mut PreviewLocalRpc, method: PreviewMethod, params: Value) -> Value {
@@ -201,17 +217,7 @@ async fn open_app_stream(
 ) -> Value {
     let attached =
         Attached::parse(call(rpc, PreviewMethod::Attach, json!({"viewer_id":id})).await).unwrap();
-    let target = json!(attached.target);
-    let mut registration = target.clone();
-    registration["port"] = json!(port);
-    registration["name"] = json!("local managed socket");
-    let app = owner.call("preview_register", Some(registration)).await;
-    let mut prepare = target;
-    prepare["id"] = app["result"]["app"]["id"].clone();
-    prepare["expected_generation"] = app["result"]["app"]["generation"].clone();
-    prepare["viewer_id"] = json!(id);
-    let prepared = owner.call("preview_prepare", Some(prepare)).await;
-    let request_id = prepared["result"]["request_id"].clone();
+    let request_id = prepare_app(owner, attached.target, id, port).await;
     let assignment = json!(attached.lease);
     assert_eq!(
         call(rpc, PreviewMethod::Work, assignment.clone()).await["job"]["request_id"],
@@ -239,6 +245,21 @@ async fn open_app_stream(
         begin,
     )
     .await
+}
+
+async fn prepare_app(owner: &mut Socket, target: Target, id: Uuid, port: u16) -> Value {
+    let target = json!(target);
+    let mut registration = target.clone();
+    registration["port"] = json!(port);
+    registration["name"] = json!("local managed socket");
+    let app = owner.call("preview_register", Some(registration)).await;
+    let mut prepare = target;
+    prepare["id"] = app["result"]["app"]["id"].clone();
+    prepare["expected_generation"] = app["result"]["app"]["generation"].clone();
+    prepare["viewer_id"] = json!(id);
+    let prepared = owner.call("preview_prepare", Some(prepare)).await;
+    assert!(prepared["result"]["request_id"].is_string(), "{prepared}");
+    prepared["result"]["request_id"].clone()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -343,5 +364,292 @@ async fn preview_managed_local_does_not_publish_a_cancel_receipt_for_an_ended_ru
     drop(lease);
     viewer.close().await;
     owner.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_managed_local_runtime_drain_waits_for_the_bound_listener() {
+    use sodashitsu_preview_helper::test_support::ListenerPause;
+    use std::net::Ipv4Addr;
+    use tokio::sync::oneshot;
+
+    let mut f = AgentHttpFixture::new().await;
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut requester = Socket::open(&f, &f.cookie).await;
+    let secret = f.secret();
+    let (id, owner, _) = grant_viewer(&f, &mut viewer, secret.clone()).await;
+    let shared = f.server.shared.clone();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let before = shared.clients.count();
+    let (reached, closing) = oneshot::channel();
+    let (release, resume) = oneshot::channel();
+    let mut helper = start_managed_preview(
+        shared.clone(),
+        caller,
+        owner,
+        id,
+        ManagedPreviewPauses {
+            listener: Some(ListenerPause {
+                reached,
+                release: resume,
+            }),
+            before_ready: None,
+        },
+    )
+    .await
+    .unwrap();
+    let ready = timeout(WAIT, helper.ready()).await.unwrap().unwrap();
+    assert_eq!((ready.lease.viewer_id, ready.origin), (id, f.server.url()));
+    assert_eq!(shared.clients.count(), before + 1);
+    assert!(
+        shared
+            .clients
+            .is_live_connection(&helper.connection_id.to_string())
+    );
+    let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let request = prepare_app(
+        &mut requester,
+        ready.target,
+        id,
+        upstream.local_addr().unwrap().port(),
+    )
+    .await;
+    let endpoint = wait_offer(&mut viewer, id, request).await;
+    let address = std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, offer_port(&endpoint)));
+    assert!(TcpStream::connect(address).await.is_ok());
+
+    shared.clients.stop();
+    timeout(WAIT, closing).await.unwrap().unwrap();
+    let held = TcpStream::connect(address).await.unwrap();
+    drop(viewer);
+    drop(requester);
+    timeout(WAIT, async {
+        while shared.clients.count() != 1 {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        shared.clients.register(&shared.auth, secret),
+        Err(crate::runtime::Error::Closed)
+    ));
+    assert!(
+        timeout(Duration::from_millis(50), f.server.wait())
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    let _ = timeout(WAIT, helper.wait()).await.unwrap();
+    assert!(
+        timeout(WAIT, f.server.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .complete
+    );
+    assert_eq!(shared.clients.count(), 0);
+    assert_eq!(
+        TcpStream::connect(address).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    drop(held);
+    std::fs::remove_dir_all(f.root.clone()).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_managed_local_owned_run_stops_without_sending_pending_readiness() {
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let secret = f.secret();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let mut original = Socket::open(&f, &f.cookie).await;
+    let mut other = Socket::open(&f, &f.cookie).await;
+    let (id, owner, _) = grant_viewer(&f, &mut original, secret.clone()).await;
+    let (_, wrong_owner, _) = grant_viewer(&f, &mut other, secret).await;
+    let before = shared.clients.count();
+    assert!(matches!(
+        start_managed_preview(
+            shared.clone(),
+            caller.clone(),
+            wrong_owner,
+            id,
+            ManagedPreviewPauses::default()
+        )
+        .await,
+        Err(agents::Failure::NotFound)
+    ));
+    assert_eq!(shared.clients.count(), before);
+
+    let (reached, paused) = tokio::sync::oneshot::channel();
+    let (release, receive) = std::sync::mpsc::channel();
+    let mut managed = start_managed_preview(
+        shared.clone(),
+        caller,
+        owner,
+        id,
+        ManagedPreviewPauses {
+            listener: None,
+            before_ready: Some(ManagedPreviewReadyPause {
+                reached,
+                release: receive,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    timeout(WAIT, paused).await.unwrap().unwrap();
+    let connection = shared
+        .clients
+        .connection(&shared.auth, f.secret(), managed.connection_id)
+        .unwrap();
+    managed.request_stop();
+    assert!(ConnectionGrant::publish_preview_owners(&[(&connection, None)], || ()).is_err());
+    release.send(()).unwrap();
+    assert!(matches!(
+        timeout(WAIT, managed.wait()).await.unwrap(),
+        Err(sodashitsu_preview_helper::Error::Io(_))
+    ));
+    assert!(timeout(WAIT, managed.ready()).await.unwrap().is_err());
+    assert!(
+        !shared
+            .clients
+            .is_live_connection(&managed.connection_id.to_string())
+    );
+    assert_eq!(shared.clients.count(), before);
+    assert!(
+        original.call("preview_watch", Some(watch(&f))).await["result"]["viewer_id"].is_string()
+    );
+    original.close().await;
+    other.close().await;
+    f.finish().await;
+}
+
+async fn wait_offer(viewer: &mut Socket, viewer_id: Uuid, request_id: Value) -> Value {
+    let params = json!({"viewer_id":viewer_id,"request_id":request_id});
+    timeout(WAIT, async {
+        loop {
+            let reply = viewer.call("preview_offer_get", Some(params.clone())).await;
+            if reply["result"]["origin"].is_string() {
+                return reply["result"].clone();
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn offer_port(endpoint: &Value) -> u16 {
+    endpoint["origin"]
+        .as_str()
+        .unwrap()
+        .rsplit_once(':')
+        .unwrap()
+        .1
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_managed_local_ready_rechecks_the_run_after_receiving_attach() {
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let secret = f.secret();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let (id, owner, _) = grant_viewer(&f, &mut viewer, secret.clone()).await;
+    let (reached, paused) = tokio::sync::oneshot::channel();
+    let (release, receive) = std::sync::mpsc::channel();
+    let mut managed = start_managed_preview(
+        shared.clone(),
+        caller,
+        owner.clone(),
+        id,
+        ManagedPreviewPauses {
+            listener: None,
+            before_ready: Some(ManagedPreviewReadyPause {
+                reached,
+                release: receive,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    timeout(WAIT, paused).await.unwrap().unwrap();
+    assert!(
+        shared
+            .clients
+            .is_live_connection(&managed.connection_id.to_string())
+    );
+    shared
+        .panes
+        .call(secret, Operation::Stop(f.pane, f.run, owner))
+        .await
+        .unwrap();
+    release.send(()).unwrap();
+    assert!(timeout(WAIT, managed.ready()).await.unwrap().is_err());
+    assert!(matches!(
+        timeout(WAIT, managed.wait()).await.unwrap(),
+        Err(sodashitsu_preview_helper::Error::Io(_))
+    ));
+    viewer.close().await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_managed_local_unwatch_stops_the_helper_and_retains_the_manager() {
+    use std::net::Ipv4Addr;
+
+    let f = AgentHttpFixture::new().await;
+    let shared = f.server.shared.clone();
+    let secret = f.secret();
+    let caller =
+        CallerGrant::new(shared.auth.clone(), shared.clients.clone(), secret.clone()).unwrap();
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut requester = Socket::open(&f, &f.cookie).await;
+    let (id, owner, scope) = grant_viewer(&f, &mut viewer, secret.clone()).await;
+    let mut managed = start_managed_preview(
+        shared.clone(),
+        caller,
+        owner,
+        id,
+        ManagedPreviewPauses::default(),
+    )
+    .await
+    .unwrap();
+    let ready = timeout(WAIT, managed.ready()).await.unwrap().unwrap();
+    let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let request = prepare_app(
+        &mut requester,
+        ready.target,
+        id,
+        upstream.local_addr().unwrap().port(),
+    )
+    .await;
+    let endpoint = wait_offer(&mut viewer, id, request).await;
+    let address = (Ipv4Addr::LOCALHOST, offer_port(&endpoint));
+    assert!(TcpStream::connect(address).await.is_ok());
+    assert_eq!(
+        viewer.call("preview_unwatch", Some(scope)).await["result"],
+        json!({"removed":true})
+    );
+    timeout(WAIT, managed.wait()).await.unwrap().unwrap();
+    assert_eq!(
+        TcpStream::connect(address).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    assert!(shared.clients.is_live_connection(&viewer.id));
+    let pane = shared
+        .panes
+        .call(secret, Operation::Status(f.pane))
+        .await
+        .unwrap();
+    assert_eq!(pane["run_id"], json!(f.run));
+    viewer.close().await;
+    requester.close().await;
     f.finish().await;
 }

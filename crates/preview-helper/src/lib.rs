@@ -108,3 +108,19 @@ mod fixture;
 mod gateway_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "test-support")]
+pub mod test_support {
+    pub use crate::gateway::ListenerPause;
+    use crate::gateway::PAUSE_LISTENER_SHUTDOWN;
+    use std::{cell::RefCell, future::Future};
+
+    pub async fn with_listener_pause<F: Future>(
+        pause: Option<ListenerPause>,
+        task: F,
+    ) -> F::Output {
+        PAUSE_LISTENER_SHUTDOWN
+            .scope(RefCell::new(pause), task)
+            .await
+    }
+}

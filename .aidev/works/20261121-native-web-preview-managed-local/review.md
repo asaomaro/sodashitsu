@@ -73,3 +73,60 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
 
 T2 R2の残指摘は0件。復元したプレビュー試験75件と、内部接続の焦点試験6件が通った。実上流の書込みの受信1件、旧runの取消返信なし、開始前期限・途中取消と独立した応答期限を観測した。
+
+### T3
+
+- R1 must。停止要求で起動通知のゲートと内部接続のプレビュー権限を同期的に閉じ、その接続枠は全待受が終わるまで実行側が保持する。
+- R1 should。最初に確定した割当てのゲートと更新される期限を監視し、元WSとrunが続く場合も表示許可だけの取消で止める。
+- R1 should。実Attachの応答を受け取った後、初回準備通知の公開検査前を保留して停止とrun失効を個別に試験する。[conv:regression-negative-control]
+
+最初の物理待受試験は、試験の20msポーリングが実管理WSの毎秒20件を超えた。100ms間隔に修正し、待受の閉鎖保留とサーバーの終了待ちを確認した。
+
+- R2 should。起動通知を閉じた後、専用接続を失効させるより先に正常停止を通知する。停止から戻る前に権限を同期的に閉じる。稼働中の共有ヘルパーでは停止が優先される。
+
+停止時の専用権限を即時に閉じる処理、受領後に準備通知を公開するガード、表示許可の停止通知を外した。別々の試験で、停止権限の残留、停止したrunの準備通知、取消後の待受回収遅れを検出した。ソースの復元後に `cmp` で一致を確認した。
+
+```text
+running 10 tests
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_owned_run_stops_without_sending_pending_readiness ... FAILED
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_does_not_repeat_an_upstream_write_with_a_lost_result ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_cancellation_retires_a_started_call ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_does_not_publish_a_cancel_receipt_for_an_ended_run ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_ready_rechecks_the_run_after_receiving_attach ... FAILED
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_withholds_a_committed_attach_when_its_viewer_or_run_ends ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_managed_local_resolves_only_its_live_viewer_before_attach ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_treats_a_start_cutoff_separately_from_the_reply ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_runtime_drain_waits_for_the_bound_listener ... ok
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_unwatch_stops_the_helper_and_retains_the_manager ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_owned_run_stops_without_sending_pending_readiness stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_owned_run_stops_without_sending_pending_readiness' (755499) panicked at crates/server/src/runtime/panes/tests/preview_managed_local.rs:509:5:
+assertion failed: ConnectionGrant::publish_preview_owners(&[(&connection, None)],
+        || ()).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_ready_rechecks_the_run_after_receiving_attach stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_ready_rechecks_the_run_after_receiving_attach' (755528) panicked at crates/server/src/runtime/panes/tests/preview_managed_local.rs:594:5:
+assertion failed: timeout(WAIT, managed.ready()).await.unwrap().is_err()
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_unwatch_stops_the_helper_and_retains_the_manager stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_unwatch_stops_the_helper_and_retains_the_manager' (755559) panicked at crates/server/src/runtime/panes/tests/preview_managed_local.rs:640:41:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_owned_run_stops_without_sending_pending_readiness
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_ready_rechecks_the_run_after_receiving_attach
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_unwatch_stops_the_helper_and_retains_the_manager
+
+test result: FAILED. 7 passed; 3 failed; 0 ignored; 0 measured; 1085 filtered out; finished in 4.01s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+修正したT3の焦点試験10件が通った。2回目の停止順だけの指摘は修正し、T4の稼働済みヘルパーの正常停止と横断レビューで確かめる。
