@@ -161,12 +161,14 @@ fn saved(result: persist::Result<Saved>) -> Result<Saved, Error> {
 }
 
 async fn settled<T>(operation: Operation<T>) -> persist::Result<T> {
-    match operation.wait().await {
-        Outcome::Finished(result) => result,
-        Outcome::CommitInProgress(pending) => pending.wait().await,
-        Outcome::Cancelled(_) => Err(persist::Error::new(Kind::Cancelled, Stage::Operation)),
-        Outcome::TimedOut(_) => Err(persist::Error::new(Kind::TimedOut, Stage::Operation)),
-    }
+    let (cancel, kind) = match operation.wait().await {
+        Outcome::Finished(result) => return result,
+        Outcome::CommitInProgress(pending) => return pending.wait().await,
+        Outcome::Cancelled(cancel) => (cancel, Kind::Cancelled),
+        Outcome::TimedOut(cancel) => (cancel, Kind::TimedOut),
+    };
+    cancel.settled().await;
+    Err(persist::Error::new(kind, Stage::Operation))
 }
 
 fn absent<T>(result: persist::Result<T>) -> persist::Result<Option<T>> {
@@ -318,5 +320,30 @@ mod tests {
         assert_eq!(result.as_ref().unwrap_err().effect, TargetEffect::Replaced);
         assert!(saved(result).unwrap().cleanup_incomplete);
         assert_eq!(fs::read(target).unwrap(), Document::encode(endpoint));
+    }
+
+    #[tokio::test]
+    async fn timed_out_settings_wait_for_the_owned_worker_to_finish() {
+        let pool = OperationPool::new();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, proceed) = std::sync::mpsc::channel();
+        let operation = pool
+            .start(Duration::from_secs(1), move |context| {
+                entered.send(()).unwrap();
+                proceed.recv().unwrap();
+                context.ensure_live()
+            })
+            .unwrap();
+        let monitor = operation.cancellation();
+        let mut result = tokio::spawn(settled(operation));
+        started.await.unwrap();
+        let early = tokio::time::timeout(Duration::from_millis(1200), &mut result).await;
+        release.send(()).unwrap();
+        assert!(
+            early.is_err(),
+            "the settings exited while its I/O worker was still in flight"
+        );
+        assert_eq!(result.await.unwrap().unwrap_err().kind, Kind::TimedOut);
+        assert_eq!(monitor.settled().await.effect, TargetEffect::None);
     }
 }
