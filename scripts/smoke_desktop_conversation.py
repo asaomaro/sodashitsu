@@ -164,13 +164,22 @@ def replace_source(screen, child, tap, target, home, project, cli, terminal):
     assert gate.held.wait(4)
     assert [row["text"] for row in gate.response["messages"]] == [late[1]]
     fresh = [("user", "新しい現在の会話"), ("assistant", "新しい返答")]
+    fresh_gate = HoldResponse(tap, PAGES)
+    assert tap.gate is None
+    tap.gate = fresh_gate
     try:
         report(home, project, cli, terminal, target, "conversation-b", fresh)
         screen.observe(child.pid, LOADING)
         observe_text(screen, child, "")
+        gate.release.set()
+        assert gate.sent.wait(3)
+        assert fresh_gate.held.wait(4)
+        assert fresh_gate.response["session_id"] == "conversation-b"
+        screen.observe(child.pid, LOADING)
+        observe_text(screen, child, "")
     finally:
         gate.release.set()
-    assert gate.sent.wait(3)
+        fresh_gate.release.set()
     observe_text(screen, child, format_lines(fresh))
     watches = calls(tap, WATCH)
     assert len(tap.browser_sockets) == 1 and len(watches) >= 3
@@ -203,6 +212,32 @@ def confirm_still_running(terminal, project, target):
     output(terminal, target, f"echo alive > {shlex.quote(str(sentinel))}\n")
     fixture.until(sentinel.exists)
     assert sentinel.read_text() == "alive\n"
+
+
+def replaced_run(screen, desktop, env, url, token, operator, target, fresh, terminal, home, project, cli):
+    control = with_socket(url, operator)
+    try:
+        with trace_browser(url) as tap, window(desktop, env, tap.url, target, login(url, token)) as child:
+            observe_text(screen, child, format_lines(fresh))
+            stop(url, operator, control, (target["pane_id"], target["run_id"]))
+            screen.observe(child.pid, UNAVAILABLE)
+            observe_text(screen, child, "")
+
+            status, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{target['pane_id']}/start", cookie=operator)
+            replacement = pane_status(url, operator, target["pane_id"])["run_id"]
+            assert status == 200 and replacement != target["run_id"]
+            target_new = dict(target, run_id=replacement)
+            report(home, project, cli, terminal, target_new, "conversation-c", [("user", "別の実行の本文")])
+            confirm_still_running(terminal, project, target_new)
+            before = len(calls(tap, WATCH))
+            click(screen, child, "更新")
+            fixture.until(lambda: len(calls(tap, WATCH)) == before + 1)
+            screen.observe(child.pid, UNAVAILABLE)
+            observe_text(screen, child, "")
+            assert all(call["params"]["run_id"] == target["run_id"] for call in [*calls(tap, PAGES), *calls(tap, WATCH)])
+            screen.close(child)
+    finally:
+        control.socket.close()
 
 
 def main(soda, cli, desktop):
@@ -247,16 +282,8 @@ def main(soda, cli, desktop):
                     gate.release.set()
         confirm_still_running(terminal, project, target)
 
-        control = with_socket(url, operator)
-        stack.callback(control.socket.close)
-        stop(url, operator, control, (target["pane_id"], target["run_id"]))
-        status, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{target['pane_id']}/start", cookie=operator)
-        assert status == 200 and pane_status(url, operator, target["pane_id"])["run_id"] != target["run_id"]
-        with window(desktop, gui_env, url, target, login(url, token)) as child:
-            screen.observe(child.pid, UNAVAILABLE)
-            observe_text(screen, child, "")
-            screen.close(child)
-        print("ok close released a held read and kept the same PTY alive; an older run opened with no conversation", flush=True)
+        replaced_run(screen, desktop, gui_env, url, token, operator, target, fresh, terminal, home, project, cli)
+        print("ok close released a held read and kept the same PTY alive; a painted conversation cleared on run replacement", flush=True)
 
 
 if __name__ == "__main__":
