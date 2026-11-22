@@ -8,7 +8,7 @@
       AC: AC1, AC2
       通常APIで設定し、物理PTYと投影を照合し、全描画後に同じバイナリのPIDを確かめる。
 
-- [ ] T2 · 隔離して実行し、既存collectorの数値と検証結果を記録する。
+- [x] T2 · 隔離して実行し、既存collectorの数値と検証結果を記録する。
       対象: `tools/perf/linux_tab_idle.py` のCLI、採取、統計。
       依存: T1
       AC: AC1, AC2, AC3

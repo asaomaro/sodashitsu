@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Calibrate the isolated Linux Rust server and tab viewer using the proc collector."""
+import argparse
 from contextlib import ExitStack, contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
 import os
 from pathlib import Path
+import re
+from statistics import median
+import subprocess
 import sys
 import tempfile
 import time
@@ -16,6 +23,7 @@ from smoke_terminal_input import restored
 from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab import INNER, make_tab, positions, viewer
 from smoke_terminal_viewer import login, query_session
+from sample_linux import collect
 
 
 def check_geometry(url, cookie, setup, targets, projects, settings):
@@ -77,3 +85,136 @@ def observed_tab(binary, count, settings):
             assert not any(event["method"] in ("pane_input", "pane_resize") for event in tap.commands[start:])
             os.write(terminal.fd, b"\x02q")
             restored(terminal, baseline, attrs, 0, owned=False)
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def artifact_digest(binary):
+    with binary.open("rb") as artifact:
+        return hashlib.file_digest(artifact, "sha256").hexdigest()
+
+
+def take_trial(binary, settings, panes, index, sample_count, warmup):
+    entry = {"panes": panes, "round": index + 1, "startedAt": utc_now(), "failure": None}
+    stage = "prepare"
+    try:
+        with observed_tab(binary, panes, settings) as roles:
+            entry["roles"] = roles
+            stage = "collect"
+            fragment = collect(list(roles.values()), count=sample_count, warmup=warmup, index=index)
+            entry["collector"] = fragment
+            trial = fragment["trial"]
+            if trial["failure"] is not None:
+                entry["failure"] = trial["failure"]
+            elif len(trial["samples"]) != sample_count:
+                entry["failure"] = "incomplete sample schedule"
+            tolerance = settings["idle"]["schedulingToleranceMs"]
+            for slot, sample in enumerate(trial["samples"], start=1):
+                if abs(sample["elapsedMs"] - slot * trial["sampleIntervalMs"]) > tolerance:
+                    trial["noise"].append(f"sample {slot} exceeded the scheduling tolerance")
+            stage = "restore"
+    except (OSError, ValueError, KeyError, AssertionError, subprocess.SubprocessError) as error:
+        entry["failure"] = f"{stage}: {type(error).__name__}"
+    entry["finishedAt"] = utc_now()
+    return entry
+
+
+def summarize(panes, trials):
+    sizes = []
+    weighted_cpu = 0.0
+    elapsed = 0.0
+    successes = 0
+    for trial in trials:
+        if trial["panes"] != panes or trial["failure"] is not None:
+            continue
+        successes += 1
+        previous = 0.0
+        for sample in trial["collector"]["trial"]["samples"]:
+            sizes.append(sample["memoryBytes"])
+            delta = sample["elapsedMs"] - previous
+            weighted_cpu += sample["cpuPercent"] * delta
+            elapsed += delta
+            previous = sample["elapsedMs"]
+    return {
+        "panes": panes,
+        "successfulTrials": successes,
+        "samples": len(sizes),
+        "pssBytes": {"minimum": min(sizes), "median": median(sizes), "maximum": max(sizes)} if sizes else None,
+        "meanCpuPercent": weighted_cpu / elapsed if elapsed else None,
+    }
+
+
+def local_namespaces():
+    return tuple(os.readlink(f"/proc/self/ns/{name}") for name in ("mnt", "net", "pid"))
+
+
+def calibration(args):
+    before = artifact_digest(args.binary)
+    conditions = ROOT / "fixtures/perf/conditions.json"
+    conditions_bytes = conditions.read_bytes()
+    settings = json.loads(conditions_bytes)
+    warmup, sample_count, repetitions = (1, 2, 1) if args.quick else (5, 20, 3)
+    kernel = os.uname()
+    record = {
+        "schemaVersion": 1,
+        "kind": "linux-rust-idle-calibration",
+        "sourceCommit": args.commit,
+        "artifactSha256": before,
+        "conditionsSha256": hashlib.sha256(conditions_bytes).hexdigest(),
+        "platform": {"os": kernel.sysname, "kernel": kernel.release, "machine": kernel.machine,
+                     "logicalCpusAvailable": len(os.sched_getaffinity(0))},
+        "processRoles": ["server", "tui"],
+        "terminal": {name: settings[name] for name in ("columns", "rows", "scrollback", "panes")},
+        "scenario": "idle tab viewer, one synthetic blocking PTY per pane, no preloaded scrollback",
+        "schedule": {"warmupSeconds": warmup, "intervalMs": 1000,
+                     "samplesPerTrial": sample_count, "repetitions": repetitions},
+        "startedAt": utc_now(),
+        "trials": [],
+    }
+    for index in range(repetitions):
+        for panes in settings["panes"]:
+            trial = take_trial(args.binary, settings, panes, index, sample_count, warmup)
+            record["trials"].append(trial)
+            print(f"round {index + 1}, {panes} pane(s): {trial['failure'] or 'sampled'}", flush=True)
+    record["finishedAt"] = utc_now()
+    record["artifactChanged"] = artifact_digest(args.binary) != before
+    record["summary"] = [summarize(panes, record["trials"]) for panes in settings["panes"]]
+    with args.out.open("x") as destination:
+        json.dump(record, destination, indent=2)
+        destination.write("\n")
+    return 3 if record["artifactChanged"] or any(trial["failure"] for trial in record["trials"]) else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--quick", action="store_true", help="verify the complete setup with fewer samples")
+    parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("the Linux proc collector is required")
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+        parser.error("a full source commit is required")
+    args.binary = args.binary.resolve(strict=True)
+    if args.out.exists():
+        parser.error("the output already exists")
+    own = local_namespaces()
+    if args.parent_namespaces is None:
+        env = dict(os.environ)
+        env.pop("SODA_SESSION", None)
+        return subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private",
+                               "--net", "--pid", "--fork", "--kill-child", "--mount-proc",
+                               sys.executable, str(Path(__file__).resolve()), *sys.argv[1:],
+                               "--parent-namespaces", *own], env=env).returncode
+    if any(current == parent for current, parent in zip(own, args.parent_namespaces, strict=True)):
+        parser.error("the calibration requires private mount, network and PID namespaces")
+    subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=4)
+    return calibration(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
