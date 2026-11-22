@@ -13,3 +13,15 @@ soda-desktop-assistant notices --url http://127.0.0.1:4400 --workspace "$workspa
 通知ウィンドウを閉じると、このウィンドウの管理接続が終了します。接続先にもう一度ログインした場合は新しいセッションでウィンドウを開きます。
 
 操舵室のWeb通知で「先送り」した待機は、同じペインと実行が継続している間は「先送り」に表示されます。「対応済み」にすると通知の一覧から消えます。新しい入力待ちは、その時点の待機として表示します。
+
+## 操舵室を独立したWebViewで開く
+
+Linuxでは、GTK 3とWebKitGTK 4.1の開発ライブラリを用意してWebView専用バイナリをビルドできます。実行先にも対応する実行ライブラリが必要です。
+
+```sh
+cargo build --release --locked -p sodashitsu-desktop-assistant \
+  --features native-webview --bin soda-desktop-webview
+soda-desktop-webview --url http://127.0.0.1:4400
+```
+
+サーバのアドレスにはこのPCの数値ループバックとポートを指定します。WebViewの中では通常の操舵室のログインと端末を使います。「閉じる」でWebViewを終了しても、サーバと実行中の端末は継続します。窓の認証セッションはその窓に保存されるため、開き直したときはログインしてください。

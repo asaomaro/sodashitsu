@@ -1,0 +1,278 @@
+"""Exercise the native WebKitGTK window through real X11 input and private HTTP."""
+from contextlib import ExitStack, contextmanager
+import ctypes as c
+from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import desktop_accessibility as gui
+from smoke_agent_conversation import login
+from smoke_agent_extra_detection import output, pane_status, terminal_view, with_socket
+import smoke_machine_ssh as fixture
+from smoke_terminal_clipboard import x11
+from smoke_web_preview_registration import pane
+
+WINDOW = "操舵室 WebView"
+TOKEN = "ログイントークン"
+TERMINAL = "端末の出力と入力"
+ENTRY = "端末への入力"
+
+
+def physical_type(text, node, click=False):
+    x11 = c.CDLL("libX11.so.6")
+    xtst = c.CDLL("libXtst.so.6")
+    x11.XOpenDisplay.argtypes = [c.c_char_p]
+    x11.XOpenDisplay.restype = c.c_void_p
+    x11.XCloseDisplay.argtypes = [c.c_void_p]
+    x11.XSetInputFocus.argtypes = [c.c_void_p, c.c_ulong, c.c_int, c.c_ulong]
+    x11.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
+    x11.XKeysymToKeycode.restype = c.c_ubyte
+    x11.XSync.argtypes = [c.c_void_p, c.c_int]
+    xtst.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
+    xtst.XTestFakeMotionEvent.argtypes = [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_ulong]
+    xtst.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
+    display = x11.XOpenDisplay(None)
+    assert display
+    try:
+        listing = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)
+        found = next(line.strip().split()[0] for line in listing.splitlines() if f'"{gui.WINDOW}"' in line)
+        assert x11.XSetInputFocus(display, int(found, 16), 1, 0)
+        x11.XSync(display, 0)
+        comp = node.get_component_iface()
+        if click:
+            from gi.repository import Atspi
+            rect = comp.get_extents(Atspi.CoordType.SCREEN)
+            assert rect.width > 10 and rect.height > 10
+            xtst.XTestFakeMotionEvent(display, -1, rect.x + rect.width // 2, rect.y + rect.height // 2, 0)
+            xtst.XTestFakeButtonEvent(display, 1, 1, 0)
+            xtst.XTestFakeButtonEvent(display, 1, 0, 0)
+            x11.XSync(display, 0)
+            time.sleep(0.30)
+        else:
+            assert comp.grab_focus()
+        shift = x11.XKeysymToKeycode(display, 0xffe1)
+        for char in text:
+            shifted = char.isupper() or char == "_"
+            code = x11.XKeysymToKeycode(display, 0xff0d if char == "\n" else ord("-" if char == "_" else char.lower()))
+            assert code, "unmapped test key"
+            if shifted:
+                xtst.XTestFakeKeyEvent(display, shift, 1, 0)
+            xtst.XTestFakeKeyEvent(display, code, 1, 0)
+            xtst.XTestFakeKeyEvent(display, code, 0, 0)
+            if shifted:
+                xtst.XTestFakeKeyEvent(display, shift, 0, 0)
+            x11.XSync(display, 0)
+            time.sleep(0.02)
+        x11.XSync(display, 0)
+    finally:
+        x11.XCloseDisplay(display)
+
+
+@contextmanager
+def window(binary, url):
+    with subprocess.Popen([binary, "--url", url], stdin=subprocess.DEVNULL) as child:
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=5)
+
+
+def processes_of(parent):
+    """Snapshot the immediate and nested engine PIDs before closing the window."""
+    pending = [parent]
+    children = {}
+    while pending:
+        pid = pending.pop()
+        try:
+            entries = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+        except FileNotFoundError:
+            continue
+        for entry in entries:
+            try:
+                status = Path(f"/proc/{entry}/stat").read_text()
+            except FileNotFoundError:
+                continue
+            name, payload = status.split("(", 1)[1].rsplit(") ", 1)
+            children[entry] = (name, payload.split()[19])  # comm and process start time
+            pending.append(entry)
+    return children
+
+
+def no_living_process(children):
+    for pid, (_, start) in children.items():
+        try:
+            status = Path(f"/proc/{pid}/stat").read_text()
+        except FileNotFoundError:
+            continue
+        fields = status.rsplit(") ", 1)[1].split()
+        if fields[19] == start:
+            return False
+    return True
+
+
+def close(screen, child):
+    helpers = processes_of(child.pid)
+    names = {item[0] for item in helpers.values()}
+    assert any(name.startswith("WebKitWebProc") for name in names), names
+    assert any(name.startswith("WebKitNetwork") for name in names), names
+    button = screen.observe(child.pid, WINDOW, "閉じる")["閉じる"]
+    assert button.do_action(0)
+    assert child.wait(timeout=6) == 0
+    fixture.until(lambda: no_living_process(helpers))
+    fixture.until(lambda: WINDOW not in screen.tree(child.pid))
+
+
+def connect(screen, child, token):
+    form = screen.observe(child.pid, WINDOW, TOKEN, "ログイン")
+    physical_type(token + "\n", form[TOKEN])
+    return screen.observe(child.pid, ENTRY, "#", "ログアウト", absent=(TOKEN,))
+
+
+def visible_terminal_line(screen, child, text):
+    def seen():
+        for name, node in screen.tree(child.pid).items():
+            if name and name.strip() == text and node.get_role_name() == "list item":
+                return True
+        return False
+
+    fixture.until(seen)
+
+
+def terminal_output(url, cookie, target, expected):
+    try:
+        fixture.until(lambda: any(row.strip() == expected for row in terminal_view(
+            url, cookie, target)["screen"]))
+    except AssertionError as error:
+        rows = [line.strip() for line in terminal_view(url, cookie, target)["screen"] if line.strip()]
+        raise AssertionError(f"expected actual terminal line {expected!r}, observed {rows!r}") from error
+
+def real_vue(soda, desktop, screen, root, stack):
+    fixture.binary = str(soda)
+    home, project = root / "home", root / "project"
+    for path in (home, project):
+        path.mkdir(mode=0o700)
+    server_env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "TMPDIR": str(root), "LANG": "C.UTF-8"}
+    server, url, token = stack.enter_context(fixture.server(root / "state", server_env, project))
+    _, target = pane(stack, url, token, project)
+    other_session = login(url, token)
+
+    with window(desktop, url) as first:
+        current = connect(screen, first, token)
+        physical_type("pwd\n", current[TERMINAL], click=True)
+        visible_terminal_line(screen, first, str(project))
+        terminal_output(url, other_session, target, str(project))
+        close(screen, first)
+
+    assert server.poll() is None
+    assert pane_status(url, other_session, target["pane_id"])["run_id"] == target["run_id"]
+    observer = with_socket(url, other_session)
+    stack.callback(observer.socket.close)
+    output(observer, target, "echo pty-alive\r")
+    terminal_output(url, other_session, target, "pty-alive")
+    with window(desktop, url) as reopened:
+        screen.observe(reopened.pid, WINDOW, TOKEN, "ログイン", absent=(ENTRY,))
+        connect(screen, reopened, token)
+        visible_terminal_line(screen, reopened, "pty-alive")
+        close(screen, reopened)
+    assert pane_status(url, other_session, target["pane_id"])["run_id"] == target["run_id"]
+    print("ok GTK WebView runs ordinary Vue login and real PTY keys, then releases WebKit while the server and PTY continue")
+
+
+@contextmanager
+def fixture_http(responder):
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            status, headers, html = responder(self.path)
+            body = html.encode("utf-8")
+            self.send_response(status)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        owner = threading.Thread(target=server.serve_forever, daemon=True)
+        owner.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", requests
+        finally:
+            server.shutdown()
+            owner.join(timeout=4)
+
+
+def policies(desktop, screen):
+    with fixture_http(lambda _: (200, {}, "<h1>Other origin reached</h1>")) as (other, forbidden):
+        initial = '<h1>WebView scope fixture</h1><a href="/same">Same origin</a>'
+        second = (f'<h1>Same origin loaded</h1>'
+                  f'<a href="{escape(other)}/cross">Other origin</a>'
+                  '<a href="/redirect">Redirect to other origin</a>'
+                  '<a href="/popup" target="_blank">Open new window</a>'
+                  '<h2 id="bridge"></h2>'
+                  '<script>document.querySelector("#bridge").textContent=typeof window.ipc === "undefined"'
+                  '?"No native bridge":"Unexpected native bridge";</script>')
+
+        def route(path):
+            if path == "/redirect":
+                return 302, {"Location": other + "/via-redirect"}, ""
+            return 200, {}, second if path == "/same" else initial
+
+        with fixture_http(route) as (origin, requests), window(desktop, origin) as child:
+            visible = screen.observe(child.pid, WINDOW, "Same origin")
+            physical_type("\n", visible["Same origin"])
+            screen.observe(child.pid, "Same origin loaded", "No native bridge", absent=("Unexpected native bridge",))
+            for name in ("Other origin", "Redirect to other origin", "Open new window"):
+                visible = screen.observe(child.pid, "Same origin loaded", name)
+                physical_type("\n", visible[name])
+                if name == "Redirect to other origin":
+                    fixture.until(lambda: "/redirect" in requests)
+                end = time.monotonic() + 0.25
+                while time.monotonic() < end:
+                    assert not forbidden and "/popup" not in requests, "WebView left its chosen origin or opened a popup"
+                    assert "Same origin loaded" in screen.tree(child.pid)
+                    time.sleep(0.015)
+            close(screen, child)
+        assert not forbidden and "/popup" not in requests
+    print("ok GTK WebView follows same-origin links and refuses cross-origin navigation, redirects, new windows and native IPC")
+
+
+def main(soda, desktop):
+    gui.WINDOW = WINDOW
+    with tempfile.TemporaryDirectory(prefix="soda-native-webview-smoke-") as directory, ExitStack() as stack:
+        root = Path(directory)
+        display_dir = root / "display"
+        display_dir.mkdir(mode=0o700)
+        display = stack.enter_context(x11(display_dir))
+        os.environ.update(display)
+        os.environ.update({"GDK_BACKEND": "x11", "NO_AT_BRIDGE": "0"})
+        screen = gui.Screen()
+        real_vue(soda, desktop, screen, root, stack)
+        policies(desktop, screen)
+
+
+if __name__ == "__main__":
+    paths = [Path(value).resolve(strict=True) for value in sys.argv[1:3]]
+    namespaces = [os.readlink(f"/proc/self/ns/{kind}") for kind in ("mnt", "net")]
+    if len(sys.argv) == 6 and sys.argv[3] == "--isolated":
+        assert all(own != parent for own, parent in zip(namespaces, sys.argv[4:], strict=True))
+        main(*paths)
+    else:
+        assert len(sys.argv) == 3
+        subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private",
+                        "--net", "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()),
+                        *(str(path) for path in paths), "--isolated", *namespaces], check=True)

@@ -8,7 +8,7 @@
       AC: AC1, AC2, AC3
       現行ループバック入口、Wryの制限、GTKとWebContextの通常終了を実装する。
 
-- [ ] T2 · 実WebKit上の配布Vueと実PTYを観測する。
+- [x] T2 · 実WebKit上の配布Vueと実PTYを観測する。
       対象: スモーク、ネイティブGUI試験、利用文書
       依存: T1
       AC: AC1, AC2, AC3
