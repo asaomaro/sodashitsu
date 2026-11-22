@@ -99,6 +99,17 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_conversation.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
+  --summary-vue)
+    pnpm --dir web typecheck
+    pnpm --dir web exec vitest run tests/client.test.ts
+    pnpm --dir web build
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json agent_summary
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib model_catalog -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_agent_conversation.py "$soda_target/release/soda" "$soda_target/release/sodactl" --summary-vue
+    python3 scripts/smoke_agent_conversation.py "$soda_target/release/soda" "$soda_target/release/sodactl" --summary-runner
+    exit 0
+    ;;
   --agent-conversation)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-agent-usage -p sodashitsu-protocol --features sodashitsu-protocol/json
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib --test runtime -- --test-threads=4

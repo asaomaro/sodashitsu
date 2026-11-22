@@ -34,3 +34,13 @@ Rustサーバは、所有するPTYの現在の担当と画面から推定した�
 恒久検証は `./scripts/smoke --agent-observation-core` と `./scripts/smoke --agent-observation-runtime`。前者はcore/PTY/unsupported契約と実example、後者は実認証・HTTP・owner・終了の回帰と専用server/PTY/VTのprocess smokeです。private HOME/cwd/PATH/state/portを使います。fixtureのclaude/codexは専用cat/bashコピーで、本物のCLIやモデルを起動しません。Vue/DOMは `./scripts/smoke --agent-observation-ui` で、実サーバが配信する画面・API・キーボード・フォーカス・実clipboardと端末入力の分離を確認します。
 
 Linuxの専用fixtureで検証します。他OS、正式PSS/CPU/性能比較、実モデル・実アカウントは未検証です。JS拡張のNode、音声のPython、Vue維持とnative desktop方針を変更しません。Node版との引継ぎ・互換reader・初回移行処理はありません。
+
+## 現在の会話を要約する
+
+実行中の端末を選び、ヘッダーの「会話の要約」を開きます。現在のClaude CodeまたはCodexの報告に対応する保存済み要約があれば表示します。モデルを実行するのは「要約を作成」「要約を更新」「履歴から再作成」を押したときです。
+
+「要約を更新」は追記分と前の要約を使います。「履歴から再作成」は現在読み取れる会話から作り直します。保存時刻、追記がある状態、読めた範囲の一部を使った状態を表示します。失敗や中止の後も、同じ会話の前回結果を読み直せます。別のペインや機器を選ぶと、その時点で元のウィンドウを閉じ、進行中の生成を取り消します。
+
+「モデル設定」では接続中の機器の候補と取得時刻を確認できます。Claude Codeの候補はCLI初期化から読みます。Codexは既存のCLIの管理ソケットを使い、接続できない場合は同じ機器のファイルに保存された候補を表示します。モデルと推論を空欄にするとCLIの既定値を使います。「設定を保存」で、現在のブラウザーに機器ごとの設定を保存します。
+
+要約本文は読み取り専用のテキストです。ウィンドウの要素へフォーカスしている間は、そのキー入力、貼付、ホイールを端末に送信しません。Escapeまたは「閉じる」で選択中の端末の操作へ戻れます。

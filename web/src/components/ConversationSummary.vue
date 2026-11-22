@@ -135,6 +135,7 @@ async function generate(mode: 'update' | 'rebuild'): Promise<void> {
   const target = source.value, id = subscription;
   if (!live() || !target || !id || generation.value || reading.value || !validSelection.value) return;
   const job = new AbortController();
+  if (dialog.value?.contains(document.activeElement)) heading.value?.focus();
   generation.value = job;
   const selected = () => live() && subscription === id && generation.value === job;
   problem.value = '';
@@ -156,6 +157,7 @@ async function generate(mode: 'update' | 'rebuild'): Promise<void> {
 }
 
 function cancel(): void {
+  if (dialog.value?.contains(document.activeElement)) heading.value?.focus();
   cancelling.value = true;
   generation.value?.abort();
 }
@@ -225,25 +227,28 @@ onBeforeUnmount(() => {
     </div>
     <fieldset v-if="settingsOpen && source" class="summary-settings">
       <legend>要約に使うモデル</legend>
-      <label>エンジン
-        <select :value="settings.kind" @change="selectEngine">
+      <div class="summary-setting">
+        <label for="summary-engine">エンジン</label>
+        <select id="summary-engine" :value="settings.kind" @change="selectEngine">
           <option value="claude">Claude Code</option>
           <option value="codex">Codex</option>
         </select>
-      </label>
-      <label>モデル
-        <input :value="settings.model" list="summary-model-options" maxlength="200"
+      </div>
+      <div class="summary-setting">
+        <label for="summary-model">モデル</label>
+        <input id="summary-model" :value="settings.model" list="summary-model-options" maxlength="200"
           placeholder="CLIの既定値" @input="selectModel">
         <datalist id="summary-model-options">
           <option v-for="model in catalog?.models" :key="model.id" :value="model.id">{{ model.label }}</option>
         </datalist>
-      </label>
-      <label>推論
-        <select v-model="settings.effort">
+      </div>
+      <div class="summary-setting">
+        <label for="summary-effort">推論</label>
+        <select id="summary-effort" v-model="settings.effort">
           <option value="">CLIの既定値</option>
           <option v-for="effort in availableEfforts" :key="effort" :value="effort">{{ effort }}</option>
         </select>
-      </label>
+      </div>
       <p v-if="modelLoading" role="status">この機器のモデル候補を確認しています。</p>
       <p v-else-if="catalog" role="status">
         {{ catalog.source === 'cli' ? 'この機器のCLIから取得' : catalog.source === 'local-cache' ? 'この機器のローカルキャッシュ' : '候補を取得できませんでした' }}
@@ -275,7 +280,7 @@ onBeforeUnmount(() => {
 }
 .summary-actions, .summary-settings { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .summary-settings { margin-top: 12px; }
-.summary-settings label { display: grid; gap: 4px; }
+.summary-setting { display: grid; gap: 4px; }
 .summary-settings p { flex-basis: 100%; margin: 0; }
 .summary-dialog textarea { display: block; width: 100%; resize: vertical; background: #1d1f2b; color: #f1f2f5; }
 </style>

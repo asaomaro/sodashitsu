@@ -3,7 +3,9 @@ from contextlib import ExitStack, suppress
 import json
 from pathlib import Path
 import shlex
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -27,13 +29,13 @@ def login(url, token):
     return headers['set-cookie'].split(';', 1)[0]
 
 
-def write_report(home, cwd, cli, own_text):
+def write_report(home, cwd, cli, own_text, session=SESSION):
     record_dir = home / '.claude/projects/private-fixture'
-    record_dir.mkdir(mode=0o700, parents=True)
-    text = {'sessionId': SESSION, 'message': {'role': 'user', 'content': own_text}}
-    (record_dir / (SESSION + '.jsonl')).write_text(json.dumps(text) + '\n')
+    record_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    text = {'sessionId': session, 'message': {'role': 'user', 'content': own_text}}
+    (record_dir / (session + '.jsonl')).write_text(json.dumps(text) + '\n')
     event = cwd / 'session-event.json'
-    event.write_text(json.dumps({'hook_event_name': 'SessionStart', 'session_id': SESSION, 'source': 'startup'}))
+    event.write_text(json.dumps({'hook_event_name': 'SessionStart', 'session_id': session, 'source': 'startup'}))
     runner = cwd / (str(uuid.uuid4()) + '.sh')
     runner.write_text(
         '#!/bin/sh\n'
@@ -135,10 +137,63 @@ def observe_summary(remote, target, evidence, state):
     assert retired.get("result") == {"summary": dict(result, session_id=None)}, retired
 
 
+def run_summary_browser(root, url, cookie, machine, target_a, target_b, spare, fixtures, peer, bterm,
+                        home_b, work_b, cli):
+    cut = root / "browser-cut"
+    new_report = root / "browser-report"
+    next_session = "replacement-session-only-b"
+    stopped = threading.Event()
+    errors = []
+
+    def browser_signals():
+        pending_cut, pending_report = True, True
+        try:
+            while not stopped.wait(.02):
+                if pending_cut and cut.exists():
+                    pending_cut = False
+                    peer.transports[-1].close()
+                if pending_report and new_report.exists():
+                    pending_report = False
+                    script = write_report(home_b, work_b, cli, "CURRENT_B_REPLACEMENT", next_session)
+                    command = ("./" + script.name + "\n").encode()
+                    accepted = bterm.input(target_b["pane_id"], target_b["run_id"], command)
+                    assert accepted["accepted_bytes"] == len(command)
+        except BaseException as exc:
+            errors.append(exc)
+
+    properties = {
+        "url": url, "cookie": cookie, "machine": machine, "session": SESSION,
+        "nextSession": next_session, "textA": TEXT_A, "textB": TEXT_B,
+        "a": str(fixtures[0]), "b": str(fixtures[1]),
+        "aTarget": target_a, "bTarget": target_b, "spare": spare,
+        "cut": str(cut), "report": str(new_report),
+        "bRecord": str(home_b / ".claude" / "projects" / "private-fixture" / (SESSION + ".jsonl")),
+    }
+    test = Path(__file__).resolve().parents[1] / "web/tests/conversation-summary-browser.mjs"
+    runner = threading.Thread(target=browser_signals, daemon=True)
+    runner.start()
+    try:
+        cache = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
+        result = subprocess.run(
+            ["/usr/bin/node", str(test)], input=json.dumps(properties), text=True,
+            env={"HOME": str(root), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
+                 "PLAYWRIGHT_BROWSERS_PATH": cache, "TMPDIR": str(root)},
+            capture_output=True, timeout=120,
+        )
+        assert not errors, errors
+        assert result.returncode == 0, result.stderr
+        print(result.stdout.strip())
+    finally:
+        stopped.set()
+        runner.join(5)
+        assert not runner.is_alive()
+
+
 def main():
     ssh.binary = str(Path(sys.argv[1]).resolve(strict=True))
     cli = Path(sys.argv[2]).resolve(strict=True)
     summary = "--summary-runner" in sys.argv[3:]
+    summary_vue = "--summary-vue" in sys.argv[3:]
     with tempfile.TemporaryDirectory(prefix='soda-native-conversation-') as temp, ExitStack() as stack:
         root = Path(temp)
         root.chmod(0o700)
@@ -147,9 +202,14 @@ def main():
             path.mkdir(mode=0o700)
         env = {'TMPDIR': str(root), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
         bstate = root / 'B'
+        if summary_vue:
+            vue_fixtures = root / "vue-fixtures"
+            vue_fixtures.mkdir(mode=0o700)
         b_env = dict(env, HOME=str(home_b))
-        if summary:
-            evidence = summary_fixture(root / "summary-bin")
+        if summary or summary_vue:
+            evidence = summary_fixture(vue_fixtures / "B" if summary_vue else root / "summary-bin")
+            if summary_vue:
+                (evidence.parent / "mode").write_text("numbered-origin")
             b_env["PATH"] = f"{evidence.parent}:{env['PATH']}"
         b, burl, btoken = stack.enter_context(ssh.server(bstate, b_env, work_b))
         bterm, bpane, brun, bwork = workspace(stack, burl, btoken, work_b)
@@ -158,8 +218,12 @@ def main():
         peer = ssh.Peer(root, bstate, instance)
         stack.callback(peer.close)
         astate = root / 'A'
-        ssh.catalog(astate, bstate)
+        machine = json.loads(ssh.catalog(astate, bstate))["machines"][0]["id"]
         aenv = ssh.ssh_environment(root, dict(env, HOME=str(home_a)), peer)
+        if summary_vue:
+            a_evidence = summary_fixture(vue_fixtures / "A")
+            (a_evidence.parent / "mode").write_text("numbered-origin")
+            aenv["PATH"] = f"{a_evidence.parent}:{aenv['PATH']}"
         a, aurl, atoken = stack.enter_context(ssh.server(astate, aenv, work_a))
         aterm, apane, arun, awork = workspace(stack, aurl, atoken, work_a)
         atarget = report(aterm, home_a, work_a, cli, TEXT_A, apane, arun, awork)
@@ -170,6 +234,14 @@ def main():
         observe(aterm.request(52, METHOD, atarget), TEXT_A)
         assert aterm.request(53, METHOD, btarget).get('error') == {'code': 'agent_not_found'}
         assert remote.request(54, METHOD, atarget).get('error') == {'code': 'agent_not_found'}
+        if summary_vue:
+            spare_dir = root / "spare"
+            spare_dir.mkdir(mode=0o700)
+            _, spare, _, _ = workspace(stack, aurl, atoken, spare_dir)
+            run_summary_browser(root, aurl, cookie, machine, atarget, btarget, spare,
+                                (a_evidence.parent, evidence.parent), peer, bterm, home_b, work_b, cli)
+            assert not peer.errors, peer.errors
+            return
         if summary:
             observe_summary(remote, btarget, evidence, bstate)
             print('ok OpenSSH summary: generated and cached only the selected B conversation')

@@ -10,6 +10,23 @@ import time
 root = pathlib.Path(__file__).parent
 mode = (root / "mode").read_text()
 args = sys.argv[1:]
+if "--input-format" in args and args[args.index("--input-format") + 1] == "stream-json":
+    request = json.loads(sys.stdin.readline())
+    assert request["request"] == {"subtype": "initialize"}
+    with (root / "model-queries").open("a") as recorded:
+        recorded.write("initialize\n")
+    print(json.dumps({
+        "type": "control_response",
+        "response": {
+            "request_id": request["request_id"], "subtype": "success",
+            "response": {"models": [{
+                "value": f"fixture-model-{root.name}", "displayName": f"Model {root.name}",
+                "supportsEffort": True, "supportedEffortLevels": ["medium"],
+            }]},
+        },
+    }), flush=True)
+    sys.exit(0)
+
 markers = sorted(name for name in os.environ if (
     name.startswith(("SODA_", "SODACTL_"))
     or name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
@@ -33,9 +50,9 @@ if mode == "wait-for-release":
         time.sleep(0.02)
 
 text = "要約結果"
-if mode == "numbered":
+if mode in ("numbered", "numbered-origin"):
     number = len((root / "invocations").read_text().splitlines())
-    text = f"要約結果 {number}"
+    text = f"要約結果 {number}" if mode == "numbered" else f"要約結果 {root.name} {number}"
 
 if mode in ("denied", "unsupported"):
     sys.stderr.write(("prefix" * 5000) + "SUMMARY-SECRET-FIXTURE")
