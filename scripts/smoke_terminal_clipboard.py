@@ -9,13 +9,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from native_ws import WebSocket
 from smoke_terminal_cycle import NEXT, QUIT, move, painted, split, stop
 from smoke_terminal_input import (
     BEGIN_PASTE, END_PASTE, INNER, create_pane, payload, requests, restored, start_probe,
 )
-from smoke_terminal_viewer import fixture, login, management_tap, outer, query_session, wait_for_panel
+from smoke_terminal_viewer import (
+    fixture, login, management_tap, outer, query_session, suspended_output, wait_for_panel,
+)
 
 CONTROL_V = b"\x16"
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
@@ -208,25 +211,59 @@ def main(soda):
                     gate.release.set()
                 assert received["b"].read_bytes() == b"n" and not requests(tap, start)
 
+        cookie = login(url, token)
+        start = len(tap.commands)
+        with outer(soda, tap.url, a[0], cookie, root / "logout.pid", interactive=True,
+                extra_env=xenv) as (terminal, attrs):
+            baseline = start_probe(terminal)
+            painted(tap, terminal, baseline, start, *a, "A")
+            with selection(xenv, "image/png", png):
+                gate = delay_upload(tap, a[0])
+                start = len(tap.commands)
+                os.write(terminal.fd, CONTROL_V)
+                assert gate.held.wait(4) and gate.response.startswith(b"HTTP/1.1 201")
+                os.write(terminal.fd, b"DROPPED_ON_LOGOUT")
+                status, _, _ = fixture.http(url, "POST", "/api/v1/logout", cookie=cookie)
+                assert status == 200
+                try:
+                    restored(terminal, baseline, attrs, 1, owned=True)
+                finally:
+                    gate.release.set()
+                assert received["a"].read_bytes() == expected and not requests(tap, start)
+
         helper_env, marker = slow_helper(root)
-        for case, added in [("ssh", {"SSH_TTY": "/dev/pts/test"}), ("timeout", {}), ("quit", {})]:
+        for case, added in [("ssh", {"SSH_TTY": "/dev/pts/test"}), ("remote-x11", {"DISPLAY": "localhost:10.0"}),
+                ("timeout", {}), ("quit", {})]:
             cookie = login(url, token)
             start = len(tap.commands)
-            with outer(soda, tap.url, a[0], cookie, root / f"{case}.pid", interactive=True,
+            pid_path = root / f"{case}.pid"
+            with outer(soda, tap.url, a[0], cookie, pid_path, interactive=True,
                     extra_env={**xenv, **helper_env, **added}) as (terminal, attrs):
                 baseline = start_probe(terminal)
                 painted(tap, terminal, baseline, start, *a, "A")
                 start = len(tap.commands)
                 os.write(terminal.fd, CONTROL_V)
-                if case != "ssh":
-                    fixture.until(marker.exists)
+                if case in ("timeout", "quit"):
+                    fixture.until(lambda: marker.exists() and marker.stat().st_size > 0)
                     process = Path(f"/proc/{marker.read_text()}")
                     assert process.exists()
+                if case == "timeout":
+                    # Start an actual blocked draw just before the read deadline.
+                    time.sleep(1.5)
+                    assert process.exists()
+                    with suspended_output(pid_path):
+                        draw = tap.hold_commit("INPUT_NORMAL")
+                        (projects["a"] / "application-mode").unlink()
+                        assert draw.held.wait(1)
+                        draw.release.set()
+                        fixture.until(lambda: not process.exists(), timeout=1.3)
+                        assert not tap.acked(draw)
+                        assert not requests(tap, start)
                 if case != "quit":
                     assert sent(tap, start, 1) == [CONTROL_V]
                 os.write(terminal.fd, QUIT)
                 restored(terminal, baseline, attrs, 0, owned=True)
-                if case == "ssh":
+                if case in ("ssh", "remote-x11"):
                     assert not marker.exists()
                 else:
                     assert not process.exists()
@@ -243,5 +280,5 @@ if __name__ == "__main__":
         assert all(own != parent for own, parent in zip(namespaces, sys.argv[3:], strict=True))
         main(soda)
     else:
-        subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--net", sys.executable,
+        subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "--net", sys.executable,
             str(Path(__file__).resolve()), soda, "--isolated", *namespaces], check=True)

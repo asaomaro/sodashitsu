@@ -34,7 +34,9 @@ pub async fn read_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, Read
 
 fn local_x11(get: impl Fn(&str) -> Option<OsString>) -> bool {
     let set = |name| get(name).is_some_and(|value| !value.is_empty());
-    set("DISPLAY")
+    get("DISPLAY")
+        .and_then(|value| value.into_string().ok())
+        .is_some_and(|value| local_display(&value))
         && ![
             "SSH_CONNECTION",
             "SSH_TTY",
@@ -45,6 +47,18 @@ fn local_x11(get: impl Fn(&str) -> Option<OsString>) -> bool {
         ]
         .into_iter()
         .any(set)
+}
+
+fn local_display(value: &str) -> bool {
+    let Some((transport, display)) = value.split_once(':') else {
+        return false;
+    };
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    matches!(transport, "" | "unix" | "unix/")
+        && match display.split_once('.') {
+            Some((display, screen)) => digits(display) && digits(screen),
+            None => digits(display),
+        }
 }
 
 async fn read_x11(
@@ -186,6 +200,12 @@ mod tests {
         assert!(local_x11(
             |name| (name == "DISPLAY").then(|| OsString::from(":0"))
         ));
+        for local in [":92.0", "unix:0", "unix/:20.1"] {
+            assert!(local_display(local));
+        }
+        for remote_or_invalid in ["localhost:10.0", "remote.example:0", "tcp/:0", ":", ":0."] {
+            assert!(!local_display(remote_or_invalid));
+        }
     }
 
     #[tokio::test]

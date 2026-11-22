@@ -73,6 +73,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+#[derive(Clone, Copy)]
 pub struct Endpoint(SocketAddr);
 
 #[derive(Clone, Copy)]

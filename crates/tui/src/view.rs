@@ -12,10 +12,11 @@ use crate::{
     tty::{Entered, Terminal},
 };
 use sodashitsu_protocol::pane_invocation::Target;
-use std::{fmt, future::pending, pin::Pin, time::Duration};
+use std::{fmt, future::pending, time::Duration};
 use tokio::{
     signal::unix::{Signal, SignalKind, signal},
     sync::oneshot,
+    task::JoinHandle,
     time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
 };
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -409,15 +410,18 @@ enum During {
 
 type ClipboardResult = Result<Option<String>, UploadError>;
 
-struct ClipboardJob<'a> {
+struct ClipboardJob {
     stop: oneshot::Sender<()>,
-    work: Pin<Box<dyn Future<Output = ClipboardResult> + Send + 'a>>,
+    work: JoinHandle<ClipboardResult>,
 }
 
-impl<'a> ClipboardJob<'a> {
-    fn start(endpoint: &'a Endpoint, session: &'a str, target: ClipboardTarget) -> Self {
+impl ClipboardJob {
+    fn start(endpoint: Endpoint, session: &str, target: ClipboardTarget) -> Self {
         let (stop, mut cancel) = oneshot::channel();
-        let work = Box::pin(async move {
+        let session = session.to_owned();
+        // A terminal with suspended output can block repaint independently of
+        // the clipboard deadline. Keep its worker live until cancels are joined.
+        let work = tokio::spawn(async move {
             let image = clipboard::read_image(&mut cancel)
                 .await
                 .map_err(|error| match error {
@@ -430,7 +434,7 @@ impl<'a> ClipboardJob<'a> {
             tokio::select! {
                 biased;
                 _ = &mut cancel => Ok(None),
-                result = endpoint.upload_clipboard(session, target, image.mime, image.bytes) => result.map(Some),
+                result = endpoint.upload_clipboard(&session, target, image.mime, image.bytes) => result.map(Some),
             }
         });
         Self { stop, work }
@@ -442,7 +446,7 @@ impl<'a> ClipboardJob<'a> {
     }
 }
 
-impl<'a> Viewer<'a> {
+impl Viewer<'_> {
     async fn drive(mut self) -> Result<Outcome, Error> {
         let mut clipboard = None;
         let outcome = self.view(&mut clipboard).await;
@@ -452,7 +456,7 @@ impl<'a> Viewer<'a> {
         outcome
     }
 
-    async fn view(&mut self, clipboard: &mut Option<ClipboardJob<'a>>) -> Result<Outcome, Error> {
+    async fn view(&mut self, clipboard: &mut Option<ClipboardJob>) -> Result<Outcome, Error> {
         let mut projection = Projection::new(self.target);
         let mut deadline = Some(Instant::now() + PROJECTION_TIME);
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
@@ -480,7 +484,7 @@ impl<'a> Viewer<'a> {
                 } => Event::Socket(message?),
                 result = async {
                     match clipboard.as_mut() {
-                        Some(job) => job.work.as_mut().await,
+                        Some(job) => (&mut job.work).await.unwrap_or(Err(UploadError::Failed)),
                         None => pending().await,
                     }
                 } => Event::Clipboard(result),
@@ -578,7 +582,7 @@ impl<'a> Viewer<'a> {
                         }
                         Some(Job::Clipboard) => {
                             *clipboard = Some(ClipboardJob::start(
-                                self.endpoint,
+                                *self.endpoint,
                                 self.session,
                                 self.clipboard_target,
                             ));
