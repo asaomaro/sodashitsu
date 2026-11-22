@@ -251,7 +251,7 @@ async function denyOtherOrigin({ key, management }) {
 }
 
 async function vuePermit({ key, management, session, machine, workspace, pane, permission = 'granted', automatic = false,
-                           helperMode, keyboard = false, clock = false }) {
+                           helperMode, keyboard = false, clock = false, holdDisplayClose = false }) {
   const currentContext = permission === 'denied' ? await browser.newContext() : context;
   if (session) {
     const separator = session.indexOf('=');
@@ -273,6 +273,7 @@ async function vuePermit({ key, management, session, machine, workspace, pane, p
   const confirmation = { mode: helperMode };
   if (helperMode) await interceptHelperConfirmation(page, confirmation);
   if (clock) await page.clock.install();
+  if (holdDisplayClose) await interceptPreviewClose(page, confirmation);
   let sequence = 0;
   page.on('response', response => {
     const url = new URL(response.url());
@@ -422,6 +423,26 @@ async function interceptHelperConfirmation(page, confirmation) {
       await new Promise(resolve => { confirmation.release = resolve; });
     }
     await route.continue().catch(() => {});
+  });
+}
+
+async function interceptPreviewClose(page, confirmation) {
+  await page.routeWebSocket('**/api/v1/machine-channels/**', socket => {
+    const upstream = socket.connectToServer();
+    let heldId;
+    socket.onMessage(raw => {
+      const frame = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (confirmation.holdClose && frame.method === 'preview_view_close') heldId = frame.id;
+      upstream.send(raw);
+    });
+    upstream.onMessage(raw => {
+      const frame = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (heldId !== undefined && frame.id === heldId) {
+        heldId = undefined;
+        confirmation.holdClose = false;
+        confirmation.releaseClose = () => socket.send(raw);
+      } else socket.send(raw);
+    });
   });
 }
 
@@ -933,19 +954,31 @@ async function vueStillWaiting({ key }) {
   await page.locator('#fixture-other-window').evaluate(element => element.remove());
 }
 
-async function vueClose({ key, prepared = false, ready = false, remaining = 0, request, keyboard }) {
-  const { page, panel, messages, responses, actionsFrom } = views.get(key);
+async function vueClose({ key, prepared = false, ready = false, remaining = 0, request, keyboard, holdReply }) {
+  const { page, panel, messages, responses, actionsFrom, confirmation } = views.get(key);
   if (prepared) await browserUntil(() => responses.some(row => row.method === 'preview_prepare' && row.result?.request_id &&
     messages.slice(actionsFrom).some(request => request.id === row.id && request.method === row.method)), 'prepare did not finish');
   const method = prepared ? 'preview_cancel_prepare' : 'preview_view_close';
   const from = messages.length;
   const button = panel.getByRole('button', { name: ready ? 'プレビューを閉じる' : '開くのを取り消す', exact: true });
+  if (holdReply) confirmation.holdClose = true;
   await activate(page, button, keyboard);
+  const permission = panel.getByRole('button', { name: '許可を取り消す' });
+  const registration = panel.getByLabel('アプリ名');
+  if (holdReply) {
+    await browserUntil(() => confirmation.releaseClose, 'the physical browser close reply was not withheld');
+    trace.push('display close reply withheld');
+    assert(await permission.evaluate(node => document.activeElement === node), 'focus did not return before the close reply');
+    await registration.focus();
+    confirmation.releaseClose();
+  }
   await browserUntil(() => messages.slice(from).some(row => row.method === method && (!request || row.params.request_id === request) &&
     responses.some(reply => reply.request === row && reply.result?.removed)), 'preview close was not confirmed');
   assert.equal(await panel.locator('iframe').count(), remaining);
-  if (keyboard && ready) await browserUntil(() => panel.getByRole('button', { name: '許可を取り消す' })
-    .evaluate(node => document.activeElement === node), 'focus did not return to the preview controls');
+  if (keyboard && ready) {
+    const focused = holdReply ? registration : permission;
+    assert(await focused.evaluate(node => document.activeElement === node), 'closing the display moved focus after the reply');
+  }
 }
 
 async function vueHide({ key, visible, pane, text = 'fixture app' }) {

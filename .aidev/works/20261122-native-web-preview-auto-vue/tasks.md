@@ -14,7 +14,7 @@
       許可後のみ開始し、条件に応じたブラウザー確認と再試行を行う。閉鎖や取消は保留中の開始や確認を回収する。手動接続では連携なしの新しい表示IDを取得し、AのURLと機器を使った手順を表示する。状態遷移・権限の独立点検を行う。
       認証要求以外の失敗、正規の内容と同じOriginの別iframe、旧SSH世代、25秒の期限で開始が成立しないことを観測する。再試行は新しい証明1回で開始する。Unwatchを確かめるまでは新しい手動コマンドを出さない。
       Watchの応答前に画面を閉じ、元の `view_id` と表示WSでUnwatchする。遅着した応答で起動要求が出ないことを観測する。Startに成功してもWatch更新が `helper_connected:false` なら未接続として扱う。
-- [ ] T3 · 配布Vueと実接続の利用経路を検証する。
+- [x] T3 · 配布Vueと実接続の利用経路を検証する。
       対象: `web/tests/` のプレビューE2E、`scripts/smoke_web_preview_gateway.py`、`docs/sodactl.md`
       依存: T1, T2
       AC: AC1, AC2, AC3, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5

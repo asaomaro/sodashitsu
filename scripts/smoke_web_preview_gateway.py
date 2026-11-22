@@ -590,7 +590,7 @@ def automatic_vue_gateway(root, stack, cli, env, management, token, a_target, b_
     through("ws", key="auto-a", action="echo", message="A survives selecting another pane", binary=False)
     through("vueHide", key="auto-a", pane=a_target["pane_id"], visible=True, text="current app at A")
 
-    b_viewer = through("vuePermit", key="proof-b", helperMode="foreign", **remote)["viewer"]
+    b_viewer = through("vuePermit", key="proof-b", helperMode="foreign", holdDisplayClose=True, **remote)["viewer"]
     through("vueForeignHelperProof", key="proof-b")
     through("vueHelperConnected", key="proof-b", proof=True, machine=machine)
     first_addr = helper_id = None
@@ -611,7 +611,7 @@ def automatic_vue_gateway(root, stack, cli, env, management, token, a_target, b_
             first_addr, helper_id = address, reported["helper_id"]
         else:
             assert reported["helper_id"] == helper_id
-            through("vueClose", key="proof-b", ready=True, remaining=1, request=accepted["request_id"], keyboard=True)
+            through("vueClose", key="proof-b", ready=True, remaining=1, request=accepted["request_id"], keyboard=True, holdReply=True)
             assert service.closed.get(timeout=8) == address
     through("vueChooseDisplay", key="proof-b", saved="proof-b-0", text="current app at B")
     through("ws", key="proof-b-0", action="echo", message="B after closing the second app", binary=False)

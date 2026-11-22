@@ -320,14 +320,20 @@ async function closeApp(): Promise<void> {
 }
 
 async function closeDisplay(): Promise<void> {
+  const focused = document.activeElement;
+  const restoreFocus = previewPanel.value?.contains(focused);
   const request = selectedDisplay.value;
   const item = request === undefined ? undefined : detachDisplay(request);
   if (!item) return;
+  await nextTick();
+  const active = document.activeElement;
+  if (restoreFocus && props.visible && current() &&
+      (active === focused || !focused?.isConnected && active === document.body)) {
+    permissionAction.value?.focus();
+  }
   try { await releaseOpening(item); }
   catch (error) { if (current()) feedback.value = failure(error); }
   scheduleOffers();
-  await nextTick();
-  if (props.visible && current()) permissionAction.value?.focus();
 }
 
 function release(): Promise<void> {
