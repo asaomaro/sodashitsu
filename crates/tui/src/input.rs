@@ -168,6 +168,11 @@ impl Decoder {
                     {
                         actions.push(action);
                     }
+                    if !eligible && force && pending[..length] == [ESC] {
+                        // An Escape received before activation was not a key for
+                        // this pane. If it begins a late CSI, keep that boundary.
+                        self.sequence_tail = Some(SequenceTail::BeforeReadyEscape);
+                    }
                 }
                 Token::Ignore => {}
             }
@@ -261,6 +266,7 @@ impl Paste {
 #[derive(Clone, Copy)]
 enum SequenceTail {
     Csi,
+    BeforeReadyEscape,
     String { osc: bool, escape: bool },
     PasteStart { matched: usize, eligible: bool },
 }
@@ -275,6 +281,16 @@ enum SequenceStep {
 impl SequenceTail {
     fn push(&mut self, byte: u8) -> SequenceStep {
         match self {
+            Self::BeforeReadyEscape => {
+                if byte != b'[' {
+                    return SequenceStep::Reread;
+                }
+                *self = Self::PasteStart {
+                    matched: 2,
+                    eligible: false,
+                };
+                SequenceStep::Continue
+            }
             Self::Csi => match byte {
                 0x20..=0x3f => SequenceStep::Continue,
                 0x40..=0x7e => SequenceStep::Finished,
@@ -324,7 +340,12 @@ fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     match *next {
         b'[' | b'O' => {
             if tail.is_empty() {
-                return force.then_some((Token::Key, 2));
+                let item = if *next == b'[' {
+                    Token::PasteStart(2)
+                } else {
+                    Token::Key
+                };
+                return force.then_some((item, 2));
             }
             sequence(bytes, force)
         }
@@ -409,7 +430,7 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
             return None;
         }
         // Once a CSI has parameters, retain its framing through a late tail.
-        // A standalone ESC or Alt+[ was handled before reaching this branch.
+        // A standalone ESC and the bare CSI introducer are handled separately.
         if csi && BEGIN_PASTE.starts_with(bytes) {
             return Some((Token::PasteStart(end), end));
         }

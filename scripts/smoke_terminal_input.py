@@ -151,14 +151,14 @@ def main(soda):
             baseline = start_probe(terminal)
             terminal.until(PASTE_ON, baseline)
             assert gate.held.wait(3)
-            os.write(terminal.fd, b"BEFORE_ACK" + BEGIN_PASTE[:-1])
+            os.write(terminal.fd, b"BEFORE_ACK" + BEGIN_PASTE[:1])
             time.sleep(0.20)
             assert not requests(tap) and selected_bytes.read_bytes() == b""
             gate.release.set()
             visible = terminal.until(MARKER.encode(), baseline)
             fixture.until(lambda: tap.acked(gate))
             assert b" / input" in terminal.data[baseline:visible]
-            os.write(terminal.fd, BEGIN_PASTE[-1:] + b"tail\x02q" + END_PASTE + b"x")
+            os.write(terminal.fd, BEGIN_PASTE[1:] + b"tail\x02q" + END_PASTE + b"x")
             fixture.until(lambda: selected_bytes.read_bytes() == b"x")
 
             normal = "日本".encode()
@@ -169,9 +169,9 @@ def main(soda):
             os.write(terminal.fd, b"\x1b")
             expected = b"x" + normal + controls + b"\x1b"
             fixture.until(lambda: selected_bytes.read_bytes() == expected)
-            os.write(terminal.fd, b"\x1b[?25;")
+            os.write(terminal.fd, b"\x1b[")
             time.sleep(0.20)
-            os.write(terminal.fd, b"2$y\x1bOA\x1b[H")
+            os.write(terminal.fd, b"?25;2$y\x1bOA\x1b[H")
             expected += b"\x1b[A\x1b[H"
             fixture.until(lambda: selected_bytes.read_bytes() == expected)
 
@@ -221,7 +221,9 @@ def main(soda):
                 gate.release.set()
                 assert gate.sent.wait(3)
                 time.sleep(0.08)
-                assert not select.select([terminal.fd], [], [], 0)[0]
+                while select.select([terminal.fd], [], [], 0)[0]:
+                    terminal.data.extend(os.read(terminal.fd, 65536))
+                assert b"INPUT_NORMAL" not in terminal.data[before:]
                 oversized = BEGIN_PASTE + b"z" * 8193 + END_PASTE
                 assert os.write(terminal.fd, oversized) == len(oversized)
                 time.sleep(0.12)

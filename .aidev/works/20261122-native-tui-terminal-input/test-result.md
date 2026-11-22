@@ -26,3 +26,23 @@ Linuxのローカル単一ペインが対象。IMEの実機入力、修飾キー
 - 横断修正後はローカルの配布入口と同じデバッグバイナリで、外側TTYの物理書込み中に生じた上限超過の拒否が画面に残った。実応答を保留したログアウトでは後続の入力要求がなく、対象実PTYの読取記録も増えなかった（`/tmp/soda-native-tui-input-cross-positive.log`）。
 - 固定候補 `8fa58bc7` は外部worktreeからTUI23件と、停止中の拒否および保留入力付きログアウトを含む閲覧・操作の配布実PTY、起動確認4本に成功した（`/tmp/soda-native-tui-terminal-input-fixed-8fa58bc7.log`）。
 - 最終レビューの負対照は、遅着する端末応答、受付前から遅着するペースト、不正UTF-8の3件が修正前に失敗した。修正後のTUI単体26件で同じケースが通過した（`/tmp/soda-native-tui-input-final-r1-negative.log`、`/tmp/soda-native-tui-input-final-r1-positive.log`）。
+
+## 失敗の証跡
+
+固定候補 `ec3e4978` の単体26件は通過した。外部worktreeの操作用スモークは、直前の拒否表示が消えた描画の出力も現在の保留描画の出力とみなしたため失敗した。対象の投影だけを観測するよう試験を修正して再検証する（`/tmp/soda-native-tui-terminal-input-fixed-ec3e4978.log`）。
+
+```text
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+$ cd /tmp/soda-summary-vue-fixed.IOrvVTub/worktree && ./scripts/smoke --tui-terminal-input
+Traceback (most recent call last):
+  File "/tmp/soda-summary-vue-fixed.IOrvVTub/worktree/scripts/smoke_terminal_input.py", line 339, in <module>
+    main(str(Path(sys.argv[1]).resolve(strict=True)))
+  File "/tmp/soda-summary-vue-fixed.IOrvVTub/worktree/scripts/smoke_terminal_input.py", line 224, in main
+    assert not select.select([terminal.fd], [], [], 0)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+smoke: fail (exit 1, 4 本)
+```
+
+初回ACK前のペースト開始を全5箇所で分割し、期限を越えて残りと本文が届いても次の通常キーだけが出ることを照合した。CSI導入の2バイトと、受付前の単独ESCの続きも別に確認した。修正前は2件が失敗し、修正後はTUI単体28件が通過した（`/tmp/soda-native-tui-input-final-r2-negative.log`、`/tmp/soda-native-tui-input-final-r2-positive.log`）。

@@ -248,3 +248,40 @@ fn malformed_paste_has_no_transferable_body() {
     let actions = decoder.feed(b"\xff\x1b[201~z", true, now);
     assert_eq!(actions, [Action::PasteInvalid, key(b"z")]);
 }
+
+#[test]
+fn each_partial_paste_start_remains_blocked_at_activation_even_after_timeout() {
+    for split in 1..BEGIN_PASTE.len() {
+        let mut decoder = Decoder::default();
+        let now = Instant::now();
+        assert!(
+            decoder.feed(&BEGIN_PASTE[..split], false, now).is_empty(),
+            "split {split}"
+        );
+        let late = now + SEQUENCE_WAIT;
+        assert!(decoder.expire(late).is_empty(), "split {split}");
+        let mut remaining = BEGIN_PASTE[split..].to_vec();
+        remaining.extend_from_slice(b"pre\x02q");
+        remaining.extend_from_slice(END_PASTE);
+        remaining.push(b'x');
+        assert_eq!(
+            decoder.feed(&remaining, true, late),
+            vec![key(b"x")],
+            "split {split}"
+        );
+    }
+}
+
+#[test]
+fn even_the_two_byte_csi_introducer_can_hold_a_late_reply() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x1b[", true, now).is_empty());
+    let late = now + ESC_WAIT + Duration::from_millis(10);
+    assert!(decoder.expire(late).is_empty());
+    assert_eq!(decoder.feed(b"?25;2$yx", true, late), vec![key(b"x")]);
+    assert!(decoder.feed(b"\x1b", false, late).is_empty());
+    let later = late + ESC_WAIT;
+    assert!(decoder.expire(later).is_empty());
+    assert_eq!(decoder.feed(b"[12;34Ry", true, later), vec![key(b"y")]);
+}

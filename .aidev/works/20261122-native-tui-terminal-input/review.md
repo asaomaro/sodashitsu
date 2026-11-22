@@ -36,3 +36,7 @@
 
 - [must] 期限を越えて後半が届く端末応答やペースト開始列で、断片と本文を通常入力へ変えない。 [conv:regression-negative-control]
 - [should] 完結した貼り付けをUTF-8として検証し、壊れた本文を一件として拒否して理由を表示する。 [conv:regression-negative-control]
+
+## 最終独立再レビュー R2 · `ec3e4978`
+
+- [must] 独立レビューをテストと並行して実施。最も短いCSI導入部が期限を越えた場合も、初回ACK前からの貼り付けや応答をキーとして転送しない。開始列の全分割位置で同じ境界を確認する。 [conv:regression-negative-control]
