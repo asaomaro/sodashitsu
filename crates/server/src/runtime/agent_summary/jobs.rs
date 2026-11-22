@@ -649,7 +649,7 @@ impl Job {
         let issue_service = service.clone();
         let admission = authority.clone();
         let waiting = waiting.clone();
-        service
+        let generation = service
             .sessions
             .record_current(
                 &self.shared.files,
@@ -668,6 +668,7 @@ impl Job {
             .await?;
         record.execution = Some(super::record::Execution {
             session: output.session_id,
+            generation,
             created_at,
         });
         record.replace_text(output.text);

@@ -11,7 +11,7 @@ use std::fmt::{self, Write};
 
 pub(in crate::runtime) const FILE_LIMIT: usize = 256 * 1024;
 pub(super) const TEXT_LIMIT: usize = 128 * 1024;
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const LIMITS: Limits = Limits {
     input_bytes: FILE_LIMIT,
     output_bytes: FILE_LIMIT,
@@ -65,6 +65,7 @@ impl Settings {
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::runtime) struct Execution {
     pub session: SessionId,
+    pub generation: uuid::Uuid,
     pub created_at: u64,
 }
 
@@ -99,6 +100,7 @@ struct Raw {
     observed_size: u64,
     history_incomplete: bool,
     session_id: serde_json::Value,
+    session_generation: serde_json::Value,
     updated_at_ms: serde_json::Value,
 }
 
@@ -121,6 +123,7 @@ impl Record {
             && self.cursor.offset() <= self.observed_size
             && self.execution.as_ref().is_none_or(|execution| {
                 execution.created_at != 0
+                    && !execution.generation.is_nil()
                     && super::sessions::valid_dedicated_id(self.settings.engine, &execution.session)
             })
     }
@@ -142,6 +145,7 @@ impl Record {
                 "observed_size": self.observed_size,
                 "history_incomplete": self.history_incomplete,
                 "session_id": self.execution.as_ref().map(|execution| execution.session.as_str()),
+                "session_generation": self.execution.as_ref().map(|execution| execution.generation),
                 "updated_at_ms": self.execution.as_ref().map(|execution| execution.created_at),
             }),
             LIMITS,
@@ -159,14 +163,18 @@ impl Record {
             return Err(Error::InvalidState);
         }
         let engine = Engine::parse(&raw.summary_kind).ok_or(Error::InvalidState)?;
-        let execution = match (raw.session_id, raw.updated_at_ms) {
-            (serde_json::Value::Null, serde_json::Value::Null) => None,
-            (serde_json::Value::String(session), serde_json::Value::Number(created_at)) => {
-                Some(Execution {
-                    session: SessionId::parse(&session).ok_or(Error::InvalidState)?,
-                    created_at: created_at.as_u64().ok_or(Error::InvalidState)?,
-                })
-            }
+        let execution = match (raw.session_id, raw.session_generation, raw.updated_at_ms) {
+            (serde_json::Value::Null, serde_json::Value::Null, serde_json::Value::Null) => None,
+            (
+                serde_json::Value::String(session),
+                serde_json::Value::String(generation),
+                serde_json::Value::Number(created_at),
+            ) => Some(Execution {
+                session: SessionId::parse(&session).ok_or(Error::InvalidState)?,
+                generation: sodashitsu_protocol::pane_invocation::parse_id(&generation)
+                    .ok_or(Error::InvalidState)?,
+                created_at: created_at.as_u64().ok_or(Error::InvalidState)?,
+            }),
             _ => return Err(Error::InvalidState),
         };
         let result = Self {

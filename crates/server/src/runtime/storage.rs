@@ -544,6 +544,7 @@ impl StateFiles {
     pub(super) async fn record_summary_session(
         &self,
         issued: SummaryKey,
+        generation: uuid::Uuid,
         active: Vec<SummaryKey>,
         resumed: bool,
         changes: tokio::sync::OwnedMutexGuard<()>,
@@ -561,7 +562,7 @@ impl StateFiles {
                 let record = || -> Result<()> {
                     let mut current = files.summary_sessions(context)?;
                     if resumed {
-                        if !current.contains(&issued) {
+                        if current.generation(&issued) != Some(generation) {
                             return Err(Error::InvalidInput);
                         }
                         admit()?;
@@ -570,7 +571,7 @@ impl StateFiles {
                         }
                         return Ok(());
                     }
-                    current.issue(issued, &active)?;
+                    current.issue(issued, generation, &active)?;
                     let parent = files.lease.parent(context)?;
                     let encoded = current.encode()?;
                     let write = PreparedWrite::prepare(

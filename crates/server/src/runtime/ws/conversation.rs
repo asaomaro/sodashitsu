@@ -287,7 +287,7 @@ async fn summary_value(
             .load_summary_sessions()
             .await
             .map_err(summary_failure)?;
-        if issued.contains(&key) {
+        if issued.generation(&key) == Some(execution.generation) {
             resume = Some(execution.session.as_str());
         }
     }

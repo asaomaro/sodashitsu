@@ -130,7 +130,7 @@ def observe_summary(remote, target, evidence, state):
     assert rows[0]["args"][rows[0]["args"].index("--session-id") + 1] == result["session_id"]
 
     registry = state / "summary-session-registry.json"
-    registry.write_text('{"schema_version":1,"sessions":[]}\n')
+    registry.write_text('{"schema_version":2,"sessions":[]}\n')
     retired = remote.request(64, "agent_summary_cached", target)
     assert retired.get("result") == {"summary": dict(result, session_id=None)}, retired
 

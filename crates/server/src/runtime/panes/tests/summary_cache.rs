@@ -1063,7 +1063,8 @@ async fn summary_runner_refuses_duplicate_fresh_ids_and_omits_retired_cache_ids(
     assert_eq!(duplicate["error"]["code"], "invalid_request", "{duplicate}");
     assert!(duplicate.get("result").is_none());
     assert_eq!(
-        peer.call("agent_summary_cached", Some(second)).await["result"],
+        peer.call("agent_summary_cached", Some(second.clone()))
+            .await["result"],
         json!({"summary":null})
     );
     let mut explicit = generate(first.clone());
@@ -1072,14 +1073,19 @@ async fn summary_runner_refuses_duplicate_fresh_ids_and_omits_retired_cache_ids(
     assert_eq!(resumed["result"]["session_id"], issued, "{resumed}");
 
     let registry = f.config.state_dir.join("summary-session-registry.json");
-    fs::write(&registry, r#"{"schema_version":1,"sessions":[]}"#).unwrap();
-    let cached = peer.call("agent_summary_cached", Some(first)).await;
+    fs::write(&registry, r#"{"schema_version":2,"sessions":[]}"#).unwrap();
+    let cached = peer.call("agent_summary_cached", Some(first.clone())).await;
     let mut without_id = resumed["result"].clone();
     without_id["session_id"] = Value::Null;
     assert_eq!(cached["result"]["summary"], without_id, "{cached}");
 
     let retired = peer.call("agent_summary", Some(explicit)).await;
     assert_eq!(retired["error"]["code"], "invalid_request", "{retired}");
+
+    let fresh = peer.call("agent_summary", Some(generate(second))).await;
+    assert_eq!(fresh["result"]["session_id"], issued, "{fresh}");
+    let old = peer.call("agent_summary_cached", Some(first)).await;
+    assert_eq!(old["result"]["summary"], without_id, "{old}");
     drop(peer);
     drop(lease);
     f.finish().await;

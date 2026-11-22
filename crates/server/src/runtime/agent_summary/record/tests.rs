@@ -39,7 +39,7 @@ fn summary_cache_record_is_closed_and_bound_to_one_exact_source() {
         Error::InvalidState
     );
     for (field, invalid) in [
-        ("version", json!(2)),
+        ("version", json!(1)),
         ("extra", json!(true)),
         ("observed_size", json!(49)),
         ("summary_kind", json!("unknown")),

@@ -16,29 +16,41 @@ fn key(engine: Engine, id: &str) -> Key {
 fn summary_session_registry_is_versioned_bounded_and_retains_active_ids() {
     let mut registry = Registry::default();
     let keys: Vec<_> = (0..MAX_SESSIONS)
-        .map(|index| key(Engine::Codex, &format!("entry-{index}")))
+        .map(|index| key(Engine::Codex, &format!("entry-{index:0122}")))
         .collect();
+    let generation = Uuid::from_u128(1);
     for key in &keys {
-        assert_eq!(registry.issue(key.clone(), &[]), Ok(()));
+        assert_eq!(registry.issue(key.clone(), generation, &[]), Ok(()));
     }
     let new = key(Engine::Claude, "591ae789-463a-4fae-9b98-eb826a7bdc84");
-    assert_eq!(registry.issue(new.clone(), &keys), Err(Error::Busy));
-    assert_eq!(registry.issue(new.clone(), &keys[..1]), Ok(()));
-    assert!(registry.issued.contains(&keys[0]));
-    assert!(!registry.issued.contains(&keys[1]));
-    assert!(registry.issued.last() == Some(&new));
-    assert_eq!(registry.issue(new, &[]), Err(Error::InvalidInput));
-    assert!(Registry::parse(registry.encode().unwrap().as_bytes()).unwrap() == registry);
+    let replacement = Uuid::from_u128(2);
+    assert_eq!(
+        registry.issue(new.clone(), replacement, &keys),
+        Err(Error::Busy)
+    );
+    assert_eq!(registry.issue(new.clone(), replacement, &keys[..1]), Ok(()));
+    assert_eq!(registry.generation(&keys[0]), Some(generation));
+    assert_eq!(registry.generation(&keys[1]), None);
+    assert_eq!(registry.generation(&new), Some(replacement));
+    assert_eq!(
+        registry.issue(new, generation, &[]),
+        Err(Error::InvalidInput)
+    );
+    let encoded = registry.encode().unwrap();
+    assert!(encoded.len() <= FILE_LIMIT);
+    assert!(Registry::parse(encoded.as_bytes()).unwrap() == registry);
+    let row = |engine, id| json!({"engine":engine,"session_id":id,"generation":generation});
     for value in [
-        json!({"schema_version":2,"sessions":[]}),
-        json!({"schema_version":1,"sessions":[],"extra":true}),
-        json!({"schema_version":1,"sessions":[{"engine":"other","session_id":"issued"}]}),
-        json!({"schema_version":1,"sessions":[{"engine":"codex","session_id":"-option"}]}),
-        json!({"schema_version":1,"sessions":[{"engine":"claude","session_id":"not-a-uuid"}]}),
-        json!({"schema_version":1,"sessions":[{"engine":"claude","session_id":"00000000-0000-0000-0000-000000000000"}]}),
-        json!({"schema_version":1,"sessions":[{"engine":"claude","session_id":"591AE789-463A-4FAE-9B98-EB826A7BDC84"}]}),
-        json!({"schema_version":1,"sessions":[{"engine":"codex","session_id":"same"},{"engine":"codex","session_id":"same"}]}),
-        json!({"schema_version":1,"sessions":(0..301).map(|index| json!({"engine":"codex","session_id":format!("key-{index}")})).collect::<Vec<_>>()}),
+        json!({"schema_version":1,"sessions":[]}),
+        json!({"schema_version":VERSION,"sessions":[],"extra":true}),
+        json!({"schema_version":VERSION,"sessions":[row("other","issued")]}),
+        json!({"schema_version":VERSION,"sessions":[row("codex","-option")]}),
+        json!({"schema_version":VERSION,"sessions":[row("claude","not-a-uuid")]}),
+        json!({"schema_version":VERSION,"sessions":[row("claude","00000000-0000-0000-0000-000000000000")]}),
+        json!({"schema_version":VERSION,"sessions":[row("claude","591AE789-463A-4FAE-9B98-EB826A7BDC84")]}),
+        json!({"schema_version":VERSION,"sessions":[{"engine":"codex","session_id":"same","generation":Uuid::nil()}]}),
+        json!({"schema_version":VERSION,"sessions":[row("codex","same"),row("codex","same")]}),
+        json!({"schema_version":VERSION,"sessions":(0..301).map(|index| json!({"engine":"codex","session_id":format!("key-{index}"),"generation":generation})).collect::<Vec<_>>()}),
     ] {
         assert!(matches!(
             Registry::parse(value.to_string().as_bytes()),
@@ -84,8 +96,8 @@ async fn summary_session_registry_restarts_and_reserves_only_an_issued_idle_id()
             .load_summary_sessions()
             .await
             .unwrap()
-            .issued
-            .contains(&denied)
+            .generation(&denied)
+            .is_some()
     );
     assert!(f.server.shutdown().await.unwrap().complete);
     f.server = Server::start(f.config.clone()).await.unwrap();
@@ -193,7 +205,7 @@ async fn summary_session_registry_keeps_mutation_serial_until_the_physical_commi
         .unwrap()
         .unwrap();
     let written = store.load_summary_sessions().await.unwrap();
-    assert!(!written.issued.contains(&first));
-    assert!(written.issued.contains(&second));
+    assert!(written.generation(&first).is_none());
+    assert!(written.generation(&second).is_some());
     f.finish().await;
 }
