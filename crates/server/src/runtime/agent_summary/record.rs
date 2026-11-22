@@ -1,0 +1,155 @@
+//! New-install native summary state. File names come from a typed source key.
+use crate::runtime::{Error, Result};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use sodashitsu_protocol::{
+    agent_conversation::{Cursor, FILE_BYTES},
+    agent_report::{Engine, SessionId},
+    json::{self as wire, Limits},
+};
+use std::fmt::{self, Write};
+
+pub(in crate::runtime) const FILE_LIMIT: usize = 256 * 1024;
+const TEXT_LIMIT: usize = 128 * 1024;
+const VERSION: u8 = 1;
+const LIMITS: Limits = Limits {
+    input_bytes: FILE_LIMIT,
+    output_bytes: FILE_LIMIT,
+    max_depth: 8,
+    max_nodes: 48,
+};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct Key {
+    pub engine: Engine,
+    pub session: SessionId,
+}
+
+impl Key {
+    pub(in crate::runtime) fn filename(&self) -> String {
+        let mut digest = Sha256::new();
+        digest.update(self.engine.as_str());
+        digest.update(b":");
+        digest.update(self.session.as_str());
+        let mut name = String::from("summary-");
+        for byte in digest.finalize() {
+            write!(&mut name, "{byte:02x}").expect("writing a digest to a string");
+        }
+        name.push_str(".json");
+        name
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::runtime) struct Settings {
+    pub engine: Engine,
+    pub model: String,
+    pub effort: String,
+}
+
+impl Settings {
+    fn valid(&self) -> bool {
+        self.model.len() <= 128
+            && !self.model.chars().any(char::is_control)
+            && self.effort.len() <= 32
+            && !self.effort.chars().any(char::is_control)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct Record {
+    pub key: Key,
+    pub settings: Settings,
+    pub text: String,
+    pub cursor: Cursor,
+    pub observed_size: u64,
+    pub history_incomplete: bool,
+}
+
+impl fmt::Debug for Record {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        output.write_str("SummaryRecord([redacted])")
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Raw {
+    version: u8,
+    source_kind: String,
+    source_session: String,
+    summary_kind: String,
+    model: String,
+    effort: String,
+    text: String,
+    cursor: Cursor,
+    observed_size: u64,
+    history_incomplete: bool,
+}
+
+#[cfg(test)]
+mod tests;
+
+impl Record {
+    pub(in crate::runtime) fn replace_text(&mut self, mut text: String) {
+        if text.len() > TEXT_LIMIT {
+            text.truncate(text.floor_char_boundary(TEXT_LIMIT));
+            self.history_incomplete = true;
+        }
+        self.text = text;
+    }
+
+    fn valid(&self) -> bool {
+        self.settings.valid()
+            && self.text.len() <= TEXT_LIMIT
+            && self.observed_size <= FILE_BYTES
+            && self.cursor.offset() <= self.observed_size
+    }
+
+    pub(in crate::runtime) fn encode(&self) -> Result<String> {
+        if !self.valid() {
+            return Err(Error::InvalidInput);
+        }
+        wire::encode(
+            &serde_json::json!({
+                "version":VERSION,
+                "source_kind": self.key.engine.as_str(),
+                "source_session": self.key.session.as_str(),
+                "summary_kind": self.settings.engine.as_str(),
+                "model": self.settings.model,
+                "effort": self.settings.effort,
+                "text": self.text,
+                "cursor": self.cursor,
+                "observed_size": self.observed_size,
+                "history_incomplete": self.history_incomplete,
+            }),
+            LIMITS,
+        )
+        .map_err(|_| Error::InvalidInput)
+    }
+
+    pub(in crate::runtime) fn parse(bytes: &[u8], key: &Key) -> Result<Self> {
+        let value = wire::parse(bytes, LIMITS).map_err(|_| Error::InvalidState)?;
+        let raw: Raw = serde_json::from_value(value).map_err(|_| Error::InvalidState)?;
+        if raw.version != VERSION
+            || raw.source_kind != key.engine.as_str()
+            || raw.source_session != key.session.as_str()
+        {
+            return Err(Error::InvalidState);
+        }
+        let result = Self {
+            key: key.clone(),
+            settings: Settings {
+                engine: Engine::parse(&raw.summary_kind).ok_or(Error::InvalidState)?,
+                model: raw.model,
+                effort: raw.effort,
+            },
+            text: raw.text,
+            cursor: Cursor::new(raw.cursor.offset(), raw.cursor.revision().to_owned())
+                .ok_or(Error::InvalidState)?,
+            observed_size: raw.observed_size,
+            history_incomplete: raw.history_incomplete,
+        };
+        result.valid().then_some(result).ok_or(Error::InvalidState)
+    }
+}

@@ -1,5 +1,7 @@
 //! One native owner of current state, authentication and bounded native transport.
 #[cfg(target_os = "linux")]
+mod agent_summary;
+#[cfg(target_os = "linux")]
 mod agent_usage;
 mod agents;
 mod apps;

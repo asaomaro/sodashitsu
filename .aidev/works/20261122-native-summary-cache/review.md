@@ -50,3 +50,10 @@ test result: FAILED. 5 passed; 3 failed; 0 ignored; 0 measured; 71 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-agent-usage --lib`
 ```
+
+### T2
+
+- R1 should。Linuxの別テストプロセスで、既存レコードの保存後に `RLIMIT_FSIZE` を下げ、保存候補の実際の書込みを失敗させた。旧判定コールバックだけを失敗させるケースと区別した。
+- R2 should。I/Oプールがパニックを吸収するため、最終判定の呼出し数を明示的に記録した。小さい正常保存が1回呼び、FSによる保存候補の失敗時も回数と旧データのバイト列が変わらない。
+
+R2の修正を絞った独立確認の残指摘は0件。閉じた型、別source、UTF-8とJSONの独立した上限、置換前の旧データ維持、置換後の不確かな結果を含めた5件が成功した。原ログは `/tmp/soda-native-summary-cache-t2-kernel.log`。カーネル上限を最初から設定した試行では試験の準備も失敗したため、上限を正常保存後だけに掛けるようにした（原ログ `/tmp/soda-native-summary-cache-t2-physical.log`）。

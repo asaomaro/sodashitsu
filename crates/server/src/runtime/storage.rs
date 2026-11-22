@@ -1,3 +1,7 @@
+#[cfg(target_os = "linux")]
+use super::agent_summary::record::{
+    FILE_LIMIT as SUMMARY_FILE_LIMIT, Key as SummaryKey, Record as SummaryRecord,
+};
 use super::{Error, Result, lifecycle::Clients};
 use crate::auth::{self, AuthData, AuthStorage, StorageFuture};
 use sodashitsu_domain::SessionDocument;
@@ -173,6 +177,8 @@ pub(super) struct StateFiles {
     fail_notification_replace: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(all(test, target_os = "linux"))]
     fail_notification_after_replace: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(all(test, target_os = "linux"))]
+    fail_summary_after_replace: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     domain_prepared_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
@@ -301,6 +307,8 @@ impl StateFiles {
             fail_notification_replace: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             fail_notification_after_replace: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            fail_summary_after_replace: Arc::default(),
             #[cfg(test)]
             domain_prepared_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
@@ -504,6 +512,99 @@ impl StateFiles {
             }
         })
         .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_summary_record(
+        &self,
+        key: SummaryKey,
+    ) -> Result<Option<SummaryRecord>> {
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start(IO_TIMEOUT, move |context| {
+                Ok(files
+                    .read(context, &key.filename(), SUMMARY_FILE_LIMIT)
+                    .and_then(|bytes| {
+                        bytes
+                            .map(|bytes| SummaryRecord::parse(&bytes, &key))
+                            .transpose()
+                    }))
+            })
+            .map_err(|_| Error::Persistence)?;
+        settle(operation).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_summary_record(
+        &self,
+        record: &SummaryRecord,
+        admit: impl FnOnce(&Context) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        use sodashitsu_persist::{Error as PersistError, Stage, atomic::CommitMode};
+
+        let bytes = record.encode()?;
+        let name = record.key.filename();
+        let serial = self.writer.clone().lock_owned().await;
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |context| {
+                let _serial = serial;
+                let save = || -> Result<()> {
+                    let parent = files.lease.parent(context)?;
+                    let write = PreparedWrite::prepare(
+                        context,
+                        &parent,
+                        Path::new(&name),
+                        bytes.as_bytes(),
+                    )
+                    .map_err(|_| Error::Persistence)?;
+                    let mut refused = None;
+                    let report = write
+                        .commit_with_final_check(
+                            context,
+                            None,
+                            CommitMode::Replace,
+                            || Ok(()),
+                            || {
+                                admit(context).map_err(|error| {
+                                    refused = Some(error);
+                                    PersistError::new(Kind::ConditionChanged, Stage::Commit)
+                                })
+                            },
+                        )
+                        .map_err(|_| refused.unwrap_or(Error::Persistence))?;
+                    if !report.replaced || report.cleanup_incomplete {
+                        return Err(Error::Persistence);
+                    }
+                    #[cfg(test)]
+                    if files
+                        .fail_summary_after_replace
+                        .swap(false, std::sync::atomic::Ordering::AcqRel)
+                    {
+                        return Err(Error::Persistence);
+                    }
+                    Ok(())
+                };
+                Ok(save())
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        let report = settle_domain(operation).await;
+        match report.effect {
+            TargetEffect::Replaced if report.result.is_ok() && !report.cleanup_incomplete => Ok(()),
+            TargetEffect::None if !report.cleanup_incomplete => {
+                Err(report.result.err().unwrap_or(Error::Persistence))
+            }
+            _ => Err(Error::OutcomeUnknown),
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn fail_next_summary_after_replace(&self) {
+        self.fail_summary_after_replace
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 
     #[cfg(target_os = "linux")]
