@@ -17,15 +17,11 @@ pub enum CursorMode {
     Cell,
 }
 
-pub fn paint(
-    snapshot: &Snapshot,
-    size: Size,
-    heading: &str,
-    cursor_mode: CursorMode,
-) -> Result<String, Error> {
-    if size.columns == 0 || size.rows == 0 {
-        return Err(Error::Invalid);
-    }
+pub(crate) fn reconnecting(size: Size, cursor_mode: CursorMode) -> String {
+    clear_and_heading(size, "Reconnecting to the same pane", cursor_mode)
+}
+
+fn clear_and_heading(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
     let mut output = String::new();
     if matches!(cursor_mode, CursorMode::Terminal) {
         output.push_str("\x1b[?25l");
@@ -38,6 +34,19 @@ pub fn paint(
             .filter(|value| value.is_ascii_graphic() || *value == ' ')
             .take(size.columns),
     );
+    output
+}
+
+pub fn paint(
+    snapshot: &Snapshot,
+    size: Size,
+    heading: &str,
+    cursor_mode: CursorMode,
+) -> Result<String, Error> {
+    if size.columns == 0 || size.rows == 0 {
+        return Err(Error::Invalid);
+    }
+    let mut output = clear_and_heading(size, heading, cursor_mode);
 
     let header = &snapshot.header;
     let buffer = snapshot.buffer();

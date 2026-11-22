@@ -8,7 +8,7 @@ use crate::{
     interactive::{Interactive, Job, LocalAction},
     navigation::Neighbor,
     projection::{self, Projection},
-    screen::{CursorMode, paint},
+    screen::{CursorMode, paint, reconnecting},
     tty::{Entered, Terminal},
 };
 use sodashitsu_protocol::pane_invocation::Target;
@@ -17,13 +17,16 @@ use tokio::{
     signal::unix::{Signal, SignalKind, signal},
     sync::oneshot,
     task::JoinHandle,
-    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout},
 };
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 use uuid::Uuid;
 
 const PROJECTION_TIME: Duration = Duration::from_secs(5);
 const SEND_TIME: Duration = Duration::from_millis(600);
+const RECONNECT_TIME: Duration = Duration::from_secs(12);
+const RECONNECT_INITIAL_DELAY: Duration = Duration::from_secs(1);
+const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -52,6 +55,7 @@ pub enum Error {
     Projection(projection::Error),
     ProjectionTimeout,
     InputTimeout,
+    ReconnectTimeout,
     PaneFailed,
 }
 
@@ -71,6 +75,7 @@ impl fmt::Display for Error {
             Self::Projection(error) => error.fmt(f),
             Self::ProjectionTimeout => f.write_str("terminal projection did not finish"),
             Self::InputTimeout => f.write_str("pane input response timed out"),
+            Self::ReconnectTimeout => f.write_str("terminal reconnection timed out"),
             Self::PaneFailed => f.write_str("selected pane's run failed"),
         }
     }
@@ -179,6 +184,7 @@ struct TerminalSession<'a> {
 
 enum Outcome {
     End(Exit),
+    Reconnect(TabScope),
     Select {
         pane: Uuid,
         tab: TabScope,
@@ -189,6 +195,11 @@ enum Outcome {
 enum ConnectionAttempt {
     Connected(Connection),
     Failed(connection::Error),
+    Interrupted(Exit),
+}
+
+enum DisconnectedWait<T> {
+    Done(T),
     Interrupted(Exit),
 }
 
@@ -207,6 +218,7 @@ impl TerminalSession<'_> {
                 }
                 (Err(error), _) => return Err(error),
                 (Ok(Outcome::End(exit)), _) => return Ok(exit),
+                (Ok(Outcome::Reconnect(tab)), _) => self.reconnect(target, tab).await?,
                 (
                     Ok(Outcome::Select {
                         pane,
@@ -293,44 +305,99 @@ impl TerminalSession<'_> {
             .await
     }
 
+    async fn reconnect(
+        &mut self,
+        prior: Target,
+        tab: TabScope,
+    ) -> Result<ConnectionAttempt, Error> {
+        if let Some(input) = self.input.as_mut() {
+            input.begin_switch();
+        }
+        let terminal = self.terminal;
+        let size = terminal.size().map_err(|_| Error::TerminalIo)?;
+        let display = reconnecting(size, self.cursor_mode);
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let reconnect = async {
+            terminal
+                .write(display.as_bytes())
+                .await
+                .map_err(|_| Error::TerminalIo)?;
+            let mut delay = RECONNECT_INITIAL_DELAY;
+            loop {
+                sleep(delay).await;
+                match endpoint
+                    .connect_in_tab(prior.pane_id, session, tab, Some(prior.run_id))
+                    .await
+                {
+                    Err(connection::Error::Transport) => {
+                        delay = (delay * 2).min(RECONNECT_MAX_DELAY);
+                    }
+                    result => return Ok(connection_attempt(result)),
+                }
+            }
+        };
+        match self
+            .wait_disconnected(timeout(RECONNECT_TIME, reconnect))
+            .await?
+        {
+            DisconnectedWait::Done(result) => result.map_err(|_| Error::ReconnectTimeout)?,
+            DisconnectedWait::Interrupted(exit) => Ok(ConnectionAttempt::Interrupted(exit)),
+        }
+    }
+
     async fn connect(
         &mut self,
         pane: Uuid,
         tab: TabScope,
         destination: Destination,
     ) -> Result<ConnectionAttempt, Error> {
+        let endpoint = self.endpoint;
+        let session = self.session;
         let connect = async {
             match destination {
                 Destination::Neighbor(neighbor) => {
-                    self.endpoint
-                        .connect_neighbor(pane, self.session, tab, neighbor)
+                    endpoint
+                        .connect_neighbor(pane, session, tab, neighbor)
                         .await
                 }
                 Destination::PreviousRun(run) => {
-                    self.endpoint
-                        .connect_in_tab(pane, self.session, tab, Some(run))
-                        .await
+                    endpoint.connect_in_tab(pane, session, tab, Some(run)).await
                 }
             }
         };
-        tokio::pin!(connect);
+        Ok(match self.wait_disconnected(connect).await? {
+            DisconnectedWait::Done(result) => connection_attempt(result),
+            DisconnectedWait::Interrupted(exit) => ConnectionAttempt::Interrupted(exit),
+        })
+    }
+
+    async fn wait_disconnected<T>(
+        &mut self,
+        effect: impl Future<Output = T>,
+    ) -> Result<DisconnectedWait<T>, Error> {
+        tokio::pin!(effect);
         let mut other_first = false;
         loop {
             tokio::select! {
                 biased;
-                _ = self.stop.wait() => return Ok(ConnectionAttempt::Interrupted(Exit::Signal)),
+                _ = self.stop.wait() => return Ok(DisconnectedWait::Interrupted(Exit::Signal)),
                 key = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_ref(), other_first) => {
                     if let Some(LocalAction::Quit) = key?.dispatch(self.input.as_mut()) {
-                        return Ok(ConnectionAttempt::Interrupted(Exit::Quit));
+                        return Ok(DisconnectedWait::Interrupted(Exit::Quit));
                     }
                     other_first = true;
                 }
-                result = &mut connect => return Ok(match result {
-                    Ok(connection) => ConnectionAttempt::Connected(connection),
-                    Err(error) => ConnectionAttempt::Failed(error),
-                }),
+                result = &mut effect => return Ok(DisconnectedWait::Done(result)),
             }
         }
+    }
+}
+
+fn connection_attempt(result: Result<Connection, connection::Error>) -> ConnectionAttempt {
+    match result {
+        Ok(connection) => ConnectionAttempt::Connected(connection),
+        Err(error) => ConnectionAttempt::Failed(error),
     }
 }
 
@@ -372,7 +439,7 @@ struct Controls<'a> {
 }
 
 enum Event {
-    Socket(IncomingFrame),
+    Socket(Result<IncomingFrame, connection::Error>),
     Outer(Outer),
     Resize,
     KeepAlive,
@@ -481,7 +548,7 @@ impl Viewer<'_> {
                         Some(frame) => Ok(IncomingFrame::Terminal(frame)),
                         None => self.controls.reader.next_frame().await,
                     }
-                } => Event::Socket(message?),
+                } => Event::Socket(message),
                 result = async {
                     match clipboard.as_mut() {
                         Some(job) => (&mut job.work).await.unwrap_or(Err(UploadError::Failed)),
@@ -495,7 +562,21 @@ impl Viewer<'_> {
             };
             other_first = matches!(event, Event::Outer(_));
             match event {
-                Event::Socket(IncomingFrame::Terminal(frame)) => {
+                Event::Socket(Err(connection::Error::Transport))
+                    if !*self.waiting_for_first
+                        && projection.current().is_some()
+                        && !projection.has_pending()
+                        && clipboard.is_none()
+                        && self
+                            .controls
+                            .input
+                            .as_deref()
+                            .is_none_or(Interactive::input_idle) =>
+                {
+                    return Ok(Outcome::Reconnect(self.controls.reader.navigation.scope));
+                }
+                Event::Socket(Err(error)) => return Err(error.into()),
+                Event::Socket(Ok(IncomingFrame::Terminal(frame))) => {
                     check_deadline(deadline)?;
                     let already_pending = projection.has_pending();
                     let Some(snapshot) = projection.receive(frame.as_bytes())? else {
@@ -562,7 +643,9 @@ impl Viewer<'_> {
                         input.ready(snapshot.input_modes(), pending);
                     }
                 }
-                Event::Socket(IncomingFrame::Reply(text)) => self.controls.accept_reply(&text)?,
+                Event::Socket(Ok(IncomingFrame::Reply(text))) => {
+                    self.controls.accept_reply(&text)?
+                }
                 Event::Outer(event) => {
                     if let Some(outcome) = self.controls.handle_outer(event) {
                         return Ok(outcome);

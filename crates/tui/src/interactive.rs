@@ -70,6 +70,10 @@ impl Interactive {
         self.modes.is_some()
     }
 
+    pub(crate) fn input_idle(&self) -> bool {
+        self.bytes == 0
+    }
+
     pub(crate) fn begin_switch(&mut self) {
         self.decoder.discard_input();
         self.modes = None;
