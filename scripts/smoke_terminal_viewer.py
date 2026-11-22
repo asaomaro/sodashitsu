@@ -595,8 +595,10 @@ def main(soda):
                 if mode == "fixed-cursor":
                     assert b"\x1b[?25h" not in terminal.data[baseline:end]
                     assert b"\x1b[?25l" not in terminal.data[baseline:end]
-                failed = mode in ("logout", "fragment-cut", "late-commit")
-                terminal.until(b"VIEWER_STATUS_1" if failed else b"VIEWER_STATUS_0", end)
+                status = 3 if mode == "logout" else 1 if mode in ("fragment-cut", "late-commit") else 0
+                terminal.until(f"VIEWER_STATUS_{status}".encode(), end)
+                if mode == "logout":
+                    assert b"authentication rejected" in terminal.data[end:]
                 if mode in ("fragment-cut", "late-commit"):
                     assert gate.marker.encode() not in terminal.data and not tap.acked(gate)
                 assert termios.tcgetattr(terminal.fd) == before_attrs
