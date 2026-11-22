@@ -241,6 +241,11 @@ pub(super) struct State {
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
     #[cfg(target_os = "linux")]
+    summary_ids: Vec<(
+        crate::runtime::agent_summary::record::Key,
+        std::sync::Weak<RunSendGate>,
+    )>,
+    #[cfg(target_os = "linux")]
     pub(super) notice_changes: NoticeChanges,
     #[cfg(target_os = "linux")]
     preview: super::preview::Registry,
@@ -308,6 +313,8 @@ impl State {
             clients: clients.clone(),
             agents,
             slots,
+            #[cfg(target_os = "linux")]
+            summary_ids: Vec::new(),
             #[cfg(target_os = "linux")]
             notice_changes,
             #[cfg(target_os = "linux")]
@@ -809,6 +816,41 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
             #[cfg(target_os = "linux")]
+            Job::SummaryIdWatch(key, reply) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.watch_summary_id(key));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::SummarySpawn {
+                mut command,
+                dedicated,
+                authority,
+                waiting,
+                deadline,
+                reply,
+            } => {
+                let result = authority
+                    .publish(|| {
+                        if waiting.has_changed().is_err() || std::time::Instant::now() >= deadline {
+                            return Err(Error::Closed);
+                        }
+                        if let Some(key) = dedicated.as_ref() {
+                            self.check_summary_id(key)?;
+                        }
+                        let started = std::time::Instant::now();
+                        if started >= deadline || waiting.has_changed().is_err() {
+                            return Err(Error::Closed);
+                        }
+                        command
+                            .spawn()
+                            .map(|child| (child, started))
+                            .map_err(|_| Error::SpawnFailed)
+                    })
+                    .and_then(|result| result);
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
             Job::Notification(job) => self.notification_lookup(job),
             #[cfg(target_os = "linux")]
             Job::LiveNotices(job) => self.live_notice_lookup(job),
@@ -943,6 +985,18 @@ impl State {
     }
     #[cfg(target_os = "linux")]
     fn invoke(&mut self, request: pane_invocation::Request) -> Reply {
+        let pending_summary = match &request.operation {
+            pane_invocation::Operation::AgentReport(agent_report::Event::Start {
+                engine,
+                session,
+                ..
+            }) => self.summary_ids.iter().find_map(|(candidate, gate)| {
+                (candidate.engine == *engine && candidate.session == *session)
+                    .then(|| gate.upgrade())
+                    .flatten()
+            }),
+            _ => None,
+        };
         let slot = match self.invocation_slot(&request) {
             Ok(slot) => slot,
             Err(error) => return Reply::Rejected(error),
@@ -968,6 +1022,9 @@ impl State {
                 Reply::Rejected(Failure::InvalidRequest)
             }
             pane_invocation::Operation::AgentReport(event) => {
+                if let Some(gate) = pending_summary {
+                    gate.close();
+                }
                 let changes_parent = slot.report.changes_parent(&event);
                 let sees_waiting = matches!(
                     event,
@@ -1163,6 +1220,36 @@ impl State {
                     ),
                 })
             })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn watch_summary_id(
+        &mut self,
+        key: crate::runtime::agent_summary::record::Key,
+    ) -> Result<Arc<RunSendGate>> {
+        self.check_summary_id(&key)?;
+        self.summary_ids
+            .retain(|(_, gate)| gate.strong_count() != 0);
+        if self.summary_ids.iter().any(|(pending, _)| *pending == key) {
+            return Err(Error::Busy);
+        }
+        let gate = Arc::new(RunSendGate::default());
+        self.summary_ids.push((key, Arc::downgrade(&gate)));
+        Ok(gate)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn check_summary_id(&self, key: &crate::runtime::agent_summary::record::Key) -> Result<()> {
+        if self.slots.values().any(|slot| {
+            slot.run_id.is_some_and(|run| slot.active_run(run))
+                && matches!(slot.report.parent(), agent_report::State::Reported {
+                    engine: agent_report::ReportedEngine::Core(engine), session, ..
+                } if *engine == key.engine && *session == key.session)
+        }) {
+            Err(Error::InvalidInput)
+        } else {
+            Ok(())
+        }
     }
 
     #[cfg(target_os = "linux")]

@@ -154,6 +154,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentUsage,
     #[cfg(target_os = "linux")]
+    AgentSummary,
+    #[cfg(target_os = "linux")]
+    AgentSummaryCached,
+    #[cfg(target_os = "linux")]
     AgentSessions,
     #[cfg(target_os = "linux")]
     AgentResume,
@@ -1233,6 +1237,8 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
                     #[cfg(target_os = "linux")]
+                    Method::AgentSummary | Method::AgentSummaryCached => 2048,
+                    #[cfg(target_os = "linux")]
                     Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
                         transfer::REQUEST_BYTES
                     }
@@ -1420,7 +1426,10 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::AgentConversation | Method::AgentUsage
+                    Method::AgentConversation
+                        | Method::AgentUsage
+                        | Method::AgentSummary
+                        | Method::AgentSummaryCached
                 ) {
                     match conversation::start(request, &conversation, &shared, &lease) {
                         Ok(pending) => conversation = Some(pending),

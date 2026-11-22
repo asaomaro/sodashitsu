@@ -26,9 +26,8 @@ impl Fixture {
         });
         let source = root.path().join("original-codex");
         fs::create_dir(&source).unwrap();
-        let mut exec = Executor::new(root.path(), root.path().to_path_buf());
-        exec.programs = Some(programs);
-        exec.fixture_codex_source = Some(source.clone());
+        let exec = Executor::new(root.path(), root.path().to_path_buf());
+        exec.fixture_programs(programs, source.clone());
         let fixture = Self {
             root,
             exec: Arc::new(exec),
@@ -74,7 +73,13 @@ impl Fixture {
                 &settings,
                 resume.as_ref(),
                 FIXTURE_TEXT.as_bytes(),
-                |command| command.spawn().map_err(|_| Failure::Spawn),
+                |mut command, _| {
+                    let started = Instant::now();
+                    command
+                        .spawn()
+                        .map(|child| (child, started))
+                        .map_err(|_| Failure::Spawn)
+                },
             ))
         })
         .unwrap()
@@ -337,7 +342,7 @@ async fn summary_runner_strips_inherited_pane_environment_from_both_real_childre
 async fn summary_runner_keeps_only_the_end_of_real_standard_error() {
     let fixture = Fixture::new();
     fixture.mode("denied");
-    let program = fixture.exec.programs.as_ref().unwrap()[0].clone();
+    let program = fixture.root.path().join("claude");
     let pool = OperationPool::new();
     let operation = pool
         .start(WAIT, move |context| {
@@ -345,9 +350,11 @@ async fn summary_runner_keeps_only_the_end_of_real_standard_error() {
                 context,
                 Command::new(program),
                 process::sealed_input(b"").unwrap(),
-                |command| {
+                |mut command| {
+                    let started = Instant::now();
                     command
                         .spawn()
+                        .map(|child| (child, started))
                         .map_err(|_| process::Failure::Start(Failure::Spawn))
                 },
             ))

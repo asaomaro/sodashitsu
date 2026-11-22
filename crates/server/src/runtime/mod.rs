@@ -409,7 +409,7 @@ impl Server {
         let shared = Arc::new(Shared {
             agents,
             #[cfg(target_os = "linux")]
-            agent_summaries: Arc::default(),
+            agent_summaries: agent_summary::Service::new(files.directory())?,
             #[cfg(target_os = "linux")]
             agent_usage,
             #[cfg(target_os = "linux")]

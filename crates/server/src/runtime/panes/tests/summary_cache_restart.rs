@@ -121,7 +121,7 @@ async fn summary_cache_restart_reuses_only_the_same_reported_claude_and_codex_re
         assert_ne!(f.run, original.run_id());
         let current = Location::new(f.workspace, f.pane, f.run).unwrap();
         announce(&f, engine, id).await;
-        let Plan::Cached(Some(restored)) = shared
+        let Plan::Cached(restored) = shared
             .agent_summaries
             .prepare(shared.clone(), &lease, current, Mode::Cached)
             .await
@@ -138,7 +138,7 @@ async fn summary_cache_restart_reuses_only_the_same_reported_claude_and_codex_re
                 .prepare(shared.clone(), &lease, current, Mode::Cached)
                 .await
                 .unwrap(),
-            Plan::Cached(None)
+            Plan::Missing(_)
         ));
         assert!(restored.publish(|| ()).is_err());
         drop(lease);

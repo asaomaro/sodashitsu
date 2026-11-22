@@ -22,6 +22,7 @@ use std::{
 pub(super) enum Subject {
     Run,
     AgentReport,
+    AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
     Notice(Weak<RunSendGate>),
     PreviewViewer(ManagedPreviewViewer),
     PreviewHelper(PreviewHelperProof),
@@ -54,6 +55,9 @@ impl Authority {
             Subject::AgentReport => {
                 self.scope
                     .publish_report(&self.connection, self.actor.as_ref(), effect)
+            }
+            Subject::AgentSummary(authority) => {
+                authority.publish(effect).map_err(agents::runtime)?
             }
             Subject::PreviewViewer(viewer) => viewer.publish_remote(
                 &self.connection,

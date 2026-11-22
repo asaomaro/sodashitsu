@@ -12,7 +12,7 @@
       依存: なし
       AC: AC2
       型付き（エンジン、ID）を上限300件・64KiBで保存し、稼働中IDを保って古いものから除く。既に検証されたClaude UUIDとCodexイベントの固定IDを部品へ与え、エンジンを含めた完全一致で再開を許可する。元会話・他の現在作業・別エンジン・未発行・同じ専用IDの同時利用を個別に拒否する。置換前失敗で旧台帳を維持し、同じ実状態ディレクトリの再起動後に同じ固定IDを採用する。実CLIの起動件数と、要約保存に失敗してIDを公開しない応答はT3で確認する。
-- [ ] T3 · 既存の要約JobでCLIを所有し、通常の管理WSへ公開する。
+- [x] T3 · 既存の要約JobでCLIを所有し、通常の管理WSへ公開する。
       対象: `crates/protocol/src` の要約ワイヤ、`crates/server/src/runtime/{agent_summary/jobs.rs,ws.rs,ws/conversation.rs}` / 調査 F1、F3、F4
       依存: T1, T2
       AC: AC1, AC2, AC3

@@ -82,7 +82,7 @@ async fn summary_cache_service_reuses_only_matching_cursor_and_checkpoints_a_fil
     let (f, source, lease, target) = fixture().await;
     assert!(matches!(
         plan(&f, &lease, target, Mode::Cached).await,
-        Plan::Cached(None)
+        Plan::Missing(_)
     ));
     let input = generate(plan(&f, &lease, target, Mode::Update(settings())).await);
     assert_eq!(input.snapshot.messages.len(), 2);
@@ -91,14 +91,13 @@ async fn summary_cache_service_reuses_only_matching_cursor_and_checkpoints_a_fil
     let first = input.complete("保存した要約".to_owned()).await.unwrap();
     assert!(!first.stale && first.publish(|| ()).is_ok());
     assert_eq!(first.record.text, "保存した要約");
-    let Plan::Cached(Some(same)) = plan(&f, &lease, target, Mode::Update(settings())).await else {
+    let Plan::Cached(same) = plan(&f, &lease, target, Mode::Update(settings())).await else {
         panic!("no cache reuse")
     };
     assert_eq!(first.record, same.record);
 
     append(&source, "{}\n");
-    let Plan::Cached(Some(advanced)) = plan(&f, &lease, target, Mode::Update(settings())).await
-    else {
+    let Plan::Cached(advanced) = plan(&f, &lease, target, Mode::Update(settings())).await else {
         panic!("filtered append unexpectedly needs a model")
     };
     assert_eq!(advanced.record.text, first.record.text);
@@ -159,7 +158,7 @@ async fn summary_cache_service_rechecks_the_actual_record_before_replacing_saved
     );
     assert!(matches!(
         plan(&f, &lease, target, Mode::Cached).await,
-        Plan::Cached(None)
+        Plan::Missing(_)
     ));
     let new = generate(plan(&f, &lease, target, Mode::Update(settings())).await);
     assert_eq!(new.snapshot.start.offset(), 0);
@@ -442,13 +441,12 @@ async fn summary_cache_cancelled_prepare_keeps_the_previous_filtered_checkpoint(
     })
     .await
     .unwrap();
-    let Plan::Cached(Some(cached)) = cached else {
+    let Plan::Cached(cached) = cached else {
         panic!("old cache was lost")
     };
     assert_eq!(cached.record, initial.record);
     assert!(cached.stale);
-    let Plan::Cached(Some(updated)) = plan(&f, &lease, target, Mode::Update(settings())).await
-    else {
+    let Plan::Cached(updated) = plan(&f, &lease, target, Mode::Update(settings())).await else {
         panic!("filtered append needs no generation")
     };
     assert_eq!(updated.record.text, initial.record.text);
@@ -501,7 +499,7 @@ async fn summary_cache_log_replaced_after_save_cannot_publish_old_summary() {
     );
     assert!(matches!(
         plan(&f, &lease, target, Mode::Cached).await,
-        Plan::Cached(None)
+        Plan::Missing(_)
     ));
     drop(lease);
     f.finish().await;
@@ -541,7 +539,7 @@ async fn summary_cache_cancelled_at_commit_admission_preserves_even_a_finished_g
     })
     .await
     .unwrap();
-    let Plan::Cached(Some(cached)) = cached else {
+    let Plan::Cached(cached) = cached else {
         panic!("old cache was lost")
     };
     assert_eq!(cached.record, initial.record);
@@ -596,7 +594,7 @@ async fn summary_cache_shared_read_capacity_after_replacement_returns_unknown_ou
     tokio::time::timeout(WAIT, shared.agent_usage.wait_for_read_capacity())
         .await
         .unwrap();
-    let Plan::Cached(Some(saved)) = plan(&f, &lease, target, Mode::Cached).await else {
+    let Plan::Cached(saved) = plan(&f, &lease, target, Mode::Cached).await else {
         panic!("cache already replaced")
     };
     assert_eq!(saved.record.text, "保存済みの要約");
@@ -636,6 +634,267 @@ async fn summary_cache_state_directory_replaced_during_source_check_rejects_comm
     assert!(matches!(outcome, Err(Error::Persistence)));
     assert_eq!(moved_bytes, original);
     assert!(!new_has_record);
+    drop(lease);
+    f.finish().await;
+}
+
+fn install_runner_fixture(f: &AgentHttpFixture) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture_dir = f.root.join("summary-bin");
+    fs::create_dir(&fixture_dir).unwrap();
+    let programs = ["claude", "codex"].map(|name| {
+        let path = fixture_dir.join(name);
+        fs::write(
+            &path,
+            include_str!("../../agent_summary/executor/fixture.py"),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    });
+    let original = f.root.join("original-codex");
+    fs::create_dir(&original).unwrap();
+    f.server
+        .shared
+        .agent_summaries
+        .fixture_programs(programs, original);
+    fs::write(fixture_dir.join("mode"), "normal").unwrap();
+
+    fixture_dir
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_preserves_cache_and_requires_a_current_issued_id() {
+    use super::pane_question_ws::Socket;
+
+    let (f, source, lease, _) = fixture().await;
+    let fixture_dir = install_runner_fixture(&f);
+
+    let mut summary = Socket::open(&f, &f.cookie).await;
+    let mut sibling = Socket::open(&f, &f.cookie).await;
+    let target = json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "kind":"claude","session_id":A_SESSION,
+    });
+    let generate = "agent_summary";
+    let cached = "agent_summary_cached";
+    let mut request = target.clone();
+    request["settings"] = json!({"kind":"claude","model":"fixture-model","effort":"medium"});
+    let child_log = || {
+        fs::read_to_string(fixture_dir.join("invocations"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        summary.call(cached, Some(target.clone())).await["result"],
+        json!({"summary":null})
+    );
+    for (field, value, error) in [
+        ("run_id", json!(Uuid::from_u128(91)), "agent_changed"),
+        ("session_id", json!("other-source"), "agent_changed"),
+        ("extra", json!("private/path"), "invalid_request"),
+    ] {
+        let mut other = request.clone();
+        other[field] = value;
+        let denied = summary.call(generate, Some(other)).await;
+        assert_eq!(denied["error"]["code"], error, "{denied}");
+    }
+    let mut unknown = request.clone();
+    unknown["settings"]["session_id"] = json!(Uuid::from_u128(92));
+    let denied = summary.call(generate, Some(unknown)).await;
+    assert_eq!(denied["error"]["code"], "invalid_request", "{denied}");
+    assert!(child_log().is_empty());
+
+    let first = summary.call(generate, Some(request.clone())).await;
+    let first = first
+        .get("result")
+        .unwrap_or_else(|| panic!("generation failed: {first}"));
+    assert_eq!(first["text"], "要約結果");
+    assert_eq!(first["source_session_id"], A_SESSION);
+    assert_eq!(first["model"], "fixture-model");
+    assert_eq!(first["effort"], "medium");
+    assert!(first["updated_at_ms"].as_u64().unwrap() > 0);
+    let dedicated = first["session_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    let seen = child_log();
+    assert_eq!(seen.len(), 1);
+    let prompt = |index: usize| -> Value {
+        let rows = child_log();
+        serde_json::from_str(
+            rows[index]["prompt"]
+                .as_str()
+                .unwrap()
+                .split_once('\n')
+                .unwrap()
+                .1,
+        )
+        .unwrap()
+    };
+    assert_eq!(prompt(0)["previousSummary"], Value::Null);
+    assert_eq!(
+        prompt(0)["additionalConversation"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        summary.call(generate, Some(request.clone())).await["result"],
+        *first
+    );
+    append(&source, "{}\n");
+    assert_eq!(
+        summary.call(generate, Some(request.clone())).await["result"],
+        *first
+    );
+    assert_eq!(child_log().len(), 1);
+    append(&source, &row("user", "更新内容"));
+    let update = summary.call(generate, Some(request.clone())).await;
+    assert_eq!(update["result"]["text"], "要約結果", "{update}");
+    assert_eq!(child_log().len(), 2);
+    let delta = prompt(1);
+    assert_eq!(delta["previousSummary"], "要約結果");
+    assert_eq!(delta["additionalConversation"].as_array().unwrap().len(), 1);
+    assert_eq!(delta["additionalConversation"][0]["text"], "更新内容");
+
+    let mut resume = request.clone();
+    resume["settings"]["session_id"] = json!(dedicated);
+    let resumed = summary.call(generate, Some(resume)).await;
+    assert_eq!(
+        resumed["result"]["session_id"],
+        json!(dedicated),
+        "{resumed}"
+    );
+    let seen = child_log();
+    assert_eq!(seen.len(), 3);
+    let args = seen[2]["args"].as_array().unwrap();
+    let resume_flag = args.iter().position(|arg| arg == "--resume").unwrap();
+    assert_eq!(args[resume_flag + 1], json!(dedicated));
+    assert_eq!(prompt(2)["previousSummary"], Value::Null);
+    assert_eq!(
+        prompt(2)["additionalConversation"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        summary.call(cached, Some(target.clone())).await["result"]["summary"],
+        resumed["result"]
+    );
+    let conversation = sibling.call("agent_conversation", Some(target)).await;
+    assert_eq!(
+        conversation["result"]["messages"].as_array().unwrap().len(),
+        3
+    );
+    assert_eq!(
+        sibling.call("ping", None).await["result"],
+        json!({"pong":true})
+    );
+    drop(summary);
+    drop(sibling);
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_rejects_live_codex_id_before_issue() {
+    use super::pane_question_ws::Socket;
+
+    let (f, _, lease, _) = fixture().await;
+    let fixture_dir = install_runner_fixture(&f);
+    let other = another_source(&f, "second-summary-source").await;
+    let conflicting = "dc1970d1-611e-4e63-8ef3-a9bd536788fc";
+    report(&f, other.pane_id(), Engine::Codex, conflicting).await;
+    let mut peer = Socket::open(&f, &f.cookie).await;
+    let request = json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "kind":"claude","session_id":A_SESSION,
+        "settings":{"kind":"codex","model":"GPT-5.Fixture","effort":"medium"},
+    });
+    let rejected = peer.call("agent_summary", Some(request.clone())).await;
+    assert_eq!(rejected["error"]["code"], "invalid_request", "{rejected}");
+    assert!(rejected.get("result").is_none());
+    let rows = fs::read_to_string(fixture_dir.join("invocations")).unwrap();
+    assert_eq!(rows.lines().count(), 1);
+    let registry = fs::read_to_string(f.config.state_dir.join("summary-session-registry.json"))
+        .unwrap_or_default();
+    assert!(!registry.contains(conflicting));
+
+    drop(peer);
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_reports_unknown_cache_save_without_publishing() {
+    use super::pane_question_ws::Socket;
+
+    let (f, _, lease, _) = fixture().await;
+    install_runner_fixture(&f);
+    let mut peer = Socket::open(&f, &f.cookie).await;
+    let request = json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "kind":"claude","session_id":A_SESSION,
+        "settings":{"kind":"claude","model":"","effort":""},
+    });
+    f.server.shared.files.fail_next_summary_after_replace();
+    let unknown = peer.call("agent_summary", Some(request)).await;
+    assert_eq!(
+        unknown["error"],
+        json!({"code":"outcome_unknown"}),
+        "{unknown}"
+    );
+    assert!(unknown.get("result").is_none());
+    assert!(!unknown.to_string().contains("要約結果"));
+    assert_eq!(
+        peer.call("ping", None).await["result"],
+        json!({"pong":true})
+    );
+    drop(peer);
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_rechecks_codex_id_at_physical_issue() {
+    use super::pane_question_ws::Socket;
+    use crate::runtime::agent_summary::Point;
+    use std::time::Duration;
+
+    let (f, _, lease, _) = fixture().await;
+    install_runner_fixture(&f);
+    let other = another_source(&f, "other-work-before-issue").await;
+    let (staged, release) = f.server.shared.agent_summaries.pause(Point::BeforeIssue);
+    let mut peer = Socket::open(&f, &f.cookie).await;
+    let request = json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,
+        "kind":"claude","session_id":A_SESSION,
+        "settings":{"kind":"codex","model":"GPT-5.Fixture","effort":"medium"},
+    });
+    let pending = peer.send_call("agent_summary", Some(request)).await;
+    tokio::time::timeout(Duration::from_secs(3), staged)
+        .await
+        .unwrap()
+        .unwrap();
+    let conflicting = "dc1970d1-611e-4e63-8ef3-a9bd536788fc";
+    report(&f, other.pane_id(), Engine::Codex, conflicting).await;
+    release.send(()).unwrap();
+    let denied = peer.reply(pending).await;
+    assert_eq!(denied["error"]["code"], "invalid_request", "{denied}");
+    assert!(denied.get("result").is_none());
+    assert!(
+        !fs::read_to_string(f.config.state_dir.join("summary-session-registry.json"))
+            .unwrap_or_default()
+            .contains(conflicting)
+    );
+    drop(peer);
     drop(lease);
     f.finish().await;
 }

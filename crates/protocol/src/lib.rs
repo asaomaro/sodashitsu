@@ -175,6 +175,9 @@ pub mod agent_conversation;
 pub mod agent_history;
 #[cfg(feature = "json")]
 pub mod agent_report;
+
+#[cfg(feature = "json")]
+pub mod agent_summary;
 #[cfg(feature = "json")]
 pub mod agent_transfer;
 #[cfg(feature = "json")]

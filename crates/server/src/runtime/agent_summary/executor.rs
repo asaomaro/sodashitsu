@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(super) const TIMEOUT: Duration = Duration::from_secs(120);
@@ -50,9 +50,13 @@ pub(super) struct Executor {
     configuration_io: OperationPool,
     work_root: PathBuf,
     #[cfg(test)]
-    programs: Option<[PathBuf; 2]>,
-    #[cfg(test)]
-    fixture_codex_source: Option<PathBuf>,
+    fixture: std::sync::Mutex<Option<Fixture>>,
+}
+
+#[cfg(test)]
+struct Fixture {
+    programs: [PathBuf; 2],
+    codex_source: PathBuf,
 }
 
 pub(super) struct Output {
@@ -68,9 +72,7 @@ impl Executor {
             configuration_io: OperationPool::new(),
             work_root,
             #[cfg(test)]
-            programs: None,
-            #[cfg(test)]
-            fixture_codex_source: None,
+            fixture: std::sync::Mutex::default(),
         }
     }
 
@@ -102,7 +104,7 @@ impl Executor {
         settings: &Settings,
         resume: Option<&SessionId>,
         prompt: &[u8],
-        spawn: impl FnOnce(&mut Command) -> Result<Child, Failure>,
+        spawn: impl FnOnce(Command, Option<&SessionId>) -> Result<(Child, Instant), Failure>,
     ) -> Result<Output, Failure> {
         if resume.is_some_and(|id| !super::sessions::valid_dedicated_id(settings.engine, id)) {
             return Err(Failure::Invalid);
@@ -142,7 +144,7 @@ impl Executor {
         };
         let input = process::sealed_input(prompt).map_err(process_failure)?;
         let captured = process::capture(context, command, input, |command| {
-            spawn(command).map_err(process::Failure::Start)
+            spawn(command, expected.as_ref()).map_err(process::Failure::Start)
         })
         .map_err(process_failure)?;
         if !captured.status.success() {
@@ -155,14 +157,22 @@ impl Executor {
         if expected.is_some_and(|id| id != output.session_id) || output.text.trim().is_empty() {
             return Err(Failure::Failed);
         }
-        context.ensure_live().map_err(Failure::context)?;
+        process::ensure_running(context, captured.deadline).map_err(process_failure)?;
         Ok(output)
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_programs(&self, programs: [PathBuf; 2], codex_source: PathBuf) {
+        *self.fixture.lock().unwrap() = Some(Fixture {
+            programs,
+            codex_source,
+        });
     }
 
     fn codex_source(&self) -> Option<PathBuf> {
         #[cfg(test)]
-        if let Some(source) = &self.fixture_codex_source {
-            return Some(source.clone());
+        if let Some(fixture) = self.fixture.lock().unwrap().as_ref() {
+            return Some(fixture.codex_source.clone());
         }
         std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
@@ -171,8 +181,8 @@ impl Executor {
 
     fn command(&self, engine: Engine) -> Command {
         #[cfg(test)]
-        if let Some(programs) = &self.programs {
-            return Command::new(&programs[usize::from(engine == Engine::Codex)]);
+        if let Some(fixture) = self.fixture.lock().unwrap().as_ref() {
+            return Command::new(&fixture.programs[usize::from(engine == Engine::Codex)]);
         }
         Command::new(engine.as_str())
     }

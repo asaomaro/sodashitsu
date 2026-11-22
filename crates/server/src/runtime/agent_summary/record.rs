@@ -48,6 +48,10 @@ pub(in crate::runtime) struct Settings {
 }
 
 impl Settings {
+    pub(in crate::runtime) fn normalized(&self) -> Result<Self> {
+        super::executor::normalized(self).map_err(|_| Error::InvalidInput)
+    }
+
     pub(super) fn valid(&self) -> bool {
         let mut model = self.model.bytes();
         self.model.len() <= 200
@@ -59,6 +63,12 @@ impl Settings {
 }
 
 #[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct Execution {
+    pub session: SessionId,
+    pub created_at: u64,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(in crate::runtime) struct Record {
     pub key: Key,
     pub settings: Settings,
@@ -66,6 +76,7 @@ pub(in crate::runtime) struct Record {
     pub cursor: Cursor,
     pub observed_size: u64,
     pub history_incomplete: bool,
+    pub execution: Option<Execution>,
 }
 
 impl fmt::Debug for Record {
@@ -87,6 +98,8 @@ struct Raw {
     cursor: Cursor,
     observed_size: u64,
     history_incomplete: bool,
+    session_id: serde_json::Value,
+    updated_at_ms: serde_json::Value,
 }
 
 #[cfg(test)]
@@ -106,6 +119,10 @@ impl Record {
             && self.text.len() <= TEXT_LIMIT
             && self.observed_size <= FILE_BYTES
             && self.cursor.offset() <= self.observed_size
+            && self.execution.as_ref().is_none_or(|execution| {
+                execution.created_at != 0
+                    && super::sessions::valid_dedicated_id(self.settings.engine, &execution.session)
+            })
     }
 
     pub(in crate::runtime) fn encode(&self) -> Result<String> {
@@ -124,6 +141,8 @@ impl Record {
                 "cursor": self.cursor,
                 "observed_size": self.observed_size,
                 "history_incomplete": self.history_incomplete,
+                "session_id": self.execution.as_ref().map(|execution| execution.session.as_str()),
+                "updated_at_ms": self.execution.as_ref().map(|execution| execution.created_at),
             }),
             LIMITS,
         )
@@ -139,10 +158,21 @@ impl Record {
         {
             return Err(Error::InvalidState);
         }
+        let engine = Engine::parse(&raw.summary_kind).ok_or(Error::InvalidState)?;
+        let execution = match (raw.session_id, raw.updated_at_ms) {
+            (serde_json::Value::Null, serde_json::Value::Null) => None,
+            (serde_json::Value::String(session), serde_json::Value::Number(created_at)) => {
+                Some(Execution {
+                    session: SessionId::parse(&session).ok_or(Error::InvalidState)?,
+                    created_at: created_at.as_u64().ok_or(Error::InvalidState)?,
+                })
+            }
+            _ => return Err(Error::InvalidState),
+        };
         let result = Self {
             key: key.clone(),
             settings: Settings {
-                engine: Engine::parse(&raw.summary_kind).ok_or(Error::InvalidState)?,
+                engine,
                 model: raw.model,
                 effort: raw.effort,
             },
@@ -151,6 +181,7 @@ impl Record {
                 .ok_or(Error::InvalidState)?,
             observed_size: raw.observed_size,
             history_incomplete: raw.history_incomplete,
+            execution,
         };
         result.valid().then_some(result).ok_or(Error::InvalidState)
     }

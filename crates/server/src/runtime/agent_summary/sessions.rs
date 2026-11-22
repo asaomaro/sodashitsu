@@ -158,16 +158,27 @@ impl Sessions {
         })
     }
 
+    #[cfg(test)]
     pub(super) async fn record(
         &self,
         files: &StateFiles,
         issued: Key,
         admit: impl FnOnce() -> Result<()> + Send + 'static,
     ) -> Result<()> {
+        self.record_current(files, issued, None, admit).await
+    }
+
+    pub(super) async fn record_current(
+        &self,
+        files: &StateFiles,
+        issued: Key,
+        idle: Option<Arc<crate::runtime::lifecycle::RunSendGate>>,
+        admit: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<()> {
         let changes = self.changes.clone().lock_owned().await;
         let active = self.active.lock().map_err(|_| Error::Internal)?.clone();
         files
-            .record_summary_session(issued, active, changes, admit)
+            .record_summary_session(issued, active, changes, idle, admit)
             .await
     }
 }

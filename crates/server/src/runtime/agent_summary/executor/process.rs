@@ -12,7 +12,7 @@ use std::{
     io::{self, Read, Seek, Write},
     os::{fd::AsFd, unix::process::CommandExt},
     process::{Command, ExitStatus, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const TICK: u16 = 20;
@@ -33,6 +33,7 @@ pub(super) struct Captured {
     pub stdout: Vec<u8>,
     pub diagnostic: Vec<u8>,
     pub status: ExitStatus,
+    pub deadline: Instant,
 }
 
 pub(super) fn sealed_input(text: &[u8]) -> Result<Stdio, Failure> {
@@ -64,7 +65,7 @@ pub(super) fn capture(
     context: &Context,
     mut command: Command,
     input: Stdio,
-    spawn: impl FnOnce(&mut Command) -> Result<std::process::Child, Failure>,
+    spawn: impl FnOnce(Command) -> Result<(std::process::Child, Instant), Failure>,
 ) -> Result<Captured, Failure> {
     command
         .stdin(input)
@@ -72,22 +73,37 @@ pub(super) fn capture(
         .stderr(Stdio::piped())
         .process_group(0);
     context.ensure_live().map_err(Failure::Context)?;
-    let mut group = ChildGroup::new(spawn(&mut command)?);
-    let output = read_pipes(context, &mut group);
+    let (child, started) = spawn(command)?;
+    let deadline = started + super::TIMEOUT;
+    let mut group = ChildGroup::new(child);
+    let output = read_pipes(context, &mut group, deadline);
     let status = group
         .finish_after_group(wait_for_group)
         .map_err(|_| Failure::Io);
     let (stdout, diagnostic) = output?;
     let status = status?;
-    context.ensure_live().map_err(Failure::Context)?;
+    ensure_running(context, deadline)?;
     Ok(Captured {
         stdout,
         diagnostic,
         status,
+        deadline,
     })
 }
 
-fn read_pipes(context: &Context, group: &mut ChildGroup) -> Result<(Vec<u8>, Vec<u8>), Failure> {
+pub(super) fn ensure_running(context: &Context, deadline: Instant) -> Result<(), Failure> {
+    context.ensure_live().map_err(Failure::Context)?;
+    if Instant::now() >= deadline {
+        return Err(Failure::Start(super::Failure::TimedOut));
+    }
+    Ok(())
+}
+
+fn read_pipes(
+    context: &Context,
+    group: &mut ChildGroup,
+    deadline: Instant,
+) -> Result<(Vec<u8>, Vec<u8>), Failure> {
     let mut out = group.take_stdout().ok_or(Failure::Io)?;
     let mut err = group.take_stderr().ok_or(Failure::Io)?;
     for fd in [out.as_fd(), err.as_fd()] {
@@ -100,7 +116,7 @@ fn read_pipes(context: &Context, group: &mut ChildGroup) -> Result<(Vec<u8>, Vec
     let mut exited = false;
     let mut bytes = [0; 8192];
     while !exited || out_open || err_open {
-        context.ensure_live().map_err(Failure::Context)?;
+        ensure_running(context, deadline)?;
         if !exited && group.exited().map_err(|_| Failure::Io)? {
             exited = true;
             group.terminate().map_err(|_| Failure::Io)?;

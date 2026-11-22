@@ -1,29 +1,106 @@
 //! A live WebSocket reads the current pane conversation or its numeric usage.
 use super::*;
 use crate::runtime::{
-    agent_usage,
+    Error as RuntimeError, agent_summary, agent_usage,
     agents::{self, Failure},
     bridge::realm::{Actor, WeakActor},
+    caller::CallerGrant,
     lifecycle::ConnectionGrant,
     panes::BindingScope,
 };
+use serde_json::Value;
 use sodashitsu_agent_observation::Request as PaneRequest;
-use sodashitsu_protocol::agent_conversation::Request as ReadRequest;
+use sodashitsu_protocol::{
+    agent_conversation::Request as ReadRequest,
+    agent_report::SessionId,
+    agent_summary as wire_summary,
+    json::{self as wire, Limits},
+};
 use tokio::sync::oneshot;
 
 enum Query {
     Conversation(ReadRequest),
     Usage,
+    Summary(SummaryQuery),
+}
+
+struct SummaryQuery {
+    source: ReadRequest,
+    mode: agent_summary::Mode,
+    resume: Option<SessionId>,
+}
+
+impl Query {
+    fn parse(method: Method, params: Value) -> agents::Result<(PaneRequest, Self)> {
+        let query = match method {
+            Method::AgentUsage => {
+                let location = PaneRequest::parse_value(params).map_err(|_| Failure::Invalid)?;
+                return Ok((location, Self::Usage));
+            }
+            Method::AgentSummaryCached => {
+                let source = wire_summary::parse_cached(params).map_err(|_| Failure::Invalid)?;
+                Self::Summary(SummaryQuery {
+                    source,
+                    mode: agent_summary::Mode::Cached,
+                    resume: None,
+                })
+            }
+            Method::AgentSummary => {
+                let parsed =
+                    wire_summary::Generation::parse(params).map_err(|_| Failure::Invalid)?;
+                let settings = agent_summary::record::Settings {
+                    engine: parsed.settings.engine,
+                    model: parsed.settings.model,
+                    effort: parsed.settings.effort,
+                }
+                .normalized()
+                .map_err(|_| Failure::Invalid)?;
+                let mode = if parsed.mode == wire_summary::Mode::Rebuild
+                    || parsed.settings.resume.is_some()
+                {
+                    agent_summary::Mode::Rebuild(settings)
+                } else {
+                    agent_summary::Mode::Update(settings)
+                };
+                Self::Summary(SummaryQuery {
+                    source: parsed.source,
+                    mode,
+                    resume: parsed.settings.resume,
+                })
+            }
+            _ => Self::Conversation(ReadRequest::parse(params).map_err(|_| Failure::Invalid)?),
+        };
+        let request = match &query {
+            Self::Conversation(request) => request,
+            Self::Summary(summary) => &summary.source,
+            Self::Usage => unreachable!(),
+        };
+        let location = PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
+            .map_err(|_| Failure::Invalid)?;
+        Ok((location, query))
+    }
+}
+
+enum ReadFailure {
+    Agent(Failure),
+    OutcomeUnknown,
+}
+
+impl From<Failure> for ReadFailure {
+    fn from(error: Failure) -> Self {
+        Self::Agent(error)
+    }
 }
 
 pub(super) struct Pending {
     id: u32,
-    result: oneshot::Receiver<agents::Result<Prepared>>,
+    result: oneshot::Receiver<Result<Prepared, ReadFailure>>,
 }
 
 struct Prepared {
     encoded: String,
-    scope: BindingScope,
+    scope: Arc<BindingScope>,
+    subject: publication::Subject,
     connection: ConnectionGrant,
     attachment: Option<WeakActor>,
     deadline: Instant,
@@ -31,7 +108,7 @@ struct Prepared {
 
 pub(super) struct Reply {
     id: u32,
-    result: agents::Result<Prepared>,
+    result: Result<Prepared, ReadFailure>,
 }
 
 pub(super) fn start(
@@ -53,15 +130,7 @@ pub(super) fn start(
     }
     let deadline = agent_usage::deadline();
     let params = request.params.ok_or((id, Failure::Invalid))?;
-    let (location, query) = if matches!(request.method, Method::AgentUsage) {
-        let location = PaneRequest::parse_value(params).map_err(|_| (id, Failure::Invalid))?;
-        (location, Query::Usage)
-    } else {
-        let request = ReadRequest::parse(params).map_err(|_| (id, Failure::Invalid))?;
-        let location = PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
-            .map_err(|_| (id, Failure::Invalid))?;
-        (location, Query::Conversation(request))
-    };
+    let (location, query) = Query::parse(request.method, params).map_err(|error| (id, error))?;
     let caller = shared
         .agents
         .caller(lease.secret())
@@ -72,7 +141,11 @@ pub(super) fn start(
     let shared = shared.clone();
     let (mut send, result) = oneshot::channel();
     tokio::spawn(async move {
+        let long_running = matches!(query, Query::Summary(..));
         let read = async {
+            if let Query::Summary(summary) = query {
+                return summarize(shared, caller, connection, location, id, summary).await;
+            }
             let target = shared.agents.bind(caller, location)?;
             let scope = shared
                 .panes
@@ -104,11 +177,13 @@ pub(super) fn start(
                         scope,
                     )
                 }
+                Query::Summary(..) => unreachable!(),
             };
             let encoded = encoded.map_err(|_| Failure::Internal)?;
             Ok(Prepared {
                 encoded,
-                scope,
+                scope: Arc::new(scope),
+                subject: publication::Subject::AgentReport,
                 connection,
                 attachment: shared.actor.as_ref().map(Actor::downgrade),
                 deadline,
@@ -116,11 +191,101 @@ pub(super) fn start(
         };
         let read = tokio::select! { biased;
             _ = send.closed() => return,
-            result = tokio::time::timeout_at(deadline.into(), read) => result.unwrap_or(Err(Failure::Cancelled)),
+            result = async {
+                if long_running {
+                    read.await
+                } else {
+                    tokio::time::timeout_at(deadline.into(), read).await.unwrap_or(Err(Failure::Cancelled.into()))
+                }
+            } => result,
         };
         let _ = send.send(read);
     });
     Ok(Pending { id, result })
+}
+
+async fn summarize(
+    shared: Arc<Shared>,
+    caller: CallerGrant,
+    connection: ConnectionGrant,
+    location: PaneRequest,
+    id: u32,
+    summary: SummaryQuery,
+) -> Result<Prepared, ReadFailure> {
+    use agent_summary::Plan;
+    let SummaryQuery {
+        source,
+        mode,
+        resume,
+    } = summary;
+    let cached = matches!(mode, agent_summary::Mode::Cached);
+    let attachment = shared.actor.as_ref().map(Actor::downgrade);
+    let service = shared.agent_summaries.clone();
+    let planned = service
+        .prepare_current(
+            shared,
+            caller,
+            connection.clone(),
+            location,
+            Some((source.engine, source.session_id)),
+            mode,
+        )
+        .await
+        .map_err(summary_failure)?;
+    let (summary, authority) = match planned {
+        Plan::Cached(published) => (Some(summary_value(&published)), published.authority),
+        Plan::Missing(authority) if cached => (None, authority),
+        Plan::Generate(input) if !cached => {
+            let published = input.execute(resume).await.map_err(summary_failure)?;
+            (Some(summary_value(&published)), published.authority)
+        }
+        _ => return Err(Failure::Internal.into()),
+    };
+    let result = if cached {
+        json!({"summary":summary})
+    } else {
+        summary.ok_or(Failure::Internal)?
+    };
+    let encoded = wire::encode(
+        &json!({"id":id,"result":result}),
+        Limits {
+            output_bytes: FRAME_BYTES,
+            ..Limits::default()
+        },
+    )
+    .map_err(|_| Failure::Internal)?;
+    Ok(Prepared {
+        encoded,
+        scope: authority.scope().clone(),
+        subject: publication::Subject::AgentSummary(authority),
+        connection,
+        attachment,
+        deadline: agent_usage::deadline(),
+    })
+}
+
+fn summary_value(published: &agent_summary::Published) -> Value {
+    let record = &published.record;
+    json!({
+        "source_kind":record.key.engine.as_str(),
+        "source_session_id":record.key.session.as_str(),
+        "kind":record.settings.engine.as_str(),
+        "model":record.settings.model,
+        "effort":record.settings.effort,
+        "session_id":record.execution.as_ref().map(|execution| execution.session.as_str()),
+        "text":record.text,
+        "updated_at_ms":record.execution.as_ref().map_or(0, |execution| execution.created_at),
+        "stale":published.stale,
+        "partial":record.history_incomplete || published.stale,
+    })
+}
+
+fn summary_failure(error: RuntimeError) -> ReadFailure {
+    match error {
+        RuntimeError::InvalidInput => Failure::Invalid.into(),
+        RuntimeError::OutcomeUnknown => ReadFailure::OutcomeUnknown,
+        _ => agents::runtime(error).into(),
+    }
 }
 
 pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
@@ -128,7 +293,7 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
         let id = pending.id;
         let result = (&mut pending.result)
             .await
-            .unwrap_or(Err(Failure::Internal));
+            .unwrap_or(Err(Failure::Internal.into()));
         slot.take();
         return Reply { id, result };
     }
@@ -143,7 +308,12 @@ pub(super) async fn deliver(
 ) -> Result<(), ()> {
     let prepared = match reply.result {
         Ok(prepared) => prepared,
-        Err(error) => return reject(reply.id, error, socket, shared, lease).await,
+        Err(ReadFailure::Agent(error)) => {
+            return reject(reply.id, error, socket, shared, lease).await;
+        }
+        Err(ReadFailure::OutcomeUnknown) => {
+            return reject_code(reply.id, "outcome_unknown", socket, shared, lease).await;
+        }
     };
     #[cfg(test)]
     shared
@@ -152,8 +322,8 @@ pub(super) async fn deliver(
         .await;
     wait_writer(socket, lease).await?;
     let authority = publication::Authority {
-        subject: publication::Subject::AgentReport,
-        scope: Arc::new(prepared.scope),
+        subject: prepared.subject,
+        scope: prepared.scope,
         connection: prepared.connection,
         actor: prepared.attachment,
         deadline: prepared.deadline,
@@ -185,6 +355,16 @@ pub(super) async fn reject(
         Failure::Cancelled => "agent_cancelled",
         Failure::Internal => "unavailable",
     };
+    reject_code(id, code, socket, shared, lease).await
+}
+
+async fn reject_code(
+    id: u32,
+    code: &'static str,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
     json_send(
         socket,
         shared,

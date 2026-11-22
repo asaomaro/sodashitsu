@@ -546,6 +546,7 @@ impl StateFiles {
         issued: SummaryKey,
         active: Vec<SummaryKey>,
         changes: tokio::sync::OwnedMutexGuard<()>,
+        idle: Option<Arc<super::lifecycle::RunSendGate>>,
         admit: impl FnOnce() -> Result<()> + Send + 'static,
     ) -> Result<()> {
         use super::agent_summary::sessions::FILE;
@@ -559,7 +560,11 @@ impl StateFiles {
                 let record = || -> Result<()> {
                     let mut current = files.summary_sessions(context)?;
                     if !current.issue(issued, &active)? {
-                        return admit();
+                        admit()?;
+                        if let Some(idle) = &idle {
+                            let _guard = idle.lock_open().ok_or(Error::InvalidInput)?;
+                        }
+                        return Ok(());
                     }
                     let parent = files.lease.parent(context)?;
                     let encoded = current.encode()?;
@@ -571,6 +576,7 @@ impl StateFiles {
                     )
                     .map_err(|_| Error::Persistence)?;
                     let mut refused = None;
+                    let mut still_idle = None;
                     let report = write
                         .commit_with_final_check(
                             context,
@@ -578,13 +584,22 @@ impl StateFiles {
                             CommitMode::Replace,
                             || Ok(()),
                             || {
-                                admit().map_err(|error| {
+                                let mut reject = |error| {
                                     refused = Some(error);
                                     PersistError::new(Kind::ConditionChanged, Stage::Commit)
-                                })
+                                };
+                                admit().map_err(&mut reject)?;
+                                if let Some(idle) = &idle {
+                                    still_idle = Some(
+                                        idle.lock_open()
+                                            .ok_or_else(|| reject(Error::InvalidInput))?,
+                                    );
+                                }
+                                Ok(())
                             },
                         )
                         .map_err(|_| refused.unwrap_or(Error::Persistence))?;
+                    drop(still_idle);
                     if !report.replaced || report.cleanup_incomplete {
                         return Err(Error::Persistence);
                     }

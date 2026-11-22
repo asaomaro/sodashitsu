@@ -17,6 +17,7 @@ fn sample() -> Record {
         cursor: Cursor::new(50, "3".repeat(64)).unwrap(),
         observed_size: 59,
         history_incomplete: false,
+        execution: None,
     }
 }
 

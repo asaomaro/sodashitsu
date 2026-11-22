@@ -241,6 +241,20 @@ enum Job {
     #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
     #[cfg(target_os = "linux")]
+    SummaryIdWatch(
+        super::agent_summary::record::Key,
+        oneshot::Sender<Result<Arc<super::lifecycle::RunSendGate>>>,
+    ),
+    #[cfg(target_os = "linux")]
+    SummarySpawn {
+        command: std::process::Command,
+        dedicated: Option<super::agent_summary::record::Key>,
+        authority: Arc<super::agent_summary::Authority>,
+        waiting: tokio::sync::watch::Receiver<()>,
+        deadline: std::time::Instant,
+        reply: oneshot::Sender<Result<(std::process::Child, std::time::Instant)>>,
+    },
+    #[cfg(target_os = "linux")]
     Notification(notifications::Lookup),
     #[cfg(target_os = "linux")]
     LiveNotices(notifications::LiveLookup),
@@ -1011,6 +1025,47 @@ impl Hub {
             _ => Err(super::agents::Failure::Internal),
         }
     }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn watch_summary_id(
+        &self,
+        key: super::agent_summary::record::Key,
+    ) -> Result<Arc<super::lifecycle::RunSendGate>> {
+        let (reply, result) = oneshot::channel();
+        self.send
+            .try_send(Job::SummaryIdWatch(key, reply))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })?;
+        result.await.map_err(|_| Error::Closed)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn spawn_summary_process(
+        &self,
+        command: std::process::Command,
+        dedicated: Option<super::agent_summary::record::Key>,
+        authority: Arc<super::agent_summary::Authority>,
+        waiting: tokio::sync::watch::Receiver<()>,
+        deadline: std::time::Instant,
+    ) -> Result<(std::process::Child, std::time::Instant)> {
+        let (reply, result) = oneshot::channel();
+        self.send
+            .try_send(Job::SummarySpawn {
+                command,
+                dedicated,
+                authority,
+                waiting,
+                deadline,
+                reply,
+            })
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })?;
+        result.blocking_recv().map_err(|_| Error::Closed)?
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn conversation_scope(
         &self,
