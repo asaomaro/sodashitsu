@@ -1,18 +1,21 @@
 //! Run a terminal view until its owner stops it or the selected run is gone.
 use crate::{
+    clipboard::{self, ReadError},
     connection::{
-        self, Connection, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader, TabScope, Writer,
+        self, ClipboardTarget, Connection, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader,
+        TabScope, UploadError, Writer,
     },
-    interactive::{Interactive, LocalAction},
+    interactive::{Interactive, Job, LocalAction},
     navigation::Neighbor,
     projection::{self, Projection},
     screen::{CursorMode, paint},
     tty::{Entered, Terminal},
 };
 use sodashitsu_protocol::pane_invocation::Target;
-use std::{fmt, future::pending, time::Duration};
+use std::{fmt, future::pending, pin::Pin, time::Duration};
 use tokio::{
     signal::unix::{Signal, SignalKind, signal},
+    sync::oneshot,
     time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
 };
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -256,6 +259,9 @@ impl TerminalSession<'_> {
             &pane[..8]
         );
         Viewer {
+            endpoint: self.endpoint,
+            session: self.session,
+            clipboard_target: connection.clipboard,
             controls: Controls {
                 terminal: self.terminal,
                 reader: connection.reader,
@@ -341,6 +347,9 @@ fn can_restore_selection(error: &Error) -> bool {
 }
 
 struct Viewer<'a> {
+    endpoint: &'a Endpoint,
+    session: &'a str,
+    clipboard_target: ClipboardTarget,
     controls: Controls<'a>,
     writer: Writer,
     target: Target,
@@ -367,6 +376,7 @@ enum Event {
     Resize,
     KeepAlive,
     SendInput,
+    Clipboard(ClipboardResult),
 }
 
 enum Outer {
@@ -397,8 +407,52 @@ enum During {
     RequestSend,
 }
 
-impl Viewer<'_> {
+type ClipboardResult = Result<Option<String>, UploadError>;
+
+struct ClipboardJob<'a> {
+    stop: oneshot::Sender<()>,
+    work: Pin<Box<dyn Future<Output = ClipboardResult> + Send + 'a>>,
+}
+
+impl<'a> ClipboardJob<'a> {
+    fn start(endpoint: &'a Endpoint, session: &'a str, target: ClipboardTarget) -> Self {
+        let (stop, mut cancel) = oneshot::channel();
+        let work = Box::pin(async move {
+            let image = clipboard::read_image(&mut cancel)
+                .await
+                .map_err(|error| match error {
+                    ReadError::Invalid => UploadError::Invalid,
+                    ReadError::Limit => UploadError::Limit,
+                })?;
+            let Some(image) = image else {
+                return Ok(None);
+            };
+            tokio::select! {
+                biased;
+                _ = &mut cancel => Ok(None),
+                result = endpoint.upload_clipboard(session, target, image.mime, image.bytes) => result.map(Some),
+            }
+        });
+        Self { stop, work }
+    }
+
+    async fn cancel(self) {
+        let _ = self.stop.send(());
+        let _ = self.work.await;
+    }
+}
+
+impl<'a> Viewer<'a> {
     async fn drive(mut self) -> Result<Outcome, Error> {
+        let mut clipboard = None;
+        let outcome = self.view(&mut clipboard).await;
+        if let Some(job) = clipboard {
+            job.cancel().await;
+        }
+        outcome
+    }
+
+    async fn view(&mut self, clipboard: &mut Option<ClipboardJob<'a>>) -> Result<Outcome, Error> {
         let mut projection = Projection::new(self.target);
         let mut deadline = Some(Instant::now() + PROJECTION_TIME);
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
@@ -424,6 +478,12 @@ impl Viewer<'_> {
                         None => self.controls.reader.next_frame().await,
                     }
                 } => Event::Socket(message?),
+                result = async {
+                    match clipboard.as_mut() {
+                        Some(job) => job.work.as_mut().await,
+                        None => pending().await,
+                    }
+                } => Event::Clipboard(result),
                 _ = expiry(send_at) => Event::SendInput,
                 _ = heartbeat.tick() => Event::KeepAlive,
                 _ = self.resize.recv() => Event::Resize,
@@ -505,30 +565,55 @@ impl Viewer<'_> {
                     }
                 }
                 Event::SendInput => {
-                    let Some(bytes) = self
+                    match self
                         .controls
                         .input
                         .as_deref_mut()
                         .and_then(Interactive::take)
-                    else {
-                        continue;
-                    };
-                    let send = self.writer.input(&bytes);
-                    let pending = match self
-                        .controls
-                        .wait(send_with_deadline(send), During::RequestSend)
-                        .await?
                     {
-                        Wait::Done(pending) => pending,
-                        Wait::Exit(exit) => return Ok(exit),
-                    };
-                    self.controls
+                        Some(Job::Keys(bytes) | Job::Paste(bytes)) => {
+                            if let Some(outcome) = self.send_input(&bytes).await? {
+                                return Ok(outcome);
+                            }
+                        }
+                        Some(Job::Clipboard) => {
+                            *clipboard = Some(ClipboardJob::start(
+                                self.endpoint,
+                                self.session,
+                                self.clipboard_target,
+                            ));
+                        }
+                        None => {}
+                    }
+                }
+                Event::Clipboard(result) => {
+                    *clipboard = None;
+                    let input = self
+                        .controls
                         .input
                         .as_deref_mut()
-                        .expect("an input was queued")
-                        .sent(pending);
-                    if let Some(text) = self.controls.held_reply.take() {
-                        self.controls.accept_reply(&text)?;
+                        .expect("clipboard was queued");
+                    match result {
+                        Ok(path) => {
+                            let bytes = input.clipboard_input(path);
+                            if let Some(outcome) = self.send_input(&bytes).await? {
+                                return Ok(outcome);
+                            }
+                        }
+                        Err(UploadError::Unauthorized) => {
+                            return Err(connection::Error::Unauthorized.into());
+                        }
+                        Err(UploadError::Changed) => {
+                            return Err(connection::Error::PaneUnavailable.into());
+                        }
+                        Err(error) => input.clipboard_failed(match error {
+                            UploadError::Invalid => "invalid clipboard image",
+                            UploadError::Limit => "clipboard image too large",
+                            UploadError::Busy => "clipboard image upload busy",
+                            UploadError::Timeout => "clipboard image upload timed out",
+                            UploadError::Failed => "clipboard image upload failed",
+                            UploadError::Unauthorized | UploadError::Changed => unreachable!(),
+                        }),
                     }
                 }
                 Event::Resize => {
@@ -555,6 +640,27 @@ impl Viewer<'_> {
                 }
             }
         }
+    }
+
+    async fn send_input(&mut self, bytes: &[u8]) -> Result<Option<Outcome>, Error> {
+        let send = self.writer.input(bytes);
+        let pending = match self
+            .controls
+            .wait(send_with_deadline(send), During::RequestSend)
+            .await?
+        {
+            Wait::Done(pending) => pending,
+            Wait::Exit(exit) => return Ok(Some(exit)),
+        };
+        self.controls
+            .input
+            .as_deref_mut()
+            .expect("input was queued")
+            .sent(pending);
+        if let Some(text) = self.controls.held_reply.take() {
+            self.controls.accept_reply(&text)?;
+        }
+        Ok(None)
     }
 
     fn paint(&mut self, snapshot: &projection::Snapshot) -> Result<String, Error> {

@@ -8,6 +8,8 @@ use tokio::time::Instant;
 
 const BEGIN_PASTE: &[u8] = b"\x1b[200~";
 const END_PASTE: &[u8] = b"\x1b[201~";
+pub(crate) const PASTE_OVERHEAD: usize = BEGIN_PASTE.len() + END_PASTE.len();
+pub(crate) const CLIPBOARD_KEY: u8 = 0x16;
 const ESC: u8 = 0x1b;
 const PREFIX: u8 = 2;
 const ESC_WAIT: Duration = Duration::from_millis(25);
@@ -19,6 +21,7 @@ const MAX_SEQUENCE: usize = 128;
 pub(crate) enum Action {
     Key(Vec<u8>),
     Paste(Vec<u8>),
+    Clipboard,
     PasteLimit,
     PasteInvalid,
     Quit,
@@ -53,11 +56,10 @@ impl Action {
                 Self::Key(key)
             }
             Self::Paste(body) if modes.bracketed_paste => {
-                if body.len() > REQUEST_BYTES - BEGIN_PASTE.len() - END_PASTE.len() {
+                if body.len() > REQUEST_BYTES - PASTE_OVERHEAD {
                     return Self::PasteLimit;
                 }
-                let mut paste =
-                    Vec::with_capacity(BEGIN_PASTE.len() + body.len() + END_PASTE.len());
+                let mut paste = Vec::with_capacity(body.len() + PASTE_OVERHEAD);
                 paste.extend_from_slice(BEGIN_PASTE);
                 paste.extend(body);
                 paste.extend_from_slice(END_PASTE);
@@ -248,7 +250,10 @@ fn route_key(
         *prefix = Some((now + PREFIX_WAIT, eligible));
         return None;
     }
-    eligible.then(|| Action::Key(key.to_vec()))
+    eligible.then(|| match key {
+        [CLIPBOARD_KEY] => Action::Clipboard,
+        _ => Action::Key(key.to_vec()),
+    })
 }
 
 struct Paste {

@@ -26,6 +26,21 @@ fn key(bytes: &[u8]) -> Action {
 }
 
 #[test]
+fn only_live_unwrapped_control_v_is_a_clipboard_request() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(&[CLIPBOARD_KEY], false, now).is_empty());
+    assert_eq!(
+        decoder.feed(b"a\x16b", true, now),
+        [key(b"a"), Action::Clipboard, key(b"b")]
+    );
+    assert_eq!(
+        decoder.feed(b"\x1b[200~\x16\x1b[201~", true, now),
+        [Action::Paste(vec![CLIPBOARD_KEY])]
+    );
+}
+
+#[test]
 fn committed_text_control_keys_and_utf8_survive_split_reads() {
     let mut decoder = Decoder::default();
     let now = Instant::now();

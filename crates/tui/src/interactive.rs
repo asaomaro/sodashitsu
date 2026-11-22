@@ -1,10 +1,11 @@
 //! Keep input local to one painted run and one request in flight.
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
-    input::{Action, Decoder},
+    input::{Action, CLIPBOARD_KEY, Decoder, PASTE_OVERHEAD},
     navigation::Cycle,
     view::Error,
 };
+use sodashitsu_protocol::clipboard_image::MAX_PATH_BYTES;
 use sodashitsu_terminal::render::InputModes;
 use std::{collections::VecDeque, time::Duration};
 use tokio::time::Instant;
@@ -15,9 +16,20 @@ const QUEUE_JOBS: usize = 32;
 const INPUT_DELAY: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 
-struct Job {
-    bytes: Vec<u8>,
-    merge: bool,
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Job {
+    Keys(Vec<u8>),
+    Paste(Vec<u8>),
+    Clipboard,
+}
+
+impl Job {
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Keys(bytes) | Self::Paste(bytes) => bytes.len(),
+            Self::Clipboard => MAX_PATH_BYTES + PASTE_OVERHEAD,
+        }
+    }
 }
 
 pub(crate) enum LocalAction {
@@ -110,8 +122,9 @@ impl Interactive {
         for action in actions {
             let Some(modes) = &self.modes else { continue };
             match action.encode(modes) {
-                Action::Key(bytes) => self.enqueue(bytes, true),
-                Action::Paste(bytes) => self.enqueue(bytes, false),
+                Action::Key(bytes) => self.enqueue(Job::Keys(bytes)),
+                Action::Paste(bytes) => self.enqueue(Job::Paste(bytes)),
+                Action::Clipboard => self.enqueue(Job::Clipboard),
                 Action::PasteLimit => self.set_notice(Some("paste too large")),
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit => unreachable!("local quit was consumed"),
@@ -121,36 +134,35 @@ impl Interactive {
         None
     }
 
-    fn enqueue(&mut self, bytes: Vec<u8>, merge: bool) {
-        if bytes.is_empty() {
+    fn enqueue(&mut self, job: Job) {
+        let cost = job.bytes();
+        if cost == 0 {
             return;
         }
-        let append = merge
-            && self.queue.back().is_some_and(|job| {
-                job.merge && job.bytes.len() + bytes.len() <= INPUT_REQUEST_BYTES
-            });
-        let jobs = self.queue.len() + usize::from(self.working_bytes != 0);
-        if bytes.len() + self.bytes > QUEUE_BYTES || !append && jobs >= QUEUE_JOBS {
+        if cost + self.bytes > QUEUE_BYTES {
             self.set_notice(Some("input queue full"));
             return;
         }
-        self.bytes += bytes.len();
-        if append {
-            self.queue
-                .back_mut()
-                .expect("a mergeable tail")
-                .bytes
-                .extend(bytes);
-        } else {
-            self.queue.push_back(Job { bytes, merge });
+        if let (Some(Job::Keys(tail)), Job::Keys(bytes)) = (self.queue.back_mut(), &job)
+            && tail.len() + cost <= INPUT_REQUEST_BYTES
+        {
+            tail.extend_from_slice(bytes);
+            self.bytes += cost;
+            return;
         }
+        if self.queue.len() + usize::from(self.working_bytes != 0) >= QUEUE_JOBS {
+            self.set_notice(Some("input queue full"));
+            return;
+        }
+        self.bytes += cost;
+        self.queue.push_back(job);
     }
 
     pub(crate) fn send_at(&self) -> Option<Instant> {
         (self.working_bytes == 0 && !self.queue.is_empty()).then_some(self.next_input)
     }
 
-    pub(crate) fn take(&mut self) -> Option<Vec<u8>> {
+    pub(crate) fn take(&mut self) -> Option<Job> {
         if self
             .send_at()
             .is_none_or(|deadline| Instant::now() < deadline)
@@ -158,8 +170,32 @@ impl Interactive {
             return None;
         }
         let job = self.queue.pop_front()?;
-        self.working_bytes = job.bytes.len();
-        Some(job.bytes)
+        self.working_bytes = job.bytes();
+        Some(job)
+    }
+
+    pub(crate) fn clipboard_input(&mut self, path: Option<String>) -> Vec<u8> {
+        let bytes = match path {
+            Some(path) => {
+                let modes = self
+                    .modes
+                    .as_ref()
+                    .expect("clipboard requires painted input modes");
+                let Action::Paste(bytes) = Action::Paste(path.into_bytes()).encode(modes) else {
+                    unreachable!("a validated image path fits in one paste")
+                };
+                bytes
+            }
+            None => vec![CLIPBOARD_KEY],
+        };
+        self.bytes -= self.working_bytes - bytes.len();
+        self.working_bytes = bytes.len();
+        bytes
+    }
+
+    pub(crate) fn clipboard_failed(&mut self, notice: &'static str) {
+        self.finish_input();
+        self.set_notice(Some(notice));
     }
 
     pub(crate) fn sent(&mut self, request: PendingInput) {
@@ -176,12 +212,16 @@ impl Interactive {
             return Err(Error::InputTimeout);
         }
         request.accept(reply)?;
-        self.bytes -= std::mem::take(&mut self.working_bytes);
-        self.next_input = Instant::now() + INPUT_DELAY;
+        self.finish_input();
         if !self.repaint {
             self.set_notice(None);
         }
         Ok(())
+    }
+
+    fn finish_input(&mut self) {
+        self.bytes -= std::mem::take(&mut self.working_bytes);
+        self.next_input = Instant::now() + INPUT_DELAY;
     }
 
     pub(crate) fn repaint_needed(&self) -> bool {
@@ -212,13 +252,13 @@ mod tests {
     fn queues_at_most_one_active_request_and_bounds_pending_jobs() {
         let mut input = Interactive::new();
         for _ in 0..QUEUE_JOBS {
-            input.enqueue(vec![b'x'], false);
+            input.enqueue(Job::Paste(vec![b'x']));
         }
         assert_eq!(input.queue.len(), QUEUE_JOBS);
-        assert_eq!(input.take(), Some(vec![b'x']));
+        assert_eq!(input.take(), Some(Job::Paste(vec![b'x'])));
         assert_eq!(input.take(), None);
         assert!(input.send_at().is_none());
-        input.enqueue(vec![b'y'], false);
+        input.enqueue(Job::Paste(vec![b'y']));
         assert_eq!(input.queue.len(), QUEUE_JOBS - 1);
         assert_eq!(input.notice(), Some("input queue full"));
         assert!(input.repaint_needed());
@@ -227,20 +267,44 @@ mod tests {
     #[test]
     fn fills_the_byte_limit_without_truncating_or_merging_pastes() {
         let mut input = Interactive::new();
-        input.enqueue(vec![b'a'; INPUT_REQUEST_BYTES - 1], true);
-        input.enqueue(vec![b'b'], true);
-        assert_eq!(
-            input.queue.front().unwrap().bytes.len(),
-            INPUT_REQUEST_BYTES
-        );
-        assert_eq!(input.queue.front().unwrap().bytes.last(), Some(&b'b'));
+        input.enqueue(Job::Keys(vec![b'a'; INPUT_REQUEST_BYTES - 1]));
+        input.enqueue(Job::Keys(vec![b'b']));
+        let Some(Job::Keys(first)) = input.queue.front() else {
+            panic!("missing batched keys")
+        };
+        assert_eq!(first.len(), INPUT_REQUEST_BYTES);
+        assert_eq!(first.last(), Some(&b'b'));
         for _ in 1..QUEUE_BYTES / INPUT_REQUEST_BYTES {
-            input.enqueue(vec![b'c'; INPUT_REQUEST_BYTES], false);
+            input.enqueue(Job::Paste(vec![b'c'; INPUT_REQUEST_BYTES]));
         }
         assert_eq!(input.queue.len(), QUEUE_BYTES / INPUT_REQUEST_BYTES);
-        input.enqueue(vec![b'd'], false);
+        input.enqueue(Job::Paste(vec![b'd']));
         assert_eq!(input.bytes, QUEUE_BYTES);
-        assert!(input.queue.iter().skip(1).all(|job| !job.merge));
+        assert!(
+            input
+                .queue
+                .iter()
+                .skip(1)
+                .all(|job| matches!(job, Job::Paste(_)))
+        );
         assert_eq!(input.notice(), Some("input queue full"));
+    }
+
+    #[test]
+    fn clipboard_reserves_its_position_and_releases_unused_capacity() {
+        let mut input = Interactive::new();
+        input.enqueue(Job::Keys(vec![b'a']));
+        input.enqueue(Job::Clipboard);
+        input.enqueue(Job::Keys(vec![b'b']));
+        assert_eq!(input.take(), Some(Job::Keys(vec![b'a'])));
+        input.finish_input();
+        input.next_input = Instant::now();
+        assert_eq!(input.take(), Some(Job::Clipboard));
+        assert!(input.take().is_none());
+        assert_eq!(input.clipboard_input(None), vec![CLIPBOARD_KEY]);
+        assert_eq!(input.bytes, 2);
+        input.finish_input();
+        input.next_input = Instant::now();
+        assert_eq!(input.take(), Some(Job::Keys(vec![b'b'])));
     }
 }
