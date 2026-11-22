@@ -18,11 +18,20 @@ uuid.workspace = true
 
 [features]
 native-ui = ["dep:gtk"]
+native-webview = ["dep:gtk", "dep:url", "dep:wry"]
 
 [[bin]]
 name = "soda-desktop-assistant"
 path = "src/main.rs"
 required-features = ["native-ui"]
 
+[[bin]]
+name = "soda-desktop-webview"
+path = "src/webview_main.rs"
+required-features = ["native-webview"]
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "=0.18.2", optional = true }
+
+url = { version = "=2.5.8", optional = true }
+wry = { version = "=0.57.2", default-features = false, features = ["os-webview"], optional = true }
