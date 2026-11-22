@@ -2,7 +2,7 @@
 
 素材と画面の変更が中心で、保存・認証・プロトコルに触れない。各タスクの結合は横断点検と最終独立レビューで確認する。
 
-- [ ] T1 · 固定TypeScriptと同じ素材と可視枠を同梱する。
+- [x] T1 · 固定TypeScriptと同じ素材と可視枠を同梱する。
       対象: `crates/desktop-assistant/assets/` とLinux専用素材一覧。
       依存: なし
       AC: AC1, AC2
