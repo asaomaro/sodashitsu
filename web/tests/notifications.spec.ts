@@ -1,10 +1,11 @@
 import { chromium, expect, type Page, type WebSocketRoute } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
-import { activePane, binary, command, create, frames, input, login, output, root, status, tabTo, test, type Harness } from './harness';
+import { activePane, binary, command, create, frames, input, login, output, root, state, status, tabTo, test, type Harness } from './harness';
 
 // Chromium's full headless browser delivers Notification show events.
 test.use({ channel: 'chromium' });
@@ -1059,3 +1060,69 @@ for (const changed of ['run', 'permission'] as const) {
     }
   });
 }
+
+test('served Vue decisions update the native GTK notification window', async ({ soda, page }) => {
+  const desktop = process.env.SODA_TEST_NATIVE_DESKTOP;
+  test.skip(!desktop, 'requires the isolated native GTK and AT-SPI runner');
+  const executable = desktop!;
+  const python = process.env.SODA_TEST_GUI_PYTHON ?? '/usr/bin/python3';
+  const probe = promisify(execFile);
+  const accessibility = join(root, 'scripts/smoke_desktop_notice_browser.py');
+  await installReports(soda.project);
+  await login(page, soda);
+  await create(page, soda);
+  const pane = await selectedPane(page);
+  const selected = (await state(page, soda)).snapshot.focus;
+  const run = (await status(page, soda, pane)).run_id;
+  if (!selected || selected.pane_id !== pane || !run) throw new Error('missing real pane selection');
+  const session = (await page.context().cookies(soda.url)).find(cookie => cookie.name === 'soda_rust_session');
+  if (!session) throw new Error('missing authenticated browser session');
+  const child = spawn(executable, ['notices', '--url', soda.url, '--workspace', selected.workspace_id], {
+    env: { ...process.env, SODA_SESSION: session.value },
+    stdio: ['ignore', 'ignore', 'ignore'],
+  });
+  const ended = new Promise<number | null>((resolveEnd, reject) => {
+    child.once('exit', resolveEnd);
+    child.once('error', reject);
+  });
+  void ended.catch(() => {});
+  const pid = child.pid;
+  if (!pid) throw new Error('native process did not start');
+  const row = `ペイン ${pane.slice(0, 8)}  実行 ${run.slice(0, 8)}`;
+  const title = '操舵室の待機通知';
+  const observed = async () => {
+    const { stdout } = await probe(python, [accessibility, '--probe', String(pid)], { timeout: 3000 });
+    const names: string[] = JSON.parse(stdout);
+    return names.filter(name => name === title || name === row || name.startsWith('入力待ち ') || name.startsWith('先送り ')).sort();
+  };
+  const waitFor = (waiting: number, deferred: number, present: boolean) => expect.poll(observed).toEqual([
+    title, `入力待ち ${waiting}件`, `先送り ${deferred}件`, ...(present ? [row] : []),
+  ].sort());
+
+  try {
+    await waitFor(0, 0, false);
+    await command(page, './begin-notice.sh', 'BEGIN-NOTICE-REPORTED');
+    await open(page);
+    await expect(liveRow(page)).toHaveCount(1);
+    await waitFor(1, 0, true);
+
+    await liveRow(page).getByRole('button', { name: '先送り', exact: true }).click();
+    await expect(history(page).locator('[data-notice-id]')).toHaveCount(1);
+    await waitFor(0, 1, true);
+
+    await history(page).getByRole('button', { name: '対応済み', exact: true }).click();
+    await expect(liveRow(page)).toHaveCount(0);
+    await waitFor(0, 0, false);
+    await close(page).click();
+    await command(page, './next-notice.sh', 'NEXT-NOTICE-REPORTED');
+    await open(page);
+    await expect(liveRow(page)).toHaveCount(1);
+    await waitFor(1, 0, true);
+    await probe(python, [accessibility, '--probe', String(pid), '--close'], { timeout: 3000 });
+    await expect.poll(() => child.exitCode).toBe(0);
+    expect((await status(page, soda, pane)).run_id).toBe(run);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    await ended;
+  }
+});

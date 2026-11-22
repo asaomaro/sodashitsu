@@ -550,10 +550,12 @@ mod tests {
             clearing.rendered();
 
             let (mut second, next_watch) = peer(&listener).await;
-            shared_reply(&mut second, &Decisions::default()).await;
             assert_ne!(next_watch.watch_id, watch.watch_id);
             let current = snapshot(next_watch, 1, 14);
             server_send(&mut second, json!({"id":LIVE_ID,"result":current.state()})).await;
+            inspection_fence(&mut second).await;
+            assert_eq!(display.borrow().view, View::Connecting);
+            shared_reply(&mut second, &Decisions::default()).await;
             observe(&mut display, view(&current, &Decisions::default())).await;
             server_send(&mut second, snapshot(watch, u64::MAX, 15).event()).await;
             inspection_fence(&mut second).await;

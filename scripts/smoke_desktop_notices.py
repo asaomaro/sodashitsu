@@ -8,16 +8,16 @@ import sys
 import tempfile
 import threading
 
+from desktop_accessibility import Screen, WINDOW
 from smoke_agent_conversation import login
 from smoke_agent_extra_detection import output, pane_status, with_socket
 import smoke_machine_ssh as fixture
-from smoke_notification_state import begin_report
+from smoke_notification_state import begin_report, browser as notification_client
 from smoke_terminal_clipboard import x11
 from smoke_terminal_cycle import stop
 from smoke_terminal_viewer import ManagementHandler, ManagementTap
 from smoke_web_preview_registration import pane
 
-WINDOW = "操舵室の待機通知"
 CONNECTING = "接続中"
 EMPTY = "入力待ち 0件"
 ONE = "入力待ち 1件"
@@ -64,52 +64,6 @@ def cut(trace):
             pass
     assert closed.wait(3), "relay kept the cut connection"
 
-
-class Screen:
-    def __init__(self):
-        import gi
-        gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi
-        self.atspi = Atspi
-        assert Atspi.init() == 0
-
-    def tree(self, pid):
-        def children(node):
-            yield node
-            for index in range(node.get_child_count()):
-                yield from children(node.get_child_at_index(index))
-
-        # GTK can dispose a row while AT-SPI traverses it.
-        try:
-            desktop = self.atspi.get_desktop(0)
-            window = next(
-                node for node in children(desktop)
-                if node.get_name() == WINDOW and node.get_process_id() == pid
-            )
-            return {item.get_name(): item for item in children(window)}
-        except (StopIteration, RuntimeError, AttributeError):
-            return {}
-
-    def observe(self, pid, *names, absent=()):
-        frame = {}
-
-        def check():
-            nonlocal frame
-            frame = self.tree(pid)
-            return all(name in frame for name in names) and all(name not in frame for name in absent)
-
-        try:
-            fixture.until(check)
-        except AssertionError as error:
-            raise AssertionError(f"expected {names!r} and absence of {absent!r}; observed {list(frame)!r}") from error
-        return frame
-
-    def close(self, child):
-        button = self.observe(child.pid, WINDOW, "閉じる")["閉じる"]
-        assert button.get_n_actions() > 0 and button.do_action(0)
-        stdout, stderr = child.communicate(timeout=5)
-        assert child.returncode == 0 and not stdout and not stderr, (child.returncode, stdout, stderr)
-        fixture.until(lambda: WINDOW not in self.tree(child.pid))
 
 
 def row(target):
@@ -165,6 +119,10 @@ def main(soda, cli, desktop):
             screen.observe(child.pid, WINDOW, EMPTY)
             assert len(watch_server.connections) == 1
             report(cli, other, other_terminal, unselected, True)
+            _, mutate = notification_client(stack, url, supervisor_cookie)
+            peer_notice = mutate("current", unselected)["notice"]
+            decision = mutate("update", dict(unselected, notice_id=peer_notice["notice_id"], status="resolved"))
+            assert decision["record"]["status"] == "resolved"
             report(cli, project, terminal, selected, True)
             screen.observe(child.pid, ONE, row(selected), absent=(row(unselected),))
 
@@ -179,11 +137,13 @@ def main(soda, cli, desktop):
             screen.observe(child.pid, ONE, row(selected), absent=(row(unselected),))
             assert len(watch_server.connections) == 2
             subscriptions = watch_server.commands
-            assert len(subscriptions) == 2 and {request["method"] for request in subscriptions} == {
-                "notification_live_subscribe"
-            }
-            scope = [request["params"] for request in subscriptions]
+            assert [request["method"] for request in subscriptions] == [
+                "notification_live_subscribe", "notification_subscribe",
+                "notification_live_subscribe", "notification_subscribe",
+            ]
+            scope = [request["params"] for request in subscriptions[::2]]
             assert all(item["workspace_id"] == selected["workspace_id"] for item in scope)
+            assert all(request["params"] == {} for request in subscriptions[1::2])
             assert scope[0]["watch_id"] != scope[1]["watch_id"]
 
             old = dict(selected)
