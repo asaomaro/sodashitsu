@@ -19,6 +19,7 @@ const error = ref('');
 const loginBusy = ref(false);
 let stopped = false;
 let selected = false;
+const expiredRun = '指定された端末の実行は終了したか、別の実行に切り替わりました。';
 
 const connectionLabel: Record<Phase, string> = {
   connecting: '接続中', ready: '接続済み', reconnecting: '再接続中',
@@ -60,7 +61,7 @@ const client = new Client({
     if (!target || id !== target.pane_id) return;
     status.value = value;
     if (value && (value.status !== 'running' || value.run_id !== target.run_id)) {
-      invalidate('指定された端末の実行は終了したか、別の実行に切り替わりました。');
+      invalidate(expiredRun);
     }
   },
   async render(snapshot) {
@@ -103,6 +104,7 @@ function paste(request: ClipboardImageInput): void {
 
 function show(code: string): void {
   if (code === 'not_found') invalidate('指定された端末は利用できません。');
+  else if (code === 'run_changed') invalidate(expiredRun);
   else error.value = messages[code] ?? `操作を完了できませんでした（${code}）。`;
 }
 

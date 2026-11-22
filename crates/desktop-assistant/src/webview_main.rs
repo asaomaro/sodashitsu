@@ -115,11 +115,14 @@ mod linux {
         let location = launch.location();
         let clipboard = Clipboard::new(location.origin().ascii_serialization());
         let endpoint = launch.endpoint;
+        let locked_location = launch.target.as_ref().map(|_| location.clone());
         let view = Rc::new(
             WebViewBuilder::new()
                 .with_url(location.as_str())
                 .with_incognito(true)
-                .with_navigation_handler(move |url| permits(endpoint, &url))
+                .with_navigation_handler(move |url| {
+                    permits_navigation(endpoint, locked_location.as_ref(), &url)
+                })
                 .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
                 .with_permission_handler(|_| PermissionResponse::Deny)
                 .with_devtools(false)
@@ -156,6 +159,13 @@ mod linux {
         clipboard.cancel();
         drop(view);
         Ok(())
+    }
+
+    fn permits_navigation(endpoint: Loopback, pinned: Option<&Url>, candidate: &str) -> bool {
+        match pinned {
+            Some(location) => Url::parse(candidate).is_ok_and(|parsed| parsed == *location),
+            None => permits(endpoint, candidate),
+        }
     }
 
     fn permits(endpoint: Loopback, candidate: &str) -> bool {
@@ -211,6 +221,23 @@ mod linux {
                 format!("{url}/#soda-native-agent={WORKSPACE}&pane={PANE}&run={RUN}")
             );
             assert!(permits(agent.endpoint, location.as_str()));
+            assert!(permits_navigation(
+                agent.endpoint,
+                Some(&location),
+                location.as_str()
+            ));
+            for candidate in [
+                format!("{url}/"),
+                format!("{url}/?refresh#soda-native-agent={WORKSPACE}&pane={PANE}&run={RUN}"),
+                format!("{url}/#soda-native-agent={WORKSPACE}&pane={RUN}&run={PANE}"),
+            ] {
+                assert!(!permits_navigation(
+                    agent.endpoint,
+                    Some(&location),
+                    &candidate
+                ));
+                assert!(permits_navigation(agent.endpoint, None, &candidate));
+            }
         }
 
         #[test]

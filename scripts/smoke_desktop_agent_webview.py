@@ -14,7 +14,7 @@ import desktop_accessibility as gui
 from smoke_agent_conversation import login
 from smoke_agent_extra_detection import pane_status, with_socket
 from smoke_desktop_webview import (
-    ENTRY, TERMINAL, TOKEN, WINDOW, close, no_living_process, physical_type,
+    ENTRY, TERMINAL, TOKEN, WINDOW, close, fixture_http, no_living_process, physical_type,
     trace_browser, visible_terminal_line, window,
 )
 from smoke_desktop_webview_clipboard import clipboard_probe, held_image, release
@@ -25,6 +25,7 @@ from smoke_terminal_input import INNER, payload, requests
 
 AGENT_WINDOW = "エージェント端末 WebView"
 PASTE = "画像を貼り付け"
+EXPIRED_RUN = "指定された端末の実行は終了したか、別の実行に切り替わりました。"
 UNRELATED = ("＋ 新規作成", "右に分割", "ファイル", "接続先 · このPC", "ログアウト")
 
 
@@ -139,7 +140,7 @@ def invalid_launches(desktop, screen, tap, token, target, wrong_workspace, proje
     before = [raw(project) for project in projects]
     groups = (
         ((wrong_workspace, target[1], target[2]), "指定された端末はこのワークスペースにありません。"),
-        ((target[0], target[1], str(uuid4())), "指定された端末の実行は終了したか、別の実行に切り替わりました。"),
+        ((target[0], target[1], str(uuid4())), EXPIRED_RUN),
     )
     for invalid, message in groups:
         start = len(tap.commands)
@@ -199,21 +200,70 @@ def replaced_run(desktop, screen, tap, token, target, project, url, state, root,
         start = len(tap.commands)
         with held_image(root, display, screen, child) as active:
             stop(url, operator, observer, target[1:])
-            lost = "指定された端末の実行は終了したか、別の実行に切り替わりました。"
-            observe_alert(screen, child, lost)
+            observe_alert(screen, child, EXPIRED_RUN)
             status, _, result = fixture.http(url, "POST", f"/api/v1/panes/{target[1]}/start", cookie=operator)
             assert status == 200, result
             fresh = pane_status(url, operator, target[1])["run_id"]
             assert fresh and fresh != target[2]
             release(active)
         physical_type("discard\n", None)
-        observe_alert(screen, child, lost)
+        observe_alert(screen, child, EXPIRED_RUN)
         assert not requests(tap, start)
         assert not [item for item in tap.commands[start:] if item.get("method") == "pane_subscribe"]
         assert raw(project) == before
         assert set((state / "clipboard-images").glob("soda-image-*")) == files
         close(screen, child)
     print("ok an open dedicated window stayed invalid after its run stopped and a new run replaced it", flush=True)
+    return (*target[:2], fresh)
+
+
+def run_changed_before_subscribe(desktop, screen, tap, token, target, url, operator, observer):
+    status_gate = tap.hold_status(target[1])
+    start = len(tap.commands)
+    with window(desktop, tap.url, arguments(target)) as child:
+        sign_in(screen, child, token)
+        try:
+            assert status_gate.held.wait(4) and status_gate.response.startswith(b"HTTP/1.1 200")
+            assert not [item for item in tap.commands[start:] if item.get("method") == "pane_subscribe"]
+            stop(url, operator, observer, target[1:])
+            status, _, result = fixture.http(url, "POST", f"/api/v1/panes/{target[1]}/start", cookie=operator)
+            assert status == 200, result
+            new_run = pane_status(url, operator, target[1])["run_id"]
+            assert new_run and new_run != target[2]
+        finally:
+            status_gate.release.set()
+        observe_alert(screen, child, EXPIRED_RUN)
+        subscribed = [item["params"] for item in tap.commands[start:] if item.get("method") == "pane_subscribe"]
+        assert subscribed == [{"pane_id": target[1], "run_id": target[2]}], subscribed
+        assert not requests(tap, start)
+        close(screen, child)
+    print("ok a real run change between status receipt and subscription directly invalidated the dedicated window", flush=True)
+
+
+def same_origin_navigation(desktop, screen, target, other):
+    fragment = f"soda-native-agent={other[0]}&amp;pane={other[1]}&amp;run={other[2]}"
+    page = f'''<!doctype html><html><body><h1 id="state">Owned document</h1>
+<a href="/?replaced#{fragment}" onclick="document.getElementById('state').textContent='Retarget activated'">Retarget</a>
+<a href="/?ordinary" onclick="document.getElementById('state').textContent='Ordinary activated'">Ordinary</a>
+<button onclick="location.reload()">Reload</button></body></html>'''
+
+    def respond(path):
+        return 200, {}, page if path == "/" else "<h1>Unowned document</h1>"
+
+    with fixture_http(respond) as (url, visited), window(desktop, url, arguments(target)) as child:
+        for title in ("Retarget", "Ordinary"):
+            control = screen.observe(child.pid, title)[title]
+            physical_type("", control, click=True)
+            unexpected = [path for path in visited if path in ("/?replaced", "/?ordinary")]
+            assert not unexpected, ("dedicated browser requested an unowned document", unexpected)
+            screen.observe(child.pid, f"{title} activated", "Reload")
+        reload = screen.observe(child.pid, "Reload")["Reload"]
+        physical_type("", reload, click=True)
+        fixture.until(lambda: visited.count("/") == 2)
+        screen.observe(child.pid, "Owned document", "Retarget", "Ordinary", absent=("Unowned document",))
+        assert not any(path in ("/?replaced", "/?ordinary") for path in visited)
+        close(screen, child)
+    print("ok the native dedicated window blocked same-origin retarget and ordinary pages while permitting reload of its owned document", flush=True)
 
 
 def ordinary_launch(desktop, screen, tap, token):
@@ -258,7 +308,9 @@ def main(soda, desktop):
         current_run(desktop, screen, tap, token, second, projects[1], projects[0], state, root, display, observer)
         invalid_launches(desktop, screen, tap, token, second, first[0], projects)
         replaced_connection(desktop, screen, tap, token, second, projects[1], url, state, root, display)
-        replaced_run(desktop, screen, tap, token, second, projects[1], url, state, root, display, operator, observer)
+        current = replaced_run(desktop, screen, tap, token, second, projects[1], url, state, root, display, operator, observer)
+        run_changed_before_subscribe(desktop, screen, tap, token, current, url, operator, observer)
+        same_origin_navigation(desktop, screen, current, first)
         ordinary_launch(desktop, screen, tap, token)
         assert server.poll() is None
 
