@@ -98,7 +98,7 @@ import sys
 assert sys.argv[1:] == ["-q", "-D", "capture"]
 assert sys.stdin.buffer.raw.read(1) == b"R"
 child = subprocess.Popen(["/bin/sleep", "60"])
-Path({str(play_pids)!r}).write_text(f"{{os.getpid()}} {{child.pid}}\n")
+Path({str(play_pids)!r}).write_text(f"{{os.getpid()}} {{child.pid}}\\n")
 child.wait()
 """)
     helper.chmod(0o700)
