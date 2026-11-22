@@ -36,3 +36,23 @@ assertion \`left == right\` failed: {"id":3,"result":{"notice":{"kind":"waiting"
   left: Null
  right: Object {"code": String("notification_changed")}
 ```
+
+## 固定修正候補の再検証
+
+`d417b444` の別作業ツリーで、通知WSの実サーバーテスト、通知からの起動、既存のWeb・GTK共有通知、専用窓、書式の5コマンドが通過した。通知WSのテスト10件に送信前保留で競合を確定する回帰試験を含む。非ゼロで終了する同梱バイナリを実際に起動し、GTKで異常終了の表示と子の回収を確認した。
+
+```text
+test notification_open_refuses_resolved_before_the_decision_event_can_reach_the_socket ... ok
+test result: ok. 10 passed; 0 failed
+ok a revoked session started no WebView, and GTK reported a missing or unsuccessfully exited companion
+smoke: pass (exit 0, 5 本)
+```
+
+## 同梱窓の異常終了表示の失敗対照
+
+同じ確認方法を使う修正前の通知バイナリ `adcde284` をクリーンな別作業ツリーでビルドした。現行の同じGTK試験 `scripts/smoke_desktop_notice_open.py` を、同じサーバー、専用窓、どう起動しても実行後に7を返す試験用の同梱バイナリで実行した。先行する通常の起動、遅着、同梱ファイルが無い対照は通り、非ゼロ終了の表示条件で失敗した。固定修正版では、引数の確認を実GTKの表示後に行う同じスクリプトに通過した。
+
+```text
+AssertionError: expected ('端末ウィンドウが異常終了しました。',) and absence of ('端末ウィンドウを起動できませんでした。',); observed ['操舵室の待機通知', '', '入力待ち 1件', 'ペイン 55a19951  実行 a9d52cfe', '端末を開く 55a19951 a9d52cfe', '先送り 0件', '閉じる']
+ok a revoked session started no WebView, and GTK reported a missing or unsuccessfully exited companion
+```
