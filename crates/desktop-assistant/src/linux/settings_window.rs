@@ -18,6 +18,15 @@ enum Update {
     Failed { error: Error, may_save: bool },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Activity {
+    Idle,
+    Saving,
+    Reloading,
+}
+
+const SAVE_CLEANUP: &str = "保存しました。保存後の後片付けを確認できませんでした。";
+
 pub(super) fn run() -> ExitCode {
     let Ok(store) = Store::for_current_user() else {
         eprintln!("could not locate desktop settings");
@@ -36,14 +45,28 @@ pub(super) fn run() -> ExitCode {
         eprintln!("could not start the desktop settings worker");
         return ExitCode::from(1);
     };
-    let _window = window(display, commands);
+    let activity = Rc::new(Cell::new(Activity::Idle));
+    let _window = window(display.clone(), commands, activity.clone());
     gtk::main();
-    if worker.stop() {
-        ExitCode::SUCCESS
-    } else {
+    if !worker.stop() {
         eprintln!("the desktop settings worker ended unexpectedly");
-        ExitCode::from(1)
+        return ExitCode::from(1);
     }
+    if activity.get() == Activity::Saving {
+        match *display.borrow() {
+            Update::Saved(_, true) => eprintln!("{SAVE_CLEANUP}"),
+            Update::Saved(_, false) => {}
+            Update::Failed { error, .. } => {
+                eprintln!("{}", error_message(error));
+                return ExitCode::from(1);
+            }
+            Update::Loading | Update::Loaded(_) => {
+                eprintln!("{}", error_message(Error::OutcomeUnknown));
+                return ExitCode::from(1);
+            }
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 async fn work(
@@ -113,7 +136,11 @@ async fn load(store: &Store, updates: &watch::Sender<Update>) -> Option<Option<L
     }
 }
 
-fn window(mut updates: watch::Receiver<Update>, commands: mpsc::Sender<Request>) -> gtk::Window {
+fn window(
+    mut updates: watch::Receiver<Update>,
+    commands: mpsc::Sender<Request>,
+    activity: Rc<Cell<Activity>>,
+) -> gtk::Window {
     let window = gtk::Window::builder()
         .title("操舵室の設定")
         .default_width(460)
@@ -152,13 +179,12 @@ fn window(mut updates: watch::Receiver<Update>, commands: mpsc::Sender<Request>)
     actions.pack_end(&close, false, false, 0);
     layout.pack_end(&actions, false, false, 0);
 
-    let busy = Rc::new(Cell::new(false));
-    let saving = busy.clone();
+    let saving = activity.clone();
     let save_entry = entry.clone();
     let save_status = status.clone();
     let save_commands = commands.clone();
     save.connect_clicked(move |button| {
-        if saving.get() {
+        if saving.get() != Activity::Idle {
             return;
         }
         let text = save_entry.text();
@@ -167,19 +193,19 @@ fn window(mut updates: watch::Receiver<Update>, commands: mpsc::Sender<Request>)
             return;
         };
         if save_commands.try_send(Request::Save(endpoint)).is_ok() {
-            saving.set(true);
+            saving.set(Activity::Saving);
             button.set_sensitive(false);
             save_entry.set_sensitive(false);
             save_status.set_label("保存中");
         }
     });
 
-    let reloading = busy.clone();
+    let reloading = activity.clone();
     let reload_entry = entry.clone();
     let reload_status = status.clone();
     reload.connect_clicked(move |button| {
-        if !reloading.get() && commands.try_send(Request::Reload).is_ok() {
-            reloading.set(true);
+        if reloading.get() == Activity::Idle && commands.try_send(Request::Reload).is_ok() {
+            reloading.set(Activity::Reloading);
             button.set_sensitive(false);
             reload_entry.set_sensitive(false);
             reload_status.set_label("読込み中");
@@ -203,7 +229,7 @@ fn window(mut updates: watch::Receiver<Update>, commands: mpsc::Sender<Request>)
                 &save,
                 &reload,
             );
-            busy.set(false);
+            activity.set(Activity::Idle);
         }
     });
     window.connect_destroy(move |_| {
@@ -229,24 +255,25 @@ fn render(
         Update::Saved(endpoint, cleanup_incomplete) => {
             entry.set_text(&origin(endpoint));
             let message = if cleanup_incomplete {
-                "保存しました。保存後の後片付けを確認できませんでした。"
+                SAVE_CLEANUP
             } else {
                 "保存しました。"
             };
             (message, true)
         }
-        Update::Failed { error, may_save } => {
-            let message = match error {
-                Error::Conflict => "別の窓で設定が変わりました。再読込みしてください。",
-                Error::InvalidDocument => "設定ファイルの形式を読み取れませんでした。",
-                Error::OutcomeUnknown => "保存結果を確認できません。再読込みしてください。",
-                _ => "設定を読み書きできませんでした。",
-            };
-            (message, may_save)
-        }
+        Update::Failed { error, may_save } => (error_message(error), may_save),
     };
     status.set_label(message);
     entry.set_sensitive(may_save);
     save.set_sensitive(may_save);
     reload.set_sensitive(!matches!(update, Update::Loading));
+}
+
+fn error_message(error: Error) -> &'static str {
+    match error {
+        Error::Conflict => "別の窓で設定が変わりました。再読込みしてください。",
+        Error::InvalidDocument => "設定ファイルの形式を読み取れませんでした。",
+        Error::OutcomeUnknown => "保存結果を確認できません。再読込みしてください。",
+        _ => "設定を読み書きできませんでした。",
+    }
 }

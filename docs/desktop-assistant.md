@@ -37,6 +37,8 @@ soda-desktop-assistant conversation --url http://127.0.0.1:4400 \
 
 設定には接続先だけを記録します。保存場所は `$XDG_CONFIG_HOME/sodashitsu/desktop.json` です。`XDG_CONFIG_HOME` に絶対パスが設定されていないときは `$HOME/.config/sodashitsu/desktop.json` を使います。別の設定ウィンドウで保存したあとに競合のメッセージが出たときは、「再読込み」で現在の値を取得できます。
 
+保存中に窓を閉じると、アプリは保存処理の結果を待って終了します。閉じたあとに保存に失敗した場合は、標準エラーに理由を出して終了コード1を返します。
+
 ## 操舵室を独立したWebViewで開く
 
 Linuxでは、GTK 3とWebKitGTK 4.1の開発ライブラリを用意してWebView専用バイナリをビルドできます。実行先にも対応する実行ライブラリが必要です。

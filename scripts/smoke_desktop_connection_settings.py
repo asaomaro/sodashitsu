@@ -193,6 +193,23 @@ def failed_save(screen, desktop, env, config, original, requested):
     print("ok a timed-out save kept the old document intact and the same window could retry", flush=True)
 
 
+def failed_save_after_close(screen, desktop, env, config, original, requested):
+    with window(desktop, env, ["settings"]) as child:
+        read_entry(screen, child, original)
+        with held_lock(config):
+            enter(screen, child, requested)
+            choose(screen, child, SETTINGS, "保存")
+            screen.observe(child.pid, SAVING)
+            choose(screen, child, SETTINGS, "閉じる")
+            fixture.until(lambda: not x11_has_settings_window(), timeout=1)
+            stdout, stderr = child.communicate(timeout=5)
+            assert child.returncode == 1 and not stdout and stderr.decode().strip() == WRITE_FAILED, (
+                child.returncode, stdout, stderr
+            )
+            expect_document(config, original)
+    print("ok a save that failed after closing GTK reported the error and kept the old document", flush=True)
+
+
 def invalid_file(screen, desktop, env, config, tap_a, target, cookie):
     invalid = b'{"schema":99,"server_origin":"http://127.0.0.1:4400"}\n'
     config.write_bytes(invalid)
@@ -250,6 +267,7 @@ def main(soda, desktop):
         assert all(cookie.split("=", 1)[1].encode() not in saved_data for cookie in (cookie_a, cookie_b))
         close_during_save(screen, desktop, gui_env, config, tap_b.url, tap_a.url)
         failed_save(screen, desktop, gui_env, config, tap_a.url, tap_b.url)
+        failed_save_after_close(screen, desktop, gui_env, config, tap_b.url, tap_a.url)
         invalid_file(screen, desktop, gui_env, config, tap_a, target_a, cookie_a)
 
 
