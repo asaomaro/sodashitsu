@@ -103,13 +103,16 @@ pub(super) fn wav(bytes: &[u8], id: Uuid) -> Result<Vec<u8>, Error> {
     let decoded = STANDARD
         .decode(audio.base64)
         .map_err(|_| Error::InvalidResponse)?;
-    if !wave_chunks(&decoded) {
+    if !valid_wav(&decoded) {
         return Err(Error::InvalidResponse);
     }
     Ok(decoded)
 }
 
-fn wave_chunks(bytes: &[u8]) -> bool {
+pub(super) fn valid_wav(bytes: &[u8]) -> bool {
+    if bytes.len() > MAX_WAV_BYTES {
+        return false;
+    }
     fn walk(bytes: &[u8]) -> Option<bool> {
         let header = bytes.get(..12)?;
         if &header[..4] != b"RIFF"

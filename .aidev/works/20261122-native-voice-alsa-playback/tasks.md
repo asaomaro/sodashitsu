@@ -2,7 +2,7 @@
 
 プロセスの所有とCLIの公開動作を個別点検し、実検証を横断と最終レビューで確認する。各タスクをローカルでコミットする。
 
-- [ ] T1 · ALSAのローカル出力をRustから所有する。
+- [x] T1 · ALSAのローカル出力をRustから所有する。
       対象: `crates/server/src/runtime/voice/`
       依存: なし
       AC: AC1, AC2, AC3

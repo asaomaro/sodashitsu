@@ -1,7 +1,10 @@
 //! Own the unchanged Python VOICEVOX supervisor and its inference process.
+mod player;
 #[cfg(test)]
 mod tests;
 mod wire;
+
+pub use player::{PlaybackError, play_wav, validate_device};
 
 use super::child_group::{ChildGroup, wait_for_group};
 use serde::Serialize;
