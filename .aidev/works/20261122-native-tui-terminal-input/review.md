@@ -17,3 +17,10 @@
 
 - [should] 接続を保持した応答期限をT3の停止処理とT4の実WS観測へ対応づける。 [conv:-]
 タスク計画再点検 R2の残指摘は0件。
+
+## タスク点検ログ
+
+- T1 R1 [must] 分断されたOSC・DCSなどの応答を、終端まで保持せず読み捨てる。 [conv:regression-negative-control]
+- T1 R1 [must] カーソル位置・状態・窓寸法のCSI応答をキーと区別する。 [conv:regression-negative-control]
+- T1 R1 [should] 上限を超えたCSIの続きを終端まで破棄し、次のキーだけを扱う。単体の負対照で3件が失敗し、修正後は9件すべて通過した。 [conv:regression-negative-control]
+- T1 R2 残指摘0件。応答の分割を端末報告として処理し、有界な破棄状態で終端の直後に通常入力へ戻ることを確認した。

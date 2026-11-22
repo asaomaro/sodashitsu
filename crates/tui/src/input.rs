@@ -1,0 +1,470 @@
+//! Decode the outer TTY before routing any bytes to the selected pane.
+
+use sodashitsu_terminal::render::InputModes;
+use std::time::Duration;
+use tokio::time::Instant;
+
+pub(crate) const REQUEST_BYTES: usize = 8192;
+const BEGIN_PASTE: &[u8] = b"\x1b[200~";
+const END_PASTE: &[u8] = b"\x1b[201~";
+const ESC: u8 = 0x1b;
+const PREFIX: u8 = 2;
+const ESC_WAIT: Duration = Duration::from_millis(25);
+const SEQUENCE_WAIT: Duration = Duration::from_millis(150);
+const PREFIX_WAIT: Duration = Duration::from_secs(3);
+const MAX_SEQUENCE: usize = 128;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Key(Vec<u8>),
+    Paste(Vec<u8>),
+    PasteLimit,
+    Quit,
+}
+
+impl Action {
+    pub(crate) fn encode(self, modes: &InputModes) -> Self {
+        match self {
+            Self::Key(mut key) => {
+                let final_byte = match key.as_slice() {
+                    [ESC, b'[' | b'O', end @ (b'A'..=b'D' | b'F' | b'H')] => Some(*end),
+                    b"\x1b[1~" | b"\x1b[7~" => Some(b'H'),
+                    b"\x1b[4~" | b"\x1b[8~" => Some(b'F'),
+                    _ => None,
+                };
+                if let Some(end) = final_byte {
+                    key.clear();
+                    key.extend_from_slice(&[
+                        ESC,
+                        if modes.application_cursor { b'O' } else { b'[' },
+                        end,
+                    ]);
+                } else if !modes.application_keypad {
+                    if let [ESC, b'O', code] = key.as_slice() {
+                        if let Some(text) = keypad(*code) {
+                            key.clear();
+                            key.push(text);
+                        }
+                    }
+                }
+                Self::Key(key)
+            }
+            Self::Paste(body) if modes.bracketed_paste => {
+                if body.len() > REQUEST_BYTES - BEGIN_PASTE.len() - END_PASTE.len() {
+                    return Self::PasteLimit;
+                }
+                let mut paste =
+                    Vec::with_capacity(BEGIN_PASTE.len() + body.len() + END_PASTE.len());
+                paste.extend_from_slice(BEGIN_PASTE);
+                paste.extend(body);
+                paste.extend_from_slice(END_PASTE);
+                Self::Paste(paste)
+            }
+            other => other,
+        }
+    }
+}
+
+fn keypad(code: u8) -> Option<u8> {
+    Some(match code {
+        b'p'..=b'y' => b'0' + (code - b'p'),
+        b'M' => b'\r',
+        b'j' => b'*',
+        b'k' => b'+',
+        b'l' => b',',
+        b'm' => b'-',
+        b'n' => b'.',
+        b'o' => b'/',
+        b'X' => b'=',
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+pub(crate) struct Decoder {
+    pending: Vec<u8>,
+    blocked: usize,
+    pending_until: Option<Instant>,
+    prefix: Option<(Instant, bool)>,
+    paste: Option<Paste>,
+    reply_tail: Option<ReplyTail>,
+}
+
+impl Decoder {
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.pending_until
+    }
+
+    pub(crate) fn feed(&mut self, bytes: &[u8], ready: bool, now: Instant) -> Vec<Action> {
+        let mut actions = self.expire(now);
+        for chunk in bytes.chunks(MAX_SEQUENCE) {
+            self.pending.extend_from_slice(chunk);
+            if !ready {
+                self.blocked = self.pending.len();
+            }
+            self.drain(now, false, &mut actions);
+        }
+        actions
+    }
+
+    pub(crate) fn expire(&mut self, now: Instant) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if self.pending_until.is_some_and(|deadline| now >= deadline) {
+            self.drain(now, true, &mut actions);
+        }
+        actions
+    }
+
+    fn drain(&mut self, now: Instant, force: bool, actions: &mut Vec<Action>) {
+        let mut consumed = 0;
+        while consumed < self.pending.len() {
+            let pending = &self.pending[consumed..];
+            if let Some(reply) = self.reply_tail.as_mut() {
+                match reply.push(pending[0]) {
+                    ReplyStep::Continue => consumed += 1,
+                    ReplyStep::Finished => {
+                        self.reply_tail = None;
+                        consumed += 1;
+                    }
+                    ReplyStep::Reread => self.reply_tail = None,
+                }
+                continue;
+            }
+            let (item, length) = match self.paste.as_mut() {
+                Some(paste) => {
+                    if paste.push(pending[0]) {
+                        if let Some(action) = self.paste.take().and_then(Paste::finish) {
+                            actions.push(action);
+                        }
+                    }
+                    consumed += 1;
+                    continue;
+                }
+                None => match token(pending, force) {
+                    Some(parsed) => parsed,
+                    None => break,
+                },
+            };
+            let eligible = consumed >= self.blocked;
+            match item {
+                Token::Paste => self.paste = Some(Paste::new(eligible)),
+                Token::Reply(reply) => self.reply_tail = Some(reply),
+                Token::Key => {
+                    if let Some(action) =
+                        route_key(&mut self.prefix, now, &pending[..length], eligible)
+                    {
+                        actions.push(action);
+                    }
+                }
+                Token::Ignore => {}
+            }
+            consumed += length;
+        }
+        self.pending.drain(..consumed);
+        self.blocked = self.blocked.saturating_sub(consumed);
+        self.pending_until = self
+            .pending
+            .first()
+            .filter(|&&first| first == ESC)
+            .map(|_| {
+                now + if self.pending.len() <= 2 {
+                    ESC_WAIT
+                } else {
+                    SEQUENCE_WAIT
+                }
+            });
+    }
+}
+
+fn route_key(
+    prefix: &mut Option<(Instant, bool)>,
+    now: Instant,
+    key: &[u8],
+    eligible: bool,
+) -> Option<Action> {
+    if let Some((deadline, eligible_prefix)) = prefix.take() {
+        if now < deadline {
+            return match key {
+                b"q" => Some(Action::Quit),
+                [PREFIX] if eligible_prefix && eligible => Some(Action::Key(vec![PREFIX])),
+                _ => None,
+            };
+        }
+    }
+    if key == [PREFIX] {
+        *prefix = Some((now + PREFIX_WAIT, eligible));
+        return None;
+    }
+    eligible.then(|| Action::Key(key.to_vec()))
+}
+
+struct Paste {
+    body: Option<Vec<u8>>,
+    eligible: bool,
+    matched: usize,
+}
+
+impl Paste {
+    fn new(eligible: bool) -> Self {
+        Self {
+            body: eligible.then(Vec::new),
+            eligible,
+            matched: 0,
+        }
+    }
+
+    fn push(&mut self, byte: u8) -> bool {
+        if byte == END_PASTE[self.matched] {
+            self.matched += 1;
+            return self.matched == END_PASTE.len();
+        }
+        let held = &END_PASTE[..self.matched];
+        self.matched = usize::from(byte == ESC);
+        if let Some(body) = &mut self.body {
+            if body.len() + held.len() + usize::from(byte != ESC) > REQUEST_BYTES {
+                self.body = None;
+            } else {
+                body.extend_from_slice(held);
+                if byte != ESC {
+                    body.push(byte);
+                }
+            }
+        }
+        false
+    }
+
+    fn finish(self) -> Option<Action> {
+        self.eligible
+            .then(|| self.body.map_or(Action::PasteLimit, Action::Paste))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ReplyTail {
+    Csi,
+    String { osc: bool, escape: bool },
+}
+
+enum ReplyStep {
+    Continue,
+    Finished,
+    Reread,
+}
+
+impl ReplyTail {
+    fn push(&mut self, byte: u8) -> ReplyStep {
+        match self {
+            Self::Csi => match byte {
+                0x20..=0x3f => ReplyStep::Continue,
+                0x40..=0x7e => ReplyStep::Finished,
+                _ => ReplyStep::Reread,
+            },
+            Self::String { osc, escape } => {
+                if (*osc && byte == 7) || (*escape && byte == b'\\') {
+                    return ReplyStep::Finished;
+                }
+                *escape = byte == ESC;
+                ReplyStep::Continue
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Token {
+    Key,
+    Paste,
+    Ignore,
+    Reply(ReplyTail),
+}
+
+fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
+    let [first, remaining @ ..] = bytes else {
+        return None;
+    };
+    if *first != ESC {
+        return character(bytes).or_else(|| force.then_some((Token::Ignore, bytes.len())));
+    }
+    let [next, tail @ ..] = remaining else {
+        return force.then_some((Token::Key, 1));
+    };
+    match *next {
+        b'[' | b'O' => {
+            if tail.is_empty() {
+                return force.then_some((Token::Key, 2));
+            }
+            sequence(bytes, force)
+        }
+        b']' | b'P' | b'_' | b'^' => string_token(bytes, force),
+        ESC => {
+            if BEGIN_PASTE.starts_with(remaining) || remaining.starts_with(BEGIN_PASTE) {
+                if remaining.starts_with(BEGIN_PASTE) || force {
+                    return Some((Token::Key, 1));
+                }
+                return None;
+            }
+            if tail.first().is_some_and(|byte| matches!(byte, b'[' | b'O')) {
+                return token(remaining, force).map(|(item, length)| match item {
+                    Token::Key => (Token::Key, length + 1),
+                    _ => (Token::Key, 1),
+                });
+            }
+            if tail
+                .first()
+                .is_some_and(|byte| matches!(byte, b']' | b'P' | b'_' | b'^'))
+            {
+                return string_token(remaining, force).map(|(item, _)| match item {
+                    Token::Key => (Token::Key, 2),
+                    _ => (Token::Key, 1),
+                });
+            }
+            (force || !tail.is_empty()).then_some((Token::Key, 2))
+        }
+        _ => character(remaining).map(|(item, length)| (item, length + 1)),
+    }
+}
+
+fn character(bytes: &[u8]) -> Option<(Token, usize)> {
+    let first = *bytes.first()?;
+    let width = match first {
+        0..=0x7f => 1,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return Some((Token::Ignore, 1)),
+    };
+    if let Some(invalid) = bytes
+        .iter()
+        .take(width)
+        .skip(1)
+        .position(|byte| !matches!(byte, 0x80..=0xbf))
+    {
+        return Some((Token::Ignore, invalid + 1));
+    }
+    let scalar = bytes.get(..width)?;
+    let item = if std::str::from_utf8(scalar).is_ok() {
+        Token::Key
+    } else {
+        Token::Ignore
+    };
+    Some((item, width))
+}
+
+fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
+    let csi = bytes[1] == b'[';
+    let mut end = 2;
+    while bytes
+        .get(end)
+        .is_some_and(|byte| matches!(byte, 0x30..=0x3f))
+    {
+        end += 1;
+    }
+    while bytes
+        .get(end)
+        .is_some_and(|byte| matches!(byte, 0x20..=0x2f))
+    {
+        end += 1;
+    }
+    let params = &bytes[2..end];
+    let report =
+        csi && (params.starts_with(b"?") || params.starts_with(b">") || params.contains(&b'$'));
+    if end >= MAX_SEQUENCE {
+        return Some((Token::Reply(ReplyTail::Csi), end));
+    }
+    let Some(&final_byte) = bytes.get(end) else {
+        return force.then_some(if report {
+            (Token::Ignore, end)
+        } else {
+            (Token::Key, 1)
+        });
+    };
+    if !(0x40..=0x7e).contains(&final_byte) {
+        return Some(if report {
+            (Token::Ignore, end)
+        } else {
+            (Token::Key, 2)
+        });
+    }
+    let length = end + 1;
+    if &bytes[..length] == BEGIN_PASTE {
+        return Some((Token::Paste, length));
+    }
+    if params.is_empty() && csi && final_byte == b'M' {
+        let mut length = length;
+        for _ in 0..3 {
+            let Some((_, count)) = character(&bytes[length..]) else {
+                return force.then_some((Token::Ignore, bytes.len()));
+            };
+            length += count;
+        }
+        return Some((Token::Ignore, length));
+    }
+    if report
+        || csi
+            && (params.starts_with(b"<")
+                || params.is_empty() && matches!(final_byte, b'I' | b'O')
+                || numeric_report(params, final_byte))
+        || &bytes[..length] == END_PASTE
+    {
+        return Some((Token::Ignore, length));
+    }
+    Some((Token::Key, length))
+}
+
+fn numeric_report(params: &[u8], final_byte: u8) -> bool {
+    match final_byte {
+        b'R' => params
+            .iter()
+            .position(|byte| *byte == b';')
+            .is_some_and(|separator| {
+                let row = &params[..separator];
+                let col = &params[separator + 1..];
+                !row.is_empty() && !col.is_empty() && row.iter().chain(col).all(u8::is_ascii_digit)
+            }),
+        b'c' | b'n' | b't' => params
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b';'),
+        _ => false,
+    }
+}
+
+fn string_token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
+    if let Some(length) = string_reply(bytes) {
+        return Some((Token::Ignore, length));
+    }
+    let Some(&first) = bytes.get(2) else {
+        return force.then_some((Token::Key, 2));
+    };
+    let osc = bytes[1] == b']';
+    // Complete strings use the same grammar as the TypeScript decoder. A
+    // recognizable response also keeps its frame across TTY read boundaries.
+    let recognized = match bytes[1] {
+        b']' => first.is_ascii_digit(),
+        b'P' => first.is_ascii_digit() || matches!(first, b'$' | b'+' | b'!'),
+        b'_' => first == b'G',
+        _ => false,
+    };
+    if recognized {
+        return Some((Token::Reply(ReplyTail::String { osc, escape: false }), 2));
+    }
+    Some((Token::Key, 2))
+}
+
+fn string_reply(bytes: &[u8]) -> Option<usize> {
+    let osc = bytes[1] == b']';
+    if osc && !bytes.get(2).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    for (index, &byte) in bytes.iter().enumerate().skip(2) {
+        match byte {
+            0x07 if osc => return Some(index + 1),
+            ESC if bytes.get(index + 1) == Some(&b'\\') && index > 2 => return Some(index + 2),
+            0..=0x1f => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests;

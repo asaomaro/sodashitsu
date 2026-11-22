@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 pub mod connection;
+#[cfg(target_os = "linux")]
+mod input;
 pub mod projection;
 pub mod screen;
 #[cfg(target_os = "linux")]
