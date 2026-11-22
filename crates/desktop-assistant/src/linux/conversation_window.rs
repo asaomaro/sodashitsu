@@ -1,4 +1,4 @@
-use super::{USAGE, Worker, session};
+use super::{USAGE, Worker, endpoint, session};
 use gtk::{glib, prelude::*};
 use sodashitsu_desktop_assistant::conversation::{self, Role, Target, View};
 use sodashitsu_management_client::loopback::Loopback;
@@ -33,18 +33,17 @@ impl Options {
                 return Err(USAGE);
             }
         }
-        let endpoint = Loopback::parse(url.ok_or(USAGE)?)
-            .map_err(|_| "expected a numeric HTTP loopback address with a port")?;
         let id = |value: Option<&str>| {
             parse_id(value.ok_or(USAGE)?).ok_or("expected canonical non-nil target UUIDs")
         };
+        let target = Target {
+            workspace_id: id(workspace)?,
+            pane_id: id(pane)?,
+            run_id: id(run)?,
+        };
         Ok(Self {
-            endpoint,
-            target: Target {
-                workspace_id: id(workspace)?,
-                pane_id: id(pane)?,
-                run_id: id(run)?,
-            },
+            endpoint: endpoint(url)?,
+            target,
         })
     }
 }

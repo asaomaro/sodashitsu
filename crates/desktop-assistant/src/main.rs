@@ -2,6 +2,7 @@
 mod linux {
     use gtk::{gio, glib, prelude::*};
     use sodashitsu_desktop_assistant::notices::{self, OpenCheck, OpenRequest, Row, Update, View};
+    use sodashitsu_desktop_assistant::preferences::Store;
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
     use sodashitsu_protocol::{notifications::live::Selection, pane_invocation::parse_id};
     use std::{cell::Cell, ffi::OsStr, future::Future, process::ExitCode, rc::Rc};
@@ -9,13 +10,30 @@ mod linux {
     use uuid::Uuid;
 
     mod conversation_window;
+    mod settings_window;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices --url http://IP:PORT --workspace UUID\n       soda-desktop-assistant conversation --url http://IP:PORT --workspace UUID --pane UUID --run UUID\nUse SODA_SESSION from an authenticated local Sodashitsu session.";
+    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] --workspace UUID --pane UUID --run UUID\n       soda-desktop-assistant settings\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices and conversation.";
 
     fn session() -> Result<String, &'static str> {
         let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
         validate_session(&session).map_err(|_| "invalid SODA_SESSION")?;
         Ok(session)
+    }
+
+    fn endpoint(url: Option<&str>) -> Result<Loopback, &'static str> {
+        if let Some(url) = url {
+            return Loopback::parse(url)
+                .map_err(|_| "expected a numeric HTTP loopback address with a port");
+        }
+        let store = Store::for_current_user().map_err(|_| "could not locate desktop settings")?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| "could not read desktop settings")?;
+        runtime
+            .block_on(store.load())
+            .map_err(|_| "could not read desktop settings")?
+            .ok_or("use --url or save the desktop connection address in settings")
     }
 
     struct Options {
@@ -30,18 +48,21 @@ mod linux {
                 return Err(USAGE);
             };
             let (url, workspace) = match flags {
-                [a, url, b, workspace] if a == "--url" && b == "--workspace" => (url, workspace),
-                [a, workspace, b, url] if a == "--workspace" && b == "--url" => (url, workspace),
+                [a, workspace] if a == "--workspace" => (None, workspace),
+                [a, url, b, workspace] if a == "--url" && b == "--workspace" => {
+                    (Some(url.as_str()), workspace)
+                }
+                [a, workspace, b, url] if a == "--workspace" && b == "--url" => {
+                    (Some(url.as_str()), workspace)
+                }
                 _ => return Err(USAGE),
             };
             if verb != "notices" {
                 return Err(USAGE);
             }
-            let endpoint = Loopback::parse(url)
-                .map_err(|_| "expected a numeric HTTP loopback address with a port")?;
             let workspace = parse_id(workspace).ok_or("invalid workspace UUID")?;
             Ok(Self {
-                endpoint,
+                endpoint: endpoint(url)?,
                 workspace,
                 session: session()?,
             })
@@ -89,6 +110,9 @@ mod linux {
         if args == ["--help"] {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
+        }
+        if args == ["settings"] {
+            return settings_window::run();
         }
         if let [verb, flags @ ..] = args.as_slice()
             && verb == "conversation"
