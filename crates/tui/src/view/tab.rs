@@ -13,7 +13,7 @@ use crate::{
 use std::{collections::HashMap, future::Future};
 use tokio::{
     signal::unix::Signal,
-    time::{Instant, MissedTickBehavior, interval_at, timeout_at},
+    time::{Instant, MissedTickBehavior, interval_at, sleep_until},
 };
 use uuid::Uuid;
 
@@ -289,9 +289,11 @@ impl Viewer<'_> {
         };
         self.signals
             .guard(terminal, async {
-                timeout_at(deadline, draw)
-                    .await
-                    .map_err(|_| Error::TerminalIo)?
+                tokio::select! {
+                    biased;
+                    _ = sleep_until(deadline) => Err(Error::TerminalIo),
+                    result = draw => result,
+                }
             })
             .await
     }

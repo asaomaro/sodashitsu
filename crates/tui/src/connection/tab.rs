@@ -13,7 +13,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     time::Duration,
 };
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::{Instant, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
@@ -345,9 +345,11 @@ impl TabConnection {
         }
         let send = self.send(json!({"id":0,"method":"pane_ack","params":stamp.params()}));
         if let Some(deadline) = deadline {
-            timeout_at(deadline, send)
-                .await
-                .map_err(|_| Error::Transport)??;
+            tokio::select! {
+                biased;
+                _ = sleep_until(deadline) => return Err(Error::Transport),
+                result = send => result?,
+            }
             self.starting = None;
         } else {
             send.await?;
