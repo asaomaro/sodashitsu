@@ -168,19 +168,22 @@ def main(soda, desktop):
             close(screen, child)
 
 
-if __name__ == "__main__":
-    paths = [Path(value).resolve(strict=True) for value in sys.argv[1:3]]
+def run_isolated_ime(check, binary_count):
+    arguments = sys.argv[1:]
+    paths = [Path(value).resolve(strict=True) for value in arguments[:binary_count]]
+    assert len(paths) == binary_count
+    flags = arguments[binary_count:]
     namespaces = [os.readlink(f"/proc/self/ns/{kind}") for kind in ("mnt", "net", "pid")]
-    if len(sys.argv) == 7 and sys.argv[3] == "--isolated":
+    if len(flags) == 4 and flags[0] == "--isolated":
         assert os.getuid() != 0, "the IME fixture must run as a non-root user"
-        assert all(own != parent for own, parent in zip(namespaces, sys.argv[4:], strict=True))
-        main(*paths)
+        assert all(own != parent for own, parent in zip(namespaces, flags[1:], strict=True))
+        check(*paths)
     else:
-        assert len(sys.argv) == 3
-        with tempfile.TemporaryDirectory(prefix="soda-webview-ime-session-") as session:
+        assert not flags
+        with tempfile.TemporaryDirectory(prefix="soda-ime-session-") as session:
             bus_env = dict(os.environ)
             for variable in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
-                             "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"):
+                             "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "SODA_SESSION"):
                 bus_env.pop(variable, None)
             for name, field in (("home", "HOME"), ("runtime", "XDG_RUNTIME_DIR"), ("config", "XDG_CONFIG_HOME"),
                                 ("data", "XDG_DATA_HOME"), ("state", "XDG_STATE_HOME"), ("cache", "XDG_CACHE_HOME")):
@@ -190,5 +193,9 @@ if __name__ == "__main__":
             bus_env["DBUS_SYSTEM_BUS_ADDRESS"] = f"unix:path={session}/no-system-bus"
             subprocess.run(["unshare", "--user", "--map-current-user", "--keep-caps", "--mount", "--propagation", "private",
                             "--net", "--pid", "--fork", "--kill-child", "--mount-proc",
-                            "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()),
+                            "dbus-run-session", "--", sys.executable, str(Path(sys.argv[0]).resolve()),
                             *(str(path) for path in paths), "--isolated", *namespaces], env=bus_env, check=True)
+
+
+if __name__ == "__main__":
+    run_isolated_ime(main, 2)
