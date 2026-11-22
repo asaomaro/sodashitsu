@@ -113,6 +113,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.gate = None
         self.http_gate = None
         self.confirm_gate = None
+        self.idle_timeout = 8
         super().__init__(("127.0.0.1", 0), ManagementHandler)
 
     @property
@@ -273,7 +274,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                 skip_upstream = gate.suppress_following
                 held = None if skip_upstream else self.forward(local, frames)
             readers = [local] if skip_upstream or held and held[0].block_following else [local, upstream]
-            ready, _, _ = select.select(readers, [], [], 0.025 if held else 8)
+            ready, _, _ = select.select(readers, [], [], 0.025 if held else self.server.idle_timeout)
             if not ready and not held:
                 return
             for source in ready:
