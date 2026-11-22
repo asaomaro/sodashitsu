@@ -14,13 +14,13 @@ T1〜T3は個別点検を掛ける。T4の実行証跡は全体の独立点検�
       AC: AC1, AC2, AC3
       固定引数のxclipに最小の環境を渡す。形式順序、データ上限、SSH・Wayland回避、期限、終了による子プロセスの回収を確認する。
 
-- [ ] T3 · Ctrl+V、順番、画像タスクの範囲を端末入力につなぐ。
+- [x] T3 · Ctrl+V、順番、画像タスクの範囲を端末入力につなぐ。
       対象: `crates/tui/src/{input,interactive,view}.rs`
       依存: T1, T2
       AC: AC1, AC2, AC3, AC-I1
       既存FIFO、端末の貼り付けモード、同じrunの生入力を再利用する。画像処理と同時に通常の描画、端末巡回、終了、権限失効の検出を機能させる。
 
-- [ ] T4 · 独立したX11と内外のPTYで受け入れを検証する。
+- [x] T4 · 独立したX11と内外のPTYで受け入れを検証する。
       対象: `scripts/smoke_terminal_*`、`scripts/smoke`、`docs/tui.md`
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC-I1

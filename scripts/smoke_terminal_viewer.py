@@ -111,7 +111,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.origin = urllib.parse.urlsplit(origin)
         self.commands = []
         self.gate = None
-        self.status_gate = None
+        self.http_gate = None
         self.confirm_gate = None
         super().__init__(("127.0.0.1", 0), ManagementHandler)
 
@@ -131,9 +131,12 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         return self.gate
 
     def hold_status(self, pane):
-        assert self.status_gate is None
-        self.status_gate = StatusGate(pane)
-        return self.status_gate
+        return self.hold_http_response(f"GET /api/v1/panes/{pane}/status ")
+
+    def hold_http_response(self, request):
+        assert self.http_gate is None
+        self.http_gate = ResponseGate(request.encode())
+        return self.http_gate
 
     def hold_confirmation(self, pane):
         assert self.confirm_gate is None
@@ -186,9 +189,9 @@ class InputReplyGate(FrameGate):
                    for request in self.requests[self.first:])
 
 
-class StatusGate:
-    def __init__(self, pane):
-        self.request = f"GET /api/v1/panes/{pane}/status ".encode()
+class ResponseGate:
+    def __init__(self, request):
+        self.request = request
         self.held = threading.Event()
         self.release = threading.Event()
         self.response = None
@@ -221,9 +224,9 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                 head, body = request.split(b"\r\n\r\n", 1)
                 start, *headers = head.split(b"\r\n")
                 websocket = start.startswith(b"GET /api/v1/ws ")
-                status_gate = self.server.status_gate
+                status_gate = self.server.http_gate
                 if status_gate and start.startswith(status_gate.request):
-                    self.server.status_gate = None
+                    self.server.http_gate = None
                 else:
                     status_gate = None
                 rewritten = []
@@ -367,7 +370,7 @@ class Outer:
 
 
 @contextmanager
-def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False):
+def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False, extra_env=None):
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -376,6 +379,8 @@ def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate
                 "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "LANG": "C.UTF-8",
                 "SODA_SESSION": query_session(cookie),
             }
+            if extra_env:
+                environment.update(extra_env)
             os.execve("/bin/sh", ["/bin/sh", "-c", OUTER, "viewer", soda, url, pane,
                                  str(pid_path), alternate_tty, "1" if initial_alternate else "",
                                  str(stderr_log), "--input" if interactive else "", "1" if initial_paste else ""], environment)
