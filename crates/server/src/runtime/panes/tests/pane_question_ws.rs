@@ -19,6 +19,14 @@ pub(super) struct Socket {
 
 impl Socket {
     pub(super) async fn open(f: &AgentHttpFixture, cookie: &str) -> Self {
+        Self::open_with_headers(f, cookie, &[]).await
+    }
+
+    pub(super) async fn open_with_headers(
+        f: &AgentHttpFixture,
+        cookie: &str,
+        headers: &[(&'static str, &str)],
+    ) -> Self {
         let mut request = format!("ws://{}/api/v1/ws", f.server.address())
             .into_client_request()
             .unwrap();
@@ -28,6 +36,9 @@ impl Socket {
             ("sec-websocket-protocol", "soda.v1"),
         ] {
             request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        for (name, value) in headers {
+            request.headers_mut().insert(*name, value.parse().unwrap());
         }
         let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
         let mut socket = Self {

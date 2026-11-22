@@ -24,6 +24,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 struct SocketIo {
     stream: TcpStream,
     _permit: OwnedSemaphorePermit,
+    #[cfg(all(test, target_os = "linux"))]
+    preview_writes: Option<Arc<super::ws::PreviewController>>,
 }
 impl AsyncRead for SocketIo {
     fn poll_read(
@@ -40,6 +42,14 @@ impl AsyncWrite for SocketIo {
         cx: &mut Context<'_>,
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
+        #[cfg(all(test, target_os = "linux"))]
+        if self
+            .preview_writes
+            .as_ref()
+            .is_some_and(|preview| preview.write_pending(cx, buffer))
+        {
+            return Poll::Pending;
+        }
         Pin::new(&mut self.stream).poll_write(cx, buffer)
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -59,6 +69,8 @@ async fn accept(listener: &TcpListener, slots: Arc<Semaphore>) -> io::Result<Soc
     Ok(SocketIo {
         stream,
         _permit: permit,
+        #[cfg(all(test, target_os = "linux"))]
+        preview_writes: None,
     })
 }
 async fn accepted(
@@ -67,6 +79,11 @@ async fn accepted(
     tls: Option<tokio_rustls::TlsAcceptor>,
     handshakes: Arc<Semaphore>,
 ) {
+    #[cfg(all(test, target_os = "linux"))]
+    let socket = SocketIo {
+        preview_writes: Some(shared.preview_controller.clone()),
+        ..socket
+    };
     #[cfg(target_os = "linux")]
     let preview_peer = super::http::preview_origin::AcceptedPeer::of(&socket.stream, tls.is_some());
     if let Some(tls) = tls {

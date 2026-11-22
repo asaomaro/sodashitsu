@@ -41,9 +41,34 @@ pub(in crate::runtime) struct Controller {
     slots: Mutex<Slots>,
     #[cfg(test)]
     pauses: Mutex<HashMap<Uuid, managed::Pauses>>,
+    #[cfg(test)]
+    output: Mutex<Option<WritePause>>,
+}
+
+#[cfg(test)]
+struct WritePause {
+    bytes: Vec<u8>,
+    entered: Option<tokio::sync::oneshot::Sender<()>>,
+    release: tokio::sync::oneshot::Receiver<()>,
 }
 
 type HelperSlot = Task<()>;
+
+pub(super) struct Retirement {
+    probe: Option<Arc<ProbeSlot>>,
+    helper: Option<Arc<HelperSlot>>,
+}
+
+impl Retirement {
+    pub(super) async fn wait(self) {
+        if let Some(probe) = self.probe {
+            probe.task.wait().await;
+        }
+        if let Some(helper) = self.helper {
+            helper.wait().await;
+        }
+    }
+}
 
 struct ProbeSlot {
     task: Task<Locator>,
@@ -137,9 +162,67 @@ impl<T> Ready<T> {
             Ok(effect())
         })
     }
+
+    pub(super) async fn ended(&self) {
+        tokio::select! {
+            _ = self.live.ended() => {},
+            _ = self.view.ended() => {},
+            _ = async {
+                match self.expires {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            } => {},
+        }
+    }
 }
 
 impl Controller {
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_write(
+        &self,
+        id: u32,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        *self.output.lock().unwrap() = Some(WritePause {
+            bytes: format!("{{\"id\":{id},\"result\":{{}}}}").into_bytes(),
+            entered: Some(entered),
+            release,
+        });
+        (ready, resume)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn write_pending(
+        &self,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> bool {
+        use std::{future::Future, pin::Pin};
+        let mut slot = self.output.lock().unwrap();
+        let Some(pause) = slot.as_mut() else {
+            return false;
+        };
+        if !bytes
+            .windows(pause.bytes.len())
+            .any(|frame| frame == pause.bytes)
+        {
+            return false;
+        }
+        if let Some(signal) = pause.entered.take() {
+            let _ = signal.send(());
+        }
+        if Pin::new(&mut pause.release).poll(cx).is_pending() {
+            return true;
+        }
+        *slot = None;
+        false
+    }
+
     #[cfg(test)]
     pub(in crate::runtime) fn pause_helper(&self, viewer: Uuid, pause: managed::Pauses) {
         self.pauses.lock().unwrap().insert(viewer, pause);
@@ -328,30 +411,30 @@ impl Controller {
         slot.finished();
     }
 
+    #[cfg(test)]
     pub(in crate::runtime) async fn stop(&self, owner: Uuid, viewer: Uuid) -> Result<()> {
-        let key = Key { owner, viewer };
-        let (probe, helper) = {
-            let slots = self.slots.lock().map_err(|_| Failure::Internal)?;
-            let probe = slots.probes.get(&key).cloned();
-            let helper = slots.helpers.get(&key).cloned();
-            if probe.is_none() && helper.is_none() {
-                return Err(Failure::NotFound);
-            }
-            if let Some(probe) = &probe {
-                probe.stop();
-            }
-            if let Some(helper) = &helper {
-                helper.stop();
-            }
-            (probe, helper)
-        };
-        if let Some(probe) = probe {
-            probe.task.wait().await;
-        }
-        if let Some(helper) = helper {
-            helper.wait().await;
-        }
+        self.retire(owner, viewer)?
+            .ok_or(Failure::NotFound)?
+            .wait()
+            .await;
         Ok(())
+    }
+
+    pub(super) fn retire(&self, owner: Uuid, viewer: Uuid) -> Result<Option<Retirement>> {
+        let key = Key { owner, viewer };
+        let slots = self.slots.lock().map_err(|_| Failure::Internal)?;
+        let probe = slots.probes.get(&key).cloned();
+        let helper = slots.helpers.get(&key).cloned();
+        if probe.is_none() && helper.is_none() {
+            return Ok(None);
+        }
+        if let Some(probe) = &probe {
+            probe.stop();
+        }
+        if let Some(helper) = &helper {
+            helper.stop();
+        }
+        Ok(Some(Retirement { probe, helper }))
     }
 
     pub(in crate::runtime) fn owner_left(&self, owner: Uuid) {

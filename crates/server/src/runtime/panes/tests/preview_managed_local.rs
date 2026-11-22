@@ -16,6 +16,8 @@ use tokio::{
 };
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
+#[path = "preview_controller_ws.rs"]
+mod controller_ws;
 #[path = "preview_managed_local_e2e.rs"]
 mod e2e;
 
@@ -106,10 +108,7 @@ async fn preview_controller_keeps_capacity_until_the_actual_helper_listener_exit
     use sodashitsu_preview_helper::test_support::ListenerPause;
     use sodashitsu_protocol::web_preview::probe::Proof;
     use std::net::Ipv4Addr;
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        sync::oneshot,
-    };
+    use tokio::sync::oneshot;
 
     let f = AgentHttpFixture::new().await;
     let shared = f.server.shared.clone();
@@ -179,29 +178,8 @@ async fn preview_controller_keeps_capacity_until_the_actual_helper_listener_exit
 
     let (next_id, next) = &views[8];
     let probe = controller.probe(*next_id, next.clone()).await.unwrap();
-    let host = probe.value.origin().strip_prefix("http://").unwrap();
-    let port = host.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
-    let mut browser = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-        .await
-        .unwrap();
-    browser
-        .write_all(format!("GET /probe HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
-        .await
-        .unwrap();
-    let mut body = String::new();
-    timeout(WAIT, browser.read_to_string(&mut body))
-        .await
-        .unwrap()
-        .unwrap();
-    let object = body
-        .split_once("parent.postMessage(")
-        .unwrap()
-        .1
-        .split_once("},")
-        .unwrap()
-        .0;
-    let payload: Value = serde_json::from_str(&format!("{object}}}")).unwrap();
-    let proof = || Proof::parse(json!({"id":payload["id"],"secret":payload["secret"]})).unwrap();
+    let payload = controller_ws::physical_proof(&probe.value).await;
+    let proof = || Proof::parse(payload.clone()).unwrap();
 
     let retiring = tokio::spawn({
         let controller = controller.clone();

@@ -111,3 +111,11 @@ error: test failed, to rerun pass `-p sodashitsu-server --lib`
 - R1 should。八つの実ヘルパーを開始し、実転送TCP待受がまだ開いている回収中に、九件目を有効な証明付きで送って枠超過を確認した。物理回収と停止の完了後に同じ証明で開始できた。
 
 R2の残指摘は0件。表の枠・期限・再利用の4件、実リスナーと表示取消・リース閉鎖の4件が成功した。ログは `/tmp/soda-native-preview-controller-t3-table-r2.log` と `/tmp/soda-native-preview-controller-t3-physical-r2.log`。通常管理WSへの公開はT4。
+
+### T4
+
+- R1 must。起動成功を書こうとして詰まったときも、同じ操作WSから停止を受け付ける。最初の実TCP書込みを保留し、停止を受け付けて古い成功を送らず接続を閉じることを確認した。既にWebSocketライブラリに渡ったフレームを残したまま別の返信を送れないため、その場合は接続を閉じる。
+- R1 should。エラーを、既存の `preview_not_found` と `authentication_required` に合わせて仕様へ記載した。
+- R2 must。最初の書込みが詰まった際、同じ接続の `preview_unwatch` も既存のHub経路で受け付ける。取消処理を待つ間はWebSocketを読み書きせず、旧応答を送らない。対象を絞った独立再確認の残指摘は0件。
+
+最初の実TCP書き込みの停止と表示取消、準備通知の直前の4種の取消、証明の単回使用を含め13件が成功した（`/tmp/soda-native-preview-controller-t4-unwatch.log`）。送信保留後に受信を止める負対照では、停止が処理されず試験が落ちた（`/tmp/soda-native-preview-controller-t4-physical-negative.log`）。ソースを復元し対象試験を再実行した。

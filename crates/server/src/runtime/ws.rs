@@ -14,7 +14,7 @@ use serde_json::json;
 use sodashitsu_protocol::MANAGEMENT_REQUESTS_PER_SECOND;
 use sodashitsu_terminal::render::RenderBuffer;
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     io::Write,
     pin::Pin,
     sync::Arc,
@@ -172,6 +172,12 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewHelperRenew,
     #[cfg(target_os = "linux")]
+    PreviewHelperProbe,
+    #[cfg(target_os = "linux")]
+    PreviewHelperStart,
+    #[cfg(target_os = "linux")]
+    PreviewHelperStop,
+    #[cfg(target_os = "linux")]
     PreviewPrepare,
     #[cfg(target_os = "linux")]
     PreviewHelperWork,
@@ -259,6 +265,16 @@ enum Method {
 }
 #[cfg(target_os = "linux")]
 impl Method {
+    fn preview_controller(&self) -> Option<sodashitsu_protocol::web_preview::controller::Method> {
+        use sodashitsu_protocol::web_preview::controller::Method as Command;
+        match self {
+            Self::PreviewHelperProbe => Some(Command::Probe),
+            Self::PreviewHelperStart => Some(Command::Start),
+            Self::PreviewHelperStop => Some(Command::Stop),
+            _ => None,
+        }
+    }
+
     fn notification(&self) -> Option<notifications::ScreenMethod> {
         use notifications::ScreenMethod;
         use sodashitsu_protocol::notifications::Method as Notice;
@@ -456,6 +472,25 @@ type PreviewReply = ();
 async fn next_preview(_pending: &mut Option<PreviewPending>) -> PreviewReply {
     #[cfg(target_os = "linux")]
     return preview::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type PreviewControllerScreen = preview::controller_screen::Screen;
+#[cfg(not(target_os = "linux"))]
+type PreviewControllerScreen = ();
+#[cfg(target_os = "linux")]
+type PreviewControllerReply = (
+    u32,
+    super::agents::Result<preview::controller_screen::Success>,
+);
+#[cfg(not(target_os = "linux"))]
+type PreviewControllerReply = ();
+
+async fn next_preview_controller(_screen: &mut PreviewControllerScreen) -> PreviewControllerReply {
+    #[cfg(target_os = "linux")]
+    return _screen.next().await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -794,7 +829,7 @@ pub(super) async fn run(
     shared: Arc<Shared>,
     mut lease: ClientLease,
     _preview_origin: Option<super::http::preview_origin::PreviewOrigin>,
-    #[cfg(target_os = "linux")] _direct_preview: bool,
+    #[cfg(target_os = "linux")] directly_local_preview: bool,
 ) {
     let display_view = match lease
         .grant(&shared.auth)
@@ -818,7 +853,14 @@ pub(super) async fn run(
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
     let mut preview: Option<PreviewPending> = None;
+    #[cfg(target_os = "linux")]
+    let mut preview_controller =
+        PreviewControllerScreen::new(&shared, &lease, directly_local_preview);
+    #[cfg(not(target_os = "linux"))]
+    let mut preview_controller = ();
     let mut notification = NotificationScreen::default();
+    let mut deferred = VecDeque::new();
+    let mut deferred_preview = VecDeque::new();
     let mut history: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
     #[cfg(target_os = "linux")]
@@ -848,6 +890,7 @@ pub(super) async fn run(
         Questions(bool),
         Conversation(ConversationReply),
         Preview(PreviewReply),
+        PreviewController(PreviewControllerReply),
         Notification(NotificationEvent),
         History(HistoryReply),
         Transfer(TransferReply),
@@ -915,14 +958,21 @@ pub(super) async fn run(
             _=tokio::time::sleep_until(ack_deadline.into()),if subscriptions.iter().any(|sub|sub.in_flight)=>Event::AckTimeout,
             _=async{match display_deadline{Some(wait)=>tokio::time::sleep(wait).await,None=>std::future::pending().await}}=>Event::AckTimeout,
             event=async {tokio::select! {
-                incoming=socket.recv()=>Event::Incoming(incoming),
+                incoming=async { match deferred.pop_front() {
+                    Some(message) => Some(Ok(message)),
+                    None => socket.recv().await,
+                }}=>Event::Incoming(incoming),
                 (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
-                value=next_preview(&mut preview)=>Event::Preview(value),
+                value=async { match deferred_preview.pop_front() {
+                    Some(reply) => reply,
+                    None => next_preview(&mut preview).await,
+                }}=>Event::Preview(value),
+                reply=next_preview_controller(&mut preview_controller)=>Event::PreviewController(reply),
                 value=next_notification(&mut notification)=>Event::Notification(value),
                 value=next_history(&mut history)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
@@ -972,6 +1022,31 @@ pub(super) async fn run(
                     .is_err()
                 {
                     // A Close write could flush a candidate reply whose grant has ended.
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
+                }
+            }
+            Event::PreviewController(_reply) => {
+                #[cfg(target_os = "linux")]
+                if preview::controller_screen::deliver(
+                    _reply.0,
+                    _reply.1,
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    preview::controller_screen::ReadWhileWriting {
+                        screen: &mut preview_controller,
+                        rate: &mut rate,
+                        deferred: &mut deferred,
+                        preview: &mut preview,
+                        preview_replies: &mut deferred_preview,
+                        origin: _preview_origin.as_ref(),
+                        unwatch_pending: false,
+                    },
+                )
+                .await
+                .is_err()
+                {
                     shared.work_transfer.owner_left(lease.id());
                     return;
                 }
@@ -1103,6 +1178,8 @@ pub(super) async fn run(
                     Message::Close(_) => {
                         #[cfg(target_os = "linux")]
                         lease.close_preview_lease();
+                        #[cfg(target_os = "linux")]
+                        preview_controller.clear();
                         drop(questions.take());
                         drop(conversation.take());
                         drop(preview.take());
@@ -1309,6 +1386,25 @@ pub(super) async fn run(
                 if !within_rate {
                     code = 1008;
                     break;
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(method) = request.method.preview_controller() {
+                    let id = request.id;
+                    if let Err(error) = preview_controller.request(request, method, &shared, &lease)
+                        && preview::controller_screen::send_state(
+                            id,
+                            Err(error),
+                            &mut socket,
+                            &shared,
+                            &mut lease,
+                        )
+                        .await
+                        .is_err()
+                    {
+                        shared.work_transfer.owner_left(lease.id());
+                        return;
+                    }
+                    continue;
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(
@@ -1547,6 +1643,8 @@ pub(super) async fn run(
     }
     #[cfg(target_os = "linux")]
     lease.close_preview_lease();
+    #[cfg(target_os = "linux")]
+    preview_controller.clear();
     drop(questions.take());
     drop(conversation.take());
     drop(preview.take());
