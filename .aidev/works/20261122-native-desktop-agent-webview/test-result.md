@@ -57,3 +57,32 @@ AssertionError: ('指定された端末の実行は終了したか、別の実�
 $ unshare --user --map-root-user --mount --propagation private --net dbus-run-session -- /usr/bin/python3 /tmp/soda-native-agent-view-negative.TvhnGvyA/navigation.py /tmp/soda-native-agent-view-negative.TvhnGvyA/soda-desktop-webview
 AssertionError: ('dedicated browser requested an unowned document', ['/?replaced'])
 ```
+
+修正候補 `04753a1b` の配布版で、同一オリジンの別対象・通常画面への操作を拒み、元の文書の再読込は動いた。保留したHTTPの応答を新runに切り替えた後で解放し、実WebKitが失効の文を表示して、元のrunへの購読が新runへの入力に結び付かないことを確認した。
+
+```text
+$ ./scripts/smoke --desktop-agent-webview
+ Test Files  2 passed (2)
+      Tests  113 passed (113)
+$ vue-tsc --noEmit && vite build && node scripts/build-display.mjs
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ok the dedicated window painted and sent keys and an image only to the requested real run, then released WebKit and WS
+ok authenticated wrong-workspace and stale-run windows neither subscribed nor sent keys
+ok the dedicated window recovered the same run after a socket cut and real session revocation without replaying old clipboard data
+ok an open dedicated window stayed invalid after its run stopped and a new run replaced it
+ok a real run change between status receipt and subscription directly invalidated the dedicated window
+ok the native dedicated window blocked same-origin retarget and ordinary pages while permitting reload of its owned document
+ok normal WebView launch still opened the ordinary workspace UI
+$ PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/smoke_desktop_webview.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/soda-desktop-webview"
+ok GTK WebView runs ordinary Vue login and real PTY keys, then releases WebKit while the server and PTY continue
+ok GTK WebView follows same-origin links and refuses cross-origin navigation, redirects, new windows and native IPC
+$ PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/smoke_desktop_webview_clipboard.py "$CARGO_TARGET_DIR/release/soda" "$CARGO_TARGET_DIR/release/soda-desktop-webview"
+ok WebKit saved all four X11 image formats and the exact 16 MiB limit byte-for-byte, with paths and normal keys in the same real PTY
+ok no native read without terminal focus and no file, path or fallback key for text-only, invalid or oversized data
+ok real Vue received no stale result bytes on pane selection, a freshly painted run, socket replacement or logout
+ok delayed bytes cannot enter a replacement document, and closing GTK cancels and reaps a blocked X11 helper
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 4 本)
+```
+
+修正後の固定版では129件を再確認した。GTK通知に変更がないため、独立通知の単体・実ウィンドウは前回の固定版の合格を引き継いだ。
