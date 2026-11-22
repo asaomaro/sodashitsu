@@ -173,3 +173,85 @@ fn notification_eviction_uses_commit_order_even_when_the_clock_has_moved_back() 
     assert_eq!(document.records.last(), Some(&record));
     assert_eq!(document.records[0].notice.notice_id, Uuid::from_u128(3));
 }
+
+#[test]
+fn shared_notification_views_validate_the_current_wire_records() {
+    let (current, _) = update(&Snapshot::default(), 4, Status::Deferred, 100);
+    let state = current.state(100);
+    let event = current.event(100);
+    assert_eq!(Snapshot::read_state(state.clone()), Ok(current.clone()));
+    assert_eq!(Snapshot::read_event(event.clone()), Ok(current));
+    assert_eq!(
+        Snapshot::read_state(Snapshot::default().state(0)),
+        Ok(Snapshot::default())
+    );
+    assert!(Snapshot::read_state(event).is_err());
+    assert!(Snapshot::read_event(state.clone()).is_err());
+
+    for bad in [
+        json!("00"),
+        json!("+1"),
+        json!("0"),
+        json!(1),
+        json!("18446744073709551616"),
+    ] {
+        let mut invalid = state.clone();
+        invalid["revision"] = bad;
+        assert!(
+            Snapshot::read_state(invalid).is_err(),
+            "invalid revision accepted"
+        );
+    }
+    let mut duplicate = state.clone();
+    duplicate["revision"] = json!("2");
+    duplicate["notices"] = json!([state["notices"][0], state["notices"][0]]);
+    assert!(Snapshot::read_state(duplicate).is_err());
+    let mut excessive = state;
+    excessive["revision"] = json!((MAX_RECORDS + 1).to_string());
+    excessive["notices"] = json!(vec![excessive["notices"][0].clone(); MAX_RECORDS + 1]);
+    assert!(Snapshot::read_state(excessive).is_err());
+}
+
+#[test]
+fn shared_notification_decisions_require_the_entire_live_identity() {
+    let (snapshot, _) = update(&Snapshot::default(), 4, Status::Resolved, 100);
+    assert_eq!(snapshot.revision(), 1);
+    let live = live::LiveNotice {
+        target: target(),
+        notice: Notice {
+            notice_id: Uuid::from_u128(4),
+            kind: Kind::Waiting,
+        },
+    };
+    assert_eq!(snapshot.decision_for(live), Some(Status::Resolved));
+    for wrong_target in [
+        Target {
+            workspace_id: Uuid::from_u128(20),
+            ..live.target
+        },
+        Target {
+            pane_id: Uuid::from_u128(21),
+            ..live.target
+        },
+        Target {
+            run_id: Uuid::from_u128(22),
+            ..live.target
+        },
+    ] {
+        assert_eq!(
+            snapshot.decision_for(live::LiveNotice {
+                target: wrong_target,
+                ..live
+            }),
+            None
+        );
+    }
+    let later = live::LiveNotice {
+        notice: Notice {
+            notice_id: Uuid::from_u128(23),
+            ..live.notice
+        },
+        ..live
+    };
+    assert_eq!(snapshot.decision_for(later), None);
+}

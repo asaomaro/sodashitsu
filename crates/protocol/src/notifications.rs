@@ -7,6 +7,8 @@ use uuid::Uuid;
 
 pub mod live;
 
+pub const SUBSCRIBE: &str = "notification_subscribe";
+pub const CHANGED: &str = "notification_changed";
 pub const MAX_RECORDS: usize = 512;
 pub const RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_TIMESTAMP_MS: u64 = (1 << 53) - 1;
@@ -225,12 +227,40 @@ impl Snapshot {
             .collect()
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn decision_for(&self, live: live::LiveNotice) -> Option<Status> {
+        self.records
+            .iter()
+            .find(|record| record.notice == live.notice && record.target == live.target)
+            .map(|record| record.status)
+    }
+
+    pub fn read_state(value: Value) -> wire::Result<Self> {
+        let Value::Object(fields) = value else {
+            return Err(wire::Error::InvalidJson);
+        };
+        Self::parse_records(fields)
+    }
+
+    pub fn read_event(value: Value) -> wire::Result<Self> {
+        let Value::Object(mut fields) = value else {
+            return Err(wire::Error::InvalidJson);
+        };
+        if fields.remove("event").as_ref().and_then(Value::as_str) != Some(CHANGED) {
+            return Err(wire::Error::InvalidJson);
+        }
+        Self::parse_records(fields)
+    }
+
     pub fn state(&self, now: u64) -> Value {
         json!({"revision": self.revision.to_string(), "notices": self.current_records(now)})
     }
 
     pub fn event(&self, now: u64) -> Value {
-        json!({"event": "notification_changed", "revision": self.revision.to_string(),
+        json!({"event": CHANGED, "revision": self.revision.to_string(),
             "notices": self.current_records(now)})
     }
 
@@ -252,6 +282,10 @@ impl Snapshot {
         if fields.remove("schema").and_then(|value| value.as_u64()) != Some(SCHEMA) {
             return Err(wire::Error::InvalidJson);
         }
+        Self::parse_records(fields)
+    }
+
+    fn parse_records(mut fields: Map<String, Value>) -> wire::Result<Self> {
         let revision = fields
             .remove("revision")
             .and_then(|value| {
