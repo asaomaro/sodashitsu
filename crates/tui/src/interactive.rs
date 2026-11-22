@@ -90,6 +90,7 @@ impl Interactive {
                 Action::Key(bytes) => self.enqueue(bytes, true),
                 Action::Paste(bytes) => self.enqueue(bytes, false),
                 Action::PasteLimit => self.set_notice(Some("paste too large")),
+                Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit => unreachable!("local quit was consumed"),
             }
         }

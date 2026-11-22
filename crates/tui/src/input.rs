@@ -19,6 +19,7 @@ pub(crate) enum Action {
     Key(Vec<u8>),
     Paste(Vec<u8>),
     PasteLimit,
+    PasteInvalid,
     Quit,
 }
 
@@ -87,7 +88,7 @@ pub(crate) struct Decoder {
     pending_until: Option<Instant>,
     prefix: Option<(Instant, bool)>,
     paste: Option<Paste>,
-    reply_tail: Option<ReplyTail>,
+    sequence_tail: Option<SequenceTail>,
 }
 
 impl Decoder {
@@ -123,14 +124,19 @@ impl Decoder {
         let mut consumed = 0;
         while consumed < self.pending.len() {
             let pending = &self.pending[consumed..];
-            if let Some(reply) = self.reply_tail.as_mut() {
+            if let Some(reply) = self.sequence_tail.as_mut() {
                 match reply.push(pending[0]) {
-                    ReplyStep::Continue => consumed += 1,
-                    ReplyStep::Finished => {
-                        self.reply_tail = None;
+                    SequenceStep::Continue => consumed += 1,
+                    SequenceStep::Finished => {
+                        self.sequence_tail = None;
                         consumed += 1;
                     }
-                    ReplyStep::Reread => self.reply_tail = None,
+                    SequenceStep::Reread => self.sequence_tail = None,
+                    SequenceStep::Paste(eligible) => {
+                        self.sequence_tail = None;
+                        self.paste = Some(Paste::new(eligible));
+                        consumed += 1;
+                    }
                 }
                 continue;
             }
@@ -152,7 +158,10 @@ impl Decoder {
             let eligible = consumed >= self.blocked;
             match item {
                 Token::Paste => self.paste = Some(Paste::new(eligible)),
-                Token::Reply(reply) => self.reply_tail = Some(reply),
+                Token::Tail(reply) => self.sequence_tail = Some(reply),
+                Token::PasteStart(matched) => {
+                    self.sequence_tail = Some(SequenceTail::PasteStart { matched, eligible });
+                }
                 Token::Key => {
                     if let Some(action) =
                         route_key(&mut self.prefix, now, &pending[..length], eligible)
@@ -238,37 +247,56 @@ impl Paste {
     }
 
     fn finish(self) -> Option<Action> {
-        self.eligible
-            .then(|| self.body.map_or(Action::PasteLimit, Action::Paste))
+        if !self.eligible {
+            return None;
+        }
+        Some(match self.body {
+            Some(body) if std::str::from_utf8(&body).is_ok() => Action::Paste(body),
+            Some(_) => Action::PasteInvalid,
+            None => Action::PasteLimit,
+        })
     }
 }
 
 #[derive(Clone, Copy)]
-enum ReplyTail {
+enum SequenceTail {
     Csi,
     String { osc: bool, escape: bool },
+    PasteStart { matched: usize, eligible: bool },
 }
 
-enum ReplyStep {
+enum SequenceStep {
     Continue,
     Finished,
     Reread,
+    Paste(bool),
 }
 
-impl ReplyTail {
-    fn push(&mut self, byte: u8) -> ReplyStep {
+impl SequenceTail {
+    fn push(&mut self, byte: u8) -> SequenceStep {
         match self {
             Self::Csi => match byte {
-                0x20..=0x3f => ReplyStep::Continue,
-                0x40..=0x7e => ReplyStep::Finished,
-                _ => ReplyStep::Reread,
+                0x20..=0x3f => SequenceStep::Continue,
+                0x40..=0x7e => SequenceStep::Finished,
+                _ => SequenceStep::Reread,
             },
+            Self::PasteStart { matched, eligible } => {
+                if byte == BEGIN_PASTE[*matched] {
+                    *matched += 1;
+                    if *matched == BEGIN_PASTE.len() {
+                        return SequenceStep::Paste(*eligible);
+                    }
+                    return SequenceStep::Continue;
+                }
+                *self = Self::Csi;
+                self.push(byte)
+            }
             Self::String { osc, escape } => {
                 if (*osc && byte == 7) || (*escape && byte == b'\\') {
-                    return ReplyStep::Finished;
+                    return SequenceStep::Finished;
                 }
                 *escape = byte == ESC;
-                ReplyStep::Continue
+                SequenceStep::Continue
             }
         }
     }
@@ -279,7 +307,8 @@ enum Token {
     Key,
     Paste,
     Ignore,
-    Reply(ReplyTail),
+    Tail(SequenceTail),
+    PasteStart(usize),
 }
 
 fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
@@ -373,14 +402,21 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     let report =
         csi && (params.starts_with(b"?") || params.starts_with(b">") || params.contains(&b'$'));
     if end >= MAX_SEQUENCE {
-        return Some((Token::Reply(ReplyTail::Csi), end));
+        return Some((Token::Tail(SequenceTail::Csi), end));
     }
     let Some(&final_byte) = bytes.get(end) else {
-        return force.then_some(if report {
-            (Token::Ignore, end)
-        } else {
-            (Token::Key, 1)
-        });
+        if !force {
+            return None;
+        }
+        // Once a CSI has parameters, retain its framing through a late tail.
+        // A standalone ESC or Alt+[ was handled before reaching this branch.
+        if csi && BEGIN_PASTE.starts_with(bytes) {
+            return Some((Token::PasteStart(end), end));
+        }
+        if csi {
+            return Some((Token::Tail(SequenceTail::Csi), end));
+        }
+        return Some((Token::Key, 1));
     };
     if !(0x40..=0x7e).contains(&final_byte) {
         return Some(if report {
@@ -449,7 +485,7 @@ fn string_token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
         _ => false,
     };
     if recognized {
-        return Some((Token::Reply(ReplyTail::String { osc, escape: false }), 2));
+        return Some((Token::Tail(SequenceTail::String { osc, escape: false }), 2));
     }
     Some((Token::Key, 2))
 }

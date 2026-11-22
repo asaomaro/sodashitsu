@@ -151,14 +151,14 @@ def main(soda):
             baseline = start_probe(terminal)
             terminal.until(PASTE_ON, baseline)
             assert gate.held.wait(3)
-            os.write(terminal.fd, b"BEFORE_ACK" + BEGIN_PASTE + b"pre")
-            time.sleep(0.05)
+            os.write(terminal.fd, b"BEFORE_ACK" + BEGIN_PASTE[:-1])
+            time.sleep(0.20)
             assert not requests(tap) and selected_bytes.read_bytes() == b""
             gate.release.set()
             visible = terminal.until(MARKER.encode(), baseline)
             fixture.until(lambda: tap.acked(gate))
             assert b" / input" in terminal.data[baseline:visible]
-            os.write(terminal.fd, b"tail\x02q" + END_PASTE + b"x")
+            os.write(terminal.fd, BEGIN_PASTE[-1:] + b"tail\x02q" + END_PASTE + b"x")
             fixture.until(lambda: selected_bytes.read_bytes() == b"x")
 
             normal = "日本".encode()
@@ -170,13 +170,15 @@ def main(soda):
             expected = b"x" + normal + controls + b"\x1b"
             fixture.until(lambda: selected_bytes.read_bytes() == expected)
             os.write(terminal.fd, b"\x1b[?25;")
-            time.sleep(0.02)
+            time.sleep(0.20)
             os.write(terminal.fd, b"2$y\x1bOA\x1b[H")
             expected += b"\x1b[A\x1b[H"
             fixture.until(lambda: selected_bytes.read_bytes() == expected)
 
             body = "日\n".encode() + b"\x02q"
-            os.write(terminal.fd, BEGIN_PASTE + body + END_PASTE[:4])
+            os.write(terminal.fd, BEGIN_PASTE[:-1])
+            time.sleep(0.20)
+            os.write(terminal.fd, BEGIN_PASTE[-1:] + body + END_PASTE[:4])
             time.sleep(0.03)
             os.write(terminal.fd, END_PASTE[4:] + b"\x02\x02")
             expected += body + b"\x02"
@@ -201,6 +203,14 @@ def main(soda):
                 assert 0 < len(payload(request)) <= 8192
             assert sum(payload(request) == BEGIN_PASTE + body + END_PASTE for request in requests(tap)) == 1
             assert b"".join(map(payload, requests(tap))) == expected
+
+            before = len(terminal.data)
+            os.write(terminal.fd, BEGIN_PASTE + b"\xff" + END_PASTE)
+            terminal.until(b"invalid paste text", before)
+            assert selected_bytes.read_bytes() == expected
+            os.write(terminal.fd, b"v")
+            expected += b"v"
+            fixture.until(lambda: selected_bytes.read_bytes() == expected)
 
             gate = tap.hold_commit("INPUT_NORMAL")
             (project / "application-mode").unlink()

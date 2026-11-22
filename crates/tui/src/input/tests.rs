@@ -99,7 +99,7 @@ fn waits_for_escape_and_sequences_then_routes_only_keys() {
     );
     assert!(decoder.feed(b"\x1b[?1049;", true, now).is_empty());
     assert_eq!(
-        decoder.feed(b"z", true, now + SEQUENCE_WAIT),
+        decoder.feed(b"2$yz", true, now + SEQUENCE_WAIT),
         vec![key(b"z")]
     );
 }
@@ -202,4 +202,49 @@ fn overlong_terminal_replies_discard_their_tails_without_buffering() {
         assert!(decoder.pending.len() < MAX_SEQUENCE);
     }
     assert_eq!(decoder.feed(b"cz", true, now), vec![key(b"z")]);
+}
+
+#[test]
+fn delayed_reports_never_turn_into_pane_keys() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x1b[?25;", true, now).is_empty());
+    let late = now + SEQUENCE_WAIT + Duration::from_millis(10);
+    assert!(decoder.expire(late).is_empty());
+    assert_eq!(decoder.feed(b"2$yx", true, late), vec![key(b"x")]);
+
+    assert!(decoder.feed(b"\x1b[12;", true, late).is_empty());
+    let later = late + SEQUENCE_WAIT + Duration::from_millis(10);
+    assert!(decoder.expire(later).is_empty());
+    assert_eq!(decoder.feed(b"34Ry", true, later), vec![key(b"y")]);
+}
+
+#[test]
+fn delayed_paste_keeps_the_original_eligibility_and_its_body_boundary() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x1b[20", false, now).is_empty());
+    let late = now + SEQUENCE_WAIT + Duration::from_millis(10);
+    assert!(decoder.expire(late).is_empty());
+    assert_eq!(
+        decoder.feed(b"0~old\x02q\x1b[201~x", true, late),
+        vec![key(b"x")]
+    );
+
+    assert!(decoder.feed(b"\x1b[200", true, late).is_empty());
+    let later = late + SEQUENCE_WAIT + Duration::from_millis(10);
+    assert!(decoder.expire(later).is_empty());
+    assert_eq!(
+        decoder.feed(b"~a\x02q\x1b[201~y", true, later),
+        vec![Action::Paste(b"a\x02q".to_vec()), key(b"y")]
+    );
+}
+
+#[test]
+fn malformed_paste_has_no_transferable_body() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x1b[200~\xe3\x81", true, now).is_empty());
+    let actions = decoder.feed(b"\xff\x1b[201~z", true, now);
+    assert_eq!(actions, [Action::PasteInvalid, key(b"z")]);
 }

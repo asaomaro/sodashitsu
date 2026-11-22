@@ -19,3 +19,10 @@
 ## 未検証の穴
 
 Linuxのローカル単一ペインが対象。IMEの実機入力、修飾キー拡張、複数ペインの切替、長い貼り付け、画像・マウス、他OS、自動起動と再接続は後続に残る。
+
+## 固定候補と横断回帰
+
+- `a2113138` は外部worktreeからTUI23件、管理WSと実PTYの12件（61秒試験は既受入候補で実施）、閲覧・操作の配布バイナリと起動確認5本に成功した（`/tmp/soda-native-tui-terminal-input-fixed-a2113138.log`）。
+- 横断修正後はローカルの配布入口と同じデバッグバイナリで、外側TTYの物理書込み中に生じた上限超過の拒否が画面に残った。実応答を保留したログアウトでは後続の入力要求がなく、対象実PTYの読取記録も増えなかった（`/tmp/soda-native-tui-input-cross-positive.log`）。
+- 固定候補 `8fa58bc7` は外部worktreeからTUI23件と、停止中の拒否および保留入力付きログアウトを含む閲覧・操作の配布実PTY、起動確認4本に成功した（`/tmp/soda-native-tui-terminal-input-fixed-8fa58bc7.log`）。
+- 最終レビューの負対照は、遅着する端末応答、受付前から遅着するペースト、不正UTF-8の3件が修正前に失敗した。修正後のTUI単体26件で同じケースが通過した（`/tmp/soda-native-tui-input-final-r1-negative.log`、`/tmp/soda-native-tui-input-final-r1-positive.log`）。
