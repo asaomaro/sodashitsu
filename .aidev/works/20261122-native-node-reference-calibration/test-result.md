@@ -21,4 +21,47 @@
 
 ## Rust側との条件差
 
-Rust側の別の試行も同じWSL2ホスト、同じ1・9・32ペイン、132列43行、履歴上限5000、採取群二つ。Rustの一つの管理接続は読み取り専用で、Node側は通常の操作可能なTUIと寸法を保持する制御接続を使う。旧版の標準機能が待機中に行う内部処理を止めていない。短い校正値としてそれぞれ記録し、60秒の待機・180秒の採取と負荷・遅延・安定性の正式試験へ、条件差を引き継ぐ。 [Rust側の校正](../20261122-native-linux-idle-calibration/test-result.md) [正式条件](../../../fixtures/perf/conditions.json)
+Rust側の別の試行も同じWSL2ホスト、同じ1・9・32ペイン、132列43行、履歴上限5000、採取群二つ。Rustの一つの管理接続は読み取り専用で、Node側は通常の操作可能なTUIと寸法を保持する制御接続を使う。Nodeサーバーの通常起動で始まるGitポーリング、エージェント監視、グラフ維持、予約スケジューラーを有効にしたまま測定した。合成ワークスペースにリポジトリ、エージェント、予約を追加していない。短い校正値としてそれぞれ記録し、60秒の待機・180秒の採取と負荷・遅延・安定性の正式試験へ、条件差を引き継ぐ。 [Rust側の校正](../20261122-native-linux-idle-calibration/test-result.md) [正式条件](../../../fixtures/perf/conditions.json)
+
+## 固定候補の外部起動確認
+
+別のクリーン作業ツリーで固定候補 `71ef34e5` の8コマンドを実行した。改変したNodeのSHA-256をビルド記録に渡す対照試験は終了コード1で拒否され、計測ファイルは生成されなかった。
+
+```text
+reference artifact does not match the supplied build record
+```
+
+```text
+smoke: 20261122-native-node-reference-calibration
+$ python3 tools/perf/protocol.py generate fixtures/perf --check
+performance protocol/corpus: regeneration matches
+$ python3 tools/perf/test_protocol.py
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 0.142s
+
+OK
+$ python3 tools/perf/test_sample_linux.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK
+$ python3 tools/perf/test_linux_tab_idle.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.034s
+
+OK
+$ python3 tools/perf/node_reference_artifact.py --node "$SODA_REFERENCE_BINARY" --archive "$SODA_REFERENCE_ARCHIVE" --source "$SODA_REFERENCE_SOURCE" --out "$SODA_REFERENCE_IDENTIFIED" && cmp "$SODA_REFERENCE_EXPECTED" "$SODA_REFERENCE_IDENTIFIED"
+$ python3 tools/perf/linux_node_idle.py --quick --binary "$SODA_REFERENCE_BINARY" --archive "$SODA_REFERENCE_ARCHIVE" --source "$SODA_REFERENCE_SOURCE" --provenance "$SODA_REFERENCE_EXPECTED" --out "$SODA_REFERENCE_QUICK"
+round 1, 1 pane(s): sampled
+round 1, 9 pane(s): sampled
+round 1, 32 pane(s): sampled
+$ python3 tools/perf/linux_tab_idle.py --quick --binary "$SODA_CALIBRATION_BINARY" --commit "$SODA_CALIBRATION_COMMIT" --out "$SODA_CALIBRATION_QUICK"
+round 1, 1 pane(s): sampled
+round 1, 9 pane(s): sampled
+round 1, 32 pane(s): sampled
+$ git diff --check HEAD
+smoke: pass (exit 0, 8 本)
+```

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Calibrate the fixed Node server and its standard interactive TUI in isolation."""
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from functools import partial
 from hashlib import sha256
 import json
@@ -34,6 +34,18 @@ def terminate(process):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+
+def close_setup_input(pipe):
+    with suppress(BrokenPipeError):
+        pipe.close()
+
+
+def reap_setup(process):
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        terminate(process)
 
 
 @contextmanager
@@ -110,7 +122,7 @@ def observed_node_tab(binary, count, settings, *, source):
     entry = source / "packages/server/dist/main.js"
     addon = (source / "packages/server/node_modules/node-pty/prebuilds/linux-x64/pty.node").resolve(strict=True)
     dimensions = settings["columns"], settings["rows"]
-    with tempfile.TemporaryDirectory(prefix="soda-node-idle-") as directory:
+    with tempfile.TemporaryDirectory(prefix="soda-node-idle-") as directory, ExitStack() as cleanup:
         root = Path(directory)
         projects = [root / f"p{count:02d}{index:02d}" for index in range(count)]
         project = projects[0]
@@ -130,57 +142,51 @@ def observed_node_tab(binary, count, settings, *, source):
                 [binary, entry, "serve", "--host", "127.0.0.1", "--port", port, "--state-dir", state,
                  "--shell", shell, "--scrollback", str(settings["scrollback"])],
                 cwd=project, env=env, stdout=output, stderr=output, start_new_session=True)
-        setup = None
-        try:
-            def started():
-                assert server.poll() is None
-                return b"(token " in log.read_bytes()
-            until(started, timeout=15)
-            token = re.search(rb"#token=([^\s]+)", log.read_bytes())
-            assert token is not None
-            owner = Path(__file__).with_name("node_reference_layout.mjs")
-            setup = subprocess.Popen(
-                [binary, owner, source, f"http://127.0.0.1:{port}", root, str(count),
-                 *(str(value) for value in dimensions), str(settings["scrollback"])],
-                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            setup.stdin.write(token[1] + b"\n")
-            setup.stdin.flush()
-            readable, _, _ = select.select([setup.stdout], [], [], 22)
-            assert readable and setup.stdout.readline() == b"layout-ready\n"
-            assert_geometry(projects, dimensions)
-            for pane in projects:
-                until((pane / "received").is_file)
-            before_sizes = [(pane / "sizes").read_bytes() for pane in projects]
-            with standard_tui(binary, entry, project, state, env, dimensions) as (tui, trace):
-                trace.until(OPEN)
-                wait_screen(trace, dimensions, lambda rows: any("はじめる" in row for row in rows))
-                os.write(trace.fd, b"\r")
-                wait_screen(trace, dimensions, lambda rows: any("Esc で閉じる" in row for row in rows))
-                os.write(trace.fd, b"\x1b")
-                markers = [pane.name.upper() for pane in projects]
-                wait_screen(trace, dimensions, lambda rows: all(
-                    sum(row.count(marker) for row in rows) == 1 for marker in markers))
-                assert all((pane / "sizes").read_bytes() == size for pane, size in zip(projects, before_sizes))
-                assert not any((pane / "received").stat().st_size for pane in projects)
-                roles = {"server": server.pid, "tui": tui}
-                assert server.pid != tui
-                assert all(os.path.samefile(f"/proc/{pid}/exe", binary) for pid in roles.values())
-                maps = Path(f"/proc/{server.pid}/maps").read_text()
-                assert any(line.endswith(f" {addon}") for line in maps.splitlines())
-                yield roles
-                assert setup.poll() is None and server.poll() is None
-                assert all((pane / "sizes").read_bytes() == size for pane, size in zip(projects, before_sizes))
-                assert not any((pane / "received").stat().st_size for pane in projects)
+        cleanup.callback(terminate, server)
+
+        def started():
             assert server.poll() is None
-        finally:
-            if setup is not None:
-                setup.stdin.close()
-                try:
-                    setup.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    terminate(setup)
-                setup.stdout.close()
-            terminate(server)
+            return b"(token " in log.read_bytes()
+        until(started, timeout=15)
+        token = re.search(rb"#token=([^\s]+)", log.read_bytes())
+        assert token is not None
+        owner = Path(__file__).with_name("node_reference_layout.mjs")
+        setup = subprocess.Popen(
+            [binary, owner, source, f"http://127.0.0.1:{port}", root, str(count),
+             *(str(value) for value in dimensions), str(settings["scrollback"])],
+            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        cleanup.callback(setup.stdout.close)
+        cleanup.callback(reap_setup, setup)
+        cleanup.callback(close_setup_input, setup.stdin)
+        setup.stdin.write(token[1] + b"\n")
+        setup.stdin.flush()
+        readable, _, _ = select.select([setup.stdout], [], [], 22)
+        assert readable and setup.stdout.readline() == b"layout-ready\n"
+        assert_geometry(projects, dimensions)
+        for pane in projects:
+            until((pane / "received").is_file)
+        before_sizes = [(pane / "sizes").read_bytes() for pane in projects]
+        with standard_tui(binary, entry, project, state, env, dimensions) as (tui, trace):
+            trace.until(OPEN)
+            wait_screen(trace, dimensions, lambda rows: any("はじめる" in row for row in rows))
+            os.write(trace.fd, b"\r")
+            wait_screen(trace, dimensions, lambda rows: any("Esc で閉じる" in row for row in rows))
+            os.write(trace.fd, b"\x1b")
+            markers = [pane.name.upper() for pane in projects]
+            wait_screen(trace, dimensions, lambda rows: all(
+                sum(row.count(marker) for row in rows) == 1 for marker in markers))
+            assert all((pane / "sizes").read_bytes() == size for pane, size in zip(projects, before_sizes))
+            assert not any((pane / "received").stat().st_size for pane in projects)
+            roles = {"server": server.pid, "tui": tui}
+            assert server.pid != tui
+            assert all(os.path.samefile(f"/proc/{pid}/exe", binary) for pid in roles.values())
+            maps = Path(f"/proc/{server.pid}/maps").read_text()
+            assert any(line.endswith(f" {addon}") for line in maps.splitlines())
+            yield roles
+            assert setup.poll() is None and server.poll() is None
+            assert all((pane / "sizes").read_bytes() == size for pane, size in zip(projects, before_sizes))
+            assert not any((pane / "received").stat().st_size for pane in projects)
+        assert server.poll() is None
 
 
 def run(args):

@@ -31,28 +31,36 @@ def tree_digest(directory):
             "sha256": sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
 
 
+def string_field(document, key):
+    value = document.get(key) if isinstance(document, dict) else None
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"invalid Node artifact metadata field: {key}")
+    return value
+
+
 def identify(archive, source, node):
     with archive.open("rb") as stream:
         commit = subprocess.check_output(["git", "get-tar-commit-id"], stdin=stream, text=True, timeout=5).strip()
     if commit != REFERENCE:
         raise ValueError("unexpected Node reference commit")
     with (source / "package.json").open() as package:
-        manager = json.load(package)["packageManager"]
+        manager = string_field(json.load(package), "packageManager")
     with (source / "node_modules/typescript/package.json").open() as package:
-        typescript = json.load(package)["version"]
+        typescript = string_field(json.load(package), "version")
     package = source / "packages/server/node_modules/node-pty"
     with (package / "package.json").open() as metadata:
-        node_pty = json.load(metadata)["version"]
+        node_pty = string_field(json.load(metadata), "version")
     # On this Linux x86-64 reference build the npm package uses this native library.
     addon = package / "prebuilds/linux-x64/pty.node"
-    runtime = subprocess.check_output(
+    runtime = json.loads(subprocess.check_output(
         [node, "-p", "JSON.stringify({version: process.versions.node, abi: process.versions.modules})"],
-        text=True, timeout=5, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+        text=True, timeout=5, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}))
     return {
         "sourceCommit": commit,
         "sourceArchiveSha256": digest(archive),
         "lockfileSha256": digest(source / "pnpm-lock.yaml"),
-        "node": {**json.loads(runtime), "sha256": digest(node)},
+        "node": {"version": string_field(runtime, "version"), "abi": string_field(runtime, "abi"),
+                 "sha256": digest(node)},
         "packageManager": manager,
         "typescript": typescript,
         "nodePty": {"version": node_pty, "linuxX64Sha256": digest(addon)},
