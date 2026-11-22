@@ -135,7 +135,7 @@ async fn run(
                     | Method::Preparation(
                         preparations::Method::Work | preparations::Method::Active
                     )
-                    | Method::Offer(offers::Method::Ready)
+                    | Method::Offer(offers::Method::Ready | offers::Method::HelperReadiness)
                     | Method::Http(_)
                     | Method::AppSocket(_)
             )

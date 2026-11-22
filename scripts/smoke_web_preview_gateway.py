@@ -263,7 +263,7 @@ def new_offer(requester, viewer, viewer_id, target, app):
             assert endpoint["request_id"] == expected
             return view, endpoint
         sleep(.05)
-    raise AssertionError("manual CLI did not publish its reachable preview endpoint")
+    raise AssertionError("helper did not publish its reachable preview endpoint")
 
 
 def browser_navigation(through, key, management, endpoint, viewer, view, **session):
@@ -879,7 +879,7 @@ def controller_binding(stack, url, initial_token, cookie, machine, instance, pee
     print("preview binding smoke: exact controller and SSH generation, 32 slots, owner closure, fresh B")
 
 
-def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False):
+def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False, managed_remote=False):
     ssh.binary = str(soda)
     with TemporaryDirectory(prefix="soda-native-preview-gateway-") as temporary, ExitStack() as stack:
         root = Path(temporary)
@@ -951,8 +951,23 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         through("ws", key="a", action="echo", message=[0, 255, 1], binary=True)
 
         request_b, viewer_b, scope_b = members(stack, a_url, a_cookie, instance)
-        view_b = call(viewer_b, "preview_watch", dict(b_target, view_id=str(uuid4())))["viewer_id"]
-        b_helper = stack.enter_context(helper(cli, a_url, view_b, login(a_url, a_token), env, machine))
+        browser_view = str(uuid4())
+        watch_b = dict(b_target, view_id=browser_view)
+        if managed_remote:
+            owner_b = WebSocket(a_url, a_cookie.split("=", 1)[1])
+            stack.callback(owner_b.socket.close)
+            remote = {
+                "machine_id": machine, "scope_id": scope_b["scope_id"],
+                "connection_id": scope_b["connection_id"], "view_id": browser_view,
+            }
+            watch_b["binding"] = call(owner_b, "preview_helper_bind", {"remote": remote})["binding"]
+        view_b = call(viewer_b, "preview_watch", watch_b)["viewer_id"]
+        if managed_remote:
+            operation_b = {"remote": remote, "viewer_id": view_b}
+            assert call(owner_b, "preview_helper_start", operation_b) == {}
+            b_helper = None
+        else:
+            b_helper = stack.enter_context(helper(cli, a_url, view_b, login(a_url, a_token), env, machine))
         selection_b, endpoint_b = new_offer(request_b, viewer_b, view_b, b_target, b_reg)
         preflight(endpoint_b, b_app)
         browser_open(through, "b", a_url, endpoint_b, viewer_b, selection_b)
@@ -975,7 +990,10 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         assert call(viewer_b, "preview_view_close", selection_b) == {"removed": True}
         remove(through, "b", b_app, endpoint_b, addr_b)
         assert {b_app.extra_closed.get(timeout=5) for _ in range(22)} == additional_b
-        assert b_helper.poll() is None
+        if b_helper is None:
+            assert call(viewer_b, "preview_watch", watch_b)["helper_connected"]
+        else:
+            assert b_helper.poll() is None
         through("ws", key="b2", action="echo", message="B2 stays open", binary=False)
         through("ws", key="a", action="echo", message="A after revoke", binary=False)
         show_a("A_GATEWAY_AFTER_REVOKE")
@@ -999,13 +1017,38 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         assert {b_app.extra_closed.get(timeout=5) for _ in range(5)} == additional_b2
         b_app.send_final.set()
         observe_retired_scope(a_url, a_cookie, scope_b)
+        if managed_remote:
+            stale = owner_b.request(next(call.numbers), "preview_helper_start", operation_b)
+            assert stale.get("error", {}).get("code") in ("preview_changed", "preview_not_found"), stale
+            assert "result" not in stale
+            assert call(owner_b, "ping") == {"pong": True}
+
+            requester, viewer, current = members(stack, a_url, a_cookie, instance)
+            assert current["connection_id"] != scope_b["connection_id"], current
+            remote = dict(remote, scope_id=current["scope_id"], connection_id=current["connection_id"])
+            refreshed = call(owner_b, "preview_helper_bind", {"remote": remote})["binding"]
+            assert refreshed != watch_b["binding"]
+            watching = dict(b_target, view_id=browser_view)
+            fresh = call(viewer, "preview_watch", dict(watching, binding=refreshed))["viewer_id"]
+            assert fresh != view_b
+            assert call(owner_b, "preview_helper_start", {"remote": remote, "viewer_id": fresh}) == {}
+            active, endpoint = new_offer(requester, viewer, fresh, b_target, b_reg)
+            browser_open(through, "reconnected-b", a_url, endpoint, viewer, active)
+            through("ws", key="reconnected-b", action="start")
+            addr = b_app.upgrades.get(timeout=3)
+            through("ws", key="reconnected-b", action="echo", message=[1, 0, 2], binary=True)
+            unwatch = call(viewer, "preview_unwatch", dict(watching, expected_viewer=fresh))
+            assert unwatch == {"removed": True}, unwatch
+            remove(through, "reconnected-b", b_app, endpoint, addr)
+            assert call(owner_b, "ping") == {"pong": True}
         through("ws", key="a", action="echo", message="A after physical cut", binary=False)
         show_a("A_GATEWAY_AFTER_PHYSICAL")
         assert a_app.closed.empty() and a_app.upgrades.empty()
         assert call(viewer_a, "preview_view_close", selection_a) == {"removed": True}
         remove(through, "a", a_app, endpoint_a, addr_a)
         assert not peer.errors, peer.errors
-    print("preview gateway smoke: Chromium authorization, POST, SSE, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A")
+    kind = "managed remote preview" if managed_remote else "preview gateway"
+    print(f"{kind} smoke: Chromium authorization, POST, SSE, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A")
 
 
 if __name__ == "__main__":
@@ -1013,11 +1056,14 @@ if __name__ == "__main__":
     vue = "--vue" in args
     pane_open = "--pane-open" in args
     bind_only = "--bind-only" in args
+    managed_remote = "--managed-remote" in args
     if vue:
         args.remove("--vue")
     if pane_open:
         args.remove("--pane-open")
     if bind_only:
         args.remove("--bind-only")
+    if managed_remote:
+        args.remove("--managed-remote")
     main(*(str(Path(arg).resolve(strict=True)) for arg in args),
-         vue=vue, pane_open=pane_open, bind_only=bind_only)
+         vue=vue, pane_open=pane_open, bind_only=bind_only, managed_remote=managed_remote)

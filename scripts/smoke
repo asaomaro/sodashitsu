@@ -114,6 +114,12 @@ for line in sys.stdin:
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
     exec ./scripts/smoke --preview-helper-core
     ;;
+  --preview-controller-remote)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_remote -- --test-threads=4
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_web_preview_gateway.py "$soda_target/release/soda" "$soda_target/release/sodactl" --managed-remote
+    exit 0
+    ;;
   --preview-controller-local)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
     exec ./scripts/smoke --preview-gateway

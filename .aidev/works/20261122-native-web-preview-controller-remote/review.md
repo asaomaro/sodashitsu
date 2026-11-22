@@ -41,3 +41,7 @@ Bの実Unixブリッジと通常管理WSで、別Origin、実realm、連携値�
 Aの実管理TCPとBの実Unixブリッジを使い、現在のB表示だけを選択し、Bの表示解除でAの確認待受が閉じることを確認した。直接開始のB表示を解除し、同じ `view_id` に別の連携値が発行されることも確認した。Aの最初の物理送信を保留し、Bの表示解除を観測して回収をさらに保留した状態では、古い開始成功を送れなかった。確認を外すと旧成功が届き、Bへの再照会を外すと連携値が再発行されなかった（`/tmp/soda-native-preview-remote-t3-send-negative.log`、`/tmp/soda-native-preview-remote-t3-rebind-negative.log`）。負対照の変更は元ファイルとのバイト比較で復元した。
 
 復元後は遠隔6件すべてが成功した（`/tmp/soda-native-preview-remote-t3-confirmed.log`）。既存ローカル16件の初回並行実行で、停止後のポートでTCP接続が一度成功する結果が出た。単独再実行と既存16件の再実行では再現しなかった（`/tmp/soda-native-preview-controller-t3-local-retry.log`、`/tmp/soda-native-preview-controller-t3-shared-retry.log`）。
+
+### T4
+
+接続先の管理チャネルに `preview_helper_readiness` がなく、Chromiumによる表示許可の確認に失敗した。接続先の制限付きヘルパー経路に準備完了の通知を登録し、配布バイナリで同じ操作を再実行した。実OpenSSH・ChromiumでPOST・SSE・テキストとバイナリのWebSocket、Bの23接続の回収とB2の維持、物理切断と新しいSSH世代での再表示を確認した（`/tmp/soda-native-preview-remote-t4-shipping.log`、`/tmp/soda-native-preview-remote-t4-rebuild.log`）。
