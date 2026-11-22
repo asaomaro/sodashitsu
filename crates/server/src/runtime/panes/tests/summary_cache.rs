@@ -638,7 +638,7 @@ async fn summary_cache_state_directory_replaced_during_source_check_rejects_comm
     f.finish().await;
 }
 
-fn install_runner_fixture(f: &AgentHttpFixture) -> PathBuf {
+pub(super) fn install_runner_fixture(f: &AgentHttpFixture) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
 
     let fixture_dir = f.root.join("summary-bin");
@@ -895,6 +895,130 @@ async fn summary_runner_management_ws_rechecks_codex_id_at_physical_issue() {
             .contains(conflicting)
     );
     drop(peer);
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_management_ws_retains_capacity_until_real_descendants_exit() {
+    use super::pane_question_ws::Socket;
+    use nix::{
+        sys::{
+            ptrace,
+            signal::Signal,
+            wait::{WaitPidFlag, WaitStatus, waitpid},
+        },
+        unistd::Pid,
+    };
+    use std::time::Duration;
+    use tokio::sync::oneshot;
+
+    const WAIT: Duration = Duration::from_secs(5);
+    let (f, _, lease, first_location) = fixture().await;
+    let second_location = another_source(&f, "summary-exit-second").await;
+    let third_location = another_source(&f, "summary-exit-third").await;
+    let fixture_dir = install_runner_fixture(&f);
+    fs::write(fixture_dir.join("mode"), "hang").unwrap();
+    let request = |location: Location, session| {
+        json!({
+            "workspace_id":location.workspace_id(),"pane_id":location.pane_id(),
+            "run_id":location.run_id(),"kind":"claude","session_id":session,
+            "settings":{"kind":"claude","model":"","effort":""},
+        })
+    };
+    let processes = |previous: Option<[i32; 2]>| {
+        let path = fixture_dir.join("processes");
+        async move {
+            tokio::time::timeout(WAIT, async {
+                loop {
+                    if let Ok(bytes) = fs::read(&path) {
+                        let pids: [i32; 2] = serde_json::from_slice(&bytes).unwrap();
+                        if Some(pids) != previous {
+                            break pids;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let mut first = Socket::open(&f, &f.cookie).await;
+    let mut second = Socket::open(&f, &f.cookie).await;
+    let mut third = Socket::open(&f, &f.cookie).await;
+    first
+        .send_call("agent_summary", Some(request(first_location, A_SESSION)))
+        .await;
+    let first_group = processes(None).await;
+    let descendant = Pid::from_raw(first_group[1]);
+    let (seized, ready) = oneshot::channel();
+    let (suspended, in_exit) = oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let tracer = std::thread::spawn(move || {
+        let seized_result = ptrace::seize(descendant, ptrace::Options::PTRACE_O_TRACEEXIT);
+        let _ = seized.send(seized_result);
+        seized_result.unwrap();
+        let _ = suspended.send(waitpid(descendant, Some(WaitPidFlag::__WALL)).unwrap());
+        let _ = resume.recv_timeout(WAIT);
+        ptrace::cont(descendant, None).unwrap();
+        waitpid(descendant, Some(WaitPidFlag::__WALL)).unwrap()
+    });
+    tokio::time::timeout(WAIT, ready)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    second
+        .send_call(
+            "agent_summary",
+            Some(request(second_location, "summary-exit-second")),
+        )
+        .await;
+    let second_group = processes(Some(first_group)).await;
+    assert_ne!(second_group[1], first_group[1]);
+    drop(first);
+    let event = tokio::time::timeout(WAIT, in_exit).await.unwrap().unwrap();
+    assert_eq!(
+        event,
+        WaitStatus::PtraceEvent(descendant, Signal::SIGTRAP, nix::libc::PTRACE_EVENT_EXIT)
+    );
+    let next = request(third_location, "summary-exit-third");
+    let busy = third.call("agent_summary", Some(next.clone())).await;
+    assert_eq!(busy["error"]["code"], "capacity", "{busy}");
+    assert!(busy.get("result").is_none());
+    let mut same_source = request(first_location, A_SESSION);
+    same_source.as_object_mut().unwrap().remove("settings");
+    let held = third.call("agent_summary_cached", Some(same_source)).await;
+    assert_eq!(held["error"]["code"], "capacity", "{held}");
+    assert_eq!(
+        third.call("ping", None).await["result"],
+        json!({"pong":true})
+    );
+
+    fs::write(fixture_dir.join("mode"), "normal").unwrap();
+    release.send(()).unwrap();
+    let exited = tokio::task::spawn_blocking(move || tracer.join().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        exited,
+        WaitStatus::Signaled(descendant, Signal::SIGKILL, false)
+    );
+    let available = tokio::time::timeout(WAIT, async {
+        loop {
+            let result = third.call("agent_summary", Some(next.clone())).await;
+            if result["error"]["code"] != "capacity" {
+                return result;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(available["result"]["text"], "要約結果", "{available}");
+    drop(second);
+    drop(third);
     drop(lease);
     f.finish().await;
 }

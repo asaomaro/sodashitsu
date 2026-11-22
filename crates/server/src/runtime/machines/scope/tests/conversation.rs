@@ -132,3 +132,108 @@ async fn scoped_agent_conversation_retires_old_ssh_and_holds_the_current_b_recor
     assert!(wire.wait().await.complete);
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_runner_bridge_cannot_complete_a_success_after_the_first_physical_bytes() {
+    use futures_util::SinkExt;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let (sources, mut target) = record(&b, "first physical frame").await;
+    b.server.shared.agent_usage.fixture_sources(sources);
+    let programs = b.root.join("bridge-summary-programs");
+    fs::create_dir(&programs).unwrap();
+    fs::write(programs.join("mode"), "large-success").unwrap();
+    let executables = ["claude", "codex"].map(|name| {
+        let path = programs.join(name);
+        fs::write(
+            &path,
+            include_str!("../../../agent_summary/executor/fixture.py"),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    });
+    b.server
+        .shared
+        .agent_summaries
+        .fixture_programs(executables, programs.join("codex-home"));
+    let grant = caller(&a);
+    let (link, mut owner) = attach(&b).await;
+    let scope = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&grant, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let stream = scope.open(&grant, ChannelKind::Ws).await.unwrap();
+    let request = protocol(
+        "ws://machine.invalid/api/v1/ws"
+            .into_client_request()
+            .unwrap(),
+    );
+    let (mut wire, _) = tokio_tungstenite::client_async(request, stream)
+        .await
+        .unwrap();
+    let welcome = wire.next().await.unwrap().unwrap();
+    let welcome: Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    assert_eq!(welcome["event"], "welcome");
+    let mut sibling = browser(&a, &scope).await;
+
+    target["settings"] = json!({"kind":"claude","model":"fixture-model","effort":"medium"});
+    wire.send(Message::Text(
+        json!({
+            "id":1,"method":"agent_summary","params":target,
+        })
+        .to_string()
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let mut raw = wire.into_inner();
+    let mut header = [0; 10];
+    let mut prefix = [0; 128];
+    tokio::time::timeout(WAIT, async {
+        raw.read_exact(&mut header).await.unwrap();
+        raw.read_exact(&mut prefix).await.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_eq!(header[..2], [0x81, 127]);
+    let length = u64::from_be_bytes(header[2..].try_into().unwrap());
+    assert!(length > sodashitsu_machines::limits::CREDIT as u64);
+    assert!(String::from_utf8_lossy(&prefix).starts_with("{\"id\":1,\"result\":"));
+
+    prompt_reporter(&b, b.pane, b.run)
+        .await
+        .send(Event::Start {
+            engine: Engine::Claude,
+            session: SessionId::parse("source-changed-after-frame-start").unwrap(),
+            source: Source::Startup,
+        })
+        .await;
+    let mut tail = Vec::new();
+    let _ = tokio::time::timeout(WAIT, raw.read_to_end(&mut tail))
+        .await
+        .unwrap();
+    assert!(
+        (prefix.len() + tail.len()) < length as usize,
+        "completed a full frame after the current source changed"
+    );
+    send(
+        &mut sibling,
+        pane_questions::request(1, "ping", Value::Null),
+    )
+    .await;
+    assert_eq!(reply(&mut sibling, 1).await["result"], json!({"pong":true}));
+    link.stop();
+    let _ = owner.wait().await;
+    a.finish().await;
+    b.finish().await;
+}

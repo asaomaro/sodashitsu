@@ -84,6 +84,11 @@ for line in sys.stdin:
     python3 scripts/smoke_agent_copilot_conversation.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
+  --summary-runner)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json agent_summary
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib summary_runner -- --test-threads=4
+    exec ./scripts/smoke --summary-cache
+    ;;
   --summary-cache)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-agent-usage
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib summary_cache -- --test-threads=4
@@ -652,5 +657,5 @@ case "${1:-}" in
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-pty --features process --example pty_smoke
     "$soda_target/release/examples/pty_smoke" "$PWD/fixtures/pty/child.py"
     ;;
-  *) echo 'smoke: expected --notification-state, --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --agent-copilot-conversation, --agent-conversation, --summary-cache, --agent-session-history, --agent-session-export, --agent-session-import, --agent-session-install, --agent-session-handoff, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-extra-detection, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
+  *) echo 'smoke: expected --notification-state, --schedule-agent-runtime, --schedule-runtime, --schedule-core, --extension-operator-requests, --terminal-clipboard-image, --pane-display, --pane-questions-web, --pane-questions, --operator-launch, --operator-requests, --agent-usage, --agent-copilot-conversation, --agent-conversation, --summary-cache, --summary-runner, --agent-session-history, --agent-session-export, --agent-session-import, --agent-session-install, --agent-session-handoff, --work-memory, --git-working-tree, --git-commit-diff, --git-history, --work-binding, --subagent-reports, --agent-reports, --pane-invocation, --machine-web, --machine-ssh, --machine-bridge, --machine-core, --machine-operator, --machine-operator-real-input, --machine-operator-ready-screen, --machine-operator-deferred-claude, --machine-operator-codex-stop, --machine-operator-web, --agent-observation-runtime, --agent-extra-detection, --agent-observation-core, --work-inspection, --files, --tasks, --artifacts, --display, --package-format, --node-sdk, --sdk, --extensions, --topology, --web, --server, --auth, --frames (default), --lines, --streams, --json, --rpc, --state, --registration, --trust, --process, --launch, --flow, --requests, --input, --persist, --config, --json-boundary, --controller, --terminal, --pty or --session' >&2; exit 2 ;;
 esac

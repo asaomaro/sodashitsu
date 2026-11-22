@@ -37,6 +37,8 @@ if pathlib.Path(__file__).name == "claude":
     flag = "--resume" if "--resume" in args else "--session-id"
     session = args[args.index(flag) + 1]
     payload = {"result": "要約結果", "session_id": session, "is_error": False}
+    if mode == "large-success":
+        payload["result"] = "x" * (120 * 1024)
     if mode == "wrong-session":
         payload["session_id"] = "another-session"
     if mode in ("exact-output", "excess-output"):
