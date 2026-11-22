@@ -288,8 +288,8 @@ def exercise_lifecycle(soda, tap, grid, other, cookie, url, token, root):
 def main(soda):
     fixture.binary = soda
     result = subprocess.run([soda, "tui", "--input", "--url", "http://127.0.0.1:1", "--tab",
-                             "00000000-0000-4000-8000-000000000001"], capture_output=True, timeout=3)
-    assert result.returncode == 2 and b"Usage:" in result.stderr
+                             "invalid"], capture_output=True, timeout=3)
+    assert result.returncode == 2 and b"a full tab UUID is required" in result.stderr
     with tempfile.TemporaryDirectory(prefix="soda-native-tui-tab-") as directory, ExitStack() as stack:
         root = Path(directory)
         program = root / "inner"
