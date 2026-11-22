@@ -65,3 +65,57 @@ round 1, 32 pane(s): sampled
 $ git diff --check HEAD
 smoke: pass (exit 0, 8 本)
 ```
+
+## 最終レビューの失敗対照
+
+旧候補 `71ef34e5` で補助プロセスへの書込みとpipe閉鎖を故障させると、閉鎖時の例外が元の失敗を上書きした。ビルド後にパッケージ情報を正常なJSONの `null` に変更すると、生データを保存せず終了した。
+
+```text
+TypeError: 'NoneType' object is not subscriptable
+BrokenPipeError: flush failed
+BrokenPipeError: close failed
+FAILED (failures=1, errors=1)
+```
+
+固定修正版 `35f3d9cb` は2件の回帰テストで補助・serverの回収と採取値の保存を確認し、両版の実PTYと既存の性能テストを含む外部起動9コマンドが合格した。
+
+```text
+smoke: 20261122-native-node-reference-calibration
+$ python3 tools/perf/protocol.py generate fixtures/perf --check
+performance protocol/corpus: regeneration matches
+$ python3 tools/perf/test_protocol.py
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 0.112s
+
+OK
+$ python3 tools/perf/test_sample_linux.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK
+$ python3 tools/perf/test_linux_tab_idle.py
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.004s
+
+OK
+$ python3 tools/perf/test_node_reference_calibration.py
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.015s
+
+OK
+$ python3 tools/perf/node_reference_artifact.py --node "$SODA_REFERENCE_BINARY" --archive "$SODA_REFERENCE_ARCHIVE" --source "$SODA_REFERENCE_SOURCE" --out "$SODA_REFERENCE_IDENTIFIED" && cmp "$SODA_REFERENCE_EXPECTED" "$SODA_REFERENCE_IDENTIFIED"
+$ python3 tools/perf/linux_node_idle.py --quick --binary "$SODA_REFERENCE_BINARY" --archive "$SODA_REFERENCE_ARCHIVE" --source "$SODA_REFERENCE_SOURCE" --provenance "$SODA_REFERENCE_EXPECTED" --out "$SODA_REFERENCE_QUICK"
+round 1, 1 pane(s): sampled
+round 1, 9 pane(s): sampled
+round 1, 32 pane(s): sampled
+$ python3 tools/perf/linux_tab_idle.py --quick --binary "$SODA_CALIBRATION_BINARY" --commit "$SODA_CALIBRATION_COMMIT" --out "$SODA_CALIBRATION_QUICK"
+round 1, 1 pane(s): sampled
+round 1, 9 pane(s): sampled
+round 1, 32 pane(s): sampled
+$ git diff --check HEAD
+smoke: pass (exit 0, 9 本)
+```

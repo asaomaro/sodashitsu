@@ -233,7 +233,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | ID | 機能 | 状態 | 根拠・残る作業 |
 |---|---|---|---|
 | T11.01 | Linux、WSL、Windows、macOSの配布と機能別実機検証 | 未受入 | Linuxの部分試験は各機能に記録済み。OSごとの本体・拡張・デスクトップの配布と実機結果を揃える。 |
-| T11.02 | 同条件のNode版とRust版のPSS・CPU・遅延比較 | 未受入 | WSL2でRustサーバー＋TUIの短時間校正を実施。合計PSS中央値は1・9・32ペインで25.52・45.53・101.73 MiB。AC14の固定条件で両版の負荷・遅延・安定性と削減率を求める正式試験が残る。 [校正結果](../20261122-native-linux-idle-calibration/test-result.md) |
+| T11.02 | 同条件のNode版とRust版のPSS・CPU・遅延比較 | 未受入 | WSL2の独立した短時間校正を両版で実施。1・9・32ペインの合計PSS中央値はRust 25.52・45.53・101.73 MiB、固定Node 191.66・208.47・248.62 MiB。Node版は通常の操作画面と寸法保持の追加接続を使用した。AC14の固定条件で機能・接続数を揃えたアイドル・負荷・遅延・安定性と正式な削減率の測定が残る。 [Rust校正](../20261122-native-linux-idle-calibration/test-result.md) [Node校正](../20261122-native-node-reference-calibration/test-result.md) |
 | T11.03 | 新規インストール、Rust版の通常更新・再起動・障害復旧 | 未受入 | 配布物から検証し、対応OS・設定・依存を文書化する。 |
 
 ### T12
