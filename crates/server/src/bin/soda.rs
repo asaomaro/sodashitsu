@@ -261,11 +261,17 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            if !matches!(error, ViewError::TerminalBusy) || !std::io::stderr().is_terminal() {
+            if !matches!(
+                error,
+                ViewError::TerminalBusy | ViewError::AlternateUnavailable
+            ) || !std::io::stderr().is_terminal()
+            {
                 eprintln!("{error}");
             }
             match error {
-                ViewError::NotTerminal | ViewError::TerminalBusy => ExitCode::from(2),
+                ViewError::NotTerminal
+                | ViewError::TerminalBusy
+                | ViewError::AlternateUnavailable => ExitCode::from(2),
                 ViewError::Connection(ConnectionError::Unauthorized) => ExitCode::from(3),
                 _ => ExitCode::from(1),
             }

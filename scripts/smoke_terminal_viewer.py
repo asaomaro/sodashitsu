@@ -361,24 +361,30 @@ def main(soda):
         size = f'{supervisor.view["cols"]}x{supervisor.view["rows"]}'
 
         alternate_log = root / "used-alternate.stderr"
-        for stderr_log in ("", alternate_log):
+        for alternate_status, stderr_log, diagnostic in (
+            (1, "", ""),
+            (1, alternate_log, "outer terminal alternate screen is already in use"),
+            (3, "", ""),
+            (4, alternate_log, "outer terminal alternate screen cannot be enabled"),
+        ):
             cookie = login(url, token)
             with outer(soda, tap.url, pane, cookie, root / "used-alternate.pid",
-                       initial_alternate=True, stderr_log=stderr_log) as (terminal, before_attrs):
+                       initial_alternate=alternate_status in (1, 3), stderr_log=stderr_log) as (terminal, before_attrs):
                 baseline = terminal.until(QUERY)
-                os.write(terminal.fd, b"\x1b[?1049;1$y\x1b[?25;2$y")
+                os.write(terminal.fd, f"\x1b[?1049;{alternate_status}$y\x1b[?25;2$y".encode())
                 end = terminal.until(b"VIEWER_STATUS_2", baseline, forbidden=b"TUI_WIDE_")
                 assert QUERY_ALTERNATE in terminal.data
-                assert terminal.data.count(OPEN) == 1 and b"\x1b[?1049l" not in terminal.data[:end]
+                assert terminal.data.count(OPEN) == int(alternate_status in (1, 3))
+                assert b"\x1b[?1049l" not in terminal.data[:end]
                 status = terminal.data.index(b"VIEWER_STATUS_2", baseline)
                 assert screen(terminal.data[:baseline]) == screen(terminal.data[:status].rstrip(b"\r\n"))
                 if stderr_log:
-                    assert stderr_log.read_text().strip() == "outer terminal alternate screen is already in use"
+                    assert stderr_log.read_text().strip() == diagnostic
                 assert termios.tcgetattr(terminal.fd) == before_attrs
                 os.write(terminal.fd, b"shell\n")
                 terminal.until(b"RESTORED_READ_shell", end)
 
-        for mode in ("quit", "early-quit", "signal", "logout", "fragment-cut", "late-commit"):
+        for mode in ("quit", "early-quit", "signal", "logout", "fragment-cut", "late-commit", "fixed-cursor"):
             status, _, current = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=operator)
             assert status == 200 and current["run_id"] == run
             cookie = login(url, token)
@@ -397,7 +403,7 @@ def main(soda):
                 if mode != "signal":
                     terminal.until(QUERY_ALTERNATE, baseline)
                     os.write(terminal.fd, b"\x1b[?1049;2$y")
-                os.write(terminal.fd, b"\x1b[?25;2$y")
+                os.write(terminal.fd, b"\x1b[?25;4$y" if mode == "fixed-cursor" else b"\x1b[?25;2$y")
                 terminal.until(OPEN, baseline)
                 expected = "TUI_WIDE_界" if mode == "quit" else "NORMAL_RESUMED"
                 terminal.until(expected.encode(), baseline)
@@ -455,6 +461,9 @@ def main(soda):
                     supervisor.input(pane, run, b"X")
                     assert gate.held.wait(3) and not tap.acked(gate)
                     gate.release.set()
+                elif mode == "fixed-cursor":
+                    terminal.until(b"\x1b[0;7;", baseline)
+                    os.write(terminal.fd, b"\x02q")
                 else:
                     gate = tap.hold_commit("LATE_MUST_NOT_DRAW", suppress_following=True)
                     supervisor.input(pane, run, b"L")
@@ -471,7 +480,11 @@ def main(soda):
                         assert gate.sent.wait(0.4) and not tap.acked(gate)
 
                 forbidden = gate.marker.encode() if mode in ("fragment-cut", "late-commit") else None
-                end = terminal.until(RESTORE, baseline, forbidden=forbidden)
+                restoration = b"\x1b[?1049l" if mode == "fixed-cursor" else RESTORE
+                end = terminal.until(restoration, baseline, forbidden=forbidden)
+                if mode == "fixed-cursor":
+                    assert b"\x1b[?25h" not in terminal.data[baseline:end]
+                    assert b"\x1b[?25l" not in terminal.data[baseline:end]
                 failed = mode in ("logout", "fragment-cut", "late-commit")
                 terminal.until(b"VIEWER_STATUS_1" if failed else b"VIEWER_STATUS_0", end)
                 if mode in ("fragment-cut", "late-commit"):
@@ -500,7 +513,7 @@ def main(soda):
 
         methods = [command["method"] for command in tap.commands]
         assert set(methods) == {"state_read", "pane_subscribe", "pane_ack"}
-        assert methods.count("pane_subscribe") == 8 and methods.count("pane_ack") >= 4
+        assert methods.count("pane_subscribe") == 11 and methods.count("pane_ack") >= 4
         for command in tap.commands:
             if command["method"] == "pane_ack":
                 assert command["params"]["pane_id"] == pane and command["params"]["run_id"] == run

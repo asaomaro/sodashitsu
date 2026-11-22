@@ -37,6 +37,7 @@ impl fmt::Display for Exit {
 pub enum Error {
     NotTerminal,
     TerminalBusy,
+    AlternateUnavailable,
     TerminalIo,
     Connection(connection::Error),
     Projection(projection::Error),
@@ -49,6 +50,9 @@ impl fmt::Display for Error {
         match self {
             Self::NotTerminal => f.write_str("a foreground Linux terminal is required"),
             Self::TerminalBusy => f.write_str("outer terminal alternate screen is already in use"),
+            Self::AlternateUnavailable => {
+                f.write_str("outer terminal alternate screen cannot be enabled")
+            }
             Self::TerminalIo => f.write_str("outer terminal I/O failed"),
             Self::Connection(error) => error.fmt(f),
             Self::Projection(error) => error.fmt(f),
@@ -117,6 +121,7 @@ pub async fn run(endpoint: &Endpoint, pane: Uuid, session: &str) -> Result<Exit,
         Some(Err(error)) => Err(error),
         Some(Ok(Entered::Quit)) => Ok(Exit::Quit),
         Some(Ok(Entered::AlreadyAlternate)) => Err(Error::TerminalBusy),
+        Some(Ok(Entered::AlternateUnavailable)) => Err(Error::AlternateUnavailable),
         Some(Ok(Entered::Viewer(mode))) => {
             Viewer {
                 controls: Controls {

@@ -29,6 +29,7 @@ pub(crate) struct Terminal {
 pub(crate) enum Entered {
     Quit,
     AlreadyAlternate,
+    AlternateUnavailable,
     Viewer(CursorMode),
 }
 
@@ -71,10 +72,18 @@ impl Terminal {
         let Some(modes) = self.query_modes(prefixed).await? else {
             return Ok(Entered::Quit);
         };
-        if modes.alternate == Some(Some(true)) {
-            return Ok(Entered::AlreadyAlternate);
+        match modes.alternate {
+            Some(ModeState::Set | ModeState::PermanentlySet) => {
+                return Ok(Entered::AlreadyAlternate);
+            }
+            Some(ModeState::PermanentlyReset) => return Ok(Entered::AlternateUnavailable),
+            _ => {}
         }
-        self.cursor_visible = modes.cursor.flatten();
+        self.cursor_visible = match modes.cursor {
+            Some(ModeState::Set) => Some(true),
+            Some(ModeState::Reset) => Some(false),
+            _ => None,
+        };
         // A completed portion of a write already belongs to this viewer.
         self.alternate = true;
         self.write(ALTERNATE).await?;
@@ -131,9 +140,7 @@ impl Terminal {
                     None => {}
                 }
             }
-            if modes.alternate == Some(Some(true))
-                || modes.cursor.is_some() && modes.alternate.is_some()
-            {
+            if modes.cursor.is_some() && modes.alternate.is_some() {
                 return Ok(Some(modes));
             }
             tokio::task::yield_now().await;
@@ -232,9 +239,8 @@ impl Drop for Terminal {
 
 #[derive(Default)]
 struct Modes {
-    // The outer Option distinguishes an unanswered query from an unsupported mode.
-    cursor: Option<Option<bool>>,
-    alternate: Option<Option<bool>>,
+    cursor: Option<ModeState>,
+    alternate: Option<ModeState>,
 }
 
 fn quit_key(prefixed: &mut bool, byte: u8) -> bool {
@@ -251,8 +257,17 @@ struct ModeReply {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Reply {
-    Cursor(Option<bool>),
-    Alternate(Option<bool>),
+    Cursor(ModeState),
+    Alternate(ModeState),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModeState {
+    Unsupported,
+    Set,
+    Reset,
+    PermanentlySet,
+    PermanentlyReset,
 }
 
 impl ModeReply {
@@ -274,9 +289,11 @@ impl ModeReply {
             };
             if *offset == reply.len() {
                 let value = match self.values[index] {
-                    b'1' | b'3' => Some(true),
-                    b'2' | b'4' => Some(false),
-                    _ => None,
+                    b'1' => ModeState::Set,
+                    b'2' => ModeState::Reset,
+                    b'3' => ModeState::PermanentlySet,
+                    b'4' => ModeState::PermanentlyReset,
+                    _ => ModeState::Unsupported,
                 };
                 self.matched = [0; 2];
                 return (
@@ -376,11 +393,11 @@ mod tests {
         assert_eq!(
             replies,
             [
-                Reply::Alternate(Some(false)),
-                Reply::Cursor(Some(false)),
-                Reply::Cursor(Some(true)),
-                Reply::Alternate(Some(true)),
-                Reply::Alternate(None)
+                Reply::Alternate(ModeState::Reset),
+                Reply::Cursor(ModeState::PermanentlyReset),
+                Reply::Cursor(ModeState::Set),
+                Reply::Alternate(ModeState::PermanentlySet),
+                Reply::Alternate(ModeState::Unsupported),
             ]
         );
     }

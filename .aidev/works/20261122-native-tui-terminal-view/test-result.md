@@ -38,3 +38,5 @@ Linuxから同じPCの単一ペインを閲覧する範囲を扱った。キー�
 
 - 修正前に、期限と現在時刻が同じ場面をタイマーの実行を待たずに観測すると、期限切れの待機が完了しなかった。修正後は同じ単体試験が通過した（`/tmp/soda-native-tui-exact-deadline-negative.log`、`/tmp/soda-native-tui-review-r1-units.log`）。
 - 実PTYを起動時から代替画面にして使用中を報告した。修正前の配布版はその画面に投影の文字を出した（`/tmp/soda-native-tui-active-alternate-negative.log`）。
+- 固定候補 `c853a314` は外部worktreeでTUI11件、端末モデル4件、配布バイナリの実PTYと書式確認4本が通過した。既に使用中と報告した端末では、標準エラーが端末でも画面・カーソル・属性が戻り、外部に向けた場合は理由も取得できた（`/tmp/soda-native-tui-terminal-view-fixed-c853a314.log`）。
+- 代替画面を恒久的に無効と報告した実PTY試験でも、修正前の配布版 `c853a314` は端末に投影の文字を出し、同じ試験が失敗した（`/tmp/soda-native-tui-fixed-alternate-negative.log`）。
