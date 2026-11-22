@@ -171,12 +171,12 @@ def processes_of(parent):
         pid = pending.pop()
         try:
             entries = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
         for entry in entries:
             try:
                 status = Path(f"/proc/{entry}/stat").read_text()
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 continue
             name, payload = status.split("(", 1)[1].rsplit(") ", 1)
             children[entry] = (name, payload.split()[19])  # comm and process start time
@@ -188,7 +188,7 @@ def no_living_process(children):
     for pid, (_, start) in children.items():
         try:
             status = Path(f"/proc/{pid}/stat").read_text()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
         fields = status.rsplit(") ", 1)[1].split()
         if fields[19] == start:
