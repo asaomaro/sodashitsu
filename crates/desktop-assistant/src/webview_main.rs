@@ -6,11 +6,75 @@ mod linux {
     use super::webview_clipboard::Clipboard;
     use gtk::prelude::*;
     use sodashitsu_management_client::loopback::Loopback;
-    use std::{net::IpAddr, process::ExitCode, rc::Rc};
+    use sodashitsu_protocol::pane_invocation::parse_id;
+    use std::{ffi::OsString, net::IpAddr, process::ExitCode, rc::Rc};
     use url::{Host, Url};
+    use uuid::Uuid;
     use wry::{NewWindowResponse, PermissionResponse, WebViewBuilder, WebViewBuilderExtUnix};
 
-    const USAGE: &str = "Usage: soda-desktop-webview --url http://IP:PORT";
+    const USAGE: &str = "Usage: soda-desktop-webview --url http://IP:PORT [--workspace UUID --pane UUID --run UUID]";
+
+    struct Launch {
+        endpoint: Loopback,
+        target: Option<Target>,
+    }
+
+    struct Target {
+        workspace: Uuid,
+        pane: Uuid,
+        run: Uuid,
+    }
+
+    impl Launch {
+        fn parse(args: &[OsString]) -> Result<Self, &'static str> {
+            let mut url = None;
+            let mut workspace = None;
+            let mut pane = None;
+            let mut run = None;
+            let pairs = args.chunks_exact(2);
+            if !pairs.remainder().is_empty() {
+                return Err(USAGE);
+            }
+            for pair in pairs {
+                let slot = match pair[0].to_str() {
+                    Some("--url") => &mut url,
+                    Some("--workspace") => &mut workspace,
+                    Some("--pane") => &mut pane,
+                    Some("--run") => &mut run,
+                    _ => return Err(USAGE),
+                };
+                let value = pair[1].to_str().ok_or(USAGE)?;
+                if slot.replace(value).is_some() {
+                    return Err(USAGE);
+                }
+            }
+            let endpoint = Loopback::parse(url.ok_or(USAGE)?)
+                .map_err(|_| "expected a numeric HTTP loopback address with a port")?;
+            let id = |value: &str| parse_id(value).ok_or("expected canonical non-nil target UUIDs");
+            let target = match (workspace, pane, run) {
+                (None, None, None) => None,
+                (Some(workspace), Some(pane), Some(run)) => Some(Target {
+                    workspace: id(workspace)?,
+                    pane: id(pane)?,
+                    run: id(run)?,
+                }),
+                _ => return Err(USAGE),
+            };
+            Ok(Self { endpoint, target })
+        }
+
+        fn location(&self) -> Url {
+            let mut location = Url::parse(&format!("http://{}/", self.endpoint.address()))
+                .expect("validated numeric loopback URL");
+            if let Some(target) = &self.target {
+                location.set_fragment(Some(&format!(
+                    "soda-native-agent={}&pane={}&run={}",
+                    target.workspace, target.pane, target.run,
+                )));
+            }
+            location
+        }
+    }
 
     pub(super) fn run() -> ExitCode {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -18,47 +82,42 @@ mod linux {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        let [flag, value] = args.as_slice() else {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        };
-        let Some(endpoint) = value
-            .to_str()
-            .filter(|_| flag == "--url")
-            .and_then(|value| Loopback::parse(value).ok())
-        else {
-            eprintln!("expected a numeric HTTP loopback address with a port");
-            return ExitCode::from(2);
+        let launch = match Launch::parse(&args) {
+            Ok(launch) => launch,
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(2);
+            }
         };
         if gtk::init().is_err() {
             eprintln!("could not open the Linux desktop display");
             return ExitCode::from(1);
         }
-        if display(endpoint).is_err() {
+        if display(launch).is_err() {
             eprintln!("could not start the Linux WebView");
             return ExitCode::from(1);
         }
         ExitCode::SUCCESS
     }
 
-    fn display(endpoint: Loopback) -> wry::Result<()> {
+    fn display(launch: Launch) -> wry::Result<()> {
+        let title = match &launch.target {
+            Some(_) => "エージェント端末 WebView",
+            None => "操舵室 WebView",
+        };
         let window = gtk::Window::builder()
-            .title("操舵室 WebView")
+            .title(title)
             .default_width(960)
             .default_height(680)
             .build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         window.add(&content);
-        let origin = format!("http://{}/", endpoint.address());
-        let clipboard = Clipboard::new(
-            Url::parse(&origin)
-                .expect("validated numeric loopback URL")
-                .origin()
-                .ascii_serialization(),
-        );
+        let location = launch.location();
+        let clipboard = Clipboard::new(location.origin().ascii_serialization());
+        let endpoint = launch.endpoint;
         let view = Rc::new(
             WebViewBuilder::new()
-                .with_url(origin)
+                .with_url(location.as_str())
                 .with_incognito(true)
                 .with_navigation_handler(move |url| permits(endpoint, &url))
                 .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
@@ -120,6 +179,80 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        const WORKSPACE: &str = "269a3d25-03c5-489b-a0ae-c4473946e59b";
+        const PANE: &str = "5b15d403-f80e-4307-b7ab-cc6db37a6678";
+        const RUN: &str = "9d73d082-2340-497e-912b-fdf39449ffc0";
+
+        fn launch(args: &[&str]) -> Result<Launch, &'static str> {
+            Launch::parse(&args.iter().map(OsString::from).collect::<Vec<_>>())
+        }
+
+        #[test]
+        fn opens_ordinary_or_agent_view_at_the_same_local_origin() {
+            let url = "http://[::1]:4400";
+            let ordinary = launch(&["--url", url]).unwrap();
+            assert_eq!(ordinary.location().as_str(), format!("{url}/"));
+            let agent = launch(&[
+                "--workspace",
+                WORKSPACE,
+                "--run",
+                RUN,
+                "--url",
+                url,
+                "--pane",
+                PANE,
+            ])
+            .unwrap();
+            let location = agent.location();
+            assert_eq!(
+                location.as_str(),
+                format!("{url}/#soda-native-agent={WORKSPACE}&pane={PANE}&run={RUN}")
+            );
+            assert!(permits(agent.endpoint, location.as_str()));
+        }
+
+        #[test]
+        fn rejects_partial_duplicate_nonlocal_or_malformed_agent_launches() {
+            let url = "http://127.0.0.1:4400";
+            for args in [
+                vec!["--url", url, "--pane", PANE],
+                vec!["--url", url, "--url", url],
+                vec!["--url", "http://localhost:4400"],
+                vec!["--url", "http://127.0.0.1:4400/#foreign"],
+                vec![
+                    "--url",
+                    url,
+                    "--workspace",
+                    WORKSPACE,
+                    "--pane",
+                    PANE,
+                    "--run",
+                ],
+                vec![
+                    "--url",
+                    url,
+                    "--workspace",
+                    WORKSPACE,
+                    "--pane",
+                    PANE,
+                    "--run",
+                    "00000000-0000-0000-0000-000000000000",
+                ],
+                vec![
+                    "--url",
+                    url,
+                    "--workspace",
+                    WORKSPACE,
+                    "--pane",
+                    PANE,
+                    "--run",
+                    "9D73D082-2340-497E-912B-FDF39449FFC0",
+                ],
+            ] {
+                assert!(launch(&args).is_err(), "{args:?}");
+            }
+        }
 
         #[test]
         fn permits_only_http_navigation_to_the_exact_numeric_endpoint() {
