@@ -112,6 +112,7 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.commands = []
         self.gate = None
         self.status_gate = None
+        self.confirm_gate = None
         super().__init__(("127.0.0.1", 0), ManagementHandler)
 
     @property
@@ -133,6 +134,11 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         assert self.status_gate is None
         self.status_gate = StatusGate(pane)
         return self.status_gate
+
+    def hold_confirmation(self, pane):
+        assert self.confirm_gate is None
+        self.confirm_gate = ConfirmationGate(pane)
+        return self.confirm_gate
 
     def acked(self, gate):
         return any(command.get("method") == "pane_ack" and
@@ -186,6 +192,16 @@ class StatusGate:
         self.held = threading.Event()
         self.release = threading.Event()
         self.response = None
+
+
+class ConfirmationGate:
+    def __init__(self, pane):
+        self.pane = pane
+        self.held = threading.Event()
+        self.release = threading.Event()
+
+    def takes(self, packet):
+        return packet.get("method") == "pane_confirm" and packet["params"]["pane_id"] == self.pane
 
 
 class ManagementHandler(socketserver.BaseRequestHandler):
@@ -248,7 +264,14 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                 if source is local:
                     if websocket:
                         requests.extend(chunk)
-                        self.server.commands.extend(buffered_text_frames(requests))
+                        commands = list(buffered_text_frames(requests))
+                        self.server.commands.extend(commands)
+                        gate = self.server.confirm_gate
+                        if gate and any(gate.takes(command) for command in commands):
+                            self.server.confirm_gate = None
+                            gate.held.set()
+                            if not gate.release.wait(8):
+                                return
                     upstream.sendall(chunk)
                 elif not websocket:
                     if status_gate:

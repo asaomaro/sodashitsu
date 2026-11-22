@@ -38,6 +38,7 @@ const OPEN_DEADLINE: Duration = Duration::from_secs(10);
 const STATUS_BYTES: usize = 8192;
 const MESSAGE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 pub(crate) const INPUT_REQUEST_BYTES: usize = 8192;
+const CONFIRM_ID: u32 = 3;
 type Socket = WebSocketStream<TokioIo<Upgraded>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,19 +224,33 @@ impl Endpoint {
                 sink,
                 target: owner,
                 acknowledged: None,
-                next_input_id: 3,
+                next_input_id: CONFIRM_ID + 1,
             },
         })
     }
 
     async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
-        let bytes = self
-            .get(
-                &format!("/api/v1/panes/{pane}/status"),
-                session,
-                STATUS_BYTES,
-            )
-            .await?;
+        let request = self
+            .request(&format!("/api/v1/panes/{pane}/status"), session)
+            .body(Empty::new())
+            .map_err(|_| Error::Protocol)?;
+        let response = self.send(request).await?;
+        match response.status() {
+            StatusCode::OK => {}
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(Error::Unauthorized),
+            StatusCode::NOT_FOUND => return Err(Error::PaneUnavailable),
+            _ => return Err(Error::Protocol),
+        }
+        let mut body = response.into_body();
+        let mut bytes = Vec::new();
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|_| Error::Transport)?;
+            let data = frame.into_data().map_err(|_| Error::Protocol)?;
+            if bytes.len() + data.len() > STATUS_BYTES {
+                return Err(Error::Protocol);
+            }
+            bytes.extend_from_slice(&data);
+        }
         let status: Status<'_> = decode(&bytes)?;
         if parse_id(status.pane_id) != Some(pane) || status._terminal.get() != "null" {
             return Err(Error::Protocol);
@@ -251,59 +266,6 @@ impl Endpoint {
             pane_id: pane,
             run_id,
         })
-    }
-
-    pub(crate) async fn recheck_selection(
-        &self,
-        session: &str,
-        target: Target,
-        scope: TabScope,
-        neighbor: Option<Neighbor>,
-    ) -> Result<(), Error> {
-        // A first commit can be in flight while the layout or run changes.
-        let bytes = self
-            .get(
-                "/api/v1/state",
-                session,
-                sodashitsu_domain::MAX_DOCUMENT_BYTES,
-            )
-            .await?;
-        let document = SessionDocument::parse(&bytes).map_err(|_| Error::Protocol)?;
-        let candidate =
-            Navigation::read(&document, target.pane_id).ok_or(Error::PaneUnavailable)?;
-        check_tab(&candidate, Some(scope))?;
-        check_neighbor(&document, &candidate, neighbor)?;
-        let current = self.current_run(target.pane_id, session).await?;
-        if current.run_id != target.run_id {
-            return Err(Error::PaneUnavailable);
-        }
-        Ok(())
-    }
-
-    async fn get(&self, path: &str, session: &str, limit: usize) -> Result<Vec<u8>, Error> {
-        let request = self
-            .request(path, session)
-            .body(Empty::new())
-            .map_err(|_| Error::Protocol)?;
-        let response = self.send(request).await?;
-        match response.status() {
-            StatusCode::OK => {}
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(Error::Unauthorized),
-            StatusCode::NOT_FOUND => return Err(Error::PaneUnavailable),
-            StatusCode::SERVICE_UNAVAILABLE => return Err(Error::Transport),
-            _ => return Err(Error::Protocol),
-        }
-        let mut body = response.into_body();
-        let mut bytes = Vec::new();
-        while let Some(frame) = body.frame().await {
-            let frame = frame.map_err(|_| Error::Transport)?;
-            let data = frame.into_data().map_err(|_| Error::Protocol)?;
-            if bytes.len() + data.len() > limit {
-                return Err(Error::Protocol);
-            }
-            bytes.extend_from_slice(&data);
-        }
-        Ok(bytes)
     }
 
     async fn socket(&self, session: &str) -> Result<Socket, Error> {
@@ -391,10 +353,17 @@ pub enum IncomingFrame {
 }
 
 impl Reader {
-    pub(crate) fn neighbor(&self) -> Option<Neighbor> {
-        self.neighbor
+    #[cfg(target_os = "linux")]
+    pub(crate) fn accept_confirmation(&mut self, text: &Utf8Bytes) -> Result<(), Error> {
+        let document = parse_document(response(text, CONFIRM_ID)?.get())?;
+        self.navigation
+            .refresh(&document)
+            .ok_or(Error::PaneUnavailable)?;
+        check_tab(&self.navigation, self.required_tab)?;
+        check_neighbor(&document, &self.navigation, self.neighbor)
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn finish_selection(&mut self) {
         self.neighbor = None;
     }
@@ -460,6 +429,14 @@ pub struct Writer {
 }
 
 impl Writer {
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn confirm(&mut self, sequence: u64) -> Result<(), Error> {
+        send_json(&mut self.sink, json!({
+            "id":CONFIRM_ID,"method":"pane_confirm",
+            "params":{"pane_id":self.target.pane_id,"run_id":self.target.run_id,"sequence":sequence.to_string()}
+        })).await
+    }
+
     pub async fn input(&mut self, bytes: &[u8]) -> Result<PendingInput, Error> {
         if self.acknowledged.is_none() || bytes.is_empty() || bytes.len() > INPUT_REQUEST_BYTES {
             return Err(Error::InputRejected);

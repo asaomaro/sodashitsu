@@ -158,6 +158,8 @@ pub(super) enum Operation {
     App(crate::runtime::apps::control::AppJob),
     Info(Uuid),
     Status(Uuid),
+    #[cfg(target_os = "linux")]
+    ConfirmProjection(Uuid, Uuid, ConnectionGrant),
     Start(Uuid),
     #[cfg(target_os = "linux")]
     ClipboardRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
@@ -178,6 +180,7 @@ impl Operation {
             self,
             Self::Info(_)
                 | Self::Status(_)
+                | Self::ConfirmProjection(..)
                 | Self::Stop(..)
                 | Self::Input(..)
                 | Self::Resize(..)

@@ -13,7 +13,7 @@ use sodashitsu_protocol::pane_invocation::Target;
 use std::{fmt, future::pending, time::Duration};
 use tokio::{
     signal::unix::{Signal, SignalKind, signal},
-    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout, timeout_at},
+    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
 };
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 use uuid::Uuid;
@@ -256,8 +256,6 @@ impl TerminalSession<'_> {
             &pane[..8]
         );
         Viewer {
-            endpoint: self.endpoint,
-            session: self.session,
             controls: Controls {
                 terminal: self.terminal,
                 reader: connection.reader,
@@ -343,8 +341,6 @@ fn can_restore_selection(error: &Error) -> bool {
 }
 
 struct Viewer<'a> {
-    endpoint: &'a Endpoint,
-    session: &'a str,
     controls: Controls<'a>,
     writer: Writer,
     target: Target,
@@ -398,7 +394,7 @@ enum Wait<T> {
 enum During {
     Projection,
     Other,
-    InputSend,
+    RequestSend,
 }
 
 impl Viewer<'_> {
@@ -448,26 +444,15 @@ impl Viewer<'_> {
                         if snapshot.failed() || snapshot.finished() {
                             return Err(connection::Error::PaneUnavailable.into());
                         }
-                        let recheck = self.endpoint.recheck_selection(
-                            self.session,
-                            self.target,
-                            self.controls.reader.navigation.scope,
-                            self.controls.reader.neighbor(),
-                        );
-                        let cutoff = deadline.expect("first projection has a deadline");
+                        let send = self.writer.confirm(snapshot.sequence());
                         if let Wait::Exit(exit) = self
                             .controls
-                            .wait(
-                                async {
-                                    timeout_at(cutoff, recheck)
-                                        .await
-                                        .map_err(|_| Error::ProjectionTimeout)??;
-                                    Ok(())
-                                },
-                                During::Projection,
-                            )
+                            .wait(send_with_deadline(send), During::RequestSend)
                             .await?
                         {
+                            return Ok(exit);
+                        }
+                        if let Wait::Exit(exit) = self.controls.confirmation(deadline).await? {
                             return Ok(exit);
                         }
                     }
@@ -531,7 +516,7 @@ impl Viewer<'_> {
                     let send = self.writer.input(&bytes);
                     let pending = match self
                         .controls
-                        .wait(send_with_deadline(send), During::InputSend)
+                        .wait(send_with_deadline(send), During::RequestSend)
                         .await?
                     {
                         Wait::Done(pending) => pending,
@@ -595,6 +580,38 @@ impl Viewer<'_> {
 }
 
 impl Controls<'_> {
+    async fn confirmation(&mut self, deadline: Option<Instant>) -> Result<Wait<()>, Error> {
+        let mut other_first = false;
+        loop {
+            tokio::select! {
+                biased;
+                _ = self.stop.wait() => return Ok(Wait::Exit(Outcome::End(Exit::Signal))),
+                _ = expiry(deadline) => return Err(Error::ProjectionTimeout),
+                outer = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_deref(), other_first) => {
+                    if let Some(outcome) = self.handle_outer(outer?) {
+                        return Ok(Wait::Exit(outcome));
+                    }
+                    other_first = true;
+                }
+                message = async {
+                    if self.queued.is_some() {
+                        return Err::<IncomingFrame, Error>(projection::Error::Invalid.into());
+                    }
+                    match self.held_reply.take() {
+                        Some(text) => Ok(IncomingFrame::Reply(text)),
+                        None => Ok(self.reader.next_frame().await?),
+                    }
+                } => {
+                    let IncomingFrame::Reply(reply) = message? else {
+                        return Err(projection::Error::Invalid.into());
+                    };
+                    self.reader.accept_confirmation(&reply)?;
+                    return Ok(Wait::Done(()));
+                }
+            }
+        }
+    }
+
     async fn write_frame(&mut self, bytes: &[u8], during: During) -> Result<Wait<()>, Error> {
         let terminal = self.terminal;
         self.wait(
@@ -661,7 +678,7 @@ impl Controls<'_> {
                             return Err(projection::Error::Invalid.into());
                         }
                         IncomingFrame::Terminal(frame) => self.queued = Some(frame),
-                        IncomingFrame::Reply(text) if matches!(during, During::InputSend) && self.held_reply.is_none() => {
+                        IncomingFrame::Reply(text) if matches!(during, During::RequestSend) && self.held_reply.is_none() => {
                             self.held_reply = Some(text);
                         }
                         IncomingFrame::Reply(text) => self.accept_reply(&text)?,

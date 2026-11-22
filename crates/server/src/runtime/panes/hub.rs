@@ -672,6 +672,17 @@ impl State {
                     .info(false)
                     .await
             }
+            #[cfg(target_os = "linux")]
+            Operation::ConfirmProjection(pane, run, grant) => {
+                grant.check()?;
+                let slot = self.slots.get_mut(&pane).ok_or(Error::NotFound)?;
+                slot.refresh().await?;
+                if !slot.active_run(run) {
+                    return Err(Error::Conflict);
+                }
+                grant.check()?;
+                self.current().map(|document| json!(document.as_ref()))
+            }
             Operation::Start(id) => {
                 {
                     let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;

@@ -1200,6 +1200,51 @@ async fn native_tui_transport_rejects_a_replaced_run_and_a_cut_subscription_repl
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_projection_confirmation_requires_the_same_live_subscription_and_sequence() {
+    let f = Fixture::new().await;
+    let (pane, workspace, run) = f.create().await;
+    let mut viewer = Stream::connect(&f).await;
+    viewer.subscribe(&pane, &run).await;
+    let commit = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let message = viewer.socket.next().await.unwrap().unwrap();
+            let value: Value = serde_json::from_str(&message.into_text().unwrap()).unwrap();
+            if value["event"] == "terminal_commit" {
+                break value;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let params = json!({"pane_id":pane,"run_id":run,"sequence":commit["sequence"]});
+    let mut other = Stream::connect(&f).await;
+    let outside = raw_request(&mut other.socket, 3, "pane_confirm", params.clone()).await;
+    assert_eq!(outside["error"]["code"], "invalid_request");
+    let mut wrong = params.clone();
+    wrong["sequence"] = json!("0");
+    let mismatch = raw_request(&mut viewer.socket, 3, "pane_confirm", wrong).await;
+    assert_eq!(mismatch["error"]["code"], "invalid_request");
+    let reply = raw_request(&mut viewer.socket, 3, "pane_confirm", params.clone()).await;
+    let document =
+        sodashitsu_domain::SessionDocument::parse(&reply["result"].to_string().into_bytes())
+            .unwrap();
+    assert_eq!(document.snapshot().workspaces[0].id.to_string(), workspace);
+    viewer
+        .socket
+        .send(Message::Text(
+            json!({"id":0,"method":"pane_ack","params":params})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let old = raw_request(&mut viewer.socket, 4, "pane_confirm", params).await;
+    assert_eq!(old["error"]["code"], "invalid_request");
+    f.input(&other, &run, &pane, b"C").await;
+    assert!(f.server.shutdown().await.unwrap().complete);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_tui_input_transport_requires_an_ack_and_writes_to_the_exact_opaque_pty() {
     use sodashitsu_tui::{
         connection::{Endpoint, Error as ConnectionError, IncomingFrame},

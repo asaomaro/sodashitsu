@@ -171,13 +171,16 @@ def main(soda):
             before = len(terminal.data)
             os.write(terminal.fd, NEXT)
             assert stale_run.held.wait(3)
+            confirm = tap.hold_confirmation(b[0])
+            stale_run.release.set()
+            assert stale_run.sent.wait(3)
+            assert confirm.held.wait(3)
             stop(url, operator, b_controller, b)
             status, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{b[0]}/start", cookie=operator)
             assert status == 200
             status, _, current = fixture.http(url, "GET", f"/api/v1/panes/{b[0]}/status", cookie=operator)
             assert status == 200 and current["status"] == "running" and current["run_id"] != b[1]
-            stale_run.release.set()
-            assert stale_run.sent.wait(3)
+            confirm.release.set()
             terminal.until(b"pane unavailable", before)
             recovered = painted(tap, terminal, before, first_request, *a, "A")
             assert b"VISIBLE_B" not in terminal.data[before:recovered]
@@ -235,7 +238,7 @@ def main(soda):
             before = len(terminal.data)
             os.write(terminal.fd, NEXT)
             assert first.held.wait(3)
-            recheck = tap.hold_status(c[0])
+            recheck = tap.hold_confirmation(c[0])
             first.release.set()
             assert recheck.held.wait(3)
             os.write(terminal.fd, QUIT)

@@ -256,6 +256,8 @@ enum Method {
     PaneUnsubscribe,
     Ping,
     PaneAck,
+    #[cfg(target_os = "linux")]
+    PaneConfirm,
     PaneInput,
     #[cfg(target_os = "linux")]
     MachinesSubscribe,
@@ -1682,6 +1684,39 @@ pub(super) async fn run(
                                     result=tokio::time::timeout(Duration::from_secs(3),shared.panes.call(secret,super::panes::Operation::Input(pane,run,grant,bytes)))=>result.unwrap_or(Err(Error::OutcomeUnknown)),
                                 }
                             }
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    Method::PaneConfirm => {
+                        let confirm = request
+                            .params
+                            .and_then(|params| serde_json::from_value::<Ack>(params).ok());
+                        match confirm {
+                            Some(ack)
+                                if request.id != 0
+                                    && subscriptions.iter().any(|sub| {
+                                        sub.pane == ack.pane_id
+                                            && sub.run == ack.run_id
+                                            && sub.in_flight
+                                            && sub.last.as_ref().is_some_and(|last| {
+                                                last.sequence.to_string() == ack.sequence
+                                                    && last.exit.is_none()
+                                                    && last.error.is_none()
+                                            })
+                                    }) =>
+                            {
+                                match lease.grant(&shared.auth) {
+                                    Err(error) => Err(error),
+                                    Ok(grant) => {
+                                        let secret = lease.secret();
+                                        tokio::select! {biased;
+                                            _=lease.cancelled()=>Err(Error::Unauthorized),
+                                            result=tokio::time::timeout(Duration::from_secs(3),shared.panes.call(secret,super::panes::Operation::ConfirmProjection(ack.pane_id,ack.run_id,grant)))=>result.unwrap_or(Err(Error::Busy)),
+                                        }
+                                    }
+                                }
+                            }
+                            _ => Err(Error::InvalidInput),
                         }
                     }
                     Method::StateRead if request.params.is_none() => {
