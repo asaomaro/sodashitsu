@@ -2,8 +2,8 @@
 
 型、現行の許可、所有表、通常WSを順に実装する。T1〜T4はプロトコル・状態・認証を扱うので各々独立点検、配布検証のT5は横断点検に含める。それぞれの完了時にローカルコミットを作る。
 
-- [ ] T1 · 操作WS向けの型と実TCPの同一PC判定を用意する。
-      対象: `crates/protocol/src/web_preview/controller.rs`、`runtime/{transport.rs,http.rs,http/preview_origin.rs}` / 調査 R1、R2
+- [x] T1 · 操作WS向けの型と実TCPの同一PC判定を用意する。
+      対象: `crates/protocol/src/web_preview/controller.rs`、`runtime/{transport.rs,http.rs,http/preview_origin.rs,ws.rs}` / 調査 R1、R2
       依存: なし
       AC: AC1, AC2
       開始、停止、確認の閉じた入力を既存のUUID・証明型から作る。正規/非正規UUID、追加キー、省略とnull、誤った証明を判定する。公開TCPのpeer・宛先・TLSからしか同一PCの根拠を取り出せず、Host、Originとportを照合し、ForwardedとX-Forwarded-*は存在だけで直接開始の資格を外す。通常の認証済みWSは使え、正しい証明で開始できる。IPv4、IPv6とIPv4-mapped、非ループバック、欠落/重複、HostとOrigin不一致、内部routerを検査する。

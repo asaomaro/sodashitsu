@@ -793,6 +793,7 @@ pub(super) async fn run(
     shared: Arc<Shared>,
     mut lease: ClientLease,
     _preview_origin: Option<super::http::preview_origin::PreviewOrigin>,
+    #[cfg(target_os = "linux")] _direct_preview: bool,
 ) {
     let display_view = match lease
         .grant(&shared.auth)

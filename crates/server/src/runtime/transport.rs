@@ -67,6 +67,8 @@ async fn accepted(
     tls: Option<tokio_rustls::TlsAcceptor>,
     handshakes: Arc<Semaphore>,
 ) {
+    #[cfg(target_os = "linux")]
+    let preview_peer = super::http::preview_origin::AcceptedPeer::of(&socket.stream, tls.is_some());
     if let Some(tls) = tls {
         let Ok(permit) = handshakes.try_acquire_owned() else {
             return;
@@ -81,17 +83,35 @@ async fn accepted(
         };
         drop(permit);
         if let Ok(Ok(socket)) = result {
-            connection(Box::new(socket), shared).await;
+            connection(
+                Box::new(socket),
+                shared,
+                #[cfg(target_os = "linux")]
+                preview_peer,
+            )
+            .await;
         }
     } else {
-        connection(socket, shared).await;
+        connection(
+            socket,
+            shared,
+            #[cfg(target_os = "linux")]
+            preview_peer,
+        )
+        .await;
     }
 }
 async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
+    #[cfg(target_os = "linux")] preview_peer: Option<super::http::preview_origin::AcceptedPeer>,
 ) {
     let router = super::http::router(shared.clone());
+    #[cfg(target_os = "linux")]
+    let router = match preview_peer {
+        Some(peer) => router.layer(axum::Extension(peer)),
+        None => router,
+    };
     serve(socket, shared, router, true).await;
 }
 pub(super) async fn serve<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(

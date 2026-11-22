@@ -3,6 +3,66 @@ use super::{HeaderMap, Shared, header, single};
 use axum::http::HeaderValue;
 
 #[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(in crate::runtime) struct AcceptedPeer {
+    remote: std::net::SocketAddr,
+    local: std::net::SocketAddr,
+    tls: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl AcceptedPeer {
+    pub(in crate::runtime) fn of(socket: &tokio::net::TcpStream, tls: bool) -> Option<Self> {
+        Some(Self {
+            remote: socket.peer_addr().ok()?,
+            local: socket.local_addr().ok()?,
+            tls,
+        })
+    }
+
+    pub(super) fn qualifies(self, headers: &HeaderMap, origin: Option<&PreviewOrigin>) -> bool {
+        if !self.remote.ip().to_canonical().is_loopback()
+            || !self.local.ip().to_canonical().is_loopback()
+            || headers.keys().any(|name| {
+                let name = name.as_str();
+                name == "forwarded" || name.starts_with("x-forwarded-")
+            })
+        {
+            return false;
+        }
+        let scheme = if self.tls { "https" } else { "http" };
+        let Some(host) = single(headers, header::HOST.as_str()) else {
+            return false;
+        };
+        let Some(origin) = origin.map(PreviewOrigin::as_str) else {
+            return false;
+        };
+        if single(headers, header::ORIGIN.as_str()) != Some(origin)
+            || origin
+                .strip_prefix(scheme)
+                .and_then(|origin| origin.strip_prefix("://"))
+                != Some(host)
+        {
+            return false;
+        }
+        let Ok(url) = url::Url::parse(origin) else {
+            return false;
+        };
+        if url.origin().ascii_serialization() != origin
+            || url.port_or_known_default() != Some(self.local.port())
+        {
+            return false;
+        }
+        match url.host() {
+            Some(url::Host::Domain(domain)) => domain == "localhost",
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => std::net::IpAddr::V6(ip).to_canonical().is_loopback(),
+            None => false,
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) const RELAY_HEADER: &str = "soda-preview-origin";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +117,98 @@ impl PreviewOrigin {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    fn headers(host: &str, origin: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, HeaderValue::from_str(host).unwrap());
+        headers.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
+        headers
+    }
+
+    fn bound(headers: &HeaderMap) -> Option<PreviewOrigin> {
+        PreviewOrigin::parse(headers.get(header::ORIGIN)?.clone())
+    }
+
+    #[tokio::test]
+    async fn physical_preview_peer_qualifies_only_an_origin_matching_the_listener() {
+        for listen in ["127.0.0.1:0", "[::1]:0"] {
+            let listener = tokio::net::TcpListener::bind(listen).await.unwrap();
+            let local = listener.local_addr().unwrap();
+            let socket = tokio::net::TcpStream::connect(local).await.unwrap();
+            let (accepted, _) = listener.accept().await.unwrap();
+            let peer = AcceptedPeer::of(&accepted, false).unwrap();
+            let actual = headers(&local.to_string(), &format!("http://{local}"));
+            assert!(peer.qualifies(&actual, bound(&actual).as_ref()));
+            let false_port = if local.port() == 1 { 2 } else { 1 };
+            let other = headers(
+                &format!("localhost:{false_port}"),
+                &format!("http://localhost:{false_port}"),
+            );
+            assert!(!peer.qualifies(&other, bound(&other).as_ref()));
+            let tls_origin = headers(&local.to_string(), &format!("https://{local}"));
+            assert!(!peer.qualifies(&tls_origin, bound(&tls_origin).as_ref()));
+            let peer = AcceptedPeer::of(&accepted, true).unwrap();
+            assert!(peer.qualifies(&tls_origin, bound(&tls_origin).as_ref()));
+            drop(socket);
+        }
+    }
+
+    #[test]
+    fn direct_preview_needs_both_physical_endpoints_and_unforwarded_canonical_headers() {
+        let peer = AcceptedPeer {
+            remote: "[::ffff:127.0.0.1]:10001".parse().unwrap(),
+            local: "[::ffff:127.0.0.1]:443".parse().unwrap(),
+            tls: true,
+        };
+        let direct = headers("localhost", "https://localhost");
+        let is_direct = |peer: AcceptedPeer, headers: &HeaderMap| {
+            peer.qualifies(headers, bound(headers).as_ref())
+        };
+        assert!(is_direct(peer, &direct));
+        assert!(!peer.qualifies(&direct, None));
+        assert!(!is_direct(
+            AcceptedPeer {
+                remote: "192.0.2.2:10001".parse().unwrap(),
+                ..peer
+            },
+            &direct
+        ));
+        assert!(!is_direct(
+            AcceptedPeer {
+                local: "192.0.2.2:443".parse().unwrap(),
+                ..peer
+            },
+            &direct
+        ));
+        for name in [
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-proto",
+            "x-forwarded-custom",
+        ] {
+            let mut forwarded = direct.clone();
+            forwarded.insert(
+                axum::http::HeaderName::from_static(name),
+                HeaderValue::from_static(""),
+            );
+            assert!(!is_direct(peer, &forwarded));
+        }
+        for name in [header::HOST, header::ORIGIN] {
+            let mut duplicate = direct.clone();
+            duplicate.append(name.clone(), direct[&name].clone());
+            assert!(!is_direct(peer, &duplicate));
+            duplicate.remove(name);
+            assert!(!is_direct(peer, &duplicate));
+        }
+        for invalid in [
+            headers("127.0.0.1", "https://localhost"),
+            headers("operator.test", "https://operator.test"),
+            headers("localhost:443", "https://localhost:443"),
+            headers("localhost", "http://localhost"),
+        ] {
+            assert!(!is_direct(peer, &invalid));
+        }
+    }
 
     #[test]
     fn preview_origin_internal_header_is_single_bounded_and_consumed() {
