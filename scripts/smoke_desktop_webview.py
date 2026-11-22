@@ -75,8 +75,8 @@ def physical_type(text, node, click=False):
 
 
 @contextmanager
-def window(binary, url):
-    with subprocess.Popen([binary, "--url", url], stdin=subprocess.DEVNULL) as child:
+def window(binary, url, args=()):
+    with subprocess.Popen([binary, "--url", url, *args], stdin=subprocess.DEVNULL) as child:
         try:
             yield child
         finally:
@@ -91,10 +91,18 @@ class WebViewTrace(ManagementHandler):
     def local_response(self, start):
         return self.server.local_http(start) if self.server.local_http else None
 
+    def request_seen(self, start, headers):
+        if self.server.track_sessions and start.startswith(b"GET /api/v1/ws "):
+            cookie = next(value.split(b":", 1)[1].strip().decode() for value in headers
+                          if value.lower().startswith(b"cookie:"))
+            self.server.browser_sessions.append(cookie)
+
     def relay(self, local, upstream, websocket, requests, status_gate):
         closed = threading.Event() if websocket else None
         if closed is not None:
             self.server.browser_sockets.append(closed)
+            if self.server.track_sessions:
+                self.server.browser_connections.append(local)
         try:
             super().relay(local, upstream, websocket, requests, status_gate)
         finally:
@@ -103,11 +111,14 @@ class WebViewTrace(ManagementHandler):
 
 
 @contextmanager
-def trace_browser(origin, local_http=None):
+def trace_browser(origin, local_http=None, track_sessions=False):
     with ManagementTap(origin) as tap:
         tap.RequestHandlerClass = WebViewTrace
         tap.browser_sockets = []
         tap.local_http = local_http
+        tap.track_sessions = track_sessions
+        tap.browser_connections = []
+        tap.browser_sessions = []
         listener = threading.Thread(target=tap.serve_forever, daemon=True)
         listener.start()
         try:
@@ -155,11 +166,11 @@ def close(screen, child):
     names = {item[0] for item in helpers.values()}
     assert any(name.startswith("WebKitWebProc") for name in names), names
     assert any(name.startswith("WebKitNetwork") for name in names), names
-    button = screen.observe(child.pid, WINDOW, "閉じる")["閉じる"]
+    button = screen.observe(child.pid, gui.WINDOW, "閉じる")["閉じる"]
     assert button.do_action(0)
     assert child.wait(timeout=6) == 0
     fixture.until(lambda: no_living_process(helpers))
-    fixture.until(lambda: WINDOW not in screen.tree(child.pid))
+    fixture.until(lambda: gui.WINDOW not in screen.tree(child.pid))
 
 
 def connect(screen, child, token):

@@ -213,6 +213,9 @@ class ManagementHandler(socketserver.BaseRequestHandler):
     def local_response(self, start):
         return None
 
+    def request_seen(self, start, headers):
+        pass
+
     def handle(self):
         local = self.request
         origin = self.server.origin
@@ -228,6 +231,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                     assert len(request) < 16384
                 head, body = request.split(b"\r\n\r\n", 1)
                 start, *headers = head.split(b"\r\n")
+                self.request_seen(start, headers)
                 response = self.local_response(start)
                 if response is not None:
                     local.sendall(response)
