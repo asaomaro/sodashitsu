@@ -178,3 +178,40 @@ AssertionError [ERR_ASSERTION]: the Rust fixture exposed the proof in process ou
 
 Node.js v26.13.1
 ```
+
+## 最終レビュー R1
+
+- [should] ChromiumはIPv6リテラルをCSPの `frame-ancestors` のHostソースとして扱わない。IPv6リテラルの親を受付すると、同じ親でもブラウザーで証明が得られない。待受の作成前に拒否して手動等の案内を可能にする。 — 根拠: `probe.rs` のBindingとCSP組立て、`probe/tests.rs` のIPv6受理例 [conv:-]
+
+外部のreleaseで `http://[::1]:<port>` の実親ページと実確認待受を起動した。Chromiumは親ページを読み、iframeのloadを観測したが、証明に一致するメッセージは0件。可変URLを除いたChromiumの出力。
+
+```text
+Framing '<probe>/' violates the following Content Security Policy directive: "frame-ancestors 'none'". The request has been blocked.
+```
+
+独立レビューは自己署名の隔離HTTPS親でも同じCSP拒否を観測した。HTTPとHTTPSの両方をBindingの段階で拒否し、配布外の単体試験でIPv6待受の作成前に止まることを確認した。次は拒否行だけを外した負対照。元のファイルと一致することを `cmp` し、戻したあとで対象10件が通った。
+
+```text
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.83s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-preview-helper/748a5818a6aed9e8/out/sodashitsu_preview_helper-748a5818a6aed9e8)
+
+running 1 test
+test probe::tests::ipv6_literal_parent_has_no_representable_frame_ancestor ... FAILED
+
+failures:
+
+---- probe::tests::ipv6_literal_parent_has_no_representable_frame_ancestor stdout ----
+
+thread 'probe::tests::ipv6_literal_parent_has_no_representable_frame_ancestor' (877697) panicked at crates/preview-helper/src/probe/tests.rs:404:9:
+assertion failed: Binding::new(OWNER, Route::Local, VIEWER, parent.to_owned()).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    probe::tests::ipv6_literal_parent_has_no_representable_frame_ancestor
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```

@@ -389,8 +389,19 @@ fn binding_only_accepts_a_single_canonical_management_origin() {
     ] {
         assert!(Binding::new(OWNER, Route::Local, VIEWER, parent.to_owned()).is_none());
     }
-    for parent in [PARENT, "http://localhost:9000", "https://[::1]:8080"] {
+    for parent in [PARENT, "http://localhost:9000", "http://127.0.0.1:8080"] {
         assert!(Binding::new(OWNER, Route::Local, VIEWER, parent.to_owned()).is_some());
+    }
+}
+
+#[test]
+fn ipv6_literal_parent_has_no_representable_frame_ancestor() {
+    for parent in ["http://[::1]:8080", "https://[2001:db8::1]:8080"] {
+        assert!(
+            valid_parent(parent),
+            "the shared URL parser must accept the canonical IPv6 origin"
+        );
+        assert!(Binding::new(OWNER, Route::Local, VIEWER, parent.to_owned()).is_none());
     }
 }
 

@@ -10,7 +10,7 @@
 
 ## ループバック上の配信
 
-IPv4 `127.0.0.1:0` の実TCPにだけbindする。物理peerもIPv4ループバックに一致させる。HTTP/1のorigin-form `GET /probe` と、一件の完全一致のHostだけに確認画面を返す。上流転送が置く通常の `127.0.0.1:<port>` Host、別Host、複数Host、別URI、クエリ、GET以外は本文なしで拒否する。locatorのOriginとHostは、発行時に生成した16バイトと実待受ポートから組み立てる。受信側の親Originは、発行元から受けた別の入力を検証した値であり、CSPと `postMessage` の宛先に使う。[調査 R1](research.md#r1--固定typescriptのブラウザーpc確認)
+IPv4 `127.0.0.1:0` の実TCPにだけbindする。物理peerもIPv4ループバックに一致させる。HTTP/1のorigin-form `GET /probe` と、一件の完全一致のHostだけに確認画面を返す。上流転送が置く通常の `127.0.0.1:<port>` Host、別Host、複数Host、別URI、クエリ、GET以外は本文なしで拒否する。locatorのOriginとHostは、発行時に生成した16バイトと実待受ポートから組み立てる。受信側の親Originは、発行元から受けた別の入力を検証した値であり、CSPと `postMessage` の宛先に使う。 ChromiumはIPv6リテラルを `frame-ancestors` のHostソースとして扱わないため、Bindingを作る前に拒否する。設定済みのホスト名・IPv4の対応は同じ構文とOriginの照合を使う。[調査 R1](research.md#r1--固定typescriptのブラウザーpc確認)
 
 確認画面はno-store、no-referrer、nosniff。html内のスクリプトはランダムなnonceに限定し、CSPは `default-src 'none'`、元の親だけの `frame-ancestors`、`base-uri 'none'`、`form-action 'none'` を含む。 `parent.postMessage` の第2引数は検査済みの完全一致の親Origin。メッセージ本体は `soda-preview-helper-probe`、同じID、secret。別Originの親には埋込み拒否で本文のスクリプトが走らず、正しいsource・Origin・IDを持つメッセージも受からない。正しい親ではChromeの元のネットワーク許可と同じOriginに限るiframe属性を使う。[調査 R1](research.md#r1--固定typescriptのブラウザーpc確認)
 

@@ -58,10 +58,12 @@ pub struct Binding {
 
 impl Binding {
     pub fn new(owner: Uuid, route: Route, viewer: Uuid, parent: String) -> Option<Self> {
+        // Bracketed IPv6 literals are not host sources in frame-ancestors.
         if owner.is_nil()
             || viewer.is_nil()
             || !origin_text_valid(&parent)
             || !valid_parent(&parent)
+            || parent.contains('[')
         {
             return None;
         }
