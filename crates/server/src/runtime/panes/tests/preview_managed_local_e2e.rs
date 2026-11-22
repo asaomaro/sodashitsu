@@ -134,6 +134,10 @@ impl Browser {
 
 struct Display {
     helper: ManagedPreviewRun,
+    opened: OpenedDisplay,
+}
+
+struct OpenedDisplay {
     address: SocketAddr,
     events: TcpStream,
     websocket: WebSocketStream<TcpStream>,
@@ -172,6 +176,45 @@ impl Display {
             (ready.lease.viewer_id, ready.target, ready.origin),
             (id, target, f.server.url())
         );
+        let opened = OpenedDisplay::open(f, viewer, requester, listener, id).await;
+        Self { helper, opened }
+    }
+
+    async fn ended(mut self, shared: &crate::runtime::Shared, requested: bool) {
+        let result = self.helper.wait().await;
+        if requested {
+            assert!(result.is_ok(), "a requested stop returned {result:?}");
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Ok(()) | Err(sodashitsu_preview_helper::Error::Call(CallError::Transport))
+                ),
+                "{result:?}"
+            );
+        }
+        assert!(
+            !shared
+                .clients
+                .is_live_connection(&self.helper.connection_id.to_string())
+        );
+        self.opened.ended().await;
+    }
+}
+
+impl OpenedDisplay {
+    async fn open(
+        f: &AgentHttpFixture,
+        viewer: &mut Socket,
+        requester: &mut Socket,
+        listener: TcpListener,
+        id: Uuid,
+    ) -> Self {
+        let target = Target {
+            workspace_id: f.workspace,
+            pane_id: f.pane,
+            run_id: f.run,
+        };
         let request =
             prepare_app(requester, target, id, listener.local_addr().unwrap().port()).await;
         let endpoint = wait_offer(viewer, id, request.clone()).await;
@@ -188,7 +231,6 @@ impl Display {
             .await;
         assert_eq!(accepted["result"]["status"], "view_opened", "{accepted}");
         Self {
-            helper,
             address: browser.address,
             events,
             websocket,
@@ -196,23 +238,7 @@ impl Display {
         }
     }
 
-    async fn ended(mut self, shared: &crate::runtime::Shared, requested: bool) {
-        let result = self.helper.wait().await;
-        if requested {
-            assert!(result.is_ok(), "a requested stop returned {result:?}");
-        } else {
-            assert!(
-                matches!(
-                    result,
-                    Ok(()) | Err(sodashitsu_preview_helper::Error::Call(CallError::Transport))
-                ),
-                "{result:?}"
-            );
-        }
-        assert_eq!(
-            TcpStream::connect(self.address).await.unwrap_err().kind(),
-            io::ErrorKind::ConnectionRefused
-        );
+    async fn ended(mut self) {
         let mut remaining = Vec::new();
         self.events.read_to_end(&mut remaining).await.unwrap();
         assert!(
@@ -221,11 +247,19 @@ impl Display {
             )
         );
         self.app.await.unwrap();
-        assert!(
-            !shared
-                .clients
-                .is_live_connection(&self.helper.connection_id.to_string())
-        );
+        timeout(WAIT, async {
+            loop {
+                match TcpStream::connect(self.address).await {
+                    Err(error) => {
+                        assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+                        break;
+                    }
+                    Ok(_) => sleep(Duration::from_millis(10)).await,
+                }
+            }
+        })
+        .await
+        .unwrap();
     }
 }
 
@@ -379,7 +413,7 @@ async fn scenario(stop: Stop) {
     let auth_file = f.root.join("state/auth.json");
     let original_auth = fs::read(&auth_file).unwrap();
     let display = Display::open(&f, &mut viewer, &mut requester, app).await;
-    assert!(before.listeners.insert(display.address.port()));
+    assert!(before.listeners.insert(display.opened.address.port()));
     assert_eq!(Resources::capture(&f), before);
     assert!(
         fs::read(auth_file).unwrap() == original_auth,
@@ -395,7 +429,7 @@ async fn scenario(stop: Stop) {
             viewer.close().await;
             display.ended(&shared, false).await;
             echo(
-                &mut sibling.websocket,
+                &mut sibling.opened.websocket,
                 "still open after other screen closed",
             )
             .await;
@@ -459,5 +493,154 @@ async fn scenario(stop: Stop) {
             return;
         }
     }
+    f.finish().await;
+}
+#[derive(Clone, Copy)]
+enum ControllerEnd {
+    Stop,
+    Unwatch,
+    Socket,
+    Logout,
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_controller_local_end_to_end() {
+    for end in [
+        ControllerEnd::Stop,
+        ControllerEnd::Unwatch,
+        ControllerEnd::Socket,
+        ControllerEnd::Logout,
+    ] {
+        timeout(Duration::from_secs(12), controller_scenario(end))
+            .await
+            .unwrap();
+    }
+}
+
+async fn controller_scenario(end: ControllerEnd) {
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let home = f.secret();
+    let other_cookie = another_cookie(&f).await;
+    let independent_secret = shared.auth.cookies().parse(Some(&other_cookie)).unwrap();
+    let (pane, run) = start_terminal_witness(&f).await;
+    let mut viewer = Socket::open(&f, &f.cookie).await;
+    let mut independent = Socket::open(&f, &other_cookie).await;
+    let mut requester = Socket::open(&f, &other_cookie).await;
+    let (viewer_id, _, selection) = grant_viewer(&f, &mut viewer, home).await;
+    let (other_id, independent_grant, _) =
+        grant_viewer(&f, &mut independent, independent_secret.clone()).await;
+    for (socket, id) in [(&mut viewer, viewer_id), (&mut independent, other_id)] {
+        assert_eq!(
+            socket
+                .call("preview_helper_start", Some(json!({"viewer_id":id})))
+                .await["result"],
+            json!({})
+        );
+    }
+    let live = OpenedDisplay::open(
+        &f,
+        &mut viewer,
+        &mut requester,
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap(),
+        viewer_id,
+    )
+    .await;
+    let mut other = OpenedDisplay::open(
+        &f,
+        &mut independent,
+        &mut requester,
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap(),
+        other_id,
+    )
+    .await;
+    assert_ne!(live.address, other.address);
+    let mut terminal = shared
+        .panes
+        .observe(
+            independent_secret.clone(),
+            pane,
+            run,
+            independent_grant.clone(),
+        )
+        .await
+        .unwrap();
+    let terminal_input = |text: &'static str| {
+        let secret = independent_secret.clone();
+        let grant = independent_grant.clone();
+        async move {
+            let report = shared
+                .panes
+                .call(
+                    secret,
+                    Operation::Input(pane, run, grant, format!("{text}\n").into_bytes()),
+                )
+                .await
+                .unwrap();
+            assert_eq!(report["accepted_bytes"], text.len() + 1);
+            format!("child:{text}")
+        }
+    };
+    let before = terminal_input("sibling input before close").await;
+    terminal
+        .wait_for(|observation| {
+            observation.display.as_ref().is_some_and(|screen| {
+                screen
+                    .normal
+                    .lines
+                    .iter()
+                    .any(|row| row.text.contains(&before))
+            })
+        })
+        .await
+        .unwrap();
+    echo(&mut other.websocket, "independent preview before close").await;
+
+    match end {
+        ControllerEnd::Stop => {
+            assert_eq!(
+                viewer
+                    .call("preview_helper_stop", Some(json!({"viewer_id":viewer_id})))
+                    .await["result"],
+                json!({})
+            );
+            // An explicit success means the previously bound TCP listener has already joined.
+            assert_eq!(
+                TcpStream::connect(live.address).await.unwrap_err().kind(),
+                io::ErrorKind::ConnectionRefused
+            );
+        }
+        ControllerEnd::Unwatch => assert_eq!(
+            viewer.call("preview_unwatch", Some(selection)).await["result"],
+            json!({"removed":true})
+        ),
+        ControllerEnd::Socket => viewer.send_close().await,
+        ControllerEnd::Logout => super::super::super::transfer_ws::logout(&f, &f.cookie).await,
+    }
+    live.ended().await;
+    echo(&mut other.websocket, "independent preview after close").await;
+    let after = terminal_input("sibling input after close").await;
+    terminal
+        .wait_for(|observation| {
+            observation.display.as_ref().is_some_and(|screen| {
+                screen
+                    .normal
+                    .lines
+                    .iter()
+                    .any(|row| row.text.contains(&after))
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        independent
+            .call("preview_helper_stop", Some(json!({"viewer_id":other_id})))
+            .await["result"],
+        json!({})
+    );
+    other.ended().await;
+    independent.close().await;
+    requester.close().await;
+    drop(viewer);
     f.finish().await;
 }

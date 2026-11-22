@@ -119,3 +119,7 @@ R2の残指摘は0件。表の枠・期限・再利用の4件、実リスナー�
 - R2 must。最初の書込みが詰まった際、同じ接続の `preview_unwatch` も既存のHub経路で受け付ける。取消処理を待つ間はWebSocketを読み書きせず、旧応答を送らない。対象を絞った独立再確認の残指摘は0件。
 
 最初の実TCP書き込みの停止と表示取消、準備通知の直前の4種の取消、証明の単回使用を含め13件が成功した（`/tmp/soda-native-preview-controller-t4-unwatch.log`）。送信保留後に受信を止める負対照では、停止が処理されず試験が落ちた（`/tmp/soda-native-preview-controller-t4-physical-negative.log`）。ソースを復元し対象試験を再実行した。
+
+### T5
+
+通常WebSocketの開始から実上流SSEとアプリWebSocketを開けた。停止、表示取消、元WS終了、ログアウトの各ケースで上流と待受が終了し、別ログインのアプリと同じPTY子の入出力が前後とも継続することを確認した。T4を含む13件の成功は `/tmp/soda-native-preview-controller-t4-unwatch.log` にある。新しい `--preview-controller-local` の固定リリースはtest工程で確認する。

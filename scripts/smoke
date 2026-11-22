@@ -101,6 +101,10 @@ for line in sys.stdin:
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
     exec ./scripts/smoke --preview-helper-core
     ;;
+  --preview-controller-local)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
+    exec ./scripts/smoke --preview-gateway
+    ;;
   --preview-loopback-proof)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-preview-helper --lib probe
     soda_probe_fixture=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-preview-helper --lib --no-run --message-format=json |
