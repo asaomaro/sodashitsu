@@ -36,7 +36,7 @@ pub(super) struct Authority {
 }
 
 impl Authority {
-    fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
+    pub(super) fn publish<T>(&self, effect: impl FnOnce() -> T) -> agents::Result<T> {
         let effect = || {
             if Instant::now() >= self.deadline {
                 return Err(Failure::Cancelled);

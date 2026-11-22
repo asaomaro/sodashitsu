@@ -108,6 +108,13 @@ pub(in crate::runtime) struct ManagedViewer {
     owner: PreviewConnection,
 }
 
+impl ManagedViewer {
+    pub(in crate::runtime) fn owner(&self) -> &super::ConnectionGrant {
+        &self.owner.grant
+    }
+}
+
+#[derive(Clone)]
 pub(in crate::runtime) struct HelperProof {
     viewer: PreviewConnection,
     helper: PreviewConnection,
@@ -125,6 +132,18 @@ impl HelperProof {
         &self,
         effect: impl FnOnce() -> agents::Result<T>,
     ) -> agents::Result<T> {
+        self.publish_lease(|| {
+            if Instant::now() >= self.deadline {
+                return Err(agents::Failure::Changed);
+            }
+            effect()
+        })
+    }
+
+    pub(in crate::runtime) fn publish_lease<T>(
+        &self,
+        effect: impl FnOnce() -> agents::Result<T>,
+    ) -> agents::Result<T> {
         self.scope
             .publish_preview_pair(&self.viewer, &self.helper, || {
                 let _assignment = self
@@ -132,7 +151,7 @@ impl HelperProof {
                     .live
                     .lock_open()
                     .ok_or(agents::Failure::Changed)?;
-                if Instant::now() >= self.assignment.expires().min(self.deadline) {
+                if Instant::now() >= self.assignment.expires() {
                     return Err(agents::Failure::Changed);
                 }
                 effect()

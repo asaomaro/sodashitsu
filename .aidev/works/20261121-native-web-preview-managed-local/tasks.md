@@ -7,8 +7,8 @@
       依存: なし
       AC: AC1, AC2
       実ログインとWSが取得した現在表示を所有接続と照合し、現行のTarget・Origin・停止を扱える内部参照にする。同じログインの別WS、別ログイン、閉じた元WS、表示許可だけを取り消したWS、他のWSに発行した現在UUID、停止前runのUUIDで確認する。最初の所有照合で拒否する場合と、照合後・attachの手前で元WSやrunを失効させる場合を分け、両方で新規割当て0件を確認する。所有照合の成功だけでも割当ては0件。自動経路のattachを初回照合の同一所有者とrunに限定し、通常CLIの別ログインからの既存attachを保つ。
-- [ ] T2 · 現行のプレビューディスパッチを内部の管理接続でも実行する。
-      対象: `runtime/ws/{preview.rs,publication.rs}`、プレビュー用の既存 `wire::Limits`、`crates/preview-helper` の `Rpc` 契約 / 調査 R1、R2
+- [x] T2 · 現行のプレビューディスパッチを内部の管理接続でも実行する。
+      対象: `runtime/ws/{preview.rs,preview/local.rs,publication.rs}`、`runtime/panes/preview.rs`、`tests/preview_managed_local.rs`、プレビューの `wire::Limits`、`crates/management-client` と `crates/preview-helper` の `Rpc` 契約と依存設定 / 調査 R1、R2
       依存: T1
       AC: AC2, AC3
       通常WSと共有する型、上限、作業ゲート、保護された成功の公開を使う。内部接続で閉じた操作以外を指定できない。開始期限の等号はキュー0件。開始後は応答期限を独立に適用し、確定した容量・失効の扱いを保持する。応答待ちの取消・期限・結果不明で後続を受け付けない。T2の試験はT1の現行表示と同じログインに紐付く専用 `ClientLease` をfixtureから登録して使う。共有処理の公開直前で元runと接続を失効させて結果の引渡し0件、既存の実アプリWebSocketへの書込み後に応答を失わせて受信1件を観測する。T3の結線後には、同じ管理操作を入口から実行して初回準備通知と処理の寿命を照合する。

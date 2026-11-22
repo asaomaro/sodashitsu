@@ -2179,6 +2179,7 @@ dependencies = [
  "sodashitsu-extension-package",
  "sodashitsu-machines",
  "sodashitsu-persist",
+ "sodashitsu-preview-helper",
  "sodashitsu-protocol",
  "sodashitsu-pty",
  "sodashitsu-schedules",

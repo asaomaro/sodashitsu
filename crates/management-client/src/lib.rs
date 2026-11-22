@@ -115,6 +115,10 @@ pub enum PreviewMethod {
 }
 
 impl PreviewMethod {
+    pub fn request_name(self) -> &'static str {
+        self.wire().0
+    }
+
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
             Self::Http(method) => {

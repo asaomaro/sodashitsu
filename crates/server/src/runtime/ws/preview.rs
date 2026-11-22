@@ -6,8 +6,8 @@ use crate::runtime::{
     http::preview_origin::PreviewOrigin,
     lifecycle::RunSendGate,
     panes::{
-        PreviewAction, PreviewHelperJob, PreviewHttpJob, PreviewOfferJob, PreviewPreparationJob,
-        PreviewSocketJob, WsPreview,
+        ManagedPreviewViewer, PreviewAction, PreviewHelperJob, PreviewHttpJob, PreviewOfferJob,
+        PreviewPreparationJob, PreviewSocketJob, WsPreview,
     },
 };
 use serde_json::Value;
@@ -21,6 +21,10 @@ use sodashitsu_protocol::{
 use tokio::sync::oneshot;
 
 const DEADLINE: Duration = Duration::from_secs(4);
+
+mod local;
+#[cfg(test)]
+pub(in crate::runtime) use local::LocalRpc;
 
 pub(super) enum Method {
     Candidate(preview::Method),
@@ -49,6 +53,7 @@ pub(super) struct Pending {
     id: u32,
     result: oneshot::Receiver<agents::Result<Prepared>>,
     admission: Arc<RunSendGate>,
+    deadline: Instant,
 }
 
 impl Drop for Pending {
@@ -69,6 +74,14 @@ pub(super) struct Reply {
     result: agents::Result<Prepared>,
 }
 
+#[derive(Default)]
+struct Admission<'a> {
+    origin: Option<&'a PreviewOrigin>,
+    viewer: Option<&'a ManagedPreviewViewer>,
+    start_by: Option<Instant>,
+    reply_by: Option<Instant>,
+}
+
 pub(super) fn start(
     request: Request,
     method: Method,
@@ -77,7 +90,7 @@ pub(super) fn start(
     lease: &ClientLease,
     origin: Option<&PreviewOrigin>,
 ) -> Result<Pending, (u32, Failure)> {
-    let id = request.id;
+    let Request { id, params, .. } = request;
     if shared
         .actor
         .as_ref()
@@ -88,7 +101,28 @@ pub(super) fn start(
     if pending.is_some() {
         return Err((id, Failure::Busy));
     }
-    let params = request.params.ok_or((id, Failure::Invalid))?;
+    start_operation(
+        id,
+        method,
+        params.ok_or((id, Failure::Invalid))?,
+        shared,
+        lease,
+        Admission {
+            origin,
+            ..Admission::default()
+        },
+    )?
+    .ok_or((id, Failure::Cancelled))
+}
+
+fn start_operation(
+    id: u32,
+    method: Method,
+    params: Value,
+    shared: &Arc<Shared>,
+    lease: &ClientLease,
+    limits: Admission<'_>,
+) -> Result<Option<Pending>, (u32, Failure)> {
     enum AppOperation {
         Preparation(preparations::Request),
         Offer(offers::Request),
@@ -148,11 +182,18 @@ pub(super) fn start(
         .map_err(|error| (id, agents::runtime(error)))?;
     let attachment = shared.actor.as_ref().map(Actor::downgrade);
     let shared = shared.clone();
-    let deadline = Instant::now() + DEADLINE;
-    let origin = origin.cloned();
+    let origin = limits.origin.cloned();
+    let managed_viewer = limits.viewer.cloned();
     let (mut send, result) = oneshot::channel();
     let admission = Arc::new(RunSendGate::default());
     let operation_admission = admission.clone();
+    let now = Instant::now();
+    if limits.start_by.is_some_and(|by| now >= by) || limits.reply_by.is_some_and(|by| now >= by) {
+        return Ok(None);
+    }
+    let deadline = limits
+        .reply_by
+        .map_or(now + DEADLINE, |by| by.min(now + DEADLINE));
     tokio::spawn(async move {
         let operation = async {
             match operation {
@@ -222,7 +263,7 @@ pub(super) fn start(
                             connection: connection.clone(),
                             attachment: attachment.clone(),
                             deadline,
-                            managed_viewer: None,
+                            managed_viewer,
                         })
                         .await?;
                     let (envelope, authority) = match response {
@@ -403,11 +444,12 @@ pub(super) fn start(
         };
         let _ = send.send(result);
     });
-    Ok(Pending {
+    Ok(Some(Pending {
         id,
         result,
         admission,
-    })
+        deadline,
+    }))
 }
 
 fn encode(envelope: &Value, bytes: usize) -> agents::Result<String> {
@@ -439,6 +481,83 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
     std::future::pending().await
 }
 
+#[cfg(test)]
+async fn pause_publication(
+    encoded: &str,
+    stream_data: Option<(crate::runtime::panes::PreviewTestPoint, uuid::Uuid)>,
+    authority: &publication::Authority,
+    id: u32,
+    shared: &Shared,
+) -> bool {
+    use crate::runtime::panes::{
+        PreviewEvidence, PreviewPreparationEvidence, PreviewTestPoint, PreviewTransferEvidence,
+    };
+    let mut point = PreviewTestPoint::BeforePublication;
+    let evidence = match &authority.subject {
+        publication::Subject::PreviewActive(_) => {
+            let mut envelope: Value = serde_json::from_str(encoded).unwrap();
+            let active = preparations::parse_active(envelope["result"].take()).unwrap();
+            point = PreviewTestPoint::BeforeActivePublication;
+            Some(PreviewEvidence::Active(id, active))
+        }
+        publication::Subject::PreviewHelper(_) => {
+            let mut envelope: Value = serde_json::from_str(encoded).unwrap();
+            let response = envelope["result"].take();
+            let lease = helper::Attached::parse(response.clone())
+                .map(|reply| reply.lease)
+                .or_else(|_| helper::Lease::parse(response))
+                .unwrap();
+            Some(PreviewEvidence::Helper(lease))
+        }
+        publication::Subject::PreviewPreparation(proof)
+        | publication::Subject::PreviewOffer(proof) => {
+            let envelope: Value = serde_json::from_str(encoded).unwrap();
+            let result = &envelope["result"];
+            if result["read"] == true {
+                point = PreviewTestPoint::BeforeReadinessPublication;
+                Some(PreviewEvidence::Readiness(authority.connection.id()))
+            } else {
+                let response_point = match &authority.subject {
+                    publication::Subject::PreviewPreparation(_) => {
+                        Some(PreviewTestPoint::BeforePreparationPublication)
+                    }
+                    publication::Subject::PreviewOffer(_) if result["url"].is_string() => {
+                        Some(PreviewTestPoint::BeforeOfferPublication)
+                    }
+                    _ => None,
+                };
+                response_point.zip(result["request_id"].as_str()).map(
+                    |(response_point, request_id)| {
+                        point = response_point;
+                        PreviewEvidence::Preparation(PreviewPreparationEvidence {
+                            connection: authority.connection.id(),
+                            request_id: request_id.parse().unwrap(),
+                            lease: proof.lease,
+                        })
+                    },
+                )
+            }
+        }
+        publication::Subject::PreviewStream(_) => stream_data.map(|(selected, stream_id)| {
+            point = selected;
+            PreviewEvidence::TransferData(PreviewTransferEvidence {
+                connection: authority.connection.id(),
+                rpc_id: id,
+                stream_id,
+            })
+        }),
+        _ => None,
+    };
+    tokio::time::timeout_at(
+        authority.deadline.into(),
+        shared
+            .panes
+            .pause_preview(point, None, authority.actor.as_ref(), evidence),
+    )
+    .await
+    .unwrap_or(false)
+}
+
 pub(super) async fn deliver(
     reply: Reply,
     socket: &mut WebSocket,
@@ -459,98 +578,20 @@ pub(super) async fn deliver(
         .await;
     };
     #[cfg(test)]
+    if pause_publication(
+        &prepared.encoded,
+        prepared.stream_data,
+        &authority,
+        reply.id,
+        shared,
+    )
+    .await
     {
-        use crate::runtime::panes::{
-            PreviewEvidence, PreviewPreparationEvidence, PreviewTestPoint, PreviewTransferEvidence,
-        };
-        let mut point = PreviewTestPoint::BeforePublication;
-        let evidence = match &authority.subject {
-            publication::Subject::PreviewActive(_) => {
-                let mut envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
-                let active = preparations::parse_active(envelope["result"].take()).unwrap();
-                point = PreviewTestPoint::BeforeActivePublication;
-                Some(PreviewEvidence::Active(reply.id, active))
-            }
-            publication::Subject::PreviewHelper(_) => {
-                let mut envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
-                let response = envelope["result"].take();
-                let lease = helper::Attached::parse(response.clone())
-                    .map(|reply| reply.lease)
-                    .or_else(|_| helper::Lease::parse(response))
-                    .unwrap();
-                Some(PreviewEvidence::Helper(lease))
-            }
-            publication::Subject::PreviewPreparation(proof)
-            | publication::Subject::PreviewOffer(proof) => {
-                let envelope: Value = serde_json::from_str(&prepared.encoded).unwrap();
-                let result = &envelope["result"];
-                if result["read"] == true {
-                    point = PreviewTestPoint::BeforeReadinessPublication;
-                    Some(PreviewEvidence::Readiness(authority.connection.id()))
-                } else {
-                    let response_point = match &authority.subject {
-                        publication::Subject::PreviewPreparation(_) => {
-                            Some(PreviewTestPoint::BeforePreparationPublication)
-                        }
-                        publication::Subject::PreviewOffer(_) if result["url"].is_string() => {
-                            Some(PreviewTestPoint::BeforeOfferPublication)
-                        }
-                        _ => None,
-                    };
-                    response_point.zip(result["request_id"].as_str()).map(
-                        |(response_point, request_id)| {
-                            point = response_point;
-                            PreviewEvidence::Preparation(PreviewPreparationEvidence {
-                                connection: authority.connection.id(),
-                                request_id: request_id.parse().unwrap(),
-                                lease: proof.lease,
-                            })
-                        },
-                    )
-                }
-            }
-            publication::Subject::PreviewStream(_) => {
-                prepared.stream_data.map(|(selected, stream_id)| {
-                    point = selected;
-                    PreviewEvidence::TransferData(PreviewTransferEvidence {
-                        connection: authority.connection.id(),
-                        rpc_id: reply.id,
-                        stream_id,
-                    })
-                })
-            }
-            _ => None,
-        };
-        let suppress_response = tokio::time::timeout_at(
-            authority.deadline.into(),
-            shared
-                .panes
-                .pause_preview(point, None, authority.actor.as_ref(), evidence),
-        )
-        .await
-        .unwrap_or(false);
-        if suppress_response {
-            return Ok(());
-        }
+        return Ok(());
     }
     wait_writer(socket, lease).await?;
-    let requires_preview_owners = matches!(
-        authority.subject,
-        publication::Subject::PreviewHelper(_)
-            | publication::Subject::PreviewPreparation(_)
-            | publication::Subject::PreviewOffer(_)
-            | publication::Subject::PreviewStream(_)
-    );
-    let pane_requester = match &authority.subject {
-        publication::Subject::PreviewPreparation(proof)
-        | publication::Subject::PreviewOffer(proof) => proof.pane_requester(),
-        publication::Subject::PreviewStream(proof) => proof.pane_requester(),
-        _ => None,
-    };
-    let stream = match &authority.subject {
-        publication::Subject::PreviewStream(proof) => Some(proof.clone()),
-        _ => None,
-    };
+    let requires_preview_owners = requires_preview_owners(&authority);
+    let closed_view = view_closed(&authority);
     match publication::queue(socket, shared, authority, prepared.encoded) {
         Ok(Ok(queued)) => {
             #[cfg(test)]
@@ -568,14 +609,38 @@ pub(super) async fn deliver(
         Ok(Err(_)) => Err(()),
         // No bytes of this reply were queued. Retiring one view does not end
         // the current helper when it still owns other requests.
-        Err(Failure::Changed)
-            if pane_requester.is_some_and(|live| live.while_open(|| ()).is_none())
-                || stream.is_some_and(|proof| proof.view_explicitly_closed()) =>
-        {
+        Err(Failure::Changed) if closed_view() => {
             reject(reply.id, Failure::Changed, socket, shared, lease).await
         }
         Err(_) if requires_preview_owners => Err(()),
         Err(error) => reject(reply.id, error, socket, shared, lease).await,
+    }
+}
+
+fn requires_preview_owners(authority: &publication::Authority) -> bool {
+    matches!(
+        authority.subject,
+        publication::Subject::PreviewHelper(_)
+            | publication::Subject::PreviewPreparation(_)
+            | publication::Subject::PreviewOffer(_)
+            | publication::Subject::PreviewStream(_)
+    )
+}
+
+fn view_closed(authority: &publication::Authority) -> impl FnOnce() -> bool + use<> {
+    let pane_requester = match &authority.subject {
+        publication::Subject::PreviewPreparation(proof)
+        | publication::Subject::PreviewOffer(proof) => proof.pane_requester(),
+        publication::Subject::PreviewStream(proof) => proof.pane_requester(),
+        _ => None,
+    };
+    let stream = match &authority.subject {
+        publication::Subject::PreviewStream(proof) => Some(proof.clone()),
+        _ => None,
+    };
+    move || {
+        pane_requester.is_some_and(|live| live.while_open(|| ()).is_none())
+            || stream.is_some_and(|proof| proof.view_explicitly_closed())
     }
 }
 
@@ -586,20 +651,23 @@ pub(super) async fn reject(
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> Result<(), ()> {
-    let code = match error {
+    json_send(
+        socket,
+        shared,
+        lease,
+        &json!({"id":id,"error":{"code":failure_code(error)}}),
+        PANE_REPLY_BYTES,
+    )
+    .await
+}
+
+fn failure_code(error: Failure) -> &'static str {
+    match error {
         Failure::Unauthorized => "authentication_required",
         Failure::Invalid => "invalid_request",
         Failure::NotFound => "preview_not_found",
         Failure::Changed => "preview_changed",
         Failure::Busy => "capacity",
         Failure::Cancelled | Failure::Internal => "unavailable",
-    };
-    json_send(
-        socket,
-        shared,
-        lease,
-        &json!({"id":id,"error":{"code":code}}),
-        PANE_REPLY_BYTES,
-    )
-    .await
+    }
 }

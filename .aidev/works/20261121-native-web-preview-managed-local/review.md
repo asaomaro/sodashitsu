@@ -42,3 +42,34 @@
 - R1 should。現行表示の期限を所有元・runの公開ガードの内側でも確認し、ガードを待つ間に期限へ達した表示には能力を発行しない。[conv:-]
 
 T1 R2の残指摘は0件。通常の6件に加え、修正後のサーバープレビュー70件が通った。別WS・別ログインの専用接続、許可取消、元WSの閉鎖、旧runのUUIDを試験した。
+
+### T2
+
+- R1 should。上流を取り消した後の成功応答にも、初回割当てまたは更新で取得した現行の表示・run・ヘルパーの公開ガードを掛けた。個別の表示が閉じた場合の確定した失効は別に扱い、他の現行表示の接続を維持できる。[conv:regression-negative-control]
+
+取消返信の負対照では、実アプリWSの取消後に返信だけを保留し、元のrunを停止した。取消返信を現行の割当てで検査する箇所だけを外すと、失効済みrunの成功を返した。試験後は元の実装へ復元し `cmp` で一致を確認した。
+
+```text
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_does_not_publish_a_cancel_receipt_for_an_ended_run ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_does_not_publish_a_cancel_receipt_for_an_ended_run stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_does_not_publish_a_cancel_receipt_for_an_ended_run' (732338) panicked at crates/server/src/runtime/panes/tests/preview_managed_local.rs:336:5:
+assertion `left == right` failed
+  left: Ok(Some(Object {"removed": Bool(true)}))
+ right: Err(Transport)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_managed_local_does_not_publish_a_cancel_receipt_for_an_ended_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1090 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+T2 R2の残指摘は0件。復元したプレビュー試験75件と、内部接続の焦点試験6件が通った。実上流の書込みの受信1件、旧runの取消返信なし、開始前期限・途中取消と独立した応答期限を観測した。

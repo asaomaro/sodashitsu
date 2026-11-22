@@ -8,6 +8,9 @@ use crate::runtime::{
 };
 use sodashitsu_protocol::web_preview::helper::{ATTACH, RENEW};
 
+#[path = "preview_managed_local.rs"]
+mod managed;
+
 fn watch(f: &AgentHttpFixture) -> Value {
     json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"view_id":Uuid::new_v4()})
 }
