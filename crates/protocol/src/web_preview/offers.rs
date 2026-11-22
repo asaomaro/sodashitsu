@@ -1,5 +1,7 @@
 //! Closed control messages for handing a preview bootstrap to its viewer.
-use super::{App, helper::Lease, parse_id, preparations::MAX_REQUESTS, wire};
+use super::{
+    App, helper::Lease, parse_id, preparations::MAX_REQUESTS, valid_loopback_origin, wire,
+};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -50,17 +52,7 @@ pub struct Endpoint {
 
 impl Endpoint {
     pub fn new(origin: String, url: String, expires_at_ms: u64) -> Option<Self> {
-        let authority = origin.strip_prefix("http://p")?;
-        let (host, port) = authority.split_once(".localhost:")?;
-        if host.len() != 32
-            || !host
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-            || port.starts_with('0')
-            || !port.bytes().all(|byte| byte.is_ascii_digit())
-            || !port.parse::<u16>().is_ok_and(|port| port > 0 && port != 80)
-            || expires_at_ms == 0
-        {
+        if !valid_loopback_origin(&origin) || expires_at_ms == 0 {
             return None;
         }
         let ticket = url.strip_prefix(&origin)?.strip_prefix(BOOTSTRAP_PATH)?;

@@ -2,7 +2,7 @@
 
 型とOriginを確定してから証明待受を実装し、実Chromiumの結果を観測する。プロトコルと権限を扱うT1・T2は個別独立点検、試験のT3は横断点検に含める。
 
-- [ ] T1 · locatorと証明の型を定義する。
+- [x] T1 · locatorと証明の型を定義する。
       対象: `crates/protocol/src/web_preview/{offers.rs,probe.rs}` と親モジュール / 調査 R1、R2
       依存: なし
       AC: AC1, AC2

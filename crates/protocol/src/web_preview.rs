@@ -14,11 +14,28 @@ pub mod http;
 pub mod offers;
 pub mod pane_open;
 pub mod preparations;
+pub mod probe;
 pub mod viewers;
 
 pub const PANE_APPS: usize = 8;
 pub const PANE_REPLY_BYTES: usize = 8192;
 const NAME_UNITS: usize = 80;
+
+fn valid_loopback_origin(origin: &str) -> bool {
+    let Some(authority) = origin.strip_prefix("http://p") else {
+        return false;
+    };
+    let Some((host, port)) = authority.split_once(".localhost:") else {
+        return false;
+    };
+    host.len() == 32
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        && !port.starts_with('0')
+        && port.bytes().all(|byte| byte.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|port| port > 0 && port != 80)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Target {
