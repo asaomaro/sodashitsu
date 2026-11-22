@@ -131,8 +131,13 @@ pub async fn run(
     run_target(endpoint, session, ViewTarget::Pane(pane), interactive).await
 }
 
-pub async fn run_tab(endpoint: &Endpoint, tab: Uuid, session: &str) -> Result<Exit, Error> {
-    run_target(endpoint, session, ViewTarget::Tab(tab), false).await
+pub async fn run_tab(
+    endpoint: &Endpoint,
+    tab: Uuid,
+    session: &str,
+    interactive: bool,
+) -> Result<Exit, Error> {
+    run_target(endpoint, session, ViewTarget::Tab(tab), interactive).await
 }
 
 enum ViewTarget {

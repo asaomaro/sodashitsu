@@ -12,7 +12,7 @@ use std::{
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -246,7 +246,7 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         }
     };
     let tab = scope == "--tab";
-    if (tab && interactive) || (!tab && scope != "--pane") {
+    if !tab && scope != "--pane" {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
@@ -271,7 +271,7 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
     };
     match runtime.block_on(async {
         if tab {
-            view::run_tab(&endpoint, id, session.expose()).await
+            view::run_tab(&endpoint, id, session.expose(), interactive).await
         } else {
             view::run(&endpoint, id, session.expose(), interactive).await
         }
