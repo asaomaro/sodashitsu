@@ -10,7 +10,7 @@ use sodashitsu_protocol::{
 use std::fmt::{self, Write};
 
 pub(in crate::runtime) const FILE_LIMIT: usize = 256 * 1024;
-const TEXT_LIMIT: usize = 128 * 1024;
+pub(super) const TEXT_LIMIT: usize = 128 * 1024;
 const VERSION: u8 = 1;
 const LIMITS: Limits = Limits {
     input_bytes: FILE_LIMIT,
@@ -49,8 +49,10 @@ pub(in crate::runtime) struct Settings {
 
 impl Settings {
     pub(super) fn valid(&self) -> bool {
-        self.model.len() <= 128
-            && !self.model.chars().any(char::is_control)
+        let mut model = self.model.bytes();
+        self.model.len() <= 200
+            && model.next().is_none_or(|byte| byte.is_ascii_alphanumeric())
+            && model.all(|byte| byte.is_ascii_alphanumeric() || b"._:/@+-".contains(&byte))
             && self.effort.len() <= 32
             && !self.effort.chars().any(char::is_control)
     }

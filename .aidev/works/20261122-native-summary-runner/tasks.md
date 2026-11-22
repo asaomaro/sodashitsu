@@ -2,7 +2,7 @@
 
 実子プロセスと設定、専用台帳、既存要約作業と管理WS、固定リリースの順にする。T1〜T3を独立点検し、T4の検証差分は横断点検する。各タスクの試験後にローカルコミットする。
 
-- [ ] T1 · 固定引数・有界入力のClaude/Codexプロセスを作り、IO終了を所有する。
+- [x] T1 · 固定引数・有界入力のClaude/Codexプロセスを作り、IO終了を所有する。
       対象: `crates/server/src/runtime/agent_summary` の実行部品、`runtime/child_group.rs`、既存の `runtime/project_exec/process.rs` と `runtime/git_history/diff.rs` / 調査 F2、F4
       依存: なし
       AC: AC1, AC2, AC3

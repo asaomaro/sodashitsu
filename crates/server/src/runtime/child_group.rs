@@ -69,6 +69,13 @@ impl ChildGroup {
     }
 
     pub(super) fn finish(&mut self) -> io::Result<ExitStatus> {
+        self.finish_after_group(|_| Ok(()))
+    }
+
+    pub(super) fn finish_after_group(
+        &mut self,
+        drain: impl FnOnce(Pid) -> io::Result<()>,
+    ) -> io::Result<ExitStatus> {
         // Keep the leader unreaped until after the last group signal. Its PID
         // cannot be borrowed by a different group while we hold the child.
         let group_signal = self.terminate();
@@ -77,9 +84,11 @@ impl ChildGroup {
             // Stop our direct child without signalling the group it joined.
             self.require_child()?.kill()?;
         }
+        // Linux reserves the process group ID while its leader is unreaped.
+        let drained = group_signal.and_then(|()| drain(self.pid));
         let status = self.require_child()?.wait()?;
         self.child.take();
-        group_signal?;
+        drained?;
         Ok(status)
     }
 
