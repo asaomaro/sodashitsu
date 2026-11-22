@@ -12,7 +12,7 @@ use serde_json::Value;
 use sodashitsu_agent_observation::Request as PaneRequest;
 use sodashitsu_protocol::{
     agent_conversation::Request as ReadRequest,
-    agent_report::{ReportedEngine, SessionId, State},
+    agent_report::{Engine, ReportedEngine, SessionId, State},
     agent_summary as wire_summary,
     json::{self as wire, Limits},
 };
@@ -24,6 +24,7 @@ enum Query {
     Usage,
     Summary(SummaryQuery),
     Source(Uuid),
+    Catalog(Engine),
 }
 
 struct SummaryQuery {
@@ -45,6 +46,14 @@ impl Query {
                 let location = PaneRequest::new(source.workspace_id, source.pane_id, source.run_id)
                     .map_err(|_| Failure::Invalid)?;
                 return Ok((location, Self::Source(source.subscription_id)));
+            }
+            Method::AgentSummaryModels => {
+                let options =
+                    wire_summary::CatalogRequest::parse(params).map_err(|_| Failure::Invalid)?;
+                let location =
+                    PaneRequest::new(options.workspace_id, options.pane_id, options.run_id)
+                        .map_err(|_| Failure::Invalid)?;
+                return Ok((location, Self::Catalog(options.engine)));
             }
             Method::AgentSummaryCached => {
                 let source = wire_summary::parse_cached(params).map_err(|_| Failure::Invalid)?;
@@ -82,7 +91,7 @@ impl Query {
         let request = match &query {
             Self::Conversation(request) => request,
             Self::Summary(summary) => &summary.source,
-            Self::Usage | Self::Source(_) => unreachable!(),
+            Self::Usage | Self::Source(_) | Self::Catalog(_) => unreachable!(),
         };
         let location = PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
             .map_err(|_| Failure::Invalid)?;
@@ -161,7 +170,11 @@ pub(super) fn start(
     if pending.is_some() {
         return Err((id, Failure::Busy));
     }
-    let deadline = agent_usage::deadline();
+    let deadline = if matches!(request.method, Method::AgentSummaryModels) {
+        agent_summary::catalog::deadline()
+    } else {
+        agent_usage::deadline()
+    };
     let params = request.params.ok_or((id, Failure::Invalid))?;
     let (location, query) = Query::parse(request.method, params).map_err(|error| (id, error))?;
     let generates_summary = matches!(&query, Query::Summary(summary) if !matches!(summary.mode, agent_summary::Mode::Cached));
@@ -189,6 +202,11 @@ pub(super) fn start(
                 .panes
                 .conversation_scope(target, shared.actor.as_ref())
                 .await?;
+            let subject = if matches!(query, Query::Catalog(_)) {
+                publication::Subject::Run
+            } else {
+                publication::Subject::AgentReport
+            };
             let (encoded, scope) = match query {
                 Query::Conversation(request) => {
                     let (page, scope) = shared
@@ -235,13 +253,24 @@ pub(super) fn start(
                     );
                     (encoded, scope)
                 }
+                Query::Catalog(engine) => {
+                    let options = shared.agent_summaries.catalog.read(engine).await?;
+                    let encoded = wire::encode(
+                        &json!({"id":id,"result":options}),
+                        Limits {
+                            output_bytes: FRAME_BYTES,
+                            ..Limits::default()
+                        },
+                    );
+                    (encoded, scope)
+                }
                 Query::Summary(..) => unreachable!(),
             };
             let encoded = encoded.map_err(|_| Failure::Internal)?;
             Ok(Prepared {
                 payload: Payload::Encoded(encoded),
                 scope: Arc::new(scope),
-                subject: publication::Subject::AgentReport,
+                subject,
                 connection,
                 attachment: shared.actor.as_ref().map(Actor::downgrade),
                 deadline,

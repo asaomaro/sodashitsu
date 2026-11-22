@@ -18,7 +18,7 @@ TypeScriptの `ConversationWindow.vue` と `AgentToolsSettings.vue` の操作を
 | `agent_conversation_source_unwatch` に `subscription_id` | `{removed:boolean}`。旧IDでは削除しない。 |
 | `agent_conversation_source_changed` イベントの `subscription_id` | 認証済みの元WSに現在の購読について1回送る。ビューは現在値を無効にし、現行画面が同じなら新しいIDで資格を取得する。 |
 | `agent_summary_cancel` に現在発行した管理要求の数値 `request_id` | `{cancelled:boolean}`。同じWSで保留中の生成だけを取り消し、その元要求には `agent_cancelled`。終わった要求、別の処理、別WS、過去の接続には効果がない。 |
-| `agent_summary_models` に要約先 `kind`、明示的な再照会では `refresh` | 要約先の `kind`、出所 `source`、取得時刻、上限内の `models` を返す。モデル行は `id`、`label`、`efforts`。 |
+| `agent_summary_models` に現行 `workspace_id`、`pane_id`、`run_id` と要約先 `kind` | 要求ごとに接続先で読み、`kind`、出所 `source`、取得時刻 `checked_at_ms`、上限内の `models` を返す。モデル行は `id`、`label`、`efforts`。採用時に元の接続とrunを照合する。 |
 
 購読のUUIDと生成の数値要求IDは別の寿命を持つ。終了した接続の要求IDは再利用しない。生成の応答待ちが送信から150秒に達すると、現在の画面に時間切れを表示し、同じ接続に `agent_summary_cancel` を送る。選択変更や時間切れでも保留表から先にIDを消さず、元の応答は画面に適用せずに消費する。取消後5秒たっても元の応答が来ない場合は、対象を持つ元WSを終了して保留表を回収する。再接続後に生成を再送しない。
 

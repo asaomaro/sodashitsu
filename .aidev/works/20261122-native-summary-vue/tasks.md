@@ -8,7 +8,7 @@
       AC: AC1, AC3, AC-I2
       既存のBindingScopeから現行報告を確認し、接続・認証・報告の失効を監視する。正式な購読だけを置換し、旧IDの解除は新規購読に届かない。同じ接続が開始した現行要求だけを取り消し、実子孫と枠を既存経路で回収する。通常管理WSと実ブリッジで、誤ったrun、未報告、報告交代、旧IDと別WSからの取消、実子プロセスを観測する。[調査 F2・F3](research.md)
       旧購読の解除後も、新しい購読が報告交代の通知を受けることを確認する。別WSからの取消では元の実子が生存し、元WSから取り消した後は実子孫が終了し枠が戻ることを確認する。
-- [ ] T2 · 現在の機器から要約用のモデル候補を取得する。
+- [x] T2 · 現在の機器から要約用のモデル候補を取得する。
       対象: `crates/server/src/runtime/agent_summary/`、`crates/server/src/runtime/ws/`、`crates/protocol/src/agent_summary.rs`
       依存: T1
       AC: AC2, AC3

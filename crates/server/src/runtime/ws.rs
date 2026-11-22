@@ -162,6 +162,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentSummaryCached,
     #[cfg(target_os = "linux")]
+    AgentSummaryModels,
+    #[cfg(target_os = "linux")]
     AgentSummaryCancel,
     #[cfg(target_os = "linux")]
     AgentSessions,
@@ -891,6 +893,7 @@ pub(super) async fn run(
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut model_catalog: Option<ConversationPending> = None;
     let mut conversation_source: Option<ConversationSource> = None;
     let mut preview: Option<PreviewPending> = None;
     #[cfg(target_os = "linux")]
@@ -1022,6 +1025,7 @@ pub(super) async fn run(
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
                 id=changed_conversation_source(&mut conversation_source)=>Event::ConversationSource(id),
                 value=async { match deferred_preview.pop_front() {
                     Some(reply) => reply,
@@ -1298,7 +1302,8 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::AgentConversationSourceWatch
                     | Method::AgentConversationSourceUnwatch
-                    | Method::AgentSummaryCancel => 1024,
+                    | Method::AgentSummaryCancel
+                    | Method::AgentSummaryModels => 1024,
                     #[cfg(target_os = "linux")]
                     Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
                         transfer::REQUEST_BYTES
@@ -1492,9 +1497,15 @@ pub(super) async fn run(
                         | Method::AgentUsage
                         | Method::AgentSummary
                         | Method::AgentSummaryCached
+                        | Method::AgentSummaryModels
                 ) {
-                    match conversation::start(request, &conversation, &shared, &lease) {
-                        Ok(pending) => conversation = Some(pending),
+                    let slot = if matches!(request.method, Method::AgentSummaryModels) {
+                        &mut model_catalog
+                    } else {
+                        &mut conversation
+                    };
+                    match conversation::start(request, slot, &shared, &lease) {
+                        Ok(pending) => *slot = Some(pending),
                         Err((id, error)) => {
                             if conversation::reject(id, error, &mut socket, &shared, &mut lease)
                                 .await

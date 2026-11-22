@@ -1,4 +1,5 @@
 //! Bounded state for native conversation summaries.
+pub(super) mod catalog;
 mod executor;
 mod jobs;
 pub(super) use jobs::{Authority, Mode, Plan, Published, Service};

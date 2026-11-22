@@ -1,5 +1,5 @@
 //! Noninteractive Claude and Codex processes dedicated to summary generation.
-mod process;
+pub(super) mod process;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -213,7 +213,7 @@ pub(super) fn normalized(settings: &Settings) -> Result<Settings, Failure> {
     Ok(settings)
 }
 
-fn clean_environment(command: &mut Command) {
+pub(super) fn clean_environment(command: &mut Command) {
     for (name, _) in std::env::vars_os() {
         let bytes = name.as_encoded_bytes();
         if matches!(

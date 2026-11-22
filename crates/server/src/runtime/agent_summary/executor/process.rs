@@ -21,7 +21,7 @@ pub(super) const STDOUT_LIMIT: usize = 512 * 1024;
 const STDERR_LIMIT: usize = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(in crate::runtime::agent_summary) enum Failure {
     Context(sodashitsu_persist::Error),
     Start(super::Failure),
     Io,
@@ -76,7 +76,7 @@ pub(super) fn capture(
     let (child, started) = spawn(command)?;
     let deadline = started + super::TIMEOUT;
     let mut group = ChildGroup::new(child);
-    let output = read_pipes(context, &mut group, deadline);
+    let output = read_pipes(context, &mut group, deadline, None, |_| false);
     let status = group
         .finish_after_group(wait_for_group)
         .map_err(|_| Failure::Io);
@@ -91,6 +91,38 @@ pub(super) fn capture(
     })
 }
 
+pub(in crate::runtime::agent_summary) fn capture_metadata(
+    context: &Context,
+    mut command: Command,
+    request: &[u8],
+    limit: usize,
+    done: impl FnMut(&[u8]) -> bool,
+) -> Result<Vec<u8>, Failure> {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    context.ensure_live().map_err(Failure::Context)?;
+    let mut child = command.spawn().map_err(|_| Failure::Io)?;
+    let input = child.stdin.take();
+    let mut group = ChildGroup::new(child);
+    let result = (|| {
+        // The fixed initialize line fits in one pipe write. Keep stdin open
+        // until the matching response so the CLI cannot exit on early EOF.
+        let mut input = input.ok_or(Failure::Io)?;
+        input.write_all(request).map_err(|_| Failure::Io)?;
+        read_pipes(context, &mut group, context.deadline(), Some(limit), done)
+    })();
+    let settled = group
+        .finish_after_group(wait_for_group)
+        .map_err(|_| Failure::Io);
+    let (stdout, _) = result?;
+    settled?;
+    context.ensure_live().map_err(Failure::Context)?;
+    Ok(stdout)
+}
+
 pub(super) fn ensure_running(context: &Context, deadline: Instant) -> Result<(), Failure> {
     context.ensure_live().map_err(Failure::Context)?;
     if Instant::now() >= deadline {
@@ -103,6 +135,8 @@ fn read_pipes(
     context: &Context,
     group: &mut ChildGroup,
     deadline: Instant,
+    combined_limit: Option<usize>,
+    mut done: impl FnMut(&[u8]) -> bool,
 ) -> Result<(Vec<u8>, Vec<u8>), Failure> {
     let mut out = group.take_stdout().ok_or(Failure::Io)?;
     let mut err = group.take_stderr().ok_or(Failure::Io)?;
@@ -114,6 +148,7 @@ fn read_pipes(
     let mut out_open = true;
     let mut err_open = true;
     let mut exited = false;
+    let mut consumed: usize = 0;
     let mut bytes = [0; 8192];
     while !exited || out_open || err_open {
         ensure_running(context, deadline)?;
@@ -144,16 +179,27 @@ fn read_pipes(
             let written = read(&mut out, &mut bytes)?;
             out_open = written != Some(0);
             if let Some(written) = written {
-                if written > STDOUT_LIMIT - stdout.len() {
+                consumed = consumed.saturating_add(written);
+                if combined_limit.map_or(
+                    written > STDOUT_LIMIT.saturating_sub(stdout.len()),
+                    |limit| consumed > limit,
+                ) {
                     return Err(Failure::OutputLimit);
                 }
                 stdout.extend_from_slice(&bytes[..written]);
+                if done(&stdout) {
+                    break;
+                }
             }
         }
         if err_open {
             let written = read(&mut err, &mut bytes)?;
             err_open = written != Some(0);
             if let Some(written) = written {
+                consumed = consumed.saturating_add(written);
+                if combined_limit.is_some_and(|limit| consumed > limit) {
+                    return Err(Failure::OutputLimit);
+                }
                 let excess = (diagnostic.len() + written).saturating_sub(STDERR_LIMIT);
                 diagnostic.drain(..excess);
                 diagnostic.extend_from_slice(&bytes[..written]);

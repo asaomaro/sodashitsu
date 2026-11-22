@@ -23,6 +23,7 @@ pub(in crate::runtime) struct Service {
     slots: Mutex<Slots>,
     changed: Notify,
     processes: OperationPool,
+    pub(in crate::runtime) catalog: super::catalog::Catalog,
     executor: Arc<Executor>,
     sessions: Arc<Sessions>,
     #[cfg(test)]
@@ -197,6 +198,7 @@ impl Service {
             slots: Mutex::default(),
             changed: Notify::new(),
             processes: OperationPool::with_limit(2).map_err(|_| Error::Internal)?,
+            catalog: super::catalog::Catalog::default(),
             executor: Arc::new(Executor::new(state, state.to_owned())),
             sessions: Arc::default(),
             #[cfg(test)]

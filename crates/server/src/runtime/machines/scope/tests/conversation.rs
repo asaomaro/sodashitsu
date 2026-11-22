@@ -382,3 +382,142 @@ async fn summary_runner_bridge_cannot_complete_a_success_after_the_first_physica
     a.finish().await;
     b.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn model_catalog_bridge_reads_only_the_serving_machine_and_drops_retired_results() {
+    use std::os::unix::fs::PermissionsExt;
+
+    fn cache(fixture: &AgentHttpFixture, name: &str) -> std::path::PathBuf {
+        let home = fixture.root.join("model-catalog");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(
+            home.join("models_cache.json"),
+            json!({"models":[{"slug":name,"display_name":name,"supported_reasoning_levels":[]}]})
+                .to_string(),
+        )
+        .unwrap();
+        home
+    }
+
+    fn location(fixture: &AgentHttpFixture, engine: &str) -> Value {
+        json!({"workspace_id":fixture.workspace,"pane_id":fixture.pane,
+            "run_id":fixture.run,"kind":engine})
+    }
+
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let a_home = cache(&a, "only-a");
+    let b_home = cache(&b, "only-b");
+    let (records, conversation_target) = record(&b, "B remains readable during catalog work").await;
+    b.server.shared.agent_usage.fixture_sources(records);
+    let claude = b_home.join("claude-fixture");
+    let started = b_home.join("initialized");
+    let release = b_home.join("release");
+    std::fs::write(
+        &claude,
+        r#"#!/usr/bin/python3
+import json, os, sys, time
+from pathlib import Path
+from subprocess import Popen
+home = Path(__file__).parent
+request = json.loads(sys.stdin.readline())
+assert request['request']['subtype'] == 'initialize'
+child = Popen(['/usr/bin/sleep', '30'])
+(home / 'initialized').write_text(str(child.pid))
+while not (home / 'release').exists():
+    time.sleep(0.01)
+print(json.dumps({'type':'control_response','response':{'request_id':request['request_id'],
+    'subtype':'success','response':{'models':[{'value':'old-catalog'}]}}}), flush=True)
+sys.stdin.readline()
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
+    a.server
+        .shared
+        .agent_summaries
+        .catalog
+        .set_fixture(a_home.join("unused"), a_home);
+    b.server
+        .shared
+        .agent_summaries
+        .catalog
+        .set_fixture(claude, b_home);
+
+    const CATALOG: &str = "agent_summary_models";
+    let grant = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let scopes = &a.server.shared.machines.get().unwrap().scopes;
+    let epoch = Epoch::new(id()).unwrap();
+    let scope = scopes.open(&grant, &epoch, link.clone()).await.unwrap();
+    let mut remote = browser(&a, &scope).await;
+    let mut upgrade = protocol(
+        format!("ws://{}/api/v1/ws", a.server.address())
+            .into_client_request()
+            .unwrap(),
+    );
+    for (name, value) in [("cookie", a.cookie.as_str()), ("origin", &a.server.url())] {
+        upgrade.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let (mut local, _) = tokio_tungstenite::connect_async(upgrade).await.unwrap();
+    assert_eq!(event(&mut local).await["event"], "welcome");
+    send(&mut local, request(1, CATALOG, location(&a, "codex"))).await;
+    let local_options = reply(&mut local, 1).await;
+    assert_eq!(local_options["result"]["source"], "local-cache");
+    assert_eq!(local_options["result"]["models"][0]["id"], "only-a");
+    send(&mut remote, request(2, CATALOG, location(&a, "codex"))).await;
+    assert_eq!(
+        reply(&mut remote, 2).await["error"]["code"],
+        "agent_not_found"
+    );
+    send(&mut remote, request(3, CATALOG, location(&b, "codex"))).await;
+    let remote_options = reply(&mut remote, 3).await;
+    assert_eq!(
+        remote_options["result"]["source"], "local-cache",
+        "{remote_options}"
+    );
+    assert_eq!(remote_options["result"]["models"][0]["id"], "only-b");
+    send(&mut remote, request(4, CATALOG, location(&b, "claude"))).await;
+    let child = tokio::time::timeout(WAIT, async {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&started)
+                && let Ok(pid) = text.parse::<u32>()
+            {
+                break pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    send(&mut remote, request(6, METHOD, conversation_target)).await;
+    assert_eq!(
+        reply(&mut remote, 6).await["result"]["messages"][0]["text"],
+        "B remains readable during catalog work"
+    );
+    assert!(crate::runtime::agent_summary::fixture_process_alive(child));
+    epoch.invalidate();
+    close_without_reply(&mut remote).await;
+    std::fs::write(release, "").unwrap();
+    tokio::time::timeout(WAIT, async {
+        while crate::runtime::agent_summary::fixture_process_alive(child) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let fresh = scopes
+        .open(&grant, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let mut current = browser(&a, &fresh).await;
+    send(&mut current, request(5, CATALOG, location(&b, "codex"))).await;
+    assert_eq!(
+        reply(&mut current, 5).await["result"]["models"][0]["id"],
+        "only-b"
+    );
+    link.stop();
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}

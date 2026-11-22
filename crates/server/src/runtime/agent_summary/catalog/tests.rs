@@ -1,0 +1,296 @@
+use super::*;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::{
+        fs::{PermissionsExt, symlink},
+        net::{UnixListener, UnixStream},
+    },
+    path::Path,
+};
+use tokio_tungstenite::tungstenite::{Message, accept};
+
+fn encoded(options: Options) -> Value {
+    serde_json::to_value(options).unwrap()
+}
+
+fn executable(path: &Path, script: &str) {
+    fs::write(path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn control_fixture(home: &Path) -> UnixListener {
+    fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+    let control = home.join("app-server-control");
+    let daemon = home.join("app-server-daemon");
+    fs::create_dir(&control).unwrap();
+    fs::create_dir(&daemon).unwrap();
+    let socket = home.join("codex-control.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    symlink(&socket, control.join("app-server-control.sock")).unwrap();
+    fs::write(
+        daemon.join("daemon.pid"),
+        json!({"pid":std::process::id()}).to_string(),
+    )
+    .unwrap();
+    listener
+}
+
+fn accept_fixture(listener: &UnixListener) -> UnixStream {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "the consumer did not connect");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .unwrap();
+    stream
+}
+
+#[tokio::test]
+async fn model_catalog_claude_sends_only_initialize_and_reads_effort_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let claude = root.path().join("claude");
+    executable(
+        &claude,
+        r#"#!/usr/bin/python3
+import json, os, sys
+from pathlib import Path
+assert Path.cwd() == Path(os.environ['HOME']) == Path(os.environ['CLAUDE_CONFIG_DIR'])
+assert Path.cwd().stat().st_mode & 0o077 == 0
+assert not set(os.environ).intersection(['SODA_SESSION','SODACTL_TEST_CATALOG','CODEX_THREAD_ID'])
+assert '--no-session-persistence' in sys.argv
+assert sys.argv[sys.argv.index('--tools') + 1] == ''
+assert '--strict-mcp-config' in sys.argv
+req = json.loads(sys.stdin.readline())
+assert req == dict(type='control_request', request_id='sodashitsu-model-options', request=dict(subtype='initialize'))
+Path(__file__).with_name('initialized').write_text('1')
+print(json.dumps(dict(type='control_response', response=dict(request_id=req['request_id'], subtype='success',
+    response=dict(models=[
+        dict(value='model-a', displayName='Example\nmodel', supportsEffort=True,
+             supportedEffortLevels=['low', 'xhigh', 'xhigh', 'invalid']),
+        dict(value='model-b', supportsEffort=False, supportedEffortLevels=['high']),
+    ])))), flush=True)
+assert not sys.stdin.readline(), 'unexpected prompt or session request'
+"#,
+    );
+    let catalog = Catalog::default();
+    catalog.set_fixture(claude, root.path().join("unused"));
+    let options = encoded(catalog.read(Engine::Claude).await.unwrap());
+    assert_eq!(options["kind"], "claude");
+    assert!(options["checked_at_ms"].as_u64().unwrap() > 0);
+    assert_eq!(options["source"], "cli");
+    assert_eq!(
+        options["models"],
+        json!([
+            {"id":"model-a","label":"Example model","efforts":["low","xhigh"]},
+            {"id":"model-b","label":"model-b","efforts":[]},
+        ])
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("initialized")).unwrap(),
+        "1"
+    );
+}
+
+#[tokio::test]
+async fn model_catalog_codex_existing_socket_uses_only_bounded_read_requests() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let listener = control_fixture(home);
+    let peer = tokio::task::spawn_blocking(move || {
+        let stream = accept_fixture(&listener);
+        let mut socket = accept(stream).unwrap();
+        let init: Value = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(init["method"], "initialize");
+        socket
+            .send(Message::Text(
+                json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+        let initialized: Value =
+            serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(initialized, json!({"method":"initialized","params":{}}));
+        for (index, (cursor, result)) in [
+            (None, json!({"nextCursor":"next","data":[
+                {"model":"live-a","displayName":"Live A","supportedReasoningEfforts":[{"reasoningEffort":"high"}]},
+                {"model":"hidden","hidden":true}
+            ]})),
+            (Some("next"), json!({"nextCursor":null,"data":[
+                {"model":"live-a","displayName":"Duplicate","supportedReasoningEfforts":[]},
+                {"model":"live-b","displayName":"Live B","supportedReasoningEfforts":[{"reasoningEffort":"ultra"}]}
+            ]})),
+        ].into_iter().enumerate() {
+            let row: Value = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(row["method"], "model/list");
+            assert_eq!(row["params"]["limit"], 128);
+            assert_eq!(row["params"]["includeHidden"], false);
+            assert_eq!(row["params"]["cursor"].as_str(), cursor);
+            assert_eq!(row["id"], index + 2);
+            socket.send(Message::Text(json!({"id":row["id"],"result":result}).to_string().into())).unwrap();
+        }
+        // The consumer drops its private channel after the last page.
+        assert!(socket.read().is_err());
+    });
+    let catalog = Catalog::default();
+    catalog.set_fixture(home.join("must-not-start"), home.to_owned());
+    let result = encoded(catalog.read(Engine::Codex).await.unwrap());
+    assert_eq!(result["source"], "cli", "{result}");
+    assert_eq!(
+        result["models"],
+        json!([
+            {"id":"live-a","label":"Live A","efforts":["high"]},
+            {"id":"live-b","label":"Live B","efforts":["ultra"]},
+        ])
+    );
+    peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn model_catalog_codex_cache_is_machine_local_bounded_and_nofollow() {
+    let local = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let cache = |slug| {
+        json!({"models":[
+        {"slug":slug,"display_name":"Saved model","supported_reasoning_levels":[{"effort":"medium"}]},
+        {"slug":"hidden","visibility":"hide"},
+    ]}).to_string()
+    };
+    let local_cache = local.path().join("models_cache.json");
+    let other_cache = other.path().join("models_cache.json");
+    fs::write(&local_cache, cache("local")).unwrap();
+    fs::write(&other_cache, cache("another-machine")).unwrap();
+    let catalog = Catalog::default();
+    catalog.set_fixture(local.path().join("must-not-start"), local.path().to_owned());
+    let options = encoded(catalog.read(Engine::Codex).await.unwrap());
+    assert_eq!(options["source"], "local-cache");
+    assert_eq!(
+        options["models"],
+        json!([{"id":"local","label":"Saved model","efforts":["medium"]}])
+    );
+    fs::set_permissions(&local_cache, fs::Permissions::from_mode(0o666)).unwrap();
+    assert_eq!(
+        encoded(catalog.read(Engine::Codex).await.unwrap())["source"],
+        "unavailable"
+    );
+    fs::set_permissions(&local_cache, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&local_cache, vec![b' '; MAX_BYTES + 1]).unwrap();
+    assert_eq!(
+        encoded(catalog.read(Engine::Codex).await.unwrap())["source"],
+        "unavailable"
+    );
+    fs::rename(&local_cache, local.path().join("oversized")).unwrap();
+    symlink(other_cache, &local_cache).unwrap();
+    let options = encoded(catalog.read(Engine::Codex).await.unwrap());
+    assert_eq!(options["source"], "unavailable");
+    assert_eq!(options["models"], json!([]));
+}
+
+#[tokio::test]
+async fn model_catalog_claude_bounds_output_and_reaps_the_deadline_child() {
+    let root = tempfile::tempdir().unwrap();
+    let executable_path = root.path().join("claude");
+    executable(
+        &executable_path,
+        r#"#!/usr/bin/python3
+import sys
+sys.stdin.readline()
+sys.stderr.buffer.write(b'x' * (2 * 1024 * 1024 + 65536))
+sys.stderr.flush()
+"#,
+    );
+    let catalog = Catalog::default();
+    catalog.set_fixture(executable_path.clone(), root.path().join("unused"));
+    let before = Instant::now();
+    let excess = encoded(catalog.read(Engine::Claude).await.unwrap());
+    assert_eq!(excess["source"], "unavailable");
+    assert!(before.elapsed() < MAX_TIME);
+    executable(
+        &executable_path,
+        r#"#!/usr/bin/python3
+import os, sys, time
+from pathlib import Path
+sys.stdin.readline()
+Path(__file__).with_name('pid').write_text(str(os.getpid()))
+time.sleep(60)
+"#,
+    );
+    let before = Instant::now();
+    let timed_out = encoded(catalog.read(Engine::Claude).await.unwrap());
+    assert_eq!(timed_out["source"], "unavailable");
+    assert!(before.elapsed() >= MAX_TIME);
+    let pid = fs::read_to_string(root.path().join("pid"))
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while crate::runtime::agent_summary::fixture_process_alive(pid) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn model_catalog_codex_reserves_time_for_cache_after_slow_live_pages() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let listener = control_fixture(home);
+    fs::write(
+        home.join("models_cache.json"),
+        json!({
+            "models":[{"slug":"fallback","display_name":"Fallback","supported_reasoning_levels":[]}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let peer = tokio::task::spawn_blocking(move || {
+        let mut socket = accept(accept_fixture(&listener)).unwrap();
+        let init: Value = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        std::thread::sleep(Duration::from_millis(2450));
+        socket
+            .send(Message::Text(
+                json!({"id":init["id"],"result":{"userAgent":"slow"}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+        socket.read().unwrap(); // initialized
+        for cursor in ["first", "second"] {
+            let page: Value =
+                serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(page["method"], "model/list");
+            std::thread::sleep(Duration::from_millis(2450));
+            socket
+                .send(Message::Text(
+                    json!({"id":page["id"],"result":{"data":[],"nextCursor":cursor}})
+                        .to_string()
+                        .into(),
+                ))
+                .unwrap();
+        }
+        socket.read().unwrap(); // Third page receives no response.
+        assert!(socket.read().is_err());
+    });
+    let catalog = Catalog::default();
+    catalog.set_fixture(home.join("must-not-start"), home.to_owned());
+    let started = Instant::now();
+    let options = encoded(catalog.read(Engine::Codex).await.unwrap());
+    assert!(started.elapsed() < MAX_TIME);
+    assert_eq!(options["source"], "local-cache", "{options}");
+    assert_eq!(options["models"][0]["id"], "fallback");
+    peer.await.unwrap();
+}

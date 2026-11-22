@@ -9,6 +9,34 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+pub struct CatalogRequest {
+    pub workspace_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+    pub engine: Engine,
+}
+
+impl CatalogRequest {
+    pub fn parse(value: Value) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            workspace_id: String,
+            pane_id: String,
+            run_id: String,
+            kind: String,
+        }
+        let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+        let id = |value: &str| parse_id(value).ok_or(Error::InvalidJson);
+        Ok(Self {
+            workspace_id: id(&fields.workspace_id)?,
+            pane_id: id(&fields.pane_id)?,
+            run_id: id(&fields.run_id)?,
+            engine: Engine::parse(&fields.kind).ok_or(Error::InvalidJson)?,
+        })
+    }
+}
+
 pub struct SourceWatch {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
@@ -185,6 +213,26 @@ mod tests {
         }
         request["settings"].as_object_mut().unwrap().remove("model");
         assert!(Generation::parse(request).is_err());
+    }
+
+    #[test]
+    fn summary_model_catalog_uses_only_the_current_pane_and_supported_engine() {
+        let mut options = source();
+        assert!(CatalogRequest::parse(options.clone()).is_err());
+        options.as_object_mut().unwrap().remove("session_id");
+        options["kind"] = json!("codex");
+        let catalog = CatalogRequest::parse(options.clone()).unwrap();
+        assert_eq!(catalog.engine, Engine::Codex);
+        assert_eq!(catalog.run_id, Uuid::from_u128(3));
+        for (field, value) in [
+            ("kind", json!("copilot")),
+            ("run_id", json!(Uuid::nil())),
+            ("path", json!("models_cache.json")),
+        ] {
+            let mut invalid = options.clone();
+            invalid[field] = value;
+            assert!(CatalogRequest::parse(invalid).is_err());
+        }
     }
 
     #[test]
