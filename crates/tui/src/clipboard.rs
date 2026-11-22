@@ -31,25 +31,33 @@ enum Source {
 }
 
 pub async fn read_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
-    read_local_image(true, cancel).await
+    read_local_image(None, cancel).await
 }
 
 /// Read the X11 selection used by a window already known to be running on X11.
 pub async fn read_x11_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
-    read_local_image(false, cancel).await
+    read_local_image(Some(Source::X11), cancel).await
+}
+
+/// Read the default named Wayland selection of a window already known to use Wayland.
+pub async fn read_wayland_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
+    read_local_image(Some(Source::Wayland), cancel).await
 }
 
 async fn read_local_image(
-    allow_wayland: bool,
+    requested: Option<Source>,
     cancel: &mut Receiver<()>,
 ) -> Result<Option<Image>, ReadError> {
-    let Some(source) = local_source(allow_wayland, |key| env::var_os(key)) else {
+    let Some(source) = local_source(requested, |key| env::var_os(key)) else {
         return Ok(None);
     };
     read_selection(source, Instant::now() + READ_TIME, cancel).await
 }
 
-fn local_source(allow_wayland: bool, get: impl Fn(&str) -> Option<OsString>) -> Option<Source> {
+fn local_source(
+    requested: Option<Source>,
+    get: impl Fn(&str) -> Option<OsString>,
+) -> Option<Source> {
     let set = |name| get(name).is_some_and(|value| !value.is_empty());
     if [
         "SSH_CONNECTION",
@@ -63,7 +71,7 @@ fn local_source(allow_wayland: bool, get: impl Fn(&str) -> Option<OsString>) -> 
     {
         return None;
     }
-    if allow_wayland && set("WAYLAND_DISPLAY") {
+    if requested == Some(Source::Wayland) || (requested.is_none() && set("WAYLAND_DISPLAY")) {
         return Some(Source::Wayland);
     }
     get("DISPLAY")
@@ -244,16 +252,21 @@ mod tests {
             "WSL_INTEROP",
             "WSL_DISTRO_NAME",
         ] {
-            assert_eq!(
-                local_source(true, |name| ["DISPLAY", "WAYLAND_DISPLAY", key]
-                    .contains(&name)
-                    .then(|| OsString::from("1"))),
-                None
-            );
+            for requested in [None, Some(Source::X11), Some(Source::Wayland)] {
+                assert_eq!(
+                    local_source(requested, |name| match name {
+                        "DISPLAY" => Some(":0".into()),
+                        "WAYLAND_DISPLAY" => Some("wayland-0".into()),
+                        name if name == key => Some("1".into()),
+                        _ => None,
+                    }),
+                    None
+                );
+            }
         }
-        assert_eq!(local_source(true, |_| None), None);
+        assert_eq!(local_source(None, |_| None), None);
         assert_eq!(
-            local_source(true, |name| (name == "DISPLAY")
+            local_source(None, |name| (name == "DISPLAY")
                 .then(|| OsString::from(":0"))),
             Some(Source::X11)
         );
@@ -262,10 +275,15 @@ mod tests {
             "WAYLAND_DISPLAY" => Some(OsString::from("wayland-0")),
             _ => None,
         };
-        assert_eq!(local_source(true, mixed), Some(Source::Wayland));
-        assert_eq!(local_source(false, mixed), Some(Source::X11));
+        assert_eq!(local_source(None, mixed), Some(Source::Wayland));
+        assert_eq!(local_source(Some(Source::X11), mixed), Some(Source::X11));
         assert_eq!(
-            local_source(false, |name| (name == "WAYLAND_DISPLAY")
+            local_source(Some(Source::Wayland), |name| (name == "DISPLAY")
+                .then(|| ":0".into())),
+            Some(Source::Wayland)
+        );
+        assert_eq!(
+            local_source(Some(Source::X11), |name| (name == "WAYLAND_DISPLAY")
                 .then(|| "wayland-0".into())),
             None
         );

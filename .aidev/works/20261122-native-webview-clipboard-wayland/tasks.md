@@ -2,7 +2,7 @@
 
 T1とT2は取得先・所有権・外部の操作に関わるため独立タスク点検する。T3は横断点検と最終独立レビューで試験を点検する。
 
-- [ ] T1 · WebViewが使えるWayland専用の有界読取りを用意する。
+- [x] T1 · WebViewが使えるWayland専用の有界読取りを用意する。
       対象: `crates/tui/src/clipboard.rs` のWayland読取入口と単体検証。
       依存: なし
       AC: AC1, AC2, AC3
