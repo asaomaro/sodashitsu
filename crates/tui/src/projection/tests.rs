@@ -1,0 +1,254 @@
+use super::*;
+use crate::screen::{CursorMode, Size, paint};
+use serde_json::{Value, json};
+use sodashitsu_terminal::{
+    LiveConfig, LiveSession, QueryContext, ResponseRole,
+    render::{RenderBuffer, RenderCache},
+};
+
+const OWNER: Target = Target {
+    pane_id: Uuid::from_u128(1),
+    run_id: Uuid::from_u128(2),
+};
+
+fn send<'a>(projection: &'a mut Projection, packet: &Value) -> Result<Option<&'a Snapshot>, Error> {
+    projection.receive(&serde_json::to_vec(packet).unwrap())
+}
+
+fn fixture() -> (LiveSession, RenderCache) {
+    let terminal = LiveSession::new(
+        LiveConfig {
+            cols: 8,
+            rows: 4,
+            scrollback: 12,
+            ..LiveConfig::default()
+        },
+        QueryContext::default(),
+        ResponseRole::Owner,
+    )
+    .unwrap();
+    (terminal, RenderCache::default())
+}
+
+fn capture(
+    terminal: &LiveSession,
+    cache: &mut RenderCache,
+    seq: u64,
+    base: Option<u64>,
+) -> [Value; 3] {
+    let view = cache.capture(terminal).unwrap();
+    let keys = |buffer: &RenderBuffer| {
+        json!({
+            "history": buffer.history, "cursor": buffer.cursor,
+            "lines": buffer.lines.iter().map(|row| &row.key).collect::<Vec<_>>(),
+        })
+    };
+    [
+        json!({
+            "event": "terminal_begin", "pane_id": OWNER.pane_id, "run_id": OWNER.run_id,
+            "sequence": seq.to_string(), "base_sequence": base.map(|value| value.to_string()),
+            "cols": view.cols, "rows": view.rows,
+            "normal": keys(&view.normal), "alternate": keys(&view.alternate),
+            "alternate_active": view.alternate_active, "cursor": view.cursor, "input": view.input,
+            "palette": view.palette, "host_palette": view.host_palette, "limits": view.limits,
+            "metadata": view.metadata,
+        }),
+        json!({
+            "event": "terminal_rows", "pane_id": OWNER.pane_id, "run_id": OWNER.run_id,
+            "sequence": seq.to_string(),
+            "rows": view.normal.lines.iter().chain(&view.alternate.lines).collect::<Vec<_>>(),
+        }),
+        json!({
+            "event": "terminal_commit", "pane_id": OWNER.pane_id, "run_id": OWNER.run_id,
+            "sequence": seq.to_string(), "exit": null, "error": null,
+        }),
+    ]
+}
+
+#[test]
+fn commits_current_producer_rows_and_reuses_only_referenced_delta_rows() {
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed("日本語".as_bytes()).unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut viewer = Projection::new(OWNER);
+    assert!(send(&mut viewer, &begin).unwrap().is_none());
+    assert!(send(&mut viewer, &rows).unwrap().is_none());
+    assert!(viewer.current().is_none());
+    let first = send(&mut viewer, &commit).unwrap().unwrap();
+    assert_eq!(first.sequence(), 1);
+    let output = paint(
+        first,
+        Size {
+            columns: 8,
+            rows: 5,
+        },
+        "server / pane",
+        CursorMode::Terminal,
+    )
+    .unwrap();
+    assert!(output.contains("server /"));
+    assert!(output.contains("日本語"));
+    assert!(output.ends_with("\x1b[2;7H\x1b[?25h"));
+
+    terminal.feed(b"\x1b[2;1H\x1b[38;2;19;43;80mNEXT").unwrap();
+    let [begin, mut rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
+    let changes = rows["rows"].as_array_mut().unwrap();
+    changes.retain(|row| first.row(row["key"].as_str().unwrap()).is_none());
+    assert!(!changes.is_empty());
+    assert!(changes.len() < 8);
+    assert!(send(&mut viewer, &begin).unwrap().is_none());
+    assert!(send(&mut viewer, &rows).unwrap().is_none());
+    assert_eq!(viewer.current().unwrap().sequence(), 1);
+    let second = send(&mut viewer, &commit).unwrap().unwrap();
+    let output = paint(
+        second,
+        Size {
+            columns: 8,
+            rows: 5,
+        },
+        "",
+        CursorMode::Terminal,
+    )
+    .unwrap();
+    assert_eq!(second.sequence(), 2);
+    assert!(output.contains("日本語"));
+    assert!(output.contains("38;2;19;43;80"));
+    assert!(output.contains("NEXT"));
+}
+
+#[test]
+fn uses_the_active_buffer_and_keeps_the_cursor_in_a_short_viewport() {
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"PRIMARY\x1b[?1049h\x1b[4;1H").unwrap();
+    terminal.feed("界xy".as_bytes()).unwrap();
+    let events = capture(&terminal, &mut cache, 5, None);
+    let mut viewer = Projection::new(OWNER);
+    for event in &events {
+        send(&mut viewer, event).unwrap();
+    }
+    let visible = paint(
+        viewer.current().unwrap(),
+        Size {
+            columns: 5,
+            rows: 2,
+        },
+        "tty",
+        CursorMode::Cell,
+    )
+    .unwrap();
+    assert!(visible.contains("界xy"));
+    assert!(!visible.contains("PRIMARY"));
+    assert!(!visible.contains("\x1b[?25"));
+    assert!(visible.contains(";7;"));
+    let clipped = paint(
+        viewer.current().unwrap(),
+        Size {
+            columns: 1,
+            rows: 2,
+        },
+        "tty",
+        CursorMode::Terminal,
+    )
+    .unwrap();
+    assert!(!clipped.contains('界'));
+}
+
+#[test]
+fn rejects_wrong_run_incomplete_and_unsafe_rows_before_publishing() {
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"12345678").unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut viewer = Projection::new(OWNER);
+    send(&mut viewer, &begin).unwrap();
+    assert!(matches!(send(&mut viewer, &commit), Err(Error::Invalid)));
+    assert!(viewer.current().is_none());
+    assert!(!viewer.has_pending());
+
+    send(&mut viewer, &begin).unwrap();
+    let mut wrong_run = commit.clone();
+    wrong_run["run_id"] = json!(Uuid::from_u128(3));
+    assert!(matches!(send(&mut viewer, &wrong_run), Err(Error::Invalid)));
+    assert!(viewer.current().is_none());
+
+    send(&mut viewer, &begin).unwrap();
+    let mut unsafe_rows = rows.clone();
+    unsafe_rows["rows"][0]["text"] = json!("\x1b0123456");
+    assert!(matches!(
+        send(&mut viewer, &unsafe_rows),
+        Err(Error::Invalid)
+    ));
+    assert!(viewer.current().is_none());
+
+    send(&mut viewer, &begin).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    send(&mut viewer, &commit).unwrap();
+    let mut stale = begin;
+    stale["sequence"] = json!("2");
+    assert!(matches!(send(&mut viewer, &stale), Err(Error::Invalid)));
+    assert_eq!(viewer.current().unwrap().sequence(), 1);
+}
+
+#[test]
+fn preserves_combining_marks_on_a_producer_tab_and_rejects_extra_base_glyphs() {
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"\x1b[1;7H\t").unwrap();
+    terminal.feed("\u{0301}".as_bytes()).unwrap();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    assert!(
+        rows["rows"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("\t\u{0301}")
+    );
+    let mut viewer = Projection::new(OWNER);
+    send(&mut viewer, &begin).unwrap();
+    let mut bad = rows.clone();
+    let row = &mut bad["rows"][0];
+    row["text"] = json!(format!("A{}", row["text"].as_str().unwrap()));
+    let first = row["cells"][0].as_u64().unwrap();
+    row["cells"][0] = json!(first + 4);
+    assert!(matches!(send(&mut viewer, &bad), Err(Error::Invalid)));
+    assert!(viewer.current().is_none());
+
+    send(&mut viewer, &begin).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    let frame = send(&mut viewer, &commit).unwrap().unwrap();
+    let output = paint(
+        frame,
+        Size {
+            columns: 8,
+            rows: 5,
+        },
+        "",
+        CursorMode::Terminal,
+    )
+    .unwrap();
+    assert!(!output.contains('\t'));
+    assert!(output.contains(" \u{0301}"));
+}
+
+#[test]
+fn enforces_frame_transaction_and_combined_retention_limits() {
+    let (terminal, mut cache) = fixture();
+    let [begin, rows, _] = capture(&terminal, &mut cache, 1, None);
+    let mut viewer = Projection::new(OWNER);
+    assert!(matches!(
+        viewer.receive(&vec![b' '; FRAME_BYTES + 1]),
+        Err(Error::Limit)
+    ));
+    send(&mut viewer, &begin).unwrap();
+    let mut empty = rows.clone();
+    empty["rows"] = json!([]);
+    let mut full_frame = serde_json::to_vec(&empty).unwrap();
+    full_frame.resize(FRAME_BYTES, b' ');
+    for _ in 1..16 {
+        assert!(viewer.receive(&full_frame).unwrap().is_none());
+    }
+    assert!(matches!(viewer.receive(&full_frame), Err(Error::Limit)));
+    assert!(!viewer.has_pending());
+
+    send(&mut viewer, &begin).unwrap();
+    viewer.pending.as_mut().unwrap().retained_bytes = RETAINED_BYTES;
+    assert!(matches!(send(&mut viewer, &rows), Err(Error::Limit)));
+    assert!(viewer.current().is_none());
+}

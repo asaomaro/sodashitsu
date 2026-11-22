@@ -2,7 +2,7 @@
 
 T1・T2・T3はそれぞれ投影、接続、端末の所有を独立点検する。T4は横断点検に含める。各実装と検証はタスク単位でローカルコミットに残す。
 
-- [ ] T1 · 管理WSの端末投影を確定し、外側の端末用に描画する。
+- [x] T1 · 管理WSの端末投影を確定し、外側の端末用に描画する。
       対象: `Cargo.toml`、`crates/tui/src/{projection,screen}.rs`、共有できる `crates/terminal/src/render.rs` の投影型
       依存: なし
       AC: AC2, AC3, AC-I1

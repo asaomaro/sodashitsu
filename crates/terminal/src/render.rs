@@ -10,7 +10,7 @@ use alacritty_terminal::{
     },
     vte::ansi::{Color, CursorShape, NamedColor},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     mem::size_of,
@@ -88,7 +88,7 @@ impl Drop for Charge {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderColor {
     Indexed(u8),
@@ -118,7 +118,7 @@ fn color(c: Color) -> RenderColor {
         Color::Named(n) => named_color(n),
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Underline {
     None,
@@ -128,10 +128,12 @@ pub enum Underline {
     Dotted,
     Dashed,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Style {
     pub foreground: RenderColor,
     pub background: RenderColor,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub underline_color: Option<RenderColor>,
     pub underline: Underline,
     pub bold: bool,
@@ -176,11 +178,13 @@ impl Style {
         }
     }
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StyleSpan {
     /// First column using this style, inclusive; next span or end of row ends it.
     pub column: usize,
     pub style: Style,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub hyperlink: Option<String>,
 }
 #[derive(Debug, Serialize)]
@@ -207,7 +211,8 @@ pub struct RenderBuffer {
     /// History oldest first, followed by visible screen rows.
     pub lines: Vec<Arc<RenderRow>>,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InputModes {
     pub application_cursor: bool,
     pub application_keypad: bool,
@@ -248,7 +253,7 @@ impl InputModes {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
     Block,
@@ -257,13 +262,14 @@ pub enum Shape {
     HollowBlock,
     Hidden,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Cursor {
     pub visible: bool,
     pub shape: Shape,
     pub blinking: bool,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgressKind {
     Normal,
@@ -271,13 +277,17 @@ pub enum ProgressKind {
     Indeterminate,
     Paused,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RenderMetadata {
     pub title: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub cwd_uri: Option<String>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub progress: Option<(ProgressKind, Option<u8>)>,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HostPalette {
     pub foreground: [u8; 3],
     pub background: [u8; 3],
@@ -295,7 +305,8 @@ impl From<crate::Palette> for HostPalette {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RenderLimits {
     pub min_columns: usize,
     pub max_columns: usize,

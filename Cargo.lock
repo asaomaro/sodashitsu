@@ -2227,6 +2227,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodashitsu-tui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sodashitsu-protocol",
+ "sodashitsu-terminal",
+ "unicode-width",
+ "uuid",
+]
+
+[[package]]
 name = "sodashitsu-work-inspection"
 version = "0.1.0"
 dependencies = [

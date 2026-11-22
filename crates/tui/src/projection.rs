@@ -1,0 +1,517 @@
+//! Validate one transaction before publishing any of its rows.
+use serde::{Deserialize, Deserializer, de};
+use sodashitsu_protocol::pane_invocation::{Target, parse_id};
+use sodashitsu_terminal::render::{
+    Cursor, HostPalette, InputModes, ProgressKind, RenderColor, RenderLimits, RenderMetadata,
+    StyleSpan,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    mem::size_of,
+    sync::Arc,
+};
+use unicode_width::UnicodeWidthChar;
+use uuid::Uuid;
+
+pub const FRAME_BYTES: usize = 1024 * 1024;
+const TRANSACTION_BYTES: usize = 16 * FRAME_BYTES;
+const RETAINED_BYTES: usize = 64 * FRAME_BYTES;
+const MAX_DIMENSION: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Limit,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid => f.write_str("invalid terminal projection"),
+            Self::Limit => f.write_str("terminal projection exceeds its limit"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
+    let raw = <&str>::deserialize(deserializer)?;
+    parse_id(raw).ok_or_else(|| de::Error::custom("invalid UUID"))
+}
+
+fn sequence(raw: &str) -> Result<u64, Error> {
+    if raw
+        .as_bytes()
+        .first()
+        .is_none_or(|first| !matches!(first, b'1'..=b'9'))
+        || !raw.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(Error::Invalid);
+    }
+    raw.parse().map_err(|_| Error::Invalid)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+enum Event {
+    TerminalBegin(Box<Begin>),
+    TerminalRows(Batch),
+    TerminalCommit(Commit),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Buffer {
+    pub(crate) history: usize,
+    pub(crate) cursor: (usize, usize),
+    pub(crate) lines: Vec<String>,
+}
+
+impl Buffer {
+    fn valid(&self, cols: usize, rows: usize, history: usize) -> bool {
+        self.history <= history
+            && self.cursor.0 <= cols
+            && self.cursor.1 < rows
+            && self.lines.len() == self.history + rows
+            && self.lines.iter().all(|key| valid_key(key))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Begin {
+    #[serde(deserialize_with = "id")]
+    pane_id: Uuid,
+    #[serde(deserialize_with = "id")]
+    run_id: Uuid,
+    sequence: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    base_sequence: Option<String>,
+    pub(crate) cols: usize,
+    rows: usize,
+    normal: Buffer,
+    alternate: Buffer,
+    alternate_active: bool,
+    pub(crate) cursor: Cursor,
+    #[serde(rename = "input")]
+    _input: InputModes,
+    pub(crate) palette: Vec<(RenderColor, [u8; 3])>,
+    pub(crate) host_palette: HostPalette,
+    limits: RenderLimits,
+    metadata: RenderMetadata,
+}
+
+impl Begin {
+    fn owner(&self) -> Target {
+        Target {
+            pane_id: self.pane_id,
+            run_id: self.run_id,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let limits = &self.limits;
+        let dimensions_valid = limits.min_columns == 2
+            && (2..=MAX_DIMENSION).contains(&limits.max_columns)
+            && (1..=MAX_DIMENSION).contains(&limits.max_rows)
+            && (2..=1_000_000).contains(&limits.visible_cells)
+            && (2..=48_000_000).contains(&limits.allocated_cells)
+            && limits.scrollback <= 10_000
+            && (2..=limits.max_columns).contains(&self.cols)
+            && (1..=limits.max_rows).contains(&self.rows);
+        if !dimensions_valid {
+            return false;
+        }
+        self.cols * self.rows <= limits.visible_cells
+            && self.cols * (2 * self.rows + limits.scrollback) <= limits.allocated_cells
+            && self.normal.valid(self.cols, self.rows, limits.scrollback)
+            && self.alternate.valid(self.cols, self.rows, 0)
+            && self.host_palette.ansi.len() == 256
+            && self.palette.len() <= 269
+            && self.palette.iter().all(|(color, _)| valid_color(*color))
+            && self.metadata.title.len() <= 4096
+            && !self.metadata.title.chars().any(char::is_control)
+            && self
+                .metadata
+                .cwd_uri
+                .as_ref()
+                .is_none_or(|uri| uri.len() <= 16384)
+            && self
+                .metadata
+                .progress
+                .as_ref()
+                .is_none_or(|(kind, amount)| {
+                    amount.is_none_or(|value| value <= 100)
+                        && (!matches!(kind, ProgressKind::Normal) || amount.is_some())
+                        && (!matches!(kind, ProgressKind::Indeterminate) || amount.is_none())
+                })
+    }
+
+    fn keys(&self) -> Result<HashSet<String>, Error> {
+        let mut keys = HashSet::with_capacity(self.normal.lines.len() + self.alternate.lines.len());
+        for key in self.normal.lines.iter().chain(&self.alternate.lines) {
+            if !keys.insert(key.clone()) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(keys)
+    }
+}
+
+fn valid_key(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 64 && !value.chars().any(char::is_control)
+}
+
+fn valid_color(color: RenderColor) -> bool {
+    !matches!(color, RenderColor::Dim(value) if value > 7)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Row {
+    key: String,
+    text: String,
+    cells: Vec<u16>,
+    pub(crate) styles: Vec<StyleSpan>,
+    #[serde(rename = "wrapped")]
+    _wrapped: bool,
+}
+
+impl Row {
+    pub(crate) fn columns(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.cells.iter().scan(0, |offset, packed| {
+            let start = *offset;
+            *offset += usize::from(packed >> 2);
+            Some((usize::from(packed & 3), &self.text[start..*offset]))
+        })
+    }
+
+    fn validate(&self, cols: usize) -> Result<usize, Error> {
+        if self.cells.len() != cols || self.styles.first().is_none_or(|span| span.column != 0) {
+            return Err(Error::Invalid);
+        }
+        let mut offset = 0;
+        let mut previous_width = 1;
+        for (column, packed) in self.cells.iter().copied().enumerate() {
+            let width = usize::from(packed & 3);
+            let length = usize::from(packed >> 2);
+            let end = offset + length;
+            let text = self.text.get(offset..end).ok_or(Error::Invalid)?;
+            let wide_successor = self.cells.get(column + 1).is_some_and(|next| next & 3 == 0);
+            if width > 2
+                || (width == 0) != (length == 0)
+                || (width == 0) != (previous_width == 2)
+                || width == 2 && !wide_successor
+                || !valid_cell_text(text, width)
+            {
+                return Err(Error::Invalid);
+            }
+            previous_width = width;
+            offset = end;
+        }
+        if offset != self.text.len()
+            || self
+                .styles
+                .windows(2)
+                .any(|pair| pair[0].column >= pair[1].column)
+        {
+            return Err(Error::Invalid);
+        }
+        let mut bytes = size_of::<Row>()
+            + self.key.len() * 2
+            + self.text.len()
+            + self.cells.len() * size_of::<u16>();
+        for span in &self.styles {
+            if span.column >= cols
+                || !valid_color(span.style.foreground)
+                || !valid_color(span.style.background)
+                || !span.style.underline_color.is_none_or(valid_color)
+                || span.hyperlink.as_ref().is_some_and(|uri| uri.len() > 65536)
+            {
+                return Err(Error::Invalid);
+            }
+            bytes += size_of::<StyleSpan>() + span.hyperlink.as_ref().map_or(0, String::len);
+        }
+        Ok(bytes)
+    }
+}
+
+fn valid_cell_text(text: &str, width: usize) -> bool {
+    let mut characters = text.chars();
+    match characters.next() {
+        None => width == 0,
+        Some(first) => {
+            let base_width = if first == '\t' {
+                Some(1)
+            } else if first.is_control() {
+                None
+            } else {
+                first.width()
+            };
+            base_width == Some(width)
+                && characters
+                    .all(|character| !character.is_control() && character.width() == Some(0))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Batch {
+    #[serde(deserialize_with = "id")]
+    pane_id: Uuid,
+    #[serde(deserialize_with = "id")]
+    run_id: Uuid,
+    sequence: String,
+    rows: Vec<Row>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Commit {
+    #[serde(deserialize_with = "id")]
+    pane_id: Uuid,
+    #[serde(deserialize_with = "id")]
+    run_id: Uuid,
+    sequence: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    exit: Option<Exit>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Exit {
+    #[serde(rename = "code", deserialize_with = "Deserialize::deserialize")]
+    _code: Option<i32>,
+    #[serde(rename = "signal", deserialize_with = "Deserialize::deserialize")]
+    _signal: Option<i32>,
+    #[serde(rename = "leader_reaped")]
+    _leader_reaped: bool,
+    #[serde(rename = "io_drained")]
+    _io_drained: bool,
+    #[serde(rename = "timed_out")]
+    _timed_out: bool,
+    #[serde(rename = "group_signal_error")]
+    _group_signal_error: bool,
+}
+
+struct Pending {
+    header: Box<Begin>,
+    sequence: u64,
+    keys: HashSet<String>,
+    rows: HashMap<String, (Arc<Row>, usize)>,
+    wire_bytes: usize,
+    retained_bytes: usize,
+    header_bytes: usize,
+}
+
+pub struct Snapshot {
+    pub(crate) header: Box<Begin>,
+    rows: HashMap<String, (Arc<Row>, usize)>,
+    sequence: u64,
+    finished: bool,
+    failed: bool,
+    retained_bytes: usize,
+}
+
+impl Snapshot {
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+    pub fn finished(&self) -> bool {
+        self.finished
+    }
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    pub(crate) fn buffer(&self) -> &Buffer {
+        if self.header.alternate_active {
+            &self.header.alternate
+        } else {
+            &self.header.normal
+        }
+    }
+
+    pub(crate) fn row(&self, key: &str) -> Option<&Row> {
+        self.rows.get(key).map(|(row, _)| row.as_ref())
+    }
+}
+
+pub struct Projection {
+    owner: Target,
+    pending: Option<Pending>,
+    current: Option<Snapshot>,
+}
+
+impl Projection {
+    pub fn new(owner: Target) -> Self {
+        Self {
+            owner,
+            current: None,
+            pending: None,
+        }
+    }
+
+    pub fn current(&self) -> Option<&Snapshot> {
+        self.current.as_ref()
+    }
+
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn discard(&mut self) {
+        self.pending = None;
+    }
+
+    pub fn receive(&mut self, input: &[u8]) -> Result<Option<&Snapshot>, Error> {
+        match self.apply(input) {
+            Ok(true) => Ok(self.current()),
+            Ok(false) => Ok(None),
+            Err(error) => {
+                self.discard();
+                Err(error)
+            }
+        }
+    }
+
+    fn apply(&mut self, input: &[u8]) -> Result<bool, Error> {
+        if input.len() > FRAME_BYTES {
+            return Err(Error::Limit);
+        }
+        match serde_json::from_slice(input).map_err(|_| Error::Invalid)? {
+            Event::TerminalBegin(header) => self.begin(header, input.len()).map(|()| false),
+            Event::TerminalRows(batch) => self.rows(batch, input.len()).map(|()| false),
+            Event::TerminalCommit(commit) => self.commit(commit, input.len()).map(|()| true),
+        }
+    }
+
+    fn matches(&self, pane_id: Uuid, run_id: Uuid) -> bool {
+        self.owner == Target { pane_id, run_id }
+    }
+
+    fn begin(&mut self, header: Box<Begin>, bytes: usize) -> Result<(), Error> {
+        let sequence = sequence(&header.sequence)?;
+        let base = header
+            .base_sequence
+            .as_deref()
+            .map(self::sequence)
+            .transpose()?;
+        let previous = self.current.as_ref().map(Snapshot::sequence);
+        if self.pending.is_some()
+            || self.owner != header.owner()
+            || !header.valid()
+            || previous != base
+            || previous.is_some_and(|value| value >= sequence)
+            || self.current.as_ref().is_some_and(Snapshot::finished)
+        {
+            return Err(Error::Invalid);
+        }
+        let keys = header.keys()?;
+        let header_bytes = bytes * 2 + keys.len() * (size_of::<String>() + size_of::<usize>());
+        let retained_bytes = self
+            .current
+            .as_ref()
+            .map_or(0, |frame| frame.retained_bytes)
+            + header_bytes;
+        if retained_bytes > RETAINED_BYTES {
+            return Err(Error::Limit);
+        }
+        self.pending = Some(Pending {
+            header,
+            sequence,
+            keys,
+            rows: HashMap::new(),
+            wire_bytes: bytes,
+            retained_bytes,
+            header_bytes,
+        });
+        Ok(())
+    }
+
+    fn transaction(&mut self, encoded: &str, bytes: usize) -> Result<&mut Pending, Error> {
+        let pending = self.pending.as_mut().ok_or(Error::Invalid)?;
+        if sequence(encoded)? != pending.sequence {
+            return Err(Error::Invalid);
+        }
+        pending.wire_bytes += bytes;
+        if pending.wire_bytes > TRANSACTION_BYTES {
+            return Err(Error::Limit);
+        }
+        Ok(pending)
+    }
+
+    fn rows(&mut self, batch: Batch, bytes: usize) -> Result<(), Error> {
+        if !self.matches(batch.pane_id, batch.run_id) {
+            return Err(Error::Invalid);
+        }
+        // Read the two stores separately so accepting a batch never clones the old frame.
+        self.transaction(&batch.sequence, bytes)?;
+        let pending = self.pending.as_mut().ok_or(Error::Invalid)?;
+        for row in batch.rows {
+            if !pending.keys.contains(&row.key)
+                || pending.rows.contains_key(&row.key)
+                || self
+                    .current
+                    .as_ref()
+                    .is_some_and(|current| current.rows.contains_key(&row.key))
+            {
+                return Err(Error::Invalid);
+            }
+            let cost = row.validate(pending.header.cols)?;
+            pending.retained_bytes += cost;
+            if pending.retained_bytes > RETAINED_BYTES {
+                return Err(Error::Limit);
+            }
+            pending.rows.insert(row.key.clone(), (Arc::new(row), cost));
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self, commit: Commit, bytes: usize) -> Result<(), Error> {
+        if !self.matches(commit.pane_id, commit.run_id)
+            || commit.error.as_ref().is_some_and(|error| {
+                error.is_empty()
+                    || error.len() > 64
+                    || !error
+                        .bytes()
+                        .all(|value| value == b'_' || value.is_ascii_lowercase())
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        self.transaction(&commit.sequence, bytes)?;
+        let mut pending = self.pending.take().ok_or(Error::Invalid)?;
+        let mut retained_bytes = pending.header_bytes;
+        let mut rows = HashMap::with_capacity(pending.keys.len());
+        for key in pending.keys {
+            let (row, cost) = pending
+                .rows
+                .remove(&key)
+                .or_else(|| self.current.as_ref()?.rows.get(&key).cloned())
+                .ok_or(Error::Invalid)?;
+            if row.cells.len() != pending.header.cols {
+                return Err(Error::Invalid);
+            }
+            retained_bytes += cost;
+            rows.insert(key, (row, cost));
+        }
+        self.current = Some(Snapshot {
+            header: pending.header,
+            rows,
+            sequence: pending.sequence,
+            finished: commit.exit.is_some() || commit.error.is_some(),
+            failed: commit.error.is_some(),
+            retained_bytes,
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

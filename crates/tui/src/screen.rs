@@ -1,0 +1,175 @@
+//! Paint a committed projection into the outer terminal.
+use crate::projection::{Begin, Error, Row, Snapshot};
+use sodashitsu_terminal::render::{RenderColor, Shape, Style, Underline};
+use std::fmt::Write;
+
+const DRAW_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub struct Size {
+    pub columns: usize,
+    pub rows: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum CursorMode {
+    Terminal,
+    Cell,
+}
+
+pub fn paint(
+    snapshot: &Snapshot,
+    size: Size,
+    heading: &str,
+    cursor_mode: CursorMode,
+) -> Result<String, Error> {
+    if size.columns == 0 || size.rows == 0 {
+        return Err(Error::Invalid);
+    }
+    let mut output = String::new();
+    if matches!(cursor_mode, CursorMode::Terminal) {
+        output.push_str("\x1b[?25l");
+    }
+    output.push_str("\x1b[0m\x1b[2J");
+    position(&mut output, 0, 0);
+    output.extend(
+        heading
+            .chars()
+            .filter(|value| value.is_ascii_graphic() || *value == ' ')
+            .take(size.columns),
+    );
+
+    let header = &snapshot.header;
+    let buffer = snapshot.buffer();
+    let columns = size.columns.min(header.cols);
+    let height = size.rows.saturating_sub(1);
+    let viewport = &buffer.lines[buffer.history..];
+    let start = (buffer.cursor.1 + 1)
+        .saturating_sub(height)
+        .min(viewport.len());
+    let cursor = buffer.cursor;
+    let cursor = (header.cursor.visible
+        && header.cursor.shape != Shape::Hidden
+        && cursor.0.min(header.cols - 1) < columns
+        && (start..start + height).contains(&cursor.1))
+    .then(|| (cursor.0.min(header.cols - 1), cursor.1 - start));
+    for (y, key) in viewport[start..].iter().take(height).enumerate() {
+        position(&mut output, 0, y + 1);
+        let row = snapshot.row(key).ok_or(Error::Invalid)?;
+        let highlighted = match cursor_mode {
+            CursorMode::Cell => cursor
+                .filter(|(_, row_number)| *row_number == y)
+                .map(|(x, _)| x),
+            CursorMode::Terminal => None,
+        };
+        paint_row(&mut output, row, header, columns, highlighted);
+        if output.len() > DRAW_BYTES {
+            return Err(Error::Limit);
+        }
+    }
+    output.push_str("\x1b[0m");
+    if let (CursorMode::Terminal, Some((x, y))) = (cursor_mode, cursor) {
+        position(&mut output, x, y + 1);
+        output.push_str("\x1b[?25h");
+    }
+    Ok(output)
+}
+
+fn position(output: &mut String, x: usize, y: usize) {
+    let _ = write!(output, "\x1b[{};{}H", y + 1, x + 1);
+}
+
+fn paint_row(
+    output: &mut String,
+    row: &Row,
+    header: &Begin,
+    columns: usize,
+    cursor: Option<usize>,
+) {
+    let mut spans = row.styles.iter().peekable();
+    let mut style = row.styles[0].style;
+    let mut applied = None;
+    for (column, (width, text)) in row.columns().take(columns).enumerate() {
+        if let Some(span) = spans.next_if(|span| span.column == column) {
+            style = span.style;
+        }
+        if width == 0 {
+            continue;
+        }
+        let mut cell_style = style;
+        if cursor.is_some_and(|cursor_column| (column..column + width).contains(&cursor_column)) {
+            cell_style.inverse = !cell_style.inverse;
+            cell_style.hidden = false;
+        }
+        if applied != Some(cell_style) {
+            sgr(output, header, cell_style);
+            applied = Some(cell_style);
+        }
+        // Tabs in the projection are a single filled cell, not a control sequence.
+        if column + width > columns {
+            output.push(' ');
+        } else if let Some(combining) = text.strip_prefix('\t') {
+            output.push(' ');
+            output.push_str(combining);
+        } else {
+            output.push_str(text);
+        }
+    }
+}
+
+fn rgb(header: &Begin, color: RenderColor) -> [u8; 3] {
+    if let Some((_, value)) = header
+        .palette
+        .iter()
+        .find(|(candidate, _)| *candidate == color)
+    {
+        return *value;
+    }
+    let host = &header.host_palette;
+    let dim = |rgb: [u8; 3]| rgb.map(|channel| (u16::from(channel) * 66 / 100) as u8);
+    match color {
+        RenderColor::Indexed(index) => host.ansi[usize::from(index)],
+        RenderColor::Dim(index) => dim(host.ansi[usize::from(index)]),
+        RenderColor::Rgb(value) => value,
+        RenderColor::Foreground | RenderColor::BrightForeground => host.foreground,
+        RenderColor::DimForeground => dim(host.foreground),
+        RenderColor::Background => host.background,
+        RenderColor::Cursor => host.cursor,
+    }
+}
+
+fn sgr(output: &mut String, header: &Begin, style: Style) {
+    output.push_str("\x1b[0");
+    for (on, code) in [
+        (style.bold, ";1"),
+        (style.dim, ";2"),
+        (style.italic, ";3"),
+        (style.blink, ";5"),
+        (style.inverse, ";7"),
+        (style.hidden, ";8"),
+        (style.strikethrough, ";9"),
+        (style.overline, ";53"),
+    ] {
+        if on {
+            output.push_str(code);
+        }
+    }
+    match style.underline {
+        Underline::None => {}
+        Underline::Single => output.push_str(";4"),
+        Underline::Double => output.push_str(";4:2"),
+        Underline::Curly => output.push_str(";4:3"),
+        Underline::Dotted => output.push_str(";4:4"),
+        Underline::Dashed => output.push_str(";4:5"),
+    }
+    color(output, 38, rgb(header, style.foreground));
+    color(output, 48, rgb(header, style.background));
+    if let Some(underline) = style.underline_color {
+        color(output, 58, rgb(header, underline));
+    }
+    output.push('m');
+}
+
+fn color(output: &mut String, prefix: u8, [r, g, b]: [u8; 3]) {
+    let _ = write!(output, ";{prefix};2;{r};{g};{b}");
+}
