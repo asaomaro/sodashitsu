@@ -136,6 +136,7 @@ mod linux {
         });
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let paste = gtk::Button::with_label("画像を貼り付け");
+        paste.set_sensitive(window.display().type_().name() == "GdkX11Display");
         paste.set_focus_on_click(false);
         paste.set_can_focus(false);
         let paste_clipboard = Rc::downgrade(&clipboard);

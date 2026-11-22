@@ -88,6 +88,9 @@ def window(binary, url):
 class WebViewTrace(ManagementHandler):
     http_keep_alive = False
 
+    def local_response(self, start):
+        return self.server.local_http(start) if self.server.local_http else None
+
     def relay(self, local, upstream, websocket, requests, status_gate):
         closed = threading.Event() if websocket else None
         if closed is not None:
@@ -100,10 +103,11 @@ class WebViewTrace(ManagementHandler):
 
 
 @contextmanager
-def trace_browser(origin):
+def trace_browser(origin, local_http=None):
     with ManagementTap(origin) as tap:
         tap.RequestHandlerClass = WebViewTrace
         tap.browser_sockets = []
+        tap.local_http = local_http
         listener = threading.Thread(target=tap.serve_forever, daemon=True)
         listener.start()
         try:

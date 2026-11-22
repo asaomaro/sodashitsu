@@ -26,6 +26,34 @@ from smoke_terminal_input import BEGIN_PASTE, END_PASTE, INNER, create_pane, pay
 PASTE = "画像を貼り付け"
 
 
+def observe_result_events(url):
+    with urlopen(url, timeout=3) as response:
+        csp = response.headers["Content-Security-Policy"].encode()
+        index = response.read().replace(b"</head>", b'<script src="/clipboard-observer.js"></script></head>', 1)
+    script = b'''document.addEventListener('soda-native-clipboard-result', event => {
+  if (event.detail.data) fetch('/clipboard-observed');
+});
+fetch('/clipboard-observer-ready');'''
+    arrivals = []
+
+    def serve(start):
+        if start.startswith(b"GET / HTTP/"):
+            content = index
+            headers = b"Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: " + csp + b"\r\n"
+        elif start.startswith(b"GET /clipboard-observer.js HTTP/"):
+            content = script
+            headers = b"Content-Type: application/javascript\r\n"
+        elif start.startswith((b"GET /clipboard-observed HTTP/", b"GET /clipboard-observer-ready HTTP/")):
+            arrivals.append(start.split()[1])
+            content = headers = b""
+        else:
+            return None
+        return (b"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n" + headers
+                + f"Content-Length: {len(content)}\r\n\r\n".encode() + content)
+
+    return serve, arrivals
+
+
 def clipboard_probe(root):
     tools = root / "tools"
     tools.mkdir()
@@ -201,9 +229,10 @@ def release(active):
     gate.unlink()
 
 
-def stale_pty_images(screen, child, display, root, state, projects, tap, url, operator, target, other):
+def stale_pty_images(screen, child, display, root, state, projects, tap, url, operator, target, other, arrivals):
     existing = files(state)
     baseline = [received(project) for project in projects]
+    received_events = list(arrivals)
     start = len(tap.commands)
     first, second = projects
     visible_terminal_line(screen, child, "OTHER_READY")
@@ -232,6 +261,8 @@ def stale_pty_images(screen, child, display, root, state, projects, tap, url, op
                 return fresh_run
 
             fixture.until(new_run, timeout=1)
+            fixture.until(lambda: any(item.get("method") == "pane_ack" and
+                          item["params"]["run_id"] == fresh_run for item in tap.commands[start:]), timeout=1)
             release(active)
     finally:
         socket.socket.close()
@@ -259,10 +290,11 @@ def stale_pty_images(screen, child, display, root, state, projects, tap, url, op
         release(active)
     assert [received(first), received(second)] == baseline
     assert files(state) == existing
+    assert arrivals == received_events, "the actual Vue document observed stale native image bytes"
     observed = requests(tap, start)
     assert [payload(item) for item in observed] == [b"b", b"r", b"w"]
     assert [item["params"]["run_id"] for item in observed] == [other[1], fresh_run, fresh_run]
-    print("ok pending native image was discarded on pane selection, a new run, socket replacement and session logout", flush=True)
+    print("ok real Vue received no stale result bytes on pane selection, a freshly painted run, socket replacement or logout", flush=True)
 
 
 def document_generation(desktop, screen, root, display):
@@ -271,7 +303,10 @@ def document_generation(desktop, screen, root, display):
     page = '''<!doctype html><html><body>
 <h1>{title}</h1><input aria-label="Clipboard receiver" autofocus>
 <a href="/?fresh">Replace document</a><script>
-document.addEventListener('soda-native-clipboard-start', event => event.preventDefault());
+document.addEventListener('soda-native-clipboard-start', event => {{
+  document[Symbol.for('soda-native-clipboard-transfer')] = event.detail;
+  event.preventDefault();
+}});
 document.addEventListener('soda-native-clipboard-result', event => {{
   fetch('/received?' + location.search.slice(1) + '&valid=' + Boolean(event.detail.data));
 }});
@@ -314,7 +349,8 @@ def main(soda, desktop):
         for variable in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "WSL_INTEROP", "WSL_DISTRO_NAME", "WAYLAND_DISPLAY"):
             os.environ.pop(variable, None)
         os.environ.update(display)
-        os.environ.update({"GDK_BACKEND": "x11", "NO_AT_BRIDGE": "0", "PATH": clipboard_probe(root)})
+        os.environ.update({"GDK_BACKEND": "x11", "WAYLAND_DISPLAY": "unused-test-wayland",
+                           "NO_AT_BRIDGE": "0", "PATH": clipboard_probe(root)})
         screen = gui.Screen()
         project, second = root / "project-a", root / "project-b"
         for directory in (project, second):
@@ -330,18 +366,22 @@ def main(soda, desktop):
         _, url, token = stack.enter_context(fixture.server(state, env, project))
         operator = login(url, token)
         target = create_pane(url, operator, project, program)
-        tap = stack.enter_context(trace_browser(url))
+        observe, arrivals = observe_result_events(url)
+        tap = stack.enter_context(trace_browser(url, local_http=observe))
         with urlopen(url + "/assets/app.js", timeout=3) as frontend:
             assert b"soda-native-clipboard-start" in frontend.read(), "server does not embed the Vue receiver"
         with window(desktop, tap.url) as child:
             paste_image(screen, child)
             assert not (root / "clipboard-reads").exists()
             connect(screen, child, token, "INPUT_READY")
+            fixture.until(lambda: b"/clipboard-observer-ready" in arrivals)
             assert not reads(root), "the page loaded the native clipboard before an explicit paste"
             positive_images(screen, child, display, state, project, tap, target)
+            fixture.until(lambda: arrivals.count(b"/clipboard-observed") == 5)
             invalid_images(screen, child, display, root, state, project, tap)
+            fixture.until(lambda: arrivals.count(b"/clipboard-observed") == 6)
             other = split(url, operator, target[0], second, other_program)
-            stale_pty_images(screen, child, display, root, state, (project, second), tap, url, operator, target, other)
+            stale_pty_images(screen, child, display, root, state, (project, second), tap, url, operator, target, other, arrivals)
             close(screen, child)
         document_generation(desktop, screen, root, display)
 

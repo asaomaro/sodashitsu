@@ -2,7 +2,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::future::{Either, select};
 use gtk::glib;
 use serde_json::json;
-use sodashitsu_tui::clipboard::{Image, read_image};
+use sodashitsu_tui::clipboard::{Image, read_x11_image};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -51,9 +51,9 @@ impl Clipboard {
         let (answer, mut accepted) = mpsc::channel(1);
         let mut script = self.top_level_start();
         script.push_str(&format!(
-            "const id={}; if (document.activeElement?.dispatchEvent(new CustomEvent(\
-             'soda-native-clipboard-start', {{bubbles:true,cancelable:true,detail:id}})) !== false) return false; \
-             document[{DOCUMENT_TRANSFER}]=id; return true; }})()",
+            "const id={}; return document.activeElement?.dispatchEvent(new CustomEvent(\
+             'soda-native-clipboard-start', {{bubbles:true,cancelable:true,detail:id}})) === false && \
+             document[{DOCUMENT_TRANSFER}] === id; }})()",
             json!(id),
         ));
         if view
@@ -108,7 +108,10 @@ impl Clipboard {
                     .build()
                     .ok()
                     .and_then(|runtime| {
-                        runtime.block_on(read_image(&mut cancelled)).ok().flatten()
+                        runtime
+                            .block_on(read_x11_image(&mut cancelled))
+                            .ok()
+                            .flatten()
                     });
                 let _ = result.send(image);
             });

@@ -210,6 +210,9 @@ class ConfirmationGate:
 class ManagementHandler(socketserver.BaseRequestHandler):
     http_keep_alive = True
 
+    def local_response(self, start):
+        return None
+
     def handle(self):
         local = self.request
         origin = self.server.origin
@@ -225,6 +228,10 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                     assert len(request) < 16384
                 head, body = request.split(b"\r\n\r\n", 1)
                 start, *headers = head.split(b"\r\n")
+                response = self.local_response(start)
+                if response is not None:
+                    local.sendall(response)
+                    return
                 websocket = start.startswith(b"GET /api/v1/ws ")
                 status_gate = self.server.http_gate
                 if status_gate and start.startswith(status_gate.request):

@@ -6,6 +6,8 @@ export const clipboardImageBytes = 16 * 1024 * 1024;
 export const clipboardReplyBytes = 2 * pathBytes + 64;
 export const nativeClipboardStart = 'soda-native-clipboard-start';
 export const nativeClipboardResult = 'soda-native-clipboard-result';
+const nativeTransfer = Symbol.for('soda-native-clipboard-transfer');
+type ClipboardDocument = EventTarget & { [nativeTransfer]?: string };
 
 export interface ClipboardImageInput {
   read: (signal: AbortSignal) => Promise<Blob | null>;
@@ -96,13 +98,14 @@ export function nativeClipboardRequestId(value: unknown): string | null {
 }
 
 export function readNativeClipboardImage(
-  document: EventTarget,
+  document: ClipboardDocument,
   requestId: string,
   signal: AbortSignal,
 ): Promise<Blob | null> {
   if (signal.aborted) return Promise.resolve(null);
   return new Promise(resolve => {
     const finish = (value: Blob | null) => {
+      if (document[nativeTransfer] === requestId) delete document[nativeTransfer];
       document.removeEventListener(nativeClipboardResult, receive);
       signal.removeEventListener('abort', cancelled);
       resolve(value);
@@ -131,6 +134,7 @@ export function readNativeClipboardImage(
       }
       finish(new Blob([bytes], { type: mime }));
     };
+    document[nativeTransfer] = requestId;
     document.addEventListener(nativeClipboardResult, receive);
     signal.addEventListener('abort', cancelled, { once: true });
   });

@@ -31,13 +31,25 @@ enum Source {
 }
 
 pub async fn read_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
-    let Some(source) = local_source(|key| env::var_os(key)) else {
+    read_local_image(true, cancel).await
+}
+
+/// Read the X11 selection used by a window already known to be running on X11.
+pub async fn read_x11_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
+    read_local_image(false, cancel).await
+}
+
+async fn read_local_image(
+    allow_wayland: bool,
+    cancel: &mut Receiver<()>,
+) -> Result<Option<Image>, ReadError> {
+    let Some(source) = local_source(allow_wayland, |key| env::var_os(key)) else {
         return Ok(None);
     };
     read_selection(source, Instant::now() + READ_TIME, cancel).await
 }
 
-fn local_source(get: impl Fn(&str) -> Option<OsString>) -> Option<Source> {
+fn local_source(allow_wayland: bool, get: impl Fn(&str) -> Option<OsString>) -> Option<Source> {
     let set = |name| get(name).is_some_and(|value| !value.is_empty());
     if [
         "SSH_CONNECTION",
@@ -51,7 +63,7 @@ fn local_source(get: impl Fn(&str) -> Option<OsString>) -> Option<Source> {
     {
         return None;
     }
-    if set("WAYLAND_DISPLAY") {
+    if allow_wayland && set("WAYLAND_DISPLAY") {
         return Some(Source::Wayland);
     }
     get("DISPLAY")
@@ -233,24 +245,29 @@ mod tests {
             "WSL_DISTRO_NAME",
         ] {
             assert_eq!(
-                local_source(|name| ["DISPLAY", "WAYLAND_DISPLAY", key]
+                local_source(true, |name| ["DISPLAY", "WAYLAND_DISPLAY", key]
                     .contains(&name)
                     .then(|| OsString::from("1"))),
                 None
             );
         }
-        assert_eq!(local_source(|_| None), None);
+        assert_eq!(local_source(true, |_| None), None);
         assert_eq!(
-            local_source(|name| (name == "DISPLAY").then(|| OsString::from(":0"))),
+            local_source(true, |name| (name == "DISPLAY")
+                .then(|| OsString::from(":0"))),
             Some(Source::X11)
         );
+        let mixed = |name: &str| match name {
+            "DISPLAY" => Some(OsString::from(":0")),
+            "WAYLAND_DISPLAY" => Some(OsString::from("wayland-0")),
+            _ => None,
+        };
+        assert_eq!(local_source(true, mixed), Some(Source::Wayland));
+        assert_eq!(local_source(false, mixed), Some(Source::X11));
         assert_eq!(
-            local_source(|name| match name {
-                "DISPLAY" => Some(OsString::from(":0")),
-                "WAYLAND_DISPLAY" => Some(OsString::from("wayland-0")),
-                _ => None,
-            }),
-            Some(Source::Wayland)
+            local_source(false, |name| (name == "WAYLAND_DISPLAY")
+                .then(|| "wayland-0".into())),
+            None
         );
         for local in [":92.0", "unix:0", "unix/:20.1"] {
             assert!(local_display(local));
