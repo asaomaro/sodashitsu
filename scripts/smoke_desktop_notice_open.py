@@ -308,8 +308,7 @@ def main(soda, cli, desktop, companion):
         authorization_and_missing(screen, desktop, gui_env, url, token, target, root)
         sentinel = project / "still-running"
         output(terminal, target, f"echo alive > {shlex.quote(str(sentinel))}\n")
-        fixture.until(sentinel.exists)
-        assert sentinel.read_text() == "alive\n"
+        fixture.until(lambda: sentinel.is_file() and sentinel.read_text() == "alive\n")
 
 
 if __name__ == "__main__":

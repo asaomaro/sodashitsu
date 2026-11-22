@@ -210,8 +210,7 @@ def confirm_still_running(terminal, project, target):
     sentinel = project / "still-running"
     sentinel.unlink(missing_ok=True)
     output(terminal, target, f"echo alive > {shlex.quote(str(sentinel))}\n")
-    fixture.until(sentinel.exists)
-    assert sentinel.read_text() == "alive\n"
+    fixture.until(lambda: sentinel.is_file() and sentinel.read_text() == "alive\n")
 
 
 def replaced_run(screen, desktop, env, url, token, operator, target, fresh, terminal, home, project, cli):
