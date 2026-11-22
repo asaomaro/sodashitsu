@@ -539,6 +539,7 @@ impl StateFiles {
     pub(super) async fn save_summary_record(
         &self,
         record: &SummaryRecord,
+        verify_source: impl FnOnce(&Context) -> Result<()> + Send + 'static,
         admit: impl FnOnce(&Context) -> Result<()> + Send + 'static,
     ) -> Result<()> {
         use sodashitsu_persist::{Error as PersistError, Stage, atomic::CommitMode};
@@ -560,21 +561,20 @@ impl StateFiles {
                         bytes.as_bytes(),
                     )
                     .map_err(|_| Error::Persistence)?;
-                    let mut refused = None;
+                    let refused = std::cell::Cell::new(None);
+                    let rejected = |error| {
+                        refused.set(Some(error));
+                        PersistError::new(Kind::ConditionChanged, Stage::Commit)
+                    };
                     let report = write
                         .commit_with_final_check(
                             context,
                             None,
                             CommitMode::Replace,
-                            || Ok(()),
-                            || {
-                                admit(context).map_err(|error| {
-                                    refused = Some(error);
-                                    PersistError::new(Kind::ConditionChanged, Stage::Commit)
-                                })
-                            },
+                            || verify_source(context).map_err(rejected),
+                            || admit(context).map_err(rejected),
                         )
-                        .map_err(|_| refused.unwrap_or(Error::Persistence))?;
+                        .map_err(|_| refused.get().unwrap_or(Error::Persistence))?;
                     if !report.replaced || report.cleanup_incomplete {
                         return Err(Error::Persistence);
                     }

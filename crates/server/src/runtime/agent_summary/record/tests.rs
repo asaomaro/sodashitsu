@@ -80,7 +80,7 @@ async fn summary_cache_preserves_the_old_record_when_before_replace_io_or_admiss
             .is_none()
     );
     files
-        .save_summary_record(&original, |_| Ok(()))
+        .save_summary_record(&original, |_| Ok(()), |_| Ok(()))
         .await
         .unwrap();
     let file = fixture.root.join("state").join(original.key.filename());
@@ -90,17 +90,21 @@ async fn summary_cache_preserves_the_old_record_when_before_replace_io_or_admiss
     let not_there = fixture.root.join("missing-conversation.jsonl");
     assert_eq!(
         files
-            .save_summary_record(&candidate, move |_| {
-                std::fs::read(&not_there).map_err(|_| Error::Persistence)?;
-                Ok(())
-            })
+            .save_summary_record(
+                &candidate,
+                move |_| {
+                    std::fs::read(&not_there).map_err(|_| Error::Persistence)?;
+                    Ok(())
+                },
+                |_| Ok(()),
+            )
             .await,
         Err(Error::Persistence)
     );
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert_eq!(
         files
-            .save_summary_record(&candidate, |_| Err(Error::Unauthorized))
+            .save_summary_record(&candidate, |_| Ok(()), |_| Err(Error::Unauthorized))
             .await,
         Err(Error::Unauthorized)
     );
@@ -113,7 +117,7 @@ async fn summary_cache_preserves_the_old_record_when_before_replace_io_or_admiss
     );
 
     files
-        .save_summary_record(&candidate, |_| Ok(()))
+        .save_summary_record(&candidate, |_| Ok(()), |_| Ok(()))
         .await
         .unwrap();
     assert_eq!(
@@ -133,14 +137,16 @@ async fn summary_cache_reports_unknown_when_the_replacement_already_happened() {
     let files = &fixture.server.shared.files;
     let original = sample();
     files
-        .save_summary_record(&original, |_| Ok(()))
+        .save_summary_record(&original, |_| Ok(()), |_| Ok(()))
         .await
         .unwrap();
     let mut candidate = original.clone();
     candidate.text = "新しい確定済みの記録".to_owned();
     files.fail_next_summary_after_replace();
     assert_eq!(
-        files.save_summary_record(&candidate, |_| Ok(())).await,
+        files
+            .save_summary_record(&candidate, |_| Ok(()), |_| Ok(()))
+            .await,
         Err(Error::OutcomeUnknown)
     );
     assert_eq!(
@@ -197,7 +203,10 @@ async fn summary_cache_staging_io_failure_preserves_previous_bytes() {
             Ok(())
         }
     };
-    files.save_summary_record(&original, admit()).await.unwrap();
+    files
+        .save_summary_record(&original, |_| Ok(()), admit())
+        .await
+        .unwrap();
     let path = fixture.root.join("state").join(original.key.filename());
     let before = std::fs::read(&path).unwrap();
     let mut large = original.clone();
@@ -213,7 +222,7 @@ async fn summary_cache_staging_io_failure_preserves_previous_bytes() {
         },
     )
     .unwrap();
-    let result = files.save_summary_record(&large, admit()).await;
+    let result = files.save_summary_record(&large, |_| Ok(()), admit()).await;
     setrlimit(Resource::Fsize, original_limit).unwrap();
     assert_eq!(result, Err(Error::Persistence));
     assert_eq!(admissions.load(std::sync::atomic::Ordering::Relaxed), 1);

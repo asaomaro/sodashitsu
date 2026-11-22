@@ -58,6 +58,8 @@ async fn summary_reads_verified_real_claude_and_codex_files_and_carries_the_curs
             let input = sources
                 .summary_input(context, engine, &session, None)?
                 .unwrap();
+            assert_eq!(input.engine, engine);
+            assert!(input.session_id == session);
             assert!(!input.remaining() && !input.history_incomplete);
             assert_eq!(input.start.offset(), 0);
             assert_eq!(input.end.offset(), fs::metadata(&file).unwrap().len());
@@ -79,6 +81,8 @@ async fn summary_reads_verified_real_claude_and_codex_files_and_carries_the_curs
             let empty = sources
                 .summary_input(context, engine, &session, Some(&input.end))?
                 .unwrap();
+            assert_eq!(empty.engine, engine);
+            assert!(empty.session_id == session);
             assert_eq!(empty.start, input.end);
             assert_eq!(empty.end.offset(), input.end.offset() + 3);
             assert!(empty.messages.is_empty() && !empty.remaining() && !empty.history_incomplete);
@@ -93,6 +97,8 @@ async fn summary_reads_verified_real_claude_and_codex_files_and_carries_the_curs
             let unfinished = sources
                 .summary_input(context, engine, &session, Some(&empty.end))?
                 .unwrap();
+            assert_eq!(unfinished.engine, engine);
+            assert!(unfinished.session_id == session);
             assert_eq!(unfinished.end, empty.end);
             assert!(unfinished.remaining() && !unfinished.history_incomplete);
             append.write_all(b"\n").unwrap();

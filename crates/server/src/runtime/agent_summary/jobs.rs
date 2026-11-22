@@ -384,6 +384,9 @@ impl Job {
                     .await
                     .map_err(failure)?;
                 let snapshot = snapshot.ok_or(Error::NotFound)?;
+                if snapshot.engine != key.engine || snapshot.session_id != key.session {
+                    return Err(Error::Conflict);
+                }
                 authority.publish(|| ())?;
                 let previous = cached.filter(|record| record.cursor == snapshot.start);
                 if snapshot.blocked_by_record {
@@ -468,31 +471,41 @@ impl Job {
         let service = self.reservation.service.clone();
         self.shared
             .files
-            .save_summary_record(&record, {
-                let authority = authority.clone();
-                let waiting = waiting.clone();
-                move |context| {
+            .save_summary_record(
+                &record,
+                {
                     #[cfg(test)]
-                    if let Some(pause) = service.take_pause(Point::BeforeSave) {
-                        wait_for_test(pause)?;
-                    }
-                    sources
-                        .verify_summary_cursor(context, key.engine, &key.session, &cursor)
-                        .map_err(|_| Error::Conflict)?
-                        .filter(|size| *size >= original_size)
-                        .ok_or(Error::Conflict)?;
-                    authority.publish(|| {
+                    let service = service.clone();
+                    move |context| {
                         #[cfg(test)]
-                        if let Some(pause) = service.take_pause(Point::CommitAdmission) {
+                        if let Some(pause) = service.take_pause(Point::BeforeSave) {
                             wait_for_test(pause)?;
                         }
-                        if waiting.has_changed().is_err() {
-                            return Err(Error::Closed);
-                        }
+                        sources
+                            .verify_summary_cursor(context, key.engine, &key.session, &cursor)
+                            .map_err(|_| Error::Conflict)?
+                            .filter(|size| *size >= original_size)
+                            .ok_or(Error::Conflict)?;
                         Ok(())
-                    })?
-                }
-            })
+                    }
+                },
+                {
+                    let authority = authority.clone();
+                    let waiting = waiting.clone();
+                    move |_| {
+                        authority.publish(|| {
+                            #[cfg(test)]
+                            if let Some(pause) = service.take_pause(Point::CommitAdmission) {
+                                wait_for_test(pause)?;
+                            }
+                            if waiting.has_changed().is_err() {
+                                return Err(Error::Closed);
+                            }
+                            Ok(())
+                        })?
+                    }
+                },
+            )
             .await?;
         #[cfg(test)]
         if let Some(pause) = self.reservation.service.take_pause(Point::BeforeResult) {

@@ -13,6 +13,8 @@ const PAGES: usize = 50;
 const TEXT_UNITS: usize = 100_000;
 
 pub struct SummaryInput {
+    pub engine: Engine,
+    pub session_id: SessionId,
     pub start: Cursor,
     pub end: Cursor,
     pub observed_size: u64,
@@ -104,6 +106,8 @@ impl Sources {
                     return Err(Error::new(Kind::IdentityChanged, Stage::Read));
                 }
                 Ok(SummaryInput {
+                    engine,
+                    session_id: session.clone(),
                     start,
                     end,
                     observed_size,

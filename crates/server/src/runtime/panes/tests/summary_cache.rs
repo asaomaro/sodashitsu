@@ -603,3 +603,39 @@ async fn summary_cache_shared_read_capacity_after_replacement_returns_unknown_ou
     drop(lease);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn summary_cache_state_directory_replaced_during_source_check_rejects_commit() {
+    use crate::runtime::agent_summary::Point;
+    use std::{os::unix::fs::DirBuilderExt, time::Duration};
+    const WAIT: Duration = Duration::from_secs(3);
+    let (f, source, lease, target) = fixture().await;
+    let old = generate(plan(&f, &lease, target, Mode::Update(settings())).await)
+        .complete("元の要約".to_owned())
+        .await
+        .unwrap();
+    let filename = old.record.key.filename();
+    let directory = &f.config.state_dir;
+    let original = fs::read(directory.join(&filename)).unwrap();
+    append(&source, &row("user", "追記"));
+    let input = generate(plan(&f, &lease, target, Mode::Update(settings())).await);
+    let (reached, release) = f.server.shared.agent_summaries.pause(Point::BeforeSave);
+    let work = tokio::spawn(input.complete("新しい要約".to_owned()));
+    tokio::time::timeout(WAIT, reached).await.unwrap().unwrap();
+
+    let moved = directory.with_extension("moved");
+    fs::rename(directory, &moved).unwrap();
+    fs::DirBuilder::new().mode(0o700).create(directory).unwrap();
+    release.send(()).unwrap();
+    let outcome = tokio::time::timeout(WAIT, work).await.unwrap().unwrap();
+    let moved_bytes = fs::read(moved.join(&filename)).unwrap();
+    let new_has_record = directory.join(&filename).exists();
+    fs::remove_dir(directory).unwrap();
+    fs::rename(&moved, directory).unwrap();
+
+    assert!(matches!(outcome, Err(Error::Persistence)));
+    assert_eq!(moved_bytes, original);
+    assert!(!new_has_record);
+    drop(lease);
+    f.finish().await;
+}
