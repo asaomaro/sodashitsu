@@ -141,7 +141,15 @@ impl Probe {
         if Instant::now() >= expires {
             return Err(Error::Unavailable);
         }
-        let task = tokio::spawn(serve(listener, access.clone()));
+        let task = tokio::spawn(serve(
+            listener,
+            access.clone(),
+            #[cfg(any(test, feature = "test-support"))]
+            super::gateway::PAUSE_LISTENER_SHUTDOWN
+                .try_with(|pause| pause.take())
+                .ok()
+                .flatten(),
+        ));
         Ok(Self {
             access,
             task: Some(task),
@@ -298,7 +306,11 @@ impl Access {
     }
 }
 
-async fn serve(listener: TcpListener, access: Arc<Access>) {
+async fn serve(
+    listener: TcpListener,
+    access: Arc<Access>,
+    #[cfg(any(test, feature = "test-support"))] pause: Option<super::gateway::ListenerPause>,
+) {
     let mut stopped = access.stop.subscribe();
     let mut clients = JoinSet::new();
     loop {
@@ -342,6 +354,11 @@ async fn serve(listener: TcpListener, access: Arc<Access>) {
         });
     }
     access.revoke();
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(pause) = pause {
+        let _ = pause.reached.send(());
+        let _ = pause.release.await;
+    }
     drop(listener);
     clients.shutdown().await;
 }

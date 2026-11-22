@@ -273,6 +273,20 @@ async fn preview_remote_channel_uses_exact_realm_and_bound_view_then_closes_on_r
         let mut stale = channel(&pin, &caller, &origin, Some("helper-v1")).await;
         rejected(
             call(&mut stale, "preview_helper_select", selection.value()).await,
+            managed::BINDING_RETIRED,
+        );
+        let mut unknown = channel(&pin, &caller, &origin, Some("inspect-v1")).await;
+        rejected(
+            call(
+                &mut unknown,
+                "preview_helper_select",
+                managed::Select {
+                    viewer_id: id(),
+                    ..selection
+                }
+                .value(),
+            )
+            .await,
             "preview_not_found",
         );
         link.stop();
@@ -523,6 +537,86 @@ async fn preview_remote_controller_uses_one_current_scope_until_b_unwatches() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn preview_remote_controller_retires_a_direct_binding() {
     direct_retirement(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_remote_controller_retires_the_exact_binding_before_first_use() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let caller = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let pin = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let mut normal = channel(&pin, &caller, &a.server.url(), None).await;
+    let (mut controller, _) = screen(&a, &caller).await;
+    for method in ["preview_helper_probe", "preview_helper_start"] {
+        let view = id();
+        let remote = json!({
+            "machine_id":pin.machine(),"scope_id":pin.id(),
+            "connection_id":pin.connection(),"view_id":view,
+        });
+        let request = json!({"remote":remote});
+        let binding = call(&mut controller, "preview_helper_bind", request.clone()).await["result"]
+            ["binding"]
+            .clone();
+        let mut watch = json!({
+            "workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run,
+            "view_id":view,
+        });
+        let mut adoption = watch.clone();
+        adoption["binding"] = binding.clone();
+        let watched = call(&mut normal, "preview_watch", adoption.clone()).await;
+        let viewer = &watched["result"]["viewer_id"];
+        watch["expected_viewer"] = viewer.clone();
+        assert_eq!(
+            call(&mut normal, "preview_unwatch", watch).await["result"]["removed"],
+            true
+        );
+
+        rejected(
+            call(
+                &mut controller,
+                method,
+                json!({"remote":remote,"viewer_id":id()}),
+            )
+            .await,
+            "preview_not_found",
+        );
+        assert_eq!(
+            call(&mut controller, "preview_helper_bind", request.clone()).await["result"]["binding"],
+            binding,
+        );
+        rejected(
+            call(
+                &mut controller,
+                method,
+                json!({"remote":remote,"viewer_id":viewer}),
+            )
+            .await,
+            "preview_changed",
+        );
+        let renewed =
+            call(&mut controller, "preview_helper_bind", request).await["result"]["binding"]
+                .clone();
+        assert!(renewed.is_string());
+        assert_ne!(renewed, binding);
+        adoption["binding"] = renewed;
+        let renewed = call(&mut normal, "preview_watch", adoption).await;
+        assert!(renewed["result"]["viewer_id"].is_string(), "{renewed}");
+        assert_ne!(renewed["result"]["viewer_id"], *viewer);
+    }
+    link.stop();
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -788,6 +882,165 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
         call(&mut normal, "ping", Value::Null).await["result"],
         json!({"pong":true})
     );
+    link.stop();
+    let _ = wire.wait().await;
+    a.finish().await;
+    b.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn preview_remote_controller_shares_real_probe_capacity_through_listener_retirement() {
+    let a = AgentHttpFixture::new().await;
+    let b = AgentHttpFixture::new().await;
+    let caller = caller(&a);
+    let (link, mut wire) = attach(&b).await;
+    let pin = a
+        .server
+        .shared
+        .machines
+        .get()
+        .unwrap()
+        .scopes
+        .open(&caller, &Epoch::new(id()).unwrap(), link.clone())
+        .await
+        .unwrap();
+    let mut normal = channel(&pin, &caller, &a.server.url(), None).await;
+    let local = || {
+        json!({
+            "workspace_id":a.workspace,"pane_id":a.pane,"run_id":a.run,"view_id":id(),
+        })
+    };
+    let mut controllers = Vec::new();
+    let mut held = None;
+    for index in 0..16 {
+        let (mut controller, _) = screen(&a, &caller).await;
+        let own = call(&mut controller, "preview_watch", local()).await;
+        let local_probe = call(
+            &mut controller,
+            "preview_helper_probe",
+            json!({"viewer_id":own["result"]["viewer_id"]}),
+        )
+        .await;
+        assert!(local_probe["result"]["origin"].is_string(), "{local_probe}");
+        if index == 15 {
+            // This physical link has sixteen channels and the B display
+            // uses one. The final controller therefore contributes two
+            // local probes, so the shared limit can be reached.
+            let own = call(&mut controller, "preview_watch", local()).await;
+            let local_probe = call(
+                &mut controller,
+                "preview_helper_probe",
+                json!({"viewer_id":own["result"]["viewer_id"]}),
+            )
+            .await;
+            assert!(local_probe["result"]["origin"].is_string(), "{local_probe}");
+            controllers.push(controller);
+            break;
+        }
+
+        let remote = json!({
+            "machine_id":pin.machine(),"scope_id":pin.id(),
+            "connection_id":pin.connection(),"view_id":id(),
+        });
+        let binding = call(
+            &mut controller,
+            "preview_helper_bind",
+            json!({"remote":remote}),
+        )
+        .await;
+        let watch = json!({
+            "workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run,
+            "view_id":remote["view_id"],
+        });
+        let mut adoption = watch.clone();
+        adoption["binding"] = binding["result"]["binding"].clone();
+        let watched = call(&mut normal, "preview_watch", adoption).await;
+        let viewer: Uuid = watched["result"]["viewer_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("watch: {watched}"))
+            .parse()
+            .unwrap();
+        let retiring = (index == 0).then(|| {
+            let (reached, observed) = tokio::sync::oneshot::channel();
+            let (release, resume) = tokio::sync::oneshot::channel();
+            a.server.shared.preview_controller.pause_probe_listener(
+                viewer,
+                sodashitsu_preview_helper::test_support::ListenerPause {
+                    reached,
+                    release: resume,
+                },
+            );
+            (observed, release)
+        });
+        let probed = call(
+            &mut controller,
+            "preview_helper_probe",
+            json!({"remote":remote,"viewer_id":viewer}),
+        )
+        .await;
+        let origin = probed["result"]["origin"]
+            .as_str()
+            .unwrap_or_else(|| panic!("probe: {probed}"));
+        if let Some((observed, release)) = retiring {
+            let port: u16 = origin.rsplit_once(':').unwrap().1.parse().unwrap();
+            let mut end = watch;
+            end["expected_viewer"] = json!(viewer);
+            let extra = call(&mut controller, "preview_watch", local()).await;
+            let third = json!({"viewer_id":extra["result"]["viewer_id"]});
+            rejected(
+                call(&mut controller, "preview_helper_probe", third.clone()).await,
+                "capacity",
+            );
+            held = Some((end, observed, release, port, third));
+        }
+        controllers.push(controller);
+    }
+
+    let (mut another, _) = screen(&a, &caller).await;
+    let extra = call(&mut another, "preview_watch", local()).await;
+    let thirty_third = json!({"viewer_id":extra["result"]["viewer_id"]});
+    rejected(
+        call(&mut another, "preview_helper_probe", thirty_third.clone()).await,
+        "capacity",
+    );
+    let (end, observed, release, port, third) = held.unwrap();
+    assert_eq!(
+        call(&mut normal, "preview_unwatch", end).await["result"]["removed"],
+        true
+    );
+    tokio::time::timeout(WAIT, observed).await.unwrap().unwrap();
+    let address = (std::net::Ipv4Addr::LOCALHOST, port);
+    assert!(tokio::net::TcpStream::connect(address).await.is_ok());
+    rejected(
+        call(&mut another, "preview_helper_probe", thirty_third.clone()).await,
+        "capacity",
+    );
+    rejected(
+        call(&mut controllers[0], "preview_helper_probe", third).await,
+        "capacity",
+    );
+    release.send(()).unwrap();
+    let available = tokio::time::timeout(WAIT, async {
+        loop {
+            let probed = call(&mut another, "preview_helper_probe", thirty_third.clone()).await;
+            if probed["error"]["code"] != "capacity" {
+                break probed;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(available["result"]["origin"].is_string(), "{available}");
+    assert_eq!(
+        tokio::net::TcpStream::connect(address)
+            .await
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    drop(controllers);
+    drop(another);
     link.stop();
     let _ = wire.wait().await;
     a.finish().await;

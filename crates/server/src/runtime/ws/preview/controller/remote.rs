@@ -87,21 +87,13 @@ impl Issued {
     ) -> Result<T> {
         self.pin
             .with_controller_scope(&self.caller, &self.owner, || {
-                peer.with_incoming(|| {
-                    if Instant::now() >= self.pin.expires_at() {
-                        return Err(Failure::Cancelled);
-                    }
-                    self.publish_current(send)
-                })
+                peer.with_incoming(|| self.publish_current(send))
             })
             .ok_or(Failure::Changed)?
     }
 
     fn publish_current<T>(&self, send: impl FnOnce() -> Result<T>) -> Result<T> {
-        if !self.adoption.borrow().current() {
-            return Err(Failure::Cancelled);
-        }
-        self.grant.while_open(send).ok_or(Failure::Cancelled)?
+        publish_when_current(&self.grant, &self.adoption, self.pin.expires_at(), send)
     }
 
     pub(super) async fn ended(&self) {
@@ -178,6 +170,10 @@ impl Issued {
             result = peer.select(selection, origin) => result.map_err(agents::runtime),
         };
         let result = result.and_then(|description| {
+            let Some(description) = description else {
+                self.grant.close();
+                return Err(Failure::Changed);
+            };
             self.publish(|| {
                 allowed(self.adoption.borrow().viewer)?;
                 self.adoption.send_modify(|adopted| {
@@ -195,6 +191,50 @@ impl Issued {
             }
         }
     }
+}
+
+fn publish_when_current<T>(
+    grant: &RunSendGate,
+    adoption: &watch::Sender<Adoption>,
+    deadline: Instant,
+    send: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let _grant = grant.lock_open().ok_or(Failure::Cancelled)?;
+    if Instant::now() >= deadline || !adoption.borrow().current() {
+        return Err(Failure::Cancelled);
+    }
+    send()
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn preview_remote_binding_rejects_publication_at_the_issuance_deadline() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let grant = RunSendGate::default();
+    let deadline = Instant::now() + LIFETIME;
+    let adoption = watch::channel(Adoption {
+        viewer: None,
+        observers: 0,
+        idle_until: deadline,
+    })
+    .0;
+    let called = AtomicBool::new(false);
+    let send = || {
+        called.store(true, Ordering::Relaxed);
+        Ok(())
+    };
+    assert_eq!(
+        publish_when_current(&grant, &adoption, deadline + LIFETIME, send),
+        Ok(())
+    );
+    called.store(false, Ordering::Relaxed);
+    tokio::time::advance(LIFETIME).await;
+    assert_eq!(
+        publish_when_current(&grant, &adoption, deadline + LIFETIME, send),
+        Err(Failure::Cancelled),
+    );
+    assert!(!called.load(Ordering::Relaxed));
 }
 
 impl Bindings {

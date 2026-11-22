@@ -78,7 +78,17 @@ async fn run(
             origin,
         });
     let viewer = match tokio::time::timeout_at(deadline.into(), qualification).await {
-        Ok(Ok(viewer)) => viewer,
+        Ok(Ok(Some(viewer))) => viewer,
+        Ok(Ok(None)) => {
+            return json_send(
+                socket,
+                shared,
+                lease,
+                &json!({"id":request.id, "error":{"code":managed::BINDING_RETIRED}}),
+                SMALL,
+            )
+            .await;
+        }
         Ok(Err(failure)) => return reject(request.id, failure, socket, shared, lease).await,
         Err(_) => return Err(()),
     };

@@ -296,7 +296,7 @@ enum Job {
     #[cfg(target_os = "linux")]
     ManagedRemotePreviewViewer(
         preview::RemoteViewerRequest,
-        oneshot::Sender<super::agents::Result<ManagedPreviewViewer>>,
+        oneshot::Sender<super::agents::Result<Option<ManagedPreviewViewer>>>,
     ),
     #[cfg(target_os = "linux")]
     PreviewHelper(PreviewHelperJob, oneshot::Sender<preview::HelperResult>),
@@ -645,7 +645,7 @@ impl Hub {
     pub(super) async fn managed_remote_preview_viewer(
         &self,
         request: preview::RemoteViewerRequest,
-    ) -> super::agents::Result<ManagedPreviewViewer> {
+    ) -> super::agents::Result<Option<ManagedPreviewViewer>> {
         use super::agents::Failure;
         let (reply, receive) = oneshot::channel();
         self.send

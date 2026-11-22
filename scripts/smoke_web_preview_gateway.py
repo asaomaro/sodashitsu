@@ -853,6 +853,23 @@ def loopback_proof(locator):
         client.close()
 
 
+def verify_retired_preview_binding(owner, display, target, remote):
+    retired = dict(remote, view_id=str(uuid4()))
+    request = {"remote": retired}
+    binding = call(owner, "preview_helper_bind", request)["binding"]
+    watching = dict(target, view_id=retired["view_id"])
+    former = call(display, "preview_watch", dict(watching, binding=binding))["viewer_id"]
+    assert call(display, "preview_unwatch", dict(watching, expected_viewer=former))["removed"]
+    call(owner, "preview_helper_start", dict(request, viewer_id=str(uuid4())), error="preview_not_found")
+    assert call(owner, "preview_helper_bind", request)["binding"] == binding
+    call(owner, "preview_helper_start", dict(request, viewer_id=former), error="preview_changed")
+    replacement = call(owner, "preview_helper_bind", request)["binding"]
+    assert replacement != binding
+    renewed = call(display, "preview_watch", dict(watching, binding=replacement))["viewer_id"]
+    assert renewed != former
+    assert call(display, "preview_unwatch", dict(watching, expected_viewer=renewed))["removed"]
+
+
 def children_of(pid):
     tasks = Path(f"/proc/{pid}/task")
     return {
@@ -1082,6 +1099,7 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
                 "machine_id": machine, "scope_id": scope_b["scope_id"],
                 "connection_id": scope_b["connection_id"], "view_id": browser_view,
             }
+            verify_retired_preview_binding(owner_b, viewer_b, b_target, remote)
             watch_b["binding"] = call(owner_b, "preview_helper_bind", {"remote": remote})["binding"]
         view_b = call(viewer_b, "preview_watch", watch_b)["viewer_id"]
         if managed_remote:

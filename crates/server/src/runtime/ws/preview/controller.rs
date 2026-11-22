@@ -99,6 +99,8 @@ pub(in crate::runtime) struct Controller {
     retirement: Mutex<HashMap<Uuid, RemotePause>>,
     #[cfg(test)]
     remote_attach: Mutex<HashMap<Uuid, RemotePause>>,
+    #[cfg(test)]
+    probe_listeners: Mutex<HashMap<Uuid, sodashitsu_preview_helper::test_support::ListenerPause>>,
 }
 
 #[cfg(test)]
@@ -382,6 +384,15 @@ impl Controller {
         self.pauses.lock().unwrap().insert(viewer, pause);
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_probe_listener(
+        &self,
+        viewer: Uuid,
+        pause: sodashitsu_preview_helper::test_support::ListenerPause,
+    ) {
+        self.probe_listeners.lock().unwrap().insert(viewer, pause);
+    }
+
     pub(in crate::runtime) async fn probe(
         self: &Arc<Self>,
         viewer: Uuid,
@@ -488,18 +499,25 @@ impl Controller {
                 });
             }
         });
+        let listening = Probe::listen_with_fence(slot.binding.clone(), slot.expires, fence);
+        #[cfg(test)]
+        let listening = sodashitsu_preview_helper::test_support::with_listener_pause(
+            self.probe_listeners.lock().unwrap().remove(&key.viewer),
+            listening,
+        );
         let opened = tokio::select! {
             biased;
             _ = slot.task.live.ended() => Err(Failure::Cancelled),
             _ = view.ended() => Err(Failure::Cancelled),
             _ = remote_ended(&mut channel) => Err(Failure::Cancelled),
-            opened = Probe::listen_with_fence(slot.binding.clone(), slot.expires, fence) =>
+            opened = listening =>
                 opened.map_err(|error| match error {
                     HelperError::InvalidInput(_) => Failure::Invalid,
                     HelperError::Unavailable => Failure::Cancelled,
                     _ => Failure::Internal,
                 }),
         };
+        let mut lost_peer = false;
         match opened {
             Err(error) => slot.task.failed(error),
             Ok(mut probe) => {
@@ -518,11 +536,7 @@ impl Controller {
                 });
                 if published.is_ok() {
                     tokio::select! { biased;
-                        _ = remote_ended(&mut channel) => {
-                            if let ProbeView::Remote(remote) = &view {
-                                remote.binding.grant.close();
-                            }
-                        }
+                        _ = remote_ended(&mut channel) => lost_peer = true,
                         _ = slot.task.live.ended() => {}
                         _ = view.ended() => {}
                         _ = probe.wait() => {}
@@ -534,6 +548,9 @@ impl Controller {
         }
         if let Some((channel, _observed)) = channel {
             channel.close().await;
+        }
+        if lost_peer && let ProbeView::Remote(remote) = &view {
+            self.recheck_remote_display(remote).await;
         }
         if let Ok(mut slots) = self.slots.lock() {
             remove(&mut slots.probes, key, &slot);
@@ -766,7 +783,7 @@ impl Controller {
     async fn recheck_remote_display(&self, view: &RemoteDisplay) {
         // An expired helper lease need not remove the browser's viewing
         // permission. Ask the same target realm before retiring the binding.
-        match view
+        if let Ok((channel, _, _observation)) = view
             .binding
             .connect(
                 view.view,
@@ -777,9 +794,7 @@ impl Controller {
             )
             .await
         {
-            Ok((channel, _, _observation)) => channel.close().await,
-            Err(Failure::NotFound | Failure::Changed) => view.binding.grant.close(),
-            Err(_) => {}
+            channel.close().await;
         }
     }
 

@@ -13,7 +13,7 @@ use crate::runtime::{
 };
 use sodashitsu_machines::control::ChannelKind;
 use sodashitsu_management_client::{Method, Socket};
-use sodashitsu_protocol::web_preview::managed::{Description, Select};
+use sodashitsu_protocol::web_preview::managed::{BINDING_RETIRED, Description, Select};
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::time::Instant;
 use tokio_tungstenite::{client_async_with_config, tungstenite::protocol::WebSocketConfig};
@@ -140,30 +140,32 @@ impl Channel {
         &mut self,
         selection: Select,
         origin: &PreviewOrigin,
-    ) -> Result<Description> {
+    ) -> Result<Option<Description>> {
         let rpc = self.socket.as_mut().ok_or(Error::Closed)?;
-        let reply = rpc
+        let reply = match rpc
             .call(
                 Method::PreviewSelect,
                 selection.value(),
                 Instant::now() + HANDSHAKE,
             )
             .await
-            .map_err(|error| match error {
-                sodashitsu_management_client::CallError::Rejected(code) => match code.as_str() {
-                    "preview_not_found" => Error::NotFound,
-                    "preview_changed" => Error::Conflict,
-                    "capacity" => Error::Busy,
-                    "authentication_required" => Error::Unauthorized,
-                    _ => Error::Unavailable,
-                },
-                _ => Error::Unavailable,
-            })?;
+        {
+            Ok(reply) => reply,
+            Err(sodashitsu_management_client::CallError::Rejected(code)) => match code.as_str() {
+                BINDING_RETIRED => return Ok(None),
+                "preview_not_found" => return Err(Error::NotFound),
+                "preview_changed" => return Err(Error::Conflict),
+                "capacity" => return Err(Error::Busy),
+                "authentication_required" => return Err(Error::Unauthorized),
+                _ => return Err(Error::Unavailable),
+            },
+            Err(_) => return Err(Error::Unavailable),
+        };
         let description = Description::parse(reply).map_err(|_| Error::Unavailable)?;
         if description.viewer_id != selection.viewer_id || description.origin != origin.as_str() {
             return Err(Error::Conflict);
         }
-        Ok(description)
+        Ok(Some(description))
     }
 
     pub(in crate::runtime) fn rpc(&mut self) -> Result<Rpc> {

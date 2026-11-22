@@ -313,9 +313,18 @@ impl Registry {
         {
             return Err(Failure::NotFound);
         }
-        let realm = owner.connection.actor.clone();
+        let adoption_owner = owner
+            .connection
+            .actor
+            .clone()
+            .zip(owner.origin.clone())
+            .map(|(realm, origin)| viewers::AdoptionOwner {
+                realm,
+                origin,
+                connection: owner.connection.grant.clone(),
+            });
         self.viewers
-            .apply_with_realm(Instant::now(), owner_id, owner, request, realm.as_ref())
+            .apply_with_realm(Instant::now(), owner_id, owner, request, adoption_owner)
             .map(Reply::Viewer)
     }
 
@@ -354,11 +363,22 @@ impl Registry {
     pub(super) fn managed_remote_viewer(
         &self,
         request: RemoteViewerRequest,
-    ) -> agents::Result<ManagedViewer> {
-        let (target, viewer, viewing) = self
-            .viewers
-            .managed_owner(&request.select, Instant::now())
-            .ok_or(agents::Failure::NotFound)?;
+    ) -> agents::Result<Option<ManagedViewer>> {
+        let now = Instant::now();
+        let Some((target, viewer, viewing)) = self.viewers.managed_owner(&request.select, now)
+        else {
+            return if self.viewers.adopted_before(
+                &request.select,
+                &request.actor,
+                &request.connection,
+                &request.origin,
+                now,
+            ) {
+                Ok(None)
+            } else {
+                Err(agents::Failure::NotFound)
+            };
+        };
         let origin = viewer.origin.as_ref().ok_or(agents::Failure::NotFound)?;
         if origin != &request.origin
             || viewer.connection.grant.id() == request.connection.id()
@@ -379,14 +399,14 @@ impl Registry {
             .scope
             .publish_preview_pair(&viewer.connection, &caller, || {
                 let _viewing = viewing.lock_current().ok_or(agents::Failure::NotFound)?;
-                Ok(ManagedViewer {
+                Ok(Some(ManagedViewer {
                     id: request.select.viewer_id,
                     target,
                     origin: origin.clone(),
                     owner: viewer.connection.clone(),
                     scope: viewer.scope.clone(),
                     viewing: viewing.clone(),
-                })
+                }))
             })
     }
 

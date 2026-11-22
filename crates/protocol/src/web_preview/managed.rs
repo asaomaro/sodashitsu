@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const SELECT: &str = "preview_helper_select";
+pub const BINDING_RETIRED: &str = "preview_binding_retired";
 
 #[derive(Clone, Copy)]
 pub struct Select {
