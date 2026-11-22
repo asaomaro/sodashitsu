@@ -507,3 +507,17 @@ fn timing_out_an_activation_probe_preserves_a_split_utf8_character() {
         vec![key("あ".as_bytes())]
     );
 }
+
+#[test]
+fn cycles_only_for_active_prefix_keys_and_discards_a_started_old_paste() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert!(decoder.feed(b"\x02\t", false, now).is_empty());
+    assert_eq!(
+        decoder.feed(b"\x02\t\x02\x1b[Z", true, now),
+        vec![Action::Cycle(Cycle::Next), Action::Cycle(Cycle::Previous)]
+    );
+    assert!(decoder.feed(b"\x1b[200~old\x02\t", true, now).is_empty());
+    decoder.discard_input();
+    assert_eq!(decoder.feed(b"\x02q\x1b[201~x", true, now), vec![key(b"x")]);
+}

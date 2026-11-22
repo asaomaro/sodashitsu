@@ -1,6 +1,7 @@
 //! Decode the outer TTY before routing any bytes to the selected pane.
 
 use crate::connection::INPUT_REQUEST_BYTES as REQUEST_BYTES;
+use crate::navigation::Cycle;
 use sodashitsu_terminal::render::InputModes;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -21,6 +22,7 @@ pub(crate) enum Action {
     PasteLimit,
     PasteInvalid,
     Quit,
+    Cycle(Cycle),
 }
 
 impl Action {
@@ -94,6 +96,16 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
+    pub(crate) fn discard_input(&mut self) {
+        self.blocked = self.pending.len();
+        self.prefix = None;
+        self.activation_probe_until = None;
+        if let Some(paste) = self.paste.as_mut() {
+            paste.eligible = false;
+            paste.body = None;
+        }
+    }
+
     pub(crate) fn pasting(&self) -> bool {
         self.paste.is_some()
     }
@@ -225,6 +237,8 @@ fn route_key(
         if now < deadline {
             return match key {
                 b"q" => Some(Action::Quit),
+                b"\t" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Next)),
+                b"\x1b[Z" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Previous)),
                 [PREFIX] if eligible_prefix && eligible => Some(Action::Key(vec![PREFIX])),
                 _ => None,
             };

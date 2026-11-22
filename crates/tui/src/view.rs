@@ -1,7 +1,9 @@
 //! Run a terminal view until its owner stops it or the selected run is gone.
 use crate::{
-    connection::{self, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader, Writer},
-    interactive::Interactive,
+    connection::{
+        self, Connection, Endpoint, IncomingFrame, KEEPALIVE_INTERVAL, Reader, TabScope, Writer,
+    },
+    interactive::{Interactive, LocalAction},
     projection::{self, Projection},
     screen::{CursorMode, paint},
     tty::{Entered, Terminal},
@@ -129,13 +131,6 @@ pub async fn run(
             Some(mode.map_err(|_| Error::TerminalIo))
         },
     };
-    let pane_id = pane.simple().to_string();
-    let heading = format!(
-        "Sodashitsu {} / {} / {}",
-        endpoint.address(),
-        &pane_id[..8],
-        if interactive { "input" } else { "view" }
-    );
     let result = match entered {
         None => Ok(Exit::Signal),
         Some(Err(error)) => Err(error),
@@ -143,24 +138,18 @@ pub async fn run(
         Some(Ok(Entered::AlreadyAlternate)) => Err(Error::TerminalBusy),
         Some(Ok(Entered::AlternateUnavailable)) => Err(Error::AlternateUnavailable),
         Some(Ok(Entered::PasteUnavailable)) => Err(Error::PasteUnavailable),
-        Some(Ok(Entered::Viewer(mode))) => {
-            Viewer {
-                controls: Controls {
-                    terminal: &terminal,
-                    reader: connection.reader,
-                    stop,
-                    quit_prefix,
-                    queued: None,
-                    held_reply: None,
-                    input,
-                },
-                writer: connection.writer,
-                target: connection.target,
+        Some(Ok(Entered::Viewer(cursor_mode))) => {
+            TerminalSession {
+                terminal: &terminal,
+                endpoint,
+                session,
+                stop,
                 resize,
-                cursor_mode: mode,
-                heading,
+                quit_prefix,
+                input,
+                cursor_mode,
             }
-            .drive()
+            .drive(connection)
             .await
         }
     };
@@ -172,23 +161,170 @@ pub async fn run(
     }
 }
 
+struct TerminalSession<'a> {
+    terminal: &'a Terminal,
+    endpoint: &'a Endpoint,
+    session: &'a str,
+    stop: Stop,
+    resize: Signal,
+    quit_prefix: bool,
+    input: Option<Interactive>,
+    cursor_mode: CursorMode,
+}
+
+enum Outcome {
+    End(Exit),
+    Select { pane: Uuid, tab: TabScope },
+}
+
+enum ConnectionAttempt {
+    Connected(Connection),
+    Failed(connection::Error),
+    Interrupted(Exit),
+}
+
+impl TerminalSession<'_> {
+    async fn drive(mut self, mut connection: Connection) -> Result<Exit, Error> {
+        let mut waiting_for_first = false;
+        let mut fallback = None;
+        loop {
+            let target = connection.target;
+            let viewed = self.display(connection, &mut waiting_for_first).await;
+            let next = match (viewed, fallback.take()) {
+                (Err(error), Some((previous, tab)))
+                    if waiting_for_first && can_restore_selection(&error) =>
+                {
+                    self.recover(previous, tab).await?
+                }
+                (Err(error), _) => return Err(error),
+                (Ok(Outcome::End(exit)), _) => return Ok(exit),
+                (Ok(Outcome::Select { pane, tab }), _) => {
+                    if let Some(input) = self.input.as_mut() {
+                        input.begin_switch();
+                    }
+                    match self.connect(pane, tab, None).await? {
+                        attempt @ ConnectionAttempt::Connected(_) => {
+                            fallback = Some((target, tab));
+                            attempt
+                        }
+                        ConnectionAttempt::Failed(
+                            connection::Error::PaneUnavailable | connection::Error::Transport,
+                        ) => self.recover(target, tab).await?,
+                        other => other,
+                    }
+                }
+            };
+            waiting_for_first = true;
+            connection = match next {
+                ConnectionAttempt::Connected(connection) => connection,
+                ConnectionAttempt::Failed(error) => return Err(error.into()),
+                ConnectionAttempt::Interrupted(exit) => return Ok(exit),
+            };
+        }
+    }
+
+    async fn display(
+        &mut self,
+        connection: Connection,
+        waiting_for_first: &mut bool,
+    ) -> Result<Outcome, Error> {
+        let target = connection.target;
+        let pane = target.pane_id.simple().to_string();
+        let kind = if self.input.is_some() {
+            "input"
+        } else {
+            "view"
+        };
+        let heading = format!(
+            "Sodashitsu {} / {} / {kind}",
+            self.endpoint.address(),
+            &pane[..8]
+        );
+        Viewer {
+            controls: Controls {
+                terminal: self.terminal,
+                reader: connection.reader,
+                stop: &mut self.stop,
+                quit_prefix: self.quit_prefix,
+                queued: None,
+                held_reply: None,
+                input: self.input.as_mut(),
+            },
+            writer: connection.writer,
+            target,
+            resize: &mut self.resize,
+            cursor_mode: self.cursor_mode,
+            heading,
+            short_pane: pane[..8].to_owned(),
+            waiting_for_first,
+        }
+        .drive()
+        .await
+    }
+
+    async fn recover(&mut self, prior: Target, tab: TabScope) -> Result<ConnectionAttempt, Error> {
+        if let Some(input) = self.input.as_mut() {
+            input.begin_switch();
+            input.switch_failed();
+        }
+        self.connect(prior.pane_id, tab, Some(prior.run_id)).await
+    }
+
+    async fn connect(
+        &mut self,
+        pane: Uuid,
+        tab: TabScope,
+        run: Option<Uuid>,
+    ) -> Result<ConnectionAttempt, Error> {
+        let connect = self.endpoint.connect_in_tab(pane, self.session, tab, run);
+        tokio::pin!(connect);
+        let mut other_first = false;
+        loop {
+            tokio::select! {
+                biased;
+                _ = self.stop.wait() => return Ok(ConnectionAttempt::Interrupted(Exit::Signal)),
+                key = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_ref(), other_first) => {
+                    if let Some(LocalAction::Quit) = key?.dispatch(self.input.as_mut()) {
+                        return Ok(ConnectionAttempt::Interrupted(Exit::Quit));
+                    }
+                    other_first = true;
+                }
+                result = &mut connect => return Ok(match result {
+                    Ok(connection) => ConnectionAttempt::Connected(connection),
+                    Err(error) => ConnectionAttempt::Failed(error),
+                }),
+            }
+        }
+    }
+}
+
+fn can_restore_selection(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Connection(connection::Error::PaneUnavailable | connection::Error::Transport)
+            | Error::ProjectionTimeout
+    )
+}
+
 struct Viewer<'a> {
     controls: Controls<'a>,
     writer: Writer,
     target: Target,
-    resize: Signal,
+    resize: &'a mut Signal,
     cursor_mode: CursorMode,
     heading: String,
+    short_pane: String,
+    waiting_for_first: &'a mut bool,
 }
 
 struct Controls<'a> {
     terminal: &'a Terminal,
     reader: Reader,
-    stop: Stop,
+    stop: &'a mut Stop,
     quit_prefix: bool,
     queued: Option<Utf8Bytes>,
     held_reply: Option<Utf8Bytes>,
-    input: Option<Interactive>,
+    input: Option<&'a mut Interactive>,
 }
 
 enum Event {
@@ -205,9 +341,19 @@ enum Outer {
     Quit,
 }
 
+impl Outer {
+    fn dispatch(self, input: Option<&mut Interactive>) -> Option<LocalAction> {
+        match self {
+            Self::Quit => Some(LocalAction::Quit),
+            Self::Bytes(bytes) => input.and_then(|state| state.read(&bytes)),
+            Self::DecodeTimeout => input.and_then(Interactive::expire),
+        }
+    }
+}
+
 enum Wait<T> {
     Done(T),
-    Exit(Exit),
+    Exit(Outcome),
 }
 
 #[derive(Clone, Copy)]
@@ -218,20 +364,21 @@ enum During {
 }
 
 impl Viewer<'_> {
-    async fn drive(mut self) -> Result<Exit, Error> {
+    async fn drive(mut self) -> Result<Outcome, Error> {
         let mut projection = Projection::new(self.target);
         let mut deadline = Some(Instant::now() + PROJECTION_TIME);
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut other_first = false;
         loop {
-            let input = self.controls.input.as_ref();
+            let input = self.controls.input.as_deref();
             let reply_by = input.and_then(Interactive::reply_by);
             let send_at = input.and_then(Interactive::send_at);
-            let local_repaint = input.is_some_and(Interactive::repaint_needed);
+            let local_repaint =
+                projection.current().is_some() && input.is_some_and(Interactive::repaint_needed);
             let event = tokio::select! {
                 biased;
-                _ = self.controls.stop.wait() => return Ok(Exit::Signal),
+                _ = self.controls.stop.wait() => return Ok(Outcome::End(Exit::Signal)),
                 _ = expiry(deadline) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(self.controls.terminal, &mut self.controls.quit_prefix, input, other_first) => {
@@ -259,6 +406,9 @@ impl Viewer<'_> {
                         }
                         continue;
                     };
+                    if *self.waiting_for_first && (snapshot.failed() || snapshot.finished()) {
+                        return Err(connection::Error::PaneUnavailable.into());
+                    }
                     let bytes = self.paint(snapshot)?;
                     check_deadline(deadline)?;
                     deadline = None;
@@ -277,13 +427,14 @@ impl Viewer<'_> {
                     {
                         return Ok(exit);
                     }
+                    *self.waiting_for_first = false;
                     if snapshot.failed() {
                         return Err(Error::PaneFailed);
                     }
                     if snapshot.finished() {
-                        return Ok(Exit::PaneEnded);
+                        return Ok(Outcome::End(Exit::PaneEnded));
                     }
-                    if let Some(input) = self.controls.input.as_mut() {
+                    if let Some(input) = self.controls.input.as_deref_mut() {
                         let pending = if input.is_ready() {
                             0
                         } else {
@@ -299,12 +450,16 @@ impl Viewer<'_> {
                 }
                 Event::Socket(IncomingFrame::Reply(text)) => self.controls.accept_reply(&text)?,
                 Event::Outer(event) => {
-                    if self.controls.handle_outer(event) {
-                        return Ok(Exit::Quit);
+                    if let Some(outcome) = self.controls.handle_outer(event) {
+                        return Ok(outcome);
                     }
                 }
                 Event::SendInput => {
-                    let Some(bytes) = self.controls.input.as_mut().and_then(Interactive::take)
+                    let Some(bytes) = self
+                        .controls
+                        .input
+                        .as_deref_mut()
+                        .and_then(Interactive::take)
                     else {
                         continue;
                     };
@@ -319,7 +474,7 @@ impl Viewer<'_> {
                     };
                     self.controls
                         .input
-                        .as_mut()
+                        .as_deref_mut()
                         .expect("an input was queued")
                         .sent(pending);
                     if let Some(text) = self.controls.held_reply.take() {
@@ -359,13 +514,13 @@ impl Viewer<'_> {
             .size()
             .map_err(|_| Error::TerminalIo)?;
         let heading;
-        let notice = self.controls.input.as_mut().and_then(|input| {
+        let notice = self.controls.input.as_deref_mut().and_then(|input| {
             // A notice arriving during the write belongs to the next draw.
             input.consume_repaint();
             input.notice()
         });
         let text = if let Some(notice) = notice {
-            heading = format!("{notice} / {}", self.heading);
+            heading = format!("{notice} / {} / {}", self.short_pane, self.heading);
             &heading
         } else {
             &self.heading
@@ -384,11 +539,23 @@ impl Controls<'_> {
         .await
     }
 
-    fn handle_outer(&mut self, event: Outer) -> bool {
-        match event {
-            Outer::Quit => true,
-            Outer::Bytes(bytes) => self.input.as_mut().is_some_and(|input| input.read(&bytes)),
-            Outer::DecodeTimeout => self.input.as_mut().is_some_and(Interactive::expire),
+    fn handle_outer(&mut self, event: Outer) -> Option<Outcome> {
+        let action = event.dispatch(self.input.as_deref_mut())?;
+        match action {
+            LocalAction::Quit => Some(Outcome::End(Exit::Quit)),
+            LocalAction::Cycle(direction) => {
+                let navigation = &self.reader.navigation;
+                let Some(pane) = navigation.candidate(direction) else {
+                    if let Some(input) = self.input.as_deref_mut() {
+                        input.switch_failed();
+                    }
+                    return None;
+                };
+                Some(Outcome::Select {
+                    pane,
+                    tab: navigation.scope,
+                })
+            }
         }
     }
 
@@ -407,14 +574,14 @@ impl Controls<'_> {
         tokio::pin!(effect);
         let mut other_first = false;
         loop {
-            let reply_by = self.input.as_ref().and_then(Interactive::reply_by);
+            let reply_by = self.input.as_deref().and_then(Interactive::reply_by);
             tokio::select! {
                 biased;
-                _ = self.stop.wait() => return Ok(Wait::Exit(Exit::Signal)),
+                _ = self.stop.wait() => return Ok(Wait::Exit(Outcome::End(Exit::Signal))),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
-                outer = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_ref(), other_first) => {
-                    if self.handle_outer(outer?) {
-                        return Ok(Wait::Exit(Exit::Quit));
+                outer = keyboard(self.terminal, &mut self.quit_prefix, self.input.as_deref(), other_first) => {
+                    if let Some(outcome) = self.handle_outer(outer?) {
+                        return Ok(Wait::Exit(outcome));
                     }
                     other_first = true;
                 }

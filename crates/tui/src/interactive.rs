@@ -2,6 +2,7 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{Action, Decoder},
+    navigation::Cycle,
     view::Error,
 };
 use sodashitsu_terminal::render::InputModes;
@@ -17,6 +18,11 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 struct Job {
     bytes: Vec<u8>,
     merge: bool,
+}
+
+pub(crate) enum LocalAction {
+    Quit,
+    Cycle(Cycle),
 }
 
 pub(crate) struct Interactive {
@@ -52,6 +58,23 @@ impl Interactive {
         self.modes.is_some()
     }
 
+    pub(crate) fn begin_switch(&mut self) {
+        self.decoder.discard_input();
+        self.modes = None;
+        self.before_ready = 0;
+        self.queue.clear();
+        self.bytes = 0;
+        self.working_bytes = 0;
+        self.waiting = None;
+        self.next_input = Instant::now();
+        self.notice = None;
+        self.repaint = false;
+    }
+
+    pub(crate) fn switch_failed(&mut self) {
+        self.set_notice(Some("pane unavailable"));
+    }
+
     pub(crate) fn ready(&mut self, modes: &InputModes, pending: usize) {
         if !self.is_ready() {
             self.before_ready = pending;
@@ -59,14 +82,14 @@ impl Interactive {
         self.modes = Some(modes.clone());
     }
 
-    pub(crate) fn read(&mut self, bytes: &[u8]) -> bool {
+    pub(crate) fn read(&mut self, bytes: &[u8]) -> Option<LocalAction> {
         let now = Instant::now();
         let before_ready = self.before_ready.min(bytes.len());
         if before_ready != 0 {
             self.before_ready -= before_ready;
             let previous = self.decoder.feed(&bytes[..before_ready], false, now);
-            if self.route(previous) {
-                return true;
+            if let Some(action) = self.route(previous) {
+                return Some(action);
             }
         }
         let actions = self
@@ -75,16 +98,16 @@ impl Interactive {
         self.route(actions)
     }
 
-    pub(crate) fn expire(&mut self) -> bool {
+    pub(crate) fn expire(&mut self) -> Option<LocalAction> {
         let actions = self.decoder.expire(Instant::now());
         self.route(actions)
     }
 
-    fn route(&mut self, actions: Vec<Action>) -> bool {
+    fn route(&mut self, actions: Vec<Action>) -> Option<LocalAction> {
+        if actions.contains(&Action::Quit) {
+            return Some(LocalAction::Quit);
+        }
         for action in actions {
-            if action == Action::Quit {
-                return true;
-            }
             let Some(modes) = &self.modes else { continue };
             match action.encode(modes) {
                 Action::Key(bytes) => self.enqueue(bytes, true),
@@ -92,9 +115,10 @@ impl Interactive {
                 Action::PasteLimit => self.set_notice(Some("paste too large")),
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit => unreachable!("local quit was consumed"),
+                Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
             }
         }
-        false
+        None
     }
 
     fn enqueue(&mut self, bytes: Vec<u8>, merge: bool) {
