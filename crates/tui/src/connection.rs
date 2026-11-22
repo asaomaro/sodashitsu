@@ -1,4 +1,5 @@
 //! Connect a single terminal viewer to the current management API.
+use crate::navigation::Navigation;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{
     SinkExt, StreamExt,
@@ -116,7 +117,7 @@ impl Endpoint {
         let mut state = None;
         let text = receive_reply(&mut socket, 1, &mut state).await?;
         let doc = parse_document(response(&text, 1)?.get())?;
-        let workspace = workspace_for(&doc, pane).ok_or(Error::PaneUnavailable)?;
+        let mut navigation = Navigation::read(&doc, pane).ok_or(Error::PaneUnavailable)?;
         send_json(
             &mut socket,
             json!({
@@ -127,23 +128,20 @@ impl Endpoint {
         state = None;
         let text = receive_reply(&mut socket, 2, &mut state).await?;
         let subscribed: Subscribed = decode(response(&text, 2)?.get().as_bytes())?;
-        if !subscribed.subscribed
-            || state
-                .as_ref()
-                .is_some_and(|doc| workspace_for(doc, pane) != Some(workspace))
-        {
+        if !subscribed.subscribed {
             return Err(Error::PaneUnavailable);
+        }
+        if let Some(document) = state {
+            navigation
+                .refresh(&document)
+                .ok_or(Error::PaneUnavailable)?;
         }
 
         let (sink, stream) = socket.split();
         Ok(Connection {
             target: owner,
-            workspace_id: workspace,
-            reader: Reader {
-                stream,
-                pane,
-                workspace,
-            },
+            workspace_id: navigation.scope.workspace,
+            reader: Reader { stream, navigation },
             writer: Writer {
                 sink,
                 target: owner,
@@ -260,8 +258,7 @@ pub struct Connection {
 
 pub struct Reader {
     stream: SplitStream<Socket>,
-    pane: Uuid,
-    workspace: Uuid,
+    pub(crate) navigation: Navigation,
 }
 
 pub enum IncomingFrame {
@@ -288,9 +285,9 @@ impl Reader {
                 "" => return Ok(IncomingFrame::Reply(text)),
                 "state_changed" => {
                     let document = load_state(&text)?;
-                    if workspace_for(&document, self.pane) != Some(self.workspace) {
-                        return Err(Error::PaneUnavailable);
-                    }
+                    self.navigation
+                        .refresh(&document)
+                        .ok_or(Error::PaneUnavailable)?;
                 }
                 _ => return Err(Error::Protocol),
             }
@@ -490,21 +487,6 @@ fn load_state(text: &Utf8Bytes) -> Result<SessionDocument, Error> {
 
 fn parse_document(raw: &str) -> Result<SessionDocument, Error> {
     SessionDocument::parse(raw.as_bytes()).map_err(|_| Error::Protocol)
-}
-
-fn workspace_for(document: &SessionDocument, pane: Uuid) -> Option<Uuid> {
-    document
-        .snapshot()
-        .workspaces
-        .iter()
-        .find(|workspace| {
-            workspace.tabs.iter().any(|tab| {
-                tab.panes
-                    .iter()
-                    .any(|entry| entry.id == pane && entry.content.terminal().is_some())
-            })
-        })
-        .map(|workspace| workspace.id)
 }
 
 #[derive(Deserialize)]
