@@ -12,7 +12,8 @@ import time
 
 from native_ws import WebSocket
 from smoke_terminal_viewer import (
-    OPEN, RESTORE, fixture, login, management_tap, outer, query_session, screen, wait_for_panel,
+    OPEN, RESTORE, fixture, login, management_tap, outer, query_session, screen, suspended_output,
+    wait_for_panel,
 )
 
 INPUT_QUERY = b"\x1b[?2004$p"
@@ -201,9 +202,23 @@ def main(soda):
             assert sum(payload(request) == BEGIN_PASTE + body + END_PASTE for request in requests(tap)) == 1
             assert b"".join(map(payload, requests(tap))) == expected
 
-            oversized = BEGIN_PASTE + b"z" * 8181 + END_PASTE
-            os.write(terminal.fd, oversized)
-            rejected = terminal.until(b"paste too large", visible)
+            gate = tap.hold_commit("INPUT_NORMAL")
+            (project / "application-mode").unlink()
+            assert gate.held.wait(3)
+            wait_for_panel(supervisor, "INPUT_NORMAL")
+            before = len(terminal.data)
+            with suspended_output(root / "initial.pid"):
+                gate.release.set()
+                assert gate.sent.wait(3)
+                time.sleep(0.08)
+                assert not select.select([terminal.fd], [], [], 0)[0]
+                oversized = BEGIN_PASTE + b"z" * 8193 + END_PASTE
+                assert os.write(terminal.fd, oversized) == len(oversized)
+                time.sleep(0.12)
+                assert not tap.acked(gate)
+            mode_painted = terminal.until(b"INPUT_NORMAL", before)
+            rejected = terminal.until(b"paste too large", before)
+            assert mode_painted > before
             assert selected_bytes.read_bytes() == expected
             os.write(terminal.fd, b"r")
             expected += b"r"
@@ -261,12 +276,20 @@ def main(soda):
 
         cookie = login(url, token)
         first_request = len(tap.commands)
+        gate = tap.hold_input_reply()
         with outer(soda, tap.url, pane, cookie, root / "logout.pid", interactive=True) as (terminal, attrs):
             baseline = start_probe(terminal)
             first_draw(terminal, baseline, tap, first_request)
+            os.write(terminal.fd, b"l")
+            assert gate.held.wait(3)
+            expected += b"l"
+            fixture.until(lambda: selected_bytes.read_bytes() == expected)
+            os.write(terminal.fd, b"DROP_LOGOUT")
+            time.sleep(0.15)
             status, _, _ = fixture.http(url, "POST", "/api/v1/logout", cookie=cookie)
             assert status == 200
             restored(terminal, baseline, attrs, 1, owned=True)
+            assert [payload(item) for item in requests(tap, first_request)] == [b"l"]
         assert selected_bytes.read_bytes() == expected
         assert other_bytes.read_bytes() == b"OTHER"
 

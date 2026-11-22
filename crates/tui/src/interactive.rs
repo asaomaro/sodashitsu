@@ -163,7 +163,7 @@ impl Interactive {
         self.repaint
     }
 
-    pub(crate) fn repainted(&mut self) {
+    pub(crate) fn consume_repaint(&mut self) {
         self.repaint = false;
     }
 

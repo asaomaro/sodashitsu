@@ -269,9 +269,6 @@ impl Viewer<'_> {
                     {
                         return Ok(exit);
                     }
-                    if let Some(input) = self.controls.input.as_mut() {
-                        input.repainted();
-                    }
                     let send = self.writer.ack(snapshot.sequence());
                     if let Wait::Exit(exit) = self
                         .controls
@@ -340,9 +337,6 @@ impl Viewer<'_> {
                             return Ok(exit);
                         }
                     }
-                    if let Some(input) = self.controls.input.as_mut() {
-                        input.repainted();
-                    }
                 }
                 Event::KeepAlive => {
                     let send = self.writer.keepalive();
@@ -358,15 +352,19 @@ impl Viewer<'_> {
         }
     }
 
-    fn paint(&self, snapshot: &projection::Snapshot) -> Result<String, Error> {
+    fn paint(&mut self, snapshot: &projection::Snapshot) -> Result<String, Error> {
         let size = self
             .controls
             .terminal
             .size()
             .map_err(|_| Error::TerminalIo)?;
         let heading;
-        let text = if let Some(notice) = self.controls.input.as_ref().and_then(Interactive::notice)
-        {
+        let notice = self.controls.input.as_mut().and_then(|input| {
+            // A notice arriving during the write belongs to the next draw.
+            input.consume_repaint();
+            input.notice()
+        });
+        let text = if let Some(notice) = notice {
             heading = format!("{notice} / {}", self.heading);
             &heading
         } else {
