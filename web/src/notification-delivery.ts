@@ -67,8 +67,9 @@ export class NotificationDelivery {
     private readonly desktop: DesktopNotifications,
     private readonly screen: () => DeliveryScreen,
     private readonly label: (notice: Notice) => string,
-    private readonly openPane: (notice: Notice, fromDesktop: boolean, current: () => boolean) =>
-      Promise<(() => void) | null> | (() => void) | null,
+    private readonly openPane: (
+      notice: Notice, fromDesktop: boolean, current: () => boolean, commit: () => boolean,
+    ) => void | Promise<void>,
     private readonly observe: (toasts: readonly Notice[]) => void,
   ) {}
 
@@ -144,12 +145,13 @@ export class NotificationDelivery {
     if (entry.opening || !current()) return;
     entry.opening = true;
     try {
-      const navigate = await this.openPane(entry.notice, fromDesktop, current);
-      if (!navigate || !current()) return;
-      const toast = entry.toast;
-      this.remove(entry);
-      navigate();
-      if (toast) this.publish();
+      await this.openPane(entry.notice, fromDesktop, current, () => {
+        if (!current()) return false;
+        const toast = entry.toast;
+        this.remove(entry);
+        if (toast) this.publish();
+        return true;
+      });
     } finally {
       entry.opening = false;
     }

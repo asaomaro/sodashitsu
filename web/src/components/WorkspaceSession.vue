@@ -348,32 +348,32 @@ const deliveryBlocked = computed(() => !ready.value || pending.value || modal.va
   managementOpen.value || !!summaryOwner.value);
 
 async function openDeliveredPane(
-  notice: Notice, fromDesktop: boolean, ownsRoute: () => boolean,
-): Promise<(() => void) | null> {
+  notice: Notice, fromDesktop: boolean, ownsRoute: () => boolean, commit: () => boolean,
+): Promise<void> {
   const request = selectionRequest;
   const stillWaiting = () => {
     const status = statuses.get(notice.pane_id);
-    return !deliveryBlocked.value &&
+    return ownsRoute() && !deliveryBlocked.value &&
       (!status || status.status === 'running' && status.run_id === notice.run_id) &&
       notifications.canOpen(notice) && notificationView.value.waiting.some(row => sameNotice(row, notice));
   };
-  const current = () => ownsRoute() && request === selectionRequest && stillWaiting();
   const confirm = async (check: () => boolean) => {
     try { return check() && await client.currentNotification(notice, check) && check(); }
     catch { return false; }
   };
-  if (!await confirm(current)) return null;
-  return () => {
-    if (request !== selectionRequest || !stillWaiting()) return;
-    openingToast = notice.notice_id;
-    void nextTick(() => { if (openingToast === notice.notice_id) openingToast = null; });
-    void choose(notice.pane_id, true, true, true, {
-      run: notice.run_id,
-      current: stillWaiting,
-      confirm,
-      selected: () => { if (fromDesktop) window.focus(); },
-    });
-  };
+  const current = () => request === selectionRequest && stillWaiting();
+  if (!await confirm(current) || !current()) return;
+  await choose(notice.pane_id, true, true, true, {
+    run: notice.run_id,
+    current: stillWaiting,
+    confirm,
+    commit: () => {
+      openingToast = notice.notice_id;
+      try { return commit(); }
+      finally { openingToast = null; }
+    },
+    selected: () => { if (fromDesktop) window.focus(); },
+  });
 }
 
 const canOpenQuestions = computed(() => ready.value && pageVisible.value && !otherDialogOpen.value &&
@@ -469,6 +469,7 @@ interface PaneOpenCheck {
   run: UUID;
   current: () => boolean;
   confirm: (check: () => boolean) => Promise<boolean>;
+  commit: () => boolean;
   selected: () => void;
 }
 async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck):Promise<boolean>{
@@ -493,7 +494,7 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
     if(notification&&!await notification.confirm(() => currentRequest() && notification.current()))return false;
    }
   }
-  if(notification&&(!currentRequest()||!notification.current()))return false;
+  if(notification&&(!currentRequest()||!notification.current()||!notification.commit()))return false;
   selected.value=pane;
   notification?.selected();
   requestedView=terminalVisibleKey.value+'/'+(pane??'');

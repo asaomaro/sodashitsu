@@ -968,76 +968,94 @@ test('served Vue caps both waiting-notification routes and isolates an old watch
   await expect.poll(async () => (await popupInfo(page))[10].closes).toBe(1);
 });
 
-test('served Vue rechecks the waiting run after an asynchronous zoom change', async ({ page, soda }) => {
-  await installReports(soda.project);
-  const wire = frames(page);
-  let holdRetirement = false, retirementSeen = false;
-  await page.routeWebSocket(/\/api\/v1\/ws$/, route => {
-    const server = route.connectToServer();
-    server.onMessage(frame => {
-      const packet = asPacket(frame);
-      if (holdRetirement && packet?.event === 'notification_live_changed' && packet.notices?.length === 0) {
-        retirementSeen = true;
-        return;
-      }
-      route.send(frame);
+for (const changed of ['run', 'permission'] as const) {
+  test(`served Vue rechecks the waiting ${changed} after an asynchronous zoom change`, async ({ page, soda }) => {
+    await installReports(soda.project);
+    const wire = frames(page);
+    let holdRetirement = false, retirementSeen = false;
+    await page.routeWebSocket(/\/api\/v1\/ws$/, route => {
+      const server = route.connectToServer();
+      server.onMessage(frame => {
+        const packet = asPacket(frame);
+        if (holdRetirement && packet?.event === 'notification_live_changed' && packet.notices?.length === 0) {
+          retirementSeen = true;
+          return;
+        }
+        route.send(frame);
+      });
     });
-  });
-  await observeBrowserNotifications(page);
-  await login(page, soda);
-  await create(page, soda);
-  const first = await selectedPane(page);
-  const watch = wire.sent.find(frame => frame.method === 'notification_live_subscribe') as Packet | undefined;
-  if (!watch?.params?.workspace_id) throw new Error('missing current workspace watch');
-  const other = await insertTab(page, soda, watch.params.workspace_id);
-  async function edit(data: object): Promise<{ pane_id: string }> {
-    const response = await page.request.post(soda.url + '/api/v1/workspace-operations', { data });
-    expect(response.status()).toBe(200);
-    return response.json();
-  }
-  const target = await edit({ op: 'split_pane', pane_id: other.pane_id, direction: 'right',
-    ratio: 0.5, cwd: soda.project, shell: '/bin/sh' });
-  await edit({ op: 'zoom_pane', pane_id: other.pane_id, enabled: true });
+    await observeBrowserNotifications(page);
+    await login(page, soda);
+    await create(page, soda);
+    const first = await selectedPane(page);
+    const watch = wire.sent.find(frame => frame.method === 'notification_live_subscribe') as Packet | undefined;
+    if (!watch?.params?.workspace_id) throw new Error('missing current workspace watch');
+    const other = await insertTab(page, soda, watch.params.workspace_id);
+    async function edit(data: object): Promise<{ pane_id: string }> {
+      const response = await page.request.post(soda.url + '/api/v1/workspace-operations', { data });
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    const target = await edit({ op: 'split_pane', pane_id: other.pane_id, direction: 'right',
+      ratio: 0.5, cwd: soda.project, shell: '/bin/sh' });
+    await edit({ op: 'zoom_pane', pane_id: other.pane_id, enabled: true });
 
-  let unzoomed = false, releaseUnzoom!: () => void;
-  const deferred = new Promise<void>(resolve => { releaseUnzoom = resolve; });
-  await page.route('**/api/v1/workspace-operations', async route => {
-    const body = route.request().postDataJSON();
-    if (body.op !== 'zoom_pane' || body.enabled !== false) { await route.continue(); return; }
-    const response = await route.fetch();
-    unzoomed = response.ok();
-    await deferred;
-    await route.fulfill({ response }).catch(() => {});
-  });
-  try {
-    await enableDesktop(page);
-    await setForeground(page, false);
-    const run = await runInPane(page, soda, wire, target.pane_id, './begin-notice.sh');
-    await expect(toasts(page)).toHaveAttribute('data-pane-id', target.pane_id);
-    await expect.poll(() => page.evaluate(() => window.waitingNoticeProbe.notices[0]?.shown)).toBe(true);
-    const confirmStart = wire.sent.length;
-    await page.evaluate(() => window.waitingNoticeProbe.click(0));
-    await expect.poll(() => unzoomed).toBe(true);
-    expect(await selectedPane(page)).toBe(first);
-    expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
-    holdRetirement = true;
-    const connection = wire.received.find(frame => frame.event === 'welcome')?.connection_id;
-    const stopped = await page.request.post(soda.url + `/api/v1/panes/${target.pane_id}/stop`, {
-      headers: { 'Soda-Connection-Id': String(connection), 'Soda-Run-Id': run! },
+    let unzoomed = false, releaseUnzoom!: () => void;
+    const deferred = new Promise<void>(resolve => { releaseUnzoom = resolve; });
+    await page.route('**/api/v1/workspace-operations', async route => {
+      const body = route.request().postDataJSON();
+      if (body.op !== 'zoom_pane' || body.enabled !== false) { await route.continue(); return; }
+      const response = await route.fetch();
+      unzoomed = response.ok();
+      await deferred;
+      await route.fulfill({ response }).catch(() => {});
     });
-    expect(stopped.status()).toBe(200);
-    const restarted = await page.request.post(soda.url + `/api/v1/panes/${target.pane_id}/start`);
-    expect(restarted.status()).toBe(200);
-    await expect.poll(() => retirementSeen).toBe(true);
-    releaseUnzoom();
-    await expect.poll(() => {
-      const calls = wire.sent.slice(confirmStart).filter(frame => frame.method === 'notification_current') as Packet[];
-      return calls.length === 2 && calls.every(request => request.params?.run_id === run &&
-        wire.received.some(frame => frame.id === request.id && (frame.result || frame.error)));
-    }).toBe(true);
-    expect(await selectedPane(page)).toBe(first);
-    expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
-  } finally {
-    releaseUnzoom();
-  }
-});
+    try {
+      await enableDesktop(page);
+      await setForeground(page, false);
+      const run = await runInPane(page, soda, wire, target.pane_id, './begin-notice.sh');
+      await expect(toasts(page)).toHaveAttribute('data-pane-id', target.pane_id);
+      await expect.poll(() => page.evaluate(() => window.waitingNoticeProbe.notices[0]?.shown)).toBe(true);
+      const confirmStart = wire.sent.length;
+      await page.evaluate(() => window.waitingNoticeProbe.click(0));
+      await expect.poll(() => unzoomed).toBe(true);
+      expect(await selectedPane(page)).toBe(first);
+      expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
+      await expect(toasts(page)).toHaveAttribute('data-pane-id', target.pane_id);
+      if (changed === 'run') {
+        holdRetirement = true;
+        const connection = wire.received.find(frame => frame.event === 'welcome')?.connection_id;
+        const stopped = await page.request.post(soda.url + `/api/v1/panes/${target.pane_id}/stop`, {
+          headers: { 'Soda-Connection-Id': String(connection), 'Soda-Run-Id': run! },
+        });
+        expect(stopped.status()).toBe(200);
+        const restarted = await page.request.post(soda.url + `/api/v1/panes/${target.pane_id}/start`);
+        expect(restarted.status()).toBe(200);
+        await expect.poll(() => retirementSeen).toBe(true);
+        releaseUnzoom();
+        await expect.poll(() => {
+          const calls = wire.sent.slice(confirmStart).filter(frame => frame.method === 'notification_current') as Packet[];
+          return calls.length === 2 && calls.every(request => request.params?.run_id === run &&
+            wire.received.some(frame => frame.id === request.id && (frame.result || frame.error)));
+        }).toBe(true);
+      } else {
+        await page.context().clearPermissions();
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect.poll(async () => (await popupInfo(page))[0].closes).toBe(1);
+        await expect(toasts(page)).toHaveAttribute('data-pane-id', target.pane_id);
+        const afterRevocation = wire.sent.length;
+        releaseUnzoom();
+        await expect.poll(() => {
+          const state = wire.sent.slice(afterRevocation).find(frame => frame.method === 'state_read');
+          return !!state && wire.received.some(frame => frame.id === state.id && frame.result);
+        }).toBe(true);
+        expect(wire.sent.slice(confirmStart).filter(frame => frame.method === 'notification_current')).toHaveLength(1);
+        await expect(toasts(page)).toHaveAttribute('data-pane-id', target.pane_id);
+      }
+      expect(await selectedPane(page)).toBe(first);
+      expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
+    } finally {
+      releaseUnzoom();
+    }
+  });
+}

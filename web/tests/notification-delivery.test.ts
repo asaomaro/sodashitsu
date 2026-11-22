@@ -15,8 +15,8 @@ function fixture() {
   let permission: DesktopPermission = 'granted';
   let foreground = false, visiblePanes: UUID[] = [], shown: readonly Notice[] = [];
   const popups: { notice: Notice; click: () => void; closed: () => void; close: ReturnType<typeof vi.fn> }[] = [];
-  const openPane = vi.fn<(notice: Notice, fromDesktop: boolean, current: () => boolean) =>
-    (() => void) | Promise<(() => void) | null>>(() => () => {});
+  const openPane = vi.fn((notice: Notice, fromDesktop: boolean, current: () => boolean, commit: () => boolean):
+    void | Promise<void> => { if (current()) commit(); });
   const delivery = new NotificationDelivery({
     permission: () => permission,
     requestPermission: async () => permission,
@@ -106,15 +106,18 @@ describe('waiting notification delivery', () => {
     expect(h.popups[1].close).not.toHaveBeenCalled();
     h.popups[1].click();
     await Promise.resolve();
-    expect(h.openPane).toHaveBeenCalledWith(replacement, true, expect.any(Function));
+    expect(h.openPane).toHaveBeenCalledWith(replacement, true, expect.any(Function), expect.any(Function));
     expect(h.popups[1].close).toHaveBeenCalledTimes(1);
   });
 
   it('does not navigate when the validated route has since closed', async () => {
     const h = fixture(), row = waiting(1);
-    const navigate = vi.fn();
-    let complete!: (navigate: () => void) => void;
-    h.openPane.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    let complete!: () => void, committed: boolean | undefined;
+    const delay = new Promise<void>(resolve => { complete = resolve; });
+    h.openPane.mockImplementationOnce(async (_notice, _desktop, _current, commit) => {
+      await delay;
+      committed = commit();
+    });
     h.delivery.configure({ toast: true, desktop: true });
     h.ready([]);
     h.ready([row]);
@@ -125,9 +128,9 @@ describe('waiting notification delivery', () => {
     expect(stillOwned()).toBe(true);
     h.delivery.configure({ toast: true, desktop: false });
     expect(stillOwned()).toBe(false);
-    complete(navigate);
+    complete();
     await Promise.resolve();
-    expect(navigate).not.toHaveBeenCalled();
+    expect(committed).toBe(false);
     expect(h.shown()).toEqual([row]);
   });
 
@@ -165,7 +168,7 @@ describe('waiting notification delivery', () => {
     second?.();
     let toasts: readonly Notice[] = [];
     const delivery = new NotificationDelivery(desktop,
-      () => ({ foreground: false, visiblePanes: [] }), () => '', () => null,
+      () => ({ foreground: false, visiblePanes: [] }), () => '', () => {},
       rows => { toasts = rows; });
     delivery.configure({ toast: true, desktop: true });
     delivery.update({ ...emptyNotificationView, phase: 'ready' });
