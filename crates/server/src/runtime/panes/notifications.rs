@@ -309,7 +309,18 @@ impl Hub {
             .map_err(|_| agents::Failure::Invalid)?;
         let caller = self.agents.caller(session)?;
         let target_scope = self.agents.bind(caller, location)?;
-        let scope = self.binding_scope(target_scope).await?;
+        let scope = if actor.is_some() {
+            // The bridge actor and its exact terminal session were qualified above.
+            match self
+                .read_report_job(target_scope, super::ReportKind::WorkBinding)
+                .await?
+            {
+                super::ReportSnapshot::WorkBinding(scope) => scope,
+                _ => return Err(agents::Failure::Internal),
+            }
+        } else {
+            self.binding_scope(target_scope).await?
+        };
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::Notification(Lookup {

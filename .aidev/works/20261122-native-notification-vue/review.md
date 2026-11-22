@@ -188,3 +188,8 @@ AssertionError: expected [ { …(5) } ] to deeply equal []
    Duration  246ms (transform 72%, import 16%, tests 9%, worker 3%)
 
 ```
+
+### T4
+
+- 実OpenSSHのChromium試験で、接続先の既存通知メソッドの拒否と、通知返信が中継IOの認証ロックを再取得する問題を検出した。TerminalClientのロールと接続先の同じセッションを照合し、実送出の保護を既存の中継writerへ渡した。通知判断の対象取得にも同じ資格を適用した。
+- 通常・再起動・実OpenSSH・run交代・ワークスペースの再選択・再認証を含むChromiumの5件が通過した。実OpenSSHでは切替先の実フレームに対応済みの保存を確認し、元の別画面の通知に影響しないことを確認した。ログは `/tmp/soda-native-notification-vue-t4-all.log`。退行の原ログは `/tmp/soda-native-notification-vue-t4-machine-after-allowlist.log`（初回の切替先未表示）と `/tmp/soda-native-notification-vue-t4-machine-decision.log`（切替先判断の失敗）。

@@ -1163,8 +1163,9 @@ pub(super) async fn run(
                     _ => 1024,
                 };
                 #[cfg(target_os = "linux")]
-                if shared.actor.is_some()
-                    && (request.method.notification().is_some()
+                if let Some(actor) = &shared.actor
+                    && ((request.method.notification().is_some()
+                        && actor.role() != sodashitsu_machines::control::Role::TerminalClient)
                         || matches!(
                             request.method,
                             Method::DisplaySubscribe

@@ -76,6 +76,7 @@ enum State {
 enum Protection {
     Pane(Authority),
     Notices(ObservedLiveNotices, Option<WeakActor>),
+    Connection(ConnectionGrant, Option<WeakActor>, Instant),
 }
 
 impl Protection {
@@ -83,6 +84,14 @@ impl Protection {
         match self {
             Self::Pane(authority) => authority.publish(effect),
             Self::Notices(notices, actor) => notices.publish(actor.as_ref(), effect),
+            Self::Connection(connection, actor, deadline) => {
+                if Instant::now() >= *deadline {
+                    return Err(Failure::Cancelled);
+                }
+                connection
+                    .publish_with_attachment(actor.as_ref(), effect)
+                    .map_err(agents::runtime)
+            }
         }
     }
 
@@ -90,6 +99,7 @@ impl Protection {
         match self {
             Self::Pane(authority) => authority.deadline,
             Self::Notices(notices, _) => notices.deadline(),
+            Self::Connection(_, _, deadline) => *deadline,
         }
     }
 
@@ -98,6 +108,7 @@ impl Protection {
         match self {
             Self::Pane(authority) => authority.connection.id(),
             Self::Notices(notices, _) => notices.connection_id(),
+            Self::Connection(connection, _, _) => connection.id(),
         }
     }
 }
@@ -211,6 +222,22 @@ pub(super) fn queue_live_notices(
         socket,
         shared,
         Protection::Notices(observed, actor),
+        encoded,
+    )
+}
+
+pub(super) fn queue_connection(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    connection: ConnectionGrant,
+    deadline: Instant,
+    encoded: String,
+) -> agents::Result<Result<Queued, ()>> {
+    let actor = shared.actor.as_ref().map(Actor::downgrade);
+    enqueue(
+        socket,
+        shared,
+        Protection::Connection(connection, actor, deadline),
         encoded,
     )
 }

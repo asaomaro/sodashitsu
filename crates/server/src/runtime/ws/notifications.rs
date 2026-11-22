@@ -1,8 +1,5 @@
 //! One notification request and coalesced subscription per ordinary socket.
-use super::{
-    ClientLease, Message, Pin, Request, Shared, Sink, WebSocket, encode, poll_fn, publication,
-    wait_writer,
-};
+use super::{ClientLease, Request, Shared, WebSocket, encode, publication, wait_writer};
 use crate::runtime::{
     agents,
     lifecycle::RunSendGate,
@@ -13,7 +10,6 @@ use serde_json::{Value, json};
 use sodashitsu_protocol::notifications::{LIMITS, Method, Request as Command, Snapshot};
 use std::{
     sync::Arc,
-    task::Poll,
     time::{Duration, Instant},
 };
 use tokio::sync::oneshot;
@@ -265,18 +261,10 @@ async fn send(
 ) -> Result<(), ()> {
     let encoded = encode(value, LIMITS.output_bytes)?;
     let grant = lease.grant(&shared.auth).map_err(|_| ())?;
+    let deadline = Instant::now() + Duration::from_secs(3);
     wait_writer(socket, lease).await?;
-    grant
-        .publish(|| Pin::new(&mut *socket).start_send(Message::Text(encoded.into())))
-        .map_err(|_| ())?
-        .map_err(|_| ())?;
-    let flush = poll_fn(|cx| {
-        grant
-            .publish(|| Pin::new(&mut *socket).poll_flush(cx).map_err(|_| ()))
-            .unwrap_or(Poll::Ready(Err(())))
-    });
-    tokio::select! { biased;
-        _ = lease.cancelled() => Err(()),
-        result = tokio::time::timeout(Duration::from_secs(3), flush) => result.map_err(|_| ())?,
-    }
+    publication::queue_connection(socket, shared, grant, deadline, encoded)
+        .map_err(|_| ())??
+        .flush(socket, lease)
+        .await
 }

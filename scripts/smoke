@@ -43,6 +43,19 @@ for line in sys.stdin:
     python3 scripts/smoke_notification_state.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
+  --notification-vue)
+    pnpm --dir web typecheck
+    pnpm --dir web exec vitest run tests/notifications.test.ts tests/client.test.ts
+    pnpm --dir web build
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-protocol --features json notifications::
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib notification_ -- --test-threads=4
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib actual_prompt_pane_accepts_only_the_current_waiting_observation -- --test-threads=1
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    python3 scripts/smoke_notification_state.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    SODA_SERVER_BIN="$soda_target/release/soda" SODA_TEST_SODACTL_BIN="$soda_target/release/sodactl" \
+      pnpm --dir web exec playwright test notifications.spec.ts
+    exit 0
+    ;;
   --schedule-runtime)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-schedules
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib schedule -- --test-threads=4
