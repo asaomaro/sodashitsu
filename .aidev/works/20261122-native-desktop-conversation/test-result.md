@@ -34,3 +34,15 @@ smoke: pass (exit 0, 3 本)
 ```
 
 Rustの単体7件、会話プロトコル3件、実GTKの会話4シナリオ、関連する通知起動の3シナリオを確認した。Linux X11とClaude Code形式を実環境で確認した。Codex形式の取得は現行の管理WSと読み取り部品を共用する。
+
+## R1指摘の再検証
+
+固定候補 `5f4b19e1` を外部のクリーンな作業ツリーから起動し、3コマンドとも通過した。新旧のページを別々に保留し、旧応答の解放後も新応答を解放するまで実GTKの本文が空であることを確認した。本文を表示したままで実行を終了すると本文が消え、新しい実行へ報告して実入力もできたが、古い会話窓は空のままだった。
+
+```text
+ok a held page from the previous conversation never reappeared after the current source changed
+ok close released a held read and kept the same PTY alive; a painted conversation cleared on run replacement
+smoke: pass (exit 0, 3 本)
+```
+
+前の再実行では、関連する待機通知試験が、実PTYのシェルがファイルを作成して本文を書き終えるまでの間に読み取って失敗した。会話・待機通知の両試験でファイルの存在と完成した本文を同時に観測するように直した。
