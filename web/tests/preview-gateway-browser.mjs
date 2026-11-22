@@ -120,7 +120,12 @@ async function sse({ key, action, expected }) {
     }
     const events = window.fixtureEvents;
     while (!events.buffer.includes("\n\n")) {
-      const part = await events.reader.read();
+      let part;
+      try { part = await events.reader.read(); }
+      catch (error) {
+        if (action === "closed") return null;
+        throw error;
+      }
       if (part.done) return null;
       events.buffer += events.decoder.decode(part.value, { stream: true });
     }
@@ -129,7 +134,7 @@ async function sse({ key, action, expected }) {
     events.buffer = events.buffer.slice(end);
     return text;
   }, { action });
-  assert.equal(observed, expected);
+  assert.equal(observed, action === "closed" ? null : expected);
 }
 
 async function ws({ key, action, message, binary }) {

@@ -123,7 +123,21 @@ class App(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(first)
-        assert self.server.send_final.wait(10), "SSE browser did not observe the first event"
+        self.server.events_opened.put(self.client_address)
+        deadline = monotonic() + 15
+        while not self.server.send_final.is_set():
+            readable, _, _ = select.select([self.connection], [], [], .1)
+            if readable:
+                try:
+                    unseen = self.connection.recv(1, socket.MSG_PEEK)
+                except (ConnectionResetError, BrokenPipeError):
+                    unseen = b""
+                if not unseen:
+                    self.server.events_closed.put(self.client_address)
+                    self.close_connection = True
+                    return
+                raise AssertionError("unexpected bytes on the fixture SSE socket")
+            assert monotonic() < deadline, "SSE browser neither completed nor closed"
         self.wfile.write(final)
         self.close_connection = True
 
@@ -159,6 +173,7 @@ def application():
         server.requests, server.upgrades, server.closed = Queue(), Queue(), Queue()
         server.extra_upgrades, server.extra_closed = Queue(), Queue()
         server.send_final = Event()
+        server.events_opened, server.events_closed = Queue(), Queue()
         server.documents, server.document_started, server.document_release = Queue(), Event(), Event()
         server.document_peers, server.document_abort = Queue(), Event()
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -803,6 +818,103 @@ def pane_open_gateway(root, stack, cli, env, a_url, a_token, a_target, a_cli, a_
         print("preview pane smoke: accepted B survives lost CLI receipt and separate B views close during held Active and app-data replies")
 
 
+def simultaneous_starts(controller, params):
+    pending = {next(call.numbers), next(call.numbers)}
+    for request_id in pending:
+        controller.send(1, json.dumps({
+            "id": request_id, "method": "preview_helper_start", "params": params,
+        }).encode())
+    replies = []
+    while pending:
+        opcode, raw = controller.frame()
+        assert opcode == 1, opcode
+        value = json.loads(raw)
+        if value.get("id") in pending:
+            pending.remove(value["id"])
+            replies.append(value)
+    return replies
+
+
+def loopback_proof(locator):
+    origin = urlsplit(locator["origin"])
+    assert origin.scheme == "http" and origin.hostname.endswith(".localhost"), locator
+    client = HTTPConnection("127.0.0.1", origin.port, timeout=4)
+    try:
+        client.request("GET", "/probe", headers={"Host": origin.netloc})
+        response = client.getresponse()
+        assert response.status == 200
+        raw = response.read().decode().split("parent.postMessage(", 1)[1].split("},", 1)[0] + "}"
+        message = json.loads(raw)
+        assert message["id"] == locator["id"]
+        return {"id": message["id"], "secret": message["secret"]}
+    finally:
+        client.close()
+
+
+def children_of(pid):
+    tasks = Path(f"/proc/{pid}/task")
+    return {
+        int(child)
+        for task in tasks.iterdir()
+        if (children := task / "children").is_file()
+        for child in children.read_text().split()
+    }
+
+
+def management_post(url, path, cookie, headers=None):
+    parsed = urlsplit(url)
+    connection = HTTPConnection(parsed.hostname, parsed.port, timeout=4)
+    try:
+        connection.request("POST", path, headers={"Cookie": cookie, **(headers or {})})
+        reply = connection.getresponse()
+        reply.read()
+        assert 200 <= reply.status < 300, (path, reply.status)
+    finally:
+        connection.close()
+
+
+def managed_live_revocations(through, a_url, a_token, b_url, b_token, instance, machine, target, app, registration):
+    for cause in ("owner", "logout", "run"):
+        with ExitStack() as stack:
+            cookie = login(a_url, a_token)
+            owner = WebSocket(a_url, cookie.split("=", 1)[1])
+            stack.callback(owner.socket.close)
+            requester, viewer, scope = members(stack, a_url, cookie, instance)
+            view = str(uuid4())
+            remote = {
+                "machine_id": machine, "scope_id": scope["scope_id"],
+                "connection_id": scope["connection_id"], "view_id": view,
+            }
+            binding = call(owner, "preview_helper_bind", {"remote": remote})["binding"]
+            watched = call(viewer, "preview_watch", dict(target, view_id=view, binding=binding))
+            viewer_id = watched["viewer_id"]
+            assert call(owner, "preview_helper_start", {"remote": remote, "viewer_id": viewer_id}) == {}
+            active, endpoint = new_offer(requester, viewer, viewer_id, target, registration)
+            name = f"managed-close-{cause}"
+            browser_open(through, name, a_url, endpoint, viewer, active)
+            through("ws", key=name, action="start")
+            ws_address = app.upgrades.get(timeout=3)
+            through("sse", key=name, action="start", expected="data: first\n\n")
+            sse_address = app.events_opened.get(timeout=4)
+            if cause == "owner":
+                owner.socket.close()
+            elif cause == "logout":
+                management_post(a_url, "/api/v1/logout", cookie)
+            else:
+                b_cookie = login(b_url, b_token)
+                b_controller = WebSocket(b_url, b_cookie.split("=", 1)[1])
+                stack.callback(b_controller.socket.close)
+                management_post(b_url, f"/api/v1/panes/{target['pane_id']}/stop", b_cookie, {
+                    "soda-connection-id": b_controller.connection, "soda-run-id": target["run_id"],
+                })
+            remove(through, name, app, endpoint, ws_address)
+            assert app.events_closed.get(timeout=8) == sse_address, cause
+            through("sse", key=name, action="closed")
+            assert not app.send_final.is_set()
+            through("ws", key="a", action="echo", message=f"A preserved after {cause}", binary=False)
+            print(f"managed remote preview smoke: {cause} revokes live B SSE and WebSocket")
+
+
 def controller_binding(stack, url, initial_token, cookie, machine, instance, peer, b_target):
     def operator(session):
         ws = WebSocket(url, session.split("=", 1)[1])
@@ -895,7 +1007,7 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
             b_server = instrumented_backend(backend, root, env, work_b, "preview")
         else:
             b_server = ssh.server(b_state, env, work_b)
-        _, b_url, b_token = stack.enter_context(b_server)
+        b_process, b_url, b_token = stack.enter_context(b_server)
         b_term, b_target = pane(stack, b_url, b_token, work_b)
         b_cli = cli_in_pane(cli, b_term, b_target, work_b)
         b_reg = b_cli(
@@ -954,6 +1066,14 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         browser_view = str(uuid4())
         watch_b = dict(b_target, view_id=browser_view)
         if managed_remote:
+            b_term.subscribe(b_target["pane_id"], b_target["run_id"])
+            observe_pty(b_term, b_target, "B_PTY_BEFORE_MANAGED_HELPER")
+            b_cookie = login(b_url, b_token)
+            b_status = f"/api/v1/panes/{b_target['pane_id']}/status"
+            status, _, original_b = ssh.http(b_url, "GET", b_status, cookie=b_cookie)
+            assert status == 200 and original_b["run_id"] == b_target["run_id"]
+            b_children = children_of(b_process.pid)
+            assert original_b["pid"] in b_children, original_b
             owner_b = WebSocket(a_url, a_cookie.split("=", 1)[1])
             stack.callback(owner_b.socket.close)
             remote = {
@@ -964,7 +1084,7 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         view_b = call(viewer_b, "preview_watch", watch_b)["viewer_id"]
         if managed_remote:
             operation_b = {"remote": remote, "viewer_id": view_b}
-            assert call(owner_b, "preview_helper_start", operation_b) == {}
+            assert all(reply.get("result") == {} for reply in simultaneous_starts(owner_b, operation_b))
             b_helper = None
         else:
             b_helper = stack.enter_context(helper(cli, a_url, view_b, login(a_url, a_token), env, machine))
@@ -992,6 +1112,12 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         assert {b_app.extra_closed.get(timeout=5) for _ in range(22)} == additional_b
         if b_helper is None:
             assert call(viewer_b, "preview_watch", watch_b)["helper_connected"]
+            observe_pty(b_term, b_target, "B_PTY_AFTER_MANAGED_HELPER")
+            status, _, current_b = ssh.http(b_url, "GET", b_status, cookie=b_cookie)
+            assert status == 200 and (current_b["run_id"], current_b["pid"]) == (
+                original_b["run_id"], original_b["pid"],
+            )
+            assert children_of(b_process.pid) == b_children
         else:
             assert b_helper.poll() is None
         through("ws", key="b2", action="echo", message="B2 stays open", binary=False)
@@ -999,6 +1125,7 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         show_a("A_GATEWAY_AFTER_REVOKE")
 
         through("sse", key="b2", action="start", expected="data: first\n\n")
+        sse_address = b_app.events_opened.get(timeout=4)
         through("pressure", key="b2")
         additional_b2 = {b_app.extra_upgrades.get(timeout=3) for _ in range(5)}
         assert len(additional_b2) == 5
@@ -1015,7 +1142,9 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
             print("preview readiness smoke: completed B read held before the physical write and withheld after the SSH cut, A stays live")
         remove(through, "b2", b_app, second_b, addr_b2)
         assert {b_app.extra_closed.get(timeout=5) for _ in range(5)} == additional_b2
-        b_app.send_final.set()
+        assert b_app.events_closed.get(timeout=8) == sse_address
+        through("sse", key="b2", action="closed")
+        assert not b_app.send_final.is_set()
         observe_retired_scope(a_url, a_cookie, scope_b)
         if managed_remote:
             stale = owner_b.request(next(call.numbers), "preview_helper_start", operation_b)
@@ -1026,21 +1155,37 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
             requester, viewer, current = members(stack, a_url, a_cookie, instance)
             assert current["connection_id"] != scope_b["connection_id"], current
             remote = dict(remote, scope_id=current["scope_id"], connection_id=current["connection_id"])
-            refreshed = call(owner_b, "preview_helper_bind", {"remote": remote})["binding"]
+            proof_owner = WebSocket(a_url, a_cookie.split("=", 1)[1], forwarded="for=192.0.2.4")
+            stack.callback(proof_owner.socket.close)
+            refreshed = call(proof_owner, "preview_helper_bind", {"remote": remote})["binding"]
             assert refreshed != watch_b["binding"]
             watching = dict(b_target, view_id=browser_view)
             fresh = call(viewer, "preview_watch", dict(watching, binding=refreshed))["viewer_id"]
             assert fresh != view_b
-            assert call(owner_b, "preview_helper_start", {"remote": remote, "viewer_id": fresh}) == {}
+            fresh_view = {"remote": remote, "viewer_id": fresh}
+            call(proof_owner, "preview_helper_start", fresh_view, error="authentication_required")
+            locator = call(proof_owner, "preview_helper_probe", fresh_view)
+            proof = loopback_proof(locator)
+            call(owner_b, "preview_helper_start", dict(fresh_view, proof=proof), error="preview_not_found")
+            outcomes = simultaneous_starts(proof_owner, dict(fresh_view, proof=proof))
+            assert sum(reply.get("result") == {} for reply in outcomes) == 1, outcomes
+            assert sum(reply.get("error") == {"code": "authentication_required"} for reply in outcomes) == 1, outcomes
             active, endpoint = new_offer(requester, viewer, fresh, b_target, b_reg)
             browser_open(through, "reconnected-b", a_url, endpoint, viewer, active)
             through("ws", key="reconnected-b", action="start")
             addr = b_app.upgrades.get(timeout=3)
             through("ws", key="reconnected-b", action="echo", message=[1, 0, 2], binary=True)
+            through("sse", key="reconnected-b", action="start", expected="data: first\n\n")
+            fresh_sse = b_app.events_opened.get(timeout=4)
             unwatch = call(viewer, "preview_unwatch", dict(watching, expected_viewer=fresh))
             assert unwatch == {"removed": True}, unwatch
             remove(through, "reconnected-b", b_app, endpoint, addr)
+            assert b_app.events_closed.get(timeout=8) == fresh_sse
+            through("sse", key="reconnected-b", action="closed")
             assert call(owner_b, "ping") == {"pong": True}
+            managed_live_revocations(
+                through, a_url, a_token, b_url, b_token, instance, machine, b_target, b_app, b_reg,
+            )
         through("ws", key="a", action="echo", message="A after physical cut", binary=False)
         show_a("A_GATEWAY_AFTER_PHYSICAL")
         assert a_app.closed.empty() and a_app.upgrades.empty()
@@ -1048,7 +1193,9 @@ def main(soda, cli, backend=None, *, vue=False, pane_open=False, bind_only=False
         remove(through, "a", a_app, endpoint_a, addr_a)
         assert not peer.errors, peer.errors
     kind = "managed remote preview" if managed_remote else "preview gateway"
-    print(f"{kind} smoke: Chromium authorization, POST, SSE, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A")
+    print(f"{kind} smoke: Chromium authorization, POST, upstream and browser SSE closure, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A")
+    if managed_remote:
+        print("managed remote preview smoke: concurrent direct starts, one proof consumption, fresh B generation and unwatch")
 
 
 if __name__ == "__main__":

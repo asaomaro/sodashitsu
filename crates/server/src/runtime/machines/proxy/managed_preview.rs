@@ -150,7 +150,13 @@ impl Channel {
             )
             .await
             .map_err(|error| match error {
-                sodashitsu_management_client::CallError::Rejected(_) => Error::NotFound,
+                sodashitsu_management_client::CallError::Rejected(code) => match code.as_str() {
+                    "preview_not_found" => Error::NotFound,
+                    "preview_changed" => Error::Conflict,
+                    "capacity" => Error::Busy,
+                    "authentication_required" => Error::Unauthorized,
+                    _ => Error::Unavailable,
+                },
                 _ => Error::Unavailable,
             })?;
         let description = Description::parse(reply).map_err(|_| Error::Unavailable)?;

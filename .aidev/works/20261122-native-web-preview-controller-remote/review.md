@@ -45,3 +45,14 @@ Aの実管理TCPとBの実Unixブリッジを使い、現在のB表示だけを�
 ### T4
 
 接続先の管理チャネルに `preview_helper_readiness` がなく、Chromiumによる表示許可の確認に失敗した。接続先の制限付きヘルパー経路に準備完了の通知を登録し、配布バイナリで同じ操作を再実行した。実OpenSSH・ChromiumでPOST・SSE・テキストとバイナリのWebSocket、Bの23接続の回収とB2の維持、物理切断と新しいSSH世代での再表示を確認した（`/tmp/soda-native-preview-remote-t4-shipping.log`、`/tmp/soda-native-preview-remote-t4-rebuild.log`）。
+
+### 横断点検 R1
+
+- should。Bへの再照会で有効性が変わったと明示された場合に限って連携値を撤回する。接続の一時障害と容量エラーは同じ表示での再試行を許す。
+- must。配布版のSSEについて上流ソケットの終了を確認する。証明の消費・開始失効・共通枠の観測は、すでに確認した範囲と未確認の条件を区別して記録する。
+
+同じ操作WSでローカル4件とBの4件を開始した。Bの表示を解除し実リスナーの終了を保留すると、9件目が引き続き容量不足となった。回収を解放した後は9件目を受け付け、古いTCP待受は接続を拒否した。開始成功の物理書込みを保留して、Bのrun終了と接続切断、Aのログアウトと操作WS終了も個々に確認した。
+
+配布版の独立試験で、現在のBのrun・PID・子プロセス集合と実PTYの応答を開始前後で照合した。同時の直接開始と証明の並行消費を検証し、同じB接続の上流SSE・WSを別々に観測した。Bの物理切断・表示解除・run終了、Aの操作WS終了・ログアウトを個別に行い、関係する上流SSEとWS、Aの該当待受を回収した。別のAアプリとAのPTYは継続した（`/tmp/soda-native-preview-remote-live-all-r2.log`）。
+
+最初の容量試験の保留点は、RPC所有タスクが先に終了すると取り消される位置にあった。既存のゲートウェイの保留点で実TCPリスナーを保持するよう修正した（`/tmp/soda-native-preview-remote-cross-r2.log`、`/tmp/soda-native-preview-remote-cross-confirmed.log`）。Bのマーカーの初回確認では端末出力を購読しておらず、購読を追加した（`/tmp/soda-native-preview-remote-live-all.log`）。

@@ -16,6 +16,18 @@ fn key(owner: u128, viewer: u128) -> Key {
     }
 }
 
+fn mixed_key(owner: u128, viewer: u128) -> Key {
+    Key {
+        remote: (viewer % 2 == 0).then(|| RemoteView {
+            machine_id: Uuid::from_u128(40),
+            scope_id: Uuid::from_u128(owner + 100),
+            connection_id: Uuid::from_u128(41),
+            view_id: Uuid::from_u128(viewer + 200),
+        }),
+        ..key(owner, viewer)
+    }
+}
+
 fn helper(slots: &mut Slots, item: Key) -> (Arc<HelperSlot>, bool) {
     slots.reserve_helper(item, PARENT, true, None).unwrap()
 }
@@ -25,7 +37,12 @@ fn the_controller_enforces_the_four_independent_capacity_boundaries() {
     let mut slots = Slots::default();
     for owner in 1..=16 {
         for viewer in 1..=2 {
-            assert!(slots.reserve_probe(key(owner, viewer), PARENT).unwrap().1);
+            assert!(
+                slots
+                    .reserve_probe(mixed_key(owner, viewer), PARENT)
+                    .unwrap()
+                    .1
+            );
         }
         assert!(matches!(
             slots.reserve_probe(key(owner, 3), PARENT),
@@ -42,7 +59,7 @@ fn the_controller_enforces_the_four_independent_capacity_boundaries() {
 
     for owner in 1..=4 {
         for viewer in 1..=8 {
-            assert!(helper(&mut slots, key(owner, viewer)).1);
+            assert!(helper(&mut slots, mixed_key(owner, viewer)).1);
         }
         assert!(matches!(
             slots.reserve_helper(key(owner, 9), PARENT, true, None),

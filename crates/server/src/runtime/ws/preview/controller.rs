@@ -667,9 +667,16 @@ impl Controller {
                 let mut lost_peer = false;
                 #[cfg(test)]
                 let pause = self.retirement.lock().unwrap().remove(&view.viewer);
+                #[cfg(test)]
+                let listener = self
+                    .pauses
+                    .lock()
+                    .unwrap()
+                    .remove(&view.viewer)
+                    .and_then(|pauses| pauses.listener);
                 match channel.rpc() {
                     Ok(rpc) => {
-                        let _ = sodashitsu_preview_helper::run(
+                        let helper = sodashitsu_preview_helper::run(
                             rpc,
                             view.viewer,
                             async {
@@ -679,11 +686,6 @@ impl Controller {
                                     _ = view.binding.ended() => {},
                                 }
                                 slot.stop();
-                                #[cfg(test)]
-                                if lost_peer && let Some(pause) = pause {
-                                    let _ = pause.reached.send(());
-                                    let _ = pause.release.await;
-                                }
                                 Ok(())
                             },
                             |attached| {
@@ -703,14 +705,23 @@ impl Controller {
                                     })
                                     .map_err(|_| std::io::Error::other("preview assignment closed"))
                             },
-                        )
-                        .await;
+                        );
+                        #[cfg(test)]
+                        let helper = sodashitsu_preview_helper::test_support::with_listener_pause(
+                            listener, helper,
+                        );
+                        let _ = helper.await;
                         lost_peer |= slot.check().is_ok() && peer.with_incoming(|| ()).is_none();
                         slot.failed(Failure::Cancelled);
                     }
                     Err(error) => slot.failed(crate::runtime::agents::runtime(error)),
                 }
                 slot.stop();
+                #[cfg(test)]
+                if lost_peer && let Some(pause) = pause {
+                    let _ = pause.reached.send(());
+                    let _ = pause.release.await;
+                }
                 channel.close().await;
                 if lost_peer {
                     self.recheck_remote_display(&view).await;
@@ -739,7 +750,8 @@ impl Controller {
             .await
         {
             Ok((channel, _, _observation)) => channel.close().await,
-            Err(_) => view.binding.grant.close(),
+            Err(Failure::NotFound | Failure::Changed) => view.binding.grant.close(),
+            Err(_) => {}
         }
     }
 
