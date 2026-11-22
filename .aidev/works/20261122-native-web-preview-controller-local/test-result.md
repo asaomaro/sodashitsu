@@ -110,3 +110,99 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1119 filtered ou
 
 error: test failed, to rerun pass `-p sodashitsu-server --lib`
 ```
+
+## リリース再検証 R2
+
+候補 `df65e4c0` は固定作業ツリーのRust196件と配布版の実Chromium・OpenSSH、起動確認3本を通過した。停止の所有確認、内部リース失効後の回収中の開始応答、重複Host・Originを含む実TCPの拒否を追加した。AC1〜3はpass。R2リリースに失敗は発生していない。
+
+未確認の開始を停止の所有と見なす負対照
+
+```text
+running 1 test
+test runtime::ws::preview::controller_screen::tests::preview_controller_ws_does_not_treat_an_unpolled_start_as_viewer_ownership ... FAILED
+
+failures:
+
+---- runtime::ws::preview::controller_screen::tests::preview_controller_ws_does_not_treat_an_unpolled_start_as_viewer_ownership stdout ----
+
+thread 'runtime::ws::preview::controller_screen::tests::preview_controller_ws_does_not_treat_an_unpolled_start_as_viewer_ownership' (1178235) panicked at crates/server/src/runtime/ws/preview/controller_screen.rs:418:9:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(NotFound)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::ws::preview::controller_screen::tests::preview_controller_ws_does_not_treat_an_unpolled_start_as_viewer_ownership
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1122 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+内部リース・割当ての公開許可を外す負対照
+
+```text
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_controller_cannot_publish_a_helper_with_a_revoked_internal_lease ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_controller_cannot_publish_a_helper_with_a_revoked_internal_lease stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_controller_cannot_publish_a_helper_with_a_revoked_internal_lease' (1178302) panicked at crates/server/src/runtime/panes/tests/preview_managed_local.rs:931:5:
+a revoked helper lease published start success
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::managed::preview_controller_cannot_publish_a_helper_with_a_revoked_internal_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1122 filtered out; finished in 0.72s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```
+
+両ファイルを `cmp` で元どおりと確認し、再ビルドして対象16件が通過した。復元後ログは `/tmp/soda-native-preview-controller-final-r1-restored.log`。
+
+### 起動確認 R2
+
+```text
+smoke: 20261122-native-web-preview-controller-local
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && /home/asaomaro/.cargo/bin/cargo fmt -- --check
+$ cd /tmp/soda-native-live-external-omw5fkrr/worktree && ./scripts/smoke --preview-controller-local
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1122 filtered out; finished in 4.73s
+
+
+running 28 tests
+............................
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 85 filtered out; finished in 0.02s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+
+running 65 tests
+.................................................................
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+
+running 104 tests
+....................i..........i....................................................... 87/104
+.................
+test result: ok. 102 passed; 0 failed; 2 ignored; 0 measured; 1019 filtered out; finished in 9.29s
+
+preview gateway smoke: Chromium authorization, POST, SSE, app WS, 23 B sockets revoked with B2 live, physical OpenSSH cut preserves A
+$ test -z "$(git -C /tmp/soda-native-live-external-omw5fkrr/worktree status --porcelain)"
+smoke: pass (exit 0, 3 本)
+```
