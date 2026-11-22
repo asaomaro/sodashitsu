@@ -36,7 +36,12 @@ import { DisplayClient, type DisplayView } from '../display-client';
 import type { DisplayOperationView } from '../display-operations';
 import PaneQuestions from './PaneQuestions.vue';
 import WorkspaceNotifications from './WorkspaceNotifications.vue';
-import { emptyNotificationView, NotificationScreen, type Notice, type NotificationView } from '../notifications';
+import NotificationToasts from './NotificationToasts.vue';
+import {
+  browserNotifications, defaultNotificationSettings, NotificationDelivery,
+  type DesktopPermission, type NotificationSettings,
+} from '../notification-delivery';
+import { emptyNotificationView, NotificationScreen, sameNotice, type Notice, type NotificationView } from '../notifications';
 import PreviewViewer from './PreviewViewer.vue';
 import { QuestionScreen, type QuestionView } from '../question-screen';
 import type { PendingQuestion, QuestionAnswers } from '../pane-questions';
@@ -80,6 +85,16 @@ const summaryView = ref<InstanceType<typeof ConversationSummary>>(), summaryOpen
 const questionView = shallowRef<QuestionView>({ rows: [], selected: null, form: null, busy: false, feedback: null });
 const notificationOpen = ref(false);
 const notificationView = shallowRef<NotificationView>(emptyNotificationView);
+const notificationToasts = shallowRef<readonly Notice[]>([]);
+const notificationOpener = ref<HTMLButtonElement>();
+const notificationSettingsKey = 'sodashitsu:notification-delivery';
+const notificationSettings = shallowRef(readNotificationSettings());
+const desktopNotifications = browserNotifications(window, props.previewMachine);
+const desktopPermission = ref(desktopNotifications.permission());
+const permissionPending = ref(false);
+let permissionRequest = 0;
+let openingToast: UUID | null = null;
+let notificationPageHidden = false;
 const otherDialogOpen = computed(() => notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
   || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
@@ -157,7 +172,15 @@ const client: Client = new Client({
     return view.apply(snapshot);
   },
 }, props.environment);
-const notifications = new NotificationScreen(client, value => { notificationView.value = value; });
+const delivery = new NotificationDelivery(desktopNotifications, () => ({
+  foreground: document.visibilityState === 'visible' && document.hasFocus(),
+  visiblePanes: terminalVisible.value,
+}), notificationLabel, openDeliveredPane, showToasts);
+delivery.configure(notificationSettings.value);
+const notifications = new NotificationScreen(client, value => {
+  notificationView.value = value;
+  if (!notificationPageHidden) delivery.update(value);
+});
 const questions = questionsSupported ? new QuestionScreen(client, view => { questionView.value = view; }) : null;
 const loadQuestionMedia = (item: PendingQuestion, id: number, signal: AbortSignal) =>
   questions!.loadMedia(item, id, signal);
@@ -253,12 +276,89 @@ function notificationLabel(notice: Notice): string {
     target.pane.label || paneCaption(target.pane)].filter(Boolean).join(' / ') : notice.pane_id.slice(0, 8);
 }
 
+function readNotificationSettings(fallback = defaultNotificationSettings): NotificationSettings {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(notificationSettingsKey) ?? 'null');
+    if (saved && typeof saved === 'object' && 'toast' in saved && 'desktop' in saved &&
+      typeof saved.toast === 'boolean' && typeof saved.desktop === 'boolean') {
+      return { toast: saved.toast, desktop: saved.desktop };
+    }
+  } catch { /* The current page can still use the defaults. */ }
+  return fallback;
+}
+
+function applyNotificationSettings(settings: NotificationSettings): void {
+  notificationSettings.value = settings;
+  delivery.configure(settings);
+}
+
+function notificationStorageChanged(event: StorageEvent): void {
+  if (event.storageArea !== localStorage || (event.key !== null && event.key !== notificationSettingsKey)) return;
+  applyNotificationSettings(readNotificationSettings());
+}
+
+function setNotificationSetting(route: keyof NotificationSettings, enabled: boolean): void {
+  const settings = { ...readNotificationSettings(notificationSettings.value), [route]: enabled };
+  applyNotificationSettings(settings);
+  try { localStorage.setItem(notificationSettingsKey, JSON.stringify(settings)); }
+  catch { /* The setting still applies to this page. */ }
+}
+
+function refreshNotificationPermission(): void {
+  desktopPermission.value = delivery.refreshPermission();
+}
+
+async function requestNotificationPermission(): Promise<void> {
+  if (permissionPending.value) return;
+  const request = ++permissionRequest;
+  permissionPending.value = true;
+  const result = await desktopNotifications.requestPermission();
+  if (request !== permissionRequest) return;
+  permissionPending.value = false;
+  refreshNotificationPermission();
+  if (result === 'granted' && desktopPermission.value === 'granted') setNotificationSetting('desktop', true);
+}
+
+function showNotifications(): void {
+  refreshNotificationPermission();
+  notificationOpen.value = true;
+}
+
+function showToasts(toasts: readonly Notice[]): void {
+  const focused = document.activeElement;
+  const toast = focused?.closest<HTMLElement>('[data-notification-toast]')?.dataset.notificationToast;
+  notificationToasts.value = toasts;
+  if (!toast || openingToast === toast || toasts.some(row => row.notice_id === toast)) return;
+  void nextTick(() => {
+    if (retiring.value || (document.activeElement !== focused && document.activeElement !== document.body)) return;
+    const button = notificationOpener.value ?? null;
+    if (usable(button)) button.focus();
+  });
+}
+
 function openNotificationPane(notice: Notice): void {
   if (!ready.value || !notifications.canOpen(notice)) return;
   notificationOpen.value = false;
   void nextTick(() => {
     if (notifications.canOpen(notice)) void choose(notice.pane_id);
   });
+}
+
+const deliveryBlocked = computed(() => !ready.value || pending.value || modal.value !== null ||
+  managementOpen.value || !!summaryOwner.value);
+
+function openDeliveredPane(notice: Notice, fromDesktop: boolean): boolean {
+  const currentWaiting = () => notifications.canOpen(notice) &&
+    notificationView.value.waiting.some(row => sameNotice(row, notice));
+  if (deliveryBlocked.value || !currentWaiting()) return false;
+  const request = selectionRequest;
+  if (fromDesktop) window.focus();
+  openingToast = notice.notice_id;
+  void nextTick(() => {
+    if (openingToast === notice.notice_id) openingToast = null;
+    if (request === selectionRequest && !deliveryBlocked.value && currentWaiting()) void choose(notice.pane_id);
+  });
+  return true;
 }
 
 const canOpenQuestions = computed(() => ready.value && pageVisible.value && !otherDialogOpen.value &&
@@ -544,12 +644,31 @@ function clipboardImage(pane:UUID,request:ClipboardImageInput){
 async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.value)return;pending.value=true;try{await client.edit({op:'resize_split',split_id:split,ratio});}catch(error){client.report(error);}finally{pending.value=false;}}
 async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
 const focusChanged=()=>{focusRevision++;};
-const visibilityChanged=()=>{pageVisible.value=document.visibilityState==='visible';};
+const visibilityChanged = () => {
+  pageVisible.value = document.visibilityState === 'visible';
+  if (pageVisible.value) refreshNotificationPermission();
+};
+function hideNotificationPage(): void {
+  notificationPageHidden = true;
+  delivery.update(emptyNotificationView);
+}
+function showNotificationPage(): void {
+  if (!notificationPageHidden) return;
+  notificationPageHidden = false;
+  delivery.update(notificationView.value);
+  refreshNotificationPermission();
+}
 let retirement: Promise<void> | null = null;
 function retire(): Promise<void> {
   if (retirement) return retirement;
   retiring.value = true;
   window.removeEventListener('beforeunload', beforeUnload);
+  window.removeEventListener('focus', refreshNotificationPermission);
+  window.removeEventListener('storage', notificationStorageChanged);
+  window.removeEventListener('pagehide', hideNotificationPage);
+  window.removeEventListener('pageshow', showNotificationPage);
+  permissionRequest++;
+  hideNotificationPage();
   document.removeEventListener('visibilitychange', visibilityChanged);
   document.removeEventListener('focusin', focusChanged);
   resizeQueue.dispose();
@@ -638,6 +757,10 @@ defineExpose({ protection, retire, resume, suspend, selectWorkspace, setMachineO
   reopenFiles: () => { if (!retiring.value && filesSupported) filesOpen.value = true; } });
 onMounted(()=>{
   window.addEventListener('beforeunload',beforeUnload);
+  window.addEventListener('focus', refreshNotificationPermission);
+  window.addEventListener('storage', notificationStorageChanged);
+  window.addEventListener('pagehide', hideNotificationPage);
+  window.addEventListener('pageshow', showNotificationPage);
   document.addEventListener('visibilitychange',visibilityChanged);
   document.addEventListener('focusin',focusChanged);
   resume();
@@ -647,7 +770,7 @@ onBeforeUnmount(() => { void retire(); });
 <template>
   <LoginView v-if="!remote && phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="notificationOpen=true">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
@@ -675,11 +798,15 @@ onBeforeUnmount(() => { void retire(); });
         <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" :clipboard-images="!remote" @clipboard-image="clipboardImage" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
         <div v-else-if="workspaceUnavailable" class="empty" role="alert">選択したワークスペースを利用できません。一覧から選び直してください。</div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
+        <NotificationToasts :rows="notificationToasts" :label="notificationLabel" :blocked="deliveryBlocked"
+          @open-pane="row => delivery.openToast(row)" @close="row => delivery.closeToast(row)" />
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>
         </section>
       </main>
     </div>
     <WorkspaceNotifications :open="notificationOpen" :view="notificationView" :label="notificationLabel"
+      :settings="notificationSettings" :permission="desktopPermission" :permission-pending="permissionPending"
+      @setting="setNotificationSetting" @request-permission="requestNotificationPermission"
       @close="notificationOpen=false" @open-pane="openNotificationPane" @decide="(row, status) => notifications.decide(row, status)" />
     <PaneQuestions v-if="questions" :view="questionView" :open="questionDialogOpen" :load-media="loadQuestionMedia" @select="chooseQuestion"
       @respond="answerQuestion" @close="questions.close()" @focus-fallback="focusUI" />
@@ -712,3 +839,7 @@ onBeforeUnmount(() => { void retire(); });
     </dialog>
   </div>
 </template>
+
+<style scoped>
+.tab-panel { position: relative; }
+</style>

@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { nextTick, ref, useId, watch } from 'vue';
+import type { DesktopPermission, NotificationSettings } from '../notification-delivery';
 import type { DecisionStatus, Notice, NotificationView } from '../notifications';
 
 const props = defineProps<{
   open: boolean;
   view: NotificationView;
   label: (notice: Notice) => string;
+  settings: NotificationSettings;
+  permission: DesktopPermission;
+  permissionPending: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
   openPane: [notice: Notice];
   decide: [notice: Notice, status: DecisionStatus];
+  setting: [route: keyof NotificationSettings, enabled: boolean];
+  requestPermission: [];
 }>();
 const dialog = ref<HTMLDialogElement>();
 const title = useId();
+const permissionLabels: Record<DesktopPermission, string> = {
+  default: 'ブラウザーで許可が必要です。',
+  granted: 'ブラウザーで許可されています。',
+  denied: 'ブラウザーで拒否されています。',
+  unavailable: 'このブラウザーではOS通知を利用できません。',
+};
+function toggle(route: keyof NotificationSettings, event: Event): void {
+  emit('setting', route, (event.target as HTMLInputElement).checked);
+}
 const feedback = {
   changed: '通知の対象が変わりました。',
   disconnected: '接続が切れました。再接続してください。',
@@ -34,6 +49,18 @@ watch(() => props.open, async open => {
       <h2 :id="title">通知</h2>
       <button type="button" class="quiet" @click="emit('close')">閉じる</button>
     </header>
+    <fieldset>
+      <legend>通知設定</legend>
+      <label><input type="checkbox" :checked="settings.toast" @change="toggle('toast', $event)"> 画面内通知</label>
+      <label>
+        <input type="checkbox" :checked="settings.desktop && permission === 'granted'"
+          :disabled="permission !== 'granted' || permissionPending" @change="toggle('desktop', $event)">
+        OS通知
+      </label>
+      <p role="status">{{ permissionLabels[permission] }}</p>
+      <button v-if="permission === 'default'" type="button" class="quiet" :disabled="permissionPending"
+        @click="emit('requestPermission')">OS通知を許可</button>
+    </fieldset>
     <p v-if="view.phase === 'idle'" role="status">ワークスペースを選択してください。</p>
     <p v-else-if="view.phase === 'loading'" role="status">通知を読み込み中…</p>
     <p v-else-if="view.phase === 'disconnected'" role="status">接続が切れました。再接続してください。</p>
@@ -78,6 +105,10 @@ watch(() => props.open, async open => {
 header, li, .notification-actions { display: flex; align-items: center; gap: .6rem; }
 header, li { justify-content: space-between; }
 h2 { margin: 0; }
+fieldset { margin: 1rem 0; border: 1px solid var(--border); border-radius: 8px; }
+fieldset label { display: flex; align-items: center; gap: .35rem; margin: .35rem 0; }
+fieldset input { display: inline; width: auto; margin: 0; }
+fieldset p { margin: .4rem 0; }
 ul { display: grid; gap: .45rem; padding: 0; list-style: none; }
 li { flex-wrap: wrap; }
 .notification-pane { flex: 1 1 12rem; text-align: left; overflow-wrap: anywhere; }
