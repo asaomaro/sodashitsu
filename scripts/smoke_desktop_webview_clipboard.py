@@ -15,7 +15,7 @@ import desktop_accessibility as gui
 from smoke_agent_conversation import login
 from smoke_agent_extra_detection import pane_status, with_socket
 from smoke_desktop_webview import (
-    ENTRY, TERMINAL, TOKEN, WINDOW, close, fixture_http, no_living_process, physical_type,
+    ENTRY, TERMINAL, TOKEN, WINDOW, close, fixture_http, no_living_process, observe_vue, physical_type,
     trace_browser, visible_terminal_line, window,
 )
 import smoke_machine_ssh as fixture
@@ -27,31 +27,11 @@ PASTE = "画像を貼り付け"
 
 
 def observe_result_events(url):
-    with urlopen(url, timeout=3) as response:
-        csp = response.headers["Content-Security-Policy"].encode()
-        index = response.read().replace(b"</head>", b'<script src="/clipboard-observer.js"></script></head>', 1)
     script = b'''document.addEventListener('soda-native-clipboard-result', event => {
   if (event.detail.data) fetch('/clipboard-observed');
 });
 fetch('/clipboard-observer-ready');'''
-    arrivals = []
-
-    def serve(start):
-        if start.startswith(b"GET / HTTP/"):
-            content = index
-            headers = b"Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: " + csp + b"\r\n"
-        elif start.startswith(b"GET /clipboard-observer.js HTTP/"):
-            content = script
-            headers = b"Content-Type: application/javascript\r\n"
-        elif start.startswith((b"GET /clipboard-observed HTTP/", b"GET /clipboard-observer-ready HTTP/")):
-            arrivals.append(start.split()[1])
-            content = headers = b""
-        else:
-            return None
-        return (b"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n" + headers
-                + f"Content-Length: {len(content)}\r\n\r\n".encode() + content)
-
-    return serve, arrivals
+    return observe_vue(url, script, (b"/clipboard-observed", b"/clipboard-observer-ready"))
 
 
 def clipboard_probe(root):

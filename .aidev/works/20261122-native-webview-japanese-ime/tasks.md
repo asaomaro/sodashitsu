@@ -1,6 +1,6 @@
 # タスク · Linux WebViewの日本語IME入力
 
-- [ ] T1 · 通常WebViewの日本語確定と画像ボタンの実環境試験を追加する。
+- [x] T1 · 通常WebViewの日本語確定と画像ボタンの実環境試験を追加する。
       対象: `scripts/smoke`、WebKitの隔離試験と操作文書
       依存: なし
       AC: AC1, AC2

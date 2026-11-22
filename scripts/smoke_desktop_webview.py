@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.request import urlopen
 
 import desktop_accessibility as gui
 from smoke_agent_conversation import login
@@ -126,6 +127,37 @@ def trace_browser(origin, local_http=None, track_sessions=False):
         finally:
             tap.shutdown()
             listener.join(timeout=5)
+
+
+def observe_vue(origin, script, prefixes):
+    """Add a same-origin observer to the isolated Vue page served by the test relay."""
+    with urlopen(origin, timeout=3) as response:
+        csp = response.headers["Content-Security-Policy"].encode()
+        html = response.read()
+    script_path = b"/soda-smoke-observer.js"
+    assert b"</head>" in html
+    index = html.replace(b"</head>", b'<script src="' + script_path + b'"></script></head>', 1)
+    arrivals = []
+
+    def serve(start):
+        method, path, _ = start.split()
+        if method != b"GET":
+            return None
+        if path == b"/":
+            content = index
+            headers = b"Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: " + csp + b"\r\n"
+        elif path == script_path:
+            content = script
+            headers = b"Content-Type: application/javascript\r\n"
+        elif path.startswith(prefixes):
+            arrivals.append(path)
+            content = headers = b""
+        else:
+            return None
+        return (b"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n" + headers
+                + f"Content-Length: {len(content)}\r\n\r\n".encode() + content)
+
+    return serve, arrivals
 
 
 def processes_of(parent):
