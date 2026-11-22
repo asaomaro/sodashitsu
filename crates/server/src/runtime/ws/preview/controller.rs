@@ -101,6 +101,8 @@ pub(in crate::runtime) struct Controller {
     remote_attach: Mutex<HashMap<Uuid, RemotePause>>,
     #[cfg(test)]
     probe_listeners: Mutex<HashMap<Uuid, sodashitsu_preview_helper::test_support::ListenerPause>>,
+    #[cfg(test)]
+    probe_start: Mutex<HashMap<Uuid, RemotePause>>,
 }
 
 #[cfg(test)]
@@ -393,6 +395,23 @@ impl Controller {
         self.probe_listeners.lock().unwrap().insert(viewer, pause);
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn pause_probe_start(
+        &self,
+        viewer: Uuid,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (reached, observed) = tokio::sync::oneshot::channel();
+        let (resume, release) = tokio::sync::oneshot::channel();
+        self.probe_start
+            .lock()
+            .unwrap()
+            .insert(viewer, RemotePause { reached, release });
+        (observed, resume)
+    }
+
     pub(in crate::runtime) async fn probe(
         self: &Arc<Self>,
         viewer: Uuid,
@@ -505,11 +524,24 @@ impl Controller {
             self.probe_listeners.lock().unwrap().remove(&key.viewer),
             listening,
         );
+        #[cfg(test)]
+        let listening = async {
+            let pause = self.probe_start.lock().unwrap().remove(&key.viewer);
+            if let Some(pause) = pause {
+                let _ = pause.reached.send(());
+                let _ = pause.release.await;
+            }
+            listening.await
+        };
+        let mut lost_peer = false;
         let opened = tokio::select! {
             biased;
             _ = slot.task.live.ended() => Err(Failure::Cancelled),
             _ = view.ended() => Err(Failure::Cancelled),
-            _ = remote_ended(&mut channel) => Err(Failure::Cancelled),
+            _ = remote_ended(&mut channel) => {
+                lost_peer = true;
+                Err(Failure::Cancelled)
+            }
             opened = listening =>
                 opened.map_err(|error| match error {
                     HelperError::InvalidInput(_) => Failure::Invalid,
@@ -517,9 +549,8 @@ impl Controller {
                     _ => Failure::Internal,
                 }),
         };
-        let mut lost_peer = false;
-        match opened {
-            Err(error) => slot.task.failed(error),
+        let failure = match opened {
+            Err(error) => Some(error),
             Ok(mut probe) => {
                 let handle = probe.handle();
                 let published = view.publish_peer(peer.as_ref(), || {
@@ -541,12 +572,14 @@ impl Controller {
                         _ = view.ended() => {}
                         _ = probe.wait() => {}
                     }
+                    slot.task.stop();
                 }
-                slot.task.stop();
                 probe.close().await;
+                published.err()
             }
-        }
+        };
         if let Some((channel, _observed)) = channel {
+            lost_peer |= channel.status().with_incoming(|| ()).is_none();
             channel.close().await;
         }
         if lost_peer && let ProbeView::Remote(remote) = &view {
@@ -554,6 +587,9 @@ impl Controller {
         }
         if let Ok(mut slots) = self.slots.lock() {
             remove(&mut slots.probes, key, &slot);
+        }
+        if let Some(error) = failure {
+            slot.task.failed(error);
         }
         slot.task.finished();
     }

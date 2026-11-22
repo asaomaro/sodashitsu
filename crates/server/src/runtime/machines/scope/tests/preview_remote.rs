@@ -557,7 +557,11 @@ async fn preview_remote_controller_retires_the_exact_binding_before_first_use() 
         .unwrap();
     let mut normal = channel(&pin, &caller, &a.server.url(), None).await;
     let (mut controller, _) = screen(&a, &caller).await;
-    for method in ["preview_helper_probe", "preview_helper_start"] {
+    for (method, before_listen) in [
+        ("preview_helper_probe", false),
+        ("preview_helper_start", false),
+        ("preview_helper_probe", true),
+    ] {
         let view = id();
         let remote = json!({
             "machine_id":pin.machine(),"scope_id":pin.id(),
@@ -567,7 +571,7 @@ async fn preview_remote_controller_retires_the_exact_binding_before_first_use() 
         let binding = call(&mut controller, "preview_helper_bind", request.clone()).await["result"]
             ["binding"]
             .clone();
-        let mut watch = json!({
+        let watch = json!({
             "workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run,
             "view_id":view,
         });
@@ -575,12 +579,16 @@ async fn preview_remote_controller_retires_the_exact_binding_before_first_use() 
         adoption["binding"] = binding.clone();
         let watched = call(&mut normal, "preview_watch", adoption.clone()).await;
         let viewer = &watched["result"]["viewer_id"];
-        watch["expected_viewer"] = viewer.clone();
-        assert_eq!(
-            call(&mut normal, "preview_unwatch", watch).await["result"]["removed"],
-            true
-        );
-
+        let end = |mut args: Value| {
+            args["expected_viewer"] = viewer.clone();
+            args
+        };
+        if !before_listen {
+            assert_eq!(
+                call(&mut normal, "preview_unwatch", end(watch.clone())).await["result"]["removed"],
+                true
+            );
+        }
         rejected(
             call(
                 &mut controller,
@@ -594,15 +602,34 @@ async fn preview_remote_controller_retires_the_exact_binding_before_first_use() 
             call(&mut controller, "preview_helper_bind", request.clone()).await["result"]["binding"],
             binding,
         );
-        rejected(
-            call(
-                &mut controller,
-                method,
-                json!({"remote":remote,"viewer_id":viewer}),
-            )
-            .await,
-            "preview_changed",
-        );
+        let start = json!({"remote":remote,"viewer_id":viewer});
+        if before_listen {
+            let viewer = viewer.as_str().unwrap().parse().unwrap();
+            let (observed, release) = a.server.shared.preview_controller.pause_probe_start(viewer);
+            let request_id = 42;
+            controller
+                .send(Message::Text(
+                    json!({
+                        "id":request_id,"method":method,"params":start,
+                    })
+                    .to_string()
+                    .into(),
+                ))
+                .await
+                .unwrap();
+            tokio::time::timeout(WAIT, observed).await.unwrap().unwrap();
+            assert_eq!(
+                call(&mut normal, "preview_unwatch", end(watch)).await["result"]["removed"],
+                true
+            );
+            without_start_success(&mut controller, request_id, "before probe listen").await;
+            let _ = release.send(());
+        } else {
+            rejected(
+                call(&mut controller, method, start).await,
+                "preview_changed",
+            );
+        }
         let renewed =
             call(&mut controller, "preview_helper_bind", request).await["result"]["binding"]
                 .clone();
@@ -730,95 +757,91 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
         .await
         .unwrap();
     let mut normal = channel(&pin, &caller, &a.server.url(), None).await;
-    let (mut controller, _) = screen(&a, &caller).await;
     let mut paused = None;
     let upstream = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
     let target = json!({"workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run});
 
-    for index in 0..4 {
-        let browser_view = id();
-        let remote = json!({
-            "machine_id":pin.machine(),"scope_id":pin.id(),
-            "connection_id":pin.connection(),"view_id":browser_view,
-        });
-        let binding = call(
-            &mut controller,
-            "preview_helper_bind",
-            json!({"remote":remote}),
-        )
-        .await["result"]["binding"]
-            .clone();
-        let mut viewing = json!({
-            "workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run,
-            "view_id":browser_view,"binding":binding,
-        });
-        let watched = call(&mut normal, "preview_watch", viewing.clone()).await;
-        let remote_viewer = watched["result"]["viewer_id"]
-            .as_str()
-            .unwrap_or_else(|| panic!("watch: {watched}"))
-            .parse::<Uuid>()
-            .unwrap();
-        if index == 0 {
-            let (reached, observed) = tokio::sync::oneshot::channel();
-            let (release, resume) = tokio::sync::oneshot::channel();
-            a.server.shared.preview_controller.pause_helper(
-                remote_viewer,
-                crate::runtime::ws::ManagedPreviewPauses {
-                    before_ready: None,
-                    listener: Some(sodashitsu_preview_helper::test_support::ListenerPause {
-                        reached,
-                        release: resume,
-                    }),
-                },
-            );
-            viewing.as_object_mut().unwrap().remove("binding");
-            viewing["expected_viewer"] = json!(remote_viewer);
-            paused = Some((viewing, observed, release));
-        }
-        let started = call(
-            &mut controller,
-            "preview_helper_start",
-            json!({
-                "remote":remote,"viewer_id":remote_viewer,
-            }),
-        )
-        .await;
-        assert_eq!(started["result"], json!({}), "{started}");
-
-        let watched = call(
-            &mut controller,
-            "preview_watch",
-            json!({
-                "workspace_id":a.workspace,"pane_id":a.pane,"run_id":a.run,"view_id":id(),
-            }),
-        )
-        .await;
-        let started = call(
-            &mut controller,
-            "preview_helper_start",
-            json!({
-                "viewer_id":watched["result"]["viewer_id"],
-            }),
-        )
-        .await;
-        assert_eq!(started["result"], json!({}), "{started}");
-    }
-
-    let watched = call(
-        &mut controller,
-        "preview_watch",
+    let local = || {
         json!({
             "workspace_id":a.workspace,"pane_id":a.pane,"run_id":a.run,"view_id":id(),
-        }),
-    )
-    .await;
-    let ninth = json!({"viewer_id":watched["result"]["viewer_id"]});
+        })
+    };
+    let mut controllers = Vec::new();
+    let mut ninth = None;
+    for owner in 0..4 {
+        let (mut controller, _) = screen(&a, &caller).await;
+        for index in 0..8 {
+            let params = if index % 2 != 0 || (owner == 3 && index == 6) {
+                let watched = call(&mut controller, "preview_watch", local()).await;
+                json!({"viewer_id":watched["result"]["viewer_id"]})
+            } else {
+                let remote = json!({
+                    "machine_id":pin.machine(),"scope_id":pin.id(),
+                    "connection_id":pin.connection(),"view_id":id(),
+                });
+                let binding = call(
+                    &mut controller,
+                    "preview_helper_bind",
+                    json!({"remote":remote}),
+                )
+                .await["result"]["binding"]
+                    .clone();
+                let mut viewing = json!({
+                    "workspace_id":b.workspace,"pane_id":b.pane,"run_id":b.run,
+                    "view_id":remote["view_id"],"binding":binding,
+                });
+                let watched = call(&mut normal, "preview_watch", viewing.clone()).await;
+                let remote_viewer: Uuid = watched["result"]["viewer_id"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("watch: {watched}"))
+                    .parse()
+                    .unwrap();
+                if owner == 0 && index == 0 {
+                    let (reached, observed) = tokio::sync::oneshot::channel();
+                    let (release, resume) = tokio::sync::oneshot::channel();
+                    a.server.shared.preview_controller.pause_helper(
+                        remote_viewer,
+                        crate::runtime::ws::ManagedPreviewPauses {
+                            before_ready: None,
+                            listener: Some(
+                                sodashitsu_preview_helper::test_support::ListenerPause {
+                                    reached,
+                                    release: resume,
+                                },
+                            ),
+                        },
+                    );
+                    viewing.as_object_mut().unwrap().remove("binding");
+                    viewing["expected_viewer"] = json!(remote_viewer);
+                    paused = Some((viewing, observed, release));
+                }
+                json!({"remote":remote,"viewer_id":remote_viewer})
+            };
+            let started = call(&mut controller, "preview_helper_start", params).await;
+            assert_eq!(started["result"], json!({}), "{started}");
+        }
+        if owner == 0 {
+            let watched = call(&mut controller, "preview_watch", local()).await;
+            let candidate = json!({"viewer_id":watched["result"]["viewer_id"]});
+            rejected(
+                call(&mut controller, "preview_helper_start", candidate.clone()).await,
+                "capacity",
+            );
+            ninth = Some(candidate);
+        }
+        controllers.push(controller);
+    }
+    let ninth = ninth.unwrap();
+    let (mut another, _) = screen(&a, &caller).await;
+    let watched = call(&mut another, "preview_watch", local()).await;
+    let thirty_third = json!({"viewer_id":watched["result"]["viewer_id"]});
     rejected(
-        call(&mut controller, "preview_helper_start", ninth.clone()).await,
+        call(&mut another, "preview_helper_start", thirty_third.clone()).await,
         "capacity",
     );
+
     let (viewing, observed, release) = paused.unwrap();
     let mut registration = target.clone();
     registration["port"] = json!(upstream.local_addr().unwrap().port());
@@ -853,7 +876,11 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
     tokio::time::timeout(WAIT, observed).await.unwrap().unwrap();
     assert!(tokio::net::TcpStream::connect(address).await.is_ok());
     rejected(
-        call(&mut controller, "preview_helper_start", ninth.clone()).await,
+        call(&mut controllers[0], "preview_helper_start", ninth).await,
+        "capacity",
+    );
+    rejected(
+        call(&mut another, "preview_helper_start", thirty_third.clone()).await,
         "capacity",
     );
     // The real management WebSocket admits twenty requests per second.
@@ -861,7 +888,7 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
     release.send(()).unwrap();
     tokio::time::timeout(WAIT, async {
         loop {
-            let reply = call(&mut controller, "preview_helper_start", ninth.clone()).await;
+            let reply = call(&mut another, "preview_helper_start", thirty_third.clone()).await;
             if reply.get("result") == Some(&json!({})) {
                 break;
             }
@@ -882,6 +909,8 @@ async fn preview_remote_controller_shares_local_and_remote_slots_through_retirem
         call(&mut normal, "ping", Value::Null).await["result"],
         json!({"pong":true})
     );
+    drop(controllers);
+    drop(another);
     link.stop();
     let _ = wire.wait().await;
     a.finish().await;
