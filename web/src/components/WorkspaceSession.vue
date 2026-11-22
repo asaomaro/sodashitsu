@@ -347,18 +347,33 @@ function openNotificationPane(notice: Notice): void {
 const deliveryBlocked = computed(() => !ready.value || pending.value || modal.value !== null ||
   managementOpen.value || !!summaryOwner.value);
 
-function openDeliveredPane(notice: Notice, fromDesktop: boolean): boolean {
-  const currentWaiting = () => notifications.canOpen(notice) &&
-    notificationView.value.waiting.some(row => sameNotice(row, notice));
-  if (deliveryBlocked.value || !currentWaiting()) return false;
+async function openDeliveredPane(
+  notice: Notice, fromDesktop: boolean, ownsRoute: () => boolean,
+): Promise<(() => void) | null> {
   const request = selectionRequest;
-  if (fromDesktop) window.focus();
-  openingToast = notice.notice_id;
-  void nextTick(() => {
-    if (openingToast === notice.notice_id) openingToast = null;
-    if (request === selectionRequest && !deliveryBlocked.value && currentWaiting()) void choose(notice.pane_id);
-  });
-  return true;
+  const stillWaiting = () => {
+    const status = statuses.get(notice.pane_id);
+    return !deliveryBlocked.value &&
+      (!status || status.status === 'running' && status.run_id === notice.run_id) &&
+      notifications.canOpen(notice) && notificationView.value.waiting.some(row => sameNotice(row, notice));
+  };
+  const current = () => ownsRoute() && request === selectionRequest && stillWaiting();
+  const confirm = async (check: () => boolean) => {
+    try { return check() && await client.currentNotification(notice, check) && check(); }
+    catch { return false; }
+  };
+  if (!await confirm(current)) return null;
+  return () => {
+    if (request !== selectionRequest || !stillWaiting()) return;
+    openingToast = notice.notice_id;
+    void nextTick(() => { if (openingToast === notice.notice_id) openingToast = null; });
+    void choose(notice.pane_id, true, true, true, {
+      run: notice.run_id,
+      current: stillWaiting,
+      confirm,
+      selected: () => { if (fromDesktop) window.focus(); },
+    });
+  };
 }
 
 const canOpenQuestions = computed(() => ready.value && pageVisible.value && !otherDialogOpen.value &&
@@ -450,24 +465,42 @@ function focusUI(){
  if(usable(createButton.value??null))createButton.value!.focus();else if(usable(tab))tab.focus();else document.querySelector<HTMLElement>('.app-shell button:not(:disabled),.app-shell select:not(:disabled)')?.focus();
 }
 function restoreOpener(){if(usable(opener))opener.focus();else focusUI();}
-async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true):Promise<boolean>{
+interface PaneOpenCheck {
+  run: UUID;
+  current: () => boolean;
+  confirm: (check: () => boolean) => Promise<boolean>;
+  selected: () => void;
+}
+async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck):Promise<boolean>{
  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
  const epoch=client.appGeneration,binding=props.environment?.binding?.();
  try{
-  if(pane&&!items.value.some(item=>item.pane.id===pane))await client.refreshState();
+  const currentRequest = () => request === selectionRequest && epoch === client.appGeneration && binding === props.environment?.binding?.();
+  if(pane&&!items.value.some(item=>item.pane.id===pane)){
+   if(notification)return false;
+   await client.refreshState();
+  }
   if(request!==selectionRequest)return false;
   let item=items.value.find(item=>item.pane.id===pane);
   if(pane&&!item)throw new OperationError('not_found');
   if (item && user) workspaceUnavailable.value = false;
   if(item?.tab.zoomed_pane_id&&item.tab.zoomed_pane_id!==pane){
    if(!user){pane=item.tab.zoomed_pane_id;item=items.value.find(item=>item.pane.id===pane);}
-   else{await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});await client.refreshState();if(request!==selectionRequest)return false;}
+   else{
+    await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});
+    await client.refreshState();
+    if(request!==selectionRequest)return false;
+    if(notification&&!await notification.confirm(() => currentRequest() && notification.current()))return false;
+   }
   }
+  if(notification&&(!currentRequest()||!notification.current()))return false;
   selected.value=pane;
+  notification?.selected();
   requestedView=terminalVisibleKey.value+'/'+(pane??'');
   await client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);await nextTick();
   const accepted=ready.value&&request===selectionRequest&&epoch===client.appGeneration&&binding===props.environment?.binding?.();
-  if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision)terminal.value?.focus();
+  if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision&&
+    (!notification||status.value?.run_id===notification.run))terminal.value?.focus();
   return accepted;
  }catch(error){
   if(error instanceof OperationError&&error.code==='not_found'&&request===selectionRequest){

@@ -93,6 +93,14 @@ export function sharedDecisions(value: unknown, isEvent = false): SharedDecision
   return { revision: revision(entry.revision, true), notices: rows(entry.notices, MAX_DECISIONS, record) };
 }
 
+export function currentNoticeMatches(value: unknown, expected: Notice): boolean {
+  const raw = object(value, ['notice']).notice;
+  if (raw === null) return false;
+  const notice = object(raw, ['notice_id', 'kind']);
+  if (notice.kind !== 'waiting') throw new ProtocolError();
+  return uuid(notice.notice_id) === expected.notice_id;
+}
+
 export function notificationReceipt(value: unknown, request: Decision): DecisionReceipt {
   const entry = object(value, ['revision', 'record']);
   const saved = record(entry.record);

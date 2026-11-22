@@ -108,6 +108,9 @@ def main():
                 script = str(uuid.UUID(command['script'])) + '.sh'
                 terminal, pane, run = (aterminal, apane, arun) if target == 'A' else (bterminal, bpane, brun)
                 assert target in directories and (directories[target] / script).is_file()
+                if 'pane' in command:
+                    assert target == 'B'
+                    pane = str(uuid.UUID(command['pane']))
                 if 'run' in command:
                     run = str(uuid.UUID(command['run']))
                 assert terminal.input(pane, run, ('./' + script + '\n').encode())['accepted_bytes'] > 0

@@ -15,7 +15,8 @@ function fixture() {
   let permission: DesktopPermission = 'granted';
   let foreground = false, visiblePanes: UUID[] = [], shown: readonly Notice[] = [];
   const popups: { notice: Notice; click: () => void; closed: () => void; close: ReturnType<typeof vi.fn> }[] = [];
-  const openPane = vi.fn(() => true);
+  const openPane = vi.fn<(notice: Notice, fromDesktop: boolean, current: () => boolean) =>
+    (() => void) | Promise<(() => void) | null>>(() => () => {});
   const delivery = new NotificationDelivery({
     permission: () => permission,
     requestPermission: async () => permission,
@@ -89,7 +90,7 @@ describe('waiting notification delivery', () => {
     expect(h.popups.at(-1)?.notice).toEqual(next);
   });
 
-  it('rejects replaced or closed callbacks while preserving the active route', () => {
+  it('rejects replaced or closed callbacks while preserving the active route', async () => {
     const h = fixture(), first = waiting(1), replacement = waiting(2, 1);
     h.delivery.configure({ toast: true, desktop: true });
     h.ready([]);
@@ -104,8 +105,30 @@ describe('waiting notification delivery', () => {
     expect(h.shown()).toEqual([]);
     expect(h.popups[1].close).not.toHaveBeenCalled();
     h.popups[1].click();
-    expect(h.openPane).toHaveBeenCalledWith(replacement, true);
+    await Promise.resolve();
+    expect(h.openPane).toHaveBeenCalledWith(replacement, true, expect.any(Function));
     expect(h.popups[1].close).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not navigate when the validated route has since closed', async () => {
+    const h = fixture(), row = waiting(1);
+    const navigate = vi.fn();
+    let complete!: (navigate: () => void) => void;
+    h.openPane.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    h.delivery.configure({ toast: true, desktop: true });
+    h.ready([]);
+    h.ready([row]);
+    h.popups[0].click();
+    h.popups[0].click();
+    expect(h.openPane).toHaveBeenCalledTimes(1);
+    const stillOwned = h.openPane.mock.calls[0][2];
+    expect(stillOwned()).toBe(true);
+    h.delivery.configure({ toast: true, desktop: false });
+    expect(stillOwned()).toBe(false);
+    complete(navigate);
+    await Promise.resolve();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(h.shown()).toEqual([row]);
   });
 
   it('uses a pane-scoped browser tag and detaches the actual out-of-date object', async () => {
@@ -142,7 +165,7 @@ describe('waiting notification delivery', () => {
     second?.();
     let toasts: readonly Notice[] = [];
     const delivery = new NotificationDelivery(desktop,
-      () => ({ foreground: false, visiblePanes: [] }), () => '', () => true,
+      () => ({ foreground: false, visiblePanes: [] }), () => '', () => null,
       rows => { toasts = rows; });
     delivery.configure({ toast: true, desktop: true });
     delivery.update({ ...emptyNotificationView, phase: 'ready' });

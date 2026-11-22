@@ -49,6 +49,7 @@ export function browserNotifications(window: Window & typeof globalThis, machine
 interface Delivery {
   readonly notice: Notice;
   toast: boolean;
+  opening: boolean;
   closeDesktop: (() => void) | null;
 }
 
@@ -66,7 +67,8 @@ export class NotificationDelivery {
     private readonly desktop: DesktopNotifications,
     private readonly screen: () => DeliveryScreen,
     private readonly label: (notice: Notice) => string,
-    private readonly openPane: (notice: Notice, fromDesktop: boolean) => boolean,
+    private readonly openPane: (notice: Notice, fromDesktop: boolean, current: () => boolean) =>
+      Promise<(() => void) | null> | (() => void) | null,
     private readonly observe: (toasts: readonly Notice[]) => void,
   ) {}
 
@@ -112,10 +114,10 @@ export class NotificationDelivery {
           changed = oldest.toast || changed;
           this.remove(oldest);
         }
-        const entry: Delivery = { notice, toast, closeDesktop: null };
+        const entry: Delivery = { notice, toast, opening: false, closeDesktop: null };
         this.entries.set(notice.pane_id, entry);
         if (desktop) entry.closeDesktop = this.desktop.show(notice, this.label(notice),
-          () => this.open(entry, true), () => this.desktopClosed(entry));
+          () => { void this.open(entry, true); }, () => this.desktopClosed(entry));
         this.prune(entry);
         changed = toast || changed;
       }
@@ -125,7 +127,7 @@ export class NotificationDelivery {
 
   openToast(notice: Notice): void {
     const entry = this.entries.get(notice.pane_id);
-    if (entry?.toast && sameNotice(notice, entry.notice)) this.open(entry, false);
+    if (entry?.toast && sameNotice(notice, entry.notice)) void this.open(entry, false);
   }
 
   closeToast(notice: Notice): void {
@@ -136,13 +138,21 @@ export class NotificationDelivery {
     this.publish();
   }
 
-  private open(entry: Delivery, fromDesktop: boolean): void {
-    if (this.entries.get(entry.notice.pane_id) !== entry) return;
-    if (fromDesktop && (!entry.closeDesktop || this.desktop.permission() !== 'granted')) return;
-    if (!this.openPane(entry.notice, fromDesktop)) return;
-    const toast = entry.toast;
-    this.remove(entry);
-    if (toast) this.publish();
+  private async open(entry: Delivery, fromDesktop: boolean): Promise<void> {
+    const current = () => this.entries.get(entry.notice.pane_id) === entry &&
+      (fromDesktop ? !!entry.closeDesktop && this.desktop.permission() === 'granted' : entry.toast);
+    if (entry.opening || !current()) return;
+    entry.opening = true;
+    try {
+      const navigate = await this.openPane(entry.notice, fromDesktop, current);
+      if (!navigate || !current()) return;
+      const toast = entry.toast;
+      this.remove(entry);
+      navigate();
+      if (toast) this.publish();
+    } finally {
+      entry.opening = false;
+    }
   }
 
   private desktopClosed(entry: Delivery): void {

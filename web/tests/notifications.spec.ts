@@ -58,6 +58,7 @@ function asPacket(message: string | Buffer): Packet | null {
 async function holdDecision(page: Page, direction: 'request' | 'response' = 'response', status = 'deferred') {
   let held: { route: WebSocketRoute; frame: string } | null = null;
   let reconnect: { route: WebSocketRoute; frame: string } | null = null;
+  let previousLive: { route: WebSocketRoute; frame: string } | null = null;
   let waitForReconnect = false;
   let expected: number | null = null;
   let armed = true;
@@ -79,6 +80,9 @@ async function holdDecision(page: Page, direction: 'request' | 'response' = 'res
     });
     server.onMessage(frame => {
       const packet = asPacket(frame);
+      if (!previousLive && typeof frame === 'string' && packet?.event === 'notification_live_changed' && packet.notices?.length) {
+        previousLive = { route, frame };
+      }
       if (waitForReconnect && typeof frame === 'string' && packet?.event === 'welcome') {
         reconnect = { route, frame };
       } else if (typeof frame === 'string' && expected !== null && packet?.id === expected) {
@@ -90,6 +94,10 @@ async function holdDecision(page: Page, direction: 'request' | 'response' = 'res
   return {
     waiting: () => held !== null,
     requests: () => requests,
+    replayLive() {
+      if (!previousLive) throw new Error('no old live payload');
+      previousLive.route.send(previousLive.frame);
+    },
     cut() {
       if (!held || direction !== 'response') throw new Error('no held server receipt');
       waitForReconnect = true;
@@ -246,7 +254,14 @@ test('served Vue switches notification authority across the real OpenSSH scope',
     await installReports(fixture.aDirectory, aReport + '.sh');
     await installReports(fixture.bDirectory, bReport + '.sh', freshReport + '.sh');
     await observeBrowserNotifications(page);
-    const run = (target: 'A' | 'B', script: string) => child.stdin.write(JSON.stringify({ action: 'run', target, script }) + '\n');
+    const run = (target: 'A' | 'B', script: string, pane?: string, run?: string) =>
+      child.stdin.write(JSON.stringify({ action: 'run', target, script, pane, run }) + '\n');
+    let firstLocalSocket = false, localSocketClosed = false;
+    page.on('websocket', socket => {
+      if (firstLocalSocket || new URL(socket.url()).pathname !== '/api/v1/ws') return;
+      firstLocalSocket = true;
+      socket.on('close', () => { localSocketClosed = true; });
+    });
     const receipt = await holdDecision(page);
     const machineWire: { connections: number; sent: Packet[]; received: Packet[] } = {
       connections: 0, sent: [], received: [],
@@ -320,14 +335,30 @@ test('served Vue switches notification authority across the real OpenSSH scope',
     await close(page).click();
     await expect(toasts(page)).toHaveCount(0);
     await expect.poll(async () => (await popupInfo(page))[0].closes).toBe(1);
-    run('B', freshReport);
+    const add = page.getByRole('button', { name: '＋ タブ追加' });
+    await add.click();
+    const addDialog = page.getByRole('dialog', { name: 'タブを追加' });
+    await addDialog.getByLabel('作業フォルダ（絶対パス）').fill(fixture.bDirectory);
+    await addDialog.getByLabel('起動するプログラム').fill('/bin/sh');
+    await addDialog.getByRole('button', { name: '作成して起動', exact: true }).click();
+    await expect.poll(() => selectedPane(page)).not.toBe(fixture.bPane);
+    const bAlternate = await selectedPane(page);
+    await expect(input(page)).toBeFocused();
+    const subscription = machineWire.sent.find(frame => frame.method === 'pane_subscribe' && frame.params?.pane_id === bAlternate);
+    const bAlternateRun = subscription?.params?.run_id;
+    if (!bAlternateRun) throw new Error('missing real B alternate run');
+    await page.locator('.workspace-list').getByText(fixture.bPane.slice(0, 8), { exact: true }).click();
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', fixture.bPane);
+    run('B', bReport, bAlternate, bAlternateRun);
     await expect(toasts(page)).toHaveCount(1);
     const current = await toasts(page).getAttribute('data-notification-toast');
     expect(current).not.toBe(first);
     expect(current).not.toBe(remote);
     await expect.poll(async () => (await popupInfo(page))[1]).toMatchObject({
-      tag: `sodashitsu:${fixture.machine}:${fixture.bPane}`, closes: 0,
+      tag: `sodashitsu:${fixture.machine}:${bAlternate}`, closes: 0,
     });
+    await expect.poll(() => localSocketClosed).toBe(true);
+    receipt.replayLive();
     await page.evaluate(() => window.waitingNoticeProbe.click(0));
     expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
     await expect(toasts(page)).toHaveAttribute('data-notification-toast', current!);
@@ -336,8 +367,8 @@ test('served Vue switches notification authority across the real OpenSSH scope',
     await expect.poll(() => page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(1);
     await expect(toasts(page)).toHaveCount(0);
     await expect(input(page)).toBeFocused();
-    expect(await selectedPane(page)).toBe(fixture.bPane);
-    run('B', freshReport);
+    expect(await selectedPane(page)).toBe(bAlternate);
+    run('B', freshReport, bAlternate, bAlternateRun);
     await expect(toasts(page)).toHaveCount(1);
     await expect.poll(async () => (await popupInfo(page))[2]?.closes).toBe(0);
     child.stdin.write('{"action":"disconnect"}\n');
@@ -685,14 +716,22 @@ test('served Vue delivers new waiting reports according to pane visibility and b
   const peerContext = await browser.newContext();
   try {
     const peer = await peerContext.newPage();
-    await observeBrowserNotifications(peer, true);
+    await observeBrowserNotifications(peer);
     await login(peer, soda);
     await open(peer);
     await expect(liveRow(peer)).toHaveAttribute('data-notice-id', initial.notice_id);
     await expect(toasts(peer)).toHaveCount(0);
-    await expect(dialog(peer).getByText('このブラウザーではOS通知を利用できません。')).toBeVisible();
     await close(peer).click();
+    await enableDesktop(peer);
     await setForeground(peer, false);
+    const unsupported = await peerContext.newPage();
+    await observeBrowserNotifications(unsupported, true);
+    await unsupported.goto(soda.url);
+    await expect(unsupported.locator('.connection')).toHaveText('接続済み');
+    await open(unsupported);
+    await expect(dialog(unsupported).getByText('このブラウザーではOS通知を利用できません。')).toBeVisible();
+    await close(unsupported).click();
+    await setForeground(unsupported, false);
     await enableDesktop(page);
     await input(page).focus();
     const run = await runInPane(page, soda, wire, second.pane_id, './begin-notice.sh');
@@ -701,6 +740,8 @@ test('served Vue delivers new waiting reports according to pane visibility and b
     expect(hidden).toMatchObject({ workspace_id: initial.workspace_id, pane_id: second.pane_id, run_id: run });
     await expect(toasts(page)).toHaveAttribute('data-notification-toast', hidden.notice_id);
     await expect(toasts(peer)).toHaveAttribute('data-notification-toast', hidden.notice_id);
+    await expect(toasts(unsupported)).toHaveAttribute('data-notification-toast', hidden.notice_id);
+    expect(await popupInfo(unsupported)).toEqual([]);
     await expect(input(page)).toBeFocused();
     expect(await popupInfo(page)).toEqual([]);
     await page.keyboard.press('Control+Shift+m');
@@ -724,20 +765,37 @@ test('served Vue delivers new waiting reports according to pane visibility and b
       tag: `sodashitsu:local:${second.pane_id}`, closes: 0,
     }]);
     await expect(toasts(peer)).toHaveAttribute('data-notification-toast', current!);
+    await expect.poll(() => page.evaluate(() => window.waitingNoticeProbe.notices[0]?.shown)).toBe(true);
+    await expect.poll(() => peer.evaluate(() => window.waitingNoticeProbe.notices[1]?.shown)).toBe(true);
     await open(peer);
     await dialog(peer).locator(`[data-notice-id="${current}"]`).getByRole('button', { name: '先送り' }).click();
     await expect(toasts(page)).toHaveCount(0);
     await expect(toasts(peer)).toHaveCount(0);
     await expect.poll(async () => (await popupInfo(page))[0].closes).toBe(1);
+    await expect.poll(async () => (await popupInfo(peer))[1].closes).toBe(1);
     await close(peer).click();
 
     await runInPane(page, soda, wire, second.pane_id, './next-notice.sh');
     await expect(toasts(page)).toHaveCount(1);
     await expect.poll(async () => (await popupInfo(page)).length).toBe(2);
+    await expect.poll(() => peer.evaluate(() => window.waitingNoticeProbe.notices[2]?.shown)).toBe(true);
+    const resolved = await toasts(page).getAttribute('data-notification-toast');
+    await expect(toasts(peer)).toHaveAttribute('data-notification-toast', resolved!);
+    await open(peer);
+    await dialog(peer).locator(`[data-notice-id="${resolved}"]`).getByRole('button', { name: '対応済み' }).click();
+    await expect(toasts(page)).toHaveCount(0);
+    await expect(toasts(peer)).toHaveCount(0);
+    await expect.poll(async () => (await popupInfo(page))[1].closes).toBe(1);
+    await expect.poll(async () => (await popupInfo(peer))[2].closes).toBe(1);
+    await close(peer).click();
+
+    await runInPane(page, soda, wire, second.pane_id, './next-notice.sh');
+    await expect(toasts(page)).toHaveCount(1);
+    await expect.poll(async () => (await popupInfo(page)).length).toBe(3);
     await page.context().clearPermissions();
     await page.context().grantPermissions(['geolocation'], { origin: new URL(page.url()).origin });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect.poll(async () => (await popupInfo(page))[1].closes).toBe(1);
+    await expect.poll(async () => (await popupInfo(page))[2].closes).toBe(1);
     await expect(toasts(page)).toHaveCount(1);
     await open(page);
     await expect(dialog(page).getByText('ブラウザーで拒否されています。')).toBeVisible();
@@ -746,7 +804,7 @@ test('served Vue delivers new waiting reports according to pane visibility and b
     await runInPane(page, soda, wire, second.pane_id, './next-notice.sh');
     await expect.poll(() => notificationsInBrowser(wire, second.pane_id, denied)?.notice_id).toBeTruthy();
     await expect(toasts(page)).toHaveAttribute('data-notification-toast', notificationsInBrowser(wire, second.pane_id, denied)!.notice_id);
-    expect(await popupInfo(page)).toHaveLength(2);
+    expect(await popupInfo(page)).toHaveLength(3);
     await tabTo(page, toasts(page).getByRole('button', { name: 'ペインを開く', exact: true }));
     await page.keyboard.press('Enter');
     await expect(activePane(page)).toHaveAttribute('data-pane-id', second.pane_id);
@@ -772,13 +830,16 @@ test('served Vue caps both waiting-notification routes and isolates an old watch
   test.setTimeout(70_000);
   await installReports(soda.project);
   const wire = frames(page);
+  let holdDrop = false, dropped: { route: WebSocketRoute; frame: string } | null = null;
   let holdPane: string | undefined, pendingFrame: { route: WebSocketRoute; frame: string; watch: string } | null = null;
   await page.routeWebSocket(/\/api\/v1\/ws$/, route => {
     const server = route.connectToServer();
     server.onMessage(frame => {
       const packet = asPacket(frame);
       const rows = packet?.notices as WaitingIdentity[] | undefined;
-      if (holdPane && packet?.event === 'notification_live_changed' && packet.watch_id
+      if (holdDrop && packet?.event === 'notification_live_changed' && rows?.length === 0 && typeof frame === 'string') {
+        dropped = { route, frame };
+      } else if (holdPane && packet?.event === 'notification_live_changed' && packet.watch_id
         && rows?.some(row => row.pane_id === holdPane) && typeof frame === 'string') {
         pendingFrame = { route, frame, watch: packet.watch_id };
         holdPane = undefined;
@@ -869,8 +930,112 @@ test('served Vue caps both waiting-notification routes and isolates an old watch
   expect(wire.received.filter(frame => frame.event === 'welcome')).toHaveLength(1);
   expect((await popupInfo(page))[10].closes).toBe(0);
 
-  await page.getByRole('button', { name: '停止', exact: true }).click();
-  await page.getByRole('button', { name: '停止する', exact: true }).click();
+  const replacementTarget = notificationsInBrowser(wire, replacement)!;
+  const other = await insertTab(page, soda, replacementTarget.workspace_id);
+  await page.locator(`#tab-${other.tab_id}`).click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', other.pane_id);
+  await expect.poll(() => wire.sent.some(frame => frame.method === 'pane_unsubscribe' && (frame.params as Packet['params'])?.pane_id === replacement)).toBe(true);
+  holdDrop = true;
+  const connection = wire.received.find(frame => frame.event === 'welcome')?.connection_id;
+  const stop = await page.request.post(soda.url + `/api/v1/panes/${replacement}/stop`, {
+    headers: { 'Soda-Connection-Id': String(connection), 'Soda-Run-Id': replacementTarget.run_id },
+  });
+  expect(stop.status()).toBe(200);
+  const started = await page.request.post(soda.url + `/api/v1/panes/${replacement}/start`);
+  expect(started.status()).toBe(200);
+  expect((await status(page, soda, replacement)).run_id).not.toBe(replacementTarget.run_id);
+  await expect.poll(() => dropped !== null).toBe(true);
+  await expect(toasts(page)).toHaveAttribute('data-notification-toast', replacementNotice!);
+  const validation = wire.sent.length;
+  await page.evaluate(() => window.waitingNoticeProbe.click(10));
+  await expect.poll(() => {
+    const request = wire.sent.slice(validation).find(frame => frame.method === 'notification_current') as Packet | undefined;
+    if (!request) return false;
+    expect(request.params).toMatchObject({
+      workspace_id: replacementTarget.workspace_id, pane_id: replacement, run_id: replacementTarget.run_id,
+    });
+    return wire.received.some(frame => frame.id === request.id && (frame.error || frame.result));
+  }).toBe(true);
+  expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', other.pane_id);
+  const pendingRemoval = dropped as { route: WebSocketRoute; frame: string } | null;
+  if (!pendingRemoval) throw new Error('old waiting removal was not held');
+  holdDrop = false;
+  pendingRemoval.route.send(pendingRemoval.frame);
   await expect(toasts(page)).toHaveCount(0);
   await expect.poll(async () => (await popupInfo(page))[10].closes).toBe(1);
+});
+
+test('served Vue rechecks the waiting run after an asynchronous zoom change', async ({ page, soda }) => {
+  await installReports(soda.project);
+  const wire = frames(page);
+  let holdRetirement = false, retirementSeen = false;
+  await page.routeWebSocket(/\/api\/v1\/ws$/, route => {
+    const server = route.connectToServer();
+    server.onMessage(frame => {
+      const packet = asPacket(frame);
+      if (holdRetirement && packet?.event === 'notification_live_changed' && packet.notices?.length === 0) {
+        retirementSeen = true;
+        return;
+      }
+      route.send(frame);
+    });
+  });
+  await observeBrowserNotifications(page);
+  await login(page, soda);
+  await create(page, soda);
+  const first = await selectedPane(page);
+  const watch = wire.sent.find(frame => frame.method === 'notification_live_subscribe') as Packet | undefined;
+  if (!watch?.params?.workspace_id) throw new Error('missing current workspace watch');
+  const other = await insertTab(page, soda, watch.params.workspace_id);
+  async function edit(data: object): Promise<{ pane_id: string }> {
+    const response = await page.request.post(soda.url + '/api/v1/workspace-operations', { data });
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+  const target = await edit({ op: 'split_pane', pane_id: other.pane_id, direction: 'right',
+    ratio: 0.5, cwd: soda.project, shell: '/bin/sh' });
+  await edit({ op: 'zoom_pane', pane_id: other.pane_id, enabled: true });
+
+  let unzoomed = false, releaseUnzoom!: () => void;
+  const deferred = new Promise<void>(resolve => { releaseUnzoom = resolve; });
+  await page.route('**/api/v1/workspace-operations', async route => {
+    const body = route.request().postDataJSON();
+    if (body.op !== 'zoom_pane' || body.enabled !== false) { await route.continue(); return; }
+    const response = await route.fetch();
+    unzoomed = response.ok();
+    await deferred;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  try {
+    await enableDesktop(page);
+    await setForeground(page, false);
+    const run = await runInPane(page, soda, wire, target.pane_id, './begin-notice.sh');
+    await expect(toasts(page)).toHaveAttribute('data-pane-id', target.pane_id);
+    await expect.poll(() => page.evaluate(() => window.waitingNoticeProbe.notices[0]?.shown)).toBe(true);
+    const confirmStart = wire.sent.length;
+    await page.evaluate(() => window.waitingNoticeProbe.click(0));
+    await expect.poll(() => unzoomed).toBe(true);
+    expect(await selectedPane(page)).toBe(first);
+    expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
+    holdRetirement = true;
+    const connection = wire.received.find(frame => frame.event === 'welcome')?.connection_id;
+    const stopped = await page.request.post(soda.url + `/api/v1/panes/${target.pane_id}/stop`, {
+      headers: { 'Soda-Connection-Id': String(connection), 'Soda-Run-Id': run! },
+    });
+    expect(stopped.status()).toBe(200);
+    const restarted = await page.request.post(soda.url + `/api/v1/panes/${target.pane_id}/start`);
+    expect(restarted.status()).toBe(200);
+    await expect.poll(() => retirementSeen).toBe(true);
+    releaseUnzoom();
+    await expect.poll(() => {
+      const calls = wire.sent.slice(confirmStart).filter(frame => frame.method === 'notification_current') as Packet[];
+      return calls.length === 2 && calls.every(request => request.params?.run_id === run &&
+        wire.received.some(frame => frame.id === request.id && (frame.result || frame.error)));
+    }).toBe(true);
+    expect(await selectedPane(page)).toBe(first);
+    expect(await page.evaluate(() => window.waitingNoticeProbe.restore)).toBe(0);
+  } finally {
+    releaseUnzoom();
+  }
 });

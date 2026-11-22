@@ -34,8 +34,8 @@ import {
 import { clipboardImageBytes, clipboardImagePath, clipboardReplyBytes, type ClipboardImageInput } from './clipboard-image';
 import { pasteInput } from './keyboard';
 import {
-  liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
-  type Decision, type DecisionReceipt, type LiveNotices, type NotificationPacket, type SharedDecisions,
+  currentNoticeMatches, liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
+  type Decision, type DecisionReceipt, type LiveNotices, type Notice, type NotificationPacket, type SharedDecisions,
 } from './notifications';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
@@ -546,7 +546,7 @@ export class Client {
     const helperOperation = method.startsWith('preview_helper_');
     const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
-      || method === 'notification_update' || method === 'agent_summary' || method === 'agent_summary_cached'
+      || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
@@ -694,6 +694,14 @@ export class Client {
       snapshot = sharedDecisions(result);
     }, () => this.checkNotificationScope(current), current);
     return snapshot;
+  }
+  async currentNotification(notice: Notice, current: () => boolean): Promise<boolean> {
+    const { workspace_id, pane_id, run_id } = notice;
+    let matches = false;
+    await this.control('notification_current', { workspace_id, pane_id, run_id }, result => {
+      matches = currentNoticeMatches(result, notice);
+    }, () => this.checkNotificationScope(current), current);
+    return matches;
   }
   async updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt> {
     let receipt!: DecisionReceipt;
