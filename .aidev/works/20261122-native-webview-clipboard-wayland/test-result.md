@@ -34,3 +34,17 @@ $ PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/smoke_terminal_clipboard.py
 $ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
 smoke: pass (exit 0, 6 本)
 ```
+
+## 単一座席への限定と再検証
+
+固定候補 `34223f6a` の外部起動確認6本は通過した。Rustのクリップボード6件とWebView4件と、Sway・WebKit、X11、実Fcitx5/Mozc、TUIの両環境を観測した。通常のSwayでは二つの `wl-paste` 呼出しがともに `--seat seat0` を使用した。読み取りの途中で別座席を実Swayに作り、二つの名前を独立した `wayland-info` で観測した。WebKitに生データが届かず、次の試行でクリップボード読取りは開始しなかった。
+
+フォーカス外とログアウト後はWebKitに届いた開始イベントで拒否を確認した。正常画像は受領を同期し、専用窓の終了では押した時点から1.5秒未満で実子が消えた。実PIDを読み取る瞬間の終了で `ESRCH` が返る場合も、PIDが終了したと判定するよう試験の共通観測を修正した。
+
+複数座席を拒む条件の1行だけを無効にして別作業ツリーの同じネイティブ窓をビルドし、現行の試験を同じサーバーと実Swayで実行した。元のファイルは `cmp` と `git diff --exit-code` で復元を照合した。無効にした版では、座席を追加した後に実WebKitへ画像結果が届いた。
+
+```text
+AssertionError: ('WebKit events after adding a second seat', [bytearray(b'/clipboard-start/terminal/true'), bytearray(b'/clipboard-observed')])
+```
+
+Swayの単一座席とその座席構成の変化を受入対象とした。他のコンポジターや複数座席での画像取得は別途検証する。
