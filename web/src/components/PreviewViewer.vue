@@ -559,6 +559,8 @@ onBeforeUnmount(() => {
         class="quiet" :disabled="permitWaiting || helperStarting" @click="retryHelper">ヘルパーの自動起動を再試行</button>
       <button v-if="!permission?.manual && !viewer?.helperConnected"
         class="quiet" :disabled="permitWaiting || helperStarting" @click="manualHelper">表示を許可して手動で接続</button>
+      <button v-if="permission?.manual && viewer?.helperConnected" type="button" class="quiet"
+        @click="checkManualHelper">接続を確認</button>
       <button class="quiet" @click="emit('close')">閉じる</button>
     </div>
     <div v-if="manualOptions && !viewer?.helperConnected" class="preview-manual">

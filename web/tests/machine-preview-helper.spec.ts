@@ -147,8 +147,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     expect(cookie?.value).not.toBe(session);
     await b.goto(fixture.url);
     await expect(b.locator('.connection')).toHaveText('接続済み');
-    await a.clock.install();
-    await b.clock.install();
+    const check = (page: Page) => panel(page).getByRole('button', { name: '接続を確認', exact: true }).click();
     async function selectB(page: Page) {
       const picker = page.getByRole('dialog', { name: '接続先を切り替える' });
       await page.locator('[data-machine-picker]').click();
@@ -186,8 +185,8 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     expect(aReady).toEqual({ status: 'helper_ready', viewer_id: localViewer, helper_id: expect.any(String), origin: aOrigins.get(localUrl()!), target: targetA });
     expect(bReady).toEqual({ status: 'helper_ready', viewer_id: oldViewer, helper_id: expect.any(String), origin: bOrigins.get(oldUrl), target: targetB });
     expect(bReady.origin).not.toBe(fixture.internalB);
-    await a.clock.fastForward(30_000);
-    await b.clock.fastForward(30_000);
+    await check(a);
+    await check(b);
     await expect(badge(a)).toContainText('ヘルパー接続中');
     await expect(badge(b)).toContainText('ヘルパー接続中');
     const occupied = helper(oldViewer, true);
@@ -198,7 +197,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     await expect(firstB.ended).resolves.toBe(0);
     expect(firstB.errors()).toBe('');
     expect(firstB.output().trim().split('\n')).toHaveLength(1);
-    await b.clock.fastForward(30_000);
+    await check(b);
     await expect(badge(b)).toContainText('ヘルパー未接続');
 
     const mark = (name: string) => writeFile(join(fixture.gates, name), '');
@@ -212,7 +211,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     const cutLease = JSON.parse(await readFile(join(fixture.gates, 'assigned-helper'), 'utf8')) as Pick<Helper, 'viewer_id' | 'helper_id'>;
     expect(cutLease).toEqual({ viewer_id: oldViewer, helper_id: expect.any(String) });
     expect(cutLease.helper_id).not.toBe(bReady.helper_id);
-    await b.clock.fastForward(30_000);
+    await check(b);
     await expect(badge(b)).toContainText('ヘルパー接続中', { timeout: 1600 });
     expect(cut.output()).toBe('');
     await mark('arm-wire');
@@ -242,7 +241,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     expect(nextReady.viewer_id).toBe(freshViewer);
     expect(nextReady.helper_id).not.toBe(cutLease.helper_id);
     expect(nextReady.origin).toBe(bOrigins.get(freshUrl));
-    await a.clock.fastForward(30_000);
+    await check(a);
     await expect(panel(a).locator('[data-preview-viewer-id]')).toHaveText(localViewer);
     await expect(badge(a)).toContainText('ヘルパー接続中');
     expect(JSON.parse(liveA.output()).helper_id).toBe(aReady.helper_id);
@@ -251,7 +250,7 @@ test('served Vue pairs the browser PC helper with the current OpenSSH preview vi
     await expect(next.ended).resolves.toBe(1);
     expect(next.errors()).toContain('preview_not_found');
     expect(next.output().trim().split('\n')).toHaveLength(1);
-    await a.clock.fastForward(30_000);
+    await check(a);
     await expect(badge(a)).toContainText('ヘルパー接続中');
     liveA.stop();
     await expect(liveA.ended).resolves.toBe(0);
