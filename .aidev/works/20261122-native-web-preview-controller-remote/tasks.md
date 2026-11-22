@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2
       現在の通常管理WSと機器scopeに限定し、まず `view_id` で値を発行する。Bが発行した `viewer_id` を別に持ち、経路候補として明示した開始・停止の対象だけを採用する。型付きのワイヤで表示連携値とPC証明を区別し、nil・大文字・欠落・余分な項目を拒否する。同じ発行元と組合せの多重要求は同じ値。別A画面・別ログイン、別機器、scopeの世代・期限、Aの切断、全体32件と33件目を観測する。
-- [ ] T2 · Bの表示権限を連携値の採用、照会、attachと物理回収に結び付ける。
+- [x] T2 · Bの表示権限を連携値の採用、照会、attachと物理回収に結び付ける。
       対象: `crates/server/src/runtime/panes/{preview.rs,preview/viewers.rs}`、`runtime/ws/preview.rs`、`runtime/bridge/{dispatch.rs,realm.rs}` / 調査 F1、F2
       依存: T1
       AC: AC1, AC3

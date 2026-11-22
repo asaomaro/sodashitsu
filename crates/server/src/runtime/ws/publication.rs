@@ -8,7 +8,10 @@ use crate::runtime::{
         stream::MuxStream,
     },
     lifecycle::{ConnectionGrant, RunSendGate},
-    panes::{BindingScope, ObservedLiveNotices, PreviewHelperProof, PreviewPreparationProof},
+    panes::{
+        BindingScope, ManagedPreviewViewer, ObservedLiveNotices, PreviewHelperProof,
+        PreviewPreparationProof,
+    },
 };
 use std::{
     sync::{Arc, Mutex, Weak},
@@ -20,6 +23,7 @@ pub(super) enum Subject {
     Run,
     AgentReport,
     Notice(Weak<RunSendGate>),
+    PreviewViewer(ManagedPreviewViewer),
     PreviewHelper(PreviewHelperProof),
     PreviewPreparation(PreviewPreparationProof),
     PreviewActive(PreviewPreparationProof),
@@ -51,6 +55,11 @@ impl Authority {
                 self.scope
                     .publish_report(&self.connection, self.actor.as_ref(), effect)
             }
+            Subject::PreviewViewer(viewer) => viewer.publish_remote(
+                &self.connection,
+                self.actor.as_ref().ok_or(Failure::Unauthorized)?,
+                effect,
+            ),
             Subject::PreviewHelper(proof) => proof.publish(effect),
             Subject::PreviewPreparation(proof)
             | Subject::PreviewOffer(proof)

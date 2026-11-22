@@ -12,6 +12,7 @@ pub mod app_socket;
 pub mod controller;
 pub mod helper;
 pub mod http;
+pub mod managed;
 pub mod offers;
 pub mod pane_open;
 pub mod preparations;

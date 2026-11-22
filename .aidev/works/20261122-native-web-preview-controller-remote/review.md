@@ -20,3 +20,14 @@ assertion `left == right` failed: an expired scope reached the publication callb
  right: None
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1138 filtered out; finished in 0.77s
 ```
+
+### T2
+
+- R1 must。連携値付きの表示は通常のUUID指定だけでヘルパーを取得できないようにする。既存の手動ヘルパーは連携値なしのWatchを使う。自動画面が手動に切り替える場合は、連携付きのWatchを解除し、通常のWatchで新しい表示IDを得る。
+- R1 must。同じ照会値の二重採用を異なるWSでも防ぎ、表示解除後も元の発行期限に届くまで採用済み記録を保持する。
+- R1 should。Bの管理ヘルパーは最初の割当期限を過ぎると、そのチャネルを閉じる。元の表示許可はそのまま更新できる。
+- R2 should。使用済み連携値の上限を実SSHのrealmごとに分ける。終了した実realmと期限切れの記録を回収する。二巡後の修正は横断点検と最終レビューでも確認する。
+
+Bの実Unixブリッジと通常管理WSで、別Origin、実realm、連携値、表示IDを個別に拒否した。照会中のUnwatchと実run終了はどちらも照会・ヘルパーWSが終了し、同じログインの別WSはpingに応答した。UUIDだけでのattachとrealmごとの上限をそれぞれ外すと、保護された表示へのattachまたは独立realmでの採用が誤って変化し、対応する試験が失敗した（`/tmp/soda-native-preview-remote-t2-bound-negative.log`、`/tmp/soda-native-preview-remote-t2-realms-negative.log`）。負対照の変更は元ファイルとのバイト比較で復元した。
+
+復元後の実ブリッジ3件は全件成功した（`/tmp/soda-native-preview-remote-t2-confirmed.log`）。上限の試験で同一WSの通常の20件/秒に触れたため、連携記録の上限まで到達するよう送出間隔を直して再検証した。

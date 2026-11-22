@@ -739,6 +739,7 @@ async fn websocket(
     headers: HeaderMap,
     transferred: Option<axum::Extension<preview_origin::PreviewOrigin>>,
     #[cfg(target_os = "linux")] peer: Option<axum::Extension<preview_origin::AcceptedPeer>>,
+    #[cfg(target_os = "linux")] managed: Option<axum::Extension<preview_origin::ManagedChannel>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(secret) = session(&headers, &shared) else {
@@ -777,7 +778,12 @@ async fn websocket(
     #[cfg(target_os = "linux")]
     let direct_preview = shared.actor.is_none()
         && peer.is_some_and(|axum::Extension(peer)| peer.qualifies(&headers, origin.as_ref()));
-    upgrade.on_upgrade(move |socket| {
+    upgrade.on_upgrade(move |socket| async move {
+        #[cfg(target_os = "linux")]
+        if let Some(axum::Extension(mode)) = managed {
+            ws::serve_managed_preview(socket, shared, lease, origin, mode).await;
+            return;
+        }
         ws::run(
             socket,
             shared,
@@ -786,6 +792,7 @@ async fn websocket(
             #[cfg(target_os = "linux")]
             direct_preview,
         )
+        .await;
     })
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {

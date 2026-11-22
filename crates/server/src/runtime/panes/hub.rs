@@ -878,6 +878,13 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::ManagedRemotePreviewViewer(request, reply) => {
+                if !reply.is_closed() {
+                    self.retain_preview_viewers();
+                    let _ = reply.send(self.preview.managed_remote_viewer(request));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::PreviewHelper(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();

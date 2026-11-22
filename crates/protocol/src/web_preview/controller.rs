@@ -59,8 +59,14 @@ impl RemoteView {
 
 /// Authenticates the relationship between two WS connections. It is not a
 /// browser PC proof and does not confer permission to start a helper.
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ViewerBinding([u8; 32]);
+
+impl std::fmt::Debug for ViewerBinding {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ViewerBinding([redacted])")
+    }
+}
 
 impl ViewerBinding {
     pub fn new(secret: [u8; 32]) -> Self {

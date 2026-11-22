@@ -1,5 +1,5 @@
 //! The viewer operations address a current pane and a browser-owned view.
-use super::{Target, parse_id, wire};
+use super::{Target, controller::ViewerBinding, parse_id, wire};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -18,6 +18,7 @@ pub struct Request {
     pub target: Target,
     pub view_id: Uuid,
     pub expected_viewer: Option<Uuid>,
+    pub binding: Option<ViewerBinding>,
 }
 
 impl Request {
@@ -34,6 +35,13 @@ impl Request {
         };
         let view_id = id(fields.remove("view_id").ok_or(wire::Error::InvalidJson)?)?;
         let expected_viewer = fields.remove("expected_viewer").map(id).transpose()?;
+        let binding = fields
+            .remove("binding")
+            .map(ViewerBinding::parse)
+            .transpose()?;
+        if binding.is_some() && method != Method::Watch {
+            return Err(wire::Error::InvalidJson);
+        }
         if !fields.is_empty() {
             return Err(wire::Error::InvalidJson);
         }
@@ -42,6 +50,7 @@ impl Request {
             target,
             view_id,
             expected_viewer,
+            binding,
         })
     }
 }
@@ -96,5 +105,24 @@ mod tests {
         value.as_object_mut().unwrap().remove("expected_viewer");
         value["view_id"] = json!(Uuid::nil());
         assert!(Request::parse(Method::Unwatch, value).is_err());
+    }
+    #[test]
+    fn only_watch_accepts_a_canonical_managed_binding() {
+        let mut value = json!({
+            "workspace_id":Uuid::from_u128(1), "pane_id":Uuid::from_u128(2),
+            "run_id":Uuid::from_u128(3), "view_id":Uuid::from_u128(4),
+            "binding":ViewerBinding::new([8; 32]).encode(),
+        });
+        assert_eq!(
+            Request::parse(Method::Watch, value.clone())
+                .unwrap()
+                .binding
+                .unwrap()
+                .bytes(),
+            &[8; 32]
+        );
+        assert!(Request::parse(Method::Unwatch, value.clone()).is_err());
+        value["binding"] = json!({"secret":"invalid"});
+        assert!(Request::parse(Method::Watch, value).is_err());
     }
 }

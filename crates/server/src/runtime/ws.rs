@@ -39,6 +39,8 @@ pub(super) use preview::managed::{
     ReadyPause as ManagedPreviewReadyPause, start as start_managed_preview,
 };
 #[cfg(target_os = "linux")]
+pub(super) use preview::remote_channel::serve as serve_managed_preview;
+#[cfg(target_os = "linux")]
 pub(super) mod publication;
 #[cfg(target_os = "linux")]
 mod questions;
@@ -174,6 +176,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     PreviewHelperBind,
     #[cfg(target_os = "linux")]
+    PreviewHelperSelect,
+    #[cfg(target_os = "linux")]
     PreviewHelperProbe,
     #[cfg(target_os = "linux")]
     PreviewHelperStart,
@@ -289,6 +293,16 @@ impl Method {
             Self::NotificationLiveSubscribe => return Some(ScreenMethod::Live),
             _ => return None,
         }))
+    }
+
+    fn preview_stream_part(&self) -> bool {
+        matches!(
+            self,
+            Self::PreviewHttpRead
+                | Self::PreviewHttpWrite
+                | Self::PreviewWsRead
+                | Self::PreviewWsWrite
+        )
     }
 
     fn preview(&self) -> Option<preview::Method> {
@@ -1354,13 +1368,7 @@ pub(super) async fn run(
                     continue;
                 }
                 #[cfg(target_os = "linux")]
-                let preview_part = matches!(
-                    request.method,
-                    Method::PreviewHttpRead
-                        | Method::PreviewHttpWrite
-                        | Method::PreviewWsRead
-                        | Method::PreviewWsWrite
-                );
+                let preview_part = request.method.preview_stream_part();
                 #[cfg(target_os = "linux")]
                 if preview_part
                     && !preview_parts.take(sodashitsu_protocol::web_preview::http::PARTS_PER_SECOND)

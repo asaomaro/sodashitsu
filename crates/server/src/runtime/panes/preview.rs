@@ -5,7 +5,7 @@ use crate::runtime::{
 use sodashitsu_protocol::web_preview::{
     App, Command, Failure, PANE_APPS, Registration, Reply, Selection, State, Target,
     helper::{self, Attached, Lease, Request as HelperRequest},
-    pane_open,
+    managed, pane_open,
     preparations::Request as PreparationRequest,
     viewers::Request as ViewerRequest,
 };
@@ -100,6 +100,13 @@ pub(in crate::runtime) struct HelperJob {
     pub(in crate::runtime) managed_viewer: Option<ManagedViewer>,
 }
 
+pub(in crate::runtime) struct RemoteViewerRequest {
+    pub select: managed::Select,
+    pub connection: super::ConnectionGrant,
+    pub actor: WeakActor,
+    pub origin: PreviewOrigin,
+}
+
 #[derive(Clone)]
 pub(in crate::runtime) struct ManagedViewer {
     id: Uuid,
@@ -113,6 +120,48 @@ pub(in crate::runtime) struct ManagedViewer {
 impl ManagedViewer {
     pub(in crate::runtime) fn id(&self) -> Uuid {
         self.id
+    }
+
+    pub(in crate::runtime) fn description(&self) -> managed::Description {
+        managed::Description {
+            target: self.target,
+            viewer_id: self.id,
+            origin: self.origin.as_str().to_owned(),
+        }
+    }
+
+    pub(in crate::runtime) fn scope(&self) -> Arc<super::BindingScope> {
+        self.scope.clone()
+    }
+
+    pub(in crate::runtime) fn publish_remote<T>(
+        &self,
+        connection: &super::ConnectionGrant,
+        actor: &WeakActor,
+        effect: impl FnOnce() -> agents::Result<T>,
+    ) -> agents::Result<T> {
+        if !self.shares_realm(Some(actor)) || self.owner.grant.id() == connection.id() {
+            return Err(agents::Failure::NotFound);
+        }
+        let remote = PreviewConnection {
+            grant: connection.clone(),
+            actor: Some(actor.clone()),
+        };
+        self.scope.publish_preview_pair(&self.owner, &remote, || {
+            let _viewing = self
+                .viewing
+                .lock_current()
+                .ok_or(agents::Failure::Changed)?;
+            effect()
+        })
+    }
+
+    fn shares_realm(&self, attachment: Option<&WeakActor>) -> bool {
+        match (self.owner.actor.as_ref(), attachment) {
+            (None, None) => true,
+            (Some(viewer), Some(helper)) => viewer.same_realm(helper),
+            _ => false,
+        }
     }
 
     pub(in crate::runtime) fn owner(&self) -> &super::ConnectionGrant {
@@ -260,8 +309,13 @@ impl Registry {
         owner: ViewerOwner,
         request: ViewerRequest,
     ) -> Result<Reply, Failure> {
+        if request.binding.is_some() && (owner.connection.actor.is_none() || owner.origin.is_none())
+        {
+            return Err(Failure::NotFound);
+        }
+        let realm = owner.connection.actor.clone();
         self.viewers
-            .apply(Instant::now(), owner_id, owner, request)
+            .apply_with_realm(Instant::now(), owner_id, owner, request, realm.as_ref())
             .map(Reply::Viewer)
     }
 
@@ -297,12 +351,54 @@ impl Registry {
             })
     }
 
+    pub(super) fn managed_remote_viewer(
+        &self,
+        request: RemoteViewerRequest,
+    ) -> agents::Result<ManagedViewer> {
+        let (target, viewer, viewing) = self
+            .viewers
+            .managed_owner(&request.select, Instant::now())
+            .ok_or(agents::Failure::NotFound)?;
+        let origin = viewer.origin.as_ref().ok_or(agents::Failure::NotFound)?;
+        if origin != &request.origin
+            || viewer.connection.grant.id() == request.connection.id()
+            || !viewer.connection.grant.same_session(&request.connection)
+            || !viewer
+                .connection
+                .actor
+                .as_ref()
+                .is_some_and(|actor| actor.same_realm(&request.actor))
+        {
+            return Err(agents::Failure::NotFound);
+        }
+        let caller = PreviewConnection {
+            grant: request.connection,
+            actor: Some(request.actor),
+        };
+        viewer
+            .scope
+            .publish_preview_pair(&viewer.connection, &caller, || {
+                let _viewing = viewing.lock_current().ok_or(agents::Failure::NotFound)?;
+                Ok(ManagedViewer {
+                    id: request.select.viewer_id,
+                    target,
+                    origin: origin.clone(),
+                    owner: viewer.connection.clone(),
+                    scope: viewer.scope.clone(),
+                    viewing: viewing.clone(),
+                })
+            })
+    }
+
     pub(super) fn apply_helper(&mut self, job: HelperJob) -> HelperResult {
         let viewer_id = match job.request {
             helper::Request::Attach { viewer_id } => viewer_id,
             helper::Request::Renew(lease) => lease.viewer_id,
         };
         let now = Instant::now();
+        if job.managed_viewer.is_none() && self.viewers.is_bound(viewer_id, now) {
+            return Ok(Err(Failure::NotFound));
+        }
         let Some((target, viewer, viewing)) = self.viewers.owner(viewer_id, now) else {
             return Ok(Err(Failure::NotFound));
         };
@@ -318,8 +414,8 @@ impl Registry {
                 || managed.owner.grant.id() != viewer.connection.grant.id()
                 || managed.owner.grant.id() == job.connection.id()
                 || !managed.owner.grant.same_session(&job.connection)
-                || viewer.connection.actor.is_some()
-                || job.attachment.is_some())
+                || !managed.shares_realm(viewer.connection.actor.as_ref())
+                || !managed.shares_realm(job.attachment.as_ref()))
         {
             return Ok(Err(Failure::NotFound));
         }
@@ -479,6 +575,7 @@ impl Registry {
 
     pub(super) fn retain_viewers(&mut self, mut current: impl FnMut(Target) -> bool) {
         let now = Instant::now();
+        self.viewers.retire_adoptions(now);
         self.viewers
             .retain_current(now, |target, owner| current(target) && owner.current());
         self.viewers.retain_helpers(now, PreviewConnection::current);

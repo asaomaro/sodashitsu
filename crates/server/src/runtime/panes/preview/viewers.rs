@@ -1,5 +1,9 @@
 //! Short-lived permissions owned by the browser connection and pane run.
-use super::{super::super::lifecycle::RunSendGate, new_id};
+use super::{
+    super::super::{bridge::realm::WeakActor, lifecycle::RunSendGate},
+    new_id,
+};
+use sodashitsu_protocol::web_preview::controller::ViewerBinding;
 use sodashitsu_protocol::web_preview::{
     Failure, Target,
     helper::{Lease, Request as HelperRequest},
@@ -9,11 +13,13 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use subtle::ConstantTimeEq;
 use tokio::sync::watch;
 use uuid::Uuid;
 
 const LIFETIME: Duration = Duration::from_secs(90);
 const HELPER_LIFETIME: Duration = Duration::from_secs(30);
+const ADOPTED_BINDINGS_PER_REALM: usize = MAX_VIEWERS * 2;
 
 struct Entry<Owner, HelperOwner> {
     id: Uuid,
@@ -21,6 +27,7 @@ struct Entry<Owner, HelperOwner> {
     owner: Owner,
     target: Target,
     view_id: Uuid,
+    binding: Option<ViewerBinding>,
     expires: Instant,
     viewing: Arc<Assignment>,
     helper: Option<Helper<HelperOwner>>,
@@ -112,21 +119,44 @@ pub(super) struct CurrentHelper<'a, Viewer, Owner> {
     pub(super) active: ActiveHelper,
 }
 
-pub(super) struct Viewers<Owner, HelperOwner>(Vec<Entry<Owner, HelperOwner>>);
+struct AdoptedBinding {
+    realm: WeakActor,
+    binding: ViewerBinding,
+    until: Instant,
+}
+
+pub(super) struct Viewers<Owner, HelperOwner>(Vec<Entry<Owner, HelperOwner>>, Vec<AdoptedBinding>);
 
 impl<Owner, HelperOwner> Default for Viewers<Owner, HelperOwner> {
     fn default() -> Self {
-        Self(Vec::new())
+        Self(Vec::new(), Vec::new())
     }
 }
 
 impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
-    pub(super) fn apply(
+    #[cfg(test)]
+    fn apply(
         &mut self,
         now: Instant,
         owner_id: Uuid,
         owner: Owner,
         request: Request,
+    ) -> Result<Response, Failure> {
+        self.apply_with_realm(now, owner_id, owner, request, None)
+    }
+
+    pub(super) fn retire_adoptions(&mut self, now: Instant) {
+        self.1
+            .retain(|entry| entry.until > now && entry.realm.current());
+    }
+
+    pub(super) fn apply_with_realm(
+        &mut self,
+        now: Instant,
+        owner_id: Uuid,
+        owner: Owner,
+        request: Request,
+        realm: Option<&WeakActor>,
     ) -> Result<Response, Failure> {
         let index = self.0.iter().position(|entry| {
             entry.owner_id == owner_id && entry.view_id == request.view_id && entry.expires > now
@@ -138,6 +168,13 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
         }
         if let Some(index) = index
             && self.0[index].target != request.target
+        {
+            return Err(Failure::Changed);
+        }
+        if let (Some(index), Some(expected)) = (index, request.binding)
+            && !self.0[index]
+                .binding
+                .is_some_and(|binding| bool::from(binding.bytes().ct_eq(expected.bytes())))
         {
             return Err(Failure::Changed);
         }
@@ -153,6 +190,14 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 let expires = now + LIFETIME;
                 if !entry.viewing.renew_viewing(now, expires) {
                     return Err(Failure::Changed);
+                }
+                if let (Some(binding), Some(realm)) = (entry.binding, realm)
+                    && let Some(adopted) = self.1.iter_mut().find(|adopted| {
+                        adopted.realm.same_realm(realm)
+                            && bool::from(adopted.binding.bytes().ct_eq(binding.bytes()))
+                    })
+                {
+                    adopted.until = expires + LIFETIME;
                 }
                 entry.owner = owner;
                 entry.expires = expires;
@@ -174,13 +219,40 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 if self.0.len() >= MAX_VIEWERS {
                     return Err(Failure::Capacity);
                 }
+                let adoption = match (request.binding, realm) {
+                    (Some(binding), Some(realm)) => {
+                        self.1.retain(|adopted| adopted.until > now);
+                        let local = self
+                            .1
+                            .iter()
+                            .filter(|adopted| adopted.realm.same_realm(realm));
+                        if local.clone().any(|adopted| {
+                            bool::from(adopted.binding.bytes().ct_eq(binding.bytes()))
+                        }) {
+                            return Err(Failure::Changed);
+                        }
+                        if local.count() >= ADOPTED_BINDINGS_PER_REALM {
+                            return Err(Failure::Capacity);
+                        }
+                        // Keep its adoption through the remaining issuer lifetime.
+                        Some(AdoptedBinding {
+                            realm: realm.clone(),
+                            binding,
+                            until: now + LIFETIME * 2,
+                        })
+                    }
+                    (Some(_), None) => return Err(Failure::NotFound),
+                    (None, _) => None,
+                };
                 let id = new_id()?;
+                self.1.extend(adoption);
                 self.0.push(Entry {
                     id,
                     owner_id,
                     owner,
                     target: request.target,
                     view_id: request.view_id,
+                    binding: request.binding,
                     expires: now + LIFETIME,
                     viewing: Arc::new(Assignment::new(now + LIFETIME)),
                     helper: None,
@@ -247,6 +319,30 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
         self.0
             .iter()
             .find(|entry| entry.id == id && entry.expires > now)
+            .map(|entry| (entry.target, &entry.owner, &entry.viewing))
+    }
+
+    pub(super) fn is_bound(&self, viewer: Uuid, now: Instant) -> bool {
+        self.0
+            .iter()
+            .any(|entry| entry.id == viewer && entry.expires > now && entry.binding.is_some())
+    }
+
+    pub(super) fn managed_owner(
+        &self,
+        select: &sodashitsu_protocol::web_preview::managed::Select,
+        now: Instant,
+    ) -> Option<(Target, &Owner, &Arc<Assignment>)> {
+        self.0
+            .iter()
+            .find(|entry| {
+                entry.id == select.viewer_id
+                    && entry.view_id == select.view_id
+                    && entry.expires > now
+                    && entry.binding.is_some_and(|binding| {
+                        bool::from(binding.bytes().ct_eq(select.binding.bytes()))
+                    })
+            })
             .map(|entry| (entry.target, &entry.owner, &entry.viewing))
     }
 
@@ -372,6 +468,7 @@ mod tests {
             target,
             view_id: id(view),
             expected_viewer: None,
+            binding: None,
         }
     }
 

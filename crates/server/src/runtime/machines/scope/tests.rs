@@ -14,6 +14,7 @@ mod conversation;
 mod history;
 mod machine_launch;
 mod pane_questions;
+mod preview_remote;
 mod transfer;
 fn id() -> Uuid {
     sodashitsu_domain::new_id().unwrap()

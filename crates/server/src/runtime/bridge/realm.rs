@@ -37,6 +37,10 @@ struct ActorInner {
 pub(in crate::runtime) struct WeakActor(Weak<ActorInner>);
 
 impl WeakActor {
+    pub(in crate::runtime) fn same_realm(&self, other: &Self) -> bool {
+        Weak::ptr_eq(&self.0, &other.0)
+    }
+
     pub(in crate::runtime) fn current(&self) -> bool {
         self.0.upgrade().is_some_and(|actor| Actor(actor).current())
     }

@@ -3,6 +3,17 @@ use super::{HeaderMap, Shared, header, single};
 use axum::http::HeaderValue;
 
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) const MANAGED_HEADER: &str = "soda-preview-managed";
+
+/// Inserted only at the trusted SSH bridge HTTP ingress.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(in crate::runtime) enum ManagedChannel {
+    Inspect,
+    Helper,
+}
+
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(in crate::runtime) struct AcceptedPeer {
     remote: std::net::SocketAddr,

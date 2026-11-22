@@ -26,6 +26,7 @@ pub(super) mod controller;
 pub(super) mod controller_screen;
 mod local;
 pub(super) mod managed;
+pub(in crate::runtime) mod remote_channel;
 #[cfg(test)]
 pub(in crate::runtime) use local::LocalRpc;
 

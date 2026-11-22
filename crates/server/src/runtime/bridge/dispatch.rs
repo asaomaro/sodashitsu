@@ -8,7 +8,7 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
-use http::preview_origin::{PreviewOrigin, RELAY_HEADER};
+use http::preview_origin::{MANAGED_HEADER, ManagedChannel, PreviewOrigin, RELAY_HEADER};
 use sodashitsu_machines::control::{ChannelKind, Role};
 use std::{
     future::Future,
@@ -109,7 +109,8 @@ fn valid_headers(request: &Request, kind: ChannelKind) -> bool {
                 | "sec-websocket-key"
                 | "sec-websocket-version"
                 | "sec-websocket-protocol"
-        ) || kind == ChannelKind::Ws && name == RELAY_HEADER;
+        ) || kind == ChannelKind::Ws
+            && matches!(name.as_str(), RELAY_HEADER | MANAGED_HEADER);
         if !allowed || value.to_str().is_err() || headers.get_all(name).iter().count() != 1 {
             return false;
         }
@@ -191,6 +192,14 @@ async fn admit(State(state): State<Admission>, mut request: Request, next: Next)
         return failure(StatusCode::NOT_FOUND);
     }
     if state.kind == ChannelKind::Ws {
+        if let Some(managed) = request.headers_mut().remove(MANAGED_HEADER) {
+            let mode = match managed.as_bytes() {
+                b"inspect-v1" => ManagedChannel::Inspect,
+                b"helper-v1" => ManagedChannel::Helper,
+                _ => return failure(StatusCode::BAD_REQUEST),
+            };
+            request.extensions_mut().insert(mode);
+        }
         match PreviewOrigin::take_relay(request.headers_mut()) {
             Ok(Some(origin)) => {
                 request.extensions_mut().insert(origin);
