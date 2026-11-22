@@ -492,3 +492,18 @@ fn an_oversized_unconfirmed_string_releases_the_ordinary_bytes() {
     assert_eq!(decoder.feed(&text, true, after_ack), expected);
     assert!(decoder.pending.len() < MAX_SEQUENCE);
 }
+
+#[test]
+fn timing_out_an_activation_probe_preserves_a_split_utf8_character() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    let after_ack = now + Duration::from_millis(200);
+    assert!(decoder.feed(b"\x1b", false, now).is_empty());
+    assert!(decoder.feed(b"]1\xe3", true, after_ack).is_empty());
+    let expiry = after_ack + SEQUENCE_WAIT;
+    assert_eq!(decoder.expire(expiry), vec![key(b"]"), key(b"1")]);
+    assert_eq!(
+        decoder.feed(b"\x81\x82", true, expiry),
+        vec![key("あ".as_bytes())]
+    );
+}
