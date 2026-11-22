@@ -17,7 +17,7 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
 uuid.workspace = true
 
 [features]
-native-ui = ["dep:gtk"]
+native-ui = ["dep:gtk", "dep:sodashitsu-persist"]
 native-webview = ["dep:base64", "dep:gtk", "dep:sodashitsu-tui", "dep:url", "dep:webkit2gtk", "dep:wry"]
 
 [[bin]]
@@ -33,6 +33,7 @@ required-features = ["native-webview"]
 [target.'cfg(target_os = "linux")'.dependencies]
 base64 = { version = "=0.22.1", optional = true }
 gtk = { version = "=0.18.2", optional = true }
+sodashitsu-persist = { workspace = true, features = ["io"], optional = true }
 sodashitsu-tui = { path = "../tui", optional = true }
 url = { version = "=2.5.8", optional = true }
 webkit2gtk = { version = "=2.0.2", optional = true }

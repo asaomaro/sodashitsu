@@ -1,0 +1,322 @@
+//! The current local desktop connection preference, with no credentials.
+use serde::{Deserialize, Serialize};
+use sodashitsu_management_client::loopback::Loopback;
+use sodashitsu_persist::{
+    self as persist, Kind, Stage, TargetEffect,
+    atomic::{CommitMode, PreparedWrite},
+    file::{BoundedFile, ParentDir, ReadPolicy},
+    lock::{LockLease, LockOptions},
+    operation::{Context, Operation, OperationPool, Outcome},
+};
+use std::{
+    env,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+const FILE: &str = "desktop.json";
+const SCHEMA: u8 = 1;
+const LIMIT: usize = 1024;
+const IO_TIME: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Location,
+    InvalidDocument,
+    Conflict,
+    Unavailable,
+    OutcomeUnknown,
+}
+
+impl From<persist::Error> for Error {
+    fn from(error: persist::Error) -> Self {
+        if error.effect == TargetEffect::Unknown {
+            return Self::OutcomeUnknown;
+        }
+        match (error.kind, error.stage) {
+            (Kind::InvalidLimit | Kind::TooLarge, Stage::Read) => Self::InvalidDocument,
+            (Kind::ConditionChanged, Stage::Commit) => Self::Conflict,
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub cleanup_incomplete: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    schema: u8,
+    server_origin: String,
+}
+
+impl Document {
+    fn decode(bytes: &[u8]) -> persist::Result<Loopback> {
+        let invalid = || persist::Error::new(Kind::InvalidLimit, Stage::Read);
+        let document: Self = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+        if document.schema != SCHEMA {
+            return Err(invalid());
+        }
+        Loopback::parse(&document.server_origin).map_err(|_| invalid())
+    }
+
+    fn encode(endpoint: Loopback) -> Vec<u8> {
+        let mut bytes = serde_json::to_vec(&Self {
+            schema: SCHEMA,
+            server_origin: origin(endpoint),
+        })
+        .expect("the settings document contains one string and its version");
+        bytes.push(b'\n');
+        bytes
+    }
+}
+
+pub fn origin(endpoint: Loopback) -> String {
+    format!("http://{}", endpoint.address())
+}
+
+pub struct Store {
+    root: PathBuf,
+    pool: OperationPool,
+}
+
+impl Store {
+    pub fn for_current_user() -> Result<Self, Error> {
+        let config = env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| {
+                env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_absolute())
+                    .map(|path| path.join(".config"))
+            })
+            .ok_or(Error::Location)?;
+        Ok(Self {
+            root: config.join("sodashitsu"),
+            pool: OperationPool::new(),
+        })
+    }
+
+    pub async fn load(&self) -> Result<Option<Loopback>, Error> {
+        let root = self.root.clone();
+        settled(self.pool.start(IO_TIME, move |context| {
+            let Some(parent) = absent(ParentDir::open(context, &root))? else {
+                return Ok(None);
+            };
+            load(context, &parent)
+        })?)
+        .await
+        .map_err(Error::from)
+    }
+
+    pub async fn save(
+        &self,
+        expected: Option<Loopback>,
+        endpoint: Loopback,
+    ) -> Result<Saved, Error> {
+        let root = self.root.clone();
+        let active = self.pool.start(IO_TIME, move |context| {
+            let parent = ParentDir::create_private(context, &root)?;
+            let name = Path::new(FILE);
+            let lease = LockLease::acquire(context, &parent, name, LockOptions::default())?;
+            let bytes = Document::encode(endpoint);
+            let report = PreparedWrite::prepare(context, &parent, name, &bytes)?
+                .commit_with_final_check(
+                    context,
+                    Some(&lease),
+                    CommitMode::Replace,
+                    || Ok(()),
+                    || {
+                        let actual = load(context, &parent)?;
+                        if actual.map(Loopback::address) == expected.map(Loopback::address) {
+                            Ok(())
+                        } else {
+                            Err(persist::Error::new(Kind::ConditionChanged, Stage::Commit))
+                        }
+                    },
+                );
+            let release_failed = lease.release().is_err();
+            let report = report?;
+            Ok(Saved {
+                cleanup_incomplete: release_failed || report.cleanup_incomplete,
+            })
+        })?;
+        saved(settled(active).await)
+    }
+}
+
+fn saved(result: persist::Result<Saved>) -> Result<Saved, Error> {
+    match result {
+        // The operation owner records the effect when the worker settles.
+        Err(error) if error.effect == TargetEffect::Replaced => Ok(Saved {
+            cleanup_incomplete: true,
+        }),
+        other => other.map_err(Error::from),
+    }
+}
+
+async fn settled<T>(operation: Operation<T>) -> persist::Result<T> {
+    match operation.wait().await {
+        Outcome::Finished(result) => result,
+        Outcome::CommitInProgress(pending) => pending.wait().await,
+        Outcome::Cancelled(_) => Err(persist::Error::new(Kind::Cancelled, Stage::Operation)),
+        Outcome::TimedOut(_) => Err(persist::Error::new(Kind::TimedOut, Stage::Operation)),
+    }
+}
+
+fn absent<T>(result: persist::Result<T>) -> persist::Result<Option<T>> {
+    match result {
+        Ok(item) => Ok(Some(item)),
+        Err(error) if error.kind == Kind::Io(ErrorKind::NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn load(context: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Loopback>> {
+    let policy = ReadPolicy::private(LIMIT)?;
+    let Some(file) = absent(BoundedFile::open_at(
+        context,
+        parent,
+        Path::new(FILE),
+        policy,
+    ))?
+    else {
+        return Ok(None);
+    };
+    Document::decode(&file.read_stable(context)?).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct Fixture {
+        root: PathBuf,
+        store: Store,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let root = env::temp_dir().join(format!(
+                "soda-settings-{}",
+                sodashitsu_domain::new_id().unwrap()
+            ));
+            Self {
+                store: Store {
+                    root: root.join("app"),
+                    pool: OperationPool::new(),
+                },
+                root,
+            }
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[tokio::test]
+    async fn stores_the_canonical_endpoint_and_rejects_an_outdated_writer() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        assert!(store.load().await.unwrap().is_none());
+        let first = Loopback::parse("http://[::1]:4000/").unwrap();
+        let other = Loopback::parse("http://127.0.0.1:4001").unwrap();
+        assert!(!store.save(None, first).await.unwrap().cleanup_incomplete);
+        assert_eq!(
+            origin(store.load().await.unwrap().unwrap()),
+            "http://[::1]:4000"
+        );
+        assert_eq!(store.save(None, other).await, Err(Error::Conflict));
+        assert_eq!(
+            store.load().await.unwrap().unwrap().address(),
+            first.address()
+        );
+        assert!(
+            !store
+                .save(Some(first), other)
+                .await
+                .unwrap()
+                .cleanup_incomplete
+        );
+        let bytes = fs::read(store.root.join(FILE)).unwrap();
+        assert_eq!(
+            bytes,
+            b"{\"schema\":1,\"server_origin\":\"http://127.0.0.1:4001\"}\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_invalid_current_documents_without_replacing_them() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let valid = Loopback::parse("http://127.0.0.1:4000").unwrap();
+        store.save(None, valid).await.unwrap();
+        let path = store.root.join(FILE);
+        let cases = [
+            br#"{"schema":2,"server_origin":"http://127.0.0.1:4000"}"#.as_slice(),
+            br#"{"schema":1,"server_origin":"http://127.0.0.1:4000","token":"not-stored"}"#,
+            br#"{"schema":1,"server_origin":"http://192.0.2.1:4000"}"#,
+        ];
+        for bytes in cases {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(store.load().await.err(), Some(Error::InvalidDocument));
+            assert_eq!(
+                store.save(Some(valid), valid).await,
+                Err(Error::InvalidDocument)
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_a_real_committed_write_even_if_staging_cleanup_fails() {
+        let fixture = Fixture::new();
+        let root = fixture.store.root.clone();
+        let endpoint = Loopback::parse("http://127.0.0.1:4002").unwrap();
+        let bytes = Document::encode(endpoint);
+        let target = root.join(FILE);
+        let outcome = fixture
+            .store
+            .pool
+            .start(IO_TIME, move |context| {
+                let parent = ParentDir::create_private(context, &root)?;
+                let name = Path::new(FILE);
+                let lease = LockLease::acquire(context, &parent, name, LockOptions::default())?;
+                let prepared = PreparedWrite::prepare(context, &parent, name, &bytes)?;
+                let staging = fs::read_dir(&root)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .find(|path| path.is_dir())
+                    .expect("private staging directory");
+                let report = prepared.commit_with_final_check(
+                    context,
+                    Some(&lease),
+                    CommitMode::Replace,
+                    || Ok(()),
+                    || {
+                        fs::write(staging.join("fixture-blocks-cleanup"), b"fixture").unwrap();
+                        Ok(())
+                    },
+                );
+                let release_failed = lease.release().is_err();
+                let report = report?;
+                Ok(Saved {
+                    cleanup_incomplete: release_failed || report.cleanup_incomplete,
+                })
+            })
+            .unwrap();
+        let result = settled(outcome).await;
+        assert_eq!(result.as_ref().unwrap_err().effect, TargetEffect::Replaced);
+        assert!(saved(result).unwrap().cleanup_incomplete);
+        assert_eq!(fs::read(target).unwrap(), Document::encode(endpoint));
+    }
+}
