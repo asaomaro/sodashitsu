@@ -59,8 +59,17 @@ async function refreshCached(id = subscription): Promise<void> {
   reading.value = true;
   problem.value = '';
   try {
-    const cached = await props.client.readConversationSummary(props.pane, current, selected);
-    if (selected()) summary.value = cached;
+    const expires = performance.now() + 4000;
+    while (selected()) {
+      try {
+        const cached = await props.client.readConversationSummary(props.pane, current, selected);
+        if (selected()) summary.value = cached;
+        break;
+      } catch (error) {
+        if (!(error instanceof OperationError) || error.code !== 'capacity' || performance.now() >= expires) throw error;
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+    }
   } catch (error) {
     if (selected()) problem.value = describe(error);
   } finally {

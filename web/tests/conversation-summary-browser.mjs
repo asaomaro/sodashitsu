@@ -16,6 +16,28 @@ try {
   const page = await context.newPage();
   await page.clock.install();
   const messages = [], received = [];
+  let holdNextCache = false, held;
+  await page.routeWebSocket('**/api/v1/machine-channels/**', client => {
+    const server = client.connectToServer();
+    let cacheId;
+    client.onMessage(raw => {
+      const message = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (holdNextCache && message.method === 'agent_summary_cached') {
+        cacheId = message.id;
+        holdNextCache = false;
+      }
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const response = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (cacheId !== undefined && cacheId === response.id) {
+        cacheId = undefined;
+        const reply = response.result?.summary;
+        assert(reply, 'the old cache response was not successful');
+        held = { reply, release: () => client.send(raw) };
+      } else client.send(raw);
+    });
+  });
   page.on('websocket', socket => {
     const path = new URL(socket.url()).pathname;
     if (path !== '/api/v1/ws' && !path.startsWith('/api/v1/machine-channels/')) return;
@@ -38,10 +60,10 @@ try {
     await expect(dialog).not.toBeVisible();
     await expect(opener).toBeFocused();
   };
-  const open = async () => {
+  const open = async (session = fixture.session) => {
     await opener.click();
     await expect(dialog.getByRole('heading', { name: '会話の要約' })).toBeFocused();
-    await expect(dialog.getByText(fixture.session, { exact: false })).toBeVisible();
+    await expect(dialog.getByText(session, { exact: false })).toBeVisible();
   };
   const invocationRows = async directory => {
     try {
@@ -144,7 +166,7 @@ try {
   assert.equal(messages.filter(row => row.method === 'pane_input').length, inputBefore);
 
   const added = 'CURRENT_B_ADDED_MESSAGE';
-  await appendFile(fixture.bRecord, JSON.stringify({ sessionId: fixture.session,
+  await appendFile(join(fixture.bRecords, fixture.session + '.jsonl'), JSON.stringify({ sessionId: fixture.session,
     message: { role: 'user', content: added } }) + '\n');
   await dialog.getByRole('button', { name: '保存済みを読み直す' }).click();
   await expect(dialog.getByText('要約の後に新しい会話があります。')).toBeVisible();
@@ -207,16 +229,64 @@ try {
   await expect(dialog.getByText('fixture-model-B · medium', { exact: false })).toBeVisible();
   assert.equal((await invocationRows(fixture.b)).length, 6);
 
+  const holdCache = async (expected, session) => {
+    held = undefined;
+    holdNextCache = true;
+    await dialog.getByRole('button', { name: '保存済みを読み直す' }).click();
+    await expect.poll(() => held?.reply.text).toBe(expected);
+    assert.equal(held.reply.source_session_id, session);
+    return held;
+  };
+
+  // Deliver a genuine answer late on the still-open display connection.
+  const oldCache = await holdCache('要約結果 B 4', fixture.session);
+  const cachedTransition = fixture.transitions.cached;
+  await writeFile(cachedTransition.path, 'replace source with cache response held');
+  await expect(dialog.getByText(cachedTransition.session, { exact: false })).toBeVisible({ timeout: 2500 });
+  await expect(body).not.toBeVisible();
+  oldCache.release();
+  await expect(dialog.getByRole('button', { name: '要約を作成' })).toBeEnabled();
+  await expect(body).not.toBeVisible();
+
+  await mode(fixture.b, 'numbered-origin');
+  await dialog.getByRole('button', { name: '要約を作成' }).click();
+  await expect(body).toHaveValue('要約結果 B 7');
+  const oldScope = await holdCache('要約結果 B 7', cachedTransition.session);
+  const retiredTransition = fixture.transitions.reconnect;
+  await writeFile(retiredTransition.path, 'retire the connection with a successful reply held');
+  await expect(dialog).not.toBeVisible({ timeout: 12_000 });
+  await expect(opener).toBeEnabled({ timeout: 15_000 });
+  await open(retiredTransition.session);
+  await expect(body).not.toBeVisible();
+  oldScope.release(); // A frame from this retired browser socket cannot affect the replacement.
+  await expect(dialog.getByRole('button', { name: '要約を作成' })).toBeEnabled();
+  await expect(body).not.toBeVisible();
+
+  await mode(fixture.b, 'hang');
   await unlink(join(fixture.b, 'processes'));
-  await dialog.getByRole('button', { name: '履歴から再作成' }).click();
+  await dialog.getByRole('button', { name: '要約を作成' }).click();
   const changedReport = await waitForProcesses(fixture.b);
-  await writeFile(fixture.report, 'replace current source');
-  await expect(dialog.getByText(fixture.nextSession, { exact: false })).toBeVisible();
+  const activeTransition = fixture.transitions.active;
+  await writeFile(activeTransition.path, 'replace a running summary source');
+  await expect(dialog.getByText(activeTransition.session, { exact: false })).toBeVisible();
   await expect(body).not.toBeVisible();
   await checkGone(changedReport);
-  assert.equal((await invocationRows(fixture.b)).length, 7);
+
+  // This real log contains a line that exceeds the Reader's message budget.
+  await mode(fixture.b, 'numbered-origin');
+  const partialMarker = 'READER_LIMIT_START', beyond = 'READER_LIMIT_TAIL';
+  await appendFile(join(fixture.bRecords, activeTransition.session + '.jsonl'), JSON.stringify({
+    sessionId: activeTransition.session,
+    message: { role: 'user', content: partialMarker + 'x'.repeat(110_000) + beyond },
+  }) + '\n');
+  await dialog.getByRole('button', { name: '要約を作成' }).click();
+  await expect(body).toHaveValue('要約結果 B 9');
+  await expect(dialog.getByText('会話の一部を省いた要約です。')).toBeVisible();
+  await expect(dialog.getByText('要約の後に新しい会話があります。')).not.toBeVisible();
+  const bounded = (await invocationRows(fixture.b)).at(-1);
+  assert(bounded.prompt.includes(partialMarker) && !bounded.prompt.includes(beyond));
   await close();
-  console.log('summary Vue smoke: A/B model metadata, delta and rebuild, clipboard, cancellation on close, pane, machine, SSH and source renewal');
+  console.log('summary Vue smoke: A/B models, bounded records, delta and rebuild, clipboard, cancellation, stale replies across report and SSH changes');
 } finally {
   await browser.close();
 }

@@ -893,6 +893,7 @@ pub(super) async fn run(
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
     let mut conversation_source: Option<ConversationSource> = None;
     let mut preview: Option<PreviewPending> = None;
@@ -1025,6 +1026,7 @@ pub(super) async fn run(
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
+                value=next_conversation(&mut source_watch)=>Event::Conversation(value),
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
                 id=changed_conversation_source(&mut conversation_source)=>Event::ConversationSource(id),
                 value=async { match deferred_preview.pop_front() {
@@ -1499,10 +1501,10 @@ pub(super) async fn run(
                         | Method::AgentSummaryCached
                         | Method::AgentSummaryModels
                 ) {
-                    let slot = if matches!(request.method, Method::AgentSummaryModels) {
-                        &mut model_catalog
-                    } else {
-                        &mut conversation
+                    let slot = match request.method {
+                        Method::AgentConversationSourceWatch => &mut source_watch,
+                        Method::AgentSummaryModels => &mut model_catalog,
+                        _ => &mut conversation,
                     };
                     match conversation::start(request, slot, &shared, &lease) {
                         Ok(pending) => *slot = Some(pending),
@@ -1522,9 +1524,14 @@ pub(super) async fn run(
                     request.method,
                     Method::AgentConversationSourceUnwatch | Method::AgentSummaryCancel
                 ) {
+                    let slot = if matches!(request.method, Method::AgentConversationSourceUnwatch) {
+                        &mut source_watch
+                    } else {
+                        &mut conversation
+                    };
                     if conversation::withdraw(
                         request,
-                        &mut conversation,
+                        slot,
                         &mut conversation_source,
                         &mut socket,
                         &shared,

@@ -1232,6 +1232,12 @@ describe('conversation summary on the current management socket', () => {
     await tick();
     const request = frame('agent_summary_cached');
     currentSelection = false;
+    const nextSource = f.c.watchSummarySource(pane, R, current);
+    await tick();
+    const replacement = frame('agent_conversation_source_watch');
+    expect(replacement.params).toEqual({ ...pane, subscription_id: R });
+    socket.reply(replacement.id, { subscription_id: R, source: null });
+    await expect(nextSource).resolves.toBeNull();
     socket.reply(request.id, { summary });
     expect(await stale).toMatchObject({ code: 'stale_connection' });
     const fresh = f.c.readConversationSummary(pane, source, current);

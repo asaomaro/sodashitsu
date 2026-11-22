@@ -546,7 +546,7 @@ export class Client {
     const helperOperation = method.startsWith('preview_helper_');
     const releaseAfterSend = helperOperation || method === 'display_subscribe' || method === 'display_frame'
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
-      || method === 'notification_update' || method === 'agent_summary'
+      || method === 'notification_update' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;

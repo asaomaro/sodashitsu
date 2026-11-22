@@ -140,21 +140,28 @@ def observe_summary(remote, target, evidence, state):
 def run_summary_browser(root, url, cookie, machine, target_a, target_b, spare, fixtures, peer, bterm,
                         home_b, work_b, cli):
     cut = root / "browser-cut"
-    new_report = root / "browser-report"
-    next_session = "replacement-session-only-b"
+    transitions = {
+        name: {"path": str(root / ("browser-" + name)), "session": "replacement-" + name + "-only-b"}
+        for name in ("cached", "reconnect", "active")
+    }
     stopped = threading.Event()
     errors = []
 
     def browser_signals():
-        pending_cut, pending_report = True, True
+        pending_cut = True
+        reported = set()
         try:
             while not stopped.wait(.02):
                 if pending_cut and cut.exists():
                     pending_cut = False
                     peer.transports[-1].close()
-                if pending_report and new_report.exists():
-                    pending_report = False
-                    script = write_report(home_b, work_b, cli, "CURRENT_B_REPLACEMENT", next_session)
+                for name, transition in transitions.items():
+                    if name in reported or not Path(transition["path"]).exists():
+                        continue
+                    reported.add(name)
+                    if name == "reconnect":
+                        peer.transports[-1].close()
+                    script = write_report(home_b, work_b, cli, "CURRENT_B_REPLACEMENT", transition["session"])
                     command = ("./" + script.name + "\n").encode()
                     accepted = bterm.input(target_b["pane_id"], target_b["run_id"], command)
                     assert accepted["accepted_bytes"] == len(command)
@@ -163,11 +170,11 @@ def run_summary_browser(root, url, cookie, machine, target_a, target_b, spare, f
 
     properties = {
         "url": url, "cookie": cookie, "machine": machine, "session": SESSION,
-        "nextSession": next_session, "textA": TEXT_A, "textB": TEXT_B,
+        "transitions": transitions, "textA": TEXT_A, "textB": TEXT_B,
         "a": str(fixtures[0]), "b": str(fixtures[1]),
         "aTarget": target_a, "bTarget": target_b, "spare": spare,
-        "cut": str(cut), "report": str(new_report),
-        "bRecord": str(home_b / ".claude" / "projects" / "private-fixture" / (SESSION + ".jsonl")),
+        "cut": str(cut),
+        "bRecords": str(home_b / ".claude" / "projects" / "private-fixture"),
     }
     test = Path(__file__).resolve().parents[1] / "web/tests/conversation-summary-browser.mjs"
     runner = threading.Thread(target=browser_signals, daemon=True)

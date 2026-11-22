@@ -1223,6 +1223,18 @@ async fn summary_runner_management_ws_cancels_only_its_own_pending_generation() 
     .await
     .unwrap();
     assert!(pids.into_iter().all(fixture_process_alive));
+    let subscription = uuid::Uuid::from_u128(19);
+    let source = owner.call(
+        "agent_conversation_source_watch",
+        Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":subscription})),
+    ).await;
+    assert_eq!(
+        source["result"],
+        json!({"subscription_id":subscription,
+        "source":{"kind":"claude","session_id":A_SESSION}}),
+        "{source}"
+    );
+    assert!(pids.into_iter().all(fixture_process_alive));
     let params = json!({"request_id":request_id});
     assert_eq!(
         sibling.call(CANCEL, Some(params.clone())).await["result"],
