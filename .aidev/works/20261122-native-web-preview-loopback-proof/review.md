@@ -149,3 +149,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out;
 
 error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
 ```
+
+### T3
+
+開発用ビルドで実Chromiumが別親に対するframe-ancestorsの違反と一致するメッセージ0件を観測した。許可した親への1件はRustが一度だけ消費した。同じ取得値は標準入力にだけ渡した。

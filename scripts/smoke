@@ -88,6 +88,18 @@ for line in sys.stdin:
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-server --lib preview_managed_local_end_to_end -- --ignored --test-threads=1
     exec ./scripts/smoke --preview-helper-core
     ;;
+  --preview-loopback-proof)
+    "$soda_cargo" test --release --locked --quiet -p sodashitsu-preview-helper --lib probe
+    soda_probe_fixture=$("$soda_cargo" test --release --locked --quiet -p sodashitsu-preview-helper --lib --no-run --message-format=json |
+      python3 -c 'import json, sys
+for line in sys.stdin:
+    event = json.loads(line)
+    if event.get("reason") == "compiler-artifact" and event["target"]["name"] == "sodashitsu_preview_helper" and event.get("executable"):
+        print(event["executable"])')
+    test -x "$soda_probe_fixture"
+    node web/tests/preview-loopback-proof-browser.mjs "$soda_probe_fixture"
+    exec ./scripts/smoke --preview-helper-core
+    ;;
   --preview-helper-core)
     "$soda_cargo" test --release --locked --quiet -p sodashitsu-management-client -p sodashitsu-preview-helper
     exec ./scripts/smoke --preview-gateway

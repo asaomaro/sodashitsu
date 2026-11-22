@@ -350,3 +350,6 @@ impl AsyncWrite for ProbeIo {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod browser_fixture;
