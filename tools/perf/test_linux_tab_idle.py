@@ -42,8 +42,9 @@ class CalibrationFailureTests(unittest.TestCase):
 
     def test_interval_failure_preserves_raw_samples(self):
         raw = collector_result(1450, 1550)
-        with patch.object(idle, "observed_tab", observed), patch.object(idle, "collect", return_value=raw):
-            entry = idle.take_trial(Path("soda"), {"idle": {"schedulingToleranceMs": 500}}, 1, 0, 2, 0)
+        with patch.object(idle, "collect", return_value=raw):
+            entry = idle.take_trial(Path("soda"), {"idle": {"schedulingToleranceMs": 500}},
+                                    1, 0, 2, 0, observe=observed)
         self.assertEqual(entry["failure"], "sampling schedule exceeded tolerance")
         self.assertEqual(entry["collector"]["trial"]["noise"], ["sample 2 exceeded the sample interval tolerance"])
         self.assertEqual(len(entry["collector"]["trial"]["samples"]), 2)
@@ -51,13 +52,14 @@ class CalibrationFailureTests(unittest.TestCase):
 
     def test_phase_failure_is_detected_at_an_acceptable_interval(self):
         raw = collector_result(1400, 2600)
-        with patch.object(idle, "observed_tab", observed), patch.object(idle, "collect", return_value=raw):
-            entry = idle.take_trial(Path("soda"), {"idle": {"schedulingToleranceMs": 500}}, 1, 0, 2, 0)
+        with patch.object(idle, "collect", return_value=raw):
+            entry = idle.take_trial(Path("soda"), {"idle": {"schedulingToleranceMs": 500}},
+                                    1, 0, 2, 0, observe=observed)
         self.assertEqual(entry["failure"], "sampling schedule exceeded tolerance")
         self.assertEqual(entry["collector"]["trial"]["noise"], ["sample 2 exceeded the scheduled time tolerance"])
 
     def test_artifact_integrity_failure_preserves_output_without_valid_summary(self):
-        def trial(_binary, _settings, panes, _index, _count, _warmup):
+        def trial(_binary, _settings, panes, _index, _count, _warmup, *, observe):
             return {"panes": panes, "collector": collector_result(1000, 2000), "failure": None}
 
         for final_digest, changed in [("different", True), (FileNotFoundError(), None)]:
@@ -65,8 +67,8 @@ class CalibrationFailureTests(unittest.TestCase):
                 output = Path(directory) / "result.json"
                 args = argparse.Namespace(binary=Path("soda"), commit="f" * 40, quick=True, out=output)
                 with patch.object(idle, "take_trial", trial), patch.object(idle, "print", create=True):
-                    with patch.object(idle, "artifact_digest", side_effect=["original", final_digest]):
-                        self.assertEqual(idle.calibration(args), 3)
+                    with patch.object(idle, "artifact_digest", side_effect=["original", final_digest]) as identify:
+                        self.assertEqual(idle.calibration(args, identify=identify), 3)
                 record = json.loads(output.read_text())
                 self.assertEqual(record["artifactChanged"], changed)
                 self.assertTrue(record["artifactIntegrityFailure"])

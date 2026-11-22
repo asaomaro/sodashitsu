@@ -110,11 +110,11 @@ def schedule_errors(trial, tolerance):
     return errors
 
 
-def take_trial(binary, settings, panes, index, sample_count, warmup):
+def take_trial(binary, settings, panes, index, sample_count, warmup, *, observe=observed_tab):
     entry = {"panes": panes, "round": index + 1, "startedAt": utc_now(), "failure": None}
     stage = "prepare"
     try:
-        with observed_tab(binary, panes, settings) as roles:
+        with observe(binary, panes, settings) as roles:
             entry["roles"] = roles
             stage = "collect"
             fragment = collect(list(roles.values()), count=sample_count, warmup=warmup, index=index)
@@ -165,8 +165,8 @@ def local_namespaces():
     return tuple(os.readlink(f"/proc/self/ns/{name}") for name in ("mnt", "net", "pid"))
 
 
-def calibration(args):
-    before = artifact_digest(args.binary)
+def calibration(args, *, observe=observed_tab, identify=artifact_digest, context=None):
+    before = identify(args.binary)
     conditions = ROOT / "fixtures/perf/conditions.json"
     conditions_bytes = conditions.read_bytes()
     settings = json.loads(conditions_bytes)
@@ -188,18 +188,20 @@ def calibration(args):
         "startedAt": utc_now(),
         "trials": [],
     }
+    if context is not None:
+        record.update(context)
     for index in range(repetitions):
         for panes in settings["panes"]:
-            trial = take_trial(args.binary, settings, panes, index, sample_count, warmup)
+            trial = take_trial(args.binary, settings, panes, index, sample_count, warmup, observe=observe)
             record["trials"].append(trial)
             print(f"round {index + 1}, {panes} pane(s): {trial['failure'] or 'sampled'}", flush=True)
     record["finishedAt"] = utc_now()
     record["artifactIntegrityFailure"] = None
     try:
-        record["artifactChanged"] = artifact_digest(args.binary) != before
+        record["artifactChanged"] = identify(args.binary) != before
         if record["artifactChanged"]:
             record["artifactIntegrityFailure"] = "artifact changed during calibration"
-    except OSError:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         record["artifactChanged"] = None
         record["artifactIntegrityFailure"] = "artifact unreadable at the end of calibration"
     eligible = [] if record["artifactIntegrityFailure"] else record["trials"]
@@ -210,14 +212,7 @@ def calibration(args):
     return 3 if record["artifactIntegrityFailure"] or any(trial["failure"] for trial in record["trials"]) else 0
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--commit", required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--quick", action="store_true", help="verify the complete setup with fewer samples")
-    parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
-    args = parser.parse_args()
+def isolate(args, parser, script, run):
     if sys.platform != "linux":
         parser.error("the Linux proc collector is required")
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
@@ -231,12 +226,22 @@ def main():
         env.pop("SODA_SESSION", None)
         return subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private",
                                "--net", "--pid", "--fork", "--kill-child", "--mount-proc",
-                               sys.executable, str(Path(__file__).resolve()), *sys.argv[1:],
+                               sys.executable, str(Path(script).resolve()), *sys.argv[1:],
                                "--parent-namespaces", *own], env=env).returncode
     if any(current == parent for current, parent in zip(own, args.parent_namespaces, strict=True)):
         parser.error("the calibration requires private mount, network and PID namespaces")
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=4)
-    return calibration(args)
+    return run(args)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--quick", action="store_true", help="verify the complete setup with fewer samples")
+    parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
+    return isolate(parser.parse_args(), parser, __file__, calibration)
 
 
 if __name__ == "__main__":
