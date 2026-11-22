@@ -8,7 +8,7 @@ T1とT2は取得先・所有権・外部の操作に関わるため独立タス�
       AC: AC1, AC2, AC3
       既存の子・サイズ・期限・MIMEを使い、指定したバックエンドでのみ読む。
 
-- [ ] T2 · 実GTKのバックエンドをWebViewの画像ボタンに結び付ける。
+- [x] T2 · 実GTKのバックエンドをWebViewの画像ボタンに結び付ける。
       対象: `crates/desktop-assistant/src/webview_main.rs`、`webview_clipboard.rs`。
       依存: T1
       AC: AC1, AC2, AC3

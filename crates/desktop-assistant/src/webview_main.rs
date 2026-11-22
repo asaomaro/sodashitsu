@@ -3,7 +3,7 @@ mod webview_clipboard;
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::webview_clipboard::Clipboard;
+    use super::webview_clipboard::{Backend, Clipboard};
     use gtk::prelude::*;
     use sodashitsu_management_client::loopback::Loopback;
     use sodashitsu_protocol::pane_invocation::parse_id;
@@ -93,18 +93,20 @@ mod linux {
                 return ExitCode::from(2);
             }
         };
+        // GTK may consume WAYLAND_SOCKET while opening an inherited connection.
+        let socket_fd = std::env::var_os("WAYLAND_SOCKET").is_some();
         if gtk::init().is_err() {
             eprintln!("could not open the Linux desktop display");
             return ExitCode::from(1);
         }
-        if display(launch).is_err() {
+        if display(launch, socket_fd).is_err() {
             eprintln!("could not start the Linux WebView");
             return ExitCode::from(1);
         }
         ExitCode::SUCCESS
     }
 
-    fn display(launch: Launch) -> wry::Result<()> {
+    fn display(launch: Launch, socket_fd: bool) -> wry::Result<()> {
         let title = match &launch.target {
             Some(_) => "エージェント端末 WebView",
             None => "操舵室 WebView",
@@ -117,7 +119,8 @@ mod linux {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         window.add(&content);
         let location = launch.location();
-        let clipboard = Clipboard::new(location.origin().ascii_serialization());
+        let clipboard = Backend::for_display(window.display().type_().name(), socket_fd)
+            .map(|backend| Clipboard::new(location.origin().ascii_serialization(), backend));
         let endpoint = launch.endpoint;
         let locked_location = launch.target.as_ref().map(|_| location.clone());
         let view = Rc::new(
@@ -147,24 +150,29 @@ mod linux {
         });
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let paste = gtk::Button::with_label("画像を貼り付け");
-        paste.set_sensitive(window.display().type_().name() == "GdkX11Display");
+        paste.set_sensitive(clipboard.is_some());
         paste.set_focus_on_click(false);
         paste.set_can_focus(false);
-        let paste_clipboard = Rc::downgrade(&clipboard);
-        let paste_view = Rc::downgrade(&view);
-        paste.connect_clicked(move |_| {
-            if let (Some(clipboard), Some(view)) = (paste_clipboard.upgrade(), paste_view.upgrade())
-            {
-                clipboard.paste(&view);
-            }
-        });
+        if let Some(clipboard) = &clipboard {
+            let paste_clipboard = Rc::downgrade(clipboard);
+            let paste_view = Rc::downgrade(&view);
+            paste.connect_clicked(move |_| {
+                if let (Some(clipboard), Some(view)) =
+                    (paste_clipboard.upgrade(), paste_view.upgrade())
+                {
+                    clipboard.paste(&view);
+                }
+            });
+        }
         actions.pack_start(&paste, false, false, 0);
         actions.pack_end(&close, false, false, 0);
         content.pack_end(&actions, false, false, 0);
         window.connect_destroy(|_| gtk::main_quit());
         window.show_all();
         gtk::main();
-        clipboard.cancel();
+        if let Some(clipboard) = clipboard {
+            clipboard.cancel();
+        }
         drop(view);
         Ok(())
     }

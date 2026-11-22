@@ -2,7 +2,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::future::{Either, select};
 use gtk::glib;
 use serde_json::json;
-use sodashitsu_tui::clipboard::{Image, read_x11_image};
+use sodashitsu_tui::clipboard::{Image, read_wayland_image, read_x11_image};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -16,8 +16,25 @@ use wry::WebView;
 const ACCEPTANCE_TIME: Duration = Duration::from_millis(500);
 const DOCUMENT_TRANSFER: &str = "Symbol.for('soda-native-clipboard-transfer')";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Backend {
+    X11,
+    Wayland,
+}
+
+impl Backend {
+    pub(super) fn for_display(display: &str, socket_fd: bool) -> Option<Self> {
+        match display {
+            "GdkX11Display" => Some(Self::X11),
+            "GdkWaylandDisplay" if !socket_fd => Some(Self::Wayland),
+            _ => None,
+        }
+    }
+}
+
 pub(super) struct Clipboard {
     origin: String,
+    backend: Backend,
     active: RefCell<Option<Transfer>>,
 }
 
@@ -32,9 +49,10 @@ struct Reader {
 }
 
 impl Clipboard {
-    pub(super) fn new(origin: String) -> Rc<Self> {
+    pub(super) fn new(origin: String, backend: Backend) -> Rc<Self> {
         Rc::new(Self {
             origin,
+            backend,
             active: RefCell::new(None),
         })
     }
@@ -100,6 +118,7 @@ impl Clipboard {
         }
         let (result, receive) = oneshot::channel();
         let (stop, mut cancelled) = oneshot::channel();
+        let backend = self.backend;
         let thread = thread::Builder::new()
             .name("soda-clipboard".into())
             .spawn(move || {
@@ -109,7 +128,12 @@ impl Clipboard {
                     .ok()
                     .and_then(|runtime| {
                         runtime
-                            .block_on(read_x11_image(&mut cancelled))
+                            .block_on(async {
+                                match backend {
+                                    Backend::X11 => read_x11_image(&mut cancelled).await,
+                                    Backend::Wayland => read_wayland_image(&mut cancelled).await,
+                                }
+                            })
                             .ok()
                             .flatten()
                     });
@@ -171,5 +195,28 @@ impl Clipboard {
             "(() => {{ if (window.top !== window || location.origin !== {} || location.pathname !== '/') return false; ",
             json!(self.origin),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_the_actual_display_and_refuses_to_guess_a_preconnected_wayland_socket() {
+        assert_eq!(
+            Backend::for_display("GdkX11Display", false),
+            Some(Backend::X11)
+        );
+        assert_eq!(
+            Backend::for_display("GdkX11Display", true),
+            Some(Backend::X11)
+        );
+        assert_eq!(
+            Backend::for_display("GdkWaylandDisplay", false),
+            Some(Backend::Wayland)
+        );
+        assert_eq!(Backend::for_display("GdkWaylandDisplay", true), None);
+        assert_eq!(Backend::for_display("GdkBroadwayDisplay", false), None);
     }
 }
