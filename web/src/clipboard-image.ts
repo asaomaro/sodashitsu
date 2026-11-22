@@ -4,6 +4,8 @@ const formats = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const pathBytes = 4096;
 export const clipboardImageBytes = 16 * 1024 * 1024;
 export const clipboardReplyBytes = 2 * pathBytes + 64;
+export const nativeClipboardStart = 'soda-native-clipboard-start';
+export const nativeClipboardResult = 'soda-native-clipboard-result';
 
 export interface ClipboardImageInput {
   read: (signal: AbortSignal) => Promise<Blob | null>;
@@ -87,6 +89,50 @@ export async function readClipboardImage(signal: AbortSignal): Promise<Blob | nu
     }
   }
   return null;
+}
+
+export function nativeClipboardRequestId(value: unknown): string | null {
+  try { return uuid(value); } catch { return null; }
+}
+
+export function readNativeClipboardImage(
+  document: EventTarget,
+  requestId: string,
+  signal: AbortSignal,
+): Promise<Blob | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const finish = (value: Blob | null) => {
+      document.removeEventListener(nativeClipboardResult, receive);
+      signal.removeEventListener('abort', cancelled);
+      resolve(value);
+    };
+    const cancelled = () => finish(null);
+    const receive = (event: Event) => {
+      if (!(event instanceof CustomEvent) || event.detail?.id !== requestId) return;
+      const { mime, data } = event.detail;
+      if (signal.aborted || !formats.includes(mime) || typeof data !== 'string'
+          || !data.length || data.length > Math.ceil(clipboardImageBytes / 3) * 4) {
+        finish(null);
+        return;
+      }
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        const decoded = atob(data);
+        if (!decoded.length || decoded.length > clipboardImageBytes) {
+          finish(null);
+          return;
+        }
+        bytes = Uint8Array.from(decoded, character => character.charCodeAt(0));
+      } catch {
+        finish(null);
+        return;
+      }
+      finish(new Blob([bytes], { type: mime }));
+    };
+    document.addEventListener(nativeClipboardResult, receive);
+    signal.addEventListener('abort', cancelled, { once: true });
+  });
 }
 
 export function clipboardImagePath(raw: string, maximum: number): string {

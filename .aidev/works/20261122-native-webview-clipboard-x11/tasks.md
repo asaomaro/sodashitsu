@@ -2,7 +2,7 @@
 
 入力範囲とネイティブの取得・終了を独立点検する。画面と起動確認を横断と最終点検で照合する。
 
-- [ ] T1 · Vueの現在の入力範囲に画像結果待ちを接続する。
+- [x] T1 · Vueの現在の入力範囲に画像結果待ちを接続する。
       対象: `web/src/clipboard-image.ts`、`web/src/components/TerminalPane.vue`
       依存: なし
       AC: AC1, AC2, AC3

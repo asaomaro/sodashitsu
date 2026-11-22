@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
-import { beginClipboardKey, clipboardKeyPress, imageFromPaste, readClipboardImage, type ClipboardImageInput } from '../clipboard-image';
+import { beginClipboardKey, clipboardKeyPress, imageFromPaste, nativeClipboardRequestId, nativeClipboardStart, readClipboardImage, readNativeClipboardImage, type ClipboardImageInput } from '../clipboard-image';
 import type { Snapshot } from '../protocol';
 const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean}>();
 const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
@@ -101,6 +101,20 @@ onMounted(async()=>{
   },true);
   listen(host.value,'compositionstart',()=>{composition=true;},true);listen(host.value,'compositionend',event=>{composition=false;compositionFinishing=event.data.length>0;},true);
   listen(host.value,'focusout',resetClipboard);
+  const nativePaste = (event: Event) => {
+    if (!(event instanceof CustomEvent) || event.target !== term?.textarea ||
+        !props.clipboardImages || !allowed() || !snapshot || composition || compositionFinishing) return;
+    const id = nativeClipboardRequestId(event.detail);
+    if (!id) return;
+    clipboardImage(signal => {
+      if (signal.aborted) return Promise.resolve(null);
+      event.preventDefault();
+      return readNativeClipboardImage(document, id, signal);
+    });
+  };
+  const nativeTarget = host.value;
+  nativeTarget.addEventListener(nativeClipboardStart, nativePaste);
+  handlers.push(() => nativeTarget.removeEventListener(nativeClipboardStart, nativePaste));
   listen(host.value,'copy',event=>{if(!term?.hasSelection())return;event.clipboardData?.setData('text/plain',display?.selectionText()??'');event.preventDefault();event.stopPropagation();},true);
   listen(host.value,'paste',event=>{
     const data=event.clipboardData;
