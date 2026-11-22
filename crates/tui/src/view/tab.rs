@@ -13,7 +13,7 @@ use crate::{
 use std::{collections::HashMap, future::Future};
 use tokio::{
     signal::unix::Signal,
-    time::{Instant, MissedTickBehavior, interval_at, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, timeout_at},
 };
 use uuid::Uuid;
 
@@ -209,7 +209,7 @@ impl Viewer<'_> {
                 &format!("{} {label}", &entry.pane.simple().to_string()[..8]),
             );
         }
-        if let Some(exit) = self.write(&output).await? {
+        if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
         }
         for index in 0..self.boxes.len() {
@@ -221,7 +221,7 @@ impl Viewer<'_> {
                 .and_then(|pane| pane.projection.current())
             {
                 let output = pane_body(snapshot, entry.area)?;
-                if let Some(exit) = self.write(&output).await? {
+                if let Some(exit) = self.write(&output, None).await? {
                     return Ok(Some(exit));
                 }
             }
@@ -242,7 +242,10 @@ impl Viewer<'_> {
             .filter(|snapshot| snapshot.sequence() == stamp.sequence)
             .ok_or(super::connection::Error::Protocol)?;
         let output = pane_body(snapshot, entry.area)?;
-        if let Some(exit) = self.write(&output).await? {
+        if let Some(exit) = self
+            .write(&output, self.connection.initial_deadline(stamp.target))
+            .await?
+        {
             return Ok(Some(exit));
         }
         let result = self
@@ -260,8 +263,17 @@ impl Viewer<'_> {
         Ok(result)
     }
 
-    async fn write(&mut self, output: &str) -> Result<Option<Exit>, Error> {
+    async fn write(
+        &mut self,
+        output: &str,
+        initial_deadline: Option<Instant>,
+    ) -> Result<Option<Exit>, Error> {
         let terminal = self.terminal;
+        let limit = Instant::now() + SEND_TIME;
+        let deadline = initial_deadline.map_or(limit, |initial| initial.min(limit));
+        if Instant::now() >= deadline {
+            return Err(Error::ProjectionTimeout);
+        }
         let draw = async {
             let write = terminal.write(output.as_bytes());
             tokio::pin!(write);
@@ -277,7 +289,7 @@ impl Viewer<'_> {
         };
         self.signals
             .guard(terminal, async {
-                timeout(SEND_TIME, draw)
+                timeout_at(deadline, draw)
                     .await
                     .map_err(|_| Error::TerminalIo)?
             })

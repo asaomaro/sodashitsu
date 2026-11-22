@@ -6,13 +6,14 @@ import select
 import subprocess
 import sys
 import tempfile
+import time
 
 from native_ws import WebSocket
 import smoke_machine_ssh as fixture
 from smoke_terminal_cycle import edit, stop
 from smoke_terminal_input import create_pane, restored
 from smoke_terminal_reconnect import reconnect_tap
-from smoke_terminal_viewer import OPEN, QUERY, login, outer, query_session, resize, screen, suspended_output
+from smoke_terminal_viewer import OPEN, QUERY, login, outer, query_session, resize, screen, suspended_output, wait_for_panel
 
 DIMENSIONS = (132, 43)
 SMALLER = (108, 35)
@@ -34,6 +35,11 @@ os.write(1, ("\x1b[2J\x1b[H" + Path.cwd().name.upper()).encode())
 fd = os.open("received", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
 while data := os.read(0, 8192):
     os.write(fd, data)
+    if data in (b"u", b"z"):
+        marker = ("UPD" if data == b"u" else "POST") + Path.cwd().name[-2:]
+        os.write(1, ("\x1b[H\x1b[2K" + marker).encode())
+    elif data == b"r":
+        os.write(1, ("\x1b[H\x1b[2K" + Path.cwd().name.upper()).encode())
 """
 
 
@@ -93,14 +99,14 @@ def viewer(soda, tap, tab, targets, projects, cookie, pid_path, dimensions=DIMEN
         yield terminal, attrs, baseline, first
 
 
-def positions(trace, dimensions, tab, targets, projects):
+def positions(trace, dimensions, tab, targets, projects, changed=None):
     observed = screen(trace, dimensions)
     assert observed["active"] == "alternate"
     lines = observed["lines"]
     assert tab[:8] in lines[0] and "/ view" in lines[0]
     points = set()
     for pane in targets:
-        name = projects[pane].name.upper()
+        name = changed[pane] if changed and pane in changed else projects[pane].name.upper()
         found = [(column, row) for row, line in enumerate(lines) if (column := line.find(name)) >= 0]
         assert len(found) == 1, (name, lines)
         column, row = found[0]
@@ -156,6 +162,81 @@ def ack_after_output(soda, tap, grid, cookie, root):
         os.write(terminal.fd, b"\x02q")
         restored(terminal, baseline, attrs, 0, owned=False)
     print("ok the management ACK waited for an actual tab pane to be painted on the outer PTY", flush=True)
+
+
+def serialize_initial_paint(soda, tap, grid, cookie, root):
+    tab, targets, projects = grid
+    first = next(iter(targets))
+    marker = projects[first].name.upper()
+    gate = tap.hold_commit(marker)
+    start = len(tap.commands)
+    pid_path = root / "serial.pid"
+    with outer(soda, tap.url, tab, cookie, pid_path, selector="--tab", dimensions=DIMENSIONS) as (terminal, attrs):
+        baseline = terminal.until(QUERY)
+        os.write(terminal.fd, b"\x1b[?25;2$y\x1b[?1049;2$y")
+        terminal.until(OPEN, baseline)
+        assert gate.held.wait(3)
+        try:
+            # Leave the first commit unavailable for more than three control intervals.
+            time.sleep(0.27)
+            subscribed = [item["params"]["pane_id"] for item in tap.commands[start:]
+                          if item["method"] == "pane_subscribe"]
+            assert subscribed == [first], f"subscribed to another pane before the first paint: {len(subscribed)}"
+            assert not tap.acked(gate)
+        finally:
+            gate.release.set()
+        for pane in targets:
+            terminal.until(projects[pane].name.upper().encode(), baseline)
+        fixture.until(lambda: sum(item.get("method") == "pane_ack" for item in tap.commands[start:]) == len(targets))
+        order = [(item["method"], item["params"]["pane_id"]) for item in tap.commands[start:]
+                 if item["method"] in ("pane_subscribe", "pane_confirm", "pane_ack")]
+        assert len(order) == len(targets) * 3
+        assert all(order[index:index + 3] == [("pane_subscribe", pane), ("pane_confirm", pane), ("pane_ack", pane)]
+                   for index, (_, pane) in enumerate(order) if index % 3 == 0), order
+        os.write(terminal.fd, b"\x02q")
+        restored(terminal, baseline, attrs, 0, owned=False)
+    print("ok a held first projection blocked every later subscription until confirm, visible paint and ACK", flush=True)
+
+
+def later_output(soda, tap, grid, cookie, url, token, root):
+    tab, targets, projects = grid
+    updated = list(targets)[:2]
+    names = {pane: "UPD" + projects[pane].name[-2:] for pane in updated}
+    with viewer(soda, tap, tab, targets, projects, login(url, token), root / "updates.pid") as (
+            terminal, attrs, baseline, _):
+        expected = positions(terminal.data, DIMENSIONS, tab, targets, projects)
+        before = len(terminal.data)
+        prior = len(tap.commands)
+        for pane in updated:
+            connection = WebSocket(url, query_session(cookie))
+            try:
+                connection.subscribe(pane, targets[pane])
+                connection.input(pane, targets[pane], b"u")
+                terminal.until(names[pane].encode(), before)
+            finally:
+                connection.socket.close()
+        assert positions(terminal.data, DIMENSIONS, tab, targets, projects, names) == expected
+
+        def acknowledged():
+            return {item["params"]["pane_id"] for item in tap.commands[prior:] if item["method"] == "pane_ack"}
+
+        fixture.until(lambda: acknowledged() == set(updated))
+        assert all(item["params"]["run_id"] == targets[item["params"]["pane_id"]]
+                   for item in tap.commands[prior:] if item["method"] == "pane_ack")
+        os.write(terminal.fd, b"\x02q")
+        restored(terminal, baseline, attrs, 0, owned=False)
+    for pane in updated:
+        connection = WebSocket(url, query_session(cookie))
+        try:
+            connection.subscribe(pane, targets[pane])
+            connection.input(pane, targets[pane], b"z")
+            wait_for_panel(connection, "POST" + projects[pane].name[-2:])
+            assert (projects[pane] / "received").read_bytes() == b"uz"
+            connection.input(pane, targets[pane], b"r")
+            wait_for_panel(connection, projects[pane].name.upper())
+        finally:
+            connection.socket.close()
+    print("ok two established panes repainted later output in the same cells and kept the same runs through quit", flush=True)
 
 
 def exercise_lifecycle(soda, tap, grid, other, cookie, url, token, root):
@@ -226,6 +307,8 @@ def main(soda):
             groups[count] = make_tab(root, url, operator, control, program, count)
             exercise_layout(soda, tap, *groups[count], login(url, token), root)
         ack_after_output(soda, tap, groups[1], login(url, token), root)
+        serialize_initial_paint(soda, tap, groups[9], login(url, token), root)
+        later_output(soda, tap, groups[9], operator, url, token, root)
         exercise_lifecycle(soda, tap, groups[9], groups[1], operator, url, token, root)
 
 

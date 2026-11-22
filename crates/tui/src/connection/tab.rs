@@ -13,7 +13,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     time::Duration,
 };
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
@@ -22,6 +22,7 @@ const MAX_SUBSCRIPTIONS: usize = 64;
 const CONTROL_SPACING: Duration = Duration::from_millis(80);
 const WRITE_TIME: Duration = Duration::from_millis(600);
 const REPLY_TIME: Duration = Duration::from_secs(3);
+const FIRST_PROJECTION_TIME: Duration = Duration::from_secs(5);
 
 #[derive(PartialEq)]
 pub(crate) struct TabSelection {
@@ -122,6 +123,7 @@ pub(crate) struct TabConnection {
     pub(crate) selection: TabSelection,
     subscriptions: HashMap<Uuid, Subscription>,
     remaining: VecDeque<Target>,
+    starting: Option<(Target, Instant)>,
     validation: Option<Stamp>,
     pending: Option<Pending>,
     next_send: Instant,
@@ -178,6 +180,7 @@ impl Endpoint {
             selection,
             subscriptions,
             remaining,
+            starting: None,
             validation: None,
             pending: None,
             next_send: Instant::now() + CONTROL_SPACING,
@@ -202,8 +205,17 @@ impl TabConnection {
         Ok(self.subscription(target)?.confirmed)
     }
 
+    pub(crate) fn initial_deadline(&self, target: Target) -> Option<Instant> {
+        self.starting
+            .filter(|(initial, _)| *initial == target)
+            .map(|(_, deadline)| deadline)
+    }
+
     pub(crate) fn confirm(&mut self, stamp: Stamp) -> Result<(), Error> {
         if self.is_confirmed(stamp.target)?
+            || self
+                .starting
+                .is_none_or(|(target, _)| target != stamp.target)
             || self.validation.is_some()
             || self
                 .pending
@@ -217,20 +229,35 @@ impl TabConnection {
     }
 
     pub(crate) fn control_at(&self) -> Option<Instant> {
-        if let Some(pending) = &self.pending {
-            return Some(pending.deadline);
-        }
-        (self.validation.is_some() || !self.remaining.is_empty()).then_some(self.next_send)
+        let control = self
+            .pending
+            .as_ref()
+            .map(|pending| pending.deadline)
+            .or_else(|| {
+                (self.validation.is_some()
+                    || (self.starting.is_none() && !self.remaining.is_empty()))
+                .then_some(self.next_send)
+            });
+        control
+            .into_iter()
+            .chain(self.starting.map(|(_, deadline)| deadline))
+            .min()
     }
 
     pub(crate) async fn send_control(&mut self) -> Result<(), Error> {
-        if self.pending.is_some() {
+        if self.pending.is_some()
+            || self
+                .starting
+                .is_some_and(|(_, deadline)| Instant::now() >= deadline)
+        {
             return Err(Error::Transport);
         }
         let command = if let Some(stamp) = self.validation.take() {
             Control::Confirm(stamp)
-        } else {
+        } else if self.starting.is_none() {
             Control::Subscribe(self.remaining.pop_front().ok_or(Error::Protocol)?)
+        } else {
+            return Err(Error::Protocol);
         };
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or(Error::Protocol)?;
@@ -244,6 +271,9 @@ impl TabConnection {
         self.send(json!({"id":id,"method":method,"params":params}))
             .await?;
         let now = Instant::now();
+        if let Control::Subscribe(target) = command {
+            self.starting = Some((target, now + FIRST_PROJECTION_TIME));
+        }
         self.next_send = now + CONTROL_SPACING;
         self.pending = Some(Pending {
             id,
@@ -309,8 +339,19 @@ impl TabConnection {
         {
             return Err(Error::Protocol);
         }
-        self.send(json!({"id":0,"method":"pane_ack","params":stamp.params()}))
-            .await?;
+        let deadline = self.initial_deadline(stamp.target);
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(Error::Transport);
+        }
+        let send = self.send(json!({"id":0,"method":"pane_ack","params":stamp.params()}));
+        if let Some(deadline) = deadline {
+            timeout_at(deadline, send)
+                .await
+                .map_err(|_| Error::Transport)??;
+            self.starting = None;
+        } else {
+            send.await?;
+        }
         self.subscriptions
             .get_mut(&stamp.target.pane_id)
             .ok_or(Error::Protocol)?
