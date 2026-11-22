@@ -1,0 +1,10 @@
+schema: 11
+slug: native-desktop-notice-open
+current: tasks
+approved: [requirements, research, design, architecture, tasks]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: [20261122-native-desktop-notice-decisions, 20261122-native-desktop-agent-webview]
+harnessRev: 197e65302d9d
