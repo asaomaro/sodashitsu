@@ -48,3 +48,14 @@ stabilityの30分は`workloadId=ansi-loop-v1`、corpus hash、64KiB/s、総入�
 [20261114-terminal-engine-memory](terminal-engine-memory.md)で有限engineだけを測定。履歴5000行・32端末ではRust PSS約525MiB、旧Node約417〜424MiB（幅6/11）であり、保持表現の最適化を先行する。正式server/TUI/製品性能の合否は未判定。
 
 16byte Cell（20261114-terminal-compact-cells）の反復比較で、32履歴端末は旧Rust約525→新約361MiB、PSS比約0.688（両幅）。固定rich条件も約564→405MiB。ReadyまでのCPU診断値も増えていない。[実測と条件](terminal-engine-memory.md)を参照。正式製品予算の合否は未判定。
+
+## Linux Rust版のアイドル校正
+
+LinuxのサーバーとTUIを同じ配布用実行ファイルから起動し、1・9・32ペインを実際に描画して、二つのプロセスの合計PSSとCPUを採取する。各内側PTYは132列43行、履歴上限5000に揃える。合成PTYは入力待ちで、測定前の履歴は空。5秒待機後、1秒間隔の20サンプルを各条件3回記録する。 [実測値と生データ](../../.aidev/works/20261122-native-linux-idle-calibration/test-result.md)
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_tab_idle.py \
+  --binary /path/to/soda --commit FULL_SOURCE_COMMIT --out /tmp/soda-idle-new.json
+```
+
+Linuxのユーザー名前空間を利用できる環境と `unshare`、`ip`、既存の実PTY試験の依存が必要。外側端末の描画確認には `web/` のNode.js依存を使い、CPUとPSSの採取対象はRustの二つのPID。出力先には新規ファイルを指定し、`--quick` で各条件の採取経路を約数秒ずつ観測できる。正式なNode/Rust比較と削減率は引き続き未測定。

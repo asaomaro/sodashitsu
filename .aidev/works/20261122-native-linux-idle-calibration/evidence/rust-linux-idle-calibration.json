@@ -1,0 +1,1487 @@
+{
+  "schemaVersion": 1,
+  "kind": "linux-rust-idle-calibration",
+  "sourceCommit": "0fda21911a40a530715d98d5ce0e893751647e42",
+  "artifactSha256": "a65b468f85d6c47dd5e4319be5757fe664f97e33e12ae95874fd549ee6a1eded",
+  "conditionsSha256": "186fb2b7a72e4a9a1d5e309c154d823f5e365ceb1f332cff26374b0e6b3be924",
+  "platform": {
+    "os": "Linux",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "logicalCpusAvailable": 24
+  },
+  "processRoles": [
+    "server",
+    "tui"
+  ],
+  "terminal": {
+    "columns": 132,
+    "rows": 43,
+    "scrollback": 5000,
+    "panes": [
+      1,
+      9,
+      32
+    ]
+  },
+  "scenario": "idle tab viewer, one synthetic blocking PTY per pane, no preloaded scrollback",
+  "schedule": {
+    "warmupSeconds": 5,
+    "intervalMs": 1000,
+    "samplesPerTrial": 20,
+    "repetitions": 3
+  },
+  "startedAt": "2026-11-22T22:59:12+00:00",
+  "trials": [
+    {
+      "panes": 1,
+      "round": 1,
+      "startedAt": "2026-11-22T22:59:12+00:00",
+      "failure": null,
+      "roles": {
+        "server": 3,
+        "tui": 11
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          3,
+          11
+        ],
+        "startTimes": {
+          "3": 77395919,
+          "11": 77395924
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1000.9185030357912,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2000.9933690307662,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3000.9036840638146,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4000.9542730404064,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5008.038309053518,
+              "memoryBytes": 26664960,
+              "rssBytes": 36630528,
+              "cpuPercent": 1.985931589103217
+            },
+            {
+              "elapsedMs": 6016.411409014836,
+              "memoryBytes": 26664960,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7002.231599064544,
+              "memoryBytes": 26664960,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8000.868735020049,
+              "memoryBytes": 26664960,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9001.175458077341,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10000.811404082924,
+              "memoryBytes": 26663936,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11002.213787985966,
+              "memoryBytes": 26660864,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12001.209088019095,
+              "memoryBytes": 26663936,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13000.882562017068,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14000.906149041839,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15005.453363992274,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16000.88034698274,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17000.874315039255,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18000.92147302348,
+              "memoryBytes": 26661888,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19006.540772039443,
+              "memoryBytes": 26664960,
+              "rssBytes": 36630528,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20000.889969058335,
+              "memoryBytes": 26664960,
+              "rssBytes": 36630528,
+              "cpuPercent": 1.005682916019895
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T22:59:38+00:00"
+    },
+    {
+      "panes": 9,
+      "round": 1,
+      "startedAt": "2026-11-22T22:59:38+00:00",
+      "failure": null,
+      "roles": {
+        "server": 35,
+        "tui": 53
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          35,
+          53
+        ],
+        "startTimes": {
+          "35": 77398500,
+          "53": 77398515
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1001.3125269906595,
+              "memoryBytes": 47863808,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2001.1694229906425,
+              "memoryBytes": 47865856,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3001.0854670545086,
+              "memoryBytes": 47865856,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4005.499499035068,
+              "memoryBytes": 47865856,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.412278972566,
+              "memoryBytes": 47865856,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6001.050716964528,
+              "memoryBytes": 47865856,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7001.097567030229,
+              "memoryBytes": 47864832,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8001.252606045455,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9001.462611020543,
+              "memoryBytes": 47864832,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.9997900391177419
+            },
+            {
+              "elapsedMs": 10001.15637097042,
+              "memoryBytes": 47863808,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11014.086371986195,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12001.357731991448,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13001.346712000668,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14004.221073002554,
+              "memoryBytes": 47861760,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15002.860125037841,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16001.147935981862,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17001.025372068398,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18001.09712406993,
+              "memoryBytes": 47862784,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19001.713569043204,
+              "memoryBytes": 47864832,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20001.34539999999,
+              "memoryBytes": 47864832,
+              "rssBytes": 57741312,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:00:06+00:00"
+    },
+    {
+      "panes": 32,
+      "round": 1,
+      "startedAt": "2026-11-22T23:00:06+00:00",
+      "failure": null,
+      "roles": {
+        "server": 85,
+        "tui": 124
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          85,
+          124
+        ],
+        "startTimes": {
+          "85": 77401243,
+          "124": 77401279
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 0,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1002.574730082415,
+              "memoryBytes": 106528768,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2001.6477970639244,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3001.491731032729,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4002.285010064952,
+              "memoryBytes": 106528768,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.609037979506,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6024.696771986783,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7005.964409094304,
+              "memoryBytes": 106531840,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8001.43465900328,
+              "memoryBytes": 106531840,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9001.531791989692,
+              "memoryBytes": 106531840,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10001.459953025915,
+              "memoryBytes": 106531840,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11001.552078058012,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.9999078834541427
+            },
+            {
+              "elapsedMs": 12001.489753019996,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13001.69291999191,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14002.713036024943,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15001.438581035472,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16002.110289991833,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17002.868958981708,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18001.627478050068,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19002.04068806488,
+              "memoryBytes": 106530816,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20001.588898012415,
+              "memoryBytes": 106531840,
+              "rssBytes": 116457472,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:00:37+00:00"
+    },
+    {
+      "panes": 1,
+      "round": 2,
+      "startedAt": "2026-11-22T23:00:37+00:00",
+      "failure": null,
+      "roles": {
+        "server": 179,
+        "tui": 188
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          179,
+          188
+        ],
+        "startTimes": {
+          "179": 77404363,
+          "188": 77404367
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 1,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1000.821431982331,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2000.9459189604968,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3011.194478953257,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4001.1684329947457,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5006.867776974104,
+              "memoryBytes": 26774528,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6002.231845981441,
+              "memoryBytes": 26774528,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7000.9373190114275,
+              "memoryBytes": 26774528,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8000.973832909949,
+              "memoryBytes": 26774528,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9009.84354398679,
+              "memoryBytes": 26774528,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10001.01032096427,
+              "memoryBytes": 26773504,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11001.082774950191,
+              "memoryBytes": 26772480,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12009.691096958704,
+              "memoryBytes": 26773504,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13000.89396291878,
+              "memoryBytes": 26772480,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14000.915742013603,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15000.937464996241,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16006.31041591987,
+              "memoryBytes": 26771456,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17004.965113010257,
+              "memoryBytes": 26764288,
+              "rssBytes": 36466688,
+              "cpuPercent": 1.0013471151875941
+            },
+            {
+              "elapsedMs": 18002.51521298196,
+              "memoryBytes": 26773504,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19000.930122914724,
+              "memoryBytes": 26770432,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20000.96518290229,
+              "memoryBytes": 26773504,
+              "rssBytes": 36466688,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:01:03+00:00"
+    },
+    {
+      "panes": 9,
+      "round": 2,
+      "startedAt": "2026-11-22T23:01:03+00:00",
+      "failure": null,
+      "roles": {
+        "server": 212,
+        "tui": 229
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          212,
+          229
+        ],
+        "startTimes": {
+          "212": 77406942,
+          "229": 77406953
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 1,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1004.5720390044153,
+              "memoryBytes": 47780864,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2001.4975699596107,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3002.0964900031686,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4001.311340020038,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.1725020594895,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6001.469513983466,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7001.537399948575,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8004.528012010269,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9002.504916978069,
+              "memoryBytes": 47780864,
+              "rssBytes": 57430016,
+              "cpuPercent": 1.0020271962428484
+            },
+            {
+              "elapsedMs": 10001.302408985794,
+              "memoryBytes": 47780864,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11001.367090968415,
+              "memoryBytes": 47780864,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12001.449277973734,
+              "memoryBytes": 47780864,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13001.556133967824,
+              "memoryBytes": 47780864,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14003.885008976795,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15001.576152048074,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16001.343216048554,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17001.21981196571,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18001.67866598349,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19001.30703195464,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20001.37552304659,
+              "memoryBytes": 47782912,
+              "rssBytes": 57430016,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:01:30+00:00"
+    },
+    {
+      "panes": 32,
+      "round": 2,
+      "startedAt": "2026-11-22T23:01:30+00:00",
+      "failure": null,
+      "roles": {
+        "server": 261,
+        "tui": 301
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          261,
+          301
+        ],
+        "startTimes": {
+          "261": 77409680,
+          "301": 77409713
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 1,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1007.0068500936031,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2002.1791020408273,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3014.2033310839906,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4002.180637093261,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.833786023781,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6001.926274038851,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7002.095288014971,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8002.927666064352,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9002.051547984593,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10001.706701004878,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11005.960531998426,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12005.408894037828,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13004.977603093721,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14001.70198106207,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15002.773788990453,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16001.692253048532,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17002.65283905901,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18003.86213103775,
+              "memoryBytes": 106847232,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19001.751578995027,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20001.803591032512,
+              "memoryBytes": 106848256,
+              "rssBytes": 117063680,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:02:01+00:00"
+    },
+    {
+      "panes": 1,
+      "round": 3,
+      "startedAt": "2026-11-22T23:02:01+00:00",
+      "failure": null,
+      "roles": {
+        "server": 356,
+        "tui": 365
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          356,
+          365
+        ],
+        "startTimes": {
+          "356": 77412799,
+          "365": 77412803
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 2,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1001.299035968259,
+              "memoryBytes": 26734592,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2000.9306849678978,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3000.9097680449486,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4009.2410020297393,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.300584990531,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6002.595804049633,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7006.865188013762,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8000.953697017394,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9006.673695053905,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10012.927824049257,
+              "memoryBytes": 26734592,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11001.070920028724,
+              "memoryBytes": 26727424,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12001.276141032577,
+              "memoryBytes": 26734592,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13001.055003027432,
+              "memoryBytes": 26731520,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14001.007135026157,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15000.952325994149,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16001.673968043178,
+              "memoryBytes": 26733568,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17000.972970970906,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18001.080965972506,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19005.878141033463,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20000.91893505305,
+              "memoryBytes": 26736640,
+              "rssBytes": 36450304,
+              "cpuPercent": 1.0049839222775776
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:02:27+00:00"
+    },
+    {
+      "panes": 9,
+      "round": 3,
+      "startedAt": "2026-11-22T23:02:27+00:00",
+      "failure": null,
+      "roles": {
+        "server": 389,
+        "tui": 406
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          389,
+          406
+        ],
+        "startTimes": {
+          "389": 77415379,
+          "406": 77415389
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 2,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1001.274099922739,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2001.3750289799646,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3006.9471599999815,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4001.7845379188657,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.262792968191,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6004.085154971108,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7001.275280956179,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 1.0028177916544783
+            },
+            {
+              "elapsedMs": 8001.3304519234225,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9001.26247794833,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10001.504931948148,
+              "memoryBytes": 47423488,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11001.681179972365,
+              "memoryBytes": 47423488,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12001.384264905937,
+              "memoryBytes": 47423488,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13001.210996997543,
+              "memoryBytes": 47423488,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14001.203774940223,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15011.764981900342,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 16004.978262935765,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17001.2926539639,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18001.2430929346,
+              "memoryBytes": 47426560,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19001.25924393069,
+              "memoryBytes": 47423488,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20001.67566293385,
+              "memoryBytes": 47425536,
+              "rssBytes": 57331712,
+              "cpuPercent": 0.0
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:02:54+00:00"
+    },
+    {
+      "panes": 32,
+      "round": 3,
+      "startedAt": "2026-11-22T23:02:54+00:00",
+      "failure": null,
+      "roles": {
+        "server": 438,
+        "tui": 478
+      },
+      "collector": {
+        "schemaVersion": 1,
+        "kind": "collector-fragment; not a formal result",
+        "collectorSha256": "714d1e42961a8152c58886dcbb1929088232c302b7925398f6844c1095df2080",
+        "pids": [
+          438,
+          478
+        ],
+        "startTimes": {
+          "438": 77418121,
+          "478": 77418153
+        },
+        "memoryMetric": "pss",
+        "memoryUnit": "bytes",
+        "cpuUnit": "one-core-percent",
+        "clockTicksPerSecond": 100,
+        "trial": {
+          "index": 2,
+          "warmupSeconds": 5,
+          "sampleIntervalMs": 1000.0,
+          "failure": null,
+          "noise": [],
+          "samples": [
+            {
+              "elapsedMs": 1001.7308599781245,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 2001.8333280459046,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 3001.6497439937666,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 4001.6967239789665,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 5001.571085071191,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 6002.005574991927,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 7001.636297092773,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 8002.800399088301,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 9001.831064000726,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 10001.57720898278,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 11002.053949050605,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 12001.690568984486,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 13001.725872047246,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 14001.996024046093,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 15001.733464072458,
+              "memoryBytes": 106892288,
+              "rssBytes": 116752384,
+              "cpuPercent": 1.0002626289294796
+            },
+            {
+              "elapsedMs": 16001.710396027192,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 17001.75781606231,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 18001.80321908556,
+              "memoryBytes": 106893312,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 19001.664959010668,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 0.0
+            },
+            {
+              "elapsedMs": 20001.619776012376,
+              "memoryBytes": 106894336,
+              "rssBytes": 116752384,
+              "cpuPercent": 1.0000451850398877
+            }
+          ]
+        }
+      },
+      "finishedAt": "2026-11-22T23:03:26+00:00"
+    }
+  ],
+  "finishedAt": "2026-11-22T23:03:26+00:00",
+  "artifactChanged": false,
+  "summary": [
+    {
+      "panes": 1,
+      "successfulTrials": 3,
+      "samples": 60,
+      "pssBytes": {
+        "minimum": 26660864,
+        "median": 26734080.0,
+        "maximum": 26774528
+      },
+      "meanCpuPercent": 0.08332948061283292
+    },
+    {
+      "panes": 9,
+      "successfulTrials": 3,
+      "samples": 60,
+      "pssBytes": {
+        "minimum": 47423488,
+        "median": 47782912.0,
+        "maximum": 47865856
+      },
+      "meanCpuPercent": 0.04999633644680175
+    },
+    {
+      "panes": 32,
+      "successfulTrials": 3,
+      "samples": 60,
+      "pssBytes": {
+        "minimum": 106528768,
+        "median": 106847232.0,
+        "maximum": 106894336
+      },
+      "meanCpuPercent": 0.04999582346135089
+    }
+  ]
+}

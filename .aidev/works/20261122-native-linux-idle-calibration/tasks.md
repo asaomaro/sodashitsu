@@ -14,7 +14,7 @@
       AC: AC1, AC2, AC3
       既存collectorでCPU/PSSを記録し、失敗、時刻、OS、実行ファイルのSHA-256を残す。
 
-- [ ] T3 · 固定ビルドを実際に計測し、数値と限界を記録する。
+- [x] T3 · 固定ビルドを実際に計測し、数値と限界を記録する。
       対象: `docs/migration/performance.md`、校正値と生データ。
       依存: T1, T2
       AC: AC1, AC2, AC3
