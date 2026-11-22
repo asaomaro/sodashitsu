@@ -93,6 +93,8 @@ class WebViewTrace(ManagementHandler):
         return self.server.local_http(start) if self.server.local_http else None
 
     def request_seen(self, start, headers):
+        if self.server.http_requests is not None:
+            self.server.http_requests.append(start)
         if self.server.track_sessions and start.startswith(b"GET /api/v1/ws "):
             cookie = next(value.split(b":", 1)[1].strip().decode() for value in headers
                           if value.lower().startswith(b"cookie:"))
@@ -112,7 +114,7 @@ class WebViewTrace(ManagementHandler):
 
 
 @contextmanager
-def trace_browser(origin, local_http=None, track_sessions=False):
+def trace_browser(origin, local_http=None, track_sessions=False, capture_requests=False):
     with ManagementTap(origin) as tap:
         tap.RequestHandlerClass = WebViewTrace
         tap.browser_sockets = []
@@ -120,6 +122,7 @@ def trace_browser(origin, local_http=None, track_sessions=False):
         tap.track_sessions = track_sessions
         tap.browser_connections = []
         tap.browser_sessions = []
+        tap.http_requests = [] if capture_requests else None
         listener = threading.Thread(target=tap.serve_forever, daemon=True)
         listener.start()
         try:

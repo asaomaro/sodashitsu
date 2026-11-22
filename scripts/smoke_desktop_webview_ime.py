@@ -51,13 +51,11 @@ def remote(*args):
 
 @contextmanager
 def ime(root):
-    for name in ("cache", "config/fcitx5", "data", "runtime"):
-        (root / name).mkdir(mode=0o700, parents=True)
-    (root / "config/fcitx5/profile").write_text(PROFILE)
-    (root / "config/fcitx5/config").write_text("[Behavior]\nPreeditEnabledByDefault=True\n")
-    os.environ.update({"GTK_IM_MODULE": "fcitx", "XMODIFIERS": "@im=fcitx",
-        "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"),
-        "XDG_CACHE_HOME": str(root / "cache"), "XDG_RUNTIME_DIR": str(root / "runtime")})
+    config = Path(os.environ["XDG_CONFIG_HOME"]) / "fcitx5"
+    config.mkdir(mode=0o700)
+    (config / "profile").write_text(PROFILE)
+    (config / "config").write_text("[Behavior]\nPreeditEnabledByDefault=True\n")
+    os.environ.update({"GTK_IM_MODULE": "fcitx", "XMODIFIERS": "@im=fcitx"})
     log = root / "fcitx.log"
     with log.open("wb") as log_file:
         child = subprocess.Popen(["fcitx5", "-D", "--disable", "wayland,waylandim,notifications"],
@@ -99,21 +97,23 @@ def type_with_ime(screen, child, display, root, project, state, tap, arrivals, t
     assert any(name == "compositionstart" for name, _ in events(arrivals))
     assert received(project) == b"a"
     assert [payload(item) for item in requests(tap, offset)] == [b"a"]
+    upload_route = f"POST /api/v1/panes/{target[0]}/clipboard-image ".encode()
+
+    def uploads():
+        return [line for line in tap.http_requests if line.startswith(upload_route)]
 
     image = base64.b64decode(IMAGES["png"])
     with selection(display, "image/png", image):
         paste_image(screen, child)
         assert not reads(root) and not files(state)
+        assert not uploads()
         assert received(project) == b"a"
         assert not any(name == "compositionend" for name, _ in events(arrivals))
         physical_type("\n", None)
         fixture.until(lambda: ("compositionend", "日本") in events(arrivals))
         expected = "a日本".encode()
         fixture.until(lambda: received(project) == expected)
-        assert remote("-c").returncode == 0
-        physical_type("z", None)
-        expected += b"z"
-        fixture.until(lambda: received(project) == expected)
+        assert remote("-n").stdout.strip() == "mozc" and remote().stdout.strip() == "2"
         paste_image(screen, child)
         fixture.until(lambda: len(files(state)) == 1)
     path, = files(state)
@@ -121,6 +121,11 @@ def type_with_ime(screen, child, display, root, project, state, tap, arrivals, t
     expected += os.fsencode(path)
     fixture.until(lambda: received(project) == expected)
     assert reads(root) == ["TARGETS", "image/png"]
+    assert len(uploads()) == 1
+    assert remote("-c").returncode == 0
+    physical_type("z", None)
+    expected += b"z"
+    fixture.until(lambda: received(project) == expected)
     observed = requests(tap, offset)
     assert b"".join(payload(item) for item in observed) == expected
     assert all((item["params"]["pane_id"], item["params"]["run_id"]) == target for item in observed)
@@ -141,7 +146,8 @@ def main(soda, desktop):
         for variable in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "WSL_INTEROP", "WSL_DISTRO_NAME", "WAYLAND_DISPLAY",
                          "FCITX_DBUS_ADDRESS"):
             os.environ.pop(variable, None)
-        os.environ.update({**display, "GDK_BACKEND": "x11", "NO_AT_BRIDGE": "0", "PATH": clipboard_probe(root), "TMPDIR": str(root)})
+        os.environ.update({"DISPLAY": display["DISPLAY"], "XAUTHORITY": display["XAUTHORITY"],
+            "GDK_BACKEND": "x11", "NO_AT_BRIDGE": "0", "PATH": clipboard_probe(root), "TMPDIR": str(root)})
         stack.enter_context(ime(root))
         screen = gui.Screen()
         program = root / "inner"
@@ -152,7 +158,7 @@ def main(soda, desktop):
         _, url, token = stack.enter_context(fixture.server(state, env, project))
         target = create_pane(url, login(url, token), project, program)
         observe, arrivals = observe_vue(url, OBSERVE, (b"/ime-ready", b"/ime-event?"))
-        tap = stack.enter_context(trace_browser(url, local_http=observe))
+        tap = stack.enter_context(trace_browser(url, local_http=observe, capture_requests=True))
         with window(desktop, tap.url) as child:
             form = screen.observe(child.pid, WINDOW, TOKEN, "ログイン")
             physical_type(token + "\n", form[TOKEN])
@@ -173,9 +179,15 @@ if __name__ == "__main__":
         assert len(sys.argv) == 3
         with tempfile.TemporaryDirectory(prefix="soda-webview-ime-session-") as session:
             bus_env = dict(os.environ)
-            for variable in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"):
+            for variable in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+                             "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"):
                 bus_env.pop(variable, None)
-            bus_env["XDG_RUNTIME_DIR"] = session
+            for name, field in (("home", "HOME"), ("runtime", "XDG_RUNTIME_DIR"), ("config", "XDG_CONFIG_HOME"),
+                                ("data", "XDG_DATA_HOME"), ("state", "XDG_STATE_HOME"), ("cache", "XDG_CACHE_HOME")):
+                path = Path(session) / name
+                path.mkdir(mode=0o700)
+                bus_env[field] = str(path)
+            bus_env["DBUS_SYSTEM_BUS_ADDRESS"] = f"unix:path={session}/no-system-bus"
             subprocess.run(["unshare", "--user", "--map-current-user", "--keep-caps", "--mount", "--propagation", "private",
                             "--net", "--pid", "--fork", "--kill-child", "--mount-proc",
                             "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()),
