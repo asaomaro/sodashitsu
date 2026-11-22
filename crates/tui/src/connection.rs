@@ -32,6 +32,11 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
+#[cfg(target_os = "linux")]
+mod clipboard;
+#[cfg(target_os = "linux")]
+pub use clipboard::{ClipboardTarget, UploadError};
+
 // Match the existing browser's pacing and stay within the server's 60s idle lease.
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const OPEN_DEADLINE: Duration = Duration::from_secs(10);
@@ -176,9 +181,10 @@ impl Endpoint {
         let mut socket = self.socket(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
-        if event.event != "welcome" || parse_id(event.connection_id).is_none() {
+        if event.event != "welcome" {
             return Err(Error::Protocol);
         }
+        let _connection_id = parse_id(event.connection_id).ok_or(Error::Protocol)?;
 
         send_json(&mut socket, json!({"id":1,"method":"state_read"})).await?;
         let mut state = None;
@@ -213,6 +219,8 @@ impl Endpoint {
         let (sink, stream) = socket.split();
         Ok(Connection {
             target: owner,
+            #[cfg(target_os = "linux")]
+            clipboard: ClipboardTarget::new(_connection_id, owner),
             workspace_id: navigation.scope.workspace,
             reader: Reader {
                 stream,
@@ -329,6 +337,8 @@ impl Endpoint {
 
 pub struct Connection {
     pub target: Target,
+    #[cfg(target_os = "linux")]
+    pub clipboard: ClipboardTarget,
     pub workspace_id: Uuid,
     pub reader: Reader,
     pub writer: Writer,
