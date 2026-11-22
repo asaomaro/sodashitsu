@@ -33,15 +33,16 @@ impl Terminal {
         if !stdin.is_terminal() || !stdout.is_terminal() {
             return Err(io::Error::other("a terminal is required"));
         }
-        let input_device = fstat(&stdin)?.st_rdev;
+        let identity = |file: rustix::fs::Stat| (file.st_dev, file.st_ino, file.st_rdev);
+        let input_device = identity(fstat(&stdin)?);
         let path = ttyname(&stdin, Vec::new())?;
         let fd = open(
             path.as_c_str(),
             OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY,
             Mode::empty(),
         )?;
-        if fstat(&stdout)?.st_rdev != input_device
-            || fstat(&fd)?.st_rdev != input_device
+        if identity(fstat(&stdout)?) != input_device
+            || identity(fstat(&fd)?) != input_device
             || tcgetpgrp(&fd)? != getpgrp()
         {
             return Err(io::Error::other("a foreground terminal is required"));
