@@ -2919,6 +2919,7 @@ dependencies = [
 name = "sodashitsu-desktop-assistant"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "futures-util",
  "gtk",
  "serde",
@@ -2926,6 +2927,7 @@ dependencies = [
  "sodashitsu-domain",
  "sodashitsu-management-client",
  "sodashitsu-protocol",
+ "sodashitsu-tui",
  "tokio",
  "tokio-tungstenite",
  "url",

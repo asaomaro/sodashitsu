@@ -1,8 +1,12 @@
 #[cfg(target_os = "linux")]
+mod webview_clipboard;
+
+#[cfg(target_os = "linux")]
 mod linux {
+    use super::webview_clipboard::Clipboard;
     use gtk::prelude::*;
     use sodashitsu_management_client::loopback::Loopback;
-    use std::{net::IpAddr, process::ExitCode};
+    use std::{net::IpAddr, process::ExitCode, rc::Rc};
     use url::{Host, Url};
     use wry::{NewWindowResponse, PermissionResponse, WebViewBuilder, WebViewBuilderExtUnix};
 
@@ -46,14 +50,22 @@ mod linux {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         window.add(&content);
         let origin = format!("http://{}/", endpoint.address());
-        let view = WebViewBuilder::new()
-            .with_url(origin)
-            .with_incognito(true)
-            .with_navigation_handler(move |url| permits(endpoint, &url))
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-            .with_permission_handler(|_| PermissionResponse::Deny)
-            .with_devtools(false)
-            .build_gtk(&content)?;
+        let clipboard = Clipboard::new(
+            Url::parse(&origin)
+                .expect("validated numeric loopback URL")
+                .origin()
+                .ascii_serialization(),
+        );
+        let view = Rc::new(
+            WebViewBuilder::new()
+                .with_url(origin)
+                .with_incognito(true)
+                .with_navigation_handler(move |url| permits(endpoint, &url))
+                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                .with_permission_handler(|_| PermissionResponse::Deny)
+                .with_devtools(false)
+                .build_gtk(&content)?,
+        );
 
         let close = gtk::Button::with_label("閉じる");
         close.set_halign(gtk::Align::End);
@@ -63,10 +75,25 @@ mod linux {
                 window.close();
             }
         });
-        content.pack_end(&close, false, false, 0);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let paste = gtk::Button::with_label("画像を貼り付け");
+        paste.set_focus_on_click(false);
+        paste.set_can_focus(false);
+        let paste_clipboard = Rc::downgrade(&clipboard);
+        let paste_view = Rc::downgrade(&view);
+        paste.connect_clicked(move |_| {
+            if let (Some(clipboard), Some(view)) = (paste_clipboard.upgrade(), paste_view.upgrade())
+            {
+                clipboard.paste(&view);
+            }
+        });
+        actions.pack_start(&paste, false, false, 0);
+        actions.pack_end(&close, false, false, 0);
+        content.pack_end(&actions, false, false, 0);
         window.connect_destroy(|_| gtk::main_quit());
         window.show_all();
         gtk::main();
+        clipboard.cancel();
         drop(view);
         Ok(())
     }

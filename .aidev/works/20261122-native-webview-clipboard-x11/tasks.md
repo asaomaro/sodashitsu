@@ -8,7 +8,7 @@
       AC: AC1, AC2, AC3
       既存のpane/run/接続・フォーカスで画像開始を受理し、同じUUIDが現在有効なときだけ結果を使う。
 
-- [ ] T2 · GTKに明示操作と取消可能なローカル読み取りを置く。
+- [x] T2 · GTKに明示操作と取消可能なローカル読み取りを置く。
       対象: `crates/desktop-assistant` のWebView専用バイナリ・機能
       依存: T1
       AC: AC1, AC2, AC3
