@@ -254,8 +254,8 @@ def main(soda):
             initial_commit.release.set()
             terminal.until(MARKER.encode(), baseline)
             fixture.until(lambda: tap.acked(initial_commit))
-            os.write(terminal.fd, b"[x")
-            expected += b"[x"
+            os.write(terminal.fd, b"[cat [x")
+            expected += b"[cat [x"
             fixture.until(lambda: selected_bytes.read_bytes() == expected)
             os.write(terminal.fd, b"\x02q")
             restored(terminal, baseline, attrs, 0, owned=True)

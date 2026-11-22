@@ -323,3 +323,35 @@ fn an_ambiguous_escape_probe_does_not_consume_new_bracket_text() {
         vec![key(b"\x1b["), key(b"x")],
     );
 }
+
+#[test]
+fn all_lowercase_bracket_text_survives_a_stale_escape_probe() {
+    let mut examples: Vec<Vec<u8>> = (b'a'..=b'z').map(|letter| vec![b'[', letter]).collect();
+    examples.extend([
+        b"[4cats".to_vec(),
+        b"[6notes".to_vec(),
+        b"[5today".to_vec(),
+        b"[?help".to_vec(),
+        b"[>first".to_vec(),
+        b"[<example".to_vec(),
+    ]);
+    for text in examples {
+        let expected: Vec<_> = text.iter().map(|byte| key(&[*byte])).collect();
+        for millis in [0, 24, 25, 26, 200] {
+            for chunk_size in [1, text.len()] {
+                let mut decoder = Decoder::default();
+                let now = Instant::now();
+                assert!(decoder.feed(b"\x1b", false, now).is_empty());
+                let time = now + Duration::from_millis(millis);
+                let actual: Vec<_> = text
+                    .chunks(chunk_size)
+                    .flat_map(|chunk| decoder.feed(chunk, true, time))
+                    .collect();
+                assert_eq!(
+                    actual, expected,
+                    "bare text {text:?}, {millis}ms, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}

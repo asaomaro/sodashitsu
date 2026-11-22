@@ -65,3 +65,14 @@ events:
   - { ts: 2026-11-22T15:45:26Z, phase: test, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-22T15:45:26Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
   - { ts: 2026-11-22T15:45:26Z, phase: coding, event: start }
+  - { ts: 2026-11-22T15:47:02Z, phase: coding, event: approved, metrics: { task_checks: 3, task_check_findings: 5, task_check_mode: delegated } }
+  - { ts: 2026-11-22T15:47:02Z, phase: test, event: start, metrics: { marks: 2 } }
+  - { ts: 2026-11-22T15:49:28Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 4 } }
+  - { ts: 2026-11-22T15:49:50Z, phase: test, event: approved, metrics: { passed: 43, failed: 0 } }
+  - { ts: 2026-11-22T15:49:50Z, phase: review, event: start, metrics: { marks: 8 } }
+  - { ts: 2026-11-22T15:49:50Z, phase: review, event: sent_back }
+  - { ts: 2026-11-22T15:49:50Z, phase: review, event: debug, metrics: { stage: start, round: 1 } }
+  - { ts: 2026-11-22T15:49:50Z, phase: test, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-22T15:49:50Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-22T15:49:50Z, phase: coding, event: start }
+  - { ts: 2026-11-22T15:51:06Z, phase: review, event: debug, metrics: { stage: report, round: 1, category: logic, next_action: retry, confidence: high } }

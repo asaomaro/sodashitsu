@@ -48,3 +48,5 @@ smoke: fail (exit 1, 4 本)
 初回ACK前のペースト開始を全5箇所で分割し、期限を越えて残りと本文が届いても次の通常キーだけが出ることを照合した。CSI導入の2バイトと、受付前の単独ESCの続きも別に確認した。修正前は2件が失敗し、修正後はTUI単体28件が通過した（`/tmp/soda-native-tui-input-final-r2-negative.log`、`/tmp/soda-native-tui-input-final-r2-positive.log`）。
 固定候補 `a7a1db78` は外部worktreeのTUI28件、配布版の実PTY両モードと起動確認4本に成功した（`/tmp/soda-native-tui-terminal-input-fixed-a7a1db78.log`）。最終独立再レビューでは受付前の単独Escapeの後で普通の角括弧テキストを消す退行が見つかり、旧候補の追加単体試験が失敗した（`/tmp/soda-native-tui-input-final-r3-negative.log`）。
 - 受付前にEscapeを押してから、受付後に普通の `[x` と `[A` を打つ候補では、新しい文字を保持した。別のケースでは認識した端末応答、開始の全分割、期限後の貼り付け、単独Escape、Alt+[の後続文字を確認した。関連修正後は単体29件通過（`/tmp/soda-native-tui-input-final-r3-positive.log`）。
+- `59907090` は外部worktreeのTUI29件と配布版の実PTY両モード、起動確認4本を通過した。独立再点検で角括弧の後の小文字が空引数の端末応答と誤認される問題が残り、既存の実行候補に追加の単体試験を掛けると失敗した（`/tmp/soda-native-tui-terminal-input-fixed-59907090.log`、`/tmp/soda-native-tui-input-final-r4-negative.log`）。
+- 独立した原因調査を受け、遅れたCSIについて、実際の応答の引数・末尾を照合してから除外する処理に切り分けた。通常の角括弧の小文字26種と数字・記号を含む入力を、0、24、25、26、200msおよび一括・1バイト分割で確認した。TUI単体30件が通過し、実際の応答・貼り付けを除く試験も通過した（`/tmp/soda-native-tui-input-final-r4-positive.log`）。

@@ -147,8 +147,12 @@ impl Decoder {
                     continue;
                 }
                 None => {
-                    let parsed = if self.deferred_csi {
-                        deferred_csi(pending, self.blocked.saturating_sub(consumed))
+                    let blocked = self.blocked.saturating_sub(consumed);
+                    let crossed_single_escape =
+                        blocked == 1 && pending.starts_with(&[ESC]) && pending.len() > 1;
+                    let parsed = if self.deferred_csi || crossed_single_escape {
+                        self.deferred_csi = true;
+                        deferred_csi(pending, blocked)
                     } else {
                         token(pending, force)
                     };
@@ -178,7 +182,7 @@ impl Decoder {
                         break;
                     }
                 }
-                Token::Ignore => {}
+                Token::Ignore | Token::Report => {}
             }
             consumed += length;
         }
@@ -303,6 +307,7 @@ enum Token {
     Key,
     Paste,
     Ignore,
+    Report,
     Tail(SequenceTail),
     DeferredCsi,
 }
@@ -370,7 +375,7 @@ fn deferred_csi(bytes: &[u8], blocked: usize) -> Option<(Token, usize)> {
     }
     let (item, length) = sequence(bytes, false)?;
     let known_key = blocked != 1 && known_csi_key(&bytes[..length]);
-    if matches!(item, Token::Key) && !known_key {
+    if matches!(item, Token::Ignore) || matches!(item, Token::Key) && !known_key {
         return if blocked == 0 {
             Some((Token::Key, 2))
         } else {
@@ -465,35 +470,55 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
             };
             length += count;
         }
-        return Some((Token::Ignore, length));
+        return Some((Token::Report, length));
     }
-    if report
-        || csi
-            && (params.starts_with(b"<")
-                || params.is_empty() && matches!(final_byte, b'I' | b'O')
-                || numeric_report(params, final_byte))
-        || &bytes[..length] == END_PASTE
-    {
+    if csi && (terminal_report(params, final_byte) || &bytes[..length] == END_PASTE) {
+        return Some((Token::Report, length));
+    }
+    if report || csi && params.starts_with(b"<") {
         return Some((Token::Ignore, length));
     }
     Some((Token::Key, length))
 }
 
-fn numeric_report(params: &[u8], final_byte: u8) -> bool {
+fn terminal_report(params: &[u8], final_byte: u8) -> bool {
+    if params.is_empty() {
+        return matches!(final_byte, b'I' | b'O');
+    }
+    if let Some(body) = params.strip_prefix(b"<") {
+        return matches!(final_byte, b'M' | b'm') && decimal_fields(body, 3);
+    }
+    let private = matches!(params[0], b'?' | b'>');
+    let body = if private { &params[1..] } else { params };
+    if final_byte == b'y' {
+        return body
+            .strip_suffix(b"$")
+            .is_some_and(|prefix| decimal_fields(prefix, 2));
+    }
+    if private {
+        return matches!(final_byte, b'c' | b'm' | b'n' | b'u' | b'R')
+            && body.split(|byte| *byte == b';').all(decimal);
+    }
     match final_byte {
-        b'R' => params
-            .iter()
-            .position(|byte| *byte == b';')
-            .is_some_and(|separator| {
-                let row = &params[..separator];
-                let col = &params[separator + 1..];
-                !row.is_empty() && !col.is_empty() && row.iter().chain(col).all(u8::is_ascii_digit)
-            }),
-        b'c' | b'n' | b't' => params
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || *byte == b';'),
+        b'R' => decimal_fields(params, 2),
+        b'n' => matches!(params, b"0" | b"3"),
+        b't' => {
+            matches!(
+                params.split(|byte| *byte == b';').next(),
+                Some(b"3" | b"4" | b"5" | b"6" | b"8" | b"9")
+            ) && decimal_fields(params, 3)
+        }
         _ => false,
     }
+}
+
+fn decimal_fields(params: &[u8], count: usize) -> bool {
+    let mut fields = params.split(|byte| *byte == b';');
+    fields.clone().count() == count && fields.all(decimal)
+}
+
+fn decimal(bytes: &[u8]) -> bool {
+    !bytes.is_empty() && bytes.iter().all(u8::is_ascii_digit)
 }
 
 fn string_token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
