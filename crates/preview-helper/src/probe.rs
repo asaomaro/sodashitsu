@@ -90,8 +90,45 @@ pub struct Probe {
     task: Option<JoinHandle<()>>,
 }
 
+/// Holds the caller's current authority for the duration of one socket write.
+pub type WriteFence = Arc<dyn Fn(&mut dyn FnMut()) + Send + Sync>;
+
+/// Allows synchronous consumption and revocation without owning the listener task.
+#[derive(Clone)]
+pub struct ProbeHandle(Arc<Access>);
+
+impl ProbeHandle {
+    pub fn locator(&self) -> &Locator {
+        &self.0.locator
+    }
+
+    pub fn consume(&self, binding: &Binding, proof: &Proof) -> bool {
+        self.0.consume(binding, proof)
+    }
+
+    pub fn request_stop(&self) {
+        self.0.revoke();
+    }
+}
+
 impl Probe {
     pub async fn listen(binding: Binding, expires: Instant) -> Result<Self, Error> {
+        Self::open(binding, expires, None).await
+    }
+
+    pub async fn listen_with_fence(
+        binding: Binding,
+        expires: Instant,
+        fence: WriteFence,
+    ) -> Result<Self, Error> {
+        Self::open(binding, expires, Some(fence)).await
+    }
+
+    async fn open(
+        binding: Binding,
+        expires: Instant,
+        fence: Option<WriteFence>,
+    ) -> Result<Self, Error> {
         let now = Instant::now();
         if expires <= now || expires > now + LIFETIME {
             return Err(Error::InvalidInput("invalid loopback proof deadline"));
@@ -100,7 +137,7 @@ impl Probe {
             .await
             .map_err(Error::Io)?;
         let port = listener.local_addr().map_err(Error::Io)?.port();
-        let access = Arc::new(Access::new(binding, port, expires)?);
+        let access = Arc::new(Access::new(binding, port, expires, fence)?);
         if Instant::now() >= expires {
             return Err(Error::Unavailable);
         }
@@ -111,30 +148,26 @@ impl Probe {
         })
     }
 
+    pub fn handle(&self) -> ProbeHandle {
+        ProbeHandle(self.access.clone())
+    }
+
     pub fn locator(&self) -> &Locator {
         &self.access.locator
     }
 
     pub fn consume(&self, binding: &Binding, proof: &Proof) -> bool {
-        let Ok(mut live) = self.access.live.lock() else {
-            return false;
-        };
-        if !*live
-            || Instant::now() >= self.access.expires
-            || &self.access.binding != binding
-            || proof.id != self.access.locator.id()
-            || !bool::from(self.access.secret.ct_eq(proof.secret()))
-        {
-            return false;
-        }
-        *live = false;
-        self.access.stop.send_replace(true);
-        true
+        self.access.consume(binding, proof)
     }
 
     /// Revoke now and wait for the listener and every accepted socket to close.
     pub async fn close(&mut self) {
         self.access.revoke();
+        self.wait().await;
+    }
+
+    /// Wait for shutdown while the synchronous handle can revoke the proof.
+    pub async fn wait(&mut self) {
         if let Some(task) = self.task.as_mut() {
             let _ = task.await;
             self.task = None;
@@ -158,12 +191,18 @@ struct Access {
     live: Mutex<bool>,
     stop: watch::Sender<bool>,
     slots: Arc<Semaphore>,
+    fence: Option<WriteFence>,
     #[cfg(test)]
     writes: Mutex<Option<tests::WriteGate>>,
 }
 
 impl Access {
-    fn new(binding: Binding, port: u16, expires: Instant) -> Result<Self, Error> {
+    fn new(
+        binding: Binding,
+        port: u16,
+        expires: Instant,
+        fence: Option<WriteFence>,
+    ) -> Result<Self, Error> {
         let id = sodashitsu_domain::new_id().map_err(|_| Error::Unavailable)?;
         let host = format!(
             "p{:032x}.localhost:{port}",
@@ -180,9 +219,41 @@ impl Access {
             live: Mutex::new(true),
             stop: watch::channel(false).0,
             slots: Arc::new(Semaphore::new(CONNECTIONS)),
+            fence,
             #[cfg(test)]
             writes: Mutex::new(None),
         })
+    }
+
+    fn consume(&self, binding: &Binding, proof: &Proof) -> bool {
+        let Ok(mut live) = self.live.lock() else {
+            return false;
+        };
+        if !*live
+            || Instant::now() >= self.expires
+            || &self.binding != binding
+            || proof.id != self.locator.id()
+            || !bool::from(self.secret.ct_eq(proof.secret()))
+        {
+            return false;
+        }
+        *live = false;
+        self.stop.send_replace(true);
+        true
+    }
+
+    fn with_write_fence<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
+        let Some(fence) = &self.fence else {
+            return Some(effect());
+        };
+        let mut effect = Some(effect);
+        let mut result = None;
+        fence(&mut || {
+            if let Some(effect) = effect.take() {
+                result = Some(effect());
+            }
+        });
+        result
     }
 
     fn revoke(&self) {
@@ -322,18 +393,20 @@ impl AsyncWrite for ProbeIo {
             Some(gate) => std::task::ready!(gate.before_write(task, bytes)),
             None => bytes,
         };
-        let live = this
+        let written = this
             .access
-            .live
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if !*live || Instant::now() >= this.cutoff {
-            return Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "probe closed",
-            )));
-        }
-        let written = Pin::new(&mut this.stream).poll_write(task, bytes);
+            .with_write_fence(|| {
+                let live = this
+                    .access
+                    .live
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if !*live || Instant::now() >= this.cutoff {
+                    return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+                }
+                Pin::new(&mut this.stream).poll_write(task, bytes)
+            })
+            .unwrap_or_else(|| Poll::Ready(Err(io::ErrorKind::BrokenPipe.into())));
         #[cfg(test)]
         if let (Some(gate), Poll::Ready(Ok(count))) = (gate.as_mut(), &written) {
             gate.remaining -= count;

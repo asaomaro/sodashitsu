@@ -169,7 +169,7 @@ async fn ready_socket_cannot_read_or_write_at_the_exact_cutoff() {
     let now = Instant::now();
     let mut socket = ProbeIo {
         stream,
-        access: Arc::new(Access::new(binding(), addr.port(), now + LIFETIME).unwrap()),
+        access: Arc::new(Access::new(binding(), addr.port(), now + LIFETIME, None).unwrap()),
         cutoff: now + HEADER_TIME,
         remaining: HEADER_BYTES,
     };
@@ -441,4 +441,53 @@ async fn revoking_at_physical_write_does_not_leak_the_buffered_body() {
         );
         probe.close().await;
     }
+}
+
+#[tokio::test]
+async fn external_authority_is_held_at_the_actual_response_write() {
+    let allowed = Arc::new(Mutex::new(true));
+    let fence = {
+        let allowed = allowed.clone();
+        Arc::new(move |effect: &mut dyn FnMut()| {
+            if *allowed.lock().unwrap() {
+                effect();
+            }
+        })
+    };
+    let mut probe = Probe::listen_with_fence(binding(), Instant::now() + LIFETIME, fence)
+        .await
+        .unwrap();
+    let address = address(&probe);
+    let (reached, waiting) = tokio::sync::oneshot::channel();
+    let blocked = Arc::new(Mutex::new(None));
+    *probe.access.writes.lock().unwrap() = Some(WriteGate {
+        remaining: 0,
+        reached: Some(reached),
+        blocked: blocked.clone(),
+    });
+    let mut peer = TcpStream::connect(address).await.unwrap();
+    peer.write_all(
+        format!("GET /probe HTTP/1.1\r\nHost: {}\r\n\r\n", probe.access.host).as_bytes(),
+    )
+    .await
+    .unwrap();
+    timeout(WAIT, waiting).await.unwrap().unwrap();
+    *allowed.lock().unwrap() = false;
+    *probe.access.writes.lock().unwrap() = None;
+    blocked.lock().unwrap().take().unwrap().wake();
+    let mut received = Vec::new();
+    timeout(WAIT, peer.read_to_end(&mut received))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(received.is_empty(), "the revoked owner sent proof bytes");
+
+    let handle = probe.handle();
+    assert_eq!(handle.locator(), probe.locator());
+    handle.request_stop();
+    probe.wait().await;
+    assert_eq!(
+        TcpStream::connect(address).await.unwrap_err().kind(),
+        io::ErrorKind::ConnectionRefused
+    );
 }

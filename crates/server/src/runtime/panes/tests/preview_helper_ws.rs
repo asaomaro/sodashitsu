@@ -586,3 +586,121 @@ async fn preview_helper_rejects_the_previous_lease_after_its_actual_pane_run_res
     viewer.close().await;
     f.finish().await;
 }
+
+#[derive(Clone, Copy)]
+enum ProofRevocation {
+    View,
+    PreviewLease,
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn preview_controller_revoked_view_fences_the_real_proof_write() {
+    assert_proof_revocation(ProofRevocation::View).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn preview_controller_preview_lease_closure_fences_the_real_proof_write() {
+    assert_proof_revocation(ProofRevocation::PreviewLease).await;
+}
+
+async fn assert_proof_revocation(revocation: ProofRevocation) {
+    use sodashitsu_preview_helper::probe::{Binding, LIFETIME, Probe, Route};
+    use std::{
+        net::Ipv4Addr,
+        sync::{Arc, Mutex, mpsc},
+        time::Duration,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+        sync::oneshot,
+        time::{Instant, timeout},
+    };
+
+    let fixture = AgentHttpFixture::new().await;
+    let shared = &fixture.server.shared;
+    let mut owner = Socket::open(&fixture, &fixture.cookie).await;
+    let grant = shared
+        .clients
+        .connection(&shared.auth, fixture.secret(), owner.id.parse().unwrap())
+        .unwrap();
+    let mut view = watch(&fixture);
+    let watch = owner.call("preview_watch", Some(view.clone())).await;
+    let viewer: Uuid = serde_json::from_value(watch["result"]["viewer_id"].clone()).unwrap();
+    view["expected_viewer"] = json!(viewer);
+    let source = shared
+        .panes
+        .managed_preview_viewer(viewer, grant.clone())
+        .await
+        .unwrap();
+    let binding =
+        Binding::new(grant.id(), Route::Local, viewer, source.origin().to_owned()).unwrap();
+
+    let (seen, reached) = oneshot::channel();
+    let (release, hold) = mpsc::channel();
+    let pause = Mutex::new(Some((seen, hold)));
+    let current = source.clone();
+    let fence = Arc::new(move |write: &mut dyn FnMut()| {
+        if let Some((seen, hold)) = pause.lock().unwrap().take() {
+            tokio::task::block_in_place(|| {
+                let _ = seen.send(());
+                hold.recv_timeout(Duration::from_secs(2)).unwrap();
+            });
+        }
+        let _ = current.publish(|| {
+            write();
+            Ok(())
+        });
+    });
+    let mut probe = Probe::listen_with_fence(binding, Instant::now() + LIFETIME, fence)
+        .await
+        .unwrap();
+    let handle = probe.handle();
+    let (_, authority) = handle.locator().origin().split_once("://").unwrap();
+    let endpoint = (
+        Ipv4Addr::LOCALHOST,
+        authority
+            .rsplit_once(':')
+            .unwrap()
+            .1
+            .parse::<u16>()
+            .unwrap(),
+    );
+    let mut browser = TcpStream::connect(endpoint).await.unwrap();
+    browser
+        .write_all(format!("GET /probe HTTP/1.1\r\nHost: {authority}\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(2), reached)
+        .await
+        .unwrap()
+        .unwrap();
+    match revocation {
+        ProofRevocation::View => assert_eq!(
+            owner.call("preview_unwatch", Some(view)).await["result"],
+            json!({"removed":true})
+        ),
+        ProofRevocation::PreviewLease => {
+            grant.close_preview_lease();
+            assert!(grant.check().is_ok(), "the ordinary WS remained authorized");
+        }
+    }
+    timeout(Duration::from_secs(2), source.ended())
+        .await
+        .unwrap();
+    release.send(()).unwrap();
+    let mut bytes = Vec::new();
+    timeout(Duration::from_secs(2), browser.read_to_end(&mut bytes))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(bytes.is_empty(), "the revoked display sent old proof bytes");
+    handle.request_stop();
+    probe.wait().await;
+    assert_eq!(
+        TcpStream::connect(endpoint).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    owner.close().await;
+    fixture.finish().await;
+}

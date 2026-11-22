@@ -22,7 +22,14 @@ struct Entry<Owner, HelperOwner> {
     target: Target,
     view_id: Uuid,
     expires: Instant,
+    viewing: Arc<Assignment>,
     helper: Option<Helper<HelperOwner>>,
+}
+
+impl<Owner, HelperOwner> Drop for Entry<Owner, HelperOwner> {
+    fn drop(&mut self) {
+        self.viewing.live.close();
+    }
 }
 
 struct Helper<Owner> {
@@ -45,6 +52,13 @@ pub(super) struct Assignment {
 }
 
 impl Assignment {
+    fn new(deadline: Instant) -> Self {
+        Self {
+            live: RunSendGate::default(),
+            deadline: watch::channel(deadline).0,
+        }
+    }
+
     pub(super) fn expires(&self) -> Instant {
         *self.deadline.borrow()
     }
@@ -52,8 +66,38 @@ impl Assignment {
     pub(super) fn update_deadline(&self, deadline: Instant) {
         self.deadline.send_replace(deadline);
     }
+
     pub(super) fn deadlines(&self) -> watch::Receiver<Instant> {
         self.deadline.subscribe()
+    }
+    pub(super) fn lock_current(&self) -> Option<impl Drop + '_> {
+        let locked = self.live.lock_open()?;
+        (Instant::now() < self.expires()).then_some(locked)
+    }
+
+    fn renew_viewing(&self, now: Instant, deadline: Instant) -> bool {
+        self.live
+            .while_open(|| {
+                if now.max(Instant::now()) >= self.expires() {
+                    return false;
+                }
+                self.update_deadline(deadline);
+                true
+            })
+            .unwrap_or(false)
+    }
+
+    pub(super) async fn ended(&self) {
+        let mut deadlines = self.deadlines();
+        loop {
+            let until = *deadlines.borrow_and_update();
+            tokio::select! {
+                biased;
+                _ = self.live.ended() => return,
+                change = deadlines.changed() => if change.is_err() { return; },
+                _ = tokio::time::sleep_until(until.into()) => return,
+            }
+        }
     }
 }
 
@@ -106,8 +150,12 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
             }
             (Method::Watch, Some(index)) => {
                 let entry = &mut self.0[index];
+                let expires = now + LIFETIME;
+                if !entry.viewing.renew_viewing(now, expires) {
+                    return Err(Failure::Changed);
+                }
                 entry.owner = owner;
-                entry.expires = now + LIFETIME;
+                entry.expires = expires;
                 if let Some(helper) = &entry.helper {
                     helper
                         .assignment
@@ -134,6 +182,7 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                     target: request.target,
                     view_id: request.view_id,
                     expires: now + LIFETIME,
+                    viewing: Arc::new(Assignment::new(now + LIFETIME)),
                     helper: None,
                 });
                 Ok(Response::Watching {
@@ -190,11 +239,15 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
         })
     }
 
-    pub(super) fn owner(&self, id: Uuid, now: Instant) -> Option<(Target, &Owner)> {
+    pub(super) fn owner(
+        &self,
+        id: Uuid,
+        now: Instant,
+    ) -> Option<(Target, &Owner, &Arc<Assignment>)> {
         self.0
             .iter()
             .find(|entry| entry.id == id && entry.expires > now)
-            .map(|entry| (entry.target, &entry.owner))
+            .map(|entry| (entry.target, &entry.owner, &entry.viewing))
     }
 
     pub(super) fn update_helper(
@@ -245,10 +298,7 @@ impl<Owner, HelperOwner> Viewers<Owner, HelperOwner> {
                 owner_id,
                 owner,
                 expires,
-                assignment: Arc::new(Assignment {
-                    live: RunSendGate::default(),
-                    deadline: watch::channel(assignment_deadline).0,
-                }),
+                assignment: Arc::new(Assignment::new(assignment_deadline)),
             });
         }
         let entry = &self.0[index];
@@ -559,4 +609,19 @@ mod tests {
         viewers.retain_current(expiry, |_, authority| *authority != 0);
         assert_eq!(viewers.list(expiry, target), vec![Viewer { id: ids[0] }]);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_expired_viewing_permission_cannot_extend_its_lifetime() {
+    let now = Instant::now();
+    let first_deadline = now + LIFETIME;
+    let viewing = Assignment::new(first_deadline);
+    let next_deadline = first_deadline + LIFETIME;
+    assert!(!viewing.renew_viewing(first_deadline, next_deadline));
+    assert_eq!(viewing.expires(), first_deadline);
+    assert!(viewing.renew_viewing(first_deadline - Duration::from_nanos(1), next_deadline));
+    assert_eq!(viewing.expires(), next_deadline);
+    viewing.live.close();
+    assert!(!viewing.renew_viewing(first_deadline, next_deadline + LIFETIME));
 }

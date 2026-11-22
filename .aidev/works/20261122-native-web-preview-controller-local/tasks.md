@@ -7,7 +7,7 @@
       依存: なし
       AC: AC1, AC2
       開始、停止、確認の閉じた入力を既存のUUID・証明型から作る。正規/非正規UUID、追加キー、省略とnull、誤った証明を判定する。公開TCPのpeer・宛先・TLSからしか同一PCの根拠を取り出せず、Host、Originとportを照合し、ForwardedとX-Forwarded-*は存在だけで直接開始の資格を外す。通常の認証済みWSは使え、正しい証明で開始できる。IPv4、IPv6とIPv4-mapped、非ループバック、欠落/重複、HostとOrigin不一致、内部routerを検査する。
-- [ ] T2 · 現在の表示許可を読取り、確認の寿命と失効を共有する。
+- [x] T2 · 現在の表示許可を読取り、確認の寿命と失効を共有する。
       対象: `runtime/panes/preview{.rs,/viewers.rs}`、`preview-helper/src/probe.rs` / 調査 R2
       依存: T1
       AC: AC1, AC2, AC3

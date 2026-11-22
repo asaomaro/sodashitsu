@@ -40,3 +40,67 @@ R2の残指摘は0件。
 ### T1
 
 独立点検R1の残指摘は0件。プロトコル28件、実IPv4・IPv6のTCPと既存の内部Originを含むサーバー試験3件が通過した。正規Originと物理portの一致、重複と転送ヘッダーを個別に確認した。証明・直接開始の資格を使うディスパッチはT4。
+
+### T2
+
+- R1 must。元の管理WebSocketが生きていても、プレビュー専用リースを閉じた時点で証明を拒否する。物理writeを既存のプレビュー所有者のゲートで保護する。
+- R1 should。同じ表示を維持するプロジェクト設定の変更を証明の失効に使わない。既存のプレビューのスコープ検証を共有した。
+
+R2の残指摘は0件。証明待受11件、現行表示・手動接続・両方の失効で実GETを保留した回帰17件、期限の等号の1件が通過した。元の物理writeの枠と永続状態はこのタスクで増やしていない。
+
+以下は、呼出し元の保護だけ、または通常WSの資格への差し替えだけを行った負対照。両ファイルは `cmp` で元と一致させ、復元したビルドで対象試験を再実行した。
+
+#### fence
+
+```text
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.85s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-preview-helper/748a5818a6aed9e8/out/sodashitsu_preview_helper-748a5818a6aed9e8)
+
+running 1 test
+test probe::tests::external_authority_is_held_at_the_actual_response_write ... FAILED
+
+failures:
+
+---- probe::tests::external_authority_is_held_at_the_actual_response_write stdout ----
+
+thread 'probe::tests::external_authority_is_held_at_the_actual_response_write' (967842) panicked at crates/preview-helper/src/probe/tests.rs:483:5:
+the revoked owner sent proof bytes
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    probe::tests::external_authority_is_held_at_the_actual_response_write
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sodashitsu-preview-helper --lib`
+```
+
+#### lease
+
+```text
+   Compiling sodashitsu-preview-helper v0.1.0 (/workspaces/sodashiitsu-rust/crates/preview-helper)
+   Compiling sodashitsu-server v0.1.0 (/workspaces/sodashiitsu-rust/crates/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 27s
+     Running unittests src/lib.rs (target/debug/build/sodashitsu-server/7850ff79d691a5e2/out/sodashitsu_server-7850ff79d691a5e2)
+
+running 1 test
+test runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_controller_preview_lease_closure_fences_the_real_proof_write ... FAILED
+
+failures:
+
+---- runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_controller_preview_lease_closure_fences_the_real_proof_write stdout ----
+
+thread 'runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_controller_preview_lease_closure_fences_the_real_proof_write' (970295) panicked at crates/server/src/runtime/panes/tests/preview_helper_ws.rs:697:5:
+the revoked display sent old proof bytes
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    runtime::panes::hub::topology::tests::reports::preview_helper_ws::preview_controller_preview_lease_closure_fences_the_real_proof_write
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1103 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p sodashitsu-server --lib`
+```

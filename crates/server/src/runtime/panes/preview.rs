@@ -107,6 +107,7 @@ pub(in crate::runtime) struct ManagedViewer {
     origin: PreviewOrigin,
     owner: PreviewConnection,
     scope: Arc<super::BindingScope>,
+    viewing: Arc<viewers::Assignment>,
 }
 
 impl ManagedViewer {
@@ -114,10 +115,28 @@ impl ManagedViewer {
         &self.owner.grant
     }
 
+    pub(in crate::runtime) fn origin(&self) -> &str {
+        self.origin.as_str()
+    }
+
+    pub(in crate::runtime) fn publish<T>(
+        &self,
+        effect: impl FnOnce() -> agents::Result<T>,
+    ) -> agents::Result<T> {
+        self.scope.publish_preview_owners([&self.owner], || {
+            let _viewing = self
+                .viewing
+                .lock_current()
+                .ok_or(agents::Failure::Changed)?;
+            effect()
+        })
+    }
+
     pub(in crate::runtime) async fn ended(&self) {
         tokio::select! {
             _ = self.owner.ended() => {},
             _ = self.scope.run_ended() => {},
+            _ = self.viewing.ended() => {},
         }
     }
 }
@@ -156,27 +175,14 @@ impl HelperProof {
             .publish_preview_pair(&self.viewer, &self.helper, || {
                 let _assignment = self
                     .assignment
-                    .live
-                    .lock_open()
+                    .lock_current()
                     .ok_or(agents::Failure::Changed)?;
-                if Instant::now() >= self.assignment.expires() {
-                    return Err(agents::Failure::Changed);
-                }
                 effect()
             })
     }
 
     pub(in crate::runtime) async fn assignment_ended(&self) {
-        let mut deadlines = self.assignment.deadlines();
-        loop {
-            let until = *deadlines.borrow_and_update();
-            tokio::select! {
-                biased;
-                _ = self.assignment.live.ended() => return,
-                change = deadlines.changed() => if change.is_err() { return; },
-                _ = tokio::time::sleep_until(until.into()) => return,
-            }
-        }
+        self.assignment.ended().await;
     }
 }
 
@@ -246,7 +252,7 @@ impl Registry {
         id: Uuid,
         owner: super::ConnectionGrant,
     ) -> agents::Result<ManagedViewer> {
-        let (target, viewer) = self
+        let (target, viewer, viewing) = self
             .viewers
             .owner(id, Instant::now())
             .ok_or(agents::Failure::NotFound)?;
@@ -261,15 +267,14 @@ impl Registry {
         viewer
             .scope
             .publish_preview_pair(&viewer.connection, &owner, || {
-                if self.viewers.owner(id, Instant::now()).is_none() {
-                    return Err(agents::Failure::NotFound);
-                }
+                let _viewing = viewing.lock_current().ok_or(agents::Failure::NotFound)?;
                 Ok(ManagedViewer {
                     id,
                     target,
                     origin,
                     owner: owner.clone(),
                     scope: viewer.scope.clone(),
+                    viewing: viewing.clone(),
                 })
             })
     }
@@ -280,7 +285,7 @@ impl Registry {
             helper::Request::Renew(lease) => lease.viewer_id,
         };
         let now = Instant::now();
-        let Some((target, viewer)) = self.viewers.owner(viewer_id, now) else {
+        let Some((target, viewer, viewing)) = self.viewers.owner(viewer_id, now) else {
             return Ok(Err(Failure::NotFound));
         };
         let viewer = viewer.clone();
@@ -291,6 +296,7 @@ impl Registry {
             && (managed.id != viewer_id
                 || managed.target != target
                 || &managed.origin != origin
+                || !Arc::ptr_eq(&managed.viewing, viewing)
                 || managed.owner.grant.id() != viewer.connection.grant.id()
                 || managed.owner.grant.id() == job.connection.id()
                 || !managed.owner.grant.same_session(&job.connection)
@@ -439,7 +445,7 @@ impl Registry {
             Request::List { viewer_id } => self
                 .viewers
                 .owner(viewer_id, Instant::now())
-                .map(|(_, owner)| owner),
+                .map(|(_, owner, _)| owner),
             _ => None,
         };
         self.preparations.offer(&job, viewer)
