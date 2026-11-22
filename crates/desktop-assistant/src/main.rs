@@ -10,9 +10,10 @@ mod linux {
     use uuid::Uuid;
 
     mod conversation_window;
+    mod portrait_window;
     mod settings_window;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] --workspace UUID --pane UUID --run UUID\n       soda-desktop-assistant settings\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices and conversation.";
+    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] --workspace UUID --pane UUID --run UUID\n       soda-desktop-assistant settings\n       soda-desktop-assistant portrait [--character ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices and conversation.";
 
     fn session() -> Result<String, &'static str> {
         let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
@@ -113,6 +114,11 @@ mod linux {
         }
         if args == ["settings"] {
             return settings_window::run();
+        }
+        if let [verb, flags @ ..] = args.as_slice()
+            && verb == "portrait"
+        {
+            return portrait_window::run(flags);
         }
         if let [verb, flags @ ..] = args.as_slice()
             && verb == "conversation"

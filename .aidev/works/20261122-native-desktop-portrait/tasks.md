@@ -8,7 +8,7 @@
       AC: AC1, AC2
       固定リビジョンとの素材の一致、由来、可視枠の座標を記録する。
 
-- [ ] T2 · 起動時の素材選択、拡縮、GTK表示と終了を結線する。
+- [x] T2 · 起動時の素材選択、拡縮、GTK表示と終了を結線する。
       対象: `crates/desktop-assistant/src/main.rs`、`src/linux/portrait_window.rs`。
       依存: T1
       AC: AC1, AC2, AC3
