@@ -1,10 +1,14 @@
 """Observe multipane input and switching through actual Linux PTYs and management WS."""
 from contextlib import ExitStack, contextmanager
+import fcntl
 import os
 from pathlib import Path
 import select
+import signal
+import struct
 import sys
 import tempfile
+import termios
 import time
 
 from native_ws import WebSocket
@@ -28,10 +32,10 @@ def order(control, tab):
 
 
 @contextmanager
-def operate(soda, tap, tab, cookie, root):
+def operate(soda, tap, tab, cookie, root, dimensions=DIMENSIONS):
     first = len(tap.commands)
     with outer(soda, tap.url, tab, cookie, root / "viewer.pid",
-               interactive=True, selector="--tab", dimensions=DIMENSIONS) as (terminal, attrs):
+               interactive=True, selector="--tab", dimensions=dimensions) as (terminal, attrs):
         baseline = start_probe(terminal)
         terminal.until(OPEN, baseline)
         yield terminal, attrs, baseline, first
@@ -209,7 +213,66 @@ def no_running_pane(soda, tap, group, control, url, operator, token, root):
     print("ok a tab with only stopped terminals explained why input was unavailable", flush=True)
 
 
-def main(soda):
+def narrow_focus(soda, tap, group, control, url, operator, token, root):
+    tab, targets, projects = group
+    left, right = order(control, tab)
+    edit(url, operator, {"op": "focus_pane", "pane_id": left})
+    dimensions = (18, 43)
+    with operate(soda, tap, tab, login(url, token), root, dimensions) as (terminal, attrs, baseline, first):
+        after = baseline
+        for index, pane in enumerate((left, right)):
+            for project in projects.values():
+                terminal.until(project.name.upper().encode(), after)
+            rows = screen(terminal.data, dimensions)["lines"]
+            assert f"input {pane[:8]}" in rows[0], "narrow screen hides the active pane ID"
+            assert rows[1][index * 9] == ">" and rows[1][(1-index) * 9] != ">"
+            value = b"L" if index == 0 else b"R"
+            os.write(terminal.fd, value)
+            delivered(projects[pane], value)
+            if index == 0:
+                after = len(terminal.data)
+                os.write(terminal.fd, NEXT)
+        verify_targets(tap, first, targets, {left: b"L", right: b"R"})
+        os.write(terminal.fd, QUIT)
+        restored(terminal, baseline, attrs, 0, owned=True)
+    print("ok an 18-column terminal kept the active pane visible before accepting its input", flush=True)
+
+
+def scope_preempts_input(soda, tap, group, control, url, operator, token, root):
+    tab, targets, projects = group
+    active, other = order(control, tab)
+    edit(url, operator, {"op": "focus_pane", "pane_id": active})
+    before = read(projects[active])
+    with operate(soda, tap, tab, login(url, token), root) as (terminal, attrs, baseline, first):
+        painted(tap, terminal, active, targets, projects, first, baseline)
+        pid = int((root / "viewer.pid").read_text())
+        gate = tap.hold_tab_zoom(tab, other)
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            fixture.until(lambda: Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T")
+            edit(url, operator, {"op": "zoom_pane", "pane_id": other, "enabled": True})
+            assert gate.held.wait(3)
+            os.write(terminal.fd, b"NOT WHILE HIDDEN")
+            fd = os.open(f"/proc/{pid}/fd/0", os.O_RDONLY | os.O_NOCTTY)
+            try:
+                def pending():
+                    size = fcntl.ioctl(fd, termios.FIONREAD, bytes(4))
+                    return struct.unpack("i", size)[0] >= len(b"NOT WHILE HIDDEN")
+                fixture.until(pending)
+            finally:
+                os.close(fd)
+            gate.release.set()
+            assert gate.sent.wait(3)
+        finally:
+            gate.release.set()
+            os.kill(pid, signal.SIGCONT)
+        restored(terminal, baseline, attrs, 1, owned=True)
+        assert not requests(tap, first), "sent a key before processing the queued tab change"
+        assert read(projects[active]) == before
+    print("ok a queued tab change stopped input even with bytes already on the physical TTY", flush=True)
+
+
+def main(soda, case=None):
     fixture.binary = soda
     with tempfile.TemporaryDirectory(prefix="soda-native-tui-tab-input-") as directory, ExitStack() as stack:
         root = Path(directory)
@@ -223,6 +286,11 @@ def main(soda):
         stack.callback(control.socket.close)
         tap = stack.enter_context(reconnect_tap(url))
         tap.idle_timeout = 25
+        narrow = make_tab(root, url, operator, control, program, 2)
+        if case is not None:
+            function = {"narrow": narrow_focus, "scope": scope_preempts_input}[case]
+            function(soda, tap, narrow, control, url, operator, token, root)
+            return
         groups = {}
         for count in (1, 9, 32):
             group = make_tab(root, url, operator, control, program, count)
@@ -231,7 +299,9 @@ def main(soda):
         held_input(soda, tap, groups[9], control, url, login(url, token), root)
         lifecycle(soda, tap, groups[9], control, url, operator, token, root)
         no_running_pane(soda, tap, groups[1], control, url, operator, token, root)
+        narrow_focus(soda, tap, narrow, control, url, operator, token, root)
+        scope_preempts_input(soda, tap, narrow, control, url, operator, token, root)
 
 
 if __name__ == "__main__":
-    main(str(Path(sys.argv[1]).resolve(strict=True)))
+    main(str(Path(sys.argv[1]).resolve(strict=True)), *sys.argv[2:])

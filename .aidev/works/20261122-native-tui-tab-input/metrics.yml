@@ -20,3 +20,14 @@ events:
   - { ts: 2026-11-22T23:42:40Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T2, findings: 0 } }
   - { ts: 2026-11-22T23:42:40Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T2, mode: delegated } }
   - { ts: 2026-11-22T23:43:45Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T2, findings: 0 } }
+  - { ts: 2026-11-22T23:46:35Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-22T23:47:24Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-22T23:47:24Z, phase: coding, event: approved, metrics: { tasks_done: 4, unplanned_lookups: 0, task_checks: 2, task_check_findings: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-22T23:47:25Z, phase: test, event: start, metrics: { marks: 4 } }
+  - { ts: 2026-11-22T23:50:52Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 8 } }
+  - { ts: 2026-11-22T23:51:01Z, phase: test, event: approved, metrics: { passed: 82, failed: 0 } }
+  - { ts: 2026-11-22T23:51:01Z, phase: review, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-22T23:53:11Z, phase: review, event: sent_back, metrics: { reason: visible_focus_and_ready_scope_changes } }
+  - { ts: 2026-11-22T23:53:11Z, phase: test, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-22T23:53:11Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-22T23:53:11Z, phase: coding, event: start }

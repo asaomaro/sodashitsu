@@ -131,6 +131,11 @@ class ManagementTap(socketserver.ThreadingTCPServer):
         self.gate = InputReplyGate(self.commands, cut)
         return self.gate
 
+    def hold_tab_zoom(self, tab, pane):
+        assert self.gate is None
+        self.gate = TabZoomGate(tab, pane)
+        return self.gate
+
     def hold_status(self, pane):
         return self.hold_http_response(f"GET /api/v1/panes/{pane}/status ")
 
@@ -188,6 +193,19 @@ class InputReplyGate(FrameGate):
     def takes(self, packet):
         return any(request.get("method") == "pane_input" and request["id"] == packet.get("id")
                    for request in self.requests[self.first:])
+
+
+class TabZoomGate(FrameGate):
+    def __init__(self, tab, pane):
+        super().__init__(False, False)
+        self.tab = tab
+        self.pane = pane
+
+    def takes(self, packet):
+        return packet.get("event") == "state_changed" and any(
+            tab["id"] == self.tab and tab.get("zoomed_pane_id") == self.pane
+            for workspace in packet["state"]["snapshot"]["workspaces"] for tab in workspace["tabs"]
+        )
 
 
 class ResponseGate:

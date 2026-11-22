@@ -177,7 +177,6 @@ impl Viewer<'_> {
                     Event::Outer(outer?)
                 }
                 _ = expiry(control) => Event::Control,
-                _ = expiry(send_at) => Event::SendInput,
                 _ = self.signals.resize.recv() => Event::Resize,
                 _ = heartbeat.tick() => Event::Keepalive,
                 event = async {
@@ -186,6 +185,8 @@ impl Viewer<'_> {
                         None => self.connection.receive().await,
                     }
                 } => Event::Socket(event?),
+                // A ready scope change must be applied before a key can be sent.
+                _ = expiry(send_at) => Event::SendInput,
                 _ = async {}, if repaint => Event::Resize,
             };
             prefer_socket = matches!(event, Event::Outer(_));
@@ -270,15 +271,15 @@ impl Viewer<'_> {
                 .find(|entry| self.panes.contains_key(&entry.pane))
                 .map(|entry| entry.pane);
         }
-        let input_status = match self.active {
-            Some(pane) => format!("input {}", &pane.simple().to_string()[..8]),
-            None if self.signals.input.is_some() => "no running pane".to_owned(),
-            None => "view".to_owned(),
-        };
-        let mut heading = format!(
-            "Sodashitsu tab {} / {input_status}",
+        let tab_heading = format!(
+            "Sodashitsu tab {}",
             &tab.scope.tab.simple().to_string()[..8]
         );
+        let mut heading = match self.active {
+            Some(pane) => format!("input {} / {tab_heading}", &pane.simple().to_string()[..8]),
+            None if self.signals.input.is_some() => format!("no running pane / {tab_heading}"),
+            None => format!("{tab_heading} / view"),
+        };
         if let Some(input) = self.signals.input.as_mut() {
             if let Some(notice) = input.notice() {
                 heading.push_str(" / ");
@@ -288,19 +289,19 @@ impl Viewer<'_> {
         }
         let mut output = clear_and_heading(size, &heading, self.cursor_mode);
         for entry in &self.boxes {
-            let label = if self.active == Some(entry.pane) {
-                "active"
+            let (prefix, label) = if self.active == Some(entry.pane) {
+                ("> ", "active")
             } else if self.panes.contains_key(&entry.pane) {
-                "terminal"
+                ("", "terminal")
             } else if tab.is_terminal(entry.pane) {
-                "stopped"
+                ("", "stopped")
             } else {
-                "app"
+                ("", "app")
             };
             pane_heading(
                 &mut output,
                 entry.area,
-                &format!("{} {label}", &entry.pane.simple().to_string()[..8]),
+                &format!("{prefix}{} {label}", &entry.pane.simple().to_string()[..8]),
             );
         }
         if let Some(exit) = self.write(&output, None).await? {

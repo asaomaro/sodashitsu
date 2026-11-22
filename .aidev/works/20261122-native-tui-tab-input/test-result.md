@@ -26,3 +26,72 @@ ok a held input reply delayed selection and discarded old queued and physical in
 ok logout, transport cut and replacement of a run restored the real TTY without replay
 ok a tab with only stopped terminals explained why input was unavailable
 ```
+
+## 外部起動確認
+
+クリーンな別作業ツリーの固定候補 `48c51338` を通常の配布ビルドで実行した。Rust TUI 57件、複数表示の入力と閲覧、単一ペインの表示・入力・巡回・再接続・X11画像入力を含む外部起動8コマンドが合格した。
+
+```text
+smoke: 20261122-native-tui-tab-input
+$ ./scripts/smoke --tui-tab-input
+
+running 57 tests
+.........................................................
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+ok 1 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 9 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 32 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok a held input reply delayed selection and discarded old queued and physical input
+ok logout, transport cut and replacement of a run restored the real TTY without replay
+ok a tab with only stopped terminals explained why input was unavailable
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab.py /workspaces/sodashiitsu-rust/target/release/soda
+ok 1 actual panes shared one WebSocket, drew in different cells and resized locally
+ok 9 actual panes shared one WebSocket, drew in different cells and resized locally
+ok 32 actual panes shared one WebSocket, drew in different cells and resized locally
+ok the management ACK waited for an actual tab pane to be painted on the outer PTY
+ok a held first projection blocked every later subscription until confirm, visible paint and ACK
+ok two established panes repainted later output in the same cells and kept the same runs through quit
+ok a different tab stayed independent, and disconnect, logout, zoom and replaced run restored the outer PTY
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_reconnect.py /workspaces/sodashiitsu-rust/target/release/soda
+ok view restored the same run with a confirmed paint and discarded old keystrokes
+ok input restored the same run after a retry with a confirmed paint and discarded old keystrokes
+ok quit restored the surrounding terminal with no available management connection
+ok retry-timeout restored the surrounding terminal with no available management connection
+ok a replacement projection timed out behind the real confirmation gate without drawing or ACK
+ok cutting the socket with an unfinished physical UTF-8 key restored the surrounding terminal
+ok reconnect did not renew revoked authentication
+ok a moved run identity could not be substituted on reconnect
+$ ./scripts/smoke --tui-terminal-view
+ok Linux terminal viewer: inner/outer PTY, cells, cursor, no forwarding, restore on quit, signal and logout
+$ ./scripts/smoke --tui-terminal-input
+ok Linux terminal input: scope, raw keys, paste, response backpressure, discard and restore
+$ ./scripts/smoke --tui-pane-cycle
+ok Linux pane cycling: local order, scoped input, late failures, recovery and terminal ownership
+$ ./scripts/smoke --tui-clipboard-x11
+ok Linux X11 clipboard: four real formats, ordered PTY paths, fallback, limits, switching and cancellation
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 8 本)
+```
+
+## 最終レビューで見つけた不具合の対照
+
+実PTYで18列の左右2分割を開くと、旧候補 `48c51338` は操作対象の表示が切り落とされた。別の実試験ではプロセスを一時停止し、実TTYの `FIONREAD` に文字が入ったことと、別画面からのズーム変更が実WS中継から送信されたことを確かめて再開した。旧候補はズームを確かめる前に入力を発行した。
+
+```text
+    function(soda, tap, narrow, control, url, operator, token, root)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_input.py", line 227, in narrow_focus
+    assert f"input {pane[:8]}" in rows[0], "narrow screen hides the active pane ID"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: narrow screen hides the active pane ID
+    function(soda, tap, narrow, control, url, operator, token, root)
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_terminal_tab_input.py", line 270, in scope_preempts_input
+    assert not requests(tap, first), "sent a key before processing the queued tab change"
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: sent a key before processing the queued tab change
+```
