@@ -8,7 +8,7 @@
       AC: AC1, AC2, AC3
       既存のWAV検証、aplayの入力、終了結果、期限と所有プロセス群の回収を結線する。
 
-- [ ] T2 · 通常のRust CLIで読み上げを再生する。
+- [x] T2 · 通常のRust CLIで読み上げを再生する。
       対象: `crates/server/src/bin/soda/voice.rs`、`docs/voice-core.md`
       依存: T1
       AC: AC1, AC2, AC3

@@ -1,5 +1,5 @@
 use super::Signals;
-use sodashitsu_server::runtime::voice::{self, Profile, Worker};
+use sodashitsu_server::runtime::voice::{self, PlaybackError, Profile, Worker};
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -14,13 +14,18 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "Usage: soda voice synthesize --python ABS [--python-path ABS]\n       --assets-dir ABS --runtime-dir ABS --data-dir ABS --core-version VERSION\n       --speaker ID --text TEXT --output FILE|-";
+const USAGE: &str = "Usage: soda voice <synthesize|speak> --python ABS [--python-path ABS]\n       --assets-dir ABS --runtime-dir ABS --data-dir ABS --core-version VERSION\n       --speaker ID --text TEXT\n       synthesize: --output FILE|-    speak: [--device NAME]";
 
 struct Options {
     profile: Profile,
     speaker: u32,
     text: String,
-    output: PathBuf,
+    destination: Destination,
+}
+
+enum Destination {
+    FileOrStdout(PathBuf),
+    Speaker(Option<String>),
 }
 
 impl Options {
@@ -28,7 +33,7 @@ impl Options {
         let [verb, flags @ ..] = args else {
             return None;
         };
-        if verb != "synthesize" || !flags.len().is_multiple_of(2) {
+        if !flags.len().is_multiple_of(2) {
             return None;
         }
         let mut values = BTreeMap::new();
@@ -50,22 +55,43 @@ impl Options {
         };
         let speaker = values.remove("--speaker")?.to_str()?.parse().ok()?;
         let text = values.remove("--text")?.to_str()?.to_owned();
-        let output = values.remove("--output")?;
-        if !values.is_empty() || output.is_empty() || voice::validate_text(speaker, &text).is_err()
-        {
+        let destination = match verb.to_str()? {
+            "synthesize" => {
+                let output = values.remove("--output")?;
+                if output.is_empty() {
+                    return None;
+                }
+                Destination::FileOrStdout(output.into())
+            }
+            "speak" => {
+                let device = values.remove("--device").map(OsStr::to_str);
+                let device = match device {
+                    Some(Some(name)) => {
+                        voice::validate_device(name).ok()?;
+                        Some(name.to_owned())
+                    }
+                    Some(None) => return None,
+                    None => None,
+                };
+                Destination::Speaker(device)
+            }
+            _ => return None,
+        };
+        if !values.is_empty() || voice::validate_text(speaker, &text).is_err() {
             return None;
         }
         Some(Self {
             profile,
             speaker,
             text,
-            output: output.into(),
+            destination,
         })
     }
 }
 
 enum Failure {
     Worker(voice::Error),
+    Playback(PlaybackError),
     Output(io::Error),
     Signal(u8),
 }
@@ -92,11 +118,15 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
         eprintln!("voice worker runtime unavailable");
         return ExitCode::from(1);
     };
-    let result = runtime.block_on(synthesize(options));
-    if matches!(result, Err(Failure::Worker(voice::Error::Reap))) {
-        eprintln!("{}", voice::Error::Reap);
-        // The native CLI must outlive its blocking reaper when the worker
-        // reports that cleanup remains in progress.
+    let result = runtime.block_on(render(options));
+    let unfinished_reap = match &result {
+        Err(Failure::Worker(error @ voice::Error::Reap)) => Some(error.to_string()),
+        Err(Failure::Playback(error @ PlaybackError::Reap)) => Some(error.to_string()),
+        _ => None,
+    };
+    if let Some(message) = unfinished_reap {
+        eprintln!("{message}");
+        // The CLI must outlive a blocking reaper when cleanup remains in progress.
         drop(runtime);
         return ExitCode::from(1);
     }
@@ -108,6 +138,14 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
             ExitCode::from(1)
         }
         Err(Failure::Signal(code)) => ExitCode::from(code),
+        Err(Failure::Playback(error)) => {
+            eprintln!("{error}");
+            ExitCode::from(match error {
+                PlaybackError::InvalidDevice => 2,
+                PlaybackError::Timeout => 124,
+                _ => 1,
+            })
+        }
         Err(Failure::Worker(error)) => {
             eprintln!("{error}");
             ExitCode::from(match error {
@@ -118,7 +156,7 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
     }
 }
 
-async fn synthesize(options: Options) -> Result<(), Failure> {
+async fn render(options: Options) -> Result<(), Failure> {
     let mut signals = Signals::new().map_err(|_| voice::Error::Launch)?;
     let stopped = Cell::new(None);
     let cancel_start = async { stopped.set(Some(signals.wait().await)) };
@@ -146,10 +184,24 @@ async fn synthesize(options: Options) -> Result<(), Failure> {
         result = &mut shutdown => result?,
     }
 
+    match options.destination {
+        Destination::FileOrStdout(path) => publish(path, wav, &mut signals).await,
+        Destination::Speaker(device) => {
+            let stopped = Cell::new(None);
+            let cancel = async { stopped.set(Some(signals.wait().await)) };
+            let result = voice::play_wav(&wav, device.as_deref(), cancel).await;
+            match (stopped.get(), result) {
+                (Some(code), Err(PlaybackError::Cancelled)) => Err(Failure::Signal(code)),
+                (_, result) => result.map_err(Failure::Playback),
+            }
+        }
+    }
+}
+
+async fn publish(path: PathBuf, wav: Vec<u8>, signals: &mut Signals) -> Result<(), Failure> {
     let publication = Arc::new(Publication::default());
     let output_publication = publication.clone();
-    let output =
-        tokio::task::spawn_blocking(move || output(&options.output, &wav, &output_publication));
+    let output = tokio::task::spawn_blocking(move || output(&path, &wav, &output_publication));
     tokio::pin!(output);
     tokio::select! {
         biased;
