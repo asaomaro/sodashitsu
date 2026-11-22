@@ -71,7 +71,7 @@ impl Interactive {
     }
 
     pub(crate) fn input_idle(&self) -> bool {
-        self.bytes == 0
+        self.bytes == 0 && !self.decoder.pasting()
     }
 
     pub(crate) fn begin_switch(&mut self) {
@@ -251,6 +251,16 @@ impl Interactive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unfinished_outer_paste_is_not_an_idle_input() {
+        let mut input = Interactive::new();
+        assert!(input.input_idle());
+        assert!(input.read(b"\x1b[200~partial").is_none());
+        assert!(!input.input_idle());
+        assert!(input.read(b"\x1b[201~").is_none());
+        assert!(input.input_idle());
+    }
 
     #[test]
     fn queues_at_most_one_active_request_and_bounds_pending_jobs() {
