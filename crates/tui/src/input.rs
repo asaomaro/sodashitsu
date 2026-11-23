@@ -228,10 +228,15 @@ impl Decoder {
                     }
                 }
                 Token::Extended => {
-                    if let Some(key) =
-                        ExtendedKey::parse(&pending[..length]).and_then(|key| key.encode())
-                        && let Some(action) =
-                            route_key(&mut self.prefix, now, &key, eligible, false)
+                    if let Some(key) = ExtendedKey::parse(&pending[..length])
+                        && let Some(bytes) = key.encode()
+                        && let Some(action) = route_key(
+                            &mut self.prefix,
+                            now,
+                            &bytes,
+                            eligible,
+                            key.allows_local_binding(),
+                        )
                     {
                         actions.push(action);
                     }

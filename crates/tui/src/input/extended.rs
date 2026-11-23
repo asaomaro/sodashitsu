@@ -70,6 +70,13 @@ impl ExtendedKey {
         }
         Some(bytes)
     }
+
+    pub(super) fn allows_local_binding(&self) -> bool {
+        matches!(
+            (self.modifiers, self.character),
+            (0, 'q' | '\t') | (SHIFT, '\t') | (CONTROL, 'b' | 'B' | 'v' | 'V')
+        )
+    }
 }
 
 fn number(field: &[u8]) -> Option<u32> {

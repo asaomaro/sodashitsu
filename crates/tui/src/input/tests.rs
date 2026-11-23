@@ -658,3 +658,34 @@ fn extended_characters_started_before_activation_are_discarded_as_units() {
         }
     }
 }
+
+#[test]
+fn extended_local_chords_use_the_original_modifiers_and_input_boundary() {
+    let mut decoder = Decoder::default();
+    let now = Instant::now();
+    assert_eq!(
+        decoder.feed(b"\x1b[27;5;98~\x1b[9u\x1b[98;5u\x1b[9;2u", true, now),
+        vec![Action::Cycle(Cycle::Next), Action::Cycle(Cycle::Previous)]
+    );
+    assert_eq!(
+        decoder.feed(b"\x1b[27;5;118~\x1b[118;5u", true, now),
+        vec![Action::Clipboard, Action::Clipboard]
+    );
+    assert_eq!(
+        decoder.feed(b"\x1b[98;6uq\x1b[118;6u", true, now),
+        vec![key(b"\x02"), key(b"q"), key(b"\x16")]
+    );
+    assert!(
+        decoder
+            .feed(b"\x1b[98;5u\x1b[9;4u\x1b[118;5u", false, now)
+            .is_empty()
+    );
+    assert!(decoder.feed(b"\x1b[98;5u", false, now).is_empty());
+    assert!(decoder.feed(b"\t", true, now).is_empty());
+    assert_eq!(
+        decoder.feed(b"\x1b[98;5u\x1b[113u", true, now),
+        vec![Action::Quit]
+    );
+    assert!(decoder.feed(b"\x1b[98;5u", false, now).is_empty());
+    assert_eq!(decoder.feed(b"q", false, now), vec![Action::Quit]);
+}
