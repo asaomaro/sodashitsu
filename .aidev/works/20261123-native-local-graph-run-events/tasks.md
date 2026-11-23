@@ -1,6 +1,6 @@
 # タスク · ローカル結果を現在の管理接続へ配信
 
-- [ ] T1。履歴の採用を同じ結果の有限配信につなぐ。既存の履歴順、同時刻と巻戻り、64件のリング、満杯の購読と他の購読の独立、削除と状態不明のゲート閉鎖、復旧と継続した線のゲートを確認する。独立点検対象。
+- [x] T1。履歴の採用を同じ結果の有限配信につなぐ。既存の履歴順、同時刻と巻戻り、64件のリング、満杯の購読と他の購読の独立、削除と状態不明のゲート閉鎖、復旧と継続した線のゲートを確認する。独立点検対象。
       対象 `crates/server/src/runtime/panes/{graph_history,graph_delivery,hub,mod}.rs`。[現在の履歴と構成](research.md#rustの現在の保存と配信先)。試験 `cargo test --locked -p sodashitsu-server --lib graph_history`。
       依存: なし
       AC: AC1, AC2, AC3

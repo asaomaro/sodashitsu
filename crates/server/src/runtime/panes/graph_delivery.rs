@@ -69,6 +69,7 @@ impl GraphDelivery {
         now: Instant,
     ) {
         let Some(current) = current else {
+            self.history.invalidate_events();
             for rule in self.rules.values() {
                 rule.gate.close();
                 if rule.ready.is_some() || rule.waiting.is_some() {

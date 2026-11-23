@@ -11,6 +11,7 @@ use super::{
 #[cfg(target_os = "linux")]
 use super::{
     graph_delivery::GraphDelivery,
+    graph_history::RunEvent,
     graph_sampling::{self, GraphSampling},
 };
 #[cfg(target_os = "linux")]
@@ -406,6 +407,11 @@ impl State {
         let runs = self.graph_delivery.history.snapshot(link_id, limit);
         grant.check()?;
         Ok(runs)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn graph_result_publisher(&self) -> tokio::sync::broadcast::Sender<RunEvent> {
+        self.graph_delivery.history.publisher()
     }
 
     #[cfg(target_os = "linux")]
