@@ -127,8 +127,14 @@ impl State {
             rollback(&mut launched).await?;
             return Err(saved_result.err().unwrap_or(Error::Persistence));
         }
+        #[cfg(target_os = "linux")]
+        let removed_panes = !change.removed.is_empty();
         for id in change.removed {
             self.slots.remove(&id);
+        }
+        #[cfg(target_os = "linux")]
+        if removed_panes {
+            self.refresh_graph_owners();
         }
         for (pane, workspace, run, handle) in launched {
             let mut slot = self.fresh_slot(pane, workspace);

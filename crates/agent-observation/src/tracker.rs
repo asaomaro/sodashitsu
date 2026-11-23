@@ -80,6 +80,12 @@ impl Tracker {
         }
     }
 
+    /// Enable immediately before a new capture, when the owner has no earlier
+    /// capture in flight. The original capture time and input deadlines stay intact.
+    pub fn track_graph_for_new_capture(&mut self) {
+        self.graph.get_or_insert_with(Box::default);
+    }
+
     pub fn graph_state(&self, now: Instant) -> Option<GraphState> {
         let snapshot = self.graph.as_ref()?.snapshot(now)?;
         let current = self.current.as_ref()?;

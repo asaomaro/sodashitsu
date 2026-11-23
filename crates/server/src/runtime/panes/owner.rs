@@ -35,6 +35,8 @@ pub(super) struct FinalPane {
 enum Control {
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(oneshot::Sender<()>),
+    #[cfg(all(test, target_os = "linux"))]
+    GraphForTest(oneshot::Sender<Option<sodashitsu_agent_observation::GraphState>>),
     Agent(crate::runtime::agents::Job),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
@@ -158,6 +160,32 @@ impl BindingRun {
                 .is_some_and(|sender| !sender.is_closed())
     }
 }
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::runtime) struct GraphOwnerProbe {
+    pub run: uuid::Uuid,
+    activity: Arc<observation::Activity>,
+    control: mpsc::WeakSender<Control>,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl GraphOwnerProbe {
+    pub fn selection(&self) -> (u64, bool) {
+        self.activity.graph_for_test()
+    }
+
+    pub async fn state(&self) -> Option<sodashitsu_agent_observation::GraphState> {
+        let (reply, receive) = oneshot::channel();
+        self.control
+            .upgrade()?
+            .try_send(Control::GraphForTest(reply))
+            .ok()?;
+        tokio::time::timeout(Duration::from_secs(2), receive)
+            .await
+            .ok()?
+            .ok()?
+    }
+}
+
 impl Handle {
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime::panes) fn internal_stop_for_test(&self, reply: oneshot::Sender<()>) {
@@ -171,6 +199,20 @@ impl Handle {
     }
     pub(super) fn observing(&self) -> bool {
         self.activity.active()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn graph_for_test(&self, run: uuid::Uuid) -> GraphOwnerProbe {
+        GraphOwnerProbe {
+            run,
+            activity: self.activity.clone(),
+            control: self.send.downgrade(),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn watch_graph(&self, enabled: bool) {
+        self.activity.watch_graph(enabled);
     }
     pub(super) fn completion(&self) -> watch::Receiver<Option<Result<ExitReport>>> {
         self.completed.clone()
@@ -986,6 +1028,8 @@ async fn run(
                 match request {
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
+                    #[cfg(all(test, target_os = "linux"))]
+                    Some(Control::GraphForTest(reply))=>{let _=reply.send(observation.graph_for_test());},
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
                     None=>{closing=true;controls.close();pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
@@ -1032,6 +1076,10 @@ async fn run(
             #[cfg(all(test, target_os = "linux"))]
             Control::InternalStop(reply) => {
                 drop(reply);
+            }
+            #[cfg(all(test, target_os = "linux"))]
+            Control::GraphForTest(reply) => {
+                let _ = reply.send(None);
             }
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
             Control::Observe(reply) => {

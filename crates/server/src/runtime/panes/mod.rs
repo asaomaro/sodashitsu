@@ -248,6 +248,8 @@ enum Job {
         reply: oneshot::Sender<Result<serde_json::Value>>,
     },
     #[cfg(all(test, target_os = "linux"))]
+    GraphOwnerForTest(Uuid, oneshot::Sender<Option<owner::GraphOwnerProbe>>),
+    #[cfg(all(test, target_os = "linux"))]
     RetainedAgentReport(
         Uuid,
         oneshot::Sender<(sodashitsu_protocol::agent_report::State, Option<usize>)>,
@@ -1127,6 +1129,21 @@ impl Hub {
     pub fn current(&self) -> Result<Arc<SessionDocument>> {
         self.source.current()
     }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn graph_owner_for_test(
+        &self,
+        pane: Uuid,
+    ) -> Option<owner::GraphOwnerProbe> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphOwnerForTest(pane, reply))
+            .ok()?;
+        tokio::time::timeout(std::time::Duration::from_secs(2), receive)
+            .await
+            .ok()?
+            .ok()?
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) async fn graph_links(
         &self,

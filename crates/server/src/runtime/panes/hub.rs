@@ -30,6 +30,8 @@ use sodashitsu_protocol::{
 };
 use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
 use sodashitsu_terminal::{LiveSession, render::RenderBudget};
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -245,6 +247,8 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_links: Option<graph_links::Document>,
     #[cfg(target_os = "linux")]
+    graph_owners: HashSet<Uuid>,
+    #[cfg(target_os = "linux")]
     summary_ids: Vec<(
         crate::runtime::agent_summary::record::Key,
         std::sync::Weak<RunSendGate>,
@@ -314,7 +318,11 @@ impl State {
             .collect();
         let files = self.files.clone();
         if self.graph_links.is_none() {
-            self.graph_links = Some(self.graph_io(live, files.load_graph_links()).await?);
+            let document = self
+                .graph_io(live, files.load_graph_links())
+                .await?
+                .unwrap_or_default();
+            self.publish_graph_links(Some(document));
         }
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         if let Some((patch, deadline)) = patch {
@@ -339,10 +347,10 @@ impl State {
                 }
             })??;
             match self.graph_io(live, files.save_graph_links(bytes)).await {
-                Ok(()) => self.graph_links = Some(candidate),
+                Ok(()) => self.publish_graph_links(Some(candidate)),
                 Err(error) => {
                     if error == Error::OutcomeUnknown {
-                        self.graph_links = None;
+                        self.publish_graph_links(None);
                     }
                     return Err(error);
                 }
@@ -351,6 +359,30 @@ impl State {
         grant.check()?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         serde_json::to_value(saved.view(&terminals)).map_err(|_| Error::Internal)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn publish_graph_links(&mut self, document: Option<graph_links::Document>) {
+        self.graph_links = document;
+        self.refresh_graph_owners();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn refresh_graph_owners(&mut self) {
+        let current = self
+            .graph_links
+            .as_ref()
+            .map_or_else(HashSet::new, |document| {
+                document
+                    .view(&self.slots.keys().copied().collect())
+                    .observation_panes()
+            });
+        for pane in current.symmetric_difference(&self.graph_owners) {
+            if let Some(handle) = self.slots.get(pane).and_then(|slot| slot.handle.as_ref()) {
+                handle.watch_graph(current.contains(pane));
+            }
+        }
+        self.graph_owners = current;
     }
 
     #[cfg(target_os = "linux")]
@@ -409,6 +441,8 @@ impl State {
             slots,
             #[cfg(target_os = "linux")]
             graph_links: None,
+            #[cfg(target_os = "linux")]
+            graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
             summary_ids: Vec::new(),
             #[cfg(target_os = "linux")]
@@ -706,6 +740,10 @@ impl State {
         let pane = self.slots.get(&id).ok_or(Error::NotFound)?.pane.clone();
         let run = self.prepare_run()?;
         let handle = self.launch(&pane, &run).await?;
+        #[cfg(target_os = "linux")]
+        if self.graph_owners.contains(&id) {
+            handle.watch_graph(true);
+        }
         let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
         slot.install(run, handle);
         slot.terminal = None;
@@ -1004,6 +1042,8 @@ impl State {
                     for id in ids {
                         self.slots.remove(&id);
                     }
+                    #[cfg(target_os = "linux")]
+                    self.refresh_graph_owners();
                 }
                 publication.saved.result?;
                 Ok(json!({"removed":true}))
@@ -1141,6 +1181,14 @@ impl State {
     }
     async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
+            #[cfg(all(test, target_os = "linux"))]
+            Job::GraphOwnerForTest(pane, reply) => {
+                let probe = self
+                    .slots
+                    .get(&pane)
+                    .and_then(|slot| Some(slot.handle.as_ref()?.graph_for_test(slot.run_id?)));
+                let _ = reply.send(probe);
+            }
             #[cfg(target_os = "linux")]
             Job::GraphLinks {
                 grant,
@@ -1960,6 +2008,14 @@ pub(super) async fn run(
     mut live: mpsc::Receiver<AuthenticatedJob>,
 ) -> Result<()> {
     let mut status = state.clients.subscribe();
+    #[cfg(target_os = "linux")]
+    if state.clients.status() == Status::Running {
+        // The regular terminal service remains available if this document is unreadable.
+        let files = state.files.clone();
+        if let Ok(Some(document)) = state.graph_io(&mut live, files.load_graph_links()).await {
+            state.publish_graph_links(Some(document));
+        }
+    }
     while state.clients.status() == Status::Running {
         tokio::select! {
             biased;

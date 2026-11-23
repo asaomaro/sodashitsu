@@ -517,7 +517,7 @@ impl StateFiles {
     #[cfg(target_os = "linux")]
     pub(super) async fn load_graph_links(
         &self,
-    ) -> Result<sodashitsu_domain::graph_links::Document> {
+    ) -> Result<Option<sodashitsu_domain::graph_links::Document>> {
         use sodashitsu_domain::{MAX_DOCUMENT_BYTES, graph_links::Document};
         let files = self.clone();
         let operation = self
@@ -525,9 +525,10 @@ impl StateFiles {
             .start_waiting(IO_TIMEOUT, move |ctx| {
                 Ok(files
                     .read(ctx, GRAPH_LINKS_FILE, MAX_DOCUMENT_BYTES)
-                    .and_then(|bytes| match bytes {
-                        Some(bytes) => Document::parse(&bytes).map_err(|_| Error::InvalidState),
-                        None => Ok(Document::default()),
+                    .and_then(|bytes| {
+                        bytes
+                            .map(|bytes| Document::parse(&bytes).map_err(|_| Error::InvalidState))
+                            .transpose()
                     }))
             })
             .await

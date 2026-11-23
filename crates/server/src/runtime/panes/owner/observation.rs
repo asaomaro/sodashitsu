@@ -7,6 +7,8 @@ use sodashitsu_persist::operation::Cancellation;
 use sodashitsu_pty::ProcessImage;
 use sodashitsu_pty::{ForegroundStamp, ObservationError, ObservationProbe};
 use sodashitsu_terminal::LiveSession;
+#[cfg(target_os = "linux")]
+use std::sync::atomic::AtomicU64;
 use std::{
     future::Future,
     pin::Pin,
@@ -22,16 +24,62 @@ use uuid::Uuid;
 type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
 /// Stop and IO acceptance share one atomic boundary: after stop, no late worker can start.
 #[derive(Default)]
-pub(super) struct Activity(AtomicU8);
+pub(super) struct Activity {
+    flags: AtomicU8,
+    #[cfg(target_os = "linux")]
+    graph: AtomicU64,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct GraphGeneration(u64);
+
+#[cfg(target_os = "linux")]
+impl GraphGeneration {
+    fn enabled(self) -> bool {
+        self.0 != u64::MAX && self.0 & 1 != 0
+    }
+}
+
 impl Activity {
     pub(super) fn stop(&self) {
-        self.0.fetch_or(1, Ordering::AcqRel);
+        self.flags.fetch_or(1, Ordering::AcqRel);
     }
+
     pub(super) fn active(&self) -> bool {
-        self.0.load(Ordering::Acquire) & 2 != 0
+        self.flags.load(Ordering::Acquire) & 2 != 0
     }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn watch_graph(&self, enabled: bool) {
+        let _ = self
+            .graph
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                if current == u64::MAX || GraphGeneration(current).enabled() == enabled {
+                    None
+                } else {
+                    Some(current + 1)
+                }
+            });
+    }
+
+    #[cfg(target_os = "linux")]
+    fn graph_generation(&self) -> GraphGeneration {
+        if self.flags.load(Ordering::Acquire) & 1 != 0 {
+            GraphGeneration(u64::MAX)
+        } else {
+            GraphGeneration(self.graph.load(Ordering::Acquire))
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn graph_for_test(&self) -> (u64, bool) {
+        let generation = self.graph_generation();
+        (generation.0, generation.enabled())
+    }
+
     fn begin(self: &Arc<Self>) -> agents::Result<Active> {
-        self.0
+        self.flags
             .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Failure::Cancelled)?;
         Ok(Active(self.clone()))
@@ -40,7 +88,7 @@ impl Activity {
 struct Active(Arc<Activity>);
 impl Drop for Active {
     fn drop(&mut self) {
-        self.0.0.fetch_and(!2, Ordering::AcqRel);
+        self.0.flags.fetch_and(!2, Ordering::AcqRel);
     }
 }
 enum Capture {
@@ -60,6 +108,8 @@ struct Pending {
     captured: Instant,
     observed_at: u64,
     deadline: Instant,
+    #[cfg(target_os = "linux")]
+    graph_generation: GraphGeneration,
 }
 /// Owned by the actual terminal task. At most one physical observation per run.
 pub(super) struct Observation {
@@ -70,6 +120,8 @@ pub(super) struct Observation {
     revision: u64,
     last_start: Option<Instant>,
     pending: Option<Pending>,
+    #[cfg(target_os = "linux")]
+    graph_generation: Option<GraphGeneration>,
 }
 #[cfg(target_os = "linux")]
 pub(super) struct IdleActor {
@@ -97,6 +149,8 @@ impl Observation {
             revision: 0,
             last_start: None,
             pending: None,
+            #[cfg(target_os = "linux")]
+            graph_generation: None,
         }
     }
     pub(super) fn changed(&mut self) -> bool {
@@ -124,6 +178,34 @@ impl Observation {
                 image,
                 expires,
             })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sync_graph_generation(&mut self, generation: GraphGeneration) -> bool {
+        if self.graph_generation == Some(generation) {
+            return false;
+        }
+        self.retire_graph_generation();
+        self.graph_generation = Some(generation);
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    fn retire_graph_generation(&mut self) {
+        if let Some(tracker) = &mut self.tracker {
+            tracker.track_graph(false);
+        }
+        self.graph_generation = None;
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn graph_for_test(&self) -> Option<sodashitsu_agent_observation::GraphState> {
+        let generation = self.activity.graph_generation();
+        if self.graph_generation != Some(generation) || !generation.enabled() {
+            return None;
+        }
+        let state = self.tracker.as_ref()?.graph_state(Instant::now())?;
+        (generation == self.activity.graph_generation()).then_some(state)
     }
 
     fn clear(&mut self) {
@@ -192,6 +274,8 @@ impl Observation {
                     captured,
                     observed_at,
                     deadline,
+                    #[cfg(target_os = "linux")]
+                    graph_generation: self.graph_generation.unwrap_or_default(),
                 });
             }
         }
@@ -207,6 +291,8 @@ impl Observation {
             self.clear();
             return Err(Failure::Cancelled);
         }
+        #[cfg(target_os = "linux")]
+        let generation = self.activity.graph_generation();
         let now = Instant::now();
         if self.pending.is_some()
             || self
@@ -235,6 +321,15 @@ impl Observation {
             }
             Err(_) => return Ok(Capture::Unavailable(Status::Unknown)),
         };
+        #[cfg(target_os = "linux")]
+        {
+            if self.sync_graph_generation(generation)
+                && generation.enabled()
+                && let Some(tracker) = &mut self.tracker
+            {
+                tracker.track_graph_for_new_capture();
+            }
+        }
         let screen = Screen::capture_observation(terminal).ok();
         Ok(Capture::Ready(
             active,
@@ -322,6 +417,15 @@ impl Observation {
                     if sample.foreground() != pending.foreground {
                         return Ok((Status::Stale, None));
                     }
+                    #[cfg(target_os = "linux")]
+                    {
+                        let generation = self.activity.graph_generation();
+                        if pending.graph_generation != generation {
+                            // Leave the next scope disabled until its own capture starts.
+                            // The already captured observation still serves its regular reply.
+                            self.retire_graph_generation();
+                        }
+                    }
                     let tracker = self.tracker.as_mut().ok_or(Failure::Internal)?;
                     let value = tracker
                         .observe(
@@ -366,6 +470,10 @@ impl Observation {
         // The scalar DTO is adopted under Source's current guard. Wake the receiver only
         // after releasing it, as required by Source's no-notification-under-lock contract.
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
+        #[cfg(target_os = "linux")]
+        if pending.graph_generation != self.activity.graph_generation() {
+            self.retire_graph_generation();
+        }
         let delivered = reply.send(result).is_ok();
         if !observed || !delivered {
             self.clear();
