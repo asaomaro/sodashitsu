@@ -211,7 +211,7 @@ export class Client {
     if (this.entries.get(pane) === entry) this.entries.delete(pane);
     this.setStatus(pane, null);
   }
-  private discardInput(): void {
+  discardInput(): void {
     const active = this.activeInput?.image;
     if (this.inputs.length || active && !active.controller.signal.aborted) this.hooks.notice('input_discarded');
     for (const job of this.inputs) job.image?.controller.abort();
@@ -565,7 +565,8 @@ export class Client {
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
-      || method === 'graph_read' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
+      || method === 'graph_read' || (method === 'state_read' && current !== undefined)
+      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -1575,11 +1576,13 @@ export class Client {
     return result;
   }
 
-  async refreshState(): Promise<void> {
+  async refreshState(current?: () => boolean): Promise<void> {
     this.requireReady(); const epoch = this.epoch;
-    const value = document(await this.control('state_read'));
+    const beforeSend = current ? () => { if (!current()) throw new OperationError('stale_connection'); } : undefined;
+    const result = await this.control('state_read', undefined, undefined, beforeSend, current);
     if (epoch !== this.epoch || this.phase !== 'ready') throw new OperationError('outcome_unknown');
-    this.publish(value);
+    beforeSend?.();
+    this.publish(document(result));
   }
   async edit(edit: WorkspaceEdit): Promise<WorkspaceOutcome> {
     this.requireReady();

@@ -19,7 +19,7 @@ const ordinary=computed(()=>props.workspaceId&&props.tabId?ordinaryFaces(props.a
 const bands=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='band'));
 const panels=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='panel'));
 const paneViews=computed(()=>props.appViews?.filter(view=>view.target==='pane'&&view.pane_id===props.pane.id)??[]);
-const narrow=ref<boolean|null>(null),surface=ref<HTMLElement>(),primary=ref<InstanceType<typeof AppPrimary>>();let widthObserver:ResizeObserver|null=null;
+const narrow=ref<boolean|null>(null),heading=ref<HTMLButtonElement>(),surface=ref<HTMLElement>(),primary=ref<InstanceType<typeof AppPrimary>>();let widthObserver:ResizeObserver|null=null;
 onMounted(()=>{widthObserver=new ResizeObserver(entries=>{narrow.value=(entries[0]?.contentRect.width??1000)<520;});if(surface.value)widthObserver.observe(surface.value);});
 const terminal=ref<InstanceType<typeof TerminalPane>>(),title=ref('');let disposed=false;
 const displayedRun = computed(() => props.status ? props.status.run_id : props.retainedRun);
@@ -33,12 +33,12 @@ async function apply(snapshot:Snapshot):Promise<boolean>{
 function activate(){if(!props.active&&!props.blocked)emit('activate',props.pane.id,false);}
 function focus(){if(props.pane.content.kind==='app')primary.value?.focus();else terminal.value?.focus();}
 function resize(cols:number,rows:number,w:number,h:number){const run=props.status?.run_id;if(run)emit('resize',props.pane.id,run,cols,rows,w,h);}
-defineExpose({apply,focus,fit:()=>terminal.value?.fit(),selectAll:()=>terminal.value?.selectAll(),get ready(){return terminal.value?.ready??false;}});
+defineExpose({apply,focus,focusHeading:()=>heading.value?.focus(),fit:()=>terminal.value?.fit(),selectAll:()=>terminal.value?.selectAll(),get ready(){return terminal.value?.ready??false;}});
 onBeforeUnmount(()=>{disposed=true;widthObserver?.disconnect();});
 </script>
 <template>
  <section ref="surface" :id="`layout-${pane.id}`" class="pane-surface" :data-pane-id="pane.id" :data-active="active?'true':'false'" :aria-label="`${pane.content.kind==='app'?'アプリ':'端末'} ${pane.id.slice(0,8)}`" @pointerdown.capture="activate" @focusin.capture="activate">
-  <div class="pane-heading"><button class="quiet" :aria-pressed="active" :aria-label="`${pane.content.kind==='app'?'アプリ':'端末'} ${pane.id.slice(0,8)} を選択`" :disabled="blocked" @click="emit('activate',pane.id,true)"><span>{{title||paneCaption(pane)}}</span><small>{{pane.id.slice(0,8)}}{{active?' · 入力先':''}}</small></button><span class="pane-state">{{pane.content.kind==='app'?'アプリ':status?.status==='running'?'稼働中':status?.status==='exited'?'終了':status?.status==='failed'?'エラー':status?'停止中':'取得中'}}</span></div>
+  <div class="pane-heading"><button ref="heading" class="quiet" :aria-pressed="active" :aria-label="`${pane.content.kind==='app'?'アプリ':'端末'} ${pane.id.slice(0,8)} を選択`" :disabled="blocked" @click="emit('activate',pane.id,true)"><span>{{title||paneCaption(pane)}}</span><small>{{pane.id.slice(0,8)}}{{active?' · 入力先':''}}</small></button><span class="pane-state">{{pane.content.kind==='app'?'アプリ':status?.status==='running'?'稼働中':status?.status==='exited'?'終了':status?.status==='failed'?'エラー':status?'停止中':'取得中'}}</span></div>
   <div class="app-regions pane-app-regions"><div class="app-region-center">
   <div v-if="displayManager&&bands.length" class="display-bands"><DisplaySurface v-for="entry in bands" :key="entry.metadata.id" :entry="entry" :manager="displayManager" :operations="displayOperations??[]" :blocked="blocked" /></div>
   <div class="pane-content" :class="{'has-display-panels':panels.length>0}">

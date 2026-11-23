@@ -20,6 +20,8 @@ import WorkspaceFiles from './WorkspaceFiles.vue';
 import WorkInspection from './WorkInspection.vue';
 import {WorkClient} from '../work-client';
 import AgentObservation from './AgentObservation.vue';
+import LocalGraph from './LocalGraph.vue';
+import type { GraphLocation, GraphWorkspace } from '../agent-graph';
 import ConversationSummary from './ConversationSummary.vue';
 import type { SummaryPane } from '../agent-summary';
 import {AgentClient} from '../agent-client';
@@ -95,8 +97,12 @@ const permissionPending = ref(false);
 let permissionRequest = 0;
 let openingToast: UUID | null = null;
 let notificationPageHidden = false;
+const graphOpen = ref(false), graphLoading = ref(false), graphChecking = ref(false), graphError = ref('');
+const graphRows = shallowRef<readonly GraphWorkspace[]>([]);
+const graphOpener = ref<HTMLButtonElement>(), graphDialog = ref<InstanceType<typeof LocalGraph>>();
+let graphGeneration = 0;
 const otherDialogOpen = computed(() => notificationOpen.value || extensionOpen.value || registrationOpen.value || displaySettingsOpen.value
-  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value);
+  || appOpen.value || filesOpen.value || workOpen.value || agentOpen.value || graphOpen.value);
 const questionDialogOpen = computed(() => questionView.value.selected !== null);
 const localDialogOpen = computed(() => otherDialogOpen.value || questionDialogOpen.value);
 const managementOpen = computed(() => props.controlsBlocked || localDialogOpen.value);
@@ -472,38 +478,44 @@ interface PaneOpenCheck {
   commit: () => boolean;
   selected: () => void;
 }
-async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck):Promise<boolean>{
+async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck, scope?:()=>boolean):Promise<boolean>{
  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
  const epoch=client.appGeneration,binding=props.environment?.binding?.();
+ const currentRequest = () => request === selectionRequest && epoch === client.appGeneration && binding === props.environment?.binding?.();
+ const currentScope = () => currentRequest() && (scope?.() ?? true);
  try{
-  const currentRequest = () => request === selectionRequest && epoch === client.appGeneration && binding === props.environment?.binding?.();
+  if (scope && !currentScope()) return false;
   if(pane&&!items.value.some(item=>item.pane.id===pane)){
-   if(notification)return false;
+   if(notification||scope)return false;
    await client.refreshState();
   }
-  if(request!==selectionRequest)return false;
+  if(request!==selectionRequest || scope && !currentScope())return false;
   let item=items.value.find(item=>item.pane.id===pane);
   if(pane&&!item)throw new OperationError('not_found');
   if (item && user) workspaceUnavailable.value = false;
   if(item?.tab.zoomed_pane_id&&item.tab.zoomed_pane_id!==pane){
    if(!user){pane=item.tab.zoomed_pane_id;item=items.value.find(item=>item.pane.id===pane);}
    else{
+    if (scope && !currentScope()) return false;
     await client.edit({op:'zoom_pane',pane_id:item.tab.zoomed_pane_id,enabled:false});
-    await client.refreshState();
+    if (scope && !currentScope()) return false;
+    await client.refreshState(scope ? currentScope : undefined);
     if(request!==selectionRequest)return false;
     if(notification&&!await notification.confirm(() => currentRequest() && notification.current()))return false;
    }
   }
+  if (scope && !currentScope()) return false;
   if(notification&&(!currentRequest()||!notification.current()||!notification.commit()))return false;
   selected.value=pane;
   notification?.selected();
   requestedView=terminalVisibleKey.value+'/'+(pane??'');
   await client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);await nextTick();
-  const accepted=ready.value&&request===selectionRequest&&epoch===client.appGeneration&&binding===props.environment?.binding?.();
+  const accepted=ready.value&&currentScope();
   if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision&&
     (!notification||status.value?.run_id===notification.run))terminal.value?.focus();
   return accepted;
  }catch(error){
+  if (scope && !currentScope()) return false;
   if(error instanceof OperationError&&error.code==='not_found'&&request===selectionRequest){
    const candidates=items.value.filter(item=>item.pane.id!==pane),next=recover?(candidates.find(item=>item.pane.id===previous)??candidates[0])?.pane.id??null:null;
    if (recover || !candidates.some(item => item.pane.id === previous)) await choose(next,focusTerminal,false,false);
@@ -765,22 +777,107 @@ function workspacePane(id: UUID): UUID | null {
   const tab = workspace?.tabs.find(item => item.id === workspace.active_tab_id);
   return tab?.zoomed_pane_id ?? tab?.focused_pane_id ?? null;
 }
-async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | null = null, focus = false): Promise<boolean> {
+async function selectWorkspace(id: UUID, discard: boolean, explicitPane: UUID | null = null, focus = false, scope?: () => boolean): Promise<boolean> {
   const pane = explicitPane ?? workspacePane(id);
-  if (!pane || !ready.value) return false;
+  if (!pane || !ready.value || scope && !scope()) return false;
   if (explicitPane && !items.value.some(item => item.workspace.id === id && item.pane.id === explicitPane)) return false;
   if (current.value?.workspace.id === id && (!explicitPane || current.value.pane.id === explicitPane)) return true;
   workspaceUnavailable.value = false;
   const previous = selected.value, request = selectionRequest + 1;
-  const accepted = await choose(pane, focus, explicitPane !== null, false);
+  const accepted = await choose(pane, focus, explicitPane !== null, false, undefined, scope);
   const selectedWorkspace = accepted && current.value?.workspace.id === id;
   if (selectedWorkspace && discard) fileOps?.clearDocument();
-  if (!selectedWorkspace && !retiring.value && request === selectionRequest && selected.value === pane &&
+  if (!selectedWorkspace && (!scope || scope()) && !retiring.value && request === selectionRequest && selected.value === pane &&
     (previous === null || items.value.some(item => item.pane.id === previous))) {
     void choose(previous, false, false, false);
   }
   return selectedWorkspace;
 }
+function graphScope(epoch: number): boolean {
+  return !remote && ready.value && !retiring.value && client.appGeneration === epoch;
+}
+function graphCurrent(epoch: number, generation: number): boolean {
+  return graphScope(epoch) && graphOpen.value && generation === graphGeneration;
+}
+function refreshGraph(): void {
+  const epoch = client.appGeneration;
+  if (!graphOpen.value || !graphScope(epoch)) return;
+  const generation = ++graphGeneration;
+  const current = () => graphCurrent(epoch, generation);
+  graphChecking.value = false;
+  graphLoading.value = true;
+  graphError.value = '';
+  graphRows.value = [];
+  void client.graphLocal(current).then(rows => {
+    if (current()) graphRows.value = rows;
+  }).catch(() => {
+    if (current()) graphError.value = '連携グラフを読み込めませんでした。';
+  }).finally(() => {
+    if (current()) graphLoading.value = false;
+  });
+}
+function openGraph(): void {
+  if (!graphScope(client.appGeneration) || pending.value || modal.value !== null || managementOpen.value) return;
+  client.discardInput();
+  graphOpen.value = true;
+  refreshGraph();
+}
+function closeGraph(returnFocus = true): void {
+  if (!graphOpen.value) return;
+  const generation = ++graphGeneration, epoch = client.appGeneration;
+  graphOpen.value = false;
+  graphChecking.value = false;
+  graphLoading.value = false;
+  graphRows.value = [];
+  graphError.value = '';
+  if (returnFocus) void nextTick(() => {
+    const button = graphOpener.value ?? null;
+    if (generation === graphGeneration && !graphOpen.value && graphScope(epoch) && usable(button)) button.focus();
+  });
+}
+function hasGraphLocation(target: GraphLocation): boolean {
+  return items.value.some(item => item.workspace.id === target.workspace_id &&
+    item.tab.id === target.tab_id && item.pane.id === target.pane_id);
+}
+async function selectGraphPane(target: GraphLocation): Promise<void> {
+  if (!graphOpen.value || graphChecking.value || graphLoading.value) return;
+  const epoch = client.appGeneration, generation = ++graphGeneration;
+  const current = () => graphCurrent(epoch, generation);
+  if (!current()) return;
+  graphChecking.value = true;
+  graphError.value = '';
+  try {
+    await client.refreshState(current);
+    if (!current()) return;
+    if (!hasGraphLocation(target)) {
+      graphError.value = 'ペインの所属が変わりました。更新してください。';
+      graphDialog.value?.focusRefresh();
+      return;
+    }
+    closeGraph(false);
+    const committed = graphGeneration;
+    const sameSelection = () => graphScope(epoch) && graphGeneration === committed && hasGraphLocation(target);
+    await nextTick();
+    if (!sameSelection()) return;
+    const focus = focusRevision;
+    const selectedWorkspace = await selectWorkspace(target.workspace_id, false, target.pane_id, false, sameSelection);
+    if (selectedWorkspace && sameSelection() && selected.value === target.pane_id && focus === focusRevision) {
+      if (status.value?.status === 'running') terminal.value?.focus();
+      else terminal.value?.focusHeading();
+    }
+  } catch {
+    if (current()) {
+      graphError.value = '移動先を確認できませんでした。更新してください。';
+      graphDialog.value?.focusRefresh();
+    }
+  } finally {
+    if (current()) graphChecking.value = false;
+  }
+}
+watch([ready, retiring], () => {
+  if (!graphScope(client.appGeneration)) closeGraph(false);
+}, { flush: 'sync' });
+
 function chooseMachineFromFiles(): void {
   filesOpen.value = false;
   emit('chooseMachine');
@@ -804,7 +901,10 @@ onBeforeUnmount(() => { void retire(); });
 <template>
   <LoginView v-if="!remote && phase==='auth_required'" :busy="loginBusy" :error="notice" @login="login" />
   <div v-else class="app-shell">
-    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
+    <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :loading="graphLoading" :checking="graphChecking"
+      :error="graphError" @refresh="refreshGraph" @close="closeGraph()" @select="selectGraphPane" />
+
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>
     <div class="workspace-body">
