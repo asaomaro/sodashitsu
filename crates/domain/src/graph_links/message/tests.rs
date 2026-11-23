@@ -15,6 +15,7 @@ fn link(prompt: &str, lines: Option<u16>) -> Link {
         },
         limit: 10,
         paused: false,
+        usage: Default::default(),
     }
 }
 

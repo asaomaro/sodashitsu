@@ -1,4 +1,5 @@
 use super::*;
+use crate::MAX_DOCUMENT_BYTES;
 use serde_json::{Value, json};
 
 fn id(value: u128) -> Uuid {
@@ -248,6 +249,7 @@ fn prompt_bytes_and_escaped_document_bytes_have_separate_limits() {
             rule: rule.clone(),
             limit: 1,
             paused: false,
+            usage: Default::default(),
         })
         .collect();
     let oversized = Document { links, ..original };
@@ -340,4 +342,231 @@ fn observation_scope_uses_only_unpaused_executable_links_with_live_endpoints() {
         )
         .unwrap();
     assert!(only_supervise.view(&present).observation_panes().is_empty());
+}
+
+#[test]
+fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fields() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[json!({"op":"add","from":id(1),"to":id(2),
+                "rule":trigger("run", None),"limit":1})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let identity = document.view(&terms).triggers().next().unwrap().identity();
+    let (charged, bytes, reservation) = document.reserve_completion(identity, &terms).unwrap();
+    let reopened = Document::parse(&bytes).unwrap();
+    assert_eq!(reopened, charged);
+    assert_eq!(reopened.revision, document.revision);
+    assert_eq!(
+        reopened
+            .view(&terms)
+            .triggers()
+            .next()
+            .unwrap()
+            .used_slots(),
+        1
+    );
+    assert_eq!(
+        reopened.reserve_completion(identity, &terms),
+        Err(Error::Limit)
+    );
+    let public = serde_json::to_value(reopened.view(&terms)).unwrap();
+    assert_eq!(
+        public,
+        json!({"revision":1,"paused":false,"links":[{
+            "id":identity.id,"from":identity.from,"to":identity.to,"rule":trigger("run",None),
+            "limit":1,"paused":true,
+        }]}),
+    );
+    // Reaching the limit suppresses new preparations. The exact slot remains
+    // valid for the in-flight attempt and can be refunded once if unwritten.
+    assert!(!reopened.links[0].paused);
+    let (refunded, bytes) = reopened.release_unwritten(reservation).unwrap().unwrap();
+    assert_eq!(Document::parse(&bytes), Ok(refunded.clone()));
+    assert_eq!(refunded, document);
+    assert_eq!(refunded.release_unwritten(reservation), Ok(None));
+}
+
+#[test]
+fn completion_count_survives_edit_pause_and_reopen_until_explicit_link_resume() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(
+            patch(0, &[add(id(1), id(2), trigger("original", None))]),
+            &terms,
+        )
+        .unwrap();
+    let identity = document.view(&terms).triggers().next().unwrap().identity();
+    let (first, _, older) = document.reserve_completion(identity, &terms).unwrap();
+    let (charged, _, reserved) = first.reserve_completion(identity, &terms).unwrap();
+    assert_eq!(charged.release_unwritten(older), Ok(None));
+    let (edited, bytes) = charged
+        .apply(
+            patch(
+                1,
+                &[
+                    json!({"op":"pause_all","paused":true}),
+                    json!({"op":"edit","id":identity.id,"rule":trigger("new",None),"limit":2}),
+                ],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let reopened = Document::parse(&bytes).unwrap();
+    assert_eq!(reopened, edited);
+    assert_eq!(reopened.links[0].usage.used, 2);
+    assert_eq!(
+        reopened.reserve_completion(identity, &terms),
+        Err(Error::Conflict)
+    );
+    let (unpaused, _) = reopened
+        .apply(
+            patch(2, &[json!({"op":"pause_all","paused":false})]),
+            &terms,
+        )
+        .unwrap();
+    assert_eq!(
+        unpaused.reserve_completion(identity, &terms),
+        Err(Error::Limit)
+    );
+    let (refunded, _) = unpaused.release_unwritten(reserved).unwrap().unwrap();
+    assert_eq!(refunded.links[0].usage.used, 1);
+    let (resumed, bytes) = unpaused
+        .apply(
+            patch(
+                3,
+                &[json!({"op":"pause_link","id":identity.id,"paused":false})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    assert_eq!(Document::parse(&bytes), Ok(resumed.clone()));
+    assert_eq!(resumed.links[0].usage.used, 0);
+    let (newly_charged, _, newer) = resumed.reserve_completion(identity, &terms).unwrap();
+    assert_ne!(newer, reserved);
+    assert_eq!(newly_charged.release_unwritten(reserved), Ok(None));
+    assert_eq!(newly_charged.links[0].usage.used, 1);
+}
+
+#[test]
+fn reservation_rechecks_rule_identity_and_current_terminal_scope() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    add(id(1), id(2), trigger("run", None)),
+                    add(id(1), id(3), approval(2)),
+                ],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let rules = document.view(&terms);
+    let mut identities = rules.triggers().map(|rule| rule.identity());
+    let done = identities.next().unwrap();
+    let approval = identities.next().unwrap();
+    assert_eq!(
+        document.reserve_completion(approval, &terms),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        document.reserve_completion(trigger::LinkIdentity { to: id(3), ..done }, &terms),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        document.reserve_completion(done, &[id(1)].into()),
+        Err(Error::Conflict)
+    );
+    let (paused, _) = document
+        .apply(
+            patch(1, &[json!({"op":"pause_link","id":done.id,"paused":true})]),
+            &terms,
+        )
+        .unwrap();
+    assert_eq!(
+        paused.reserve_completion(done, &terms),
+        Err(Error::Conflict)
+    );
+
+    let (charged, bytes, _) = document.reserve_completion(done, &terms).unwrap();
+    assert_eq!(charged.links[0].usage.used, 1);
+    let mut corrupt: Value = serde_json::from_slice(&bytes).unwrap();
+    corrupt["links"][0]["usage"]["used"] = json!(0);
+    assert_eq!(
+        Document::parse(&serde_json::to_vec(&corrupt).unwrap()),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
+fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() {
+    let rule = Rule::Trigger {
+        on: Transition::Done,
+        prompt: "x".to_owned(),
+        output_lines: None,
+        when_busy: Busy::Skip,
+    };
+    let mut document = Document {
+        links: (0..MAX_LINKS)
+            .map(|n| Link {
+                id: id(1000 + n as u128),
+                from: id(n as u128 + 2),
+                to: id(1),
+                rule: rule.clone(),
+                limit: MAX_EXECUTIONS,
+                paused: false,
+                usage: Usage::default(),
+            })
+            .collect(),
+        ..Document::default()
+    };
+    let mut remaining = MAX_DOCUMENT_BYTES
+        - document.usage_headroom()
+        - serde_json::to_vec(&document).unwrap().len();
+    for link in &mut document.links {
+        let Rule::Trigger { prompt, .. } = &mut link.rule else {
+            unreachable!()
+        };
+        let added = remaining.min(MAX_PROMPT_BYTES - prompt.len());
+        prompt.push_str(&"x".repeat(added));
+        remaining -= added;
+    }
+    assert_eq!(remaining, 0);
+    let admitted = document.encode().unwrap();
+    assert_eq!(
+        admitted.len() + document.usage_headroom(),
+        MAX_DOCUMENT_BYTES
+    );
+    assert_eq!(Document::parse(&admitted), Ok(document.clone()));
+
+    let terms = (1..=MAX_LINKS as u128 + 1).map(id).collect();
+    let selected = document.view(&terms).triggers().next().unwrap().identity();
+    let (charged, result, _) = document.reserve_completion(selected, &terms).unwrap();
+    assert_eq!(Document::parse(&result), Ok(charged));
+    for link in &mut document.links {
+        let Rule::Trigger { prompt, .. } = &mut link.rule else {
+            unreachable!()
+        };
+        if prompt.len() < MAX_PROMPT_BYTES {
+            prompt.push('!');
+            break;
+        }
+    }
+    let raw = serde_json::to_vec(&document).unwrap();
+    assert!(raw.len() < MAX_DOCUMENT_BYTES);
+    assert_eq!(document.encode(), Err(Error::Limit));
+    assert_eq!(Document::parse(&raw), Err(Error::Limit));
+
+    let mut alias: Value = serde_json::from_slice(&raw).unwrap();
+    alias["links"][0]["id"] = json!(document.links[0].id.simple().to_string());
+    let short = serde_json::to_vec(&alias).unwrap();
+    assert!(short.len() + document.usage_headroom() < MAX_DOCUMENT_BYTES);
+    assert_eq!(Document::parse(&short), Err(Error::Limit));
 }

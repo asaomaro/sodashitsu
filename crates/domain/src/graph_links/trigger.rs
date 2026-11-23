@@ -32,6 +32,20 @@ impl<'a> TriggerLink<'a> {
         }
     }
 
+    pub fn used_slots(&self) -> u64 {
+        u64::from(self.link.usage.used)
+    }
+
+    pub fn is_completion_trigger(&self) -> bool {
+        matches!(
+            self.link.rule,
+            Rule::Trigger {
+                on: Transition::Done,
+                ..
+            }
+        )
+    }
+
     pub fn settings(&self, executed: u64) -> Settings {
         let (transition, busy, action) = match &self.link.rule {
             Rule::Trigger { on, when_busy, .. } => (*on, *when_busy, Action::Trigger),

@@ -17,6 +17,7 @@ fn link(rule: Rule) -> Link {
         rule,
         limit: 10,
         paused: false,
+        usage: Default::default(),
     }
 }
 

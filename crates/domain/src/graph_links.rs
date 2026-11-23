@@ -1,6 +1,6 @@
 //! Current local graph relationship settings. No process actions are owned here.
 use super::{BoundedWriter, Error as SessionError, budget_depth, new_id};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeSeq};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -11,6 +11,7 @@ const SCHEMA: u16 = 1;
 const MAX_LINKS: usize = 512;
 const MAX_OPERATIONS: usize = 64;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
+const MAX_EXECUTIONS: u16 = 100;
 const MAX_REVISION: u64 = (1 << 53) - 1;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -45,6 +46,7 @@ struct Wire {
 pub struct View<'a> {
     revision: u64,
     paused: bool,
+    #[serde(serialize_with = "serialize_public_links")]
     links: Vec<&'a Link>,
 }
 
@@ -57,6 +59,80 @@ struct Link {
     rule: Rule,
     limit: u16,
     paused: bool,
+    #[serde(default, skip_serializing_if = "Usage::is_empty")]
+    usage: Usage,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Usage {
+    used: u16,
+    last_slot: Option<Uuid>,
+}
+
+impl Usage {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    // Compact JSON size reserved for the largest possible count and UUID.
+    fn additional_bytes(self) -> usize {
+        const FIELD: usize = br#","usage":{"used":,"last_slot":}"#.len();
+        const SLOT_BYTES: usize = 2 + uuid::fmt::Hyphenated::LENGTH;
+        const MAX_BYTES: usize = FIELD + 3 + SLOT_BYTES;
+        if self.is_empty() {
+            return MAX_BYTES;
+        }
+        let digits = self.used.max(1).ilog10() as usize + 1;
+        let slot = if self.last_slot.is_some() {
+            SLOT_BYTES
+        } else {
+            4
+        };
+        MAX_BYTES - (FIELD + digits + slot)
+    }
+
+    fn valid(self) -> bool {
+        self.used <= MAX_EXECUTIONS
+            && self
+                .last_slot
+                .is_none_or(|slot| self.used != 0 && !slot.is_nil())
+    }
+}
+
+/// Identifies the exact durable slot charged before a possible PTY write.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeliveryReservation {
+    link: Uuid,
+    slot: Uuid,
+}
+
+fn serialize_public_links<S: Serializer>(
+    links: &[&Link],
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct PublicLink<'a> {
+        id: Uuid,
+        from: Uuid,
+        to: Uuid,
+        rule: &'a Rule,
+        limit: u16,
+        paused: bool,
+    }
+
+    let mut sequence = serializer.serialize_seq(Some(links.len()))?;
+    for link in links {
+        sequence.serialize_element(&PublicLink {
+            id: link.id,
+            from: link.from,
+            to: link.to,
+            rule: &link.rule,
+            limit: link.limit,
+            paused: link.paused || link.limit_reached(),
+        })?;
+    }
+    sequence.end()
 }
 
 #[derive(Debug, Deserialize)]
@@ -156,7 +232,7 @@ impl Rule {
         fn lines(count: u16) -> bool {
             (1..=500).contains(&count)
         }
-        if !(1..=100).contains(&limit) {
+        if !(1..=MAX_EXECUTIONS).contains(&limit) {
             return Err(Error::Invalid);
         }
         match self {
@@ -185,6 +261,10 @@ impl Rule {
 }
 
 impl Link {
+    fn limit_reached(&self) -> bool {
+        self.usage.used >= self.limit
+    }
+
     fn present(&self, terminals: &HashSet<Uuid>) -> bool {
         terminals.contains(&self.from) && terminals.contains(&self.to)
     }
@@ -239,6 +319,9 @@ impl Document {
             links,
         };
         document.validate()?;
+        // Count the canonical replacement. Input may use a shorter UUID
+        // spelling or whitespace that will not be retained.
+        document.write_document(None)?;
         Ok(document)
     }
 
@@ -277,6 +360,67 @@ impl Document {
         Ok((next, bytes))
     }
 
+    /// Charge one slot in the replacement document before starting any PTY write.
+    /// The caller must install it only after durable publication has succeeded.
+    pub fn reserve_completion(
+        &self,
+        identity: trigger::LinkIdentity,
+        terminals: &HashSet<Uuid>,
+    ) -> Result<(Self, Vec<u8>, DeliveryReservation)> {
+        let position = self.link_index(identity.id)?;
+        let link = &self.links[position];
+        if self.paused
+            || link.paused
+            || (link.from, link.to) != (identity.from, identity.to)
+            || !matches!(
+                link.rule,
+                Rule::Trigger {
+                    on: Transition::Done,
+                    ..
+                }
+            )
+            || !link.present(terminals)
+        {
+            return Err(Error::Conflict);
+        }
+        if link.limit_reached() {
+            return Err(Error::Limit);
+        }
+        let slot = new_id().map_err(|_| Error::Entropy)?;
+        let mut next = self.clone();
+        let usage = &mut next.links[position].usage;
+        usage.used += 1;
+        usage.last_slot = Some(slot);
+        let bytes = next.encode()?;
+        Ok((
+            next,
+            bytes,
+            DeliveryReservation {
+                link: identity.id,
+                slot,
+            },
+        ))
+    }
+
+    /// Refund only an exactly matching slot after the PTY has confirmed zero
+    /// writes. A removed, reset or superseded reservation has no effect.
+    pub fn release_unwritten(
+        &self,
+        reservation: DeliveryReservation,
+    ) -> Result<Option<(Self, Vec<u8>)>> {
+        let Some(position) = self.links.iter().position(|link| {
+            link.id == reservation.link && link.usage.last_slot == Some(reservation.slot)
+        }) else {
+            return Ok(None);
+        };
+        let mut next = self.clone();
+        let usage = &mut next.links[position].usage;
+        usage.used -= 1;
+        usage.last_slot = None;
+        let bytes = next.encode()?;
+        Ok(Some((next, bytes)))
+    }
+
     fn edit(
         &mut self,
         operation: Operation,
@@ -310,6 +454,7 @@ impl Document {
                     rule,
                     limit,
                     paused: false,
+                    usage: Usage::default(),
                 });
             }
             Operation::Edit { id, rule, limit } => {
@@ -327,7 +472,11 @@ impl Document {
             }
             Operation::PauseLink { id, paused } => {
                 let position = self.link_index(id)?;
-                self.links[position].paused = paused;
+                let link = &mut self.links[position];
+                if !paused && (link.paused || link.limit_reached()) {
+                    link.usage = Usage::default();
+                }
+                link.paused = paused;
             }
             Operation::PauseAll { paused } => self.paused = paused,
         }
@@ -362,7 +511,9 @@ impl Document {
                 || link.from == link.to
                 || !ids.insert(link.id)
                 || !directions.insert((link.from, link.to, kind))
-                || (kind != Kind::Trigger && !supervisors.insert((link.from, kind)))
+                || !link.usage.valid()
+                || (kind != Kind::Trigger
+                    && (!link.usage.is_empty() || !supervisors.insert((link.from, kind))))
             {
                 return Err(Error::Invalid);
             }
@@ -371,10 +522,23 @@ impl Document {
         Ok(())
     }
 
+    fn usage_headroom(&self) -> usize {
+        self.links
+            .iter()
+            .filter(|link| link.rule.kind() == Kind::Trigger)
+            .map(|link| link.usage.additional_bytes())
+            .sum()
+    }
+
     fn encode(&self) -> Result<Vec<u8>> {
+        let writer = self.write_document(Some(Vec::new()))?;
+        Ok(writer.data.expect("bounded writer collects a document"))
+    }
+
+    fn write_document(&self, data: Option<Vec<u8>>) -> Result<BoundedWriter> {
         let mut writer = BoundedWriter {
-            data: Some(Vec::new()),
-            len: 0,
+            data,
+            len: self.usage_headroom(),
         };
         serde_json::to_writer(&mut writer, self).map_err(|error| {
             if error.is_io() {
@@ -383,7 +547,7 @@ impl Document {
                 Error::Invalid
             }
         })?;
-        Ok(writer.data.expect("bounded writer collects a document"))
+        Ok(writer)
     }
 }
 
