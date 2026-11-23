@@ -53,6 +53,8 @@ def hold_final_output(tap, terminal, pid_path, confirm, commit, after, first, ma
     with suspended_output(pid_path):
         confirm.release.set()
         assert confirm.replied.wait(3)
+        # Let the forwarded confirmation reach the blocked writer before typing.
+        observe_for(terminal, 0.12)
         # The viewer must consume input while its physical output is stopped.
         # Otherwise a pre-ACK readiness bug could be masked by discarding
         # unread kernel bytes when the final frame becomes visible.
