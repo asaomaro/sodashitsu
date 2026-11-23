@@ -194,9 +194,10 @@ pub struct StopReport {
 pub struct Server;
 
 #[cfg(target_os = "linux")]
-pub async fn local_terminal_session(
-    state_dir: PathBuf,
-) -> Result<(sodashitsu_tui::connection::Endpoint, crate::auth::Secret)> {
+pub use bridge::local_tui::Session as LocalTerminalSession;
+
+#[cfg(target_os = "linux")]
+pub async fn local_terminal_session(state_dir: PathBuf) -> Result<LocalTerminalSession> {
     if !state_dir.is_absolute() {
         return Err(Error::InvalidConfig);
     }

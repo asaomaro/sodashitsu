@@ -90,6 +90,8 @@ pub(crate) struct BridgeMemo {
 }
 pub(crate) struct State {
     #[cfg(all(feature = "runtime", target_os = "linux"))]
+    pub local_terminal_sessions: HashMap<Verifier, std::sync::Arc<Secret>>,
+    #[cfg(all(feature = "runtime", target_os = "linux"))]
     pub bridges: HashMap<Verifier, BridgeMemo>,
     #[cfg(all(feature = "runtime", target_os = "linux"))]
     pub bridge_instance: Option<Uuid>,
@@ -112,6 +114,8 @@ impl State {
     }
     pub fn new() -> Self {
         Self {
+            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            local_terminal_sessions: HashMap::new(),
             #[cfg(all(feature = "runtime", target_os = "linux"))]
             bridges: HashMap::new(),
             #[cfg(all(feature = "runtime", target_os = "linux"))]
@@ -147,6 +151,11 @@ impl State {
         let ids = {
             let mut ids = ids;
             ids.extend(self.bridges.drain().map(|(_, memo)| memo.secret));
+            ids.extend(
+                self.local_terminal_sessions
+                    .drain()
+                    .map(|(_, secret)| (*secret).clone()),
+            );
             ids
         };
         ids

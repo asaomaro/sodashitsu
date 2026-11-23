@@ -85,6 +85,7 @@ impl AuthService {
         if state.bridges.contains_key(&hash)
             || state.memo.contains_key(&hash)
             || state.memo.contains_key(&normal_hash)
+            || state.local_terminal_sessions.contains_key(&normal_hash)
             || state
                 .data
                 .token()
@@ -109,7 +110,7 @@ impl AuthService {
         );
         Ok(secret)
     }
-    fn notify_bridge_revocations(&self, ids: Vec<Secret>) -> Result<()> {
+    pub(super) fn notify_volatile_revocations(&self, ids: Vec<Secret>) -> Result<()> {
         if worker::notify(&*self.0.sink, &ids) {
             return Ok(());
         }
@@ -137,7 +138,7 @@ impl AuthService {
             state.bridges.remove(&verifier(id)).map(|memo| memo.secret)
         };
         if let Some(secret) = removed {
-            self.notify_bridge_revocations(vec![secret])?;
+            self.notify_volatile_revocations(vec![secret])?;
             Ok(true)
         } else {
             Ok(false)
@@ -159,7 +160,7 @@ impl AuthService {
                 .filter_map(|hash| state.bridges.remove(&hash).map(|m| m.secret))
                 .collect()
         };
-        self.notify_bridge_revocations(ids)
+        self.notify_volatile_revocations(ids)
     }
 }
 

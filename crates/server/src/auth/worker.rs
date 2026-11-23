@@ -358,7 +358,7 @@ impl Worker {
                 return Err(Error::LimitExceeded);
             }
             #[cfg(all(feature = "runtime", target_os = "linux"))]
-            if s.bridge_raw_collision(&hash) {
+            if s.bridge_raw_collision(&hash) || s.local_terminal_sessions.contains_key(&hash) {
                 return Err(Error::Entropy);
             }
             if s.memo.contains_key(&hash) {
@@ -402,6 +402,8 @@ impl Worker {
                 let mut s = self.state()?;
                 s.memo.remove(&hash);
                 s.remove_live(&id);
+                #[cfg(all(feature = "runtime", target_os = "linux"))]
+                s.local_terminal_sessions.remove(&hash);
                 let before = s.data.sessions.len();
                 s.data.sessions.retain(|entry| entry.verifier != hash);
                 if s.data.sessions.len() != before {

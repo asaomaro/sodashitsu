@@ -8,7 +8,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import time
 import uuid
 
 
@@ -63,10 +62,8 @@ def main(binary):
                     owner.connect(address)
                     owner.sendall(preamble)
                     assert owner.recv(1) == b"\x01"
-                deadline = time.monotonic() + 4
-                while session_count(state) != previous:
-                    assert time.monotonic() < deadline, "an unreceived grant was retained"
-                    time.sleep(0.02)
+                    assert session_count(state) == previous, "the grant was persisted"
+                assert session_count(state) == previous
             finally:
                 process.terminate()
                 assert process.wait(timeout=12) == 0

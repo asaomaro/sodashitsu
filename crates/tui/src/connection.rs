@@ -142,28 +142,6 @@ impl Endpoint {
         ))
     }
 
-    #[cfg(target_os = "linux")]
-    pub async fn logout_local(&self, session: &str) -> Result<(), Error> {
-        if self.local.is_none() {
-            return Err(Error::Address);
-        }
-        loopback::validate_session(session)?;
-        let request = self
-            .request("/api/v1/logout", session)
-            .method(hyper::Method::POST)
-            .header(header::ORIGIN, format!("http://{}", self.address()))
-            .body(Empty::new())
-            .map_err(|_| Error::Protocol)?;
-        let response = timeout(Duration::from_secs(5), self.send(request))
-            .await
-            .map_err(|_| Error::Transport)??;
-        if matches!(response.status(), StatusCode::OK | StatusCode::UNAUTHORIZED) {
-            Ok(())
-        } else {
-            Err(Error::Protocol)
-        }
-    }
-
     pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
         self.connect_to(pane, session, None).await
     }

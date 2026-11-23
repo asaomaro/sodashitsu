@@ -26,3 +26,18 @@ events:
   - { ts: 2026-11-23T01:50:16Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T2, findings: 0 } }
   - { ts: 2026-11-23T01:53:37Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T3, mode: delegated } }
   - { ts: 2026-11-23T01:54:25Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T3, findings: 0 } }
+  - { ts: 2026-11-23T01:59:16Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-23T02:00:45Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-23T02:00:45Z, phase: coding, event: approved, metrics: { tasks_done: 4, unplanned_lookups: 0, task_checks: 3, task_check_findings: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-23T02:00:45Z, phase: test, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T02:06:11Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 9 } }
+  - { ts: 2026-11-23T02:06:43Z, phase: test, event: approved, metrics: { passed: 102, failed: 0 } }
+  - { ts: 2026-11-23T02:06:43Z, phase: review, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T02:08:56Z, phase: review, event: sent_back, metrics: { reason: bind_local_session_to_bootstrap_stream } }
+  - { ts: 2026-11-23T02:08:56Z, phase: test, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-23T02:08:56Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-23T02:08:57Z, phase: coding, event: start }
+  - { ts: 2026-11-23T02:12:42Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T2, mode: delegated } }
+  - { ts: 2026-11-23T02:13:26Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T2, findings: 0 } }
+  - { ts: 2026-11-23T02:13:26Z, phase: coding, event: approved, metrics: { tasks_done: 4, task_checks: 3, task_check_findings: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-23T02:13:26Z, phase: test, event: start, metrics: { marks: 4 } }

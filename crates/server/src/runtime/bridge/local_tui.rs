@@ -1,9 +1,10 @@
 //! Same-owner terminal access to the existing management router.
 use super::{
     super::{Error, Result, Shared, http, lifecycle::Status, transport},
-    endpoint::{Located, Published},
+    endpoint::{Located, Published, RootSnapshot},
+    peer,
 };
-use crate::auth::{Command, Reply, Secret};
+use crate::auth::Secret;
 use sodashitsu_management_client::{local_tui::LocalSocket, loopback};
 use sodashitsu_protocol::local_tui::{
     ACCEPTED, BOOTSTRAP_HEADER_BYTES, Bootstrap, Operation, REQUEST_BYTES, Request, Scope,
@@ -18,14 +19,20 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
     sync::{OwnedSemaphorePermit, Semaphore},
-    time::{Instant, timeout, timeout_at},
+    time::timeout,
 };
 use uuid::Uuid;
 
 const CONNECTIONS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(5);
 
-pub(in crate::runtime) async fn attach(state_dir: PathBuf) -> Result<(TerminalEndpoint, Secret)> {
+pub struct Session {
+    pub endpoint: TerminalEndpoint,
+    pub credential: Secret,
+    _lease: UnixStream,
+}
+
+pub(in crate::runtime) async fn attach(state_dir: PathBuf) -> Result<Session> {
     let located = Located::read(state_dir).await?;
     let socket = LocalSocket::new(
         Scope {
@@ -60,7 +67,11 @@ pub(in crate::runtime) async fn attach(state_dir: PathBuf) -> Result<(TerminalEn
         .write_u8(ACCEPTED)
         .await
         .map_err(|_| Error::Unavailable)?;
-    Ok((endpoint, session))
+    Ok(Session {
+        endpoint,
+        credential: session,
+        _lease: stream,
+    })
 }
 
 pub(in crate::runtime) struct Endpoint {
@@ -68,6 +79,7 @@ pub(in crate::runtime) struct Endpoint {
     address: SocketAddr,
     published: Arc<Published>,
     slots: Arc<Semaphore>,
+    leases: Arc<Semaphore>,
 }
 
 pub(super) fn bind(instance: Uuid, shared: &Shared) -> Result<Option<(UnixListener, SocketAddr)>> {
@@ -94,6 +106,7 @@ impl Endpoint {
             address: binding.1,
             published,
             slots: Arc::new(Semaphore::new(CONNECTIONS)),
+            leases: Arc::new(Semaphore::new(CONNECTIONS)),
         }
     }
 }
@@ -102,6 +115,7 @@ pub(in crate::runtime) struct Accepted {
     stream: UnixStream,
     address: SocketAddr,
     published: Arc<Published>,
+    leases: Arc<Semaphore>,
     permits: (OwnedSemaphorePermit, OwnedSemaphorePermit),
 }
 
@@ -127,6 +141,7 @@ pub(in crate::runtime) async fn accept(
         stream,
         address: endpoint.address,
         published: endpoint.published.clone(),
+        leases: endpoint.leases.clone(),
         permits: (local, global),
     }))
 }
@@ -137,7 +152,7 @@ impl Accepted {
         if shared.clients.status() != Status::Running {
             return Err(Error::Closed);
         }
-        let operation = tokio::select! {
+        let (operation, root) = tokio::select! {
             biased;
             _ = status.changed() => return Err(Error::Closed),
             outcome = timeout(DEADLINE, self.read_request()) => outcome.map_err(|_| Error::Unavailable)??,
@@ -146,7 +161,7 @@ impl Accepted {
             return Err(Error::Closed);
         }
         match operation {
-            Operation::IssueSession => self.issue_session(&shared).await,
+            Operation::IssueSession => self.issue_session(&shared, root).await,
             Operation::Http => {
                 timeout(DEADLINE, self.stream.write_u8(ACCEPTED))
                     .await
@@ -160,7 +175,7 @@ impl Accepted {
         }
     }
 
-    async fn read_request(&mut self) -> Result<Operation> {
+    async fn read_request(&mut self) -> Result<(Operation, RootSnapshot)> {
         let uid = self
             .stream
             .peer_cred()
@@ -184,41 +199,47 @@ impl Accepted {
         if uid != root.uid || request.scope != scope {
             return Err(Error::Unauthorized);
         }
-        Ok(request.operation)
+        Ok((request.operation, root))
     }
 
-    async fn issue_session(&mut self, shared: &Shared) -> Result<()> {
+    async fn issue_session(mut self, shared: &Shared, root: RootSnapshot) -> Result<()> {
+        let _lease_slot = self
+            .leases
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Busy)?;
+        let instance = self.published.record().instance();
+        let (peer, _lifetime) = peer::authenticate(&self.stream, &root, instance, instance)?;
         let generation = shared
             .auth
             .credential_version()
             .ok_or(Error::Unauthorized)?;
-        let deadline = Instant::now() + DEADLINE;
-        let mut issue = shared
+        let mut invalidated = shared.auth.memo_invalidations();
+        let mut status = shared.clients.subscribe();
+        let grant = shared
             .auth
-            .submit(Command::IssueSession {
-                expected_version: Some(generation),
-            })
-            .map_err(|_| Error::Unavailable)?;
-        let (reply, timely) = match issue
-            .wait_until(deadline)
-            .await
-            .map_err(|_| Error::Persistence)?
-        {
-            Some(reply) => (reply, true),
-            None => (issue.wait().await.map_err(|_| Error::Persistence)?, false),
+            .issue_local_terminal(&peer, generation)
+            .map_err(|_| Error::Unauthorized)?;
+        let session = grant.secret();
+        let ended = async {
+            tokio::select! {
+                _ = status.wait_for(|current| *current != Status::Running) => {},
+                _ = invalidated.wait_for(|()| !shared.auth.verify_session(Some(session))) => {},
+            }
         };
-        let Reply::Session { session_id } = reply else {
-            return Err(Error::Internal);
-        };
-        let delivered = timely
-            && shared.clients.status() == Status::Running
-            && shared.auth.credential_version() == Some(generation)
-            && matches!(
-                timeout_at(deadline, self.transfer(&session_id)).await,
-                Ok(Ok(()))
-            );
-        if !delivered {
-            revoke_unreceived(shared, session_id).await?;
+        tokio::pin!(ended);
+        tokio::select! {
+            biased;
+            _ = &mut ended => return Ok(()),
+            result = timeout(DEADLINE, self.transfer(session)) =>
+                result.map_err(|_| Error::Unavailable)??,
+        }
+        // Idle ownership must not occupy the admitted HTTP/WS budget.
+        drop(self.permits);
+        tokio::select! {
+            biased;
+            _ = &mut ended => {},
+            _ = self.stream.read_u8() => {},
         }
         Ok(())
     }
@@ -247,19 +268,3 @@ impl Accepted {
 
 #[cfg(test)]
 mod tests;
-
-async fn revoke_unreceived(shared: &Shared, session: Secret) -> Result<()> {
-    let mut operation = loop {
-        match shared.auth.submit(Command::Logout {
-            session_id: session.clone(),
-        }) {
-            Ok(operation) => break operation,
-            Err(crate::auth::Error::Busy) => tokio::time::sleep(Duration::from_millis(1)).await,
-            Err(_) => return Err(Error::ShutdownIncomplete),
-        }
-    };
-    match operation.wait().await {
-        Ok(Reply::Unit) => Ok(()),
-        _ => Err(Error::ShutdownIncomplete),
-    }
-}

@@ -286,13 +286,13 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         eprintln!("terminal viewer runtime unavailable");
         return ExitCode::from(1);
     };
-    let (endpoint, session, local) = match source {
-        Source::Url(endpoint, session) => (endpoint, session, false),
+    let (endpoint, session, _local) = match source {
+        Source::Url(endpoint, session) => (endpoint, session, None),
         Source::Local(directory) => {
             match runtime.block_on(sodashitsu_server::runtime::local_terminal_session(
                 directory,
             )) {
-                Ok((endpoint, session)) => (endpoint, session, true),
+                Ok(local) => (local.endpoint, local.credential.clone(), Some(local)),
                 Err(error) => {
                     eprintln!("local terminal connection failed: {error}");
                     return ExitCode::from(if error == Error::Unauthorized { 3 } else { 1 });
@@ -301,16 +301,11 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         }
     };
     match runtime.block_on(async {
-        let outcome = if tab {
+        if tab {
             view::run_tab(&endpoint, id, session.expose(), interactive).await
         } else {
             view::run(&endpoint, id, session.expose(), interactive).await
-        };
-        if local {
-            // A stopped daemon may already have closed the private endpoint.
-            let _ = endpoint.logout_local(session.expose()).await;
         }
-        outcome
     }) {
         Ok(reason) => {
             eprintln!("{reason}");

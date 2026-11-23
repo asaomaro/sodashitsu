@@ -217,6 +217,10 @@ impl AuthService {
         if !state.loaded || state.blocked() {
             return false;
         }
+        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        if state.local_terminal_sessions.contains_key(&hash) {
+            return true;
+        }
         let Some(memo) = state.memo.get(&hash) else {
             return false;
         };
@@ -274,6 +278,10 @@ impl AuthService {
         owners
             .iter()
             .all(|owner| {
+                #[cfg(target_os = "linux")]
+                if state.local_terminal_sessions.contains_key(*owner) {
+                    return true;
+                }
                 #[cfg(target_os = "linux")]
                 if state
                     .bridges
@@ -375,3 +383,5 @@ mod worker_join_tests {
 
 #[cfg(all(feature = "runtime", target_os = "linux"))]
 mod bridge;
+#[cfg(all(feature = "runtime", target_os = "linux"))]
+mod local_terminal;

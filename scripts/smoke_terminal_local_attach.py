@@ -87,7 +87,7 @@ def active_without_tcp(soda, root, display, first, second):
             start = start_probe(terminal)
             terminal.until(OPEN, start)
             focused(terminal, left, projects, start)
-            fixture.until(lambda: session_count(state) == baseline + 1)
+            assert session_count(state) == baseline
             assert session_count(second_state) == guest_baseline
             os.write(terminal.fd, b"local-left")
             delivered(projects[left], b"local-left")
@@ -105,7 +105,7 @@ def active_without_tcp(soda, root, display, first, second):
             restored(terminal, start, attrs, 0, owned=True)
         fixture.until(lambda: session_count(state) == baseline)
         assert session_count(second_state) == guest_baseline
-    print("ok private local TUI drew, typed, switched and pasted the PNG without TCP and revoked its own session", flush=True)
+    print("ok private local TUI drew, typed, switched and pasted the PNG without TCP or a persisted grant", flush=True)
 
     copied = root / "copied-state"
     copied.mkdir(mode=0o700)
@@ -132,6 +132,27 @@ def active_without_tcp(soda, root, display, first, second):
     return other_tab
 
 
+def exit_with_paused_server(soda, root, first):
+    process, state, _, _, _, (tab, _, projects) = first
+    baseline = session_count(state)
+    pane = root / "paused-server.pid"
+    with outer(soda, str(state), tab, None, pane, selector="--tab", source=SOURCE,
+               interactive=True, dimensions=DIMENSIONS) as (terminal, attrs):
+        start = start_probe(terminal)
+        terminal.until(OPEN, start)
+        for project in projects.values():
+            terminal.until(project.name.upper().encode(), start)
+        os.kill(process.pid, signal.SIGSTOP)
+        try:
+            os.write(terminal.fd, QUIT)
+            restored(terminal, start, attrs, 0, owned=True)
+        finally:
+            os.kill(process.pid, signal.SIGCONT)
+    current = session_count(state)
+    assert current == baseline, f"local terminal grant was persisted: baseline={baseline}, after exit={current}"
+    print("ok a clean exit with a paused server did not leave a durable grant", flush=True)
+
+
 def active(soda):
     fixture.binary = soda
     with tempfile.TemporaryDirectory(prefix="soda-local-tui-") as directory, ExitStack() as stack:
@@ -148,6 +169,7 @@ def active(soda):
         print("ok the redirected CLI rejected before allocating a session", flush=True)
 
         other_tab = active_without_tcp(soda, root, display, first, second)
+        exit_with_paused_server(soda, root, first)
         process, state, *_ = second
         process.terminate()
         assert process.wait(timeout=12) == 0

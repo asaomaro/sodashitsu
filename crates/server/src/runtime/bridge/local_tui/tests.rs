@@ -1,5 +1,8 @@
 use super::*;
-use crate::runtime::{auth_command, bridge::endpoint::Located, http::AgentHttpFixture};
+use crate::{
+    auth::Command,
+    runtime::{auth_command, bridge::endpoint::Located, http::AgentHttpFixture},
+};
 use sodashitsu_protocol::local_tui::BOOTSTRAP_HEADER_BYTES;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::header};
 
@@ -80,7 +83,6 @@ async fn private_local_tui_matches_the_actual_root_and_reuses_session_revocation
     let (address, session) = bootstrap(&mut control).await;
     assert_eq!(address, fixture.server.address());
     control.write_u8(ACCEPTED).await.unwrap();
-    assert!(timeout(DEADLINE, control.read_u8()).await.unwrap().is_err());
 
     let get_session = async |expected: &[u8]| {
         let mut connection = http_stream(scope).await;
@@ -109,7 +111,27 @@ async fn private_local_tui_matches_the_actual_root_and_reuses_session_revocation
     auth_command(&fixture.server.shared.auth, Command::ResetToken)
         .await
         .unwrap();
+    assert!(timeout(DEADLINE, control.read_u8()).await.unwrap().is_err());
     get_session(b"HTTP/1.1 401").await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn private_local_tui_revokes_an_acknowledged_grant_on_socket_close() {
+    let fixture = AgentHttpFixture::new().await;
+    let scope = scope(&fixture).await;
+    let before = std::fs::read(fixture.config.state_dir.join("auth.json")).unwrap();
+    let mut stream = request(scope, scope, Operation::IssueSession).await;
+    let (_, session) = bootstrap(&mut stream).await;
+    stream.write_u8(ACCEPTED).await.unwrap();
+    assert!(fixture.server.shared.auth.verify_session(Some(&session)));
+    stream.shutdown().await.unwrap();
+    assert!(timeout(DEADLINE, stream.read_u8()).await.unwrap().is_err());
+    assert!(!fixture.server.shared.auth.verify_session(Some(&session)));
+    assert_eq!(
+        std::fs::read(fixture.config.state_dir.join("auth.json")).unwrap(),
+        before
+    );
     fixture.finish().await;
 }
 
@@ -127,18 +149,39 @@ async fn private_local_tui_revokes_a_reply_without_receipt() {
 }
 
 #[tokio::test]
+async fn private_local_tui_bounds_held_grants_independently_of_http() {
+    let fixture = AgentHttpFixture::new().await;
+    let scope = scope(&fixture).await;
+    let mut leases = Vec::new();
+    for _ in 0..CONNECTIONS {
+        let mut lease = request(scope, scope, Operation::IssueSession).await;
+        let (_, secret) = bootstrap(&mut lease).await;
+        lease.write_u8(ACCEPTED).await.unwrap();
+        leases.push((lease, secret));
+    }
+    let mut excess = request(scope, scope, Operation::IssueSession).await;
+    assert!(timeout(DEADLINE, excess.read_u8()).await.unwrap().is_err());
+    let http_connection = http_stream(scope).await;
+    let (mut lease, old) = leases.pop().unwrap();
+    lease.shutdown().await.unwrap();
+    assert!(timeout(DEADLINE, lease.read_u8()).await.unwrap().is_err());
+    assert!(!fixture.server.shared.auth.verify_session(Some(&old)));
+    let mut next = request(scope, scope, Operation::IssueSession).await;
+    let (_, new) = bootstrap(&mut next).await;
+    assert!(fixture.server.shared.auth.verify_session(Some(&new)));
+    drop(http_connection);
+    drop(next);
+    drop(leases);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn private_local_tui_retains_its_slot_after_websocket_upgrade() {
     let fixture = AgentHttpFixture::new().await;
     let scope = scope(&fixture).await;
     let mut bootstrap_stream = request(scope, scope, Operation::IssueSession).await;
     let (address, session) = bootstrap(&mut bootstrap_stream).await;
     bootstrap_stream.write_u8(ACCEPTED).await.unwrap();
-    assert!(
-        timeout(DEADLINE, bootstrap_stream.read_u8())
-            .await
-            .unwrap()
-            .is_err()
-    );
 
     let mut upgrade = format!("ws://{address}/api/v1/ws")
         .into_client_request()
@@ -184,4 +227,10 @@ async fn private_local_tui_retains_its_slot_after_websocket_upgrade() {
     drop(socket);
     drop(open);
     fixture.finish().await;
+    assert!(
+        timeout(DEADLINE, bootstrap_stream.read_u8())
+            .await
+            .unwrap()
+            .is_err()
+    );
 }

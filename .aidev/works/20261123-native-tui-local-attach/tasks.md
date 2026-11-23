@@ -9,10 +9,10 @@
       版、操作、UUID、root、数値ループバック、資格情報の長さと解析境界を照合する。
 
 - [x] T2 · 稼働サーバーがローカル接続の所有と失効を扱う。
-      対象: `crates/server/src/runtime/bridge/`、`runtime/transport.rs`、既存認証worker。
+      対象: `crates/server/src/runtime/bridge/`、`runtime/transport.rs`、`crates/server/src/auth/state/local_terminal.rs`。
       依存: T1
       AC: AC1, AC2, AC3
-      UIDと同一rootを確かめ、既存セッション発行と通常HTTP/WSを使う。停止・期限・発行済み応答不能・接続枠を試験する。
+      UIDと同一rootを確かめ、メモリー内の発行と通常HTTP/WSを使う。停止・期限・発行済み応答不能・受領後の切断・接続枠を試験する。
 
 - [x] T3 · CLIとTUIの実接続を同じサーバーへ束縛する。
       対象: `crates/server/src/bin/soda.rs`、`crates/tui/src/connection.rs` と `connection/`、`crates/management-client/src/loopback.rs`。
