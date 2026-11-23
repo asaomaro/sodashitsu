@@ -39,8 +39,16 @@ export interface Begin {
   metadata: { title: string; cwd_uri: string | null; progress: readonly ['normal' | 'error' | 'indeterminate' | 'paused', number | null] | null };
 }
 export interface Exit { code: number | null; signal: number | null; leader_reaped: boolean; io_drained: boolean; timed_out: boolean; group_signal_error: boolean }
-export interface Commit { event: 'terminal_commit'; pane_id: UUID; run_id: UUID; sequence: string; exit: Exit | null; error: string | null }
-export interface Snapshot { readonly header: Begin; readonly rows: ReadonlyMap<string, Row>; readonly exit: Exit | null; readonly error: string | null; readonly reset: boolean }
+export interface InlineImage { readonly id: string; readonly cols: number; readonly rows: number; readonly data: string }
+export interface InlineImageSpan {
+  readonly image: string; readonly column: number; readonly length: number; readonly x: number; readonly y: number;
+}
+export interface InlineGraphics {
+  readonly assets: ReadonlyMap<string, InlineImage>;
+  readonly rows: ReadonlyMap<string, readonly InlineImageSpan[]>;
+}
+export interface Commit { event: 'terminal_commit'; pane_id: UUID; run_id: UUID; sequence: string; exit: Exit | null; error: string | null; graphics?: InlineGraphics }
+export interface Snapshot { readonly header: Begin; readonly rows: ReadonlyMap<string, Row>; readonly exit: Exit | null; readonly error: string | null; readonly reset: boolean; readonly graphics?: InlineGraphics }
 export type Packet = { event: 'welcome'; connection_id: UUID }
   | { event: 'state_changed'; state: Document }
   | Begin | { event: 'terminal_rows'; pane_id: UUID; run_id: UUID; sequence: string; rows: unknown[] }
@@ -148,6 +156,53 @@ export function exitReport(value: unknown): Exit {
   for(const name of ['leader_reaped','io_drained','timed_out','group_signal_error'])boolean(o[name]);
   return o as unknown as Exit;
 }
+const imageCells = 1024;
+const imageCount = 8;
+const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function inlineGraphics(value: unknown): InlineGraphics {
+  const input = object(value, ['assets', 'rows']);
+  const assets = new Map<string, InlineImage>();
+  for (const value of array(input.assets, imageCount)) {
+    const asset = object(value, ['id', 'cols', 'rows', 'data']);
+    const id = sequence(asset.id);
+    const cols = integer(asset.cols, 1, imageCells);
+    const rows = integer(asset.rows, 1, imageCells);
+    const data = text(asset.data, 64_000);
+    const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+    const lastBits = base64Alphabet.indexOf(data[data.length - padding - 1] ?? '');
+    if (assets.has(id) || cols * rows > imageCells || data.length % 4 ||
+        !data.startsWith('iVBORw0KGgo') || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) ||
+        padding > 0 && (lastBits & (padding === 2 ? 15 : 3)) !== 0) fail();
+    assets.set(id, { id, cols, rows, data });
+  }
+  const rows = new Map<string, readonly InlineImageSpan[]>();
+  const referenced = new Set<string>();
+  let remaining = imageCount * imageCells;
+  for (const value of array(input.rows, remaining)) {
+    const row = object(value, ['key', 'spans']);
+    const key = text(row.key, 64);
+    if (!key || rows.has(key)) fail();
+    let end = 0;
+    const spans: InlineImageSpan[] = [];
+    for (const value of array(row.spans, remaining)) {
+      const span = object(value, ['image', 'column', 'length', 'x', 'y']);
+      const image = sequence(span.image);
+      const asset = assets.get(image) ?? fail();
+      const column = integer(span.column, end, 8191);
+      const length = integer(span.length, 1, remaining);
+      const x = integer(span.x, 0, asset.cols - length);
+      const y = integer(span.y, 0, asset.rows - 1);
+      remaining -= length;
+      end = column + length;
+      referenced.add(image);
+      spans.push({ image, column, length, x, y });
+    }
+    if (!spans.length) fail();
+    rows.set(key, spans);
+  }
+  if (!rows.size || referenced.size !== assets.size) fail();
+  return { assets, rows };
+}
 function errorCode(value: unknown): string {const code=text(value,64);if(!/^[a-z_]+$/.test(code))fail();return code;}
 /** Validate bytes/depth before JSON.parse so nested unknown input cannot grow arbitrarily. */
 export function parseJSON(raw: string, maximum=DOCUMENT): unknown {
@@ -179,10 +234,13 @@ export function packetValue(value: unknown, wireBytes: number): Packet {
   if(candidate.event==='state_changed'){const o=object(candidate,['event','state']);return {event:'state_changed',state:document(o.state)};}
   if(wireBytes>FRAME)fail();
   if(candidate.event==='terminal_begin')return begin(candidate);
-  const o=object(candidate,candidate.event==='terminal_rows'?['event','pane_id','run_id','sequence','rows']:['event','pane_id','run_id','sequence','exit','error']);
+  const o=object(candidate,candidate.event==='terminal_rows'?['event','pane_id','run_id','sequence','rows']:['event','pane_id','run_id','sequence','exit','error',...(candidate.graphics===undefined?[]:['graphics'])]);
   uuid(o.pane_id);uuid(o.run_id);sequence(o.sequence);
   if(o.event==='terminal_rows'){array(o.rows,18192);return o as unknown as Packet;}
-  if(o.event==='terminal_commit'){nullable(o.exit,exitReport);nullable(o.error,errorCode);return o as unknown as Packet;}
+  if(o.event==='terminal_commit'){
+    nullable(o.exit,exitReport);nullable(o.error,errorCode);
+    return (o.graphics===undefined?o:{...o,graphics:inlineGraphics(o.graphics)}) as unknown as Packet;
+  }
   return fail();
 }
 /** Decodes native column slices without storing another array of cell strings. */
@@ -245,7 +303,13 @@ export class TerminalModel {
     }
     const next=new Map<string,Row>();
     for(const key of pending.needed){const item=pending.fresh.get(key)??(!this.initial?this.current?.rows.get(key):undefined);if(!item) return fail();if(item.cells.length!==pending.header.cols)fail();next.set(key,item);}
-    const snapshot:Snapshot={header:pending.header,rows:next,exit:event.exit,error:event.error,reset:this.initial};
+    if (event.graphics) {
+      for (const [key, spans] of event.graphics.rows) {
+        if (!next.has(key) || spans.some(span => span.column + span.length > pending.header.cols)) fail();
+      }
+    }
+    const snapshot:Snapshot={header:pending.header,rows:next,exit:event.exit,error:event.error,reset:this.initial,
+      ...(event.graphics ? { graphics: event.graphics } : {})};
     this.retained=JSON.stringify(pending.header).length*2;for(const item of next.values())this.retained+=retainedRow(item);
     this.current=snapshot;this.pending=null;this.initial=false;return snapshot;
   }

@@ -77,6 +77,57 @@ describe('current domain',()=>{
     const duplicate=domain();duplicate.snapshot.groups=[{id:P,label:'',collapsed:false}];expect(()=>document(duplicate)).toThrow(ProtocolError);
   });
 });
+describe('optional graphics in the current terminal commit', () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4byzwHwAFuQJC7TDWsgAAAABJRU5ErkJggg==';
+  const graphics = {
+    assets: [{ id: '1', cols: 2, rows: 1, data: png }],
+    rows: [{ key: 'normal', spans: [{ image: '1', column: 0, length: 2, x: 0, y: 0 }] }],
+  };
+
+  it('commits assets alongside matching rows and removes a decoration-free update', () => {
+    const m = model();
+    apply(m, header()); apply(m, rows());
+    expect(m.current).toBeNull();
+    const visible = apply(m, { ...commit(), graphics })!;
+    expect(visible.graphics?.assets.get('1')?.data).toBe(png);
+    expect(visible.graphics?.rows.get('normal')).toEqual(graphics.rows[0]!.spans);
+    apply(m, header('2', '1'));
+    const text = apply(m, commit('2'))!;
+    expect(text.rows).toEqual(visible.rows);
+    expect(text.graphics).toBeUndefined();
+    m.expect(P, P);
+    expect(() => apply(m, { ...commit(), graphics })).toThrow(ProtocolError);
+  });
+
+  it.each([
+    ['column beyond the announced grid', { column: 1 }],
+    ['source beyond the declared image', { x: 1 }],
+    ['unannounced asset', { image: '2' }],
+  ])('rejects %s', (_case, patch) => {
+    const m = model();
+    apply(m, header()); apply(m, rows());
+    const altered = structuredClone(graphics);
+    Object.assign(altered.rows[0]!.spans[0]!, patch);
+    expect(() => apply(m, { ...commit(), graphics: altered })).toThrow(ProtocolError);
+    expect(m.current).toBeNull();
+  });
+
+  it('rejects a retired row, a repeated id, overlapping spans and a noncanonical payload', () => {
+    for (const change of [
+      (value: typeof graphics) => { value.rows[0]!.key = 'retired'; },
+      (value: typeof graphics) => { value.assets.push(value.assets[0]!); },
+      (value: typeof graphics) => { value.rows[0]!.spans.push(value.rows[0]!.spans[0]!); },
+      (value: typeof graphics) => { value.assets[0]!.data = png.replace(/g==$/, 'h=='); },
+    ]) {
+      const m = model();
+      apply(m, header()); apply(m, rows());
+      const altered = structuredClone(graphics);
+      change(altered);
+      expect(() => apply(m, { ...commit(), graphics: altered })).toThrow(ProtocolError);
+      expect(m.current).toBeNull();
+    }
+  });
+});
 it('accounts for pending and retained row payloads and releases them on clear or a new run',()=>{
  const m=model();expect(m.retainedBytes).toBe(0);
  apply(m,header());const begin=m.retainedBytes;expect(begin).toBeGreaterThan(0);

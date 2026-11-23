@@ -21,6 +21,9 @@ use std::{
     },
 };
 
+mod images;
+pub use images::RenderGraphics;
+
 pub const PANE_BYTES: usize = 16 * 1024 * 1024;
 
 // Cell edits can leave only one half of a wide glyph in the native grid.
@@ -40,11 +43,15 @@ fn incomplete_wide(buffer: BufferView<'_>, line: i32, column: usize, width: u8) 
 }
 
 pub const SERVER_BYTES: usize = 128 * 1024 * 1024;
+const GRAPHICS_BYTES: usize = 8 * 1024 * 1024;
 
 /// Budget covers copied row payload and owned row structs, not allocator RSS.
 /// All snapshots share the row charge until the last Arc is dropped.
 #[derive(Clone, Debug)]
-pub struct RenderBudget(Arc<Budget>);
+pub struct RenderBudget {
+    rows: Arc<Budget>,
+    graphics: Arc<Budget>,
+}
 #[derive(Debug)]
 struct Budget {
     maximum: usize,
@@ -57,19 +64,27 @@ impl Default for RenderBudget {
 }
 impl RenderBudget {
     pub fn new(maximum: usize) -> Self {
-        Self(Arc::new(Budget {
-            maximum,
-            used: AtomicUsize::new(0),
-        }))
+        Self {
+            rows: Budget::new(maximum),
+            graphics: Budget::new(GRAPHICS_BYTES),
+        }
     }
     pub fn used(&self) -> usize {
-        self.0.used.load(Ordering::Relaxed)
+        self.rows.used.load(Ordering::Relaxed)
     }
-    fn reserve(&self, bytes: usize) -> Result<Charge, Error> {
-        self.0
-            .used
+}
+impl Budget {
+    fn new(maximum: usize) -> Arc<Self> {
+        Arc::new(Self {
+            maximum,
+            used: AtomicUsize::new(0),
+        })
+    }
+
+    fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Charge, Error> {
+        self.used
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-                n.checked_add(bytes).filter(|n| *n <= self.0.maximum)
+                n.checked_add(bytes).filter(|n| *n <= self.maximum)
             })
             .map_err(|_| Error::ObservationBudget)?;
         Ok(Charge {
@@ -80,12 +95,12 @@ impl RenderBudget {
 }
 #[derive(Debug)]
 struct Charge {
-    budget: RenderBudget,
+    budget: Arc<Budget>,
     bytes: usize,
 }
 impl Drop for Charge {
     fn drop(&mut self) {
-        self.budget.0.used.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.budget.used.fetch_sub(self.bytes, Ordering::Relaxed);
     }
 }
 
@@ -197,6 +212,8 @@ pub struct RenderRow {
     pub cells: Vec<u16>,
     pub styles: Vec<StyleSpan>,
     pub wrapped: bool,
+    #[serde(skip)]
+    graphics: Option<Box<images::GraphicsRow>>,
     #[serde(skip)]
     charge: Charge,
 }
@@ -419,8 +436,9 @@ impl RenderCache {
             cached.clear();
         }
         let mut used = 0;
-        let normal = self.buffer(view.normal(), &mut cached, &mut used)?;
-        let alternate = self.buffer(view.alternate(), &mut cached, &mut used)?;
+        let has_images = term.has_inline_images();
+        let normal = self.buffer(view.normal(), &mut cached, &mut used, has_images)?;
+        let alternate = self.buffer(view.alternate(), &mut cached, &mut used, has_images)?;
         cached.retain(|_, row| row.generation == self.generation);
         if cached.capacity() > cached.len() * 4 {
             cached.shrink_to_fit();
@@ -489,6 +507,7 @@ impl RenderCache {
         buffer: BufferView<'_>,
         cached: &mut FxHashMap<RowStamp, CachedRow>,
         used: &mut usize,
+        has_images: bool,
     ) -> Result<RenderBuffer, Error> {
         let mut lines = Vec::with_capacity(buffer.line_range().len());
         for y in buffer.line_range() {
@@ -501,6 +520,7 @@ impl RenderCache {
                         y,
                         stamp,
                         self.maximum.saturating_sub(*used),
+                        has_images,
                     )?),
                     generation: self.generation,
                 }),
@@ -526,6 +546,7 @@ impl RenderCache {
         y: i32,
         stamp: RowStamp,
         remaining: usize,
+        has_images: bool,
     ) -> Result<RenderRow, Error> {
         // First measure without allocating per-cell strings or duplicating a shared hyperlink.
         let mut text_bytes = 0usize;
@@ -566,7 +587,7 @@ impl RenderCache {
         if bytes > remaining {
             return Err(Error::ObservationBudget);
         }
-        let charge = self.budget.reserve(bytes)?;
+        let charge = self.budget.rows.reserve(bytes)?;
         let mut text = String::with_capacity(text_bytes);
         let mut cells = Vec::with_capacity(buffer.columns());
         let mut styles = Vec::with_capacity(spans);
@@ -601,6 +622,11 @@ impl RenderCache {
             cells,
             styles,
             wrapped: buffer.wrapped(y).unwrap_or(false),
+            graphics: if has_images {
+                images::GraphicsRow::capture(buffer, y, &self.budget.graphics)
+            } else {
+                None
+            },
             charge,
         })
     }

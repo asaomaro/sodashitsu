@@ -182,6 +182,29 @@ fn capture(
 }
 
 #[test]
+fn native_commit_ignores_optional_graphics_and_paints_text() {
+    let (mut terminal, mut cache) = fixture();
+    terminal.feed(b"VISIBLE").unwrap();
+    let [begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    commit["graphics"] = json!({"assets": [], "rows": []});
+    let mut viewer = Projection::new(OWNER);
+    send(&mut viewer, &begin).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    let result = send(&mut viewer, &commit).unwrap().unwrap();
+    let output = paint(
+        result,
+        Size {
+            columns: 8,
+            rows: 5,
+        },
+        "server",
+        CursorMode::Terminal,
+    )
+    .unwrap();
+    assert!(output.contains("VISIBLE"));
+}
+
+#[test]
 fn commits_current_producer_rows_and_reuses_only_referenced_delta_rows() {
     let (mut terminal, mut cache) = fixture();
     terminal.feed("日本語".as_bytes()).unwrap();

@@ -12,7 +12,7 @@ use futures_util::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sodashitsu_protocol::MANAGEMENT_REQUESTS_PER_SECOND;
-use sodashitsu_terminal::render::RenderBuffer;
+use sodashitsu_terminal::render::{RenderBuffer, RenderGraphics, RenderSnapshot};
 use std::{
     collections::{HashSet, VecDeque},
     io::Write,
@@ -395,6 +395,8 @@ impl Method {
 struct Subscribe {
     pane_id: Uuid,
     run_id: Uuid,
+    #[serde(default)]
+    inline_images: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -434,6 +436,7 @@ struct Subscription {
     pane: Uuid,
     run: Uuid,
     receiver: Receiver,
+    inline_images: bool,
     last: Option<Arc<Observation>>,
     in_flight: bool,
     ack_deadline: Instant,
@@ -831,17 +834,41 @@ async fn display(
         }
         send(socket, shared, lease, Message::Text(page.into())).await?;
     }
-    let commit = encode(
+    let commit = finish_display(
+        view,
         &json!({"event":"terminal_commit","pane_id":sub.pane,"run_id":sub.run,"sequence":sequence,"exit":current.exit,"error":current.error}),
-        FRAME_BYTES,
+        sent,
+        sub.inline_images,
     )?;
-    if sent
-        .checked_add(commit.len())
-        .is_none_or(|n| n > TRANSACTION_BYTES)
-    {
-        return Err(());
-    }
     send(socket, shared, lease, Message::Text(commit.into())).await
+}
+
+fn finish_display(
+    view: &RenderSnapshot,
+    commit: &serde_json::Value,
+    sent: usize,
+    inline_images: bool,
+) -> Result<String, ()> {
+    let remaining = FRAME_BYTES.min(TRANSACTION_BYTES.checked_sub(sent).ok_or(())?);
+    let text = encode(commit, remaining)?;
+    if inline_images && let Some(graphics) = view.graphics() {
+        #[derive(Serialize)]
+        struct GraphicsCommit<'a> {
+            #[serde(flatten)]
+            text: &'a serde_json::Value,
+            graphics: RenderGraphics<'a>,
+        }
+        if let Ok(image_commit) = encode(
+            &GraphicsCommit {
+                text: commit,
+                graphics,
+            },
+            remaining,
+        ) {
+            return Ok(image_commit);
+        }
+    }
+    Ok(text)
 }
 async fn transmit(
     socket: &mut WebSocket,
@@ -1871,10 +1898,16 @@ pub(super) async fn run(
                                                 Ok(receiver) => {
                                                     subscriptions
                                                         .retain(|sub| sub.pane != value.pane_id);
+                                                    #[cfg(target_os = "linux")]
+                                                    let inline_images = value.inline_images
+                                                        && shared.actor.is_none();
+                                                    #[cfg(not(target_os = "linux"))]
+                                                    let inline_images = value.inline_images;
                                                     let sub = Subscription {
                                                         pane: value.pane_id,
                                                         run: value.run_id,
                                                         receiver,
+                                                        inline_images,
                                                         last: None,
                                                         in_flight: false,
                                                         ack_deadline: Instant::now(),
@@ -1942,6 +1975,64 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sodashitsu_terminal::{
+        LiveConfig, LiveSession, QueryContext, ResponseRole, render::RenderCache,
+    };
+
+    #[test]
+    fn inline_png_commit_preserves_text_at_frame_and_transaction_limits() {
+        let mut terminal = LiveSession::new(
+            LiveConfig::default(),
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap();
+        terminal.feed(b"TEXT\x1b[1;1H\x1b]1337;File=inline=1;size=70;width=2;height=1;preserveAspectRatio=0:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4byzwHwAFuQJC7TDWsgAAAABJRU5ErkJggg==\x07").unwrap();
+        let mut cache = RenderCache::default();
+        let display = cache.capture(&terminal).unwrap();
+        let commit =
+            json!({"event": "terminal_commit", "sequence": "1", "exit": null, "error": null});
+        let text = finish_display(&display, &commit, 0, false).unwrap();
+        let remaining = TRANSACTION_BYTES - text.len();
+        assert_eq!(
+            finish_display(&display, &commit, remaining, true).unwrap(),
+            text
+        );
+        assert!(finish_display(&display, &commit, remaining + 1, true).is_err());
+        let full = finish_display(&display, &commit, 0, true).unwrap();
+        let mut full = serde_json::from_str::<serde_json::Value>(&full).unwrap();
+        let graphics = full.as_object_mut().unwrap().remove("graphics").unwrap();
+        assert_eq!(full, commit);
+        assert_eq!(graphics["assets"][0]["id"], "1");
+        assert_eq!(graphics["rows"][0]["key"], display.normal.lines[0].key);
+        assert_eq!(
+            graphics["rows"][0]["spans"],
+            json!([{"image":"1","column":0,"length":2,"x":0,"y":0}])
+        );
+        let near_limit = json!({"text": "X".repeat(FRAME_BYTES - 11)});
+        let near_limit_text = finish_display(&display, &near_limit, 0, false).unwrap();
+        assert_eq!(
+            finish_display(&display, &near_limit, 0, true).unwrap(),
+            near_limit_text
+        );
+
+        terminal.feed(b"Z").unwrap();
+        let updated = cache.capture(&terminal).unwrap();
+        assert_ne!(display.normal.lines[0].key, updated.normal.lines[0].key);
+        assert_eq!(display.normal.lines[1].key, updated.normal.lines[1].key);
+        let graphics = serde_json::to_value(updated.graphics().unwrap()).unwrap();
+        assert_eq!(
+            graphics["rows"][0]["spans"],
+            json!([{"image":"1","column":1,"length":1,"x":1,"y":0}])
+        );
+        assert!(
+            serde_json::to_value(&updated.normal.lines[0])
+                .unwrap()
+                .get("graphics")
+                .is_none()
+        );
+    }
+
     #[tokio::test]
     async fn one_unacknowledged_pane_blocks_display_only_and_ready_watches_rotate() {
         let mut senders = Vec::new();
@@ -1959,6 +2050,7 @@ mod tests {
                 pane: Uuid::from_u128(index + 1),
                 run: Uuid::from_u128(index + 10),
                 receiver,
+                inline_images: false,
                 last: Some(observation),
                 in_flight: false,
                 ack_deadline: Instant::now(),

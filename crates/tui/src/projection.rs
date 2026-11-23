@@ -393,6 +393,8 @@ struct Commit {
     exit: Option<Exit>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     error: Option<String>,
+    #[serde(default, rename = "graphics")]
+    _graphics: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize)]
