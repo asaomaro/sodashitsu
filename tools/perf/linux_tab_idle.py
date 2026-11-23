@@ -107,16 +107,22 @@ def direct_viewer(soda, url, tab, projects, cookie, pid_path, dimensions):
         yield terminal, attrs, baseline, None
 
 
+def snapshot_program():
+    original = r"\x1b[2J\x1b[H"
+    assert INNER.count(original) == 1
+    return INNER.replace(original, r"\x1b[2J\x1b[3J\x1b[H", 1)
+
+
 @contextmanager
-def observed_tab(binary, count, settings, *, paired=False, load=False, latency=False, layout_rpc=False):
-    if sum((load, latency, layout_rpc)) > 1 or (latency or layout_rpc) and not paired:
+def observed_tab(binary, count, settings, *, paired=False, load=False, latency=False, layout_rpc=False, snapshot=False):
+    if snapshot and not layout_rpc or sum((load, latency, layout_rpc)) > 1 or (latency or layout_rpc) and not paired:
         raise ValueError("the measurement needs its own paired terminal fixture")
     fixture.binary = str(binary)
     with tempfile.TemporaryDirectory(prefix="soda-rust-idle-") as directory, ExitStack() as stack:
         root = Path(directory)
         script = root / "inner"
         program = with_input_latency(INNER) if latency else with_load(INNER) if load else INNER
-        script.write_text(program)
+        script.write_text(snapshot_program() if snapshot else program)
         script.chmod(0o700)
         env = {"PATH": "/usr/bin:/bin", "HOME": directory, "TMPDIR": directory, "LANG": "C.UTF-8"}
         work = prepare_replay(root, env) if load else None
@@ -153,7 +159,7 @@ def observed_tab(binary, count, settings, *, paired=False, load=False, latency=F
             with keep_size_owner(setup) if paired else nullcontext():
                 if layout_rpc:
                     with management_link(url, login(url, token), roles, os.getpid(),
-                                         projects.values(), reference=False) as link:
+                                         projects.values(), reference=False, runs=targets) as link:
                         yield link
                 elif latency:
                     yield TypingTerminal(roles, terminal.fd, tuple(projects.values()))

@@ -18,7 +18,7 @@ import termios
 import time
 
 from linux_direct_viewer import verify_connections
-from linux_tab_idle import SIZE_OWNER_PING_SECONDS, calibration, isolate
+from linux_tab_idle import SIZE_OWNER_PING_SECONDS, calibration, isolate, snapshot_program
 from linux_rpc_wire import management_link, reference_cookie
 from node_reference_artifact import REFERENCE, identify
 from pty_load import LoadTerminal, prepare_replay, with_load
@@ -122,8 +122,8 @@ def assert_geometry(projects, dimensions):
 
 
 @contextmanager
-def observed_node_tab(binary, count, settings, *, source, paired=False, load=False, latency=False, layout_rpc=False):
-    if sum((load, latency, layout_rpc)) > 1 or (latency or layout_rpc) and not paired:
+def observed_node_tab(binary, count, settings, *, source, paired=False, load=False, latency=False, layout_rpc=False, snapshot=False):
+    if snapshot and not layout_rpc or sum((load, latency, layout_rpc)) > 1 or (latency or layout_rpc) and not paired:
         raise ValueError("the measurement needs its own paired terminal fixture")
     entry = source / "packages/server/dist/main.js"
     addon = (source / "packages/server/node_modules/node-pty/prebuilds/linux-x64/pty.node").resolve(strict=True)
@@ -136,7 +136,7 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
         state = root / "state"
         shell = root / "inner"
         program = with_input_latency(INNER) if latency else with_load(INNER) if load else INNER
-        shell.write_text(program)
+        shell.write_text(snapshot_program() if snapshot else program)
         shell.chmod(0o700)
         env = {"PATH": f"{binary.parent}:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": directory,
                "TMPDIR": directory, "XDG_CONFIG_HOME": str(root / "config"), "TERM": "xterm-256color"}

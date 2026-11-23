@@ -10,16 +10,20 @@ import subprocess
 
 from linux_node_idle import observed_node_tab
 from linux_tab_idle import (
-    ROOT, SIZE_OWNER_PING_SECONDS, artifact_digest, isolate, observed_tab, summarize, take_trial, utc_now,
+    ROOT, SIZE_OWNER_PING_SECONDS, artifact_digest, isolate, observed_tab, snapshot_program, summarize, take_trial, utc_now,
 )
 from linux_tab_load import load_input, take_load_trial
 from linux_tab_input_latency import OPERATION, WARMUP_KEYS, compare_input, take_input_group
 from linux_tab_rpc import INTERVAL_NS, OPERATION as RPC_OPERATION, WARMUP_REQUESTS, take_rpc_group
+from linux_tab_snapshot import (
+    INTERVAL_NS as SNAPSHOT_INTERVAL_NS, OPERATION as SNAPSHOT_OPERATION, WARMUP_SNAPSHOTS, take_snapshot_group,
+)
 from linux_tab_stability import QUICK_SECONDS, WORKLOAD, compare_stability
 from node_reference_artifact import REFERENCE, identify
 from protocol import validate
 
 SIDES = ("reference", "candidate")
+TIMINGS = {"input-latency": OPERATION, "layout-rpc": RPC_OPERATION, "terminal-snapshot": SNAPSHOT_OPERATION}
 FEATURES = {
     "view": "interactive local terminal tab",
     "webSocketConnections": ["terminal viewer", "terminal size controller"],
@@ -49,7 +53,7 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata, *, scenar
     for entry in trials:
         if entry["implementation"] != side or entry["panes"] != panes:
             continue
-        if scenario in ("input-latency", "layout-rpc"):
+        if scenario in TIMINGS:
             records.extend(entry["samples"])
             continue
         trial = dict(entry.get("collector", {}).get("trial", {}))
@@ -72,8 +76,8 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata, *, scenar
     }
     if scenario in ("load", "stability"):
         record["corpusSha256"] = settings["corpus"]["sha256"]
-    if scenario in ("input-latency", "layout-rpc"):
-        record.update(scenario="latency", operation=OPERATION if scenario == "input-latency" else RPC_OPERATION)
+    if scenario in TIMINGS:
+        record.update(scenario="latency", operation=TIMINGS[scenario])
     return record
 
 
@@ -156,6 +160,7 @@ def run(args):
     scenario = args.scenario
     timing_input = scenario == "input-latency"
     timing_rpc = scenario == "layout-rpc"
+    timing_snapshot = scenario == "terminal-snapshot"
     stability = scenario == "stability"
     replay_seconds = (QUICK_SECONDS if args.quick else settings["stability"]["seconds"]) if stability else None
     workload = load_input(settings, seconds=replay_seconds) if scenario in ("load", "stability") else None
@@ -177,6 +182,15 @@ def run(args):
                         operatorInputDuringSample=False, managementOperation=RPC_OPERATION)
         schedule = {"warmupRequests": WARMUP_REQUESTS, "measuredRequestsPerPaneCount": samples,
                     "minimumIntervalMs": INTERVAL_NS // 1_000_000, "operation": RPC_OPERATION}
+    elif timing_snapshot:
+        repetitions = 1
+        samples = 3 if args.quick else settings["latencySamples"]
+        features = dict(FEATURES, webSocketConnections=FEATURES["webSocketConnections"] + ["snapshot probe"],
+                        operatorInputDuringSample=False, managementOperation=SNAPSHOT_OPERATION,
+                        fixedSnapshotPane="first physical pane",
+                        snapshotFixtureSha256=sha256(snapshot_program().encode()).hexdigest())
+        schedule = {"warmupSnapshots": WARMUP_SNAPSHOTS, "measuredSnapshotsPerPaneCount": samples,
+                    "minimumIntervalMs": SNAPSHOT_INTERVAL_NS // 1_000_000, "operation": SNAPSHOT_OPERATION}
     elif workload:
         repetitions = 1 if args.quick else settings["load"]["repetitions"]
         features = dict(FEATURES, oneIdleShellPerPane=False, operatorInputDuringSample=False,
@@ -197,12 +211,17 @@ def run(args):
                           runtime="Node.js " + node_before["node"]["version"]),
         "candidate": dict(common, sourceCommit=args.commit, artifactSha256=rust_before, runtime=args.rust_runtime),
     }
-    if timing_input or timing_rpc:
+    if scenario in TIMINGS:
         metadata["reference"]["sizeController"] = "fixed pane.attach dimensions on the owner connection"
         metadata["candidate"]["sizeController"] = "fixed pane resize dimensions on the owner connection"
     if timing_rpc:
         metadata["reference"]["method"] = "client.hello"
         metadata["candidate"]["method"] = "state_read"
+    if timing_snapshot:
+        metadata["reference"]["method"] = "pane.subscribe"
+        metadata["candidate"]["method"] = "pane_subscribe"
+        for side in SIDES:
+            metadata[side]["snapshotObserverSha256"] = artifact_digest(ROOT / "web/scripts/observe-tui.mjs")
     record = {
         "schemaVersion": 1,
         "kind": "linux-paired-" + scenario,
@@ -215,9 +234,9 @@ def run(args):
     }
     observe = {
         "reference": partial(observed_node_tab, source=source, paired=True, load=bool(workload),
-                             latency=timing_input, layout_rpc=timing_rpc),
+                             latency=timing_input, layout_rpc=timing_rpc or timing_snapshot, snapshot=timing_snapshot),
         "candidate": partial(observed_tab, paired=True, load=bool(workload),
-                             latency=timing_input, layout_rpc=timing_rpc),
+                             latency=timing_input, layout_rpc=timing_rpc or timing_snapshot, snapshot=timing_snapshot),
     }
     trials = []
     journal = args.out.with_name(args.out.name + ".trials.jsonl")
@@ -229,6 +248,8 @@ def run(args):
                 entry = take_input_group(paths[side], settings, panes, samples, observe=observe[side])
             elif timing_rpc:
                 entry = take_rpc_group(paths[side], settings, panes, samples, observe=observe[side])
+            elif timing_snapshot:
+                entry = take_snapshot_group(paths[side], settings, panes, samples, observe=observe[side])
             elif workload:
                 entry = take_load_trial(paths[side], settings, panes, index, workload, observe=observe[side])
             else:
@@ -256,6 +277,13 @@ def run(args):
                 record["validationError"] = f"different management layout for {panes} panes"
                 valid = False
                 break
+    if valid and timing_snapshot:
+        for panes in settings["panes"]:
+            reference, candidate = [entry for entry in trials if entry["panes"] == panes]
+            if reference["screen"] != candidate["screen"] or reference["topology"] != candidate["topology"]:
+                record["validationError"] = f"different snapshot screen or topology for {panes} panes"
+                valid = False
+                break
     if not args.quick:
         manifests = [
             manifest(trials, side, panes, settings, conditions_hash, metadata[side], scenario=scenario)
@@ -270,8 +298,8 @@ def run(args):
             record["validationError"] = str(error)
         record["validation"] = validation
         valid = valid and bool(validation) and all(item["eligibleRecord"] for item in validation)
-        if valid and (timing_input or timing_rpc):
-            operation = OPERATION if timing_input else RPC_OPERATION
+        if valid and scenario in TIMINGS:
+            operation = TIMINGS[scenario]
             record["comparison"] = [
                 compare_input(panes, validation[index * 2], validation[index * 2 + 1],
                               settings["budgets"], operation=operation)
@@ -313,7 +341,7 @@ def main():
     parser.add_argument("--provenance", required=True, type=Path)
     parser.add_argument("--power-mode", required=True, help="measured host power plan")
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--scenario", choices=["idle", "load", "input-latency", "layout-rpc", "stability"], default="idle")
+    parser.add_argument("--scenario", choices=["idle", "load", "input-latency", "layout-rpc", "terminal-snapshot", "stability"], default="idle")
     parser.add_argument("--quick", action="store_true", help="check the live path without forming a comparison")
     parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
     return isolate(parser.parse_args(), parser, __file__, run)

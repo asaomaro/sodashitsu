@@ -1,9 +1,11 @@
 """Time one new snapshot for the fixed first pane through a direct management WS."""
 from hashlib import sha256
 import json
+import subprocess
 from struct import unpack_from
-from time import monotonic_ns
+from time import monotonic_ns, sleep
 
+from linux_tab_idle import utc_now
 from linux_tab_rpc import FRAME_LIMIT, identity, request, topology
 from smoke_terminal_viewer import screen
 
@@ -169,3 +171,51 @@ def verify_snapshot(link, reply, raw_parts, parts, pane, run, dimensions, marker
         fields = ", ".join(key for key in expected if observed[key] != expected[key])
         raise ValueError("snapshot does not match the fixed screen: " + fields)
     return sequence, observed
+
+
+def take_snapshot_group(binary, settings, panes, count, *, observe):
+    entry = {"panes": panes, "round": 1, "startedAt": utc_now(), "failure": None,
+             "warmup": [], "samples": []}
+    stage = "prepare"
+    validating = None
+    try:
+        with observe(binary, panes, settings) as link:
+            entry["roles"] = link.roles
+            entry["connectionsBefore"] = link.connections_before
+            stage = "select the fixed pane"
+            pane, run, marker, entry["topology"], entry["initialLayoutRpc"] = target(link)
+            entry["target"] = {"pane": pane, "run": run, "marker": marker}
+            geometry = settings["columns"], settings["rows"]
+            last_sent = 0
+            cache = {}
+            for index in range(-WARMUP_SNAPSHOTS, count):
+                stage = "read complete snapshot"
+                sleep(max(0, last_sent + INTERVAL_NS - monotonic_ns()) / 1_000_000_000)
+                serial = 101 + (index + WARMUP_SNAPSHOTS) * 2
+                timing, reply, raw, parts = receive(link, serial, pane, run)
+                timing["index"] = index if index >= 0 else index + WARMUP_SNAPSHOTS
+                entry["samples" if index >= 0 else "warmup"].append(timing)
+                validating = timing
+                last_sent = timing["sentAtNs"]
+                stage = "validate the fixed screen"
+                sequence, observed = verify_snapshot(link, reply, raw, parts, pane, run, geometry, marker, cache)
+                entry["screen"] = observed
+                timing["sequence"] = sequence
+                stage = "close that subscription"
+                unsubscribe(link, serial + 1, pane, run, sequence)
+                validating = None
+            stage = "verify direct pairs and restored terminal"
+        entry["connectionsAfter"] = link.connections_after
+        if entry["connectionsBefore"] != entry["connectionsAfter"]:
+            raise ValueError("direct socket owners or endpoints changed")
+    except (OSError, ValueError, KeyError, TypeError, AssertionError, subprocess.SubprocessError) as error:
+        entry["failure"] = f"{stage}: {str(error) or type(error).__name__}"
+        if validating is not None:
+            validating["failure"] = entry["failure"]
+        samples = entry["samples"]
+        if len(samples) == count and samples[-1]["failure"] is None:
+            samples[-1]["failure"] = entry["failure"]
+        while len(samples) < count:
+            samples.append({"index": len(samples), "failure": "failed or not run after " + entry["failure"], "noise": []})
+    entry["finishedAt"] = utc_now()
+    return entry

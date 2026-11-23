@@ -74,18 +74,21 @@ class LayoutRpc:
     stream: RpcWire
     reference: bool
     projects: tuple[Path, ...]
+    runs: dict | None
+    connections_before: dict
+    connections_after: dict | None = None
 
 
 @contextmanager
-def management_link(url, cookie, roles, owner_pid, projects, *, reference):
+def management_link(url, cookie, roles, owner_pid, projects, *, reference, runs=None):
     link = RpcWire(url, cookie, reference)
     try:
         def verify():
-            verify_connections(url, roles["server"], roles["tui"], owner_pid, extra=link.socket)
+            return verify_connections(url, roles["server"], roles["tui"], owner_pid, extra=link.socket)
 
-        verify()
-        yield LayoutRpc(roles, link, reference, tuple(projects))
-        verify()
+        observation = LayoutRpc(roles, link, reference, tuple(projects), runs, verify())
+        yield observation
+        observation.connections_after = verify()
         link.close()
     finally:
         link.socket.close()

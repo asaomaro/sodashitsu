@@ -58,7 +58,13 @@ def verify_connections(url, server, viewer, owner, *, settle_seconds=0, extra=No
                   if remote == target and local not in extra_endpoints]
         if (len(viewers) == len(owners) == 1 and viewers != owners
                 and sorted(servers) == sorted(viewers + owners + extra_endpoints)):
-            return
+            sockets = [
+                {"role": "tui", "pid": viewer, "local": viewers[0], "server": target},
+                {"role": "size-owner", "pid": owner, "local": owners[0], "server": target},
+            ]
+            sockets.extend({"role": "probe", "pid": os.getpid(), "local": local, "server": target}
+                           for local in extra_endpoints)
+            return {"listener": target, "serverPid": server, "accepted": sorted(servers), "sockets": sockets}
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise ValueError("TUI and size owner did not connect directly to the isolated server")
