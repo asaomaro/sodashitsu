@@ -1202,3 +1202,289 @@ async fn automatic_graph_observes_a_real_working_to_idle_transition() {
     .unwrap();
     live.finish().await;
 }
+
+async fn graph_delivery_destination(live: &Live) -> (Uuid, Uuid, PathBuf) {
+    let (launcher, observed) =
+        crate::runtime::test_graph_pty::recording_agent(&live.f.path.join("receiver"));
+    let result = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Create {
+                cwd: live.f.path.to_str().unwrap().into(),
+                shell: launcher.to_str().unwrap().into(),
+            },
+        )
+        .await
+        .unwrap();
+    let pane = serde_json::from_value(result["pane_id"].clone()).unwrap();
+    let status = live
+        .hub
+        .call(live.f.session.clone(), Operation::Status(pane))
+        .await
+        .unwrap();
+    let run = serde_json::from_value(status["run_id"].clone()).unwrap();
+    (pane, run, observed)
+}
+
+async fn wait_graph_evidence(
+    live: &Live,
+    pane: Uuid,
+    evidence: sodashitsu_agent_observation::Evidence,
+) {
+    let owner = live.hub.graph_owner_for_test(pane).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            if owner
+                .state()
+                .await
+                .is_some_and(|state| state.evidence == evidence)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+async fn graph_deliver_completion(live: &Live, to: Uuid) {
+    use sodashitsu_agent_observation::Evidence;
+    let idle = "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H";
+    live.input(idle.as_bytes()).await;
+    wait_graph_evidence(live, live.f.pane, Evidence::ScreenIdle).await;
+    wait_graph_evidence(live, to, Evidence::ScreenIdle).await;
+    let working = format!("{idle}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
+    live.input(working.as_bytes()).await;
+    wait_graph_evidence(live, live.f.pane, Evidence::ScreenWorking).await;
+    live.input(idle.as_bytes()).await;
+}
+
+async fn received_prefix(path: &std::path::Path, prefix: &[u8]) {
+    tokio::time::timeout(Duration::from_secs(7), async {
+        loop {
+            let bytes = fs::read(path).unwrap_or_default();
+            if bytes.starts_with(prefix) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_writes_body_then_enter_once_using_the_final_durable_slot() {
+    let live = Live::mode(true, true).await;
+    let (to, _, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"follow-up","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    graph_deliver_completion(&live, to).await;
+    let body = b"\x1b[200~follow-up\x1b[201~";
+    received_prefix(&recorded, body).await;
+    assert_eq!(fs::read(&recorded).unwrap(), body);
+    tokio::time::sleep(Duration::from_millis(850)).await;
+    assert_eq!(fs::read(&recorded).unwrap(), body);
+    let all = [body.as_slice(), b"\r"].concat();
+    received_prefix(&recorded, &all).await;
+    assert_eq!(fs::read(&recorded).unwrap(), all);
+
+    let saved = fs::read(live.f.path.join("state/graph-links.json")).unwrap();
+    let document = sodashitsu_domain::graph_links::Document::parse(&saved).unwrap();
+    let panes = [live.f.pane, to].into();
+    let view = document.view(&panes);
+    let link = view.triggers().next().unwrap();
+    assert_eq!(link.used_slots(), 1);
+    assert!(!link.enables_completion_delivery());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fs::read(&recorded).unwrap(), all);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_stops_before_enter_when_manual_input_wins() {
+    let live = Live::mode(true, true).await;
+    let (to, to_run, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"no-auto-submit","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    graph_deliver_completion(&live, to).await;
+    let body = b"\x1b[200~no-auto-submit\x1b[201~";
+    received_prefix(&recorded, body).await;
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let result = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Input(to, to_run, grant, b"manual".to_vec()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["accepted_bytes"], 6);
+    let expected = [body.as_slice(), b"manual"].concat();
+    received_prefix(&recorded, &expected).await;
+    tokio::time::sleep(Duration::from_millis(1250)).await;
+    assert_eq!(fs::read(&recorded).unwrap(), expected);
+    let saved = fs::read(live.f.path.join("state/graph-links.json")).unwrap();
+    let document = sodashitsu_domain::graph_links::Document::parse(&saved).unwrap();
+    let panes = [live.f.pane, to].into();
+    assert_eq!(
+        document
+            .view(&panes)
+            .triggers()
+            .next()
+            .unwrap()
+            .used_slots(),
+        1
+    );
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_never_writes_when_its_durable_reservation_cannot_commit() {
+    let live = Live::mode(true, true).await;
+    let (to, _, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"no-unreserved-write","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    let path = live.f.path.join("state/graph-links.json");
+    let before = fs::read(&path).unwrap();
+    let unrelated_pane = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Create {
+                cwd: live.f.path.to_str().unwrap().into(),
+                shell: "/bin/cat".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let unrelated: Uuid = serde_json::from_value(unrelated_pane["pane_id"].clone()).unwrap();
+    let unrelated_status = live
+        .hub
+        .call(live.f.session.clone(), Operation::Status(unrelated))
+        .await
+        .unwrap();
+    let unrelated_run = serde_json::from_value(unrelated_status["run_id"].clone()).unwrap();
+    let (preparing, release) = live.f.files.pause_next_graph_save(true);
+    graph_deliver_completion(&live, to).await;
+    tokio::time::timeout(Duration::from_secs(6), preparing)
+        .await
+        .unwrap()
+        .unwrap();
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let peer = tokio::time::timeout(
+        Duration::from_secs(1),
+        live.hub.call(
+            live.f.session.clone(),
+            Operation::Input(unrelated, unrelated_run, grant, b"peer\n".to_vec()),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(peer["accepted_bytes"], 5);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(fs::read(&recorded).unwrap_or_default().is_empty());
+    release.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert!(fs::read(&recorded).unwrap_or_default().is_empty());
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_reopening_the_exhausted_line_revokes_an_earlier_submit() {
+    let live = Live::mode(true, true).await;
+    let (to, _, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"previous-cycle","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    let path = live.f.path.join("state/graph-links.json");
+    let graph: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let link = graph["links"][0]["id"].clone();
+    graph_deliver_completion(&live, to).await;
+    let body = b"\x1b[200~previous-cycle\x1b[201~";
+    received_prefix(&recorded, body).await;
+    owner_graph_patch(
+        &live,
+        1,
+        vec![serde_json::json!({"op":"pause_link","id":link,"paused":false})],
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(1250)).await;
+    assert_eq!(fs::read(&recorded).unwrap(), body);
+    let saved = fs::read(path).unwrap();
+    let document = sodashitsu_domain::graph_links::Document::parse(&saved).unwrap();
+    let panes = [live.f.pane, to].into();
+    let view = document.view(&panes);
+    let link = view.triggers().next().unwrap();
+    assert_eq!(link.used_slots(), 0);
+    assert!(link.enables_completion_delivery());
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_retains_the_slot_on_uncertain_storage_without_retrying() {
+    let live = Live::mode(true, true).await;
+    let (to, _, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"unknown-commit","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    live.f.files.reject_next_graph_save(true);
+    graph_deliver_completion(&live, to).await;
+    let owner = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while owner.selection().1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let view = live
+        .hub
+        .graph_links(live.client.grant(&live.f.auth).unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(view["links"][0]["paused"], true);
+    tokio::time::sleep(Duration::from_millis(1250)).await;
+    assert!(fs::read(&recorded).unwrap().is_empty());
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_does_not_submit_into_a_replacement_run() {
+    let live = Live::mode(true, true).await;
+    let (to, original, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"old-recipient","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    graph_deliver_completion(&live, to).await;
+    let body = b"\x1b[200~old-recipient\x1b[201~";
+    received_prefix(&recorded, body).await;
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    live.hub
+        .call(live.f.session.clone(), Operation::Stop(to, original, grant))
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&recorded).unwrap(), body);
+    live.hub
+        .call(live.f.session.clone(), Operation::Start(to))
+        .await
+        .unwrap();
+    let new = live.hub.graph_owner_for_test(to).await.unwrap();
+    assert_ne!(new.run, original);
+    tokio::time::sleep(Duration::from_millis(1350)).await;
+    assert!(fs::read(&recorded).unwrap().is_empty());
+    live.finish().await;
+}

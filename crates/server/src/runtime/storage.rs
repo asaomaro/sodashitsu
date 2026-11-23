@@ -39,7 +39,7 @@ struct PausedSave {
 }
 #[cfg(all(test, target_os = "linux"))]
 enum GraphLinksSave {
-    Pause(PausedSave),
+    Pause { gate: PausedSave, reject: bool },
     Reject,
     LoseResult,
 }
@@ -548,9 +548,12 @@ impl StateFiles {
                 let control = files.graph_links_save.lock().unwrap().take();
                 #[cfg(test)]
                 let lose_result = match control {
-                    Some(GraphLinksSave::Pause(gate)) => {
+                    Some(GraphLinksSave::Pause { gate, reject }) => {
                         let _ = gate.entered.send(());
                         let _ = gate.release.recv();
+                        if reject {
+                            return Ok(Err(Error::Persistence));
+                        }
                         false
                     }
                     Some(GraphLinksSave::Reject) => return Ok(Err(Error::Persistence)),
@@ -595,6 +598,7 @@ impl StateFiles {
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn pause_next_graph_save(
         &self,
+        reject: bool,
     ) -> (
         tokio::sync::oneshot::Receiver<()>,
         std::sync::mpsc::Sender<()>,
@@ -606,7 +610,7 @@ impl StateFiles {
             self.graph_links_save
                 .lock()
                 .unwrap()
-                .replace(GraphLinksSave::Pause(gate))
+                .replace(GraphLinksSave::Pause { gate, reject })
                 .is_none()
         );
         (installed, resume)

@@ -341,7 +341,7 @@ async fn local_graph_rejects_pre_admission_revocation_and_keeps_accepted_save_af
         Err(Error::Unavailable)
     );
 
-    let (writing, release) = shared.files.pause_next_graph_save();
+    let (writing, release) = shared.files.pause_next_graph_save(false);
     send(&mut sender, edit(1, 0, global_pause())).await;
     timeout(WAIT, writing).await.unwrap().unwrap();
     shared.clients.cancel_connection_for_test(sender_id);
@@ -442,7 +442,7 @@ async fn graph_save_keeps_same_socket_ack_and_other_socket_live_pty_input_workin
     );
     let displayed = terminal_commit(&mut viewing).await;
     assert_eq!(displayed["run_id"], target["run_id"]);
-    let (writing, release) = fixture.server.shared.files.pause_next_graph_save();
+    let (writing, release) = fixture.server.shared.files.pause_next_graph_save(false);
     send(&mut viewing, edit(2, 0, global_pause())).await;
     timeout(WAIT, writing).await.unwrap().unwrap();
     acknowledge(&mut viewing, &displayed).await;
@@ -501,7 +501,7 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
         }}),
         supervise(fixture.pane, unrelated),
     ];
-    let (prepared, commit) = shared.files.pause_next_graph_save();
+    let (prepared, commit) = shared.files.pause_next_graph_save(false);
     send(&mut connection, edit(2, 0, operations)).await;
     timeout(WAIT, prepared).await.unwrap().unwrap();
     assert_eq!(first.selection(), (0, false));
@@ -691,4 +691,253 @@ async fn automatic_graph_observation_continues_without_a_viewer_or_session() {
     assert_eq!(outsider.selection(), (0, false));
     assert_eq!(outsider.state().await, None);
     fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_completion_delivers_from_a_management_websocket_configuration() {
+    let mut fixture = AgentHttpFixture::new().await;
+    let (mut socket, _) = connected(&fixture).await;
+    let launched =
+        crate::runtime::test_graph_pty::drawable_agent(&fixture.root.join("trigger-source"));
+    let (receiver, recorded) =
+        crate::runtime::test_graph_pty::recording_agent(&fixture.root.join("trigger-target"));
+    let mut endpoints = Vec::new();
+    for program in [launched, receiver] {
+        let response = fixture
+            .client
+            .post(format!("{}/api/v1/workspaces", fixture.server.url()))
+            .header("cookie", &fixture.cookie)
+            .json(&json!({"cwd":fixture.root,"shell":program}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 201);
+        let workspace: Value = response.json().await.unwrap();
+        let graph = rpc(&mut socket, 1, None).await;
+        let owner = graph["result"]["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["workspace_id"] == workspace["workspace_id"])
+            .unwrap();
+        let terminal = &owner["tabs"][0]["panes"][0];
+        let pane: Uuid = serde_json::from_value(terminal["pane_id"].clone()).unwrap();
+        let run: Uuid = serde_json::from_value(terminal["run_id"].clone()).unwrap();
+        endpoints.push((pane, run));
+    }
+    let [(from, run), (to, _)] = endpoints.try_into().unwrap();
+    send(&mut socket, edit(2, 0, vec![json!({
+        "op":"add","from":from,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":"WebSocket follow-up","output_lines":null,"when_busy":"wait"},
+    })])).await;
+    assert_eq!(reply(&mut socket, 2).await["result"]["revision"], 1);
+    graph_web_completion(&fixture, &mut socket, from, run, to).await;
+    drop(socket);
+
+    let expected = b"\x1b[200~WebSocket follow-up\x1b[201~\r";
+    timeout(WAIT, async {
+        loop {
+            let received = std::fs::read(&recorded).unwrap_or_default();
+            assert!(expected.starts_with(&received), "{received:?}");
+            if received == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (mut socket, _) = connected(&fixture).await;
+    let status = get(&mut socket, 1).await;
+    assert_eq!(status["result"]["revision"], 1);
+    assert_eq!(status["result"]["links"][0]["paused"], true);
+    drop(socket);
+    let link = status["result"]["links"][0]["id"].clone();
+    let report = fixture.server.shutdown().await.unwrap();
+    assert!(report.complete);
+    fixture.server = crate::runtime::Server::start(fixture.config.clone())
+        .await
+        .unwrap();
+    let login = fixture
+        .client
+        .post(format!("{}/api/v1/login", fixture.server.url()))
+        .json(&json!({"token":fixture.token.expose()}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(login.status(), 200);
+    fixture.cookie = login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    for pane in [from, to] {
+        let started = fixture
+            .client
+            .post(format!(
+                "{}/api/v1/panes/{pane}/start",
+                fixture.server.url()
+            ))
+            .header("cookie", &fixture.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(started.status(), 200);
+    }
+    let status: Value = fixture
+        .client
+        .get(format!(
+            "{}/api/v1/panes/{from}/status",
+            fixture.server.url()
+        ))
+        .header("cookie", &fixture.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let new_run: Uuid = serde_json::from_value(status["run_id"].clone()).unwrap();
+    assert_ne!(new_run, run);
+    let (mut socket, _) = connected(&fixture).await;
+    assert_eq!(
+        get(&mut socket, 1).await["result"]["links"][0]["paused"],
+        true
+    );
+    graph_web_completion(&fixture, &mut socket, from, new_run, to).await;
+    let source = fixture
+        .server
+        .shared
+        .panes
+        .graph_owner_for_test(from)
+        .await
+        .unwrap();
+    timeout(WAIT, async {
+        loop {
+            if source
+                .state()
+                .await
+                .is_some_and(|state| state.completed == 1)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert!(std::fs::read(&recorded).unwrap().is_empty());
+    send(
+        &mut socket,
+        edit(
+            20,
+            1,
+            vec![json!({"op":"pause_link","id":link,"paused":false})],
+        ),
+    )
+    .await;
+    assert_eq!(reply(&mut socket, 20).await["result"]["revision"], 2);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(std::fs::read(&recorded).unwrap().is_empty());
+    graph_web_completion(&fixture, &mut socket, from, new_run, to).await;
+    timeout(WAIT, async {
+        loop {
+            let received = std::fs::read(&recorded).unwrap();
+            assert!(expected.starts_with(&received));
+            if received == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(socket);
+    fixture.finish().await;
+}
+
+async fn graph_web_completion(
+    fixture: &AgentHttpFixture,
+    socket: &mut Socket,
+    from: Uuid,
+    run: Uuid,
+    to: Uuid,
+) {
+    use base64::Engine as _;
+    use sodashitsu_agent_observation::Evidence;
+    let from_owner = fixture
+        .server
+        .shared
+        .panes
+        .graph_owner_for_test(from)
+        .await
+        .unwrap();
+    let to_owner = fixture
+        .server
+        .shared
+        .panes
+        .graph_owner_for_test(to)
+        .await
+        .unwrap();
+    let idle = "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H";
+    let working = format!("{idle}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
+    let args = |bytes: &str| {
+        json!({
+            "pane_id":from,"run_id":run,
+            "data_base64":base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes),
+        })
+    };
+    assert!(
+        request(socket, 3, "pane_input", Some(args(idle)))
+            .await
+            .get("result")
+            .is_some()
+    );
+    timeout(WAIT, async {
+        loop {
+            if from_owner
+                .state()
+                .await
+                .is_some_and(|state| state.evidence == Evidence::ScreenIdle)
+                && to_owner
+                    .state()
+                    .await
+                    .is_some_and(|state| state.evidence == Evidence::ScreenIdle)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        request(socket, 4, "pane_input", Some(args(&working)))
+            .await
+            .get("result")
+            .is_some()
+    );
+    timeout(WAIT, async {
+        loop {
+            if from_owner
+                .state()
+                .await
+                .is_some_and(|state| state.evidence == Evidence::ScreenWorking)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        request(socket, 5, "pane_input", Some(args(idle)))
+            .await
+            .get("result")
+            .is_some()
+    );
 }

@@ -1,0 +1,59 @@
+//! Native stand-ins for graph integration tests. No real model is started.
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+fn executable(path: &Path, script: &str) {
+    fs::write(path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+pub(super) fn recording_agent(folder: &Path) -> (PathBuf, PathBuf) {
+    fs::create_dir(folder).unwrap();
+    let binary = folder.join("codex");
+    let fixture = folder.join("read.py");
+    let launcher = folder.join("launch");
+    let observed = folder.join("bytes");
+    fs::copy("/usr/bin/python3", &binary).unwrap();
+    fs::write(
+        &fixture,
+        r#"import os
+import sys
+import tty
+
+tty.setraw(0)
+os.write(1, "\x1b[?2004h\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H".encode())
+with open(sys.argv[1], "wb", buffering=0) as received:
+    while data := os.read(0, 1):
+        received.write(data)
+"#,
+    )
+    .unwrap();
+    executable(
+        &launcher,
+        &format!(
+            "#!/bin/sh\nexec '{}' '{}' '{}'\n",
+            binary.display(),
+            fixture.display(),
+            observed.display()
+        ),
+    );
+    (launcher, observed)
+}
+
+pub(super) fn drawable_agent(folder: &Path) -> PathBuf {
+    fs::create_dir(folder).unwrap();
+    let binary = folder.join("codex");
+    let launcher = folder.join("launch");
+    fs::copy("/bin/cat", &binary).unwrap();
+    executable(
+        &launcher,
+        &format!(
+            "#!/bin/sh\n/usr/bin/stty -echo -icanon\nexec '{}'\n",
+            binary.display()
+        ),
+    );
+    launcher
+}

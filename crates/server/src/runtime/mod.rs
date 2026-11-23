@@ -46,6 +46,8 @@ mod questions;
 mod schedules;
 mod storage;
 mod tasks;
+#[cfg(all(test, target_os = "linux"))]
+mod test_graph_pty;
 mod tls;
 mod transport;
 #[cfg(target_os = "linux")]
