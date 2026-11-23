@@ -175,7 +175,10 @@ impl Screen {
                     .map_err(|_| Failure::Unauthorized)?;
                 let secret = lease.secret();
                 let shared = shared.clone();
-                let deadline = Instant::now() + LIFETIME;
+                let lifetime = LIFETIME;
+                #[cfg(test)]
+                let lifetime = shared.clipboard_images.remote_lifetime_for_test(lifetime);
+                let deadline = Instant::now() + lifetime;
                 self.pending = Some(Pending {
                     id: request.id,
                     transfer: None,

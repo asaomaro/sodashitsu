@@ -230,3 +230,43 @@ async fn remote_clipboard_close_cancels_before_the_close_reply_can_flush() {
     drop((screen, connection));
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn remote_clipboard_deadline_releases_the_slot_on_an_idle_terminal_socket() {
+    let fixture = Fixture::new().await;
+    let shared = fixture.shared();
+    let mut connection = fixture.connection().await;
+    let summary = connection.realm(Role::Summary).await;
+    assert!(
+        connection
+            .try_open(summary.realm_id, super::ChannelKind::Ws)
+            .await
+            .is_err()
+    );
+    let terminal = connection.realm(Role::TerminalClient).await;
+    let (mut screen, _) = connection.open_websocket(terminal.realm_id).await;
+    shared
+        .clipboard_images
+        .set_remote_lifetime_for_test(Duration::from_millis(300));
+    let begun = rpc(&mut screen, 1, "begin", begin(&fixture)).await;
+    let transfer = &begun["result"]["transfer_id"];
+    assert!(transfer.is_string(), "{begun}");
+    assert!(!shared.clipboard_images.available_for_test());
+
+    timeout(WAIT, async {
+        while !shared.clipboard_images.available_for_test() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        rpc(&mut screen, 2, "chunk", chunk(transfer, 0, PNG)).await["error"]["code"],
+        "run_changed"
+    );
+    let begun = rpc(&mut screen, 3, "begin", begin(&fixture)).await;
+    assert!(begun["result"]["transfer_id"].is_string(), "{begun}");
+    assert!(!fixture.f.config.state_dir.join("clipboard-images").exists());
+    drop((screen, connection));
+    fixture.finish().await;
+}

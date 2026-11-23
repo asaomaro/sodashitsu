@@ -179,6 +179,8 @@ pub(super) struct Broker {
     #[cfg(test)]
     commit_gate: std::sync::Mutex<Option<CommitGate>>,
     #[cfg(test)]
+    remote_lifetime: std::sync::Mutex<Option<Duration>>,
+    #[cfg(test)]
     first_body_bytes: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 #[cfg(test)]
@@ -196,8 +198,24 @@ impl Broker {
             #[cfg(test)]
             commit_gate: std::sync::Mutex::new(None),
             #[cfg(test)]
+            remote_lifetime: std::sync::Mutex::new(None),
+            #[cfg(test)]
             first_body_bytes: std::sync::Mutex::new(None),
         })
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn set_remote_lifetime_for_test(&self, lifetime: Duration) {
+        *self.remote_lifetime.lock().unwrap() = Some(lifetime);
+    }
+
+    #[cfg(test)]
+    pub(super) fn remote_lifetime_for_test(&self, fallback: Duration) -> Duration {
+        self.remote_lifetime
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or(fallback)
     }
 
     #[cfg(test)]

@@ -18,7 +18,7 @@ T1〜T4を独立点検する。各境界は対応する異常と、渡さない�
       対象: `web/src/client.ts` と `web/src/components/WorkspaceSession.vue` / [A3](research.md#a3--端末と試験)
       依存: T1, T2, T3
       AC: AC1, AC2
-- [ ] T5: 実SSH・実Chromium・実PTYで現在の対象、画像の保存先、入力と切断を確認する。API試験で未認証・閲覧専用・端末以外・別接続ID・別runを拒否し、取消・期限・失効後の新しい転送が通ることを確かめる。ブラウザーのローカル貼り付けが既存HTTPで成功することも実測する。
+- [x] T5: 実SSH・実Chromium・実PTYで現在の対象、画像の保存先、入力と切断を確認する。API試験で未認証・閲覧専用・端末以外・別接続ID・別runを拒否し、取消・期限・失効後の新しい転送が通ることを確かめる。ブラウザーのローカル貼り付けが既存HTTPで成功することも実測する。
       対象: `web/tests` の実端末と機器のE2E / [A3](research.md#a3--端末と試験)
       依存: T1, T2, T3, T4
       AC: AC1, AC2, AC3

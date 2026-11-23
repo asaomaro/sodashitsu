@@ -427,3 +427,34 @@ async fn clipboard_images_refuse_a_replaced_or_public_storage_directory() {
     screen.close(None).await.unwrap();
     f.finish().await;
 }
+
+#[tokio::test]
+async fn clipboard_image_remote_staging_is_not_available_on_a_local_management_socket() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let fixture = AgentHttpFixture::new().await;
+    let (mut screen, _) = open(&fixture).await;
+    let request = serde_json::json!({
+        "id": 1, "method": "clipboard_image_begin",
+        "params": {
+            "workspace_id": fixture.workspace, "pane_id": fixture.pane, "run_id": fixture.run,
+            "mime": "image/png", "size": PNG.len(),
+        }
+    });
+    screen
+        .send(Message::Text(request.to_string().into()))
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(WAIT, screen.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let reply: serde_json::Value = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+    assert_eq!(reply["id"], 1);
+    assert_eq!(reply["error"]["code"], "authentication_required");
+    assert!(fixture.server.shared.clipboard_images.available_for_test());
+    drop(screen);
+    fixture.finish().await;
+}
