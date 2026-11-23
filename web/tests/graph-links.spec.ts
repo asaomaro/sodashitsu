@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { GraphLinks } from '../src/graph-links';
 import { activePane, command, create, frames, input, login, root, test, type Harness } from './harness';
 
 const opener = (page: Page) => page.getByRole('button', { name: '連携グラフ', exact: true });
@@ -776,6 +777,17 @@ function graphEvent(subscription: string, link: string, sequence: number, run: R
     run: { link_id: link, ...run } };
 }
 
+
+function limitEvent(subscription: string, link: string, limit: number) {
+  return { event: 'graph_limit_reached', subscription_id: subscription, link_id: link, limit };
+}
+
+function withGraphPause(reply: HeldGraphReply, paused: boolean): GraphLinks {
+  const document = reply.message.result as GraphLinks | undefined;
+  if (!document?.links.length) throw new Error('no link in the graph settings reply');
+  return { ...document, links: document.links.map(link => ({ ...link, paused })) };
+}
+
 async function closeGraph(page: Page) {
   if (await panel(page).isVisible()) await toggle(page).click();
   await graph(page).getByRole('button', { name: '閉じる', exact: true }).first().click();
@@ -1089,4 +1101,267 @@ test('shows one actual graph limit notice in each current view with and without 
   } finally {
     await context.close();
   }
+});
+
+test('coalesces graph limit refreshes around an initial read, a history recovery and a failed read', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const wire = frames(page), delay = await delayGraphReplies(page);
+  await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  const link = (await row(page, 'トリガ').getAttribute('data-graph-link'))!;
+  const subscription = await graphSubscription(wire, 0, 'graph_limit_watch');
+  await closeGraph(page);
+
+  const initialPromise = delay.hold('graph_links_get');
+  await opener(page).click();
+  const initial = await initialPromise;
+  const history = await graphSubscription(wire, 1);
+  const initialReads = reads(wire).length;
+  const initialWrites = changes(wire).length;
+  const notices = page.locator('[data-graph-limit-notices]');
+  const notify = async (limit: number) => {
+    delay.inject(limitEvent(subscription, link, limit));
+    await expect(notices).toContainText('上限の ' + limit + ' 回');
+  };
+  await notify(2);
+  await notify(3);
+  expect(reads(wire)).toHaveLength(initialReads);
+
+  const passivePromise = delay.hold('graph_links_get');
+  initial.release();
+  const passive = await passivePromise;
+  const stopped = withGraphPause(passive, true);
+  expect(stopped.revision).toBe(initial.message.result?.revision);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  await notify(4);
+  await notify(5);
+  expect(reads(wire)).toHaveLength(initialReads + 1);
+  const coalescedPromise = delay.hold('graph_links_get');
+  passive.release(stopped);
+  const coalesced = await coalescedPromise;
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  coalesced.release(stopped);
+
+  const recoveryPromise = delay.hold('graph_links_get');
+  await delay.gap(history);
+  const recovery = await recoveryPromise;
+  expect(reads(wire)).toHaveLength(initialReads + 3);
+  await notify(6);
+  await notify(7);
+  expect(reads(wire)).toHaveLength(initialReads + 3);
+  const afterRecoveryPromise = delay.hold('graph_links_get');
+  recovery.release(stopped);
+  const afterRecovery = await afterRecoveryPromise;
+  expect(reads(wire)).toHaveLength(initialReads + 4);
+  afterRecovery.fail('unavailable');
+  const warning = graph(page).getByText('連携線の現在の設定を読み込めませんでした。', { exact: true });
+  await expect(warning).toBeVisible();
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  expect(changes(wire)).toHaveLength(initialWrites);
+
+  const manualPromise = delay.hold('graph_links_get');
+  await graph(page).getByRole('button', { name: '更新', exact: true }).click();
+  const manual = await manualPromise;
+  manual.release();
+  await expect(warning).toHaveCount(0);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  expect(reads(wire)).toHaveLength(initialReads + 5);
+});
+
+test('orders graph limit refreshes after an in-progress save and discards a read started before a save', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const wire = frames(page), delay = await delayGraphReplies(page);
+  await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  const link = (await row(page, 'トリガ').getAttribute('data-graph-link'))!;
+  const subscription = await graphSubscription(wire, 0, 'graph_limit_watch');
+  const notices = page.locator('[data-graph-limit-notices]');
+  const notify = async (limit: number) => {
+    delay.inject(limitEvent(subscription, link, limit));
+    await expect(notices).toContainText('上限の ' + limit + ' 回');
+  };
+
+  await edit(page);
+  await prompt(page).fill('一回目の保存');
+  const writePromise = delay.hold('graph_links_update');
+  const firstReadCount = reads(wire).length;
+  const firstWriteCount = changes(wire).length;
+  await save(page);
+  const write = await writePromise;
+  await notify(2);
+  await notify(3);
+  expect(reads(wire)).toHaveLength(firstReadCount + 1);
+  const afterWritePromise = delay.hold('graph_links_get');
+  write.release();
+  const afterWrite = await afterWritePromise;
+  afterWrite.release(withGraphPause(afterWrite, true));
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  await expect(row(page, 'トリガ').getByRole('button', { name: '再開', exact: true })).toBeEnabled();
+  expect(reads(wire)).toHaveLength(firstReadCount + 2);
+  expect(changes(wire)).toHaveLength(firstWriteCount + 1);
+
+  await edit(page);
+  await prompt(page).fill('二回目の保存');
+  const passivePromise = delay.hold('graph_links_get');
+  await notify(4);
+  const passive = await passivePromise;
+  await notify(5);
+  await save(page);
+  await expect(panel(page).getByText('線の設定を確認・保存中')).toBeVisible();
+  expect(reads(wire)).toHaveLength(firstReadCount + 3);
+
+  // This reply has the same revision, but represents the state before the save started.
+  // The subsequent ordinary read still shows stopped until the write is released.
+  const ordinaryPromise = delay.hold('graph_links_get');
+  passive.release(withGraphPause(passive, false));
+  const ordinary = await ordinaryPromise;
+  expect(ordinary.message.result?.revision).toBe(passive.message.result?.revision);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  const nextWritePromise = delay.hold('graph_links_update');
+  ordinary.release(withGraphPause(ordinary, true));
+  const nextWrite = await nextWritePromise;
+  const lastReadPromise = delay.hold('graph_links_get');
+  nextWrite.release(withGraphPause(nextWrite, true));
+  const lastRead = await lastReadPromise;
+  lastRead.release(withGraphPause(lastRead, true));
+  await expect(row(page, 'トリガ').getByRole('button', { name: '再開', exact: true })).toBeEnabled();
+  await expect(panel(page).getByText('線の設定を保存しました。', { exact: true })).toBeVisible();
+  expect(reads(wire)).toHaveLength(firstReadCount + 5);
+  expect(changes(wire)).toHaveLength(firstWriteCount + 2);
+
+  await edit(page);
+  await prompt(page).fill('送信前に取り消す保存');
+  const beforeCancelPromise = delay.hold('graph_links_get');
+  await notify(6);
+  const beforeCancel = await beforeCancelPromise;
+  await save(page);
+  await expect(panel(page).getByText('線の設定を確認・保存中')).toBeVisible();
+  await toggle(page).click();
+  const discard = page.getByRole('dialog', { name: '変更を破棄しますか？' });
+  await discard.getByRole('button', { name: '変更を破棄する', exact: true }).click();
+  await expect(prompt(page)).toHaveCount(0);
+  const afterCancelPromise = delay.hold('graph_links_get');
+  beforeCancel.release(withGraphPause(beforeCancel, false));
+  const afterCancel = await afterCancelPromise;
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  afterCancel.release(withGraphPause(afterCancel, true));
+  expect(reads(wire)).toHaveLength(firstReadCount + 7);
+  expect(changes(wire)).toHaveLength(firstWriteCount + 2);
+});
+
+test('fences old graph limit reads after reopening and across an ordinary connection change', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await keepGraphSockets(page);
+  const wire = frames(page), delay = await delayGraphReplies(page);
+  await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  const link = (await row(page, 'トリガ').getAttribute('data-graph-link'))!;
+  const subscription = await graphSubscription(wire, 0, 'graph_limit_watch');
+  await closeGraph(page);
+
+  const closedReads = reads(wire).length;
+  delay.inject(limitEvent(subscription, link, 2));
+  await expect(page.locator('[data-graph-limit-notices]')).toContainText('上限の 2 回');
+  expect(reads(wire)).toHaveLength(closedReads);
+  await opener(page).click();
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  expect(reads(wire)).toHaveLength(closedReads + 1);
+
+  const oldPromise = delay.hold('graph_links_get');
+  delay.inject(limitEvent(subscription, link, 3));
+  const old = await oldPromise;
+  await closeGraph(page);
+  const newPromise = delay.hold('graph_links_get');
+  await opener(page).click();
+  old.release(withGraphPause(old, false));
+  const newGraph = await newPromise;
+  expect(newGraph.message.result?.revision).toBe(old.message.result?.revision);
+  newGraph.release(withGraphPause(newGraph, true));
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  expect(reads(wire)).toHaveLength(closedReads + 3);
+
+  const disconnectedPromise = delay.hold('graph_links_get');
+  delay.inject(limitEvent(subscription, link, 4));
+  const disconnected = await disconnectedPromise;
+  const releasePrevious = await retainGraphReceiver(page);
+  await disconnected.close();
+  await expect(graph(page)).toHaveCount(0);
+  const nextSubscription = await graphSubscription(wire, 1, 'graph_limit_watch');
+  expect(nextSubscription).not.toBe(subscription);
+  await expect(opener(page)).toBeEnabled();
+  await open(page);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  await expect(row(page, 'トリガ').getByRole('button', { name: '一時停止', exact: true })).toBeEnabled();
+  await releasePrevious({ id: disconnected.message.id, result: withGraphPause(disconnected, true) });
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  await expect(row(page, 'トリガ').getByRole('button', { name: '一時停止', exact: true })).toBeEnabled();
+});
+
+test('shows the actual graph limit stop at the same revision and keeps the current draft and focus', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const terminals = await codexGraphTerminals(soda.directory);
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, terminals.from);
+  const from = await paneId(page);
+  const created = await page.request.post(soda.url + '/api/v1/workspaces', {
+    data: { cwd: soda.project, shell: terminals.to },
+  });
+  expect(created.status()).toBe(201);
+  const to = (await created.json()).pane_id as string;
+  await open(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '元の端末', exact: true }).selectOption(from);
+  await panel(page).getByRole('combobox', { name: '先の端末', exact: true }).selectOption(to);
+  await panel(page).getByLabel('出力を受け渡す', { exact: true }).uncheck();
+  await prompt(page).fill('verified graph limit');
+  await limit(page).fill('1');
+  await save(page);
+
+  const edge = edges(page).and(page.locator(`[data-graph-from="${from}"][data-graph-to="${to}"]`));
+  await expect(edge).toHaveAttribute('data-graph-paused', 'false');
+  const link = (await edge.getAttribute('data-graph-edge'))!;
+  const before = wire.received.find(frame => frame.id === changes(wire).at(-1)?.id)?.result as GraphLinks;
+  expect(before.links.find(item => item.id === link)?.paused).toBe(false);
+  await edit(page);
+  await limit(page).fill('9');
+  await prompt(page).fill('保存前の下書き');
+  await expect(prompt(page)).toBeFocused();
+  const readCount = reads(wire).length, writeCount = changes(wire).length;
+  const terminalInput = wire.bytes();
+  const subscription = await graphSubscription(wire, 0, 'graph_limit_watch');
+
+  await page.waitForTimeout(3200);
+  await writeFile(terminals.phase, 'working');
+  await page.waitForTimeout(1200);
+  await writeFile(terminals.phase, 'idle');
+  await expect.poll(async () => (await readFile(terminals.recorded)).toString('hex'))
+    .toBe(Buffer.from('\x1b[200~verified graph limit\x1b[201~\r').toString('hex'));
+  await expect(edge).toHaveAttribute('data-graph-paused', 'true');
+  const resume = row(page, 'トリガ').getByRole('button', { name: '再開', exact: true });
+  await expect(resume).toBeVisible();
+  await expect(button(page, '最新の設定を使う')).toBeVisible();
+  await expect(prompt(page)).toHaveValue('保存前の下書き');
+  await expect(limit(page)).toHaveValue('9');
+  await expect(prompt(page)).toBeFocused();
+  expect(wire.received.filter(frame => frame.event === 'graph_limit_reached')).toEqual([limitEvent(subscription, link, 1)]);
+  expect(reads(wire)).toHaveLength(readCount + 1);
+  expect(changes(wire)).toHaveLength(writeCount);
+  expect(wire.bytes()).toEqual(terminalInput);
+  const current = wire.received.find(frame => frame.id === reads(wire).at(-1)?.id)?.result as GraphLinks;
+  expect(current.revision).toBe(before.revision);
+  expect(current.links.find(item => item.id === link)?.paused).toBe(true);
+
+  await button(page, '編集を取り消す').click();
+  await page.getByRole('button', { name: '変更を破棄する', exact: true }).click();
+  await resume.click();
+  await expect(edge).toHaveAttribute('data-graph-paused', 'false');
+  await expect(row(page, 'トリガ').getByRole('button', { name: '一時停止', exact: true })).toBeEnabled();
+  expect(changes(wire)).toHaveLength(writeCount + 1);
+  expect(changes(wire).at(-1)?.params).toEqual({
+    base_revision: before.revision, operations: [{ op: 'pause_link', id: link, paused: false }],
+  });
 });
