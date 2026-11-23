@@ -63,6 +63,23 @@ pub(super) struct GraphMaterial {
     scope: Arc<super::GraphWrite>,
     source: observation::PinnedActor,
     output: Option<sodashitsu_pty::OutputStamp>,
+    reply_revision: Option<u64>,
+}
+
+#[cfg(target_os = "linux")]
+pub(super) struct ApprovalSource {
+    pub stamp: sodashitsu_pty::OutputStamp,
+    pub revision: u64,
+}
+
+#[cfg(target_os = "linux")]
+impl GraphMaterial {
+    pub(super) fn approval_source(&self) -> Option<ApprovalSource> {
+        Some(ApprovalSource {
+            stamp: self.output.clone()?,
+            revision: self.reply_revision?,
+        })
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -307,6 +324,10 @@ impl GraphSelection {
 
     pub(super) fn run(&self) -> &BindingRun {
         &self.run
+    }
+
+    pub(super) fn owner_revision(&self) -> u64 {
+        self.activity.revision()
     }
 
     pub(super) fn lock_observed(
@@ -1276,15 +1297,18 @@ fn read_graph_tail(
     let source = observation
         .graph_actor(scope, endpoint, request.kind)
         .ok_or(Error::Busy)?;
-    let output = if scope.requires_approval() {
+    let (output, reply_revision) = if scope.requires_approval() {
         let output = pty.output_stamp().ok_or(Error::Busy)?;
         let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
         if detect(request.kind, &screen) != Evidence::ScreenBlocked {
             return Err(Error::Conflict);
         }
-        Some(output)
+        let reply_revision = (scope.allows_approval_reply()
+            && sodashitsu_agent_observation::explicit_approval_choice(request.kind, &screen))
+        .then(|| observation.revision());
+        (Some(output), reply_revision)
     } else {
-        None
+        (None, None)
     };
     let lines = terminal
         .view()
@@ -1304,6 +1328,7 @@ fn read_graph_tail(
             scope: scope.clone(),
             source,
             output,
+            reply_revision,
         })
         .ok_or(Error::Conflict)
 }

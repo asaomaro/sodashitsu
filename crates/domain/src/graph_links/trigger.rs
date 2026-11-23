@@ -53,8 +53,8 @@ impl<'a> TriggerLink<'a> {
             Rule::Approval {
                 mode: ApprovalMode::Delegate,
                 ..
-            }
-            | Rule::Supervise {} => None,
+            } => Some(DeliveryKind::ApprovalDelegation),
+            Rule::Supervise {} => None,
         }
     }
 
@@ -85,10 +85,7 @@ impl<'a> TriggerLink<'a> {
             Rule::Trigger {
                 when_busy: Busy::Wait,
                 ..
-            } | Rule::Approval {
-                mode: ApprovalMode::Notify,
-                ..
-            }
+            } | Rule::Approval { .. }
         )
     }
 
@@ -206,6 +203,7 @@ pub enum DeliveryKind {
     Completion,
     ApprovalTrigger,
     ApprovalNotice,
+    ApprovalDelegation,
 }
 
 impl DeliveryKind {
@@ -214,6 +212,7 @@ impl DeliveryKind {
             (Action::Trigger, Cause::Completed(_)) => Some(Self::Completion),
             (Action::Trigger, Cause::Approval(_)) => Some(Self::ApprovalTrigger),
             (Action::ApprovalNotice, Cause::Approval(_)) => Some(Self::ApprovalNotice),
+            (Action::ApprovalDelegation, Cause::Approval(_)) => Some(Self::ApprovalDelegation),
             _ => None,
         }
     }

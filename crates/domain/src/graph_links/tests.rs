@@ -521,7 +521,7 @@ fn reservation_rechecks_rule_identity_and_current_terminal_scope() {
 
 #[test]
 fn approval_reservations_require_the_current_supported_delivery_kind() {
-    use trigger::DeliveryKind::{ApprovalNotice, ApprovalTrigger, Completion};
+    use trigger::DeliveryKind::{ApprovalDelegation, ApprovalNotice, ApprovalTrigger, Completion};
     let terms = terminals();
     let blocked = json!({
         "kind":"trigger","on":"blocked","prompt":"check {output}",
@@ -545,9 +545,13 @@ fn approval_reservations_require_the_current_supported_delivery_kind() {
     let entries: Vec<_> = view.triggers().collect();
     assert_eq!(entries[0].delivery_kind(), Some(ApprovalTrigger));
     assert_eq!(entries[1].delivery_kind(), Some(ApprovalNotice));
-    assert_eq!(entries[2].delivery_kind(), None);
+    assert_eq!(entries[2].delivery_kind(), Some(ApprovalDelegation));
     let ids: Vec<_> = entries.iter().map(|link| link.identity()).collect();
-    for (index, kind) in [(0, ApprovalTrigger), (1, ApprovalNotice)] {
+    for (index, kind) in [
+        (0, ApprovalTrigger),
+        (1, ApprovalNotice),
+        (2, ApprovalDelegation),
+    ] {
         let (used, bytes, reservation) =
             document.reserve_delivery(ids[index], kind, &terms).unwrap();
         assert_eq!(used.links[index].usage.used, 1);

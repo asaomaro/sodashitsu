@@ -35,10 +35,17 @@ pub struct Pty {
     observation_root: Arc<std::sync::OnceLock<Arc<observation::proc::Root>>>,
 }
 /// Completion of a single tracked write, owned by the PTY writer.
-pub struct PendingInput(oneshot::Receiver<InputWrite>);
+pub struct PendingInput {
+    result: oneshot::Receiver<InputWrite>,
+    expected_bytes: usize,
+}
 impl PendingInput {
+    pub fn expected_bytes(&self) -> usize {
+        self.expected_bytes
+    }
+
     pub async fn wait(self) -> InputWrite {
-        self.0.await.unwrap_or(InputWrite::Unknown)
+        self.result.await.unwrap_or(InputWrite::Unknown)
     }
 }
 
@@ -280,7 +287,10 @@ impl Pty {
                 gate,
             }),
         )?;
-        Ok(PendingInput(receive))
+        Ok(PendingInput {
+            result: receive,
+            expected_bytes: bytes.len(),
+        })
     }
     fn enqueue_input(&self, bytes: &[u8], tracked: Option<TrackedInput>) -> Result<(), InputError> {
         if self.closed.load(Ordering::Acquire) {

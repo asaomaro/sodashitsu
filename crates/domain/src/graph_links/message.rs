@@ -7,6 +7,7 @@ use std::{
     iter::{Peekable, once, repeat_n},
     ops::RangeInclusive,
 };
+use uuid::Uuid;
 
 const OUTPUT: &str = "{output}";
 const OUTPUT_BYTES: usize = 256 * 1024;
@@ -24,12 +25,32 @@ impl TriggerLink<'_> {
             Some(DeliveryKind::Completion | DeliveryKind::ApprovalTrigger) => {
                 self.trigger_text(lines, delivery_bytes)
             }
-            Some(DeliveryKind::ApprovalNotice) => {
+            Some(DeliveryKind::ApprovalNotice | DeliveryKind::ApprovalDelegation) => {
                 let count = self.delivery_output_lines().ok_or(Error::Invalid)?;
-                self.approval_notice(label, lines, count, delivery_bytes.min(DELIVERY_BYTES))
+                let footer = "\n\n返答は利用者が行います（あなたは答えないでください）。";
+                self.approval_notice(label, lines, count, footer, delivery_bytes)
+                    .map(|(text, _)| text)
             }
             None => Err(Error::Invalid),
         }
+    }
+
+    /// Returns the delivered text and its history-safe prefix length in bytes.
+    pub fn delegated_approval_text(
+        &self,
+        label: &str,
+        lines: &[&str],
+        request_id: Uuid,
+        delivery_bytes: usize,
+    ) -> Result<(String, usize), Error> {
+        if request_id.is_nil() || self.delivery_kind() != Some(DeliveryKind::ApprovalDelegation) {
+            return Err(Error::Invalid);
+        }
+        let count = self.delivery_output_lines().ok_or(Error::Invalid)?;
+        let footer = format!(
+            "\n\n`sodactl agent reply-approval {request_id} approve` で承認し、\n`sodactl agent reply-approval {request_id} cancel` で取り消せます。どちらか一度だけ返答できます。"
+        );
+        self.approval_notice(label, lines, count, &footer, delivery_bytes)
     }
 
     fn approval_notice(
@@ -37,9 +58,9 @@ impl TriggerLink<'_> {
         label: &str,
         lines: &[&str],
         count: usize,
+        footer: &str,
         budget: usize,
-    ) -> Result<String, Error> {
-        const END: &str = "\n\n返答は利用者が行います（あなたは答えないでください）。";
+    ) -> Result<(String, usize), Error> {
         let mut name = inline_name(label);
         let pane = self.identity().from.to_string();
         if name.trim().is_empty() {
@@ -48,15 +69,17 @@ impl TriggerLink<'_> {
         let mut body =
             format!("配下 {name}（{pane}）が承認待ちです。画面の末尾（{count} 行）:\n\n");
         let remaining = budget
-            .checked_sub(body.len() + END.len())
+            .min(DELIVERY_BYTES)
+            .checked_sub(body.len() + footer.len())
             .ok_or(Error::Limit)?;
         body.push_str(&output_text(
             lines,
             lines.len().saturating_sub(count),
             remaining.min(OUTPUT_BYTES),
         ));
-        body.push_str(END);
-        Ok(body)
+        let history_end = body.len();
+        body.push_str(footer);
+        Ok((body, history_end))
     }
 
     /// Assembles a normal trigger, before a caller checks and admits its delivery.

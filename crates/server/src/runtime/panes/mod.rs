@@ -271,6 +271,8 @@ enum Job {
     #[cfg(all(test, target_os = "linux"))]
     GraphOwnerForTest(Uuid, oneshot::Sender<Option<owner::GraphOwnerProbe>>),
     #[cfg(all(test, target_os = "linux"))]
+    GraphApprovalForTest(Uuid, oneshot::Sender<Option<Uuid>>),
+    #[cfg(all(test, target_os = "linux"))]
     GraphResultForTest(Uuid, oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
     RetainedAgentReport(
@@ -1180,6 +1182,18 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::GraphOwnerForTest(pane, reply))
+            .ok()?;
+        tokio::time::timeout(std::time::Duration::from_secs(2), receive)
+            .await
+            .ok()?
+            .ok()?
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) async fn graph_approval_for_test(&self, link: Uuid) -> Option<Uuid> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphApprovalForTest(link, reply))
             .ok()?;
         tokio::time::timeout(std::time::Duration::from_secs(2), receive)
             .await

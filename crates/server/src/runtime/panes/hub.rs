@@ -1361,6 +1361,10 @@ impl State {
                 let _ = reply.send(probe);
             }
             #[cfg(all(test, target_os = "linux"))]
+            Job::GraphApprovalForTest(link, reply) => {
+                let _ = reply.send(self.graph_delivery.approval_id_for_test(link));
+            }
+            #[cfg(all(test, target_os = "linux"))]
             Job::GraphResultForTest(link, reply) => {
                 self.graph_delivery
                     .history

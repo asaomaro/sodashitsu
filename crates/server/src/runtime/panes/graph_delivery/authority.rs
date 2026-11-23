@@ -100,6 +100,14 @@ impl GraphWrite {
         matches!(self.candidate.cause, Cause::Approval(_))
     }
 
+    pub(in crate::runtime::panes) fn allows_approval_reply(&self) -> bool {
+        DeliveryKind::for_candidate(self.candidate) == Some(DeliveryKind::ApprovalDelegation)
+    }
+
+    pub(in crate::runtime::panes) fn candidate(&self) -> Candidate {
+        self.candidate
+    }
+
     pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
         self.deadline
     }

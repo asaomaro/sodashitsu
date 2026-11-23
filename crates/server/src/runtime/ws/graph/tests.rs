@@ -984,15 +984,20 @@ async fn graph_web_start_pane(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_approval_trigger_delivers_from_a_management_websocket() {
-    assert_graph_web_approval(false).await;
+    assert_graph_web_approval(None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_approval_notice_delivers_from_a_management_websocket() {
-    assert_graph_web_approval(true).await;
+    assert_graph_web_approval(Some("notify")).await;
 }
 
-async fn assert_graph_web_approval(notice: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_delegation_issues_after_the_full_pty_delivery() {
+    assert_graph_web_approval(Some("delegate")).await;
+}
+
+async fn assert_graph_web_approval(mode: Option<&str>) {
     use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE};
     use base64::Engine as _;
     use sodashitsu_agent_observation::Evidence;
@@ -1000,8 +1005,8 @@ async fn assert_graph_web_approval(notice: bool) {
     let mut fixture = AgentHttpFixture::new().await;
     let (mut socket, _) = connected(&fixture).await;
     let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut socket).await;
-    let rule = if notice {
-        json!({"kind":"approval","mode":"notify","output_lines":5})
+    let rule = if let Some(mode) = mode {
+        json!({"kind":"approval","mode":mode,"output_lines":5})
     } else {
         json!({
             "kind":"trigger","on":"blocked","prompt":"Approval pending",
@@ -1038,6 +1043,8 @@ async fn assert_graph_web_approval(notice: bool) {
         .graph_owner_for_test(to)
         .await
         .unwrap();
+    let held_receipt = (mode == Some("delegate")).then(|| to_owner.pause_next_graph_receipt(false));
+    let link_id: Uuid = serde_json::from_value(link.clone()).unwrap();
     let input = |bytes: &str| {
         json!({
             "pane_id": from,
@@ -1137,18 +1144,54 @@ async fn assert_graph_web_approval(notice: bool) {
         .unwrap()
         .strip_suffix("\x1b[201~\r")
         .unwrap();
-    if notice {
+    let mut expected_history = text;
+    let mut id = None;
+    if mode.is_some() {
         assert!(text.starts_with("配下 "));
         assert!(text.contains(&format!("（{from}）が承認待ちです。画面の末尾（5 行）:")));
         assert!(text.contains("Would you like to run the following command?"));
-        assert!(text.ends_with("返答は利用者が行います（あなたは答えないでください）。"));
+        if let Some((receipt, release)) = held_receipt {
+            timeout(WAIT, receipt).await.unwrap().unwrap();
+            let prefix = "`sodactl agent reply-approval ";
+            let (body, footer) = text.split_once(&format!("\n\n{prefix}")).unwrap();
+            let (raw_id, _) = footer.split_once(" approve`").unwrap();
+            let request = sodashitsu_protocol::pane_invocation::parse_id(raw_id).unwrap();
+            assert!(text.contains(&format!("{prefix}{request} cancel`")));
+            assert_eq!(
+                fixture
+                    .server
+                    .shared
+                    .panes
+                    .graph_approval_for_test(link_id)
+                    .await,
+                None
+            );
+            assert!(history(&mut socket, 30, None).await.is_empty());
+            release.send(()).unwrap();
+            id = Some(request);
+            expected_history = body;
+        } else {
+            assert!(text.ends_with("返答は利用者が行います（あなたは答えないでください）。"));
+        }
     } else {
         assert_eq!(text, "Approval pending");
     }
     let runs = recorded_history(&mut socket, &link).await;
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(runs[0]["result"], "sent");
-    assert_eq!(runs[0]["text"], text.chars().take(200).collect::<String>());
+    assert_eq!(
+        runs[0]["text"],
+        expected_history.chars().take(200).collect::<String>()
+    );
+    assert_eq!(
+        fixture
+            .server
+            .shared
+            .panes
+            .graph_approval_for_test(link_id)
+            .await,
+        id
+    );
     assert_eq!(
         get(&mut socket, 7).await["result"]["links"][0]["paused"],
         true
@@ -1161,8 +1204,25 @@ async fn assert_graph_web_approval(notice: bool) {
         limit_packet(&limit_id, &link),
     );
     no_graph_limit(&mut limit_socket).await;
+    if id.is_some() {
+        graph_screen_input(&mut socket, from, run, CODEX_IDLE).await;
+        timeout(WAIT, async {
+            while fixture
+                .server
+                .shared
+                .panes
+                .graph_approval_for_test(link_id)
+                .await
+                .is_some()
+            {
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
     drop(limit_socket);
-    if notice {
+    if mode == Some("notify") {
         send(
             &mut socket,
             edit(
@@ -1219,6 +1279,95 @@ async fn assert_graph_web_approval(notice: bool) {
         drop(socket);
     }
     fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_delegation_needs_a_definitive_full_pty_receipt() {
+    use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE};
+    use sodashitsu_agent_observation::Evidence;
+
+    for reason in ["partial", "write_unknown", "unwritten"] {
+        let fixture = AgentHttpFixture::new().await;
+        let (mut socket, _) = connected(&fixture).await;
+        let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut socket).await;
+        send(
+            &mut socket,
+            edit(
+                2,
+                0,
+                vec![json!({
+                    "op":"add","from":from,"to":to,"limit":1,
+                    "rule":{"kind":"approval","mode":"delegate","output_lines":5},
+                })],
+            ),
+        )
+        .await;
+        let saved = reply(&mut socket, 2).await;
+        let link = saved["result"]["links"][0]["id"].clone();
+        let link_id = serde_json::from_value(link.clone()).unwrap();
+        graph_screen_input(&mut socket, from, run, CODEX_IDLE).await;
+        graph_screen_ready(&fixture, from, Evidence::ScreenIdle).await;
+        graph_screen_ready(&fixture, to, Evidence::ScreenIdle).await;
+        let owner = fixture
+            .server
+            .shared
+            .panes
+            .graph_owner_for_test(to)
+            .await
+            .unwrap();
+        let before_input = (reason == "unwritten").then(|| owner.pause_next_graph_receipt(true));
+        if reason == "write_unknown" {
+            owner.omit_next_graph_receipt();
+        }
+        graph_screen_input(&mut socket, from, run, CODEX_APPROVAL).await;
+        if let Some((ready, release)) = before_input {
+            timeout(WAIT, ready).await.unwrap().unwrap();
+            release.send(()).unwrap();
+        } else if reason == "partial" {
+            timeout(WAIT, async {
+                loop {
+                    let raw = std::fs::read(&recorded).unwrap_or_default();
+                    if raw.ends_with(b"\x1b[201~") {
+                        break;
+                    }
+                    assert!(
+                        !raw.ends_with(b"\r"),
+                        "submit arrived before partial was forced"
+                    );
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            graph_screen_input(&mut socket, from, run, CODEX_IDLE).await;
+        }
+        let runs = recorded_history(&mut socket, &link).await;
+        assert_eq!(runs.len(), 1, "{reason} {runs:?}");
+        assert_eq!(runs[0]["result"], "failed", "{runs:?}");
+        assert_eq!(runs[0]["reason"], reason, "{runs:?}");
+        let raw = std::fs::read(&recorded).unwrap_or_default();
+        if reason == "unwritten" {
+            assert!(raw.is_empty());
+        } else {
+            assert!(String::from_utf8_lossy(&raw).contains("sodactl agent reply-approval"));
+            assert!(raw.ends_with(if reason == "partial" {
+                b"\x1b[201~".as_slice()
+            } else {
+                b"\x1b[201~\r".as_slice()
+            }));
+        }
+        assert_eq!(
+            fixture
+                .server
+                .shared
+                .panes
+                .graph_approval_for_test(link_id)
+                .await,
+            None
+        );
+        drop(socket);
+        fixture.finish().await;
+    }
 }
 
 async fn graph_web_completion(

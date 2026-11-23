@@ -9,14 +9,12 @@ use sodashitsu_persist::operation::Cancellation;
 use sodashitsu_pty::ProcessImage;
 use sodashitsu_pty::{ForegroundStamp, ObservationError, ObservationProbe};
 use sodashitsu_terminal::LiveSession;
-#[cfg(target_os = "linux")]
-use std::sync::atomic::AtomicU64;
 use std::{
     future::Future,
     pin::Pin,
     sync::{
         Arc,
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicU8, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -28,6 +26,7 @@ type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
 #[derive(Default)]
 pub(super) struct Activity {
     flags: AtomicU8,
+    revision: AtomicU64,
     #[cfg(target_os = "linux")]
     graph: AtomicU64,
     #[cfg(target_os = "linux")]
@@ -53,6 +52,10 @@ impl GraphGeneration {
 }
 
 impl Activity {
+    pub(super) fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
     pub(super) fn stop(&self) {
         self.flags.fetch_or(1, Ordering::AcqRel);
     }
@@ -182,7 +185,6 @@ pub(super) struct Observation {
     probe: ObservationProbe,
     tracker: Option<Tracker>,
     run: Option<Uuid>,
-    revision: u64,
     last_start: Option<Instant>,
     pending: Option<Pending>,
     #[cfg(target_os = "linux")]
@@ -236,7 +238,6 @@ impl Observation {
             probe,
             tracker: None,
             run: None,
-            revision: 0,
             last_start: None,
             pending: None,
             #[cfg(target_os = "linux")]
@@ -248,11 +249,15 @@ impl Observation {
         }
     }
     pub(super) fn changed(&mut self) -> bool {
-        let Some(next) = self.revision.checked_add(1) else {
+        let Some(next) = self.revision().checked_add(1) else {
             return false;
         };
-        self.revision = next;
+        self.activity.revision.store(next, Ordering::Release);
         true
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.activity.revision()
     }
     #[cfg(target_os = "linux")]
     pub(super) fn is_graph_owner(&self, selection: &super::GraphSelection) -> bool {
@@ -321,7 +326,7 @@ impl Observation {
         (Arc::ptr_eq(&current, scope)
             && pin.endpoint == endpoint
             && pin.kind == kind
-            && pin.revision == self.revision
+            && pin.revision == self.revision()
             && Instant::now() < pin.actor.expires
             && pin.actor.current())
         .then(|| pin.actor.clone())
@@ -477,7 +482,7 @@ impl Observation {
                     reply: Some(job.reply),
                     screen,
                     foreground,
-                    revision: self.revision,
+                    revision: self.revision(),
                     captured,
                     observed_at,
                     deadline,
@@ -642,7 +647,7 @@ impl Observation {
             if Instant::now() >= pending.deadline {
                 return Ok((Status::Stale, None));
             }
-            if self.revision != pending.revision {
+            if self.revision() != pending.revision {
                 return Ok((Status::Stale, None));
             }
             match self.probe.foreground() {

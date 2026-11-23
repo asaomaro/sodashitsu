@@ -203,10 +203,20 @@ fn local_approval_notice_uses_the_current_label_and_bounded_plain_tail() {
         output_lines: 2,
     };
     let delegate = TriggerLink::new(&link, false).unwrap();
-    assert_eq!(delegate.delivery_kind(), None);
+    let fallback = delegate.delivery_text("端末", &["確認"], 4096).unwrap();
+    assert!(fallback.ends_with("返答は利用者が行います（あなたは答えないでください）。"));
+    let request = Uuid::from_u128(10);
+    let (text, history_end) = delegate
+        .delegated_approval_text("端末", &["確認"], request, 4096)
+        .unwrap();
+    assert!(text.contains(&format!("`sodactl agent reply-approval {request} approve`")));
+    assert!(text.contains(&format!("`sodactl agent reply-approval {request} cancel`")));
+    assert!(text[..history_end].ends_with("確認"));
+    assert!(!text[..history_end].contains(&request.to_string()));
+    assert!(delegate.waits_for_busy_destination());
     assert_eq!(
-        delegate.delivery_text("端末", &["確認"], 4096),
-        Err(Error::Invalid)
+        delegate.delegated_approval_text("", &[], request, 32),
+        Err(Error::Limit)
     );
 }
 

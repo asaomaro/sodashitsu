@@ -3,7 +3,7 @@ use crate::runtime::{
     agents::{self, ObservationReply},
     panes::{
         GraphEndpoint, GraphWrite, PromptActor,
-        graph_delivery::{Intent, LimitEvent},
+        graph_delivery::{ApprovalOffer, Intent, LimitEvent},
         graph_history::{Failure, Outcome, preview},
         owner::{GraphMaterial, PromptAuthority, PromptInput},
     },
@@ -31,6 +31,7 @@ pub(super) struct Flight {
     limit_after_edit: Option<LimitEvent>,
     preview: Option<String>,
     outcome: Option<Outcome>,
+    approval_offer: Option<ApprovalOffer>,
 }
 
 impl Flight {
@@ -117,6 +118,7 @@ impl State {
                 limit_after_edit: None,
                 preview: None,
                 outcome: None,
+                approval_offer: None,
             });
         } else {
             self.graph_delivery
@@ -351,13 +353,16 @@ impl State {
     ) -> Result<Option<Waiting>> {
         let candidate = flight.intent.candidate;
         let delivery = DeliveryKind::for_candidate(candidate).ok_or(Error::Conflict)?;
-        let (next, bytes, reservation, text) = {
+        let (next, bytes, reservation, text, history_end, approval_offer) = {
             let document = self.graph_links.as_ref().ok_or(Error::Conflict)?;
             let terminals = self.slots.keys().copied().collect();
             let view = document.view(&terminals);
             let link = view.delivery(candidate).ok_or(Error::Conflict)?;
             let lines: Vec<&str> = material.lines.iter().map(String::as_str).collect();
-            let label = if delivery == DeliveryKind::ApprovalNotice {
+            let label = if matches!(
+                delivery,
+                DeliveryKind::ApprovalNotice | DeliveryKind::ApprovalDelegation
+            ) {
                 self.current()?
                     .snapshot()
                     .workspaces
@@ -370,13 +375,32 @@ impl State {
             } else {
                 String::new()
             };
-            let text = link
-                .delivery_text(&label, &lines, GRAPH_BODY_BYTES)
-                .map_err(|_| Error::InvalidInput)?;
+            let approval_offer = material
+                .approval_source()
+                .map(|source| {
+                    Ok(ApprovalOffer {
+                        id: sodashitsu_domain::new_id().map_err(|_| Error::Internal)?,
+                        scope: flight.scope.clone(),
+                        source,
+                    })
+                })
+                .transpose()?;
+            let (text, history_end) = match &approval_offer {
+                Some(offer) => {
+                    link.delegated_approval_text(&label, &lines, offer.id, GRAPH_BODY_BYTES)
+                }
+                None => link
+                    .delivery_text(&label, &lines, GRAPH_BODY_BYTES)
+                    .map(|text| {
+                        let length = text.len();
+                        (text, length)
+                    }),
+            }
+            .map_err(|_| Error::InvalidInput)?;
             let (next, bytes, reservation) = document
                 .reserve_delivery(candidate.link, delivery, &terminals)
                 .map_err(|_| Error::Conflict)?;
-            (next, bytes, reservation, text)
+            (next, bytes, reservation, text, history_end, approval_offer)
         };
         if let Err(error) = self.commit_graph_delivery_document(next, bytes, live).await {
             let failure = if error == Error::OutcomeUnknown {
@@ -411,7 +435,8 @@ impl State {
         let (reply, receive) = oneshot::channel();
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(b'\r');
-        flight.preview = Some(preview(&text));
+        flight.preview = Some(preview(&text[..history_end]));
+        flight.approval_offer = approval_offer;
         let scope = PromptAuthority::graph(material, Arc::from(text));
         let observed = PromptActor {
             id: candidate.target.agent_id,
@@ -432,7 +457,13 @@ impl State {
         });
         Ok(Some(Box::pin(async move {
             let outcome = match receive.await {
-                Ok(Ok(pending)) => pending.wait().await,
+                Ok(Ok(pending)) => {
+                    let expected = pending.expected_bytes();
+                    match pending.wait().await {
+                        InputWrite::Written(bytes) if bytes != expected => InputWrite::Unknown,
+                        outcome => outcome,
+                    }
+                }
                 Ok(Err(_)) => InputWrite::Unwritten,
                 Err(_) => InputWrite::Unknown,
             };
@@ -463,6 +494,12 @@ impl State {
 
     fn finish_or_refund(&mut self, mut flight: Flight, outcome: InputWrite) {
         let unwritten = matches!(outcome, InputWrite::Unwritten | InputWrite::Written(0));
+        if matches!(outcome, InputWrite::Written(bytes) if bytes > 0)
+            && let Some(offer) = flight.approval_offer.take()
+        {
+            self.graph_delivery
+                .register_approval_reply(&flight.intent, offer, Instant::now());
+        }
         if flight.outcome.is_none() {
             flight.outcome = Some(match outcome {
                 InputWrite::Unwritten | InputWrite::Written(0) => {

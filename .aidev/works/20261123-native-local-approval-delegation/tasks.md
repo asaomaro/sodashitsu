@@ -4,8 +4,8 @@
       対象 `crates/agent-observation/src/{detect.rs,detect/tests.rs,lib.rs}`、`crates/protocol/src/pane_invocation/{approval_reply.rs,approval_reply/tests.rs}` とそのモジュール入口。 `cargo test --locked -p sodashitsu-agent-observation detect` と `cargo test --locked -p sodashitsu-protocol --features json approval_reply`。 [画面と既存の境界](research.md#実装アンカー)
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2。現行の線・待機と回数・保存を使って委任の案内を出す。既知の画面の依頼を元のrun、instance、承認回と出力stamp・owner世代に結び付ける。通知全体の実バイト数とEnterを照合した場合だけ、現在の規則に期限60秒の依頼を登録する。手動停止、切替、別の回、部分、不明、未書込みの拒否を確認し、既存の通知・トリガ・配信回数と履歴を維持する。同じ配送の自動上限と履歴のID除去も確認する。独立点検対象。
-      対象 `crates/domain/src/graph_links/{trigger.rs,message.rs,tests.rs}` と関連単体試験、`crates/server/src/runtime/panes/{graph_jobs.rs,graph_delivery.rs,graph_delivery/authority.rs,owner.rs,owner/observation.rs}`、案内の実サイズが必要な `crates/pty/src/linux/mod.rs`、既存グラフ実PTY試験。 `cargo test --locked -p sodashitsu-domain graph_links`、`cargo test --locked -p sodashitsu-server --lib approval_delegation`。 [配送と受領](architecture.md#関係する実装)
+- [x] T2。現行の線・待機と回数・保存を使って委任の案内を出す。既知の画面の依頼を元のrun、instance、承認回と出力stamp・owner世代に結び付ける。通知全体の実バイト数とEnterを照合した場合だけ、現在の規則に期限60秒の依頼を登録する。手動停止、切替、別の回、部分、不明、未書込みの拒否を確認し、既存の通知・トリガ・配信回数と履歴を維持する。同じ配送の自動上限と履歴のID除去も確認する。独立点検対象。
+      対象 `crates/domain/src/graph_links/{trigger.rs,message.rs,tests.rs}` と関連単体試験、`crates/server/src/runtime/panes/{graph_jobs.rs,graph_delivery.rs,graph_delivery/authority.rs,hub.rs,mod.rs,owner.rs,owner/observation.rs}`、案内の実サイズが必要な `crates/pty/src/linux/mod.rs`、既存グラフ実PTY試験。 `cargo test --locked -p sodashitsu-domain graph_links`、`cargo test --locked -p sodashitsu-server --lib approval_delegation`。 [配送と受領](architecture.md#関係する実装)
       依存: T1
       AC: AC1, AC2, AC3
 - [ ] T3。通常のpane socketの同一UIDとcapabilityを宛先ペイン・runと照合し、現在の両端と承認回・規則・期限を確かめ、元の所有者の入力キューへ一回だけ受理する。ソケットの切断と期限ではこの入力だけを失効させる。元のowner世代・実画像・出力stampを既存InputGateに乗せ、writerの出力ロックとFIONREADで未読0を確認してから確定0x0dか取消0x1bを書き込む。停止・別ペイン・同run内の交代、古い承認と未読出力、二重要求と接続切断、実結果不明の再呼出しを確認する。実イメージ確認の直前で書込みを止め、(1) ownerのキューの受理後にソケットを閉じる場合、(2) 元の読取りを一時止めて画面を変える出力をカーネルに入れ、所有者が未適用のままFIONREADへ到達する場合を個別に実行し、元の実PTYへの入力が各0バイトと確認する。独立点検対象。

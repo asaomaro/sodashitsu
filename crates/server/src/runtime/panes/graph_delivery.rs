@@ -1,5 +1,6 @@
 //! Current local observations and one decision state for each configured delivery link.
 use super::graph_history::{History, Outcome};
+use super::owner::ApprovalSource;
 use crate::runtime::{agents::GraphObservation, lifecycle::RunSendGate};
 use sodashitsu_agent_observation::{Evidence, Kind, State, limits};
 use sodashitsu_domain::graph_links::{
@@ -31,6 +32,7 @@ pub(in crate::runtime) struct LimitEvent {
 
 const FRESHNESS: Duration = Duration::from_millis(limits::FRESH_MS);
 const ASSUMED_BUSY: Duration = Duration::from_secs(5);
+const APPROVAL_REPLY_TIME: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct GraphDelivery {
@@ -50,6 +52,18 @@ struct RuleState {
     waiting: Option<QueuedDelivery>,
     waits_when_busy: bool,
     gate: Arc<RunSendGate>,
+    approval_reply: Option<DeliveredApproval>,
+}
+
+pub(super) struct ApprovalOffer {
+    pub id: Uuid,
+    pub scope: Arc<GraphWrite>,
+    pub source: ApprovalSource,
+}
+
+pub(super) struct DeliveredApproval {
+    pub offer: ApprovalOffer,
+    pub expires: Instant,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -148,6 +162,7 @@ impl GraphDelivery {
                         waiting: None,
                         waits_when_busy: link.waits_for_busy_destination(),
                         gate: Arc::default(),
+                        approval_reply: None,
                     }
                 }
             };
@@ -233,6 +248,40 @@ impl GraphDelivery {
             previous.current.close();
         }
         event
+    }
+
+    pub(super) fn register_approval_reply(
+        &mut self,
+        intent: &Intent,
+        offer: ApprovalOffer,
+        now: Instant,
+    ) {
+        let Some(rule) = self
+            .rules
+            .get_mut(&intent.candidate.link.id)
+            .filter(|rule| Arc::ptr_eq(&rule.gate, &intent.gate))
+        else {
+            return;
+        };
+        if !offer
+            .scope
+            .selection(GraphEndpoint::Source)
+            .is_some_and(|source| source.owner_revision() == offer.source.revision)
+            || offer.scope.with_current(|| ()).is_none()
+            || offer.source.stamp.with_current(|| ()).is_none()
+        {
+            return;
+        }
+        rule.approval_reply = Some(DeliveredApproval {
+            offer,
+            expires: now + APPROVAL_REPLY_TIME,
+        });
+        self.update_deadline();
+    }
+
+    #[cfg(test)]
+    pub(super) fn approval_id_for_test(&self, link: Uuid) -> Option<Uuid> {
+        Some(self.rules.get(&link)?.approval_reply.as_ref()?.offer.id)
     }
 
     pub(super) fn observe(
@@ -360,6 +409,13 @@ impl GraphDelivery {
             self.feed(pane, self.observed.get(&pane).copied(), now);
         }
         for runtime in self.rules.values_mut() {
+            if runtime
+                .approval_reply
+                .as_ref()
+                .is_some_and(|reply| now >= reply.expires)
+            {
+                runtime.approval_reply = None;
+            }
             if runtime.ready.is_some_and(|ready| now >= ready.until) {
                 runtime.ready = None;
                 self.history
@@ -379,6 +435,18 @@ impl GraphDelivery {
             let Some(runtime) = self.rules.get_mut(link) else {
                 continue;
             };
+            if runtime.approval_reply.as_ref().is_some_and(|reply| {
+                let candidate = reply.offer.scope.candidate();
+                if candidate.link.from == pane {
+                    source_changed(candidate, sample.as_ref()).is_some()
+                } else {
+                    !sample
+                        .as_ref()
+                        .is_some_and(|sample| actor(sample) == candidate.target)
+                }
+            }) {
+                runtime.approval_reply = None;
+            }
             let event = if runtime.link.from == pane {
                 let state = sample.as_ref().map(source);
                 if let Some(ready) = runtime.ready
@@ -436,6 +504,11 @@ impl GraphDelivery {
                 self.rules
                     .values()
                     .filter_map(|rule| rule.ready.map(|ready| ready.until)),
+            )
+            .chain(
+                self.rules
+                    .values()
+                    .filter_map(|rule| rule.approval_reply.as_ref().map(|reply| reply.expires)),
             )
             .min();
     }
