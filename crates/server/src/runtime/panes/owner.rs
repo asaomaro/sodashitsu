@@ -299,6 +299,13 @@ impl GraphSelection {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+pub(super) struct GraphReceiptPause {
+    ready: oneshot::Sender<()>,
+    release: oneshot::Receiver<()>,
+    revoke_before_write: bool,
+}
+
+#[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) struct GraphOwnerProbe {
     pub run: uuid::Uuid,
     activity: Arc<observation::Activity>,
@@ -315,6 +322,28 @@ impl GraphOwnerProbe {
         self.activity
             .omit_graph_receipt
             .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn pause_next_graph_receipt(
+        &self,
+        revoke_before_write: bool,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (ready, entered) = oneshot::channel();
+        let (resume, release) = oneshot::channel();
+        let pause = GraphReceiptPause {
+            ready,
+            release,
+            revoke_before_write,
+        };
+        assert!(
+            self.activity
+                .graph_receipt_pause
+                .lock()
+                .unwrap()
+                .replace(pause)
+                .is_none()
+        );
+        (entered, resume)
     }
 
     pub async fn state(&self) -> Option<sodashitsu_agent_observation::GraphState> {
@@ -912,6 +941,18 @@ impl PromptVerification {
         {
             let input = self.pending.take().expect("completed prompt verification");
             let protected = input.scope.protected_text();
+            #[cfg(test)]
+            let receipt_pause = input
+                .scope
+                .graph_scope()
+                .and_then(|_| observation.take_graph_receipt_pause());
+            #[cfg(test)]
+            if receipt_pause
+                .as_ref()
+                .is_some_and(|pause| pause.revoke_before_write)
+            {
+                input.current.revoke();
+            }
             let result = proof.and_then(|()| {
                 if input.reply.is_closed()
                     || *stop.borrow()
@@ -1062,6 +1103,15 @@ impl PromptVerification {
                     None
                 };
                 self.pending_screen = false;
+            }
+            #[cfg(test)]
+            if let Some(pause) = receipt_pause {
+                tokio::spawn(async move {
+                    let _ = pause.ready.send(());
+                    let _ = pause.release.await;
+                    input.reply_with(result);
+                });
+                return accepted;
             }
             #[cfg(test)]
             if accepted && input.scope.graph_scope().is_some() && observation.omit_graph_receipt() {

@@ -1897,9 +1897,15 @@ async fn graph_limit_watch_slow_subscription_gaps_without_stopping_history_or_an
     fixture.finish().await;
 }
 
-async fn add_limit_trigger(socket: &mut Socket, from: Uuid, to: Uuid, text: &str) -> Value {
+async fn add_limit_trigger(
+    socket: &mut Socket,
+    from: Uuid,
+    to: Uuid,
+    limit: u16,
+    text: &str,
+) -> Value {
     send(socket, edit(20, 0, vec![json!({
-        "op":"add","from":from,"to":to,"limit":1,
+        "op":"add","from":from,"to":to,"limit":limit,
         "rule":{"kind":"trigger","on":"done","prompt":text,"output_lines":null,"when_busy":"wait"},
     })])).await;
     let settings = reply(socket, 20).await;
@@ -1931,7 +1937,7 @@ async fn graph_limit_reaches_two_current_sockets_after_enter_and_again_only_afte
     let mut fixture = AgentHttpFixture::new().await;
     let (mut control, _) = connected(&fixture).await;
     let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut control).await;
-    let link = add_limit_trigger(&mut control, from, to, "durable limit").await;
+    let link = add_limit_trigger(&mut control, from, to, 1, "durable limit").await;
     let (mut first, _) = connected(&fixture).await;
     let history_id = graph_result_watch(&mut first, 1).await;
     let first_id = graph_limit_watch(&mut first, 2).await;
@@ -2023,7 +2029,7 @@ async fn graph_limit_reached_is_discarded_when_a_captured_notice_loses_its_line_
         let fixture = AgentHttpFixture::new().await;
         let (mut control, _) = connected(&fixture).await;
         let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut control).await;
-        let link = add_limit_trigger(&mut control, from, to, "private notice").await;
+        let link = add_limit_trigger(&mut control, from, to, 1, "private notice").await;
         let (mut listener, connection) = connected(&fixture).await;
         let subscription = graph_limit_watch(&mut listener, 21).await;
         let (paused, release) = fixture.server.shared.ws_output_test.pause_for(connection);
@@ -2078,6 +2084,374 @@ async fn graph_limit_reached_is_discarded_when_a_captured_notice_loses_its_line_
             assert!(rpc(&mut listener, 24, None).await["result"]["workspaces"].is_array());
         }
         drop((control, listener));
+        fixture.finish().await;
+    }
+}
+
+fn edited_trigger_limit(link: &Value, limit: u16, text: &str) -> Value {
+    json!({
+        "op":"edit","id":link,"limit":limit,"rule":{
+            "kind":"trigger","on":"done","prompt":text,"output_lines":null,"when_busy":"wait",
+        },
+    })
+}
+
+async fn limit_free_reply(socket: &mut Socket, id: u32) -> Value {
+    loop {
+        let packet = receive(socket).await;
+        assert_ne!(packet["event"], "graph_limit_reached", "{packet}");
+        if packet["id"] == id {
+            return packet;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lowered_graph_limit_follows_durable_save_and_excludes_its_physical_origin() {
+    let mut fixture = AgentHttpFixture::new().await;
+    let (mut editor, editor_connection) = connected(&fixture).await;
+    let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut editor).await;
+    let link = add_limit_trigger(&mut editor, from, to, 3, "manual cap").await;
+    let (mut peer, peer_connection) = connected(&fixture).await;
+    assert_ne!(peer_connection, editor_connection);
+    let peer_id = graph_limit_watch(&mut peer, 21).await;
+    let _editor_id = graph_limit_watch(&mut editor, 21).await;
+
+    graph_web_completion(&fixture, &mut editor, from, run, to).await;
+    wait_for_graph_bytes(&recorded, b"\x1b[200~manual cap\x1b[201~\r").await;
+    assert_eq!(
+        recorded_history(&mut editor, &link).await[0]["result"],
+        "sent"
+    );
+    assert_eq!(
+        get(&mut editor, 22).await["result"]["links"][0]["paused"],
+        false
+    );
+
+    // The target remains idle and the delivery engine keeps an assumed busy period.
+    tokio::time::sleep(Duration::from_millis(5100)).await;
+    graph_web_completion(&fixture, &mut editor, from, run, to).await;
+    let twice = [b"\x1b[200~manual cap\x1b[201~\r".as_slice(); 2].concat();
+    wait_for_graph_bytes(&recorded, &twice).await;
+    timeout(WAIT, async {
+        while history(&mut editor, 30, None).await.len() != 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let make_edit = |id, revision, limit| {
+        edit(
+            id,
+            revision,
+            vec![edited_trigger_limit(&link, limit, "manual cap")],
+        )
+    };
+    for (id, revision, limit) in [(23, 1, 3), (24, 2, 4)] {
+        send(&mut editor, make_edit(id, revision, limit)).await;
+        let status = limit_free_reply(&mut editor, id).await;
+        assert_eq!(status["result"]["revision"], revision + 1);
+        assert_eq!(status["result"]["links"][0]["paused"], false);
+    }
+    send(&mut editor, make_edit(25, 1, 1)).await;
+    assert_eq!(
+        limit_free_reply(&mut editor, 25).await["error"]["code"],
+        "revision_conflict"
+    );
+    fixture.server.shared.files.reject_next_graph_save(false);
+    send(&mut editor, make_edit(26, 3, 1)).await;
+    assert_eq!(
+        limit_free_reply(&mut editor, 26).await["error"]["code"],
+        "unavailable"
+    );
+    no_graph_limit(&mut peer).await;
+
+    let (saving, finish_save) = fixture.server.shared.files.pause_next_graph_save(false);
+    let mut global_then_lower = global_pause();
+    global_then_lower.push(edited_trigger_limit(&link, 2, "manual cap"));
+    send(&mut editor, edit(27, 3, global_then_lower)).await;
+    timeout(WAIT, saving).await.unwrap().unwrap();
+    no_graph_limit(&mut peer).await;
+    finish_save.send(()).unwrap();
+    let saved = limit_free_reply(&mut editor, 27).await;
+    assert_eq!(saved["result"]["revision"], 4, "{saved}");
+    assert_eq!(saved["result"]["paused"], true, "{saved}");
+    assert_eq!(saved["result"]["links"][0]["paused"], true, "{saved}");
+    let mut expected = limit_packet(&peer_id, &link);
+    expected["limit"] = json!(2);
+    assert_eq!(
+        next_graph_limit(&mut peer, "graph_limit_reached", &peer_id).await,
+        expected
+    );
+    assert_eq!(get(&mut peer, 22).await["result"], saved["result"]);
+    no_graph_limit(&mut peer).await;
+    no_graph_limit(&mut editor).await;
+    // The same line was already stopped at its cap before the second lowering.
+    send(&mut editor, make_edit(31, 4, 1)).await;
+    let lowered_again = limit_free_reply(&mut editor, 31).await;
+    assert_eq!(lowered_again["result"]["revision"], 5, "{lowered_again}");
+    assert_eq!(lowered_again["result"]["links"][0]["paused"], true);
+    assert_eq!(lowered_again["result"]["links"][0]["limit"], 1);
+    no_graph_limit(&mut peer).await;
+    drop((editor, peer));
+
+    fixture = restart_graph_fixture(fixture, [from, to]).await;
+    let (mut resumed, _) = connected(&fixture).await;
+    let _fresh = graph_limit_watch(&mut resumed, 28).await;
+    let settings = get(&mut resumed, 29).await;
+    assert_eq!(settings["result"], lowered_again["result"]);
+    no_graph_limit(&mut resumed).await;
+    drop(resumed);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lowered_graph_limit_pending_slot_notifies_everyone_only_after_a_possible_write() {
+    for revoke_input in [false, true] {
+        let fixture = AgentHttpFixture::new().await;
+        let (mut editor, _) = connected(&fixture).await;
+        let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut editor).await;
+        let link = add_limit_trigger(&mut editor, from, to, 3, "pending cap").await;
+        let (mut peer, _) = connected(&fixture).await;
+        let editor_id = graph_limit_watch(&mut editor, 21).await;
+        let peer_id = graph_limit_watch(&mut peer, 21).await;
+
+        let owner = fixture
+            .server
+            .shared
+            .panes
+            .graph_owner_for_test(to)
+            .await
+            .unwrap();
+        let (receipt, release) = owner.pause_next_graph_receipt(revoke_input);
+        graph_web_completion(&fixture, &mut editor, from, run, to).await;
+        timeout(WAIT, receipt).await.unwrap().unwrap();
+        let expected = if revoke_input {
+            b"".as_slice()
+        } else {
+            b"\x1b[200~pending cap\x1b[201~\r".as_slice()
+        };
+        wait_for_graph_bytes(&recorded, expected).await;
+        assert!(history(&mut editor, 22, None).await.is_empty());
+
+        send(
+            &mut editor,
+            edit(23, 1, vec![edited_trigger_limit(&link, 1, "pending cap")]),
+        )
+        .await;
+        let saved = limit_free_reply(&mut editor, 23).await;
+        assert_eq!(saved["result"]["revision"], 2, "{saved}");
+        assert_eq!(saved["result"]["links"][0]["paused"], true, "{saved}");
+        no_graph_limit(&mut peer).await;
+        no_graph_limit(&mut editor).await;
+        release.send(()).unwrap();
+        if revoke_input {
+            let runs = recorded_history(&mut editor, &link).await;
+            assert_eq!(runs[0]["result"], "failed");
+            assert_eq!(runs[0]["reason"], "unwritten");
+            assert_eq!(
+                get(&mut editor, 24).await["result"]["links"][0]["paused"],
+                false
+            );
+        } else {
+            for (socket, subscription) in [(&mut editor, &editor_id), (&mut peer, &peer_id)] {
+                assert_eq!(
+                    next_graph_limit(socket, "graph_limit_reached", subscription).await,
+                    limit_packet(subscription, &link),
+                );
+            }
+            let runs = recorded_history(&mut editor, &link).await;
+            assert_eq!(runs[0]["result"], "sent");
+            assert_eq!(
+                get(&mut editor, 24).await["result"]["links"][0]["paused"],
+                true
+            );
+        }
+        no_graph_limit(&mut editor).await;
+        no_graph_limit(&mut peer).await;
+        assert_eq!(std::fs::read(&recorded).unwrap(), expected);
+        drop((editor, peer));
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lowered_graph_limit_rechecks_the_current_rule_endpoints_and_recipient() {
+    for action in ["other", "rule", "endpoint", "logout"] {
+        let fixture = AgentHttpFixture::new().await;
+        let (mut editor, _) = connected(&fixture).await;
+        let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut editor).await;
+        let link = add_limit_trigger(&mut editor, from, to, 3, "notice fence").await;
+        send(
+            &mut editor,
+            edit(21, 1, vec![supervise(fixture.pane, from)]),
+        )
+        .await;
+        let unrelated = reply(&mut editor, 21).await["result"]["links"][1]["id"].clone();
+        assert!(unrelated.is_string());
+        graph_web_completion(&fixture, &mut editor, from, run, to).await;
+        wait_for_graph_bytes(&recorded, b"\x1b[200~notice fence\x1b[201~\r").await;
+        assert_eq!(
+            recorded_history(&mut editor, &link).await[0]["result"],
+            "sent"
+        );
+
+        let (mut peer, peer_connection) = connected(&fixture).await;
+        let peer_id = graph_limit_watch(&mut peer, 22).await;
+        let (waiting, release) = fixture
+            .server
+            .shared
+            .ws_output_test
+            .pause_for(peer_connection);
+        send(
+            &mut editor,
+            edit(23, 2, vec![edited_trigger_limit(&link, 1, "notice fence")]),
+        )
+        .await;
+        assert_eq!(reply(&mut editor, 23).await["result"]["revision"], 3);
+        timeout(WAIT, waiting).await.unwrap().unwrap();
+
+        match action {
+            "endpoint" => {
+                let closed = fixture
+                    .client
+                    .post(format!(
+                        "{}/api/v1/workspace-operations",
+                        fixture.server.url()
+                    ))
+                    .header("cookie", &fixture.cookie)
+                    .json(&json!({"op":"close_pane","pane_id":to}))
+                    .send()
+                    .await
+                    .unwrap();
+                assert!(closed.status().is_success(), "{}", closed.status());
+                let links = get(&mut editor, 24).await;
+                assert_eq!(links["result"]["links"][0]["id"], unrelated, "{links}");
+                assert_eq!(
+                    links["result"]["links"].as_array().unwrap().len(),
+                    1,
+                    "{links}"
+                );
+            }
+            "logout" => {
+                let result = fixture
+                    .client
+                    .post(format!("{}/api/v1/logout", fixture.server.url()))
+                    .header("cookie", &fixture.cookie)
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(result.status(), 200);
+            }
+            "other" | "rule" => {
+                let operation = if action == "other" {
+                    json!({"op":"edit","id":unrelated,"limit":20,"rule":{"kind":"supervise"}})
+                } else {
+                    edited_trigger_limit(&link, 1, "new rule at the same limit")
+                };
+                send(&mut editor, edit(24, 3, vec![operation])).await;
+                assert_eq!(reply(&mut editor, 24).await["result"]["revision"], 4);
+            }
+            _ => unreachable!(),
+        }
+        release.send(()).unwrap();
+        if action == "logout" {
+            timeout(WAIT, async {
+                while let Some(Ok(frame)) = peer.next().await {
+                    if let Message::Text(text) = frame {
+                        let packet: Value = serde_json::from_str(&text).unwrap();
+                        assert_ne!(packet["event"], "graph_limit_reached", "{packet}");
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        } else {
+            if action == "other" {
+                assert_eq!(
+                    next_graph_limit(&mut peer, "graph_limit_reached", &peer_id).await,
+                    limit_packet(&peer_id, &link),
+                );
+            }
+            no_graph_limit(&mut peer).await;
+            let removed = request(
+                &mut peer,
+                25,
+                "graph_limit_unwatch",
+                Some(json!({"subscription_id":peer_id})),
+            )
+            .await;
+            assert_eq!(removed["result"], json!({"completed":true}));
+            assert!(rpc(&mut peer, 26, None).await["result"]["workspaces"].is_array());
+        }
+        drop((editor, peer));
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lowered_graph_limit_does_not_notify_on_uncertain_save_or_individual_pause() {
+    for uncertain_save in [true, false] {
+        let fixture = AgentHttpFixture::new().await;
+        let (mut editor, _) = connected(&fixture).await;
+        let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut editor).await;
+        let link = add_limit_trigger(&mut editor, from, to, 3, "quiet edit").await;
+        let (mut peer, _) = connected(&fixture).await;
+        let _peer_id = graph_limit_watch(&mut peer, 21).await;
+        let _editor_id = graph_limit_watch(&mut editor, 21).await;
+        graph_web_completion(&fixture, &mut editor, from, run, to).await;
+        wait_for_graph_bytes(&recorded, b"\x1b[200~quiet edit\x1b[201~\r").await;
+        assert_eq!(
+            recorded_history(&mut editor, &link).await[0]["result"],
+            "sent"
+        );
+
+        let mut changes = vec![edited_trigger_limit(&link, 1, "quiet edit")];
+        if uncertain_save {
+            fixture.server.shared.files.reject_next_graph_save(true);
+        } else {
+            changes.push(json!({"op":"pause_link","id":link,"paused":true}));
+        }
+        send(&mut editor, edit(22, 1, changes)).await;
+        let outcome = limit_free_reply(&mut editor, 22).await;
+        if uncertain_save {
+            assert_eq!(outcome["error"]["code"], "outcome_unknown");
+        } else {
+            assert_eq!(outcome["result"]["links"][0]["paused"], true);
+        }
+        let latest = get(&mut peer, 23).await;
+        assert_eq!(latest["result"]["revision"], 2);
+        assert_eq!(latest["result"]["links"][0]["paused"], true);
+        no_graph_limit(&mut peer).await;
+        let follow_up = if uncertain_save { 2 } else { 3 };
+        send(
+            &mut editor,
+            edit(
+                24,
+                2,
+                vec![edited_trigger_limit(&link, follow_up, "quiet edit")],
+            ),
+        )
+        .await;
+        assert_eq!(
+            limit_free_reply(&mut editor, 24).await["result"]["revision"],
+            3
+        );
+        if !uncertain_save {
+            send(
+                &mut editor,
+                edit(25, 3, vec![edited_trigger_limit(&link, 1, "quiet edit")]),
+            )
+            .await;
+            assert_eq!(
+                limit_free_reply(&mut editor, 25).await["result"]["links"][0]["paused"],
+                true
+            );
+        }
+        no_graph_limit(&mut peer).await;
+        no_graph_limit(&mut editor).await;
+        drop((editor, peer));
         fixture.finish().await;
     }
 }

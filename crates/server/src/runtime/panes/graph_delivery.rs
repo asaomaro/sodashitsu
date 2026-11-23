@@ -6,7 +6,7 @@ use sodashitsu_domain::graph_links::{
     self,
     trigger::{
         Actor, Candidate, Cause, Decision, Event, LinkIdentity, Reason, Source, Target,
-        TargetState, Trigger, WAIT_LIMIT,
+        TargetState, Trigger, TriggerLink, WAIT_LIMIT,
     },
 };
 use std::{
@@ -25,6 +25,7 @@ pub(super) const LIMIT_EVENT_CAPACITY: usize = 64;
 pub(in crate::runtime) struct LimitEvent {
     pub(in crate::runtime) link_id: Uuid,
     pub(in crate::runtime) limit: u16,
+    pub(in crate::runtime) skip_connection: Option<Uuid>,
     pub(in crate::runtime) current: Arc<RunSendGate>,
 }
 
@@ -35,6 +36,7 @@ const ASSUMED_BUSY: Duration = Duration::from_secs(5);
 pub(super) struct GraphDelivery {
     observed: BTreeMap<Uuid, GraphObservation>,
     rules: BTreeMap<Uuid, RuleState>,
+    edited_limits: BTreeMap<Uuid, LimitEvent>,
     by_endpoint: BTreeMap<Uuid, Vec<Uuid>>,
     busy: BTreeMap<Uuid, AssumedBusy>,
     deadline: Option<Instant>,
@@ -79,6 +81,9 @@ impl GraphDelivery {
     ) {
         let Some(current) = current else {
             self.history.invalidate_events();
+            for event in self.edited_limits.values() {
+                event.current.close();
+            }
             for rule in self.rules.values() {
                 rule.gate.close();
                 if rule.ready.is_some() || rule.waiting.is_some() {
@@ -101,6 +106,7 @@ impl GraphDelivery {
             .flat_map(graph_links::View::triggers)
             .map(|link| (link.identity().id, link))
             .collect();
+        self.reconcile_edited_limits(&previous, &current);
         let mut rules = BTreeMap::new();
         let mut by_endpoint = BTreeMap::<Uuid, Vec<Uuid>>::new();
         for link in current.triggers().filter(|link| link.delivery_configured()) {
@@ -178,6 +184,55 @@ impl GraphDelivery {
             .retain(|pane, _| self.by_endpoint.contains_key(pane));
         self.update_deadline();
         self.advance(now);
+    }
+
+    fn reconcile_edited_limits(
+        &mut self,
+        previous: &BTreeMap<Uuid, TriggerLink<'_>>,
+        current: &graph_links::View<'_>,
+    ) {
+        if self.edited_limits.is_empty() {
+            return;
+        }
+        let current: BTreeMap<_, _> = current
+            .triggers()
+            .filter(TriggerLink::stopped_at_limit)
+            .map(|link| (link.identity().id, link))
+            .collect();
+        self.edited_limits.retain(|id, event| {
+            let unchanged = previous
+                .get(id)
+                .zip(current.get(id))
+                .is_some_and(|(before, after)| {
+                    if event.skip_connection.is_some() {
+                        after.same_link_configuration(before)
+                    } else {
+                        after.same_configuration(before)
+                    }
+                });
+            if !unchanged {
+                event.current.close();
+            }
+            unchanged
+        });
+    }
+
+    pub(super) fn register_edited_limit(
+        &mut self,
+        link_id: Uuid,
+        limit: u16,
+        skip_connection: Option<Uuid>,
+    ) -> LimitEvent {
+        let event = LimitEvent {
+            link_id,
+            limit,
+            skip_connection,
+            current: Arc::default(),
+        };
+        if let Some(previous) = self.edited_limits.insert(link_id, event.clone()) {
+            previous.current.close();
+        }
+        event
     }
 
     pub(super) fn observe(

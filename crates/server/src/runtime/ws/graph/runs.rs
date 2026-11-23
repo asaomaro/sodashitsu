@@ -141,6 +141,11 @@ impl Screen {
     ) -> Result<(), ()> {
         match event {
             Event::History(item) => self.history.deliver(item, socket, shared, lease).await,
+            Event::Limit(Delivery::Item(_, ref event))
+                if event.skip_connection == Some(lease.id()) =>
+            {
+                Ok(())
+            }
             Event::Limit(item) => self.limits.deliver(item, socket, shared, lease).await,
         }
     }

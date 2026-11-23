@@ -1240,6 +1240,7 @@ impl Hub {
             .send(LimitEvent {
                 link_id,
                 limit,
+                skip_connection: None,
                 current: Arc::default(),
             })
             .unwrap_or_else(|_| panic!("private test has no limit receiver"));

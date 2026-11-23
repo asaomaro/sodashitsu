@@ -366,6 +366,11 @@ impl State {
                         }
                         graph_links::Error::Entropy => Error::Internal,
                     })?;
+            let pending = self
+                .graph_flight
+                .as_ref()
+                .and_then(graph_jobs::Flight::reservation);
+            let lowered = candidate.lowered_limits_from(saved, &terminals, pending);
             // The Hub retains the same topology and revision through this check.
             // An accepted save continues even if its response can no longer be sent.
             grant.publish(|| {
@@ -377,7 +382,10 @@ impl State {
             })??;
             let files = self.files.clone();
             match self.graph_io(live, files.save_graph_links(bytes)).await {
-                Ok(()) => self.publish_graph_links(Some(candidate)),
+                Ok(()) => {
+                    self.publish_graph_links(Some(candidate));
+                    self.publish_lowered_graph_limits(lowered, grant.id());
+                }
                 Err(error) => {
                     if error == Error::OutcomeUnknown {
                         self.publish_graph_links(None);

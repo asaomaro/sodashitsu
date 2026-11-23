@@ -9,7 +9,7 @@ use crate::runtime::{
     },
 };
 use sodashitsu_agent_observation::{Evidence, Kind, Reply as AgentReply, Request};
-use sodashitsu_domain::graph_links::{DeliveryReservation, trigger::DeliveryKind};
+use sodashitsu_domain::graph_links::{DeliveryReservation, LoweredLimit, trigger::DeliveryKind};
 use sodashitsu_pty::{InputGate, InputWrite};
 use std::{
     future::Future,
@@ -28,8 +28,15 @@ pub(super) struct Flight {
     scope: Arc<GraphWrite>,
     waiting: Waiting,
     reservation: Option<DeliveryReservation>,
+    limit_after_edit: Option<LimitEvent>,
     preview: Option<String>,
     outcome: Option<Outcome>,
+}
+
+impl Flight {
+    pub(super) fn reservation(&self) -> Option<DeliveryReservation> {
+        self.reservation
+    }
 }
 
 pub(super) enum Progress {
@@ -107,6 +114,7 @@ impl State {
                 scope,
                 waiting,
                 reservation: None,
+                limit_after_edit: None,
                 preview: None,
                 outcome: None,
             });
@@ -480,6 +488,35 @@ impl State {
         self.settle_graph_flight(flight, !unwritten);
     }
 
+    pub(super) fn publish_lowered_graph_limits(
+        &mut self,
+        lowered: Vec<LoweredLimit>,
+        origin: Uuid,
+    ) {
+        for lower in lowered {
+            if let Some(reservation) = lower.awaiting {
+                if let Some(flight) = self
+                    .graph_flight
+                    .as_mut()
+                    .filter(|flight| flight.reservation == Some(reservation))
+                {
+                    flight.limit_after_edit = Some(self.graph_delivery.register_edited_limit(
+                        lower.link_id,
+                        lower.limit,
+                        None,
+                    ));
+                }
+            } else {
+                let event = self.graph_delivery.register_edited_limit(
+                    lower.link_id,
+                    lower.limit,
+                    Some(origin),
+                );
+                let _ = self.graph_limits.send(event);
+            }
+        }
+    }
+
     fn publish_graph_limit(&self, flight: &Flight) {
         let (Some(reservation), Some(document)) = (flight.reservation, self.graph_links.as_ref())
         else {
@@ -489,11 +526,21 @@ impl State {
         let Some(limit) = document.limit_for_reservation(reservation, &terminals) else {
             return;
         };
+        if let Some(event) = &flight.limit_after_edit
+            && event.limit == limit
+            && event
+                .current
+                .while_open(|| self.graph_limits.send(event.clone()))
+                .is_some()
+        {
+            return;
+        }
         let current = &flight.intent.gate;
         current.while_open(|| {
             let _ = self.graph_limits.send(LimitEvent {
                 link_id: flight.intent.candidate.link.id,
                 limit,
+                skip_connection: None,
                 current: current.clone(),
             });
         });

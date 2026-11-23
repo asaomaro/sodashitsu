@@ -35,6 +35,8 @@ pub(super) struct Activity {
         std::sync::Mutex<Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>>,
     #[cfg(all(test, target_os = "linux"))]
     pub(super) omit_graph_receipt: std::sync::atomic::AtomicBool,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) graph_receipt_pause: std::sync::Mutex<Option<super::GraphReceiptPause>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -212,6 +214,11 @@ impl PinnedActor {
     }
 }
 impl Observation {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn take_graph_receipt_pause(&self) -> Option<super::GraphReceiptPause> {
+        self.activity.graph_receipt_pause.lock().unwrap().take()
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn omit_graph_receipt(&self) -> bool {
         self.activity
