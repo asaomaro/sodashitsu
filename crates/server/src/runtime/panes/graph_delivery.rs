@@ -14,6 +14,9 @@ use std::{
 };
 use uuid::Uuid;
 
+mod authority;
+pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite};
+
 const FRESHNESS: Duration = Duration::from_millis(limits::FRESH_MS);
 
 #[derive(Default)]

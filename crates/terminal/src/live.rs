@@ -171,6 +171,17 @@ mod tests {
     }
 
     #[test]
+    fn logical_tail_joins_soft_wraps_and_keeps_a_bounded_utf8_suffix() {
+        let mut live = session(8, 4, 16);
+        write(&mut live, "discard\r\nlong-path/part\r\n試験é\r\n");
+        let buffer = live.view().active();
+        assert_eq!(buffer.logical_tail(2, 512), ["long-path/part", "試験é"]);
+        assert_eq!(buffer.logical_tail(1, 6), ["験é"]);
+        assert_eq!(buffer.logical_tail(2, 0), Vec::<String>::new());
+        assert_eq!(buffer.logical_tail(0, 32), Vec::<String>::new());
+    }
+
+    #[test]
     fn inline_png_follows_split_osc_cells_right_edge_and_bottom_scroll() {
         let mut session = session(5, 3, 4);
         write(&mut session, "\x1b[3;4H");

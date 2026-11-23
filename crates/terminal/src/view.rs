@@ -142,6 +142,69 @@ impl<'a> BufferView<'a> {
         }
         Some(CellRef(&self.grid[Line(line)][Column(column)]))
     }
+    /// Bounded UTF-8 suffix of the current buffer's logical lines.
+    pub fn logical_tail(self, max_lines: usize, max_bytes: usize) -> Vec<String> {
+        const MAX_SCANNED_CELLS: usize = 1024 * 1024;
+        let mut budget = max_bytes.min(16 * 1024);
+        let mut scanned = 0;
+        let mut exhausted = false;
+        let mut output = Vec::new();
+        let mut rows = self.line_range().rev().peekable();
+        while output.len() < max_lines.min(500) && budget != 0 && !exhausted {
+            let Some(mut row) = rows.next() else { break };
+            let mut reversed = Vec::new();
+            loop {
+                for col in (0..self.columns()).rev() {
+                    scanned += 1;
+                    if scanned > MAX_SCANNED_CELLS {
+                        exhausted = true;
+                        break;
+                    }
+                    let Some(cell) = self.cell(row, col) else {
+                        continue;
+                    };
+                    if cell.width() == 0 {
+                        continue;
+                    }
+                    let combining: Vec<_> = cell.zero_width().collect();
+                    let character = cell.character();
+                    if reversed.is_empty() && combining.is_empty() && character == ' ' {
+                        continue;
+                    }
+                    for ch in combining
+                        .into_iter()
+                        .rev()
+                        .chain(std::iter::once(character))
+                    {
+                        let Some(next) = budget.checked_sub(ch.len_utf8()) else {
+                            exhausted = true;
+                            break;
+                        };
+                        budget = next;
+                        reversed.push(ch);
+                    }
+                    if exhausted {
+                        break;
+                    }
+                }
+                if exhausted
+                    || !rows
+                        .peek()
+                        .is_some_and(|next| self.wrapped(*next) == Some(true))
+                {
+                    break;
+                }
+                row = rows.next().expect("a wrapping row was inspected");
+            }
+            if !reversed.is_empty() || !output.is_empty() {
+                output.push(reversed.into_iter().rev().collect());
+                budget = budget.saturating_sub(1);
+            }
+        }
+        output.reverse();
+        output
+    }
+
     /// Native end-of-row cell marker, rather than canonical wrapped-from-previous state.
     pub fn wrapped(self, line: i32) -> Option<bool> {
         self.cell(line, self.columns() - 1)

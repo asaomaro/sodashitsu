@@ -341,7 +341,7 @@ impl State {
         }
         match self.prompt_admission(&job) {
             Ok((handle, deadline, current, notice)) => handle.input_tracked(PromptInput {
-                scope: job.scope,
+                scope: super::owner::PromptAuthority::Operator(job.scope),
                 current,
                 notice,
                 observed: job.readiness.observed,

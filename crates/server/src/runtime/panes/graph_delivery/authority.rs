@@ -1,0 +1,142 @@
+use crate::runtime::{
+    agents::Target,
+    lifecycle::{Clients, RunSendGate},
+    panes::{GraphSelection, Source},
+};
+use sodashitsu_agent_observation::Request;
+use sodashitsu_domain::graph_links::trigger::{Action, Actor, Candidate, Cause};
+use std::{sync::Arc, time::Instant};
+
+/// The graph-owned lease for an input on the destination.
+pub(in crate::runtime) struct GraphWrite {
+    source: Source,
+    clients: Arc<Clients>,
+    from: Target,
+    to: Target,
+    candidate: Candidate,
+    rule: Arc<RunSendGate>,
+    deadline: Instant,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(in crate::runtime) enum GraphEndpoint {
+    Source,
+    Destination,
+}
+
+type CheckedActor<'a> = (&'a GraphSelection, Actor, Option<u64>);
+
+impl GraphWrite {
+    pub(in crate::runtime::panes) fn new(
+        source: Source,
+        clients: Arc<Clients>,
+        from: Target,
+        to: Target,
+        candidate: Candidate,
+        rule: Arc<RunSendGate>,
+        deadline: Instant,
+    ) -> Option<Arc<Self>> {
+        let (source_request, target_request) = (from.request(), to.request());
+        if from.graph_selection().is_none()
+            || to.graph_selection().is_none()
+            || source_request.pane_id() != candidate.link.from
+            || target_request.pane_id() != candidate.link.to
+            || source_request.run_id() != candidate.source.run_id
+            || target_request.run_id() != candidate.target.run_id
+            || source_request.run_id() == target_request.run_id()
+            || candidate.action != Action::Trigger
+            || !matches!(candidate.cause, Cause::Completed(_))
+        {
+            return None;
+        }
+        Some(Arc::new(Self {
+            source,
+            clients,
+            from,
+            to,
+            candidate,
+            rule,
+            deadline,
+        }))
+    }
+
+    pub(in crate::runtime) fn request(&self, endpoint: GraphEndpoint) -> Request {
+        self.target(endpoint).request()
+    }
+
+    fn target(&self, endpoint: GraphEndpoint) -> &Target {
+        match endpoint {
+            GraphEndpoint::Source => &self.from,
+            GraphEndpoint::Destination => &self.to,
+        }
+    }
+
+    pub(in crate::runtime) fn selection(&self, endpoint: GraphEndpoint) -> Option<&GraphSelection> {
+        self.target(endpoint).graph_selection()
+    }
+
+    pub(in crate::runtime) fn is_for(
+        &self,
+        context: &Arc<crate::runtime::agents::Context>,
+    ) -> bool {
+        self.from.is_for(context) && self.to.is_for(context)
+    }
+
+    pub(in crate::runtime) fn actor(&self, endpoint: GraphEndpoint) -> Actor {
+        match endpoint {
+            GraphEndpoint::Source => self.candidate.source,
+            GraphEndpoint::Destination => self.candidate.target,
+        }
+    }
+
+    pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    pub(in crate::runtime) fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        if Instant::now() >= self.deadline {
+            return None;
+        }
+        let epochs = [
+            (
+                self.from.request().workspace_id(),
+                self.from.workspace_epoch(),
+            ),
+            (self.to.request().workspace_id(), self.to.workspace_epoch()),
+        ];
+        self.clients.while_running(|| {
+            self.source
+                .with_workspace_epochs(&epochs, |document| {
+                    self.from.check_snapshot(document).ok()?;
+                    self.to.check_snapshot(document).ok()?;
+                    let _rule = self.rule.lock_open()?;
+                    let (first, second) = self.ordered_selection()?;
+                    let _first_run = first.0.run().lock_current()?;
+                    let _second_run = second.0.run().lock_current()?;
+                    let now = Instant::now();
+                    let _first_actor = first.0.lock_observed(first.1.agent_id, first.2, now)?;
+                    let _second_actor = second.0.lock_observed(second.1.agent_id, second.2, now)?;
+                    (Instant::now() < self.deadline).then(write)
+                })
+                .ok()
+                .flatten()
+        })
+    }
+
+    fn ordered_selection(&self) -> Option<(CheckedActor<'_>, CheckedActor<'_>)> {
+        let Cause::Completed(completed) = self.candidate.cause else {
+            return None;
+        };
+        let from = (
+            self.from.graph_selection()?,
+            self.candidate.source,
+            Some(completed),
+        );
+        let to = (self.to.graph_selection()?, self.candidate.target, None);
+        if self.candidate.source.run_id < self.candidate.target.run_id {
+            Some((from, to))
+        } else {
+            Some((to, from))
+        }
+    }
+}

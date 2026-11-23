@@ -45,6 +45,7 @@ struct Current {
 pub struct PreparedObservation {
     observation: Observation,
     process: Option<Current>,
+    fresh_image: bool,
 }
 
 impl PreparedObservation {
@@ -52,10 +53,21 @@ impl PreparedObservation {
         self.observation
     }
 
+    /// A freshly acquired image for this candidate, excluding inherited pins.
+    pub fn fresh_input_proof(&self) -> Option<(ForegroundStamp, ProcessImage, Instant)> {
+        if !self.fresh_image {
+            return None;
+        }
+        let process = self.process.as_ref()?;
+        let (image, expires) = process.image.as_ref()?;
+        Some((process.foreground, image.clone(), *expires))
+    }
+
     fn missing(status: Status) -> Self {
         Self {
             observation: Observation::missing(status),
             process: None,
+            fresh_image: false,
         }
     }
 }
@@ -219,6 +231,7 @@ impl Tracker {
         };
         let expires = captured + lifetime;
         let mut image = process.take_input_image().map(|image| (image, expires));
+        let fresh_image = image.is_some();
         let id = match &self.current {
             Some(current)
                 if current.foreground == foreground
@@ -245,6 +258,7 @@ impl Tracker {
                 kind,
                 expires,
             }),
+            fresh_image,
         })
     }
 

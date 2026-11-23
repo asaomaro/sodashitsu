@@ -38,6 +38,8 @@ enum Control {
     #[cfg(all(test, target_os = "linux"))]
     GraphForTest(oneshot::Sender<Option<sodashitsu_agent_observation::GraphState>>),
     Agent(crate::runtime::agents::Job),
+    #[cfg(target_os = "linux")]
+    GraphTail(GraphTail),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
@@ -46,8 +48,96 @@ enum Control {
     Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
 }
 #[cfg(target_os = "linux")]
+struct GraphTail {
+    scope: Arc<super::GraphWrite>,
+    lines: usize,
+    kind: Kind,
+    reply: oneshot::Sender<Result<GraphMaterial>>,
+}
+
+#[cfg(target_os = "linux")]
+pub(super) struct GraphMaterial {
+    pub lines: Vec<String>,
+    scope: Arc<super::GraphWrite>,
+    source: observation::PinnedActor,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(super) enum PromptAuthority {
+    Operator(Arc<super::PromptScope>),
+    Graph {
+        scope: Arc<super::GraphWrite>,
+        text: Arc<str>,
+        source: observation::PinnedActor,
+    },
+}
+
+#[cfg(target_os = "linux")]
+impl PromptAuthority {
+    pub(super) fn graph(material: GraphMaterial, text: Arc<str>) -> Self {
+        Self::Graph {
+            scope: material.scope,
+            text,
+            source: material.source,
+        }
+    }
+
+    fn verified_target(
+        &self,
+        observation: &observation::Observation,
+        actor: Option<&super::PromptActor>,
+    ) -> bool {
+        let Self::Graph { scope, source, .. } = self else {
+            return true;
+        };
+        let destination = super::GraphEndpoint::Destination;
+        scope
+            .selection(destination)
+            .is_some_and(|selection| observation.is_graph_owner(selection))
+            && actor.is_some_and(|actor| actor.id == scope.actor(destination).agent_id)
+            && source.current()
+    }
+
+    fn graph_source(&self) -> Option<&observation::PinnedActor> {
+        match self {
+            Self::Operator(_) => None,
+            Self::Graph { source, .. } => Some(source),
+        }
+    }
+
+    fn graph_scope(&self) -> Option<&Arc<super::GraphWrite>> {
+        match self {
+            Self::Operator(_) => None,
+            Self::Graph { scope, .. } => Some(scope),
+        }
+    }
+
+    fn protected_text(&self) -> Option<&str> {
+        match self {
+            Self::Operator(scope) => scope.scheduled_text(),
+            Self::Graph { text, .. } => Some(text),
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        match self {
+            Self::Operator(scope) => scope.check(),
+            Self::Graph { scope, .. } => scope.with_current(|| ()).ok_or(Error::Conflict),
+        }
+    }
+
+    fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        match self {
+            Self::Operator(scope) => scope.with_current(write),
+            Self::Graph { scope, .. } => scope.with_current(write),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(super) struct PromptInput {
-    pub scope: Arc<super::PromptScope>,
+    pub scope: PromptAuthority,
     pub current: Arc<InputGate>,
     pub notice: Option<super::notifications::WaitingNotice>,
     pub observed: Option<super::PromptActor>,
@@ -178,6 +268,20 @@ impl GraphSelection {
 
     pub(in crate::runtime) fn current(&self) -> bool {
         self.run.is_current() && self.activity.graph_generation() == self.generation
+    }
+
+    pub(super) fn run(&self) -> &BindingRun {
+        &self.run
+    }
+
+    pub(super) fn lock_observed(
+        &self,
+        agent: uuid::Uuid,
+        completed: Option<u64>,
+        now: Instant,
+    ) -> Option<impl Drop + '_> {
+        self.activity
+            .graph_observed(self.generation, agent, completed, now)
     }
 }
 
@@ -317,6 +421,25 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn request_graph_tail(
+        &self,
+        scope: Arc<super::GraphWrite>,
+        lines: usize,
+        kind: Kind,
+    ) -> Result<oneshot::Receiver<Result<GraphMaterial>>> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::GraphTail(GraphTail {
+                scope,
+                lines,
+                kind,
+                reply,
+            }))
+            .map_err(control_error)?;
+        Ok(receive)
+    }
+
     pub async fn input(&self, grant: ConnectionGrant, bytes: Vec<u8>) -> Result<usize> {
         let (send, receive) = oneshot::channel();
         self.send
@@ -659,7 +782,7 @@ struct PromptVerification {
     #[cfg(target_os = "linux")]
     active: Option<std::sync::Weak<InputGate>>,
     #[cfg(target_os = "linux")]
-    scheduled_actor: Option<Kind>,
+    protected_actor: Option<Kind>,
     #[cfg(target_os = "linux")]
     pending_screen: bool,
 }
@@ -704,7 +827,7 @@ impl PromptVerification {
             if let Some(active) = self.active.take().and_then(|active| active.upgrade()) {
                 active.revoke();
             }
-            self.scheduled_actor = None;
+            self.protected_actor = None;
             self.pending_screen = false;
         }
     }
@@ -712,7 +835,7 @@ impl PromptVerification {
     fn changing_screen(&self, resized: bool) {
         #[cfg(target_os = "linux")]
         if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
-            if resized && self.scheduled_actor.is_some() {
+            if resized && self.protected_actor.is_some() {
                 active.revoke();
             } else {
                 active.revoke_unwritten_on_screen_change();
@@ -722,7 +845,7 @@ impl PromptVerification {
 
     #[cfg(target_os = "linux")]
     fn received_output(&mut self) {
-        self.pending_screen |= self.scheduled_actor.is_some();
+        self.pending_screen |= self.protected_actor.is_some();
     }
 
     #[cfg(target_os = "linux")]
@@ -731,7 +854,7 @@ impl PromptVerification {
             return;
         }
         let (Some(kind), Some(gate)) = (
-            self.scheduled_actor,
+            self.protected_actor,
             self.active.as_ref().and_then(std::sync::Weak::upgrade),
         ) else {
             self.pending_screen = false;
@@ -769,16 +892,19 @@ impl PromptVerification {
         #[cfg(target_os = "linux")]
         {
             let input = self.pending.take().expect("completed prompt verification");
-            let scheduled = input.scope.scheduled_text();
+            let protected = input.scope.protected_text();
             let result = proof.and_then(|()| {
                 if input.reply.is_closed()
                     || *stop.borrow()
                     || Instant::now() >= input.deadline
                     || !input.current.is_current()
+                    || !input
+                        .scope
+                        .verified_target(observation, input.observed.as_ref())
                 {
                     return Err(Error::Conflict);
                 }
-                let maximum = if scheduled.is_some() {
+                let maximum = if protected.is_some() {
                     sodashitsu_schedules::MAX_ACTION_BYTES
                 } else {
                     8192
@@ -789,8 +915,8 @@ impl PromptVerification {
                     .filter(|text| !text.is_empty() && text.len() <= maximum)
                     .ok_or(Error::InvalidInput)?;
                 let bracketed = terminal.view().bracketed_paste();
-                if let Some(scheduled) = scheduled
-                    && (text != scheduled.as_bytes()
+                if let Some(expected) = protected
+                    && (text != expected.as_bytes()
                         || (!bracketed && text.iter().any(|b| matches!(b, b'\r' | b'\n' | b'\t'))))
                 {
                     return Err(Error::InvalidInput);
@@ -806,16 +932,20 @@ impl PromptVerification {
                 input.scope.check()?;
                 let foreground = match &input.observed {
                     Some(actor) if terminal.next_deadline().is_none() => {
-                        if scheduled.is_some()
+                        if protected.is_some()
                             && !Screen::capture_visible(terminal)
                                 .is_ok_and(|screen| editable_composer(actor.kind, &screen))
                         {
                             return Err(Error::Conflict);
                         }
-                        let observed = observation
-                            .idle_actor(actor.id, actor.kind, terminal)
-                            .ok_or(Error::Conflict)?;
-                        let guarded = if scheduled.is_some() {
+                        let observed = match input.scope.graph_scope() {
+                            Some(scope) => {
+                                observation.graph_idle_actor(scope, actor.kind, terminal)
+                            }
+                            None => observation.idle_actor(actor.id, actor.kind, terminal),
+                        }
+                        .ok_or(Error::Conflict)?;
+                        let guarded = if protected.is_some() {
                             pty.guard_split_output(&input.current)
                         } else {
                             pty.guard_unwritten_output(&input.current)
@@ -825,11 +955,25 @@ impl PromptVerification {
                         }
                         let context = actor.context.clone();
                         let image = observed.image.clone();
-                        let expires = input.deadline.min(observed.expires);
+                        let source = input.scope.graph_source().cloned();
+                        let expires = source
+                            .as_ref()
+                            .map_or(input.deadline.min(observed.expires), |source| {
+                                input.deadline.min(observed.expires).min(source.expires)
+                            });
                         if !input.current.prepare_with(move || {
                             let context = context.clone();
                             let image = image.clone();
-                            async move { context.confirm_image(image, expires).await }
+                            let source = source.clone();
+                            async move {
+                                let destination = context.confirm_image(image, expires);
+                                let Some(source) = source else {
+                                    return destination.await;
+                                };
+                                let origin = context.confirm_image(source.image, expires);
+                                let (destination, origin) = tokio::join!(destination, origin);
+                                Some(destination?.min(origin?))
+                            }
                         }) {
                             return Err(Error::Conflict);
                         }
@@ -838,9 +982,15 @@ impl PromptVerification {
                     Some(_) => return Err(Error::Conflict),
                     None => None,
                 };
-                let deadline = foreground
+                let target_deadline = foreground
                     .as_ref()
                     .map_or(input.deadline, |actor| input.deadline.min(actor.expires));
+                let deadline = input
+                    .scope
+                    .graph_source()
+                    .map_or(target_deadline, |source| {
+                        target_deadline.min(source.expires)
+                    });
                 let scope = input.scope.clone();
                 let notice = input.notice.clone();
                 let stopped = stop.clone();
@@ -859,7 +1009,10 @@ impl PromptVerification {
                             .with_current(|| {
                                 if foreground
                                     .as_ref()
-                                    .is_none_or(observation::IdleActor::current)
+                                    .is_none_or(observation::PinnedActor::current)
+                                    && scope
+                                        .graph_source()
+                                        .is_none_or(observation::PinnedActor::current)
                                 {
                                     let written = step.perform()?;
                                     if written.is_some_and(|bytes| bytes > 0)
@@ -880,7 +1033,7 @@ impl PromptVerification {
             let accepted = result.is_ok();
             if accepted {
                 self.active = Some(Arc::downgrade(&input.current));
-                self.scheduled_actor = if scheduled.is_some() {
+                self.protected_actor = if protected.is_some() {
                     input.observed.as_ref().map(|actor| actor.kind)
                 } else {
                     None
@@ -903,6 +1056,44 @@ impl PromptVerification {
             false
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn read_graph_tail(
+    request: &GraphTail,
+    observation: &observation::Observation,
+    terminal: &LiveSession,
+    pty: &Pty,
+) -> Result<GraphMaterial> {
+    let scope = &request.scope;
+    let endpoint = super::GraphEndpoint::Source;
+    let selected = scope.selection(endpoint).ok_or(Error::Conflict)?;
+    if request.reply.is_closed()
+        || !observation.is_graph_owner(selected)
+        || scope.with_current(|| ()).is_none()
+    {
+        return Err(Error::Conflict);
+    }
+    if !pty.output_consumed() || terminal.next_deadline().is_some() {
+        return Err(Error::Busy);
+    }
+    let source = observation
+        .graph_actor(scope, endpoint, request.kind)
+        .ok_or(Error::Busy)?;
+    let lines = terminal
+        .view()
+        .active()
+        .logical_tail(request.lines, 16 * 1024);
+    if !source.current() || !pty.output_consumed() {
+        return Err(Error::Busy);
+    }
+    scope
+        .with_current(|| GraphMaterial {
+            lines,
+            scope: scope.clone(),
+            source,
+        })
+        .ok_or(Error::Conflict)
 }
 
 async fn run(
@@ -1074,6 +1265,11 @@ async fn run(
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::GraphForTest(reply))=>{let _=reply.send(observation.graph_for_test());},
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
+                    #[cfg(target_os = "linux")]
+                    Some(Control::GraphTail(request)) => {
+                        let result = read_graph_tail(&request, &observation, &terminal, &pty);
+                        let _ = request.reply.send(result);
+                    },
                     None=>{closing=true;controls.close();pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
@@ -1125,6 +1321,10 @@ async fn run(
                 let _ = reply.send(None);
             }
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
+            #[cfg(target_os = "linux")]
+            Control::GraphTail(request) => {
+                let _ = request.reply.send(Err(Error::Closed));
+            }
             Control::Observe(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }

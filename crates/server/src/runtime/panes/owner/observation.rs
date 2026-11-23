@@ -30,6 +30,9 @@ pub(super) struct Activity {
     graph: AtomicU64,
     #[cfg(target_os = "linux")]
     graph_run: std::sync::OnceLock<(Uuid, Uuid)>,
+    #[cfg(target_os = "linux")]
+    graph_observed:
+        std::sync::Mutex<Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -85,6 +88,40 @@ impl Activity {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn graph_observed(
+        &self,
+        generation: GraphGeneration,
+        agent: Uuid,
+        completed: Option<u64>,
+        now: Instant,
+    ) -> Option<impl Drop + '_> {
+        let observed = self.graph_observed.lock().ok()?;
+        let (epoch, state) = observed.as_ref()?;
+        let current = *epoch == generation
+            && generation == self.graph_generation()
+            && state.agent_id == agent
+            && completed.is_none_or(|minimum| state.completed >= minimum)
+            && now
+                .checked_duration_since(state.captured_at)
+                .is_some_and(|age| {
+                    age < std::time::Duration::from_millis(
+                        sodashitsu_agent_observation::limits::FRESH_MS,
+                    )
+                });
+        current.then_some(observed)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_graph_observed(
+        &self,
+        observation: Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>,
+    ) {
+        if let Ok(mut current) = self.graph_observed.lock() {
+            *current = observation;
+        }
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn graph_for_test(&self) -> (u64, bool) {
         let generation = self.graph_generation();
@@ -135,16 +172,27 @@ pub(super) struct Observation {
     pending: Option<Pending>,
     #[cfg(target_os = "linux")]
     graph_generation: Option<GraphGeneration>,
+    #[cfg(target_os = "linux")]
+    graph_input: Option<DeliveryPin>,
 }
 #[cfg(target_os = "linux")]
-pub(super) struct IdleActor {
+struct DeliveryPin {
+    scope: std::sync::Weak<crate::runtime::panes::GraphWrite>,
+    actor: PinnedActor,
+    kind: Kind,
+    endpoint: crate::runtime::panes::GraphEndpoint,
+    revision: u64,
+}
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(in crate::runtime::panes) struct PinnedActor {
     probe: ObservationProbe,
     foreground: ForegroundStamp,
     pub image: ProcessImage,
     pub expires: Instant,
 }
 #[cfg(target_os = "linux")]
-impl IdleActor {
+impl PinnedActor {
     pub(super) fn current(&self) -> bool {
         self.probe
             .foreground()
@@ -164,6 +212,8 @@ impl Observation {
             pending: None,
             #[cfg(target_os = "linux")]
             graph_generation: None,
+            #[cfg(target_os = "linux")]
+            graph_input: None,
         }
     }
     pub(super) fn changed(&mut self) -> bool {
@@ -174,23 +224,62 @@ impl Observation {
         true
     }
     #[cfg(target_os = "linux")]
+    pub(super) fn is_graph_owner(&self, selection: &super::GraphSelection) -> bool {
+        Arc::ptr_eq(&self.activity, &selection.activity)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn idle_actor(
         &self,
         id: Uuid,
         kind: Kind,
         terminal: &LiveSession,
-    ) -> Option<IdleActor> {
+    ) -> Option<PinnedActor> {
         let (foreground, image, expires) =
             self.tracker.as_ref()?.actor_of(id, kind, Instant::now())?;
         let screen = Screen::capture(terminal).ok()?;
         (self.probe.foreground().ok()? == foreground
             && detect(kind, &screen) == Evidence::ScreenIdle)
-            .then(|| IdleActor {
+            .then(|| PinnedActor {
                 probe: self.probe.clone(),
                 foreground,
                 image,
                 expires,
             })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn graph_actor(
+        &self,
+        scope: &Arc<crate::runtime::panes::GraphWrite>,
+        endpoint: crate::runtime::panes::GraphEndpoint,
+        kind: Kind,
+    ) -> Option<PinnedActor> {
+        let pin = self.graph_input.as_ref()?;
+        let current = pin.scope.upgrade()?;
+        (Arc::ptr_eq(&current, scope)
+            && pin.endpoint == endpoint
+            && pin.kind == kind
+            && pin.revision == self.revision
+            && Instant::now() < pin.actor.expires
+            && pin.actor.current())
+        .then(|| pin.actor.clone())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn graph_idle_actor(
+        &self,
+        scope: &Arc<crate::runtime::panes::GraphWrite>,
+        kind: Kind,
+        terminal: &LiveSession,
+    ) -> Option<PinnedActor> {
+        let actor = self.graph_actor(
+            scope,
+            crate::runtime::panes::GraphEndpoint::Destination,
+            kind,
+        )?;
+        let screen = Screen::capture(terminal).ok()?;
+        (detect(kind, &screen) == Evidence::ScreenIdle).then_some(actor)
     }
 
     #[cfg(target_os = "linux")]
@@ -205,6 +294,8 @@ impl Observation {
 
     #[cfg(target_os = "linux")]
     fn retire_graph_generation(&mut self) {
+        self.graph_input = None;
+        self.activity.set_graph_observed(None);
         if let Some(tracker) = &mut self.tracker {
             tracker.track_graph(false);
         }
@@ -225,12 +316,22 @@ impl Observation {
     fn abandon_graph_observation(&mut self, scope_lost: bool) {
         if scope_lost {
             self.retire_graph_generation();
-        } else if let Some(tracker) = &mut self.tracker {
-            tracker.interrupt_graph();
+        } else {
+            self.activity.set_graph_observed(None);
+            if let Some(tracker) = &mut self.tracker {
+                tracker.interrupt_graph();
+            }
         }
     }
 
     fn clear(&mut self) {
+        #[cfg(target_os = "linux")]
+        {
+            self.graph_input = None;
+            if self.graph_generation.is_some_and(GraphGeneration::enabled) {
+                self.activity.set_graph_observed(None);
+            }
+        }
         if let Some(tracker) = &mut self.tracker {
             tracker.invalidate();
         }
@@ -247,9 +348,10 @@ impl Observation {
         }
         let target = job.admission.target();
         let graph = target.is_graph_observation();
+        let ordinary = !graph && !target.is_graph_input();
         #[cfg(target_os = "linux")]
-        if let Some(selection) = target.graph_selection()
-            && !Arc::ptr_eq(&self.activity, &selection.activity)
+        if let Some(selection) = target.graph_owner_selection()
+            && !self.is_graph_owner(selection)
         {
             job.reject(Failure::Changed);
             return;
@@ -265,7 +367,7 @@ impl Observation {
                 if graph {
                     self.abandon_graph_observation(target.graph_scope_lost());
                 }
-                if !graph {
+                if ordinary {
                     self.clear();
                 }
                 let prepared = agents::reply(target.request(), status);
@@ -274,7 +376,7 @@ impl Observation {
                 return;
             }
             Err(error) => {
-                if !graph && error != Failure::Busy {
+                if ordinary && error != Failure::Busy {
                     self.clear();
                 }
                 job.reject(error);
@@ -289,7 +391,7 @@ impl Observation {
                 if graph {
                     self.abandon_graph_observation(target.graph_scope_lost());
                 }
-                if !graph {
+                if ordinary {
                     self.clear();
                 }
                 let _ = job.reply.send(Err(error));
@@ -383,11 +485,16 @@ impl Observation {
         ))
     }
     pub(super) fn deadline(&self) -> Option<Instant> {
+        #[cfg(target_os = "linux")]
+        let graph_pin_deadline = self.graph_input.as_ref().map(|pin| pin.actor.expires);
+        #[cfg(not(target_os = "linux"))]
+        let graph_pin_deadline = None;
         [
             self.pending
                 .as_ref()
                 .and_then(|p| p.reply.as_ref().map(|_| p.deadline)),
             self.tracker.as_ref().and_then(Tracker::next_deadline),
+            graph_pin_deadline,
         ]
         .into_iter()
         .flatten()
@@ -400,6 +507,12 @@ impl Observation {
         if let Some(tracker) = &mut self.tracker {
             tracker.expire(now);
         }
+        #[cfg(target_os = "linux")]
+        if self.graph_input.as_ref().is_some_and(|pin| {
+            stopping || now >= pin.actor.expires || pin.scope.strong_count() == 0
+        }) {
+            self.graph_input = None;
+        }
         let invalidate = self.pending.as_ref().is_some_and(|p| {
             p.reply
                 .as_ref()
@@ -408,11 +521,12 @@ impl Observation {
         if invalidate {
             let target = &self.pending.as_ref().unwrap().target;
             let graph = target.is_graph_observation();
+            let ordinary = !graph && !target.is_graph_input();
             #[cfg(target_os = "linux")]
             if graph {
                 self.abandon_graph_observation(target.graph_scope_lost());
             }
-            if !graph {
+            if ordinary {
                 self.clear();
             }
             let pending = self.pending.as_mut().unwrap();
@@ -449,8 +563,10 @@ impl Observation {
             return;
         }
         let graph = pending.target.is_graph_observation();
+        let graph_input = pending.target.is_graph_input();
+        let ordinary = !graph && !graph_input;
         let Some(reply) = pending.reply.take() else {
-            if !graph {
+            if ordinary {
                 self.clear();
             }
             return;
@@ -499,6 +615,15 @@ impl Observation {
                         )
                         .map_err(|_| Failure::Changed)?;
                     let value = prepared.observation();
+                    #[cfg(target_os = "linux")]
+                    if let Some((scope, endpoint)) = pending.target.graph_input_scope()
+                        && (value
+                            .agent()
+                            .is_none_or(|agent| agent.id() != scope.actor(endpoint).agent_id)
+                            || prepared.fresh_input_proof().is_none())
+                    {
+                        return Err(Failure::Changed);
+                    }
                     candidate = Some(prepared);
                     Ok((value.status(), value.agent()))
                 }
@@ -508,13 +633,15 @@ impl Observation {
             }
         })();
         // Tracker may drop process pins. Do it outside Source's publication guard.
-        if !graph && !matches!(&checked, Ok((Status::Observed, _))) {
+        if ordinary && !matches!(&checked, Ok((Status::Observed, _))) {
             self.clear();
         }
         let prepared = checked.and_then(|(status, agent)| {
             Reply::new(pending.target.request(), pending.observed_at, status, agent)
                 .map_err(|_| Failure::Internal)
         });
+        #[cfg(target_os = "linux")]
+        let mut previous_pin = None;
         let result = pending.target.with_current(|| {
             if closing || *stop.borrow() || reply.is_closed() {
                 return Err(Failure::Cancelled);
@@ -533,13 +660,45 @@ impl Observation {
                 let graph_current = pending.graph_generation == self.activity.graph_generation();
                 #[cfg(not(target_os = "linux"))]
                 let graph_current = false;
+                #[cfg(target_os = "linux")]
+                if let Some((scope, endpoint)) = pending.target.graph_input_scope() {
+                    if let Some(agent) = value.agent()
+                        && let Some((foreground, image, expires)) = candidate
+                            .as_ref()
+                            .and_then(|prepared| prepared.fresh_input_proof())
+                    {
+                        previous_pin = self.graph_input.replace(DeliveryPin {
+                            scope: Arc::downgrade(scope),
+                            actor: PinnedActor {
+                                probe: self.probe.clone(),
+                                foreground,
+                                image,
+                                expires,
+                            },
+                            kind: agent.kind(),
+                            endpoint,
+                            revision: pending.revision,
+                        });
+                    }
+                    return Ok(value);
+                }
                 if (!graph || graph_current)
                     && let Some(prepared) = &mut candidate
                     && let Some(tracker) = &mut self.tracker
                 {
                     tracker.adopt_process(prepared);
-                    if graph_current && let Some(agent) = value.agent() {
-                        tracker.adopt_graph(agent, pending.captured);
+                    #[cfg(target_os = "linux")]
+                    if graph_current
+                        && pending.graph_generation.enabled()
+                        && !pending.target.is_graph_input()
+                    {
+                        if let Some(agent) = value.agent() {
+                            tracker.adopt_graph(agent, pending.captured);
+                        }
+                        let current = tracker
+                            .graph_state(Instant::now())
+                            .map(|state| (pending.graph_generation, state));
+                        self.activity.set_graph_observed(current);
                     }
                 }
                 Ok(value)
@@ -575,7 +734,7 @@ impl Observation {
             if graph {
                 self.abandon_graph_observation(pending.target.graph_scope_lost());
             }
-            if !graph {
+            if ordinary {
                 self.clear();
             }
         }
