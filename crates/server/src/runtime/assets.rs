@@ -8,7 +8,12 @@ use axum::{
 use std::sync::Arc;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'self'";
 const PREVIEW_FRAME_SOURCE: &str = " http://*.localhost:*";
-const STATIC_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts allow-forms";
+// A fixed inline hash also works in WebKit's opaque-origin sandbox.
+const STATIC_CSP: &str = concat!(
+    "default-src 'none'; script-src 'sha256-",
+    include_str!("../../../../web/dist/display/static.sha256"),
+    "'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts allow-forms"
+);
 const SCRIPT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts";
 const QUESTION_MARKDOWN_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; connect-src 'none'; worker-src 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
 const QUESTION_HTML_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; connect-src 'none'; worker-src 'none'; sandbox allow-scripts";
@@ -41,10 +46,6 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/display/script.html" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../../web/dist/display/script.html"),
-        ),
-        "/assets/display-static.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../../../../web/dist/assets/display-static.js"),
         ),
         "/ask-view/markdown.html" => (
             "text/html; charset=utf-8",
@@ -168,7 +169,6 @@ mod tests {
             "/assets/app.css",
             "/display/static.html",
             "/display/script.html",
-            "/assets/display-static.js",
             "/ask-view/html.html",
             "/ask-view/markdown.html",
             "/ask-view/bootstrap.js",
@@ -196,7 +196,9 @@ mod tests {
             "/%2e%2e/auth.json",
             "/auth.json",
             "/fonts/LICENSE",
+            "/assets/display-static.js",
             "/assets/display-script.js",
+            "/display/static.sha256",
             "/display/static.html.map",
             "/display/author.html",
             "/ask-view/html.js",
@@ -242,10 +244,11 @@ mod tests {
         }
         let main_script = serve_fixed("/assets/app.js".parse().unwrap(), None);
         assert_eq!(main_script.headers()[header::CONTENT_SECURITY_POLICY], CSP);
+        let static_source = format!("script-src 'sha256-{}'", static_script_digest());
         for (csp, scripts, sandbox) in [
             (
                 STATIC_CSP,
-                "script-src 'self'",
+                static_source.as_str(),
                 "sandbox allow-scripts allow-forms",
             ),
             (
@@ -279,6 +282,17 @@ mod tests {
             assert!(!csp.contains("allow-same-origin") && !csp.contains("unsafe-eval"));
         }
     }
+    fn static_script_digest() -> String {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use sha2::{Digest, Sha256};
+        let (_, html) = lookup("/display/static.html").unwrap();
+        let html = std::str::from_utf8(html).unwrap();
+        assert_eq!(html.matches("<script>").count(), 1);
+        assert!(!html.contains("<script src") && !html.contains("FIXED_BRIDGE"));
+        let after_open = html.split_once("<script>").unwrap().1;
+        let (script, _) = after_open.split_once("</script>").unwrap();
+        STANDARD.encode(Sha256::digest(script.as_bytes()))
+    }
     #[test]
     fn script_bridge_is_fixed_inline_without_external_chunks_or_static_dependencies() {
         let (_, html) = lookup("/display/script.html").unwrap();
@@ -287,12 +301,6 @@ mod tests {
         assert!(!html.contains("<script src") && !html.contains("FIXED_BRIDGE"));
         assert!(!html.contains("DOMPurify") && !html.contains("Marked"));
         assert!(!html.contains("/src/") && !html.contains("sourceMappingURL"));
-        let (_, html) = lookup("/display/static.html").unwrap();
-        assert!(
-            std::str::from_utf8(html)
-                .unwrap()
-                .contains("/assets/display-static.js")
-        );
         let (_, html) = lookup("/ask-view/html.html").unwrap();
         let html = std::str::from_utf8(html).unwrap();
         assert_eq!(html.matches("<script>").count(), 1);

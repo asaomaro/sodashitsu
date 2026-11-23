@@ -21,6 +21,8 @@ class Screen:
 
     def tree(self, pid):
         def children(node):
+            if node is None:
+                return
             yield node
             for index in range(node.get_child_count()):
                 yield from children(node.get_child_at_index(index))

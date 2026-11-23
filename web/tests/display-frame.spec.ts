@@ -2,6 +2,7 @@ import { test, type Harness } from './harness';
 import { expect, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { FrameHost } from '../src/display-frame/host';
 
@@ -63,10 +64,16 @@ test('fixed public pages have distinct CSP/sandbox/permissions and no external s
     expect(headers['permissions-policy']).toContain('clipboard-read=()'); expect(headers['x-frame-options']).toBeUndefined();
     expect(csp).toContain("frame-ancestors 'self'"); expect(csp).toContain("form-action 'none'"); expect(csp).not.toContain('allow-same-origin'); expect(csp).not.toContain('unsafe-eval');
     const directives = csp.split(';').map(s => s.trim());
-    if (mode === 'static') { expect(directives.find(s => s.startsWith('sandbox '))).toBe('sandbox allow-scripts allow-forms'); expect(directives.find(s => s.startsWith('script-src '))).toBe("script-src 'self'"); }
+    if (mode === 'static') {
+      expect(directives.find(s => s.startsWith('sandbox '))).toBe('sandbox allow-scripts allow-forms');
+      const scripts = [...(await response.text()).matchAll(/<script>([\s\S]*?)<\/script>/g)];
+      expect(scripts).toHaveLength(1);
+      const digest = createHash('sha256').update(scripts[0]![1]!, 'utf8').digest('base64');
+      expect(directives.find(s => s.startsWith('script-src '))).toBe("script-src 'sha256-" + digest + "'");
+    }
     else { expect(directives.find(s => s.startsWith('sandbox '))).toBe('sandbox allow-scripts'); expect(directives.find(s => s.startsWith('script-src '))).toBe("script-src 'unsafe-inline'"); }
   }
-  for (const path of ['/assets/display-script.js', '/display/author.html', '/display/static.html?nonce=x']) expect((await page.request.get(soda.url + path)).ok()).toBe(false);
+  for (const path of ['/assets/display-script.js', '/assets/display-static.js', '/display/static.sha256', '/display/author.html', '/display/static.html?nonce=x']) expect((await page.request.get(soda.url + path)).ok()).toBe(false);
 });
 
 test('actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields', async ({ page, soda }) => {
