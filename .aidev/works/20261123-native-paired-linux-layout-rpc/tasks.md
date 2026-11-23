@@ -22,7 +22,7 @@ T1で既存の両版の観測アダプターに採取接続を加え、T2で操�
       対象: `tools/perf/linux_paired_idle.py::run` と管理RPC採取器 / Research A1–A3
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3: 両版6条件の短縮と正式測定を実行し、全生値と予算を記録する。
+- [x] T3: 両版6条件の短縮と正式測定を実行し、全生値と予算を記録する。
       対象: `fixtures/perf/conditions.json` と親T11.02 / Research A3
       依存: T2
       AC: AC1, AC2, AC3
