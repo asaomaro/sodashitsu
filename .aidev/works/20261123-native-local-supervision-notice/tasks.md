@@ -12,7 +12,7 @@
       対象 `crates/server/src/runtime/panes/{graph_jobs,owner,graph_delivery}.rs`、`graph_delivery/authority.rs`、`../agents/binding.rs`、同モジュール入口、実PTY試験の入口 `crates/server/src/runtime/ws/graph/tests.rs` と同 `tests/supervision_tests.rs`。 `cargo test --locked -p sodashitsu-server --lib supervision` および `runtime::ws::graph::tests`。 [配送と終了](architecture.md#配送と終了)
       依存: T2
       AC: AC1, AC2, AC3
-- [ ] T4。配布Linuxサーバー・CLIと監督役の実PTYで、構成の短時間更新、待機と停止、通常再起動、古い前面、手動入力、現在の履歴を確認する。実際の本文とEnter、復元後の0バイト、再起動後に変更した一件、結果不明の再送抑止を対応付ける。負の対照と固定外部の起動、独立最終レビューを記録する。
+- [x] T4。配布Linuxサーバー・CLIと監督役の実PTYで、構成の短時間更新、待機と停止、通常再起動、古い前面、手動入力、現在の履歴を確認する。実際の本文とEnter、復元後の0バイト、再起動後に変更した一件、結果不明の再送抑止を対応付ける。負の対照と固定外部の起動、独立最終レビューを記録する。
       対象 `scripts/{smoke,smoke_supervision_notice.py}` と `docs/sodactl.md`。固定コミットの外部作業ツリーで `cargo build --locked --release -p sodashitsu-server --bin soda -p sodactl --bin sodactl` を実行する。 `./scripts/aidev smoke` で `python3 scripts/smoke_supervision_notice.py /absolute/path/to/soda /absolute/path/to/sodactl` を含む検証を回す。構成の書込みゲートを外す対照で停止後の禁止入力、起動時の基準を外す対照で同じ構成による禁止再送を検出する。 [検証方針](research.md#検証方針)
       依存: T3
       AC: AC1, AC2, AC3
