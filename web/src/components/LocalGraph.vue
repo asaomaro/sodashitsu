@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
 import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
 import GraphEdges from './GraphEdges.vue';
 import type { GraphLocation, GraphPane, GraphWorkspace } from '../agent-graph';
 import type { GraphLinks } from '../graph-links';
+import type { GraphRun, GraphRunUpdate } from '../graph-history';
+import type { UUID } from '../protocol';
 
 const props = defineProps<{
   workspaces: readonly GraphWorkspace[];
@@ -19,7 +21,11 @@ const linksButton = ref<HTMLButtonElement>(), linksPanel = ref<InstanceType<type
 const links = shallowRef<GraphLinkConnection>();
 const edgeSettings = shallowRef<GraphLinks>();
 const edgeError = ref(false);
+const watchError = ref(false);
+const highlights = reactive(new Map<UUID, GraphRun['result']>());
+const highlightTimers = new Map<UUID, ReturnType<typeof setTimeout>>();
 const connection = props.linkConnection();
+let stopWatching: (() => void) | undefined;
 let live = true;
 let settingsGeneration = 0;
 let latestRevision = -1;
@@ -58,6 +64,8 @@ function adoptSettings(document: GraphLinks): void {
   latestRevision = document.revision;
   edgeSettings.value = document;
   edgeError.value = false;
+  const current = new Set(document.links.map(link => link.id));
+  for (const link of highlights.keys()) if (!current.has(link)) clearHighlight(link);
 }
 
 function invalidateSettings(): void {
@@ -65,6 +73,7 @@ function invalidateSettings(): void {
   settingsGeneration++;
   edgeSettings.value = undefined;
   edgeError.value = true;
+  clearHighlights();
 }
 
 async function fetchSettings(): Promise<void> {
@@ -78,8 +87,44 @@ async function fetchSettings(): Promise<void> {
   }
 }
 
+function clearHighlight(link: UUID): void {
+  clearTimeout(highlightTimers.get(link));
+  highlightTimers.delete(link);
+  highlights.delete(link);
+}
+
+function clearHighlights(): void {
+  for (const link of highlightTimers.keys()) clearHighlight(link);
+}
+
+function applyRunUpdate(update: GraphRunUpdate): void {
+  if (update.kind === 'gap') {
+    clearHighlights();
+  } else if (update.kind === 'resynced') {
+    watchError.value = false;
+    void fetchSettings();
+  } else if (update.kind === 'unavailable') {
+    watchError.value = true;
+  } else if (update.kind === 'fired' &&
+      (!edgeSettings.value || edgeSettings.value.links.some(link => link.id === update.link))) {
+    clearHighlight(update.link);
+    highlights.set(update.link, update.run.result);
+    const timer = setTimeout(() => {
+      if (highlightTimers.get(update.link) === timer) clearHighlight(update.link);
+    }, 1500);
+    highlightTimers.set(update.link, timer);
+  }
+}
+
+function beginWatching(): void {
+  stopWatching?.();
+  watchError.value = false;
+  stopWatching = connection.watch(() => live, applyRunUpdate);
+}
+
 function reload(): void {
   emit('refresh');
+  if (watchError.value) beginWatching();
   const panel = linksPanel.value;
   if (panel) void panel.reload();
   else void fetchSettings();
@@ -90,8 +135,13 @@ onMounted(() => {
   dialog.value?.showModal();
   focusRefresh();
   void fetchSettings();
+  beginWatching();
 });
-onBeforeUnmount(() => { live = false; });
+onBeforeUnmount(() => {
+  live = false;
+  stopWatching?.();
+  clearHighlights();
+});
 </script>
 
 <template>
@@ -109,12 +159,13 @@ onBeforeUnmount(() => { live = false; });
     <p v-if="loading || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
     <p v-else-if="!error && !workspaces.length" role="status">ペインがありません。</p>
     <p v-if="edgeError" role="status">連携線の現在の設定を読み込めませんでした。</p>
+    <p v-if="watchError" role="status">配送結果を受信できません。更新してください。</p>
 
     <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
       @settings="adoptSettings" @invalidated="invalidateSettings" />
 
     <div ref="surface" class="graph-canvas">
-      <GraphEdges :surface="surface" :workspaces="workspaces" :settings="edgeSettings" />
+      <GraphEdges :surface="surface" :workspaces="workspaces" :settings="edgeSettings" :highlights="highlights" />
       <section v-for="workspace in workspaces" :key="workspace.workspace_id" class="graph-workspace">
         <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         <section v-for="tab in workspace.tabs" :key="tab.tab_id" class="graph-tab">

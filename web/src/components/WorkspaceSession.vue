@@ -847,6 +847,7 @@ function graphLinkConnection(): GraphLinkConnection {
     request: (current, patch, sent) => client.graphLinkSettings(live(current), patch, sent),
     terminals: current => client.graphLocal(live(current)),
     history: (link, current) => client.graphLinkHistory(link, live(current)),
+    watch: (current, deliver) => client.watchGraphRuns(live(current), deliver),
   };
 }
 function openGraph(): void {

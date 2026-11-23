@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { GraphWorkspace } from '../agent-graph';
-import type { GraphRun } from '../graph-history';
+import type { GraphRun, GraphRunUpdate } from '../graph-history';
 import type { GraphLinkPatch, GraphLinks } from '../graph-links';
 import type { UUID } from '../protocol';
 
@@ -8,6 +8,7 @@ export interface GraphLinkConnection {
   request(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks>;
   terminals(current: () => boolean): Promise<GraphWorkspace[]>;
   history(link: UUID, current: () => boolean): Promise<GraphRun[]>;
+  watch(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void;
 }
 </script>
 

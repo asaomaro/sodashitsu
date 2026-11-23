@@ -6,12 +6,14 @@ import {
   type EdgeHeadShape, type GraphRect,
 } from '../graph-edge-geometry';
 import { graphLinkKindName, type GraphLinkKind, type GraphLinks } from '../graph-links';
+import { graphRunLabels, type GraphRun } from '../graph-history';
 import type { UUID } from '../protocol';
 
 const props = defineProps<{
   surface?: HTMLElement;
   workspaces: readonly GraphWorkspace[];
   settings?: GraphLinks;
+  highlights: ReadonlyMap<UUID, GraphRun['result']>;
 }>();
 const shapes: Record<GraphLinkKind, EdgeHeadShape> = {
   trigger: 'triangle', supervise: 'diamond', approval: 'circle',
@@ -99,6 +101,9 @@ const edges = computed(() => {
     const d = `M ${start.x} ${start.y} L ${head.lineEnd.x} ${head.lineEnd.y}`;
     return [{
       id: link.id, from, to, kind, d, head: head.d,
+      result: props.highlights.get(link.id),
+      labelX: (start.x + end.x) / 2,
+      labelY: (start.y + end.y) / 2 - 6,
       thick: link.rule.kind === 'trigger' && link.rule.output_lines !== null
         || link.rule.kind === 'approval' && link.rule.mode === 'delegate',
       paused: props.settings?.paused === true || link.paused,
@@ -114,14 +119,17 @@ onBeforeUnmount(disconnect);
   <svg v-if="edges.length" class="graph-edges" aria-hidden="true" focusable="false">
     <g v-for="edge in edges" :key="edge.id" :data-graph-edge="edge.id"
       :data-graph-from="edge.from" :data-graph-to="edge.to" :data-graph-kind="edge.kind"
+      :data-graph-result="edge.result"
       :data-graph-paused="edge.paused" :class="[`line-${edge.kind}`, { paused: edge.paused, thick: edge.thick }]">
       <path class="shaft" :d="edge.d" />
       <path class="head" :d="edge.head" />
+      <text v-if="edge.result" class="result-name" :x="edge.labelX" :y="edge.labelY">{{ graphRunLabels[edge.result] }}</text>
     </g>
   </svg>
   <ul v-if="edges.length" class="graph-edge-descriptions" aria-label="現在の連携線">
     <li v-for="edge in edges" :key="edge.id">
       {{ names.get(edge.from) }} → {{ names.get(edge.to) }}、{{ graphLinkKindName[edge.kind] }}{{ edge.paused ? '、一時停止中' : '' }}
+      {{ edge.result ? `、${graphRunLabels[edge.result]}` : '' }}
     </li>
   </ul>
 </template>
@@ -139,6 +147,25 @@ onBeforeUnmount(disconnect);
 .line-approval.thick .shaft { stroke-dasharray: 1 6; }
 .thick .shaft { stroke-width: 4px; }
 .paused { opacity: .45; }
+.graph-edges g[data-graph-result] { opacity: 1; }
+.graph-edges g[data-graph-result="sent"] { --edge-color: var(--soda-state-done, #50fa7b); }
+.graph-edges g[data-graph-result="waiting"] { --edge-color: var(--soda-warn-fg, #ffb86c); }
+.graph-edges g[data-graph-result="failed"] { --edge-color: var(--soda-danger-fg, #ff5555); }
+.graph-edges g[data-graph-result] .shaft {
+  stroke-width: 5px;
+  animation: result-emphasis 320ms ease-out;
+}
+.result-name {
+  fill: var(--edge-color); stroke: var(--soda-bg, #282a36); stroke-width: 3px;
+  paint-order: stroke; font-weight: 700; font-size: 12px; text-anchor: middle;
+}
+@keyframes result-emphasis {
+  from { opacity: .5; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-edges g[data-graph-result] .shaft { animation: none; }
+}
 .graph-edge-descriptions {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   white-space: nowrap; margin: 0; padding: 0;

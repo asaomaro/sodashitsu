@@ -4,7 +4,7 @@
       対象 `web/src/{client,graph-history,protocol}.ts`、`web/tests/client.test.ts`。[現在の受信路](research.md#a2-現在のvueと所有)。試験は `pnpm --dir web test tests/client.test.ts` と `pnpm --dir web typecheck`。
       依存: なし
       AC: AC1
-- [ ] T2。現在のグラフ画面に購読を結び、線ごとの結果と1500msの期限を描画する。現在の設定に結び付け、最新結果、削除と終了、短い結果のラベル、動きを減らす設定、既存フォーカスを確認する。
+- [x] T2。現在のグラフ画面に購読を結び、線ごとの結果と1500msの期限を描画する。現在の設定に結び付け、最新結果、削除と終了、短い結果のラベル、動きを減らす設定、既存フォーカスを確認する。
       対象 `web/src/components/{WorkspaceSession,LocalGraph,GraphEdges,GraphLinksPanel}.vue`。[固定版の表示](research.md#a1-固定版とrustの通常管理接続)。試験は `pnpm --dir web typecheck` と、T4の配布アセットでの実ブラウザー。
       依存: T1
       AC: AC1, AC2
