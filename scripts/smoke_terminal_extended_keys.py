@@ -17,7 +17,7 @@ import tty
 
 from native_ws import WebSocket
 from smoke_terminal_clipboard import delay_upload, selection, sent, terminate, x11
-from smoke_terminal_input import BEGIN_PASTE, END_PASTE
+from smoke_terminal_input import BEGIN_PASTE, END_PASTE, requests
 from smoke_terminal_tab import DIMENSIONS, INNER, make_tab
 from smoke_terminal_tab_clipboard import IMAGE, set_focus
 from smoke_terminal_tab_input import delivered, order, read, verify_targets
@@ -112,8 +112,19 @@ def positive(soda, tap, root, display, group, control, url, operator, token, for
     tab_or_pane = tab if multipane else left
     first = len(tap.commands)
     label = projects[left].name.upper()
+    before_ready = tap.hold_confirmation(left) if multipane else None
     with xterm(soda, tab_or_pane, "--tab" if multipane else "--pane", format_number,
                tap, login(url, token), root, display) as (window, master):
+        if before_ready is not None:
+            try:
+                assert before_ready.held.wait(4)
+                window.keys("ctrl+a")
+                extension = expected_sequence(format_number, 97)
+                fixture.until(lambda: window.incoming.exists() and extension in window.incoming.read_bytes())
+                assert label.encode() not in window.outgoing.read_bytes()
+                assert not requests(tap, first) and read(projects[left]) == b""
+            finally:
+                before_ready.release.set()
         window.paint(left, label, multipane=multipane)
         fixture.until(lambda: {(item["params"]["pane_id"], item["params"]["run_id"])
                                for item in tap.commands[first:] if item["method"] == "pane_ack"}
@@ -158,6 +169,8 @@ def positive(soda, tap, root, display, group, control, url, operator, token, for
     mode = "tab" if multipane else "single pane"
     print(f"ok physical XTerm format {format_number} drove {mode}, with exact selected-run input and TTY restoration",
           flush=True)
+    if before_ready is not None:
+        print("ok a physical extended key entered before confirmed paint was discarded instead of replayed", flush=True)
 
 
 def main(soda):
