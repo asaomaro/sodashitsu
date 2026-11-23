@@ -10,6 +10,7 @@ const panel = (page: Page) => graph(page).getByRole('region', { name: '線の管
 const button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 const rows = (page: Page) => panel(page).locator('[data-graph-link]');
 const row = (page: Page, kind: string) => rows(page).filter({ hasText: kind });
+const edges = (page: Page) => graph(page).locator('[data-graph-edge]');
 const changes = (wire: ReturnType<typeof frames>) => wire.sent.filter(frame => frame.method === 'graph_links_update');
 const reads = (wire: ReturnType<typeof frames>) => wire.sent.filter(frame => frame.method === 'graph_links_get');
 const limit = (page: Page) => panel(page).getByLabel('回数上限', { exact: true });
@@ -66,6 +67,107 @@ async function addTrigger(page: Page) {
   await save(page);
   await expect(row(page, 'トリガ')).toHaveCount(1);
 }
+
+test('draws distinct links at real pane borders and follows viewport, tab order and removal', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const { first, second } = await twoPanes(page, soda, true);
+  await open(page);
+  const from = panel(page).getByRole('combobox', { name: '元の端末', exact: true });
+  const to = panel(page).getByRole('combobox', { name: '先の端末', exact: true });
+  const kind = panel(page).getByRole('combobox', { name: '線の種類', exact: true });
+  for (const [rule, source, target, count] of [
+    ['trigger', first, second, 1],
+    ['trigger', second, first, 2],
+    ['supervise', first, second, 3],
+    ['approval', first, second, 4],
+  ] as const) {
+    await add(page);
+    await expect(kind).toBeEnabled();
+    await kind.selectOption(rule);
+    await from.selectOption(source);
+    await to.selectOption(target);
+    await save(page);
+    await expect(edges(page)).toHaveCount(count);
+  }
+
+  const forward = edges(page).and(page.locator(`[data-graph-kind=trigger][data-graph-from="${first}"]`));
+  const reverse = edges(page).and(page.locator(`[data-graph-kind=trigger][data-graph-from="${second}"]`));
+  const supervise = edges(page).and(page.locator('[data-graph-kind=supervise]'));
+  const approval = edges(page).and(page.locator('[data-graph-kind=approval]'));
+  await expect(supervise).toHaveAttribute('data-graph-from', second);
+  await expect(supervise).toHaveAttribute('data-graph-to', first);
+  await expect(approval).toHaveAttribute('data-graph-to', second);
+  await expect(approval.locator('.head')).toHaveAttribute('d', / A /);
+  await expect(supervise.locator('.shaft')).toHaveCSS('stroke-dasharray', '8px, 5px');
+  expect(await forward.locator('.shaft').getAttribute('d')).not.toBe(await reverse.locator('.shaft').getAttribute('d'));
+  await edit(page, '承認の代理');
+  await panel(page).getByRole('combobox', { name: '監督役に任せること', exact: true }).selectOption('delegate');
+  await save(page);
+  await expect(approval.locator('.shaft')).toHaveCSS('stroke-width', '4px');
+  const id = await forward.getAttribute('data-graph-edge');
+  const setting = panel(page).locator(`[data-graph-link="${id}"]`);
+  await setting.getByRole('button', { name: '一時停止', exact: true }).click();
+  await expect(forward).toHaveAttribute('data-graph-paused', 'true');
+  await expect(forward).toHaveCSS('opacity', '0.45');
+  const descriptions = graph(page).getByRole('list', { name: '現在の連携線' });
+  await expect(descriptions.getByRole('listitem')).toHaveCount(4);
+  await expect(descriptions.getByText(new RegExp(`${first.slice(0, 8)}.*${second.slice(0, 8)}.*トリガ.*一時停止中`))).toBeAttached();
+  await button(page, '線の管理を閉じる').click();
+
+  const checkBorders = async () => {
+    await expect.poll(() => forward.evaluate(edge => {
+      const canvas = edge.closest('.graph-canvas')!;
+      const origin = canvas.getBoundingClientRect();
+      const pane = (id: string | null) => canvas.querySelector(`button[data-graph-pane="${id}"]`)!.getBoundingClientRect();
+      const start = (edge.querySelector('.shaft') as SVGPathElement).getPointAtLength(0);
+      const tip = (edge.querySelector('.head') as SVGPathElement).getPointAtLength(0);
+      function onBorder(point: DOMPoint, node: DOMRect): boolean {
+        const x = point.x + origin.left, y = point.y + origin.top;
+        const distances = [x - node.left, node.right - x, y - node.top, node.bottom - y];
+        return Math.abs(Math.min(...distances)) < 1;
+      }
+      return onBorder(start, pane(edge.getAttribute('data-graph-from'))) &&
+        onBorder(tip, pane(edge.getAttribute('data-graph-to')));
+    })).toBe(true);
+  };
+  await checkBorders();
+  const wide = await forward.locator('.shaft').getAttribute('d');
+  await page.setViewportSize({ width: 400, height: 850 });
+  await expect(forward.locator('.shaft')).not.toHaveAttribute('d', wide!);
+  await checkBorders();
+  const state: { snapshot: { workspaces: { tabs: { id: string; panes: { id: string }[] }[] }[] } } =
+    await (await page.request.get(soda.url + '/api/v1/state')).json();
+  const tabs = state.snapshot.workspaces.flatMap(workspace => workspace.tabs);
+  const firstTab = tabs.find(tab => tab.panes.some(pane => pane.id === first))!;
+  const secondTab = tabs.find(tab => tab.panes.some(pane => pane.id === second))!;
+  const narrow = await forward.locator('.shaft').getAttribute('d');
+  const firstNode = graph(page).locator(`[data-graph-pane="${first}"]`);
+  const firstBefore = await firstNode.boundingBox();
+  expect((await page.request.post(soda.url + '/api/v1/workspace-operations', {
+    headers: { Origin: soda.url },
+    data: { op: 'move_tab', tab_id: secondTab.id, before_id: firstTab.id },
+  })).status()).toBe(200);
+  await graph(page).getByRole('button', { name: '更新', exact: true }).click();
+  await expect(forward.locator('.shaft')).not.toHaveAttribute('d', narrow!);
+  await checkBorders();
+  const firstAfter = await firstNode.boundingBox();
+  expect(firstBefore).not.toBeNull();
+  expect(firstAfter).toMatchObject({ width: firstBefore?.width, height: firstBefore?.height });
+
+  await open(page);
+  await row(page, '承認の代理').getByRole('button', { name: '削除', exact: true }).click();
+  await page.getByRole('dialog', { name: '線を削除しますか？' })
+    .getByRole('button', { name: '線を削除する', exact: true }).click();
+  await expect(approval).toHaveCount(0);
+  await expect(edges(page)).toHaveCount(3);
+  await button(page, '線の管理を閉じる').click();
+  expect((await page.request.post(soda.url + '/api/v1/workspace-operations', {
+    headers: { Origin: soda.url }, data: { op: 'close_pane', pane_id: first },
+  })).status()).toBe(200);
+  await graph(page).getByRole('button', { name: '更新', exact: true }).click();
+  await expect(graph(page).locator(`[data-graph-pane="${first}"]`)).toHaveCount(0);
+  await expect(edges(page)).toHaveCount(0);
+});
 
 test('served settings distinguish real stopped, running and app panes and preserve terminal keyboard ownership', async ({ page, soda }) => {
   test.setTimeout(60_000);
@@ -294,6 +396,7 @@ type GraphMethod = 'graph_links_get' | 'graph_links_update' | 'graph_history';
 interface HeldGraphReply {
   message: { id: number; result?: { revision?: number; runs?: unknown[] } };
   release: (result?: unknown) => void;
+  fail: (code: string) => void;
   close: () => Promise<void>;
 }
 
@@ -301,6 +404,7 @@ async function delayGraphReplies(page: Page) {
   let wanted: GraphMethod | undefined;
   let accept: ((reply: HeldGraphReply) => void) | undefined;
   let sending: ((release: () => void) => void) | undefined;
+  let rejectUpdate: string | undefined;
   let sockets = 0;
   await page.routeWebSocket('**/api/v1/ws', route => {
     const server = route.connectToServer();
@@ -318,6 +422,12 @@ async function delayGraphReplies(page: Page) {
           resolve(() => server.send(raw));
           return;
         }
+        if (frame.method === 'graph_links_update' && rejectUpdate) {
+          route.send(JSON.stringify({ id: frame.id, error: { code: rejectUpdate } }));
+          rejectUpdate = undefined;
+          requests.delete(frame.id);
+          return;
+        }
       }
       server.send(raw);
     });
@@ -333,6 +443,7 @@ async function delayGraphReplies(page: Page) {
           resolve({
             message,
             release: result => route.send(result === undefined ? raw : JSON.stringify({ id: message.id, result })),
+            fail: code => route.send(JSON.stringify({ id: message.id, error: { code } })),
             close: () => route.close({ code: 1013, reason: 'isolated link edit connection cutoff' }),
           });
           return;
@@ -343,6 +454,7 @@ async function delayGraphReplies(page: Page) {
   });
   return {
     sockets: () => sockets,
+    rejectNextUpdate: (code: string) => { rejectUpdate = code; },
     holdUpdateSend() {
       if (sending) throw new Error('an outgoing graph edit is already armed');
       return new Promise<() => void>(resolve => { sending = resolve; });
@@ -355,11 +467,10 @@ async function delayGraphReplies(page: Page) {
   };
 }
 
-test('shows current delivery history and fences late line and connection replies', async ({ page, soda }) => {
-  test.setTimeout(60_000);
+async function keepGraphSockets(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const sockets: WebSocket[] = [];
-    Object.defineProperty(window, 'historyTestSockets', { value: sockets });
+    Object.defineProperty(window, 'graphTestSockets', { value: sockets });
     const ClientSocket = window.WebSocket;
     window.WebSocket = class extends ClientSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
@@ -368,6 +479,90 @@ test('shows current delivery history and fences late line and connection replies
       }
     };
   });
+}
+
+async function retainGraphReceiver(page: Page): Promise<(frame: object) => Promise<void>> {
+  await page.evaluate(() => {
+    const state = window as typeof window & {
+      graphTestSockets?: WebSocket[];
+      releasePreviousGraph?: (data: string) => void;
+    };
+    const socket = state.graphTestSockets?.at(-1);
+    const receive = socket?.onmessage;
+    if (!socket || !receive) throw new Error('missing old WebSocket receive handler');
+    state.releasePreviousGraph = data => receive.call(socket, new MessageEvent('message', { data }));
+  });
+  return frame => page.evaluate(data => {
+    const state = window as typeof window & { releasePreviousGraph?: (data: string) => void };
+    if (!state.releasePreviousGraph) throw new Error('missing delayed WebSocket callback');
+    state.releasePreviousGraph(data);
+  }, JSON.stringify(frame));
+}
+
+test('draws confirmed settings through rejected changes, stale reads and a failed refresh', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await keepGraphSockets(page);
+  const delay = await delayGraphReplies(page);
+  const { second } = await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  await expect(edges(page)).toHaveCount(1);
+  const pause = row(page, 'トリガ').getByRole('button', { name: '一時停止', exact: true });
+  delay.rejectNextUpdate('invalid_request');
+  await pause.click();
+  await expect(panel(page).getByRole('alert')).toContainText('線の相手、種類、設定');
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  const saved = delay.hold('graph_links_update');
+  await pause.click();
+  const receipt = await saved;
+  receipt.fail('outcome_unknown');
+  await expect(edges(page)).toHaveCount(0);
+  await expect(panel(page).getByRole('alert')).toContainText('保存結果を確認できませんでした');
+  await refresh(page);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  await button(page, '線の管理を閉じる').click();
+
+  const update = graph(page).getByRole('button', { name: '更新', exact: true });
+  const oldRequest = delay.hold('graph_links_get');
+  await update.click();
+  const old = await oldRequest;
+  const newerRequest = delay.hold('graph_links_get');
+  await update.click();
+  old.release({ ...old.message.result, revision: 999, links: [] });
+  const newer = await newerRequest;
+  newer.release();
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+
+  const disruptedRequest = delay.hold('graph_links_get');
+  await update.click();
+  const disrupted = await disruptedRequest;
+  const releasePrevious = await retainGraphReceiver(page);
+  await disrupted.close();
+  await expect(graph(page)).toHaveCount(0);
+  await expect(opener(page)).toBeEnabled();
+  await opener(page).click();
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+  await releasePrevious({
+    id: disrupted.message.id,
+    result: { ...disrupted.message.result, revision: 999, links: [] },
+  });
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'true');
+
+  const brokenRequest = delay.hold('graph_links_get');
+  await update.click();
+  const broken = await brokenRequest;
+  broken.fail('unavailable');
+  await expect(graph(page).getByText('連携線の現在の設定を読み込めませんでした。')).toBeVisible();
+  await expect(edges(page)).toHaveCount(0);
+  await graph(page).locator(`[data-graph-pane="${second}"]`).click();
+  await expect(graph(page)).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+  await command(page, "printf 'EDGES_%s\n' READY", 'EDGES_READY');
+});
+
+test('shows current delivery history and fences late line and connection replies', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await keepGraphSockets(page);
   const wire = frames(page);
   const delay = await delayGraphReplies(page);
   await twoPanes(page, soda);
@@ -411,16 +606,7 @@ test('shows current delivery history and fences late line and connection replies
   await history.getByRole('button', { name: '履歴を更新', exact: true }).click();
   const oldConnection = await refresh;
   await expect(history.getByRole('status')).toHaveText('配送履歴を読み込み中');
-  await page.evaluate(() => {
-    const state = window as typeof window & {
-      historyTestSockets?: WebSocket[];
-      releasePreviousHistory?: (data: string) => void;
-    };
-    const socket = state.historyTestSockets?.at(-1);
-    const receive = socket?.onmessage;
-    if (!socket || !receive) throw new Error('missing old WebSocket receive handler');
-    state.releasePreviousHistory = data => receive.call(socket, new MessageEvent('message', { data }));
-  });
+  const releasePrevious = await retainGraphReceiver(page);
   const physical = delay.sockets();
   await oldConnection.close();
   await expect(graph(page)).toHaveCount(0);
@@ -429,14 +615,10 @@ test('shows current delivery history and fences late line and connection replies
   await open(page);
   await approvalHistory.click();
   await expect(history.getByText('配送履歴はありません。')).toBeVisible();
-  await page.evaluate(data => {
-    const state = window as typeof window & { releasePreviousHistory?: (data: string) => void };
-    if (!state.releasePreviousHistory) throw new Error('missing delayed WebSocket callback');
-    state.releasePreviousHistory(data);
-  }, JSON.stringify({
+  await releasePrevious({
     id: oldConnection.message.id,
     result: { runs: [{ link_id: approvalId, at_ms: 4000, result: 'sent', text: '以前の接続の配送メモ' }] },
-  }));
+  });
   await expect(history.getByText('配送履歴はありません。')).toBeVisible();
   await expect(history.locator('pre')).toHaveCount(0);
   await history.getByRole('button', { name: '履歴を閉じる', exact: true }).click();
