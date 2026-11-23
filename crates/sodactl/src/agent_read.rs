@@ -1,0 +1,330 @@
+//! Read one exact current agent run through the ordinary authenticated API.
+use super::{Failure, client};
+use reqwest::{StatusCode, Url, header};
+use serde_json::Value;
+use sodashitsu_agent_observation::{Reply, Request, limits};
+use sodashitsu_protocol::{agent_usage, json as wire, pane_invocation::parse_id};
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+const USAGE: &str = "expected sodactl agent get|usage|subagents --workspace UUID --pane UUID --run UUID --url URL [--ca-file ABS]";
+
+#[derive(Clone, Copy)]
+enum Read {
+    Observation,
+    Usage,
+    Subagents,
+}
+
+impl Read {
+    fn parse(command: &OsStr) -> Option<Self> {
+        match command.to_str()? {
+            "get" => Some(Self::Observation),
+            "usage" => Some(Self::Usage),
+            "subagents" => Some(Self::Subagents),
+            _ => None,
+        }
+    }
+
+    fn route(self) -> &'static str {
+        match self {
+            Self::Observation => "api/v1/agents/observe",
+            Self::Usage => "api/v1/agents/usage",
+            Self::Subagents => "api/v1/agents/subagents",
+        }
+    }
+
+    fn maximum(self) -> usize {
+        match self {
+            Self::Observation => limits::REPLY_BYTES,
+            Self::Usage => agent_usage::REPLY_BYTES,
+            Self::Subagents => 24 * 1024,
+        }
+    }
+
+    fn response(self, reply: &[u8], target: Request) -> Result<Vec<u8>, Failure> {
+        if matches!(self, Self::Observation) {
+            let observed = Reply::parse(reply).map_err(|_| client::network())?;
+            if observed.request() != target {
+                return Err(client::network());
+            }
+            return observed.encode().map_err(|_| client::network());
+        }
+        let maximum = self.maximum();
+        let limits = wire::Limits {
+            input_bytes: maximum,
+            output_bytes: maximum,
+            max_depth: 9,
+            max_nodes: maximum,
+        };
+        let value = wire::parse(reply, limits).map_err(|_| client::network())?;
+        for (key, expected) in [
+            ("workspace_id", target.workspace_id()),
+            ("pane_id", target.pane_id()),
+            ("run_id", target.run_id()),
+        ] {
+            if value.get(key).and_then(Value::as_str).and_then(parse_id) != Some(expected) {
+                return Err(client::network());
+            }
+        }
+        if value["version"] != 1 || !self.valid_result(&value) {
+            return Err(client::network());
+        }
+        wire::encode(&value, limits)
+            .map(String::into_bytes)
+            .map_err(|_| client::network())
+    }
+
+    fn valid_result(self, value: &Value) -> bool {
+        let Some(fields) = value.as_object() else {
+            return false;
+        };
+        let status = value["status"].as_str();
+        match self {
+            Self::Usage => {
+                let flags = ["scanning", "updates_stopped"];
+                let progress = flags
+                    .iter()
+                    .filter(|flag| fields.contains_key(**flag))
+                    .count();
+                (progress == 0 || flags.iter().all(|flag| value[*flag].is_boolean()))
+                    && fields.len() == 7 + progress
+                    && value["partial"].is_boolean()
+                    && match status {
+                        Some("recorded") => value["usage"].is_object(),
+                        Some("unreported" | "unavailable" | "not_recorded") => {
+                            value.get("usage").is_some_and(Value::is_null)
+                        }
+                        _ => false,
+                    }
+            }
+            Self::Subagents => {
+                fields.len() == 9
+                    && value["list_truncated"].is_boolean()
+                    && value["count_incomplete"].is_boolean()
+                    && value["agents"].is_array()
+                    && match status {
+                        Some("reported") => value["count"].is_u64(),
+                        Some("unreported") => value.get("count").is_some_and(Value::is_null),
+                        _ => false,
+                    }
+            }
+            Self::Observation => false,
+        }
+    }
+}
+
+struct Command {
+    read: Read,
+    target: Request,
+    url: Url,
+    ca: Option<PathBuf>,
+}
+
+fn invalid() -> Failure {
+    Failure::input(USAGE)
+}
+
+impl Command {
+    fn parse(args: &[OsString]) -> Result<Self, Failure> {
+        let [group, operation, options @ ..] = args else {
+            return Err(invalid());
+        };
+        if group != "agent" {
+            return Err(invalid());
+        }
+        let read = Read::parse(operation).ok_or_else(invalid)?;
+        let values = client::option_pairs(options, invalid)?;
+        let ca = values.get("--ca-file").map(|value| Path::new(*value));
+        if values.len() != 4 + usize::from(ca.is_some()) {
+            return Err(invalid());
+        }
+        let get = |flag| values.get(flag).and_then(|value| value.to_str());
+        let id = |flag| get(flag).and_then(parse_id).ok_or_else(invalid);
+        let target =
+            Request::new(id("--workspace")?, id("--pane")?, id("--run")?).map_err(|_| invalid())?;
+        let (url, ca) = client::server(get("--url").ok_or_else(invalid)?, ca)?;
+        Ok(Self {
+            read,
+            target,
+            url,
+            ca,
+        })
+    }
+
+    async fn execute(self) -> Result<Vec<u8>, Failure> {
+        let session = client::secret("SODA_SESSION")?;
+        let address = self
+            .url
+            .join(self.read.route())
+            .map_err(|_| client::network())?;
+        let response = client::http(self.ca)
+            .await?
+            .post(address)
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(self.target.encode().map_err(|_| invalid())?)
+            .send()
+            .await
+            .map_err(|_| client::network())?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => return Err(client::unauthorized()),
+            StatusCode::NOT_FOUND => {
+                return Err(unavailable(
+                    "AgentTargetUnavailable",
+                    "the agent target is unavailable",
+                ));
+            }
+            StatusCode::CONFLICT => {
+                return Err(unavailable("AgentRunChanged", "the agent run has changed"));
+            }
+            StatusCode::OK if client::json_response(&response) => (),
+            _ => return Err(client::network()),
+        }
+        let bytes = client::bounded_body(response, self.read.maximum()).await?;
+        self.read.response(&bytes, self.target)
+    }
+}
+
+fn unavailable(name: &'static str, message: &'static str) -> Failure {
+    Failure {
+        name,
+        message: message.to_owned(),
+        code: 1,
+    }
+}
+
+pub(super) fn matches(args: &[OsString]) -> bool {
+    matches!(args, [group, operation, ..] if group == "agent" && Read::parse(operation).is_some())
+}
+
+pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
+    let command = Command::parse(args)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| client::network())?;
+    let bytes = runtime.block_on(command.execute())?;
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(&bytes).map_err(Failure::io)?;
+    writeln!(stdout).map_err(Failure::io)?;
+    stdout.flush().map_err(Failure::io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use sodashitsu_agent_observation::Status;
+    use uuid::Uuid;
+
+    fn target() -> Request {
+        Request::new(
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+            Uuid::from_u128(13),
+        )
+        .unwrap()
+    }
+
+    fn arguments() -> Vec<OsString> {
+        let target = target();
+        [
+            "agent".to_owned(),
+            "get".to_owned(),
+            "--run".to_owned(),
+            target.run_id().to_string(),
+            "--pane".to_owned(),
+            target.pane_id().to_string(),
+            "--workspace".to_owned(),
+            target.workspace_id().to_string(),
+            "--url".to_owned(),
+            "http://127.0.0.1:8000".to_owned(),
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect()
+    }
+
+    #[test]
+    fn agent_read_arguments_require_the_current_exact_target_and_an_allowed_origin() {
+        let mut args = arguments();
+        assert!(matches(&args));
+        assert_eq!(Command::parse(&args).unwrap().target, target());
+        let mut duplicate = args.clone();
+        duplicate.extend([args[2].clone(), args[3].clone()]);
+        assert!(Command::parse(&duplicate).is_err());
+        args[3] = "0000".into();
+        assert!(Command::parse(&args).is_err());
+        let mut args = arguments();
+        args[9] = "http://192.0.2.1:8080".into();
+        assert!(Command::parse(&args).is_err());
+        args[9] = "https://localhost:8080".into();
+        args.extend(["--ca-file".into(), "relative.pem".into()]);
+        assert!(Command::parse(&args).is_err());
+    }
+
+    #[test]
+    fn agent_read_replies_reject_foreign_runs_duplicates_and_other_shapes() {
+        let target = target();
+        let observation = Reply::new(target, 100, Status::Unrecognized, None)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert_eq!(
+            Read::Observation.response(&observation, target).unwrap(),
+            observation
+        );
+        let mut usage = json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),
+            "run_id":target.run_id(),"status":"not_recorded","usage":null,"partial":false});
+        assert!(
+            Read::Usage
+                .response(usage.to_string().as_bytes(), target)
+                .is_ok()
+        );
+        assert!(
+            Read::Subagents
+                .response(usage.to_string().as_bytes(), target)
+                .is_err()
+        );
+        usage["scanning"] = json!(true);
+        assert!(
+            Read::Usage
+                .response(usage.to_string().as_bytes(), target)
+                .is_err()
+        );
+        usage["updates_stopped"] = json!(false);
+        assert!(
+            Read::Usage
+                .response(usage.to_string().as_bytes(), target)
+                .is_ok()
+        );
+        usage["run_id"] = json!(Uuid::from_u128(99));
+        assert!(
+            Read::Usage
+                .response(usage.to_string().as_bytes(), target)
+                .is_err()
+        );
+        let subagents = json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),
+            "run_id":target.run_id(),"status":"unreported","count":null,"agents":[],
+            "list_truncated":false,"count_incomplete":false});
+        assert!(
+            Read::Subagents
+                .response(subagents.to_string().as_bytes(), target)
+                .is_ok()
+        );
+        let repeated = format!(
+            r#"{{"run_id":"{}",{}"#,
+            target.run_id(),
+            &subagents.to_string()[1..]
+        );
+        assert!(
+            Read::Subagents
+                .response(repeated.as_bytes(), target)
+                .is_err()
+        );
+    }
+}

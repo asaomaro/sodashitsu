@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const MAX_TOKENS: u64 = 9_007_199_254_740_991;
-const REPLY_BYTES: usize = 8192;
+pub const REPLY_BYTES: usize = 8192;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tokens {
