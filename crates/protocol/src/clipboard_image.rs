@@ -1,6 +1,8 @@
 //! Image clipboard upload types shared by publishers and transport consumers.
 use std::{error, fmt, path::Path};
 use uuid::Uuid;
+#[cfg(feature = "json")]
+pub mod remote;
 
 pub const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_PATH_BYTES: usize = 4096;

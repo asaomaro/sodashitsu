@@ -2,7 +2,7 @@
 
 T1〜T4を独立点検する。各境界は対応する異常と、渡さないファイル・入力をテストする。
 
-- [ ] T1: 画像の開始・分割・確定・取消の型、長さ、UUID、固定上限、Base64を検証する。
+- [x] T1: 画像の開始・分割・確定・取消の型、長さ、UUID、固定上限、Base64を検証する。
       対象: `crates/protocol/src/clipboard_image.rs` / [A1](research.md#a1--固定typescriptの分割転送)
       依存: なし
       AC: AC1, AC2
