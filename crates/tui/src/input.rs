@@ -31,6 +31,7 @@ pub(crate) enum Action {
     Cycle(Cycle),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    Zoom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,6 +316,7 @@ fn route_key(
                 b"u" if !workspace_picker && eligible_prefix && eligible => {
                     Some(Action::Workspace(WorkspaceKey::Open))
                 }
+                b"z" if !workspace_picker && eligible_prefix && eligible => Some(Action::Zoom),
                 [digit @ b'1'..=b'9'] if eligible_prefix && eligible => {
                     Some(Action::MoveTab(TabMove::Number(digit - b'0')))
                 }

@@ -37,6 +37,7 @@ pub(crate) enum LocalAction {
     Cycle(Cycle),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    Zoom,
 }
 
 pub(crate) struct Interactive {
@@ -186,6 +187,8 @@ impl Interactive {
                 Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
+                Action::Zoom if self.workspace_tabs => return Some(LocalAction::Zoom),
+                Action::Zoom => (),
             }
         }
         None
@@ -370,6 +373,24 @@ mod tests {
         assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
         input.suspend_input();
         assert!(input.read(b"5").is_none());
+    }
+
+    #[test]
+    fn only_a_painted_workspace_tab_accepts_the_zoom_chord() {
+        let mut input = Interactive::new();
+        let modes = crate::input::test_modes(false, false, false);
+        input.ready(&modes, 0);
+        assert!(input.read(b"\x02z").is_none());
+        input.enable_workspace_tabs();
+        assert!(input.read(b"\x02\x1b[122;2u").is_none());
+        assert!(matches!(input.read(b"\x02z"), Some(LocalAction::Zoom)));
+        for chord in [b"\x02\x1b[122u".as_slice(), b"\x1b[27;5;98~\x1b[27;1;122~"] {
+            assert!(matches!(input.read(chord), Some(LocalAction::Zoom)));
+        }
+        input.suspend_input();
+        input.ready_navigation_only(0);
+        assert!(input.read(b"\x02z").is_none());
+        assert!(input.take().is_none());
     }
 
     #[test]

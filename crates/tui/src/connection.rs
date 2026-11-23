@@ -180,8 +180,40 @@ impl Endpoint {
         connection: Uuid,
         focus: &sodashitsu_protocol::local_tui::TabFocus,
     ) -> Result<(), Error> {
-        use sodashitsu_protocol::local_tui::FOCUS_TAB_PATH;
-        let mut request = self.local_json_post(FOCUS_TAB_PATH, session, focus)?;
+        self.edit_displayed_tab(
+            sodashitsu_protocol::local_tui::FOCUS_TAB_PATH,
+            session,
+            connection,
+            focus,
+        )
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn toggle_tab_zoom(
+        &self,
+        session: &str,
+        connection: Uuid,
+        focus: &sodashitsu_protocol::local_tui::TabFocus,
+    ) -> Result<(), Error> {
+        self.edit_displayed_tab(
+            sodashitsu_protocol::local_tui::ZOOM_TAB_PATH,
+            session,
+            connection,
+            focus,
+        )
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn edit_displayed_tab(
+        &self,
+        path: &str,
+        session: &str,
+        connection: Uuid,
+        focus: &sodashitsu_protocol::local_tui::TabFocus,
+    ) -> Result<(), Error> {
+        let mut request = self.local_json_post(path, session, focus)?;
         request.headers_mut().insert(
             "soda-connection-id",
             connection

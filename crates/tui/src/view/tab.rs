@@ -72,6 +72,7 @@ pub(super) async fn run(
             cycle: None,
             tab_move: None,
             workspace_key: None,
+            zoom: false,
             restore_by: None,
         },
         cursor_mode,
@@ -132,6 +133,7 @@ struct Signals {
     cycle: Option<Cycle>,
     tab_move: Option<TabMove>,
     workspace_key: Option<WorkspaceKey>,
+    zoom: bool,
     restore_by: Option<Instant>,
 }
 
@@ -173,6 +175,14 @@ impl Signals {
             }
             Some(LocalAction::MoveTab(movement)) => {
                 self.tab_move = Some(movement);
+                self.cycle = None;
+                if let Some(input) = self.input.as_mut() {
+                    input.suspend_input();
+                }
+                None
+            }
+            Some(LocalAction::Zoom) => {
+                self.zoom = true;
                 self.cycle = None;
                 if let Some(input) = self.input.as_mut() {
                     input.suspend_input();
@@ -249,6 +259,7 @@ impl Viewer<'_> {
             && self.signals.cycle.is_none()
             && self.signals.tab_move.is_none()
             && self.signals.workspace_key.is_none()
+            && !self.signals.zoom
             && !self.signals.quit_prefix
             && self.connection.is_settled()
             && self
@@ -339,6 +350,14 @@ impl Viewer<'_> {
                 && let Some(exit) = self.switch_to(Destination::Tab(movement)).await?
             {
                 return Ok(exit);
+            }
+            if self.signals.reply_by().is_none() && std::mem::take(&mut self.signals.zoom) {
+                #[cfg(target_os = "linux")]
+                if let Some(exit) = self.toggle_zoom().await? {
+                    return Ok(exit);
+                }
+                #[cfg(not(target_os = "linux"))]
+                self.resume_input()?;
             }
             if self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.cycle.take()
@@ -711,24 +730,7 @@ impl Viewer<'_> {
             return Ok(exit);
         }
         match replacement.ok_or(connection::Error::Protocol)? {
-            Ok(Some(connection)) => {
-                self.panes = projections(&connection);
-                self.active = self
-                    .panes
-                    .contains_key(&connection.initial_focus)
-                    .then_some(connection.initial_focus);
-                self.focus_after_draw = Some(connection.initial_focus);
-                self.connection = connection;
-                self.queued.clear();
-                self.picker_restore_by = None;
-                self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
-                let exit = self.redraw().await?;
-                if exit.is_none() {
-                    self.finish_switch().await
-                } else {
-                    Ok(exit)
-                }
-            }
+            Ok(Some(connection)) => self.display_tab(connection, true).await,
             Ok(None) => {
                 if matches!(destination, Destination::Workspace(_)) {
                     return self.restore_after_picker().await;
@@ -754,6 +756,60 @@ impl Viewer<'_> {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    async fn toggle_zoom(&mut self) -> Result<Option<Exit>, Error> {
+        let Some(pane) = self.active.filter(|_| self.connection.is_settled()) else {
+            self.resume_input()?;
+            return Ok(None);
+        };
+        self.suspend_for_switch().await;
+        // After the request, the old layout cannot be used for idle recovery.
+        self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        let from = &self.connection;
+        let (connection_id, proof) = from.focus_request(pane)?;
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let mut replacement = None;
+        let exit = self
+            .signals
+            .guard(self.terminal, async {
+                endpoint
+                    .toggle_tab_zoom(session, connection_id, &proof)
+                    .await?;
+                let next = endpoint
+                    .connect_tab(from.selection.scope.tab, session)
+                    .await?;
+                from.verify_zoomed(&next, pane)?;
+                replacement = Some(next);
+                Ok(())
+            })
+            .await?;
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        self.display_tab(replacement.ok_or(connection::Error::Protocol)?, false)
+            .await
+    }
+
+    async fn display_tab(
+        &mut self,
+        connection: TabConnection,
+        save_focus: bool,
+    ) -> Result<Option<Exit>, Error> {
+        self.panes = projections(&connection);
+        let pane = connection.initial_focus;
+        self.active = self.panes.contains_key(&pane).then_some(pane);
+        self.focus_after_draw = save_focus.then_some(pane);
+        self.connection = connection;
+        self.queued.clear();
+        self.picker_restore_by = None;
+        self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        match self.redraw().await? {
+            Some(exit) => Ok(Some(exit)),
+            None => self.finish_switch().await,
+        }
+    }
+
     fn resume_input(&mut self) -> Result<(), Error> {
         if self.picker_restore_by.is_some() {
             if !self.queued.is_empty() || self.panes.values().any(|p| p.projection.has_pending()) {
@@ -764,6 +820,7 @@ impl Viewer<'_> {
         if self.signals.cycle.is_some()
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
+            || self.signals.zoom
             || self.signals.restore_by.is_some()
         {
             return Ok(());

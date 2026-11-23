@@ -6,7 +6,7 @@
       AC: AC1, AC2, AC3
       フォーカス保存の照合を共有する。古い表示の拒否、選択run、ズームの保存・解除、認証を検証する。独立点検。
 
-- [ ] T2 · 通常TUIの拡大を既存の表示再開と入力の境界に結線する。
+- [x] T2 · 通常TUIの拡大を既存の表示再開と入力の境界に結線する。
       対象: `crates/tui/src/input.rs`、`interactive.rs`、`connection.rs`、`connection/tab.rs`、`view/tab.rs`。
       依存: T1
       AC: AC1, AC2, AC3

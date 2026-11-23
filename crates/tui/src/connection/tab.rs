@@ -385,6 +385,33 @@ impl TabConnection {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn verify_zoomed(&self, replacement: &Self, pane: Uuid) -> Result<(), Error> {
+        let before = &self.selection;
+        let after = &replacement.selection;
+        let expected_zoom = (before.zoom != Some(pane)).then_some(pane);
+        if after.scope != before.scope
+            || after.layout != before.layout
+            || after.terminals != before.terminals
+            || after.zoom != expected_zoom
+            || replacement.initial_focus != pane
+        {
+            return Err(Error::TabUnavailable);
+        }
+        let shown = self
+            .subscriptions
+            .get(&pane)
+            .ok_or(Error::PaneUnavailable)?;
+        if replacement
+            .subscriptions
+            .get(&pane)
+            .is_none_or(|entry| entry.target != shown.target)
+        {
+            return Err(Error::PaneUnavailable);
+        }
+        Ok(())
+    }
+
     pub(crate) fn is_settled(&self) -> bool {
         self.remaining.is_empty()
             && self.starting.is_none()
