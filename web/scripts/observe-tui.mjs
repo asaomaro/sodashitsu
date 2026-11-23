@@ -18,6 +18,7 @@ for (let y = 0; y < rows; y++) {
 }
 process.stdout.write(JSON.stringify({
   active: buffer.type,
+  history: buffer.baseY,
   cursor: [buffer.cursorX, buffer.cursorY],
   cursorHidden: terminal._core.coreService.isCursorHidden,
   lines,
