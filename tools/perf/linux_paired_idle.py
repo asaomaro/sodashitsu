@@ -14,6 +14,7 @@ from linux_tab_idle import (
 )
 from linux_tab_load import load_input, take_load_trial
 from linux_tab_input_latency import OPERATION, WARMUP_KEYS, compare_input, take_input_group
+from linux_tab_stability import QUICK_SECONDS, WORKLOAD, compare_stability
 from node_reference_artifact import REFERENCE, identify
 from protocol import validate
 
@@ -67,7 +68,7 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata, *, scenar
         "metadata": metadata,
         "trials": records,
     }
-    if scenario == "load":
+    if scenario in ("load", "stability"):
         record["corpusSha256"] = settings["corpus"]["sha256"]
     if scenario == "input-latency":
         record.update(scenario="latency", operation=OPERATION)
@@ -152,7 +153,9 @@ def run(args):
     idle = settings["idle"]
     scenario = args.scenario
     timing_input = scenario == "input-latency"
-    workload = load_input(settings) if scenario == "load" else None
+    stability = scenario == "stability"
+    replay_seconds = (QUICK_SECONDS if args.quick else settings["stability"]["seconds"]) if stability else None
+    workload = load_input(settings, seconds=replay_seconds) if scenario in ("load", "stability") else None
     warmup, samples, repetitions = (
         (1, 2, 1) if args.quick else
         (idle["warmupSeconds"], idle["sampleSeconds"], idle["repetitions"])
@@ -172,6 +175,8 @@ def run(args):
                         bytesPerSecond=workload["bytesPerSecond"])
         schedule = {"intervalMs": idle["sampleIntervalMs"], "repetitions": repetitions,
                     "outputSeconds": workload["bytes"] // workload["bytesPerSecond"]}
+        if stability:
+            features["workloadId"] = WORKLOAD
     else:
         features = FEATURES
         schedule = {"warmupSeconds": warmup, "samplesPerTrial": samples, "repetitions": repetitions,
@@ -221,7 +226,7 @@ def run(args):
             artifact_error = "reference artifact changed"
         if artifact_digest(paths["candidate"]) != rust_before:
             artifact_error = "candidate artifact changed"
-        if workload and load_input(settings) != workload:
+        if workload and load_input(settings, seconds=replay_seconds) != workload:
             artifact_error = "fixed workload changed"
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         artifact_error = f"artifact became unreadable: {type(error).__name__}"
@@ -246,6 +251,14 @@ def run(args):
                 compare_input(panes, validation[index * 2], validation[index * 2 + 1], settings["budgets"])
                 for index, panes in enumerate(settings["panes"])
             ]
+        elif valid and stability:
+            try:
+                record["comparison"] = [
+                    compare_stability(trials, panes, settings) for panes in settings["panes"]
+                ]
+            except (ValueError, KeyError) as error:
+                record["validationError"] = str(error)
+                valid = False
         elif valid:
             record["comparison"] = [
                 compare(trials, panes, settings["budgets"], scenario=scenario) for panes in settings["panes"]
@@ -274,7 +287,7 @@ def main():
     parser.add_argument("--provenance", required=True, type=Path)
     parser.add_argument("--power-mode", required=True, help="measured host power plan")
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--scenario", choices=["idle", "load", "input-latency"], default="idle")
+    parser.add_argument("--scenario", choices=["idle", "load", "input-latency", "stability"], default="idle")
     parser.add_argument("--quick", action="store_true", help="check the live path without forming a comparison")
     parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
     return isolate(parser.parse_args(), parser, __file__, run)

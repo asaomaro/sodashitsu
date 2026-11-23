@@ -4,6 +4,7 @@ import json
 import subprocess
 
 from linux_tab_idle import ROOT, schedule_errors, utc_now
+from linux_tab_stability import WORKLOAD
 from pty_load import BLOCK_BYTES, END, NANOSECONDS, signal_replay, watch_output
 from sample_linux import collect
 from smoke_terminal_viewer import screen
@@ -58,6 +59,8 @@ def add_replay(trial, receipt, marker_at, start, request, tolerance):
         drainedAtMs=(marker_at - start) / 1_000_000,
         maximumBlockLagMs=maximum_late_ns / 1_000_000,
     )
+    if request["bytes"] > request["corpusBytes"]:
+        trial["workloadId"] = WORKLOAD
 
 
 def take_load_trial(binary, settings, panes, index, request, *, observe):
@@ -68,6 +71,8 @@ def take_load_trial(binary, settings, panes, index, request, *, observe):
             entry["roles"] = terminal.roles
             stage = "collect"
             start_ns = None
+            seconds = request["bytes"] // request["bytesPerSecond"]
+            reported_window = 0
 
             def begin(start):
                 nonlocal start_ns
@@ -75,10 +80,16 @@ def take_load_trial(binary, settings, panes, index, request, *, observe):
                 signal_replay(terminal.directory, request)
 
             def finished(now):
-                return drain.marker_at is not None and drain.marker_at <= round(now * NANOSECONDS)
+                nonlocal reported_window
+                now_ns = round(now * NANOSECONDS)
+                elapsed = (now_ns - start_ns) // NANOSECONDS
+                window = elapsed // 300
+                if seconds >= 1800 and window > reported_window:
+                    reported_window = window
+                    print(f"continuous replay: {elapsed}/{seconds} seconds sampled", flush=True)
+                return drain.marker_at is not None and drain.marker_at <= now_ns
 
             with watch_output(terminal.fd) as drain:
-                seconds = request["bytes"] // request["bytesPerSecond"]
                 fragment = collect(list(terminal.roles.values()), count=seconds + DRAIN_DEADLINE_SECONDS,
                                    warmup=0, index=index, begin=begin, stop_when=finished)
             entry["collector"] = fragment

@@ -8,7 +8,8 @@ from pty_load import BLOCK_BYTES, NANOSECONDS
 class ReplaySchedule(unittest.TestCase):
     def setUp(self):
         self.start = NANOSECONDS
-        self.request = {"bytes": 2 * BLOCK_BYTES, "bytesPerSecond": BLOCK_BYTES, "sha256": "fixture"}
+        self.request = {"bytes": 2 * BLOCK_BYTES, "corpusBytes": 2 * BLOCK_BYTES,
+                        "bytesPerSecond": BLOCK_BYTES, "sha256": "fixture"}
         self.receipt = {
             "failure": None, "corpusSha256": "fixture", "inputStartNs": self.start,
             "inputEndNs": 3 * NANOSECONDS,

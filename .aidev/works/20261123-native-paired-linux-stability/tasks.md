@@ -19,7 +19,7 @@
       対象: `tools/perf/pty_load.py::replay`、`tools/perf/linux_tab_load.py::load_input` / research A1, A2
       依存: なし
       AC: AC1, AC3
-- [ ] T2: 30分間の試行、実再生中の最初と最後の採取窓、予算、正式記録の検査を接続する。
+- [x] T2: 30分間の試行、実再生中の最初と最後の採取窓、予算、正式記録の検査を接続する。
       対象: `tools/perf/linux_tab_load.py::take_load_trial`、`tools/perf/linux_paired_idle.py::run`、`tools/perf/protocol.py::validate` / research A1, A3, A4
       依存: T1
       AC: AC1, AC2, AC3
