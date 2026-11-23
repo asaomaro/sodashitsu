@@ -228,6 +228,16 @@ struct AuthenticatedJob {
     operation: Operation,
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
+
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) enum GraphSettingsRequest {
+    Links,
+    Layout,
+    Update {
+        patch: sodashitsu_domain::graph_links::Patch,
+        deadline: std::time::Instant,
+    },
+}
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(super) enum ReportKind {
@@ -270,9 +280,9 @@ enum Job {
         reply: oneshot::Sender<hub::operator_jobs::PublicationRouting>,
     },
     #[cfg(target_os = "linux")]
-    GraphLinks {
+    GraphSettings {
         grant: ConnectionGrant,
-        edit: Option<(sodashitsu_domain::graph_links::Patch, std::time::Instant)>,
+        request: GraphSettingsRequest,
         routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<Result<serde_json::Value>>,
     },
@@ -1231,10 +1241,10 @@ impl Hub {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) async fn graph_links(
+    pub(super) async fn graph_settings(
         &self,
         grant: ConnectionGrant,
-        edit: Option<(sodashitsu_domain::graph_links::Patch, std::time::Instant)>,
+        request: GraphSettingsRequest,
     ) -> Result<serde_json::Value> {
         if !grant.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
@@ -1244,9 +1254,9 @@ impl Hub {
         hub::operator_jobs::PublicationRouting::enqueue(
             &self.send,
             &self.operator_publications,
-            |routing| Job::GraphLinks {
+            |routing| Job::GraphSettings {
                 grant,
-                edit,
+                request,
                 routing,
                 reply,
             },

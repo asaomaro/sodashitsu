@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::{
     lifecycle::ClientLease,
-    panes::{Hub, Operation},
+    panes::{GraphSettingsRequest, Hub, Operation},
 };
 use sodashitsu_agent_observation::{Reply, Status as AgentStatus};
 use uuid::Uuid;
@@ -892,9 +892,12 @@ async fn owner_graph_patch(live: &Live, revision: u64, operations: Vec<serde_jso
     let grant = live.client.grant(&live.f.auth).unwrap();
     let result = live
         .hub
-        .graph_links(
+        .graph_settings(
             grant,
-            Some((patch, Instant::now() + Duration::from_secs(4))),
+            GraphSettingsRequest::Update {
+                patch,
+                deadline: Instant::now() + Duration::from_secs(4),
+            },
         )
         .await
         .unwrap();
@@ -1479,7 +1482,10 @@ async fn graph_completion_retains_the_slot_on_uncertain_storage_without_retrying
     .unwrap();
     let view = live
         .hub
-        .graph_links(live.client.grant(&live.f.auth).unwrap(), None)
+        .graph_settings(
+            live.client.grant(&live.f.auth).unwrap(),
+            GraphSettingsRequest::Links,
+        )
         .await
         .unwrap();
     assert_eq!(view["links"][0]["paused"], true);

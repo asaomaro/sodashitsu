@@ -5,7 +5,7 @@ use super::{
 };
 use crate::runtime::{
     lifecycle::ConnectionGrant,
-    panes::{Operation, graph_history::RESPONSE_LIMIT},
+    panes::{GraphSettingsRequest, Operation, graph_history::RESPONSE_LIMIT},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -134,24 +134,35 @@ pub(super) fn start(
         });
         return Ok(Pending { id, grant, query });
     }
-    let (edit, deadline, timeout_error) = match request.method {
-        Method::GraphLinksGet if request.params.is_none() => {
-            (None, started + CAPTURE_TIME, Error::Unavailable)
-        }
+    let (settings, deadline, timeout_error) = match request.method {
+        Method::GraphLinksGet if request.params.is_none() => (
+            GraphSettingsRequest::Links,
+            started + CAPTURE_TIME,
+            Error::Unavailable,
+        ),
+        Method::GraphLayoutGet if request.params.is_none() => (
+            GraphSettingsRequest::Layout,
+            started + CAPTURE_TIME,
+            Error::Unavailable,
+        ),
         Method::GraphLinksUpdate => {
             let patch = request
                 .params
                 .and_then(|params| serde_json::from_value(params).ok())
                 .ok_or((id, Error::InvalidInput))?;
             let deadline = started + UPDATE_TIME;
-            (Some((patch, deadline)), deadline, Error::OutcomeUnknown)
+            (
+                GraphSettingsRequest::Update { patch, deadline },
+                deadline,
+                Error::OutcomeUnknown,
+            )
         }
         _ => return Err((id, Error::InvalidInput)),
     };
     let panes = shared.panes.clone();
     let authority = grant.clone();
     let query = Box::pin(async move {
-        tokio::time::timeout_at(deadline.into(), panes.graph_links(authority, edit))
+        tokio::time::timeout_at(deadline.into(), panes.graph_settings(authority, settings))
             .await
             .unwrap_or(Err(timeout_error))
     });

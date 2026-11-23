@@ -13,6 +13,7 @@ use super::{
 };
 #[cfg(target_os = "linux")]
 use super::{
+    GraphSettingsRequest,
     graph_delivery::{GraphDelivery, LIMIT_EVENT_CAPACITY, LimitEvent},
     graph_history::RunEvent,
     graph_sampling::{self, GraphSampling},
@@ -337,10 +338,10 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
-    async fn local_graph_links(
+    async fn local_graph_settings(
         &mut self,
         grant: ConnectionGrant,
-        patch: Option<(graph_links::Patch, std::time::Instant)>,
+        request: GraphSettingsRequest,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<Value> {
         if !grant.is_normal_for(&self.clients) {
@@ -348,27 +349,34 @@ impl State {
         }
         grant.check()?;
         let current = self.current()?;
-        let terminals = current
-            .snapshot()
-            .workspaces
-            .iter()
-            .flat_map(|workspace| &workspace.tabs)
-            .flat_map(terminal_ids)
-            .collect();
+        let tabs = || {
+            current
+                .snapshot()
+                .workspaces
+                .iter()
+                .flat_map(|workspace| &workspace.tabs)
+        };
+        let node_ids = || {
+            tabs()
+                .flat_map(|tab| tab.panes.iter().map(|pane| pane.id))
+                .collect()
+        };
         self.ensure_graph_links(live).await?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
-        if let Some((patch, deadline)) = patch {
-            let (candidate, bytes) =
-                saved
-                    .apply(patch, &terminals)
-                    .map_err(|error| match error {
-                        graph_links::Error::Conflict => Error::Conflict,
-                        graph_links::Error::MissingLink => Error::NotFound,
-                        graph_links::Error::Invalid | graph_links::Error::Limit => {
-                            Error::InvalidInput
-                        }
-                        graph_links::Error::Entropy => Error::Internal,
-                    })?;
+        if matches!(request, GraphSettingsRequest::Layout) {
+            grant.check()?;
+            return serde_json::to_value(saved.layout(&node_ids())).map_err(|_| Error::Internal);
+        }
+        let terminals = tabs().flat_map(terminal_ids).collect();
+        if let GraphSettingsRequest::Update { patch, deadline } = request {
+            let (candidate, bytes) = saved
+                .apply_for_nodes(patch, &terminals, &node_ids())
+                .map_err(|error| match error {
+                    graph_links::Error::Conflict => Error::Conflict,
+                    graph_links::Error::MissingLink => Error::NotFound,
+                    graph_links::Error::Invalid | graph_links::Error::Limit => Error::InvalidInput,
+                    graph_links::Error::Entropy => Error::Internal,
+                })?;
             let pending = self
                 .graph_flight
                 .as_ref()
@@ -1385,13 +1393,13 @@ impl State {
                 let _ = reply.send(());
             }
             #[cfg(target_os = "linux")]
-            Job::GraphLinks {
+            Job::GraphSettings {
                 grant,
-                edit,
+                request,
                 mut routing,
                 reply,
             } => {
-                let result = self.local_graph_links(grant, edit, _live).await;
+                let result = self.local_graph_settings(grant, request, _live).await;
                 // Cheap graph reads and stale edits can keep several reservations
                 // pending. Give the already admitted live queue a bounded turn.
                 let admitted = routing.release(Some(_live), 4);

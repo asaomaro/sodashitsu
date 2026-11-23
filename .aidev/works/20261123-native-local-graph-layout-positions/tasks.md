@@ -4,7 +4,7 @@
       対象 `crates/domain/src/graph_links.rs` と `crates/domain/src/graph_links/{positions,tests}.rs`。 `cargo test --locked -p sodashitsu-domain graph_links`。 [保存と型](research.md#rustの位置と入口)
       依存: なし
       AC: AC1, AC2
-- [ ] T2。既存Hubの現行改訂、保存、認可、通常入力に位置を結線する。現在の位置を読む `graph_layout_get` を加え、接続が通常管理かと読取り応答の有効性を確認する。現在の端末とアプリを位置に使い、線の対象は現行の端末を使う。保存の前後でペインを閉じる両順、失効した位置応答、競合と結果不明を確認する。未認証・失効済み・別機器役それぞれで位置の読取りと更新の拒否を確認し、通常管理の再読取りで位置と改訂を照合する。位置保存を保留中の通常PTY入力と、既存の物理配送が本文の後で位置を更新してもEnterまで届くことを確認する。独立点検対象。
+- [x] T2。既存Hubの現行改訂、保存、認可、通常入力に位置を結線する。現在の位置を読む `graph_layout_get` を加え、接続が通常管理かと読取り応答の有効性を確認する。現在の端末とアプリを位置に使い、線の対象は現行の端末を使う。保存の前後でペインを閉じる両順、失効した位置応答、競合と結果不明を確認する。未認証・失効済み・別機器役それぞれで位置の読取りと更新の拒否を確認し、通常管理の再読取りで位置と改訂を照合する。位置保存を保留中の通常PTY入力と、既存の物理配送が本文の後で位置を更新してもEnterまで届くことを確認する。独立点検対象。
       対象 `crates/server/src/runtime/{panes/mod.rs,panes/hub.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs,ws/graph/tests/positions_tests.rs}` と既存のブリッジのグラフ試験。 `cargo test --locked -p sodashitsu-server --lib graph_layout` と既存グラフの回帰試験。 [確定順と応答](architecture.md#文書と確定順)
       依存: T1
       AC: AC1, AC2, AC3

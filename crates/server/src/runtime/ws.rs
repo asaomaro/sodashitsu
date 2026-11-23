@@ -174,6 +174,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphLinksGet,
     #[cfg(target_os = "linux")]
+    GraphLayoutGet,
+    #[cfg(target_os = "linux")]
     GraphLinksUpdate,
     #[cfg(target_os = "linux")]
     GraphHistory,
@@ -1704,7 +1706,10 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::GraphLinksGet | Method::GraphLinksUpdate | Method::GraphHistory
+                    Method::GraphLinksGet
+                        | Method::GraphLayoutGet
+                        | Method::GraphLinksUpdate
+                        | Method::GraphHistory
                 ) {
                     if request.id == 0 {
                         code = 1008;

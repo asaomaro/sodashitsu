@@ -389,7 +389,13 @@ async fn local_graph_rejects_pre_admission_revocation_and_keeps_accepted_save_af
     assert_eq!(
         shared
             .panes
-            .graph_links(available.clone(), Some((expired, Instant::now())))
+            .graph_settings(
+                available.clone(),
+                GraphSettingsRequest::Update {
+                    patch: expired,
+                    deadline: Instant::now()
+                }
+            )
             .await,
         Err(Error::Unavailable)
     );
@@ -422,7 +428,13 @@ async fn local_graph_rejects_pre_admission_revocation_and_keeps_accepted_save_af
     assert_eq!(
         shared
             .panes
-            .graph_links(available, Some((revoked, Instant::now() + WAIT)))
+            .graph_settings(
+                available,
+                GraphSettingsRequest::Update {
+                    patch: revoked,
+                    deadline: Instant::now() + WAIT
+                }
+            )
             .await,
         Err(Error::Unauthorized)
     );
@@ -2614,4 +2626,5 @@ async fn lowered_graph_limit_does_not_notify_on_uncertain_save_or_individual_pau
 
 mod agent_keys_tests;
 mod approval_reply_tests;
+mod positions_tests;
 mod supervision_tests;
