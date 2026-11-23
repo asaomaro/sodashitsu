@@ -34,3 +34,11 @@ events:
   - { ts: 2026-11-23T01:27:23Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
   - { ts: 2026-11-23T01:28:00Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 0 } }
   - { ts: 2026-11-23T01:28:00Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-23T01:28:00Z, phase: coding, event: approved, metrics: { tasks_done: 3, unplanned_lookups: 0, task_checks: 2, task_check_findings: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-23T01:28:00Z, phase: test, event: start, metrics: { marks: 6 } }
+  - { ts: 2026-11-23T01:32:11Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 9 } }
+  - { ts: 2026-11-23T01:32:22Z, phase: test, event: approved, metrics: { passed: 103, failed: 0 } }
+  - { ts: 2026-11-23T01:32:22Z, phase: review, event: start, metrics: { marks: 1 } }
+  - { ts: 2026-11-23T01:33:08Z, phase: review, event: approved, metrics: { must: 0, should: 1, nit: 0, ac_total: 3, ac_covered: 3, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-23T01:33:08Z, phase: deliver, event: start }
+  - { ts: 2026-11-23T01:33:08Z, phase: deliver, event: approved, metrics: { files_changed: 6, insertions: 494, deletions: 4, remote: none } }

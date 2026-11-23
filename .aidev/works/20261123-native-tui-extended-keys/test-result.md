@@ -88,3 +88,76 @@ ok physical XTerm format 1 drove single pane, with exact selected-run input and 
 ok physical XTerm format 0 drove tab, with exact selected-run input and TTY restoration
 ok a physical extended key entered before confirmed paint was discarded instead of replayed
 ```
+
+## 引数付きCSI uの修正後
+
+修正前の実XTermと実PTYで、不正な拡張列が直後の日本語と一緒に内側へ流れる失敗を確認した。分割読み込みの単体対照でも、通常キーの前に不正な列が一件余分に出た。
+
+```text
+  left: [Key([27, 91, 59, 53, 117]), Key([120])]
+ right: [Key([120])]
+```
+
+修正版 `3b78f6e1` のRust 65件と外部スモーク9本に合格した。
+
+```text
+smoke: 20261123-native-tui-extended-keys
+$ ./scripts/smoke --tui-extended-keys
+
+running 65 tests
+.................................................................
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+ok physical XTerm format 1 drove single pane, with exact selected-run input and TTY restoration
+ok physical XTerm format 0 drove tab, with exact selected-run input and TTY restoration
+ok a physical extended key entered before confirmed paint was discarded instead of replayed
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_input.py /workspaces/sodashiitsu-rust/target/release/soda
+ok Linux terminal input: scope, raw keys, paste, response backpressure, discard and restore
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab_input.py /workspaces/sodashiitsu-rust/target/release/soda
+ok 1 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 9 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 32 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok a held input reply delayed selection and discarded old queued and physical input
+ok logout, transport cut and replacement of a run restored the real TTY without replay
+ok a tab with only stopped terminals explained why input was unavailable
+ok an 18-column terminal kept the active pane visible before accepting its input
+ok a queued tab change stopped input even with bytes already on the physical TTY
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab_reconnect.py /workspaces/sodashiitsu-rust/target/release/soda
+ok 1 actual read-only panes restored the same runs after the management socket cut
+ok 1 actual interactive panes restored the same runs after the management socket cut
+ok 9 actual read-only panes restored the same runs after the management socket cut
+ok 9 actual interactive panes restored the same runs after the management socket cut
+ok no input or matching ACK passed while the last confirmed frame was physically blocked
+ok 32 actual read-only panes restored the same runs after the management socket cut
+ok 32 actual interactive panes restored the same runs after the management socket cut
+ok a partial UTF-8 character at disconnection left the TTY without replay
+ok quit during recovery restored the original TTY with no replacement subscriptions
+ok timeout during recovery restored the original TTY with no replacement subscriptions
+ok logout during recovery restored the original TTY with no replacement subscriptions
+ok zoom during recovery restored the original TTY with no replacement subscriptions
+ok run during recovery restored the original TTY with no replacement subscriptions
+ok cutting an uncommitted update did not paint, acknowledge or reconnect
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_cycle.py /workspaces/sodashiitsu-rust/target/release/soda
+ok Linux pane cycling: local order, scoped input, late failures, recovery and terminal ownership
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab_clipboard.py /workspaces/sodashiitsu-rust/target/release/soda
+ok actual PNG used the visible run, kept key order, discarded a held path on switching, and fell back on text
+ok an available HTTP image waited for a split selection key and its path was discarded
+ok selecting another pane and quitting both reaped the actual pending clipboard helper
+ok logout, disconnect and a replaced run discarded delayed image paths and restored the original TTY
+ok Linux X11 multipane clipboard
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab_clipboard.py /workspaces/sodashiitsu-rust/target/release/soda --wayland
+ok actual PNG used the visible run, kept key order, discarded a held path on switching, and fell back on text
+ok an available HTTP image waited for a split selection key and its path was discarded
+ok selecting another pane and quitting both reaped the actual pending clipboard helper
+ok logout, disconnect and a replaced run discarded delayed image paths and restored the original TTY
+ok Linux Wayland multipane clipboard
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_viewer.py /workspaces/sodashiitsu-rust/target/release/soda
+ok Linux terminal viewer: inner/outer PTY, cells, cursor, no forwarding, restore on quit, signal and logout
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 9 本)
+```
