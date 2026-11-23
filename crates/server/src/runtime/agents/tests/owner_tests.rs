@@ -882,3 +882,126 @@ async fn cancelled_stop_caller_keeps_owned_completion_and_repeated_stop_does_not
     assert!(other_alive);
     assert!(matches!(result, Err(crate::runtime::Error::Busy)));
 }
+
+async fn owner_graph_patch(live: &Live, revision: u64, operations: Vec<serde_json::Value>) {
+    let patch = serde_json::from_value(serde_json::json!({
+        "base_revision": revision,
+        "operations": operations,
+    }))
+    .unwrap();
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let result = live
+        .hub
+        .graph_links(
+            grant,
+            Some((patch, Instant::now() + Duration::from_secs(4))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["revision"], revision + 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn owner_graph_discards_in_flight_observation_on_disable_and_reenable() {
+    let (live, other, other_run) = two_panes().await;
+    assert_eq!(live.f.context.resources.reads(), 0);
+    let owner = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
+    let peer = live.hub.graph_owner_for_test(other).await.unwrap();
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":other,"limit":10,
+        "rule":{"kind":"trigger","on":"done","prompt":"続けて","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    assert_eq!(owner.selection(), (1, true));
+    assert_eq!(peer.selection(), (1, true));
+    assert_eq!(live.f.context.resources.reads(), 0);
+
+    let initial = value(live.observe()).await;
+    let agent = initial.agent().unwrap();
+    assert_eq!(owner.state().await.unwrap().agent_id, agent.id());
+    tokio::time::sleep(Duration::from_millis(260)).await;
+
+    let gate = AdoptionGate::new();
+    *live.f.context.resources.adoption.lock().unwrap() = Some(gate.clone());
+    let observing = live.observe();
+    gate.entered().await;
+    owner_graph_patch(
+        &live,
+        1,
+        vec![serde_json::json!({"op":"pause_all","paused":true})],
+    )
+    .await;
+    assert_eq!(owner.selection(), (2, false));
+    assert_eq!(owner.state().await, None);
+    owner_graph_patch(
+        &live,
+        2,
+        vec![serde_json::json!({"op":"pause_all","paused":false})],
+    )
+    .await;
+    assert_eq!(owner.selection(), (3, true));
+    assert_eq!(owner.state().await, None);
+
+    let bytes = b"GRAPH_OWNER_INPUT\n";
+    let source = live.client.grant(&live.f.auth).unwrap();
+    let input = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Input(other, other_run, source, bytes.to_vec()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(input["accepted_bytes"], bytes.len());
+    gate.release();
+    let ordinary = value(observing).await;
+    assert_eq!(ordinary.status(), AgentStatus::Observed);
+    assert_eq!(ordinary.agent().unwrap().id(), agent.id());
+    assert_eq!(owner.state().await, None);
+
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let fresh = value(live.observe()).await;
+    let adopted = owner.state().await.unwrap();
+    assert_eq!(adopted.run_id, live.run);
+    assert_eq!(adopted.agent_id, fresh.agent().unwrap().id());
+    assert_eq!(adopted.completed, 0);
+    assert_eq!(live.f.context.resources.reads(), 3);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn owner_graph_loads_saved_scope_on_startup_and_malformed_graph_remains_local() {
+    use std::os::unix::fs::PermissionsExt;
+    for valid in [true, false] {
+        let f = Fixture::new().await;
+        let other = Workspace::single(f.path.to_str().unwrap().into(), "/bin/cat".into()).unwrap();
+        let other_pane = other.tabs[0].panes[0].id;
+        f.publish(|snapshot| snapshot.workspaces.push(other));
+        let path = f.path.join("state/graph-links.json");
+        let bytes = if valid {
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version":1,"revision":4,"paused":false,
+                "links":[{
+                    "id":new_id().unwrap(),"from":f.pane,"to":other_pane,"limit":5,"paused":false,
+                    "rule":{"kind":"trigger","on":"done","prompt":"続けて","output_lines":null,"when_busy":"wait"},
+                }],
+            })).unwrap()
+        } else {
+            b"{\"schema_version\":0}".to_vec()
+        };
+        fs::write(&path, &bytes).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let program = f.path.join("claude");
+        fs::copy("/bin/cat", &program).unwrap();
+        let live = Live::launch(f, program).await;
+        let first = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
+        assert_eq!(first.selection(), (u64::from(valid), valid));
+        assert!(live.hub.graph_owner_for_test(other_pane).await.is_none());
+        assert_eq!(live.f.context.resources.reads(), 0);
+        let normal = value(live.observe()).await;
+        assert_eq!(normal.status(), AgentStatus::Observed);
+        assert_eq!(first.state().await.is_some(), valid);
+        live.input(b"normal startup terminal input\n").await;
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        live.finish().await;
+    }
+}

@@ -474,3 +474,151 @@ async fn graph_save_keeps_same_socket_ack_and_other_socket_live_pty_input_workin
     drop((viewing, typing));
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_uncertainty() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut connection, connection_id) = connected(&fixture).await;
+    let other = other_pane(&fixture, &mut connection).await;
+    let unrelated = other_pane(&fixture, &mut connection).await;
+    let shared = &fixture.server.shared;
+    let first = shared
+        .panes
+        .graph_owner_for_test(fixture.pane)
+        .await
+        .unwrap();
+    let second = shared.panes.graph_owner_for_test(other).await.unwrap();
+    let outsider = shared.panes.graph_owner_for_test(unrelated).await.unwrap();
+    assert_eq!(first.selection(), (0, false));
+    assert_eq!(second.selection(), (0, false));
+
+    let operations = vec![
+        json!({"op":"add","from":fixture.pane,"to":other,"limit":10,"rule":{
+            "kind":"trigger","on":"done","prompt":"続けて","output_lines":null,"when_busy":"wait",
+        }}),
+        json!({"op":"add","from":fixture.pane,"to":other,"limit":10,"rule":{
+            "kind":"approval","mode":"notify","output_lines":40,
+        }}),
+        supervise(fixture.pane, unrelated),
+    ];
+    let (prepared, commit) = shared.files.pause_next_graph_save();
+    send(&mut connection, edit(2, 0, operations)).await;
+    timeout(WAIT, prepared).await.unwrap().unwrap();
+    assert_eq!(first.selection(), (0, false));
+    assert_eq!(second.selection(), (0, false));
+    commit.send(()).unwrap();
+    let saved = reply(&mut connection, 2).await;
+    assert_eq!(saved["result"]["revision"], 1);
+    let trigger = saved["result"]["links"][0]["id"].clone();
+    assert_eq!(first.selection(), (1, true));
+    assert_eq!(second.selection(), (1, true));
+    assert_eq!(outsider.selection(), (0, false));
+
+    send(
+        &mut connection,
+        edit(
+            3,
+            1,
+            vec![json!({"op":"pause_link","id":trigger,"paused":true})],
+        ),
+    )
+    .await;
+    assert_eq!(reply(&mut connection, 3).await["result"]["revision"], 2);
+    assert_eq!(first.selection(), (1, true));
+    assert_eq!(second.selection(), (1, true));
+
+    shared.files.reject_next_graph_save(false);
+    send(&mut connection, edit(4, 2, global_pause())).await;
+    assert_eq!(
+        reply(&mut connection, 4).await["error"]["code"],
+        "unavailable"
+    );
+    assert_eq!(first.selection(), (1, true));
+    assert_eq!(second.selection(), (1, true));
+
+    shared.files.reject_next_graph_save(true);
+    send(
+        &mut connection,
+        edit(
+            5,
+            2,
+            vec![json!({"op":"pause_link","id":trigger,"paused":false})],
+        ),
+    )
+    .await;
+    assert_eq!(
+        reply(&mut connection, 5).await["error"]["code"],
+        "outcome_unknown"
+    );
+    assert_eq!(first.selection(), (2, false));
+    assert_eq!(second.selection(), (2, false));
+    assert_eq!(get(&mut connection, 6).await["result"]["revision"], 3);
+    assert_eq!(first.selection(), (3, true));
+    assert_eq!(second.selection(), (3, true));
+    assert_eq!(outsider.selection(), (0, false));
+
+    let observed = fixture.observe().await;
+    assert!(observed.agent().is_some());
+    assert_eq!(
+        first.state().await.unwrap().agent_id,
+        observed.agent().unwrap().id()
+    );
+
+    let stopped = fixture
+        .client
+        .post(format!(
+            "{}/api/v1/panes/{}/stop",
+            fixture.server.url(),
+            fixture.pane
+        ))
+        .header("cookie", &fixture.cookie)
+        .header("soda-connection-id", connection_id.to_string())
+        .header("soda-run-id", fixture.run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), 200);
+    assert!(!first.selection().1);
+    assert_eq!(first.state().await, None);
+    assert_eq!(second.selection(), (3, true));
+
+    let started = fixture
+        .client
+        .post(format!(
+            "{}/api/v1/panes/{}/start",
+            fixture.server.url(),
+            fixture.pane
+        ))
+        .header("cookie", &fixture.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), 200);
+    let restarted = shared
+        .panes
+        .graph_owner_for_test(fixture.pane)
+        .await
+        .unwrap();
+    assert_ne!(restarted.run, first.run);
+    assert_eq!(first.run, fixture.run);
+    assert_eq!(restarted.selection(), (1, true));
+    assert_eq!(restarted.state().await, None);
+
+    let deleted = fixture
+        .client
+        .post(format!(
+            "{}/api/v1/workspace-operations",
+            fixture.server.url()
+        ))
+        .header("cookie", &fixture.cookie)
+        .json(&json!({"op":"close_pane","pane_id":other}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), 200);
+    assert_eq!(restarted.selection(), (2, false));
+    assert!(!second.selection().1);
+    assert_eq!(outsider.selection(), (0, false));
+    drop(connection);
+    fixture.finish().await;
+}

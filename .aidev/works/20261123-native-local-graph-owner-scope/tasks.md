@@ -8,7 +8,7 @@
       対象 `crates/server/src/runtime/panes/{hub.rs,mod.rs,topology.rs,owner.rs,owner/observation.rs}` と `runtime/storage.rs`、新採取を受ける `crates/agent-observation/src/tracker.rs`。必要な試験用の内部観測は同じ所有者に限定。[現行所有者](research.md#a3--現行の観測所有者)
       依存: T1
       AC: AC1, AC2, AC3, AC4
-- [ ] T3。隔離した実PTYを使い、通常の認証とGraph編集で有効世代、通常の観測と入力、採用直前に保留した実観測を通常認証の設定で無効化→有効化し、古い連携結果だけが採用されないこと、確定前の保存失敗による世代維持と、結果不明からの再取得、停止・run交代・閉鎖を確認する。保存済み起動と破損からの通常動作を、別の状態ディレクトリで確認する。
-      対象は既存の `crates/server/src/runtime/bridge/service_tests/graph_links.rs` と `crates/server/src/runtime/agents/tests/owner_tests.rs` を使う。独立作業ツリーの `aidev smoke` でも `cargo test --locked -p sodashitsu-server --lib graph_links` と `cargo test --locked -p sodashitsu-server --lib owner_graph` を動かし、生出力は `test-result.md` に記録する。[実境界](research.md#a3--現行の観測所有者)
+- [x] T3。隔離した実PTYを使い、通常の認証とGraph編集で有効世代、通常の観測と入力、採用直前に保留した実観測を通常認証の設定で無効化→有効化し、古い連携結果だけが採用されないこと、確定前の保存失敗による世代維持と、結果不明からの再取得、停止・run交代・閉鎖を確認する。保存済み起動と破損からの通常動作を、別の状態ディレクトリで確認する。
+      対象は既存の `crates/server/src/runtime/ws/graph/tests.rs` と `crates/server/src/runtime/agents/tests/owner_tests.rs` を使う。独立作業ツリーの `aidev smoke` でも `cargo test --locked -p sodashitsu-server --lib graph` を動かし、生出力は `test-result.md` に記録する。[実境界](research.md#a3--現行の観測所有者)
       依存: T2
       AC: AC1, AC2, AC3, AC4
