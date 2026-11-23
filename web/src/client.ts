@@ -1693,7 +1693,7 @@ export class Client {
     return result;
   }
 
-  graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch): Promise<GraphLinks> {
+  graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks> {
     if (this.graphLinkRequestCount >= 32) return Promise.reject(new OperationError('busy'));
     const epoch = this.epoch, connection = this.connection;
     const valid = () => !this.env.binding && connection !== null && connection === this.connection &&
@@ -1707,7 +1707,7 @@ export class Client {
       check();
       let result: GraphLinks | undefined;
       await this.control(patch ? 'graph_links_update' : 'graph_links_get', patch,
-        value => { result = graphLinks(value); }, check, valid);
+        value => { result = graphLinks(value); }, check, valid, sent);
       check();
       if (!result) throw new ProtocolError();
       return result;

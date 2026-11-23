@@ -22,6 +22,7 @@ import WorkInspection from './WorkInspection.vue';
 import {WorkClient} from '../work-client';
 import AgentObservation from './AgentObservation.vue';
 import LocalGraph from './LocalGraph.vue';
+import type { GraphLinkConnection } from './GraphLinksPanel.vue';
 import type { GraphLocation, GraphWorkspace } from '../agent-graph';
 import ConversationSummary from './ConversationSummary.vue';
 import type { SummaryPane } from '../agent-summary';
@@ -839,6 +840,14 @@ function refreshGraph(): void {
     if (current()) graphLoading.value = false;
   });
 }
+function graphLinkConnection(): GraphLinkConnection {
+  const epoch = client.appGeneration;
+  const live = (current: () => boolean) => () => graphScope(epoch) && graphOpen.value && current();
+  return {
+    request: (current, patch, sent) => client.graphLinkSettings(live(current), patch, sent),
+    terminals: current => client.graphLocal(live(current)),
+  };
+}
 function openGraph(): void {
   if (!graphScope(client.appGeneration) || pending.value || modal.value !== null || managementOpen.value) return;
   client.discardInput();
@@ -848,6 +857,7 @@ function openGraph(): void {
 function closeGraph(returnFocus = true): void {
   if (!graphOpen.value) return;
   const generation = ++graphGeneration, epoch = client.appGeneration;
+  client.discardInput();
   graphOpen.value = false;
   graphChecking.value = false;
   graphLoading.value = false;
@@ -855,7 +865,9 @@ function closeGraph(returnFocus = true): void {
   graphError.value = '';
   if (returnFocus) void nextTick(() => {
     const button = graphOpener.value ?? null;
-    if (generation === graphGeneration && !graphOpen.value && graphScope(epoch) && usable(button)) button.focus();
+    if (generation !== graphGeneration || graphOpen.value || !graphScope(epoch)) return;
+    if (usable(button)) button.focus();
+    else focusUI();
   });
 }
 function hasGraphLocation(target: GraphLocation): boolean {
@@ -926,7 +938,7 @@ onBeforeUnmount(() => { void retire(); });
   <div v-else class="app-shell">
     <header class="app-header"><div class="brand"><span class="brand-mark" aria-hidden="true">舵</span><div><strong>Sodashitsu</strong><small>操舵室</small></div></div><span class="connection" :data-phase="phase" role="status">{{phaseLabel}}</span><button class="quiet" @click="reconnect" :disabled="phase==='connecting'">再接続</button><slot name="machines" :disabled="pending || modal!==null || localDialogOpen" /><button ref="notificationOpener" class="quiet" data-notification-opener :disabled="pending||modal!==null||managementOpen" @click="showNotifications">通知<span v-if="notificationView.waiting.length"> ({{notificationView.waiting.length}})</span></button><button v-if="questions && questionView.rows.length" class="quiet" data-question-opener :disabled="!canOpenQuestions || questionDialogOpen" @click="showQuestions">質問 ({{questionView.rows.length}})</button><button v-if="!remote" ref="graphOpener" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="openGraph">連携グラフ</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="extensionOpen=true">拡張機能</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="registrationOpen=true">拡張の登録</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="displaySettingsOpen=true">表示設定</button><button v-if="!remote" class="quiet" :disabled="!ready||pending||modal!==null||managementOpen" @click="appOpen=true">アプリ/ビュー</button><button v-if="agentsSupported" data-agent-opener :data-pane-id="selected" class="quiet" :disabled="!ready||current?.pane.content.kind!=='terminal'||pending||modal!==null||managementOpen" @click="openAgent">担当情報</button><button v-if="agentsSupported" ref="summaryOpener" data-summary-opener class="quiet" :disabled="!canSummarize()||pending||modal!==null||managementOpen||!!summaryOwner" @click="openSummary">会話の要約</button><button v-if="workSupported" data-work-opener :data-workspace-id="current?.workspace.id" class="quiet" :disabled="!ready||!current||pending||modal!==null||managementOpen" @click="workOpen=true">規約・スキル</button><button v-if="filesSupported" data-files-opener class="quiet" :disabled="pending||modal!==null||managementOpen" @click="filesOpen=true">ファイル</button><button class="quiet" @click="logout" :disabled="!remote && !ready">ログアウト</button></header>
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :loading="graphLoading" :checking="graphChecking"
-      :error="graphError" @refresh="refreshGraph" @close="closeGraph()" @select="selectGraphPane" />
+      :error="graphError" :link-connection="graphLinkConnection" @refresh="refreshGraph" @close="closeGraph()" @select="selectGraphPane" />
 
     <div v-if="notice&&!modal" class="notice" role="alert"><span>{{notice}}</span><button aria-label="メッセージを閉じる" @click="notice=''">×</button></div>
     <p v-if="displayProblem" class="notice" role="status">拡張の表示を更新できませんでした。再接続してください。</p>

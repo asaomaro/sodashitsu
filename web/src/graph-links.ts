@@ -50,6 +50,7 @@ export const graphLinkKindName: Record<GraphLinkKind, string> = {
   approval: '承認の代理',
 };
 
+export function defaultGraphRule<K extends GraphLinkKind>(kind: K): Extract<GraphRule, {kind: K}>;
 export function defaultGraphRule(kind: GraphLinkKind): GraphRule {
   switch (kind) {
     case 'trigger':

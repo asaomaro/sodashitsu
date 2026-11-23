@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref, shallowRef } from 'vue';
+import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
 import type { GraphLocation, GraphPane, GraphWorkspace } from '../agent-graph';
 
-defineProps<{ workspaces: readonly GraphWorkspace[]; loading: boolean; checking: boolean; error: string }>();
+const props = defineProps<{
+  workspaces: readonly GraphWorkspace[];
+  loading: boolean;
+  checking: boolean;
+  error: string;
+  linkConnection: () => GraphLinkConnection;
+}>();
 const emit = defineEmits<{ refresh: []; close: []; select: [location: GraphLocation] }>();
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
+const linksButton = ref<HTMLButtonElement>(), linksPanel = ref<InstanceType<typeof GraphLinksPanel>>();
+const links = shallowRef<GraphLinkConnection>();
 const names = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot CLI' };
 
 function caption(row: GraphPane): string {
@@ -15,6 +24,30 @@ function focusRefresh(): void {
   refresh.value?.focus();
 }
 
+function openLinks(): void {
+  if (!links.value) links.value = props.linkConnection();
+}
+
+function closeLinks(): void {
+  links.value = undefined;
+  void nextTick(() => {
+    const button = linksButton.value;
+    if (button?.isConnected && !button.disabled) button.focus();
+    else focusRefresh();
+  });
+}
+
+function requestClose(): void {
+  if (linksPanel.value) linksPanel.value.requestClose();
+  else if (links.value) closeLinks();
+  else emit('close');
+}
+
+function reload(): void {
+  emit('refresh');
+  void linksPanel.value?.reload();
+}
+
 defineExpose({ focusRefresh });
 onMounted(() => {
   dialog.value?.showModal();
@@ -23,17 +56,21 @@ onMounted(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" class="local-graph" aria-labelledby="local-graph-title" @cancel.prevent="emit('close')">
+  <dialog ref="dialog" class="local-graph" aria-labelledby="local-graph-title" @cancel.prevent="requestClose">
     <header class="graph-heading">
       <h2 id="local-graph-title">連携グラフ</h2>
       <div>
-        <button ref="refresh" type="button" @click="emit('refresh')">更新</button>
-        <button type="button" class="quiet" @click="emit('close')">閉じる</button>
+        <button ref="linksButton" type="button" :aria-expanded="!!links" :disabled="loading || checking"
+          @click="links ? requestClose() : openLinks()">線の管理</button>
+        <button ref="refresh" type="button" @click="reload">更新</button>
+        <button type="button" class="quiet" @click="requestClose">閉じる</button>
       </div>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
     <p v-else-if="!error && !workspaces.length" role="status">ペインがありません。</p>
+
+    <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks" />
 
     <section v-for="workspace in workspaces" :key="workspace.workspace_id" class="graph-workspace">
       <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
@@ -41,7 +78,7 @@ onMounted(() => {
         <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
         <ul class="graph-panes">
           <li v-for="row in tab.panes" :key="row.pane_id">
-            <button type="button" class="graph-pane" :data-graph-pane="row.pane_id" :disabled="loading || checking"
+            <button type="button" class="graph-pane" :data-graph-pane="row.pane_id" :disabled="loading || checking || !!links"
               @click="emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })">
               <strong>{{ caption(row) }}</strong>
               <small v-if="row.label">{{ row.pane_id.slice(0, 8) }}</small>

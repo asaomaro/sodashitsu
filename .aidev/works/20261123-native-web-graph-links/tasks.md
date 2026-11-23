@@ -4,7 +4,7 @@
       対象: `web/src/{graph-links.ts,client.ts}` と関連するVitest / [A1](research.md#a1--固定typescriptの入力と競合) [A2](research.md#a2--現行のvueとrust)
       依存: なし
       AC: AC1, AC2, AC3, AC4
-- [ ] T2。既存 `LocalGraph` に線の管理と設定フォーム・確認、フォーカスと実WS変更、競合からの再読取りを結線する。独立点検対象。
+- [x] T2。既存 `LocalGraph` に線の管理と設定フォーム・確認、フォーカスと実WS変更、競合からの再読取りを結線する。独立点検対象。
       対象: `web/src/components/{LocalGraph.vue,WorkspaceSession.vue,GraphLinksPanel.vue}` / [A1](research.md#a1--固定typescriptの入力と競合) [A2](research.md#a2--現行のvueとrust)
       依存: T1
       AC: AC1, AC2, AC3, AC4
