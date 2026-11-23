@@ -1156,8 +1156,10 @@ impl State {
                         self.slots.remove(&id);
                     }
                     #[cfg(target_os = "linux")]
-                    self.refresh_graph_owners();
-                    self.reconcile_graph_delivery(None);
+                    {
+                        self.refresh_graph_owners();
+                        self.reconcile_graph_delivery(None);
+                    }
                 }
                 publication.saved.result?;
                 Ok(json!({"removed":true}))
