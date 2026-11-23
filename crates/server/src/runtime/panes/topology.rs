@@ -7,6 +7,11 @@ use uuid::Uuid;
 impl State {
     pub(super) async fn edit(&mut self, edit: Edit) -> Result<serde_json::Value> {
         let expected = self.current()?;
+        let change = Self::plan_edit(&expected, edit)?;
+        self.apply_change(expected, change).await
+    }
+
+    pub(super) fn plan_edit(expected: &SessionDocument, edit: Edit) -> Result<Change> {
         let change = expected.plan(edit, now()?).map_err(|error| match error {
             EditError::InvalidInput => Error::InvalidInput,
             EditError::Conflict => Error::Conflict,
@@ -14,10 +19,10 @@ impl State {
             EditError::Limit => Error::Busy,
             EditError::Entropy => Error::Internal,
         })?;
-        if protected(&expected) != protected(&change.document) {
+        if protected(expected) != protected(&change.document) {
             return Err(Error::Conflict);
         }
-        self.apply_change(expected, change).await
+        Ok(change)
     }
     pub(super) async fn apply_change(
         &mut self,

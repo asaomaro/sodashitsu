@@ -13,7 +13,7 @@ from smoke_terminal_cycle import edit
 from smoke_terminal_default_launch import leave, outer, pane_run
 from smoke_terminal_pane_split import INNER, marker
 from smoke_terminal_tab_navigation import document, inner_sockets, received, started, wait_tty_input_drained
-from smoke_terminal_viewer import fixture, login, suspended_output
+from smoke_terminal_viewer import COLUMNS, ROWS, fixture, login, resize, suspended_output
 from smoke_terminal_waiting_notices import ready_tab
 from smoke_terminal_zoom import send_when_ready
 from smoke_web_preview_registration import pane
@@ -64,8 +64,9 @@ def main(soda, cli):
         author, target = pane(stack, url, token, project)
         _, displayed = ready_tab(url, cookie, target["workspace_id"], project, program)
         author_pane = target["pane_id"]
-        displayed_tab = next(tab["id"] for workspace in document(url, cookie)["workspaces"]
-                             for tab in workspace["tabs"] if any(p["id"] == displayed for p in tab["panes"]))
+        tabs = {pane["id"]: tab["id"] for workspace in document(url, cookie)["workspaces"]
+                for tab in workspace["tabs"] for pane in tab["panes"]}
+        displayed_tab, author_tab = tabs[displayed], tabs[author_pane]
         edit(url, cookie, {"op": "rename_pane", "pane_id": author_pane, "label": "WAIT_ORIGIN"})
         edit(url, cookie, {"op": "focus_pane", "pane_id": displayed})
         displayed_run = pane_run(url, cookie, displayed)
@@ -87,6 +88,11 @@ def main(soda, cli):
                 os.write(terminal.fd, EARLY)
                 wait_tty_input_drained(slave)
                 assert received(record) == b"A"
+            end = row_drawn(terminal, b"WAIT_ORIGIN", end)
+            assert f"tab {author_tab[:8]}".encode() in terminal.data[terminal.data.rfind(HEADING, 0, end):end]
+            resize(terminal.fd, 18, 8)
+            end = terminal.until(f"t {author_tab[:8]}".encode(), end)
+            resize(terminal.fd, COLUMNS, ROWS)
             end = row_drawn(terminal, b"WAIT_ORIGIN", end)
             assert focused(url, cookie) == displayed
             assert inner_sockets(pid) == sockets

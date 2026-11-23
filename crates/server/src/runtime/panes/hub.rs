@@ -448,6 +448,8 @@ impl State {
             expected,
             document,
             false,
+            #[cfg(target_os = "linux")]
+            None,
         )
         .await
     }
@@ -459,10 +461,24 @@ impl State {
         expected: Arc<SessionDocument>,
         document: SessionDocument,
         operator_launch: bool,
+        #[cfg(target_os = "linux")] focus_gates: Option<[Arc<RunSendGate>; 2]>,
     ) -> Result<Publication> {
         let document = Arc::new(document);
         source.prepare_publish(&expected)?;
-        let mut saved = if operator_launch {
+        #[cfg(target_os = "linux")]
+        let guarded = match focus_gates {
+            Some(gates) => Some(
+                files
+                    .save_waiting_focus(expected.clone(), document.clone(), gates)
+                    .await?,
+            ),
+            None => None,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let guarded = None;
+        let mut saved = if let Some(saved) = guarded {
+            saved
+        } else if operator_launch {
             files
                 .save_operator_domain(expected.clone(), document.clone())
                 .await?
@@ -716,16 +732,22 @@ impl State {
         if observed != expected {
             return Err(Error::Conflict);
         }
-        if let Some(notice_id) = focus.waiting_notice_id {
-            let current = self
-                .slots
-                .get(&focus.pane_id)
-                .and_then(|slot| slot.notices.waiting())
-                .and_then(|waiting| waiting.current());
-            if !current.is_some_and(|notice| notice.notice_id == notice_id) {
-                return Err(Error::Conflict);
-            }
-        }
+        let focus_gates = if let Some(notice_id) = focus.waiting_notice_id {
+            let slot = self.slots.get(&focus.pane_id).ok_or(Error::Conflict)?;
+            let waiting = slot
+                .notices
+                .waiting()
+                .filter(|waiting| {
+                    waiting
+                        .current()
+                        .is_some_and(|notice| notice.notice_id == notice_id)
+                })
+                .ok_or(Error::Conflict)?;
+            let run = slot.handle.as_ref().ok_or(Error::Conflict)?.binding_run();
+            Some([run.send_gate, waiting.live_gate()])
+        } else {
+            None
+        };
         let edit = match action {
             TerminalTabEdit::Focus => Edit::FocusPane {
                 pane_id: focus.pane_id,
@@ -751,6 +773,23 @@ impl State {
             }
         };
         grant.check()?;
+        if let Some(gates) = focus_gates {
+            let change = Self::plan_edit(&document, edit)?;
+            let outcome = serde_json::to_value(change.outcome).map_err(|_| Error::Internal)?;
+            let publication = Self::publish_domain(
+                &self.source,
+                &self.files,
+                &self.clients,
+                document,
+                change.document,
+                false,
+                Some(gates),
+            )
+            .await?;
+            publication.saved.result?;
+            grant.check()?;
+            return Ok(outcome);
+        }
         let result = self.edit(edit).await?;
         if matches!(action, TerminalTabEdit::Split(_)) {
             let pane = result

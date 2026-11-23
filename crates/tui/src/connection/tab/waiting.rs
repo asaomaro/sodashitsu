@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct WaitingLabel {
+    pub(crate) tab_id: Uuid,
     pub(crate) tab: String,
     pub(crate) pane: Option<String>,
     pub(crate) visible: bool,
@@ -27,6 +28,7 @@ pub(super) fn labels(document: &SessionDocument, workspace: Uuid) -> HashMap<Uui
                     (
                         pane.id,
                         WaitingLabel {
+                            tab_id: tab.id,
                             tab: tab.label.clone(),
                             pane: pane.label.clone(),
                             visible: tab.zoomed_pane_id.is_none_or(|zoom| zoom == pane.id),

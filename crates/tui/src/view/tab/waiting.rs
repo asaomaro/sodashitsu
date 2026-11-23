@@ -62,8 +62,10 @@ impl WaitingView {
         if index.is_none() {
             self.selected = None;
         }
+        let compact = size.columns < 23;
+        let height = if compact { 2 } else { 1 };
         self.visible = if size.columns >= 10 {
-            size.rows.saturating_sub(2)
+            size.rows.saturating_sub(2) / height
         } else {
             0
         };
@@ -76,7 +78,7 @@ impl WaitingView {
             }
         }
         for (line, notice) in rows.iter().skip(self.offset).take(self.visible).enumerate() {
-            position(&mut output, 0, line + 1);
+            position(&mut output, 0, line * height + 1);
             let pane = notice.target.pane_id.simple().to_string();
             let mark = if self.selected == Some(*notice) {
                 ">"
@@ -84,12 +86,32 @@ impl WaitingView {
                 " "
             };
             let name = connection.waiting_label(notice.target.pane_id);
+            if compact {
+                let row = format!("{mark} {}", &pane[..8]);
+                clip(&mut output, &row, size.columns);
+                if let Some(label) = name {
+                    position(&mut output, 0, line * height + 2);
+                    let tab = label.tab_id.simple().to_string();
+                    let tab = format!("t {}", &tab[..8]);
+                    clip(&mut output, &tab, size.columns);
+                }
+                continue;
+            }
             let line = match name {
                 Some(label) if label.visible => {
+                    let tab = label.tab_id.simple().to_string();
                     let pane_label = label.pane.as_deref().unwrap_or("");
-                    format!("{mark} {} {} / {pane_label}", &pane[..8], label.tab)
+                    format!(
+                        "{mark} {} tab {} {pane_label} {}",
+                        &pane[..8],
+                        &tab[..8],
+                        label.tab
+                    )
                 }
-                Some(label) => format!("{mark} {} (hidden by zoom) {}", &pane[..8], label.tab),
+                Some(label) => {
+                    let tab = label.tab_id.simple().to_string();
+                    format!("{mark} {} tab {} (hidden by zoom)", &pane[..8], &tab[..8])
+                }
                 None => format!("{mark} {}", &pane[..8]),
             };
             clip(&mut output, &line, size.columns);

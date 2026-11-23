@@ -2,6 +2,8 @@
 use super::agent_summary::record::{
     FILE_LIMIT as SUMMARY_FILE_LIMIT, Key as SummaryKey, Record as SummaryRecord,
 };
+#[cfg(target_os = "linux")]
+use super::lifecycle::RunSendGate;
 use super::{Error, Result, lifecycle::Clients};
 use crate::auth::{self, AuthData, AuthStorage, StorageFuture};
 use sodashitsu_domain::SessionDocument;
@@ -859,8 +861,14 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
     ) -> Result<DomainSave> {
-        self.save_domain_with_policy(expected, document, false)
-            .await
+        self.save_domain_with_policy(
+            expected,
+            document,
+            false,
+            #[cfg(target_os = "linux")]
+            None,
+        )
+        .await
     }
 
     pub(super) async fn save_operator_domain(
@@ -868,7 +876,25 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
     ) -> Result<DomainSave> {
-        self.save_domain_with_policy(expected, document, true).await
+        self.save_domain_with_policy(
+            expected,
+            document,
+            true,
+            #[cfg(target_os = "linux")]
+            None,
+        )
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_waiting_focus(
+        &self,
+        expected: Arc<SessionDocument>,
+        document: Arc<SessionDocument>,
+        gates: [Arc<RunSendGate>; 2],
+    ) -> Result<DomainSave> {
+        self.save_domain_with_policy(expected, document, true, Some(gates))
+            .await
     }
 
     fn verify_domain(&self, ctx: &Context, expected: &SessionDocument) -> Result<()> {
@@ -916,6 +942,7 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
         keep_when_unchanged: bool,
+        #[cfg(target_os = "linux")] focus_gates: Option<[Arc<RunSendGate>; 2]>,
     ) -> Result<DomainSave> {
         let bytes = document.to_json().map_err(|_| Error::InvalidState)?;
         // No work is accepted before this exclusion/admission. After pool.start,
@@ -949,22 +976,49 @@ impl StateFiles {
                         let _ = gate.entered.send(());
                         let _ = gate.release.recv();
                     }
-                    write
-                        .commit_with_check(
-                            ctx,
-                            None,
-                            sodashitsu_persist::atomic::CommitMode::Replace,
-                            || {
-                                #[cfg(test)]
-                                if let Some(gate) = files.domain_commit_pause.lock().unwrap().take()
-                                {
-                                    let _ = gate.entered.send(());
-                                    let _ = gate.release.recv();
-                                }
-                                Ok(())
-                            },
-                        )
-                        .map_err(|_| Error::Persistence)?;
+                    #[cfg(target_os = "linux")]
+                    let mut focus_locks = None;
+                    let committed = write.commit_with_final_check(
+                        ctx,
+                        None,
+                        sodashitsu_persist::atomic::CommitMode::Replace,
+                        || {
+                            #[cfg(test)]
+                            if let Some(gate) = files.domain_commit_pause.lock().unwrap().take() {
+                                let _ = gate.entered.send(());
+                                let _ = gate.release.recv();
+                            }
+                            Ok(())
+                        },
+                        || {
+                            #[cfg(target_os = "linux")]
+                            if let Some([run, notice]) = &focus_gates {
+                                let changed = || {
+                                    sodashitsu_persist::Error::new(
+                                        Kind::ConditionChanged,
+                                        sodashitsu_persist::Stage::Commit,
+                                    )
+                                };
+                                // The PTY owner uses this same run-then-notice order.
+                                // Keep both alive through the atomic replacement.
+                                focus_locks = Some((
+                                    run.lock_open().ok_or_else(changed)?,
+                                    notice.lock_open().ok_or_else(changed)?,
+                                ));
+                            }
+                            Ok(())
+                        },
+                    );
+                    #[cfg(target_os = "linux")]
+                    drop(focus_locks);
+                    committed.map_err(|error| {
+                        #[cfg(target_os = "linux")]
+                        if focus_gates.is_some() && error.kind == Kind::ConditionChanged {
+                            return Error::Conflict;
+                        }
+                        let _ = error;
+                        Error::Persistence
+                    })?;
                     Ok(())
                 };
                 Ok(work())
@@ -1072,6 +1126,49 @@ mod tests {
         );
         (ready, release)
     }
+
+    #[tokio::test]
+    async fn waiting_focus_does_not_commit_after_the_run_or_notice_has_ended() {
+        for ended in 0..2 {
+            let (temp, files, initial) = domain_fixture().await;
+            let next = Arc::new(SessionDocument::empty(1));
+            let (prepared, release) = files.pause_next_domain_prepared();
+            let gates = [
+                Arc::new(RunSendGate::default()),
+                Arc::new(RunSendGate::default()),
+            ];
+            let retiring = gates[ended].clone();
+            let (owned, before, proposed) = (files.clone(), initial.clone(), next.clone());
+            let save =
+                tokio::spawn(
+                    async move { owned.save_waiting_focus(before, proposed, gates).await },
+                );
+            prepared.await.unwrap();
+            retiring.close();
+            release.send(()).unwrap();
+            let report = save.await.unwrap().unwrap();
+            assert_eq!(report.result, Err(Error::Conflict));
+            assert_eq!(report.effect, TargetEffect::None);
+            assert!(report.unchanged_verified && !report.cleanup_incomplete);
+            let saved = || {
+                SessionDocument::parse(&std::fs::read(temp.0.join("session.json")).unwrap())
+                    .unwrap()
+            };
+            assert_eq!(saved(), *initial);
+            let gates = [
+                Arc::new(RunSendGate::default()),
+                Arc::new(RunSendGate::default()),
+            ];
+            let retried = files
+                .save_waiting_focus(initial, next.clone(), gates)
+                .await
+                .unwrap();
+            assert_eq!(retried.result, Ok(()));
+            assert_eq!(retried.effect, TargetEffect::Replaced);
+            assert_eq!(saved(), *next);
+        }
+    }
+
     async fn drained(files: &StateFiles) {
         tokio::time::timeout(Duration::from_secs(3), async {
             while files.in_flight() != 0 {

@@ -47,6 +47,10 @@ impl WaitingNotice {
         self.0.live.while_open(|| self.0.notice)
     }
 
+    pub(super) fn live_gate(&self) -> Arc<RunSendGate> {
+        self.0.live.clone()
+    }
+
     pub(super) fn retire(&self) {
         if !self.0.retired.swap(true, Ordering::AcqRel) {
             self.0.live.close();
