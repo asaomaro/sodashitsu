@@ -18,7 +18,7 @@
       対象: `crates/tui/src/projection.rs::Projection::apply` / Research A3
       依存: なし
       AC: AC1, AC2
-- [ ] T2: TUIの受信と確定で一つの行表を組み立て、既存の検証と原子的公開を保つ。
+- [x] T2: TUIの受信と確定で一つの行表を組み立て、既存の検証と原子的公開を保つ。
       対象: `crates/tui/src/projection.rs::Projection::{begin,rows,commit}` / Research A3
       依存: T1
       AC: AC1, AC2

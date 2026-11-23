@@ -5,13 +5,7 @@ use sodashitsu_terminal::render::{
     Cursor, HostPalette, InputModes, ProgressKind, RenderColor, RenderLimits, RenderMetadata,
     StyleSpan,
 };
-use std::{
-    borrow::Cow,
-    collections::{HashMap, HashSet},
-    fmt,
-    mem::size_of,
-    sync::Arc,
-};
+use std::{borrow::Cow, collections::HashMap, fmt, mem::size_of, sync::Arc};
 use unicode_width::UnicodeWidthChar;
 use uuid::Uuid;
 
@@ -151,16 +145,6 @@ impl Begin {
                         && (!matches!(kind, ProgressKind::Normal) || amount.is_some())
                         && (!matches!(kind, ProgressKind::Indeterminate) || amount.is_none())
                 })
-    }
-
-    fn keys(&self) -> Result<HashSet<String>, Error> {
-        let mut keys = HashSet::with_capacity(self.normal.lines.len() + self.alternate.lines.len());
-        for key in self.normal.lines.iter().chain(&self.alternate.lines) {
-            if !keys.insert(key.clone()) {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(keys)
     }
 }
 
@@ -307,19 +291,26 @@ struct Exit {
     _group_signal_error: bool,
 }
 
+#[derive(Clone, Default)]
+struct RetainedRow {
+    row: Option<Arc<Row>>,
+    bytes: usize,
+}
+
 struct Pending {
     header: Box<Begin>,
     sequence: u64,
-    keys: HashSet<String>,
-    rows: HashMap<String, (Arc<Row>, usize)>,
+    rows: HashMap<String, RetainedRow>,
+    missing_rows: usize,
+    wrong_width: bool,
     wire_bytes: usize,
     retained_bytes: usize,
-    header_bytes: usize,
+    snapshot_bytes: usize,
 }
 
 pub struct Snapshot {
     pub(crate) header: Box<Begin>,
-    rows: HashMap<String, (Arc<Row>, usize)>,
+    rows: HashMap<String, RetainedRow>,
     sequence: u64,
     finished: bool,
     failed: bool,
@@ -350,7 +341,7 @@ impl Snapshot {
     }
 
     pub(crate) fn row(&self, key: &str) -> Option<&Row> {
-        self.rows.get(key).map(|(row, _)| row.as_ref())
+        self.rows.get(key)?.row.as_deref()
     }
 }
 
@@ -430,8 +421,41 @@ impl Projection {
         {
             return Err(Error::Invalid);
         }
-        let keys = header.keys()?;
-        let header_bytes = bytes * 2 + keys.len() * (size_of::<String>() + size_of::<usize>());
+        let row_count = header.normal.lines.len() + header.alternate.lines.len();
+        let header_bytes = bytes * 2 + row_count * (size_of::<String>() + size_of::<usize>());
+        let mut pending = Pending {
+            header,
+            sequence,
+            rows: HashMap::with_capacity(row_count),
+            missing_rows: 0,
+            wrong_width: false,
+            wire_bytes: bytes,
+            retained_bytes: 0,
+            snapshot_bytes: header_bytes,
+        };
+        for key in pending
+            .header
+            .normal
+            .lines
+            .iter()
+            .chain(&pending.header.alternate.lines)
+        {
+            let retained = self
+                .current
+                .as_ref()
+                .and_then(|snapshot| snapshot.rows.get(key))
+                .cloned()
+                .unwrap_or_default();
+            if let Some(row) = &retained.row {
+                pending.wrong_width |= row.cells.len() != pending.header.cols;
+            } else {
+                pending.missing_rows += 1;
+            }
+            pending.snapshot_bytes += retained.bytes;
+            if pending.rows.insert(key.clone(), retained).is_some() {
+                return Err(Error::Invalid);
+            }
+        }
         let retained_bytes = self
             .current
             .as_ref()
@@ -440,15 +464,8 @@ impl Projection {
         if retained_bytes > RETAINED_BYTES {
             return Err(Error::Limit);
         }
-        self.pending = Some(Pending {
-            header,
-            sequence,
-            keys,
-            rows: HashMap::new(),
-            wire_bytes: bytes,
-            retained_bytes,
-            header_bytes,
-        });
+        pending.retained_bytes = retained_bytes;
+        self.pending = Some(pending);
         Ok(())
     }
 
@@ -468,17 +485,10 @@ impl Projection {
         if !self.matches(batch.pane_id, batch.run_id) {
             return Err(Error::Invalid);
         }
-        // Read the two stores separately so accepting a batch never clones the old frame.
-        self.transaction(&batch.sequence, bytes)?;
-        let pending = self.pending.as_mut().ok_or(Error::Invalid)?;
+        let pending = self.transaction(&batch.sequence, bytes)?;
         for row in batch.rows {
-            if !pending.keys.contains(&row.key)
-                || pending.rows.contains_key(&row.key)
-                || self
-                    .current
-                    .as_ref()
-                    .is_some_and(|current| current.rows.contains_key(&row.key))
-            {
+            let retained = pending.rows.get_mut(&row.key).ok_or(Error::Invalid)?;
+            if retained.row.is_some() {
                 return Err(Error::Invalid);
             }
             let cost = row.validate(pending.header.cols)?;
@@ -486,7 +496,12 @@ impl Projection {
             if pending.retained_bytes > RETAINED_BYTES {
                 return Err(Error::Limit);
             }
-            pending.rows.insert(row.key.clone(), (Arc::new(row), cost));
+            *retained = RetainedRow {
+                row: Some(Arc::new(row)),
+                bytes: cost,
+            };
+            pending.snapshot_bytes += cost;
+            pending.missing_rows -= 1;
         }
         Ok(())
     }
@@ -504,28 +519,17 @@ impl Projection {
             return Err(Error::Invalid);
         }
         self.transaction(&commit.sequence, bytes)?;
-        let mut pending = self.pending.take().ok_or(Error::Invalid)?;
-        let mut retained_bytes = pending.header_bytes;
-        let mut rows = HashMap::with_capacity(pending.keys.len());
-        for key in pending.keys {
-            let (row, cost) = pending
-                .rows
-                .remove(&key)
-                .or_else(|| self.current.as_ref()?.rows.get(&key).cloned())
-                .ok_or(Error::Invalid)?;
-            if row.cells.len() != pending.header.cols {
-                return Err(Error::Invalid);
-            }
-            retained_bytes += cost;
-            rows.insert(key, (row, cost));
+        let pending = self.pending.take().ok_or(Error::Invalid)?;
+        if pending.missing_rows != 0 || pending.wrong_width {
+            return Err(Error::Invalid);
         }
         self.current = Some(Snapshot {
             header: pending.header,
-            rows,
+            rows: pending.rows,
             sequence: pending.sequence,
             finished: commit.exit.is_some() || commit.error.is_some(),
             failed: commit.error.is_some(),
-            retained_bytes,
+            retained_bytes: pending.snapshot_bytes,
         });
         Ok(())
     }

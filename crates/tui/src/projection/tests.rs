@@ -190,6 +190,35 @@ fn commits_current_producer_rows_and_reuses_only_referenced_delta_rows() {
 }
 
 #[test]
+fn invalid_reused_width_and_repeated_keys_leave_the_previous_snapshot_available() {
+    let (terminal, mut cache) = fixture();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut viewer = Projection::new(OWNER);
+    send(&mut viewer, &begin).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    send(&mut viewer, &commit).unwrap();
+
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
+    let mut wrong_width = begin.clone();
+    wrong_width["cols"] = json!(terminal.dimensions().0 + 1);
+    assert!(send(&mut viewer, &wrong_width).unwrap().is_none());
+    assert!(matches!(send(&mut viewer, &commit), Err(Error::Invalid)));
+    assert_eq!(viewer.current().unwrap().sequence(), 1);
+
+    let mut duplicate = begin.clone();
+    duplicate["alternate"]["lines"][0] = begin["normal"]["lines"][0].clone();
+    assert!(matches!(send(&mut viewer, &duplicate), Err(Error::Invalid)));
+    assert_eq!(viewer.current().unwrap().sequence(), 1);
+
+    send(&mut viewer, &begin).unwrap();
+    assert!(matches!(send(&mut viewer, &rows), Err(Error::Invalid)));
+    assert_eq!(viewer.current().unwrap().sequence(), 1);
+
+    send(&mut viewer, &begin).unwrap();
+    assert_eq!(send(&mut viewer, &commit).unwrap().unwrap().sequence(), 2);
+}
+
+#[test]
 fn uses_the_active_buffer_and_keeps_the_cursor_in_a_short_viewport() {
     let (mut terminal, mut cache) = fixture();
     terminal.feed(b"PRIMARY\x1b[?1049h\x1b[4;1H").unwrap();
