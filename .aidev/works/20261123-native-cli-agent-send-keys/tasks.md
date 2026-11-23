@@ -4,7 +4,7 @@
       対象 `crates/protocol/src/{agent_keys,lib}.rs` とその試験、 `crates/management-client/src/lib.rs` の方式と入出力の上限。[固定版のキー規則](research.md#a1-固定cliとキーの規則)。`cargo test --locked -p sodashitsu-protocol --features json agent_keys` と `cargo check --locked -p sodashitsu-management-client`。
       依存: なし
       AC: AC2, AC3
-- [ ] T2。通常WSから最大一件を受け、既存の有界観測・ペインの実行・実PTYの所有者を結線する。現在のinstance・物理接続と資格・run・実イメージを物理writeまで確認し、表示を変えない未読のカーソル制御も拒む。期限切れと切断で同じ保留枠だけを終え、通常の端末入力を維持する。同じWSで期限切れ後に次の要求を受け、旧結果を後から解放しても新しい枠を消さず、旧要求の実入力が始まらないことを確認する。普通の状態と承認待ち、送出前の旧run・旧instance・接続と資格、消費前のモード制御と未読の同期、認証なしと他機器、完全・部分・未書込み・不明を実PTY・WSと既存の追跡結果の試験で確認する。独立点検対象。
+- [x] T2。通常WSから最大一件を受け、既存の有界観測・ペインの実行・実PTYの所有者を結線する。現在のinstance・物理接続と資格・run・実イメージを物理writeまで確認し、表示を変えない未読のカーソル制御も拒む。期限切れと切断で同じ保留枠だけを終え、通常の端末入力を維持する。同じWSで期限切れ後に次の要求を受け、旧結果を後から解放しても新しい枠を消さず、旧要求の実入力が始まらないことを確認する。普通の状態と承認待ち、送出前の旧run・旧instance・接続と資格、消費前のモード制御と未読の同期、認証なしと他機器、完全・部分・未書込み・不明を実PTY・WSと既存の追跡結果の試験で確認する。独立点検対象。
       対象 `crates/server/src/runtime/{ws,panes}.rs` に相当する通常管理方式、 `runtime/panes/{mod,hub,owner}.rs` とキー入力の実装、 `runtime/panes/owner/observation.rs`、必要な試験用のPTY制御。 [既存の所有と未読出力](research.md#a3-ptyの所有と実書込みの境界)。`cargo test --locked -p sodashitsu-server --lib agent_keys` と `cargo test --locked -p sodashitsu-pty --features process --lib output_stamp` 及び関連の通常端末試験。
       依存: T1
       AC: AC1, AC2, AC3

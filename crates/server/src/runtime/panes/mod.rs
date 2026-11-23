@@ -298,6 +298,8 @@ enum Job {
     Operator(hub::operator_jobs::OperatorJob),
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
+    AgentKeys(owner::AgentKeyInput),
+    #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
     #[cfg(target_os = "linux")]
     SummaryIdWatch(

@@ -40,6 +40,8 @@ enum Control {
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
+    #[cfg(target_os = "linux")]
+    AgentKeys(AgentKeyInput),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
@@ -161,6 +163,26 @@ pub(super) struct PromptInput {
 }
 #[cfg(target_os = "linux")]
 impl PromptInput {
+    fn reply_with(self, result: Result<sodashitsu_pty::PendingInput>) {
+        let _ = self.reply.send(result);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) struct AgentKeyInput {
+    pub target: sodashitsu_protocol::agent_keys::Target,
+    pub binding: super::BindingScope,
+    pub grant: ConnectionGrant,
+    pub kind: Kind,
+    pub context: Arc<crate::runtime::agents::Context>,
+    pub keys: sodashitsu_protocol::agent_keys::KeySequence,
+    pub current: Arc<InputGate>,
+    pub deadline: Instant,
+    pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
+}
+
+#[cfg(target_os = "linux")]
+impl AgentKeyInput {
     fn reply_with(self, result: Result<sodashitsu_pty::PendingInput>) {
         let _ = self.reply.send(result);
     }
@@ -428,6 +450,19 @@ impl Handle {
                 _ => unreachable!(),
             };
             job.reject(reason);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn agent_keys(&self, input: AgentKeyInput) {
+        if let Err(error) = self.send.try_send(Control::AgentKeys(input)) {
+            let result = if matches!(error, mpsc::error::TrySendError::Full(_)) {
+                Error::Busy
+            } else {
+                Error::Closed
+            };
+            if let Control::AgentKeys(input) = error.into_inner() {
+                input.reply_with(Err(result));
+            }
         }
     }
     pub fn pid(&self) -> u32 {
@@ -845,6 +880,84 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 const PROMPT_ENTER: &[u8] = b"\r";
 
 impl PromptVerification {
+    #[cfg(target_os = "linux")]
+    fn start_agent_keys(
+        &mut self,
+        input: AgentKeyInput,
+        pty: &Pty,
+        terminal: &LiveSession,
+        responses_empty: bool,
+        observation: &mut observation::Observation,
+    ) -> bool {
+        let AgentKeyInput {
+            target,
+            binding,
+            grant,
+            kind,
+            context,
+            keys,
+            current,
+            deadline,
+            reply,
+        } = input;
+        let result = (|| {
+            grant.check()?;
+            if reply.is_closed() || Instant::now() >= deadline || !current.is_current() {
+                return Err(Error::Conflict);
+            }
+            if !responses_empty || self.pending.is_some() || pty.pending_write_chunks() != 0 {
+                return Err(Error::Busy);
+            }
+            let (actor, actor_gate) = observation
+                .key_actor(target.agent_id, kind)
+                .ok_or(Error::Conflict)?;
+            let deadline = deadline.min(actor.expires);
+            if !pty.guard_unwritten_output(&current) {
+                return Err(Error::Conflict);
+            }
+            let bytes = keys.bytes(terminal.view().application_cursor_keys());
+            let image = actor.image.clone();
+            if !current.prepare_with(move || {
+                let context = context.clone();
+                let image = image.clone();
+                async move { context.confirm_image(image, deadline).await }
+            }) {
+                return Err(Error::Conflict);
+            }
+            pty.try_write_split_tracked_when(
+                bytes,
+                b"",
+                Duration::ZERO,
+                deadline,
+                current.clone(),
+                move |step| {
+                    binding
+                        .publish_run(&grant, None, || {
+                            Ok(actor_gate
+                                .while_open(|| {
+                                    if actor.current() {
+                                        step.perform()
+                                    } else {
+                                        Ok(None)
+                                    }
+                                })
+                                .unwrap_or(Ok(None)))
+                        })
+                        .unwrap_or(Ok(None))
+                },
+            )
+            .map_err(input_error)
+        })();
+        let queued = result.is_ok();
+        if queued {
+            self.active = Some(Arc::downgrade(&current));
+            self.protected_actor = None;
+            self.pending_screen = false;
+        }
+        let _ = reply.send(result);
+        queued
+    }
+
     #[cfg(target_os = "linux")]
     fn start(&mut self, input: PromptInput) {
         if input.reply.is_closed() || Instant::now() >= input.deadline {
@@ -1369,6 +1482,14 @@ async fn run(
                         let result = read_graph_tail(&request, &observation, &terminal, &pty);
                         let _ = request.reply.send(result);
                     },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::AgentKeys(input)) => {
+                        if prompt.start_agent_keys(input, &pty, &terminal, pending.is_empty(), &mut observation) && !observation.changed() {
+                            closing = true;
+                            controls.close();
+                            pty.stop();
+                        }
+                    },
                     None=>{closing=true;controls.close();pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
@@ -1424,6 +1545,8 @@ async fn run(
             Control::GraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));
             }
+            #[cfg(target_os = "linux")]
+            Control::AgentKeys(input) => input.reply_with(Err(Error::Conflict)),
             Control::Observe(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }

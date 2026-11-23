@@ -27,18 +27,18 @@ use std::{
 };
 use tokio::sync::Notify;
 
-pub(super) struct Gate {
+pub(in crate::runtime) struct Gate {
     entered: AtomicBool,
     wake: Notify,
     release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     panic: AtomicBool,
 }
-pub(super) struct AdoptionGate {
+pub(in crate::runtime) struct AdoptionGate {
     entered: Notify,
     release: tokio::sync::Semaphore,
 }
 impl AdoptionGate {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             entered: Notify::new(),
             release: tokio::sync::Semaphore::new(0),
@@ -48,17 +48,17 @@ impl AdoptionGate {
         self.entered.notify_one();
         self.release.acquire().await.unwrap().forget();
     }
-    async fn entered(&self) {
+    pub(in crate::runtime) async fn entered(&self) {
         tokio::time::timeout(Duration::from_secs(4), self.entered.notified())
             .await
             .unwrap();
     }
-    fn release(&self) {
+    pub(in crate::runtime) fn release(&self) {
         self.release.add_permits(1);
     }
 }
 impl Gate {
-    fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+    pub(super) fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
         let (send, receive) = std::sync::mpsc::channel();
         (
             Arc::new(Self {
@@ -79,7 +79,7 @@ impl Gate {
             "private observation worker panic"
         );
     }
-    async fn entered(&self) {
+    pub(in crate::runtime) async fn entered(&self) {
         tokio::time::timeout(Duration::from_secs(4), async {
             while !self.entered.load(Ordering::Acquire) {
                 self.wake.notified().await;

@@ -41,6 +41,36 @@ impl Context {
         self.resources.reads()
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_next_adoption_for_test(&self) -> Arc<super::AdoptionGate> {
+        let gate = super::AdoptionGate::new();
+        assert!(
+            self.resources
+                .adoption
+                .lock()
+                .unwrap()
+                .replace(gate.clone())
+                .is_none()
+        );
+        gate
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_next_image_check_for_test(
+        &self,
+    ) -> (Arc<super::tests::Gate>, std::sync::mpsc::Sender<()>) {
+        let (gate, release) = super::tests::Gate::new();
+        assert!(
+            self.resources
+                .confirm_before_lookup
+                .lock()
+                .unwrap()
+                .replace(gate.clone())
+                .is_none()
+        );
+        (gate, release)
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn confirm_image(
         &self,

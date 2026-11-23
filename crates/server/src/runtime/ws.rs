@@ -22,6 +22,8 @@ use std::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
+mod agent_keys;
+#[cfg(target_os = "linux")]
 mod clipboard;
 #[cfg(target_os = "linux")]
 mod conversation;
@@ -181,6 +183,7 @@ enum Method {
     GraphHistoryUnwatch,
     GraphLimitWatch,
     GraphLimitUnwatch,
+    AgentSendKeys,
     #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
@@ -984,6 +987,8 @@ pub(super) async fn run(
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
     #[cfg(target_os = "linux")]
+    let mut agent_keys_pending = None;
+    #[cfg(target_os = "linux")]
     let mut graph_links = None;
     #[cfg(target_os = "linux")]
     let mut graph_runs = graph::runs::Screen::default();
@@ -1034,6 +1039,10 @@ pub(super) async fn run(
     #[cfg(not(target_os = "linux"))]
     type GraphReply = ();
     #[cfg(target_os = "linux")]
+    type AgentKeysReply = agent_keys::Reply;
+    #[cfg(not(target_os = "linux"))]
+    type AgentKeysReply = ();
+    #[cfg(target_os = "linux")]
     type GraphResultEvent = graph::runs::Event;
     #[cfg(not(target_os = "linux"))]
     type GraphResultEvent = ();
@@ -1045,6 +1054,7 @@ pub(super) async fn run(
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        AgentKeys(AgentKeysReply),
         GraphLinks(GraphReply),
         GraphResult(GraphResultEvent),
         ConversationSource(uuid::Uuid),
@@ -1138,6 +1148,12 @@ pub(super) async fn run(
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
                 value=async {
                     #[cfg(target_os = "linux")]
+                    { agent_keys::next(&mut agent_keys_pending).await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::AgentKeys(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
                     { graph::next(&mut graph_links).await }
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending().await }
@@ -1186,6 +1202,15 @@ pub(super) async fn run(
                 }
             }
             Event::Schedules(None) => schedules = None,
+            Event::AgentKeys(_reply) => {
+                #[cfg(target_os = "linux")]
+                if agent_keys::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::GraphLinks(_reply) => {
                 #[cfg(target_os = "linux")]
                 if graph::deliver(_reply, &mut socket, &shared, &mut lease)
@@ -1412,6 +1437,8 @@ pub(super) async fn run(
                     Message::Pong(_) => continue,
                     Message::Close(_) => {
                         #[cfg(target_os = "linux")]
+                        drop(agent_keys_pending.take());
+                        #[cfg(target_os = "linux")]
                         lease.close_preview_lease();
                         #[cfg(target_os = "linux")]
                         preview_controller.clear();
@@ -1449,6 +1476,7 @@ pub(super) async fn run(
                         sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES
                     }
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
+                    Method::AgentSendKeys => sodashitsu_protocol::agent_keys::REQUEST_BYTES,
                     Method::DisplaySubscribe => 8192,
                     #[cfg(target_os = "linux")]
                     Method::QuestionRespond => questions::RESPOND_BYTES,
@@ -1730,6 +1758,27 @@ pub(super) async fn run(
                     continue;
                 }
                 #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::AgentSendKeys) {
+                    let id = request.id;
+                    let started = if agent_keys_pending.is_some() {
+                        Err(Error::Busy)
+                    } else {
+                        agent_keys::start(request, &shared, &lease)
+                    };
+                    match started {
+                        Ok(job) => agent_keys_pending = Some(job),
+                        Err(error) => {
+                            if agent_keys::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentConversation
@@ -1863,7 +1912,8 @@ pub(super) async fn run(
                     | Method::NotificationUpdate
                     | Method::NotificationLiveSubscribe
                     | Method::GraphLimitWatch
-                    | Method::GraphLimitUnwatch => Err(Error::Unavailable),
+                    | Method::GraphLimitUnwatch
+                    | Method::AgentSendKeys => Err(Error::Unavailable),
                     #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {
@@ -2045,6 +2095,8 @@ pub(super) async fn run(
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    drop(agent_keys_pending.take());
     #[cfg(target_os = "linux")]
     lease.close_preview_lease();
     #[cfg(target_os = "linux")]

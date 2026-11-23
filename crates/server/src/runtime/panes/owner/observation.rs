@@ -1,5 +1,7 @@
 use crate::runtime::agents::{self, Admission, Failure, Read, Target};
 #[cfg(target_os = "linux")]
+use crate::runtime::lifecycle::RunSendGate;
+#[cfg(target_os = "linux")]
 use sodashitsu_agent_observation::{Evidence, Kind, detect};
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
@@ -187,6 +189,8 @@ pub(super) struct Observation {
     graph_generation: Option<GraphGeneration>,
     #[cfg(target_os = "linux")]
     graph_input: Option<DeliveryPin>,
+    #[cfg(target_os = "linux")]
+    key_actor: Option<(Uuid, Arc<RunSendGate>)>,
 }
 #[cfg(target_os = "linux")]
 struct DeliveryPin {
@@ -239,6 +243,8 @@ impl Observation {
             graph_generation: None,
             #[cfg(target_os = "linux")]
             graph_input: None,
+            #[cfg(target_os = "linux")]
+            key_actor: None,
         }
     }
     pub(super) fn changed(&mut self) -> bool {
@@ -260,17 +266,47 @@ impl Observation {
         kind: Kind,
         terminal: &LiveSession,
     ) -> Option<PinnedActor> {
+        let actor = self.input_actor(id, kind)?;
+        let screen = Screen::capture(terminal).ok()?;
+        (detect(kind, &screen) == Evidence::ScreenIdle).then_some(actor)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn input_actor(&self, id: Uuid, kind: Kind) -> Option<PinnedActor> {
         let (foreground, image, expires) =
             self.tracker.as_ref()?.actor_of(id, kind, Instant::now())?;
-        let screen = Screen::capture(terminal).ok()?;
-        (self.probe.foreground().ok()? == foreground
-            && detect(kind, &screen) == Evidence::ScreenIdle)
-            .then(|| PinnedActor {
-                probe: self.probe.clone(),
-                foreground,
-                image,
-                expires,
-            })
+        (self.probe.foreground().ok()? == foreground).then(|| PinnedActor {
+            probe: self.probe.clone(),
+            foreground,
+            image,
+            expires,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn key_actor(
+        &mut self,
+        id: Uuid,
+        kind: Kind,
+    ) -> Option<(PinnedActor, Arc<RunSendGate>)> {
+        let actor = self.input_actor(id, kind)?;
+        self.retire_key_actor(Some(id));
+        let (_, gate) = self
+            .key_actor
+            .get_or_insert_with(|| (id, Arc::new(RunSendGate::default())));
+        Some((actor, Arc::clone(gate)))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn retire_key_actor(&mut self, current: Option<Uuid>) {
+        if self
+            .key_actor
+            .as_ref()
+            .is_some_and(|(id, _)| Some(*id) != current)
+            && let Some((_, gate)) = self.key_actor.take()
+        {
+            gate.close();
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -352,6 +388,7 @@ impl Observation {
     fn clear(&mut self) {
         #[cfg(target_os = "linux")]
         {
+            self.retire_key_actor(None);
             self.graph_input = None;
             if self.graph_generation.is_some_and(GraphGeneration::enabled) {
                 self.activity.set_graph_observed(None);
@@ -709,8 +746,12 @@ impl Observation {
                 }
                 if (!graph || graph_current)
                     && let Some(prepared) = &mut candidate
-                    && let Some(tracker) = &mut self.tracker
                 {
+                    #[cfg(target_os = "linux")]
+                    self.retire_key_actor(value.agent().map(|agent| agent.id()));
+                    let Some(tracker) = &mut self.tracker else {
+                        return Ok(value);
+                    };
                     tracker.adopt_process(prepared);
                     #[cfg(target_os = "linux")]
                     if graph_current

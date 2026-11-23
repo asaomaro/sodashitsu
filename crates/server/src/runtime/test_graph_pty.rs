@@ -65,3 +65,58 @@ pub(super) fn drawable_agent(folder: &Path) -> PathBuf {
     );
     launcher
 }
+
+pub(super) fn recording_key_agent(folder: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    fs::create_dir(folder).unwrap();
+    let binary = folder.join("codex");
+    let fixture = folder.join("keys.py");
+    let launcher = folder.join("launch");
+    let captured = folder.join("bytes");
+    let mode = folder.join("approval");
+    let replacement = folder.join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    fs::copy("/usr/bin/python3", replacement.join("codex")).unwrap();
+    fs::copy("/usr/bin/python3", &binary).unwrap();
+    let idle = serde_json::to_string(CODEX_IDLE).unwrap();
+    let approval = serde_json::to_string(CODEX_APPROVAL).unwrap();
+    let script = format!("idle = {idle}\napproval = {approval}\n");
+    fs::write(
+        &fixture,
+        script
+            + r#"import os
+import select
+import sys
+import tty
+from pathlib import Path
+
+tty.setraw(0)
+os.write(1, idle.encode())
+switched = False
+replacement = Path(sys.argv[2]).with_name("replacement")
+with open(sys.argv[1], "ab", buffering=0) as captured:
+    while True:
+        if len(sys.argv) == 3 and (replacement / "go").exists():
+            os.execv(replacement / "codex", [str(replacement / "codex"), *sys.argv, "new-image"])
+        if not switched and os.path.exists(sys.argv[2]):
+            os.write(1, b"\x1b[?1h" + approval.encode())
+            switched = True
+        if select.select([0], [], [], 0.01)[0]:
+            data = os.read(0, 4096)
+            if not data:
+                break
+            captured.write(data)
+"#,
+    )
+    .unwrap();
+    executable(
+        &launcher,
+        &format!(
+            "#!/bin/sh\nexec '{}' '{}' '{}' '{}'\n",
+            binary.display(),
+            fixture.display(),
+            captured.display(),
+            mode.display()
+        ),
+    );
+    (launcher, captured, mode)
+}

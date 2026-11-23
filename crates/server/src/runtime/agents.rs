@@ -102,3 +102,5 @@ pub(in crate::runtime) fn runtime(error: Error) -> Failure {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::runtime) use tests::AdoptionGate;

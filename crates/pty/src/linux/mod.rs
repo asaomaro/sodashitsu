@@ -449,6 +449,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn output_stamp_rejects_unread_cursor_mode_before_a_tracked_key() {
+        let _serial = SERIAL.lock().await;
+        let mut pty = Pty::spawn(
+            shell("stty -echo; printf READY; IFS= read -r line; printf '\\033[?1h'; IFS= read -r line; printf '%s' \"$line\""),
+            limits(),
+        ).unwrap();
+        let ready = timeout(Duration::from_secs(3), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ready, b"READY");
+        let old = Arc::new(InputGate::default());
+        assert!(pty.guard_unwritten_output(&old));
+        pty.pause();
+        pty.try_write(b"switch\n").unwrap();
+        let master = pty.master.lock().unwrap().as_ref().unwrap().clone();
+        timeout(Duration::from_secs(3), async {
+            while rustix::io::ioctl_fionread(master.get_ref()).unwrap() == 0 {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            pty.output_consumed(),
+            "the control sequence is still in the kernel"
+        );
+
+        let deadline = || std::time::Instant::now() + Duration::from_secs(2);
+        let rejected = pty
+            .try_write_split_tracked_when(
+                b"\x1b[A\n",
+                b"",
+                Duration::ZERO,
+                deadline(),
+                old,
+                |step| step.perform(),
+            )
+            .unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(3), rejected.wait())
+                .await
+                .unwrap(),
+            InputWrite::Unwritten
+        );
+        pty.resume();
+        let mode = timeout(Duration::from_secs(3), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(mode, b"\x1b[?1h");
+        let current = Arc::new(InputGate::default());
+        assert!(pty.guard_unwritten_output(&current));
+        let accepted = pty
+            .try_write_split_tracked_when(
+                b"\x1bOA\n",
+                b"",
+                Duration::ZERO,
+                deadline(),
+                current,
+                |step| step.perform(),
+            )
+            .unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(3), accepted.wait())
+                .await
+                .unwrap(),
+            InputWrite::Written(4)
+        );
+        let received = timeout(Duration::from_secs(3), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(received, b"\x1bOA");
+    }
+
+    #[tokio::test]
     async fn output_stamp_rejects_contention_unread_kernel_output_and_stale_consumed_output() {
         let _serial = SERIAL.lock().await;
         let mut pty = Pty::spawn(
