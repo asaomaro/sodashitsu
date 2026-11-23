@@ -24,11 +24,17 @@ const edgeError = ref(false);
 const watchError = ref(false);
 const highlights = reactive(new Map<UUID, GraphRun['result']>());
 const highlightTimers = new Map<UUID, ReturnType<typeof setTimeout>>();
+const historyScope = reactive({
+  generation: 0, blocked: false, recovered: 0, changes: new Map<UUID, number>(),
+  includes: (id: UUID) => edgeSettings.value?.links.some(link => link.id === id) === true,
+});
 const connection = props.linkConnection();
 let stopWatching: (() => void) | undefined;
 let live = true;
 let settingsGeneration = 0;
 let latestRevision = -1;
+let runRevision = 0;
+let needsHistoryRecovery = false;
 const names = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot CLI' };
 
 function caption(row: GraphPane): string {
@@ -66,6 +72,7 @@ function adoptSettings(document: GraphLinks): void {
   edgeError.value = false;
   const current = new Set(document.links.map(link => link.id));
   for (const link of highlights.keys()) if (!current.has(link)) clearHighlight(link);
+  for (const link of historyScope.changes.keys()) if (!current.has(link)) historyScope.changes.delete(link);
 }
 
 function invalidateSettings(): void {
@@ -74,6 +81,7 @@ function invalidateSettings(): void {
   edgeSettings.value = undefined;
   edgeError.value = true;
   clearHighlights();
+  historyScope.changes.clear();
 }
 
 async function fetchSettings(): Promise<void> {
@@ -100,13 +108,28 @@ function clearHighlights(): void {
 function applyRunUpdate(update: GraphRunUpdate): void {
   if (update.kind === 'gap') {
     clearHighlights();
-  } else if (update.kind === 'resynced') {
+    historyScope.generation++;
+    historyScope.blocked = true;
+    historyScope.changes.clear();
+    needsHistoryRecovery = true;
+  } else if (update.kind === 'ready') {
     watchError.value = false;
-    void fetchSettings();
+    if (needsHistoryRecovery) {
+      needsHistoryRecovery = false;
+      const generation = historyScope.generation;
+      void fetchSettings().then(() => {
+        if (live && historyScope.generation === generation) {
+          historyScope.blocked = false;
+          historyScope.recovered++;
+        }
+      });
+    }
   } else if (update.kind === 'unavailable') {
     watchError.value = true;
+    historyScope.blocked = false;
   } else if (update.kind === 'fired' &&
       (!edgeSettings.value || edgeSettings.value.links.some(link => link.id === update.link))) {
+    historyScope.changes.set(update.link, ++runRevision);
     clearHighlight(update.link);
     highlights.set(update.link, update.run.result);
     const timer = setTimeout(() => {
@@ -162,7 +185,7 @@ onBeforeUnmount(() => {
     <p v-if="watchError" role="status">配送結果を受信できません。更新してください。</p>
 
     <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
-      @settings="adoptSettings" @invalidated="invalidateSettings" />
+      :history-scope="historyScope" @settings="adoptSettings" @invalidated="invalidateSettings" />
 
     <div ref="surface" class="graph-canvas">
       <GraphEdges :surface="surface" :workspaces="workspaces" :settings="edgeSettings" :highlights="highlights" />

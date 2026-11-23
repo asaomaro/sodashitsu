@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { GraphWorkspace } from '../agent-graph';
-import type { GraphRun, GraphRunUpdate } from '../graph-history';
+import type { GraphHistoryScope, GraphRun, GraphRunUpdate } from '../graph-history';
 import type { GraphLinkPatch, GraphLinks } from '../graph-links';
 import type { UUID } from '../protocol';
 
@@ -22,7 +22,7 @@ import {
   type GraphLinkOperation, type GraphRule,
 } from '../graph-links';
 
-const props = defineProps<{ connection: GraphLinkConnection }>();
+const props = defineProps<{ connection: GraphLinkConnection; historyScope: GraphHistoryScope }>();
 const emit = defineEmits<{ close: []; settings: [document: GraphLinks]; invalidated: [] }>();
 const heading = ref<HTMLElement>(), editor = ref<HTMLFormElement>(), confirmDialog = ref<HTMLDialogElement>();
 const keepEditing = ref<HTMLButtonElement>(), addButton = ref<HTMLButtonElement>();
@@ -72,7 +72,8 @@ const currentEdit = computed(() => snapshot.value?.links.find(link => link.id ==
 const choices = computed(() => terminalChoices(workspaces.value));
 const names = computed(() => new Map(choices.value.map(item => [item.id, item.label])));
 const links = computed(() => snapshot.value?.links.filter(link => names.value.has(link.from) && names.value.has(link.to)) ?? []);
-const historyLink = computed(() => links.value.find(link => link.id === historyId.value));
+const historyLink = computed(() => links.value.find(link => link.id === historyId.value &&
+  props.historyScope.includes(link.id)));
 
 function terminalChoices(workspaces: readonly GraphWorkspace[]): { id: UUID; label: string }[] {
   return workspaces.flatMap(workspace => workspace.tabs.flatMap(tab =>
@@ -471,7 +472,8 @@ onBeforeUnmount(() => { live = false; });
       </li>
     </ul>
     <GraphLinkHistory v-if="historyLink" :key="historyLink.id" :link="historyLink.id"
-      :label="`${caption(historyLink.from)} → ${caption(historyLink.to)}`" :request="readHistory" @close="closeHistory" />
+      :label="`${caption(historyLink.from)} → ${caption(historyLink.to)}`" :request="readHistory"
+      :scope="historyScope" @close="closeHistory" />
     <dialog v-if="confirmation" ref="confirmDialog" class="graph-link-confirm" aria-labelledby="graph-link-confirm-title"
       @cancel.stop.prevent="dismissConfirmation(true)">
       <h4 id="graph-link-confirm-title">{{ confirmation.kind === 'remove' ? '線を削除しますか？' : '変更を破棄しますか？' }}</h4>

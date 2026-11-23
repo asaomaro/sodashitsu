@@ -1762,7 +1762,7 @@ export class Client {
     if (this.graphWatch) this.stopGraphWatch(this.graphWatch);
     const watch: GraphWatch = { epoch, sameConnection, current, deliver, subscription: null, last: null };
     this.graphWatch = watch;
-    this.queueGraphWatch(() => this.startGraphWatch(watch, false));
+    this.queueGraphWatch(() => this.startGraphWatch(watch));
     return () => this.stopGraphWatch(watch);
   }
 
@@ -1774,16 +1774,16 @@ export class Client {
     return this.graphWatch === watch && watch.sameConnection() && watch.current();
   }
 
-  private async startGraphWatch(watch: GraphWatch, resync: boolean): Promise<void> {
+  private async startGraphWatch(watch: GraphWatch): Promise<void> {
     if (!this.currentGraphWatch(watch)) return;
     try {
       await this.control('graph_history_watch', undefined, result => {
         watch.subscription = uuid(object(result, ['subscription_id']).subscription_id);
         watch.last = null;
+        if (this.currentGraphWatch(watch)) watch.deliver({ kind: 'ready' });
       }, () => {
         if (!this.currentGraphWatch(watch)) throw new OperationError('stale_connection');
       }, watch.sameConnection);
-      if (resync && this.currentGraphWatch(watch)) watch.deliver({ kind: 'resynced' });
     } catch (error) {
       if (watch.sameConnection() && error instanceof OperationError &&
           (error.code === 'outcome_unknown' || error.code === 'capacity')) {
@@ -1818,7 +1818,7 @@ export class Client {
       watch.subscription = null;
       watch.last = null;
       watch.deliver({ kind: 'gap' });
-      this.queueGraphWatch(() => this.startGraphWatch(watch, true));
+      this.queueGraphWatch(() => this.startGraphWatch(watch));
       return;
     }
     if (watch.last !== null && watch.last >= event.sequence) return;

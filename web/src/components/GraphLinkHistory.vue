@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import { graphReasonLabels, graphRunLabels, type GraphRun } from '../graph-history';
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { graphReasonLabels, graphRunLabels, type GraphHistoryScope, type GraphRun } from '../graph-history';
 import type { UUID } from '../protocol';
 
 const props = defineProps<{
   link: UUID;
   label: string;
+  scope: GraphHistoryScope;
   request: (link: UUID, current: () => boolean) => Promise<GraphRun[]>;
 }>();
 const emit = defineEmits<{ close: [] }>();
@@ -15,11 +16,21 @@ const loading = ref(true);
 const problem = ref(false);
 const formatTime = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'medium' });
 let live = true;
+let reading: object | null = null;
+let repeat = false;
 
-async function load(): Promise<void> {
-  const link = props.link;
-  const current = () => live && props.link === link;
-  loading.value = true;
+async function load(showLoading = true): Promise<void> {
+  if (!live || props.scope.blocked) return;
+  if (reading) {
+    repeat = true;
+    return;
+  }
+  const link = props.link, generation = props.scope.generation;
+  const request = {};
+  reading = request;
+  const current = () => live && reading === request && props.link === link &&
+    props.scope.generation === generation && !props.scope.blocked;
+  if (showLoading) loading.value = true;
   problem.value = false;
   try {
     const latest = await props.request(link, current);
@@ -27,9 +38,24 @@ async function load(): Promise<void> {
   } catch {
     if (current()) problem.value = true;
   } finally {
-    if (current()) loading.value = false;
+    if (reading === request) {
+      const again = repeat && current();
+      reading = null;
+      repeat = false;
+      loading.value = false;
+      if (again) void load(false);
+    }
   }
 }
+
+watch(() => props.scope.generation, () => {
+  reading = null;
+  repeat = false;
+  loading.value = false;
+}, { flush: 'sync' });
+watch([() => props.scope.changes.get(props.link) ?? 0, () => props.scope.recovered], ([revision, recovered], [previous, before]) => {
+  if (revision > previous || recovered > before) void load(false);
+});
 
 onMounted(() => {
   heading.value?.focus();
@@ -42,11 +68,12 @@ onBeforeUnmount(() => { live = false; });
   <section class="link-history" aria-labelledby="link-history-heading">
     <header>
       <h4 id="link-history-heading" ref="heading" tabindex="-1">配送履歴</h4>
-      <button type="button" :aria-disabled="loading" @click="!loading && load()">履歴を更新</button>
+      <button type="button" :aria-disabled="loading || scope.blocked"
+        @click="!loading && !scope.blocked && load()">履歴を更新</button>
       <button type="button" class="quiet" @click="emit('close')">履歴を閉じる</button>
     </header>
     <p>{{ label }}</p>
-    <p v-if="loading" role="status">配送履歴を読み込み中</p>
+    <p v-if="loading || scope.blocked" role="status">配送履歴を読み込み中</p>
     <p v-else-if="problem" role="alert">配送履歴を読み込めませんでした。履歴を更新してください。</p>
     <p v-else-if="!runs.length">配送履歴はありません。</p>
     <ol v-else>

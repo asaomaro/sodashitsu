@@ -213,7 +213,9 @@ it('unwatches the retired graph ID before opening a replacement and keeps ordina
   socket.frame(graphFired(T, '9007199254740992'));
   await tick();
   expect(old).toEqual([]);
-  expect(current).toEqual([{ kind: 'fired', link: P, run: { atMs: 12, result: 'sent', preview: '現在の結果' } }]);
+  expect(current).toEqual([
+    { kind: 'ready' }, { kind: 'fired', link: P, run: { atMs: 12, result: 'sent', preview: '現在の結果' } },
+  ]);
   second();
   await tick();
   expect(pending[3]).toMatchObject({ method: 'graph_history_unwatch', params: { subscription_id: T } });
@@ -232,12 +234,12 @@ it('resubscribes after the current gap and ignores the old ID and scoped connect
   socket.frame({ event: 'graph_history_gap', subscription_id: R });
   socket.frame(graphFired(R, '4'));
   await tick();
-  expect(updates).toEqual([{ kind: 'gap' }]);
+  expect(updates).toEqual([{ kind: 'ready' }, { kind: 'gap' }]);
   expect(pending.map(job => job.method)).toEqual(['graph_history_watch', 'graph_history_watch']);
   socket.reply(pending[1]!.id, { subscription_id: T });
   socket.frame(graphFired(T, '5'));
   await tick();
-  expect(updates.map(update => update.kind)).toEqual(['gap', 'resynced', 'fired']);
+  expect(updates.map(update => update.kind)).toEqual(['ready', 'gap', 'ready', 'fired']);
   dispose();
   await tick();
   socket.frame({ id: pending[2]!.id, error: { code: 'not_found' } });
@@ -276,7 +278,8 @@ it.each(['watch', 'unwatch'])('replaces the connection when graph %s was sent an
   expect(pending).toHaveLength(method === 'watch' ? 1 : 2);
   old.frame(graphFired(R));
   await tick();
-  expect(retired).not.toHaveBeenCalled();
+  if (method === 'watch') expect(retired).not.toHaveBeenCalled();
+  else expect(retired).toHaveBeenCalledExactlyOnceWith({ kind: 'ready' });
   expect(replacement).not.toHaveBeenCalled();
 });
 

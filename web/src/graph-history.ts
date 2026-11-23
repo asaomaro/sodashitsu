@@ -43,7 +43,15 @@ export type GraphRun = { atMs: number } & (
 
 export type GraphRunUpdate =
   | { kind: 'fired'; link: UUID; run: GraphRun }
-  | { kind: 'gap' | 'resynced' | 'unavailable' };
+  | { kind: 'gap' | 'ready' | 'unavailable' };
+
+export interface GraphHistoryScope {
+  readonly generation: number;
+  readonly blocked: boolean;
+  readonly recovered: number;
+  readonly changes: ReadonlyMap<UUID, number>;
+  includes(link: UUID): boolean;
+}
 
 type GraphRunPacket =
   | { kind: 'fired'; subscription: UUID; sequence: bigint; link: UUID; run: GraphRun }
