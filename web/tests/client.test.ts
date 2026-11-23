@@ -113,6 +113,39 @@ it('adopts only the newest local graph request and does not use a remote scope',
   expect(remote.sockets[0]!.sent.some(command => command.method === 'graph_read')).toBe(false);
 });
 
+it('serializes only settings requests and respects the graph panel that owns each request', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const pending: Sent[] = [];
+  socket.handler = command => command.method.startsWith('graph_links_') ? pending.push(command) : original(command);
+  let generation = 1;
+  const savedOnOldPanel = f.c.graphLinkSettings(() => generation === 1,
+    { base_revision: 0, operations: [{ op: 'pause_all', paused: true }] }).catch(error => error);
+  await tick();
+  expect(pending.map(command => command.method)).toEqual(['graph_links_update']);
+  generation = 2;
+  const cancelled = f.c.graphLinkSettings(() => generation === 2).catch(error => error);
+  generation = 3;
+  const current = f.c.graphLinkSettings(() => generation === 3);
+  await f.c.refreshState(() => true);
+  expect(pending).toHaveLength(1);
+  socket.reply(pending[0]!.id, { not: 'decoded by the retired panel' });
+  expect(await savedOnOldPanel).toMatchObject({ code: 'stale_connection' });
+  expect(await cancelled).toMatchObject({ code: 'stale_connection' });
+  await tick();
+  expect(pending.map(command => command.method)).toEqual(['graph_links_update', 'graph_links_get']);
+  const fresh = { revision: 1, paused: true, links: [] };
+  socket.reply(pending[1]!.id, fresh);
+  expect(await current).toEqual(fresh);
+  expect(f.c.phase).toBe('ready');
+
+  const remote = fixture(true);
+  await remote.ready();
+  await expect(remote.c.graphLinkSettings(() => true)).rejects.toMatchObject({ code: 'stale_connection' });
+  expect(remote.sockets[0]!.sent.some(command => command.method.startsWith('graph_links_'))).toBe(false);
+});
+
 describe('desktop agent terminal target', () => {
   const target = { workspace_id: W, pane_id: P, run_id: R };
 

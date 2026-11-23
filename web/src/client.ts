@@ -40,6 +40,7 @@ import {
   droppedFilePath, droppedFileReplyBytes, type DroppedFileInput,
 } from './dropped-file';
 import { localGraph, type GraphWorkspace } from './agent-graph';
+import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -196,6 +197,8 @@ export class Client {
   private displayPane: UUID | null = null;
   private reconciliation: Promise<void> | null = null;
   private controls: Promise<unknown> = Promise.resolve();
+  private graphLinkRequests: Promise<void> = Promise.resolve();
+  private graphLinkRequestCount = 0;
   private inputs: InputJob[] = [];
   private inputBytes = 0;
   private pumping = false;
@@ -588,7 +591,8 @@ export class Client {
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
-      || method === 'graph_read' || (method === 'state_read' && current !== undefined)
+      || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
+      || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
@@ -598,6 +602,7 @@ export class Client {
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
       const timeout = method === 'agent_summary' ? 156_000
+        : method === 'graph_links_update' ? 11_000
         : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend);
       sent?.();
@@ -1686,6 +1691,29 @@ export class Client {
       () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
     if (!valid()) throw new OperationError('stale_connection');
     return result;
+  }
+
+  graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch): Promise<GraphLinks> {
+    if (this.graphLinkRequestCount >= 32) return Promise.reject(new OperationError('busy'));
+    const epoch = this.epoch, connection = this.connection;
+    const valid = () => !this.env.binding && connection !== null && connection === this.connection &&
+      this.epoch === epoch && this.phase === 'ready' && current();
+    const check = () => {
+      if (!valid()) throw new OperationError('stale_connection');
+    };
+    this.graphLinkRequestCount++;
+    const previous = this.graphLinkRequests;
+    const request = previous.then(async () => {
+      check();
+      let result: GraphLinks | undefined;
+      await this.control(patch ? 'graph_links_update' : 'graph_links_get', patch,
+        value => { result = graphLinks(value); }, check, valid);
+      check();
+      if (!result) throw new ProtocolError();
+      return result;
+    }).finally(() => { this.graphLinkRequestCount--; });
+    this.graphLinkRequests = request.then(() => {}, () => {});
+    return request;
   }
 
   async refreshState(current?: () => boolean): Promise<void> {

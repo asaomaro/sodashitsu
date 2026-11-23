@@ -1,6 +1,6 @@
 # タスク · Vueのローカル連携の線
 
-- [ ] T1。現行の線DTOと範囲、初期値、開始時点・編集・最新の項目比較とClientの物理WS順序・世代を実装する。独立点検対象。
+- [x] T1。現行の線DTOと範囲、初期値、開始時点・編集・最新の項目比較とClientの物理WS順序・世代を実装する。独立点検対象。
       対象: `web/src/{graph-links.ts,client.ts}` と関連するVitest / [A1](research.md#a1--固定typescriptの入力と競合) [A2](research.md#a2--現行のvueとrust)
       依存: なし
       AC: AC1, AC2, AC3, AC4
