@@ -220,11 +220,16 @@ class ResponseGate:
 class ConfirmationGate:
     def __init__(self, pane):
         self.pane = pane
+        self.id = None
         self.held = threading.Event()
         self.release = threading.Event()
+        self.replied = threading.Event()
 
     def takes(self, packet):
-        return packet.get("method") == "pane_confirm" and packet["params"]["pane_id"] == self.pane
+        if packet.get("method") == "pane_confirm" and packet["params"]["pane_id"] == self.pane:
+            self.id = packet["id"]
+            return True
+        return False
 
 
 class ManagementHandler(socketserver.BaseRequestHandler):
@@ -282,6 +287,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
         frames = bytearray()
         header_sent = False
         held = None
+        self.confirmation = None
         skip_upstream = False
         while True:
             if held and held[0].release.is_set():
@@ -308,6 +314,7 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         gate = self.server.confirm_gate
                         if gate and any(gate.takes(command) for command in commands):
                             self.server.confirm_gate = None
+                            self.confirmation = gate
                             gate.held.set()
                             if not gate.release.wait(8):
                                 return
@@ -349,6 +356,8 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                 gate.held.set()
                 return gate, before[offset:end]
             local.sendall(before[offset:end])
+            if self.confirmation and packet.get("id") == self.confirmation.id and "result" in packet:
+                self.confirmation.replied.set()
             offset = end
         end = len(before) - len(frames)
         if end > offset:

@@ -16,7 +16,7 @@ from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab import DIMENSIONS, INNER, make_tab, positions, viewer
 from smoke_terminal_tab_cursor import visible_cursor
 from smoke_terminal_tab_input import delivered, focused, observe_for, operate, order, painted, read, verify_targets
-from smoke_terminal_viewer import OPEN, fixture, login, query_session, screen
+from smoke_terminal_viewer import OPEN, fixture, login, query_session, screen, suspended_output
 
 WAITING = b"Reconnecting to the same tab"
 
@@ -49,6 +49,41 @@ def open_tab(soda, tap, group, visible, active, cookie, root, input_mode):
     return input_view()
 
 
+def hold_final_output(tap, terminal, pid_path, confirm, commit, after, first, marker):
+    with suspended_output(pid_path):
+        confirm.release.set()
+        assert confirm.replied.wait(3)
+        # The viewer must consume input while its physical output is stopped.
+        # Otherwise a pre-ACK readiness bug could be masked by discarding
+        # unread kernel bytes when the final frame becomes visible.
+        pid = int(pid_path.read_text())
+        fd = os.open(f"/proc/{pid}/fd/0", os.O_RDONLY | os.O_NOCTTY)
+        try:
+            queued = b"AFTER CONFIRM BEFORE DRAW"
+            os.kill(pid, signal.SIGSTOP)
+            try:
+                wait_stopped(pid)
+                os.write(terminal.fd, queued)
+                fixture.until(lambda: pending_bytes(fd) == len(queued), timeout=0.3)
+            finally:
+                os.kill(pid, signal.SIGCONT)
+            fixture.until(lambda: pending_bytes(fd) == 0, timeout=0.3)
+        finally:
+            os.close(fd)
+        observe_for(terminal, 0.06)
+        assert marker not in terminal.data[after:]
+        assert not tap.acked(commit) and not requests(tap, first)
+
+
+def wait_stopped(pid):
+    fixture.until(lambda: Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T",
+                  timeout=0.3)
+
+
+def pending_bytes(fd):
+    return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, bytes(4)))[0]
+
+
 def recover(soda, tap, group, control, url, operator, token, root, input_mode):
     tab, targets, projects = group
     visible = order(control, tab)
@@ -61,6 +96,8 @@ def recover(soda, tap, group, control, url, operator, token, root, input_mode):
         first = len(tap.commands)
         sockets = len(tap.sockets)
         confirm = tap.hold_confirmation(last)
+        marker = projects[last].name.upper().encode()
+        commit = tap.hold_commit(marker.decode()) if input_mode and len(visible) == 9 else None
         http = tap.hold_status(visible[0]) if input_mode else None
         try:
             pending = disconnect(tap, terminal)
@@ -74,16 +111,24 @@ def recover(soda, tap, group, control, url, operator, token, root, input_mode):
                 http.release.set()
             for pane in visible[:-1]:
                 terminal.until(projects[pane].name.upper().encode(), pending)
+            if commit is not None:
+                assert commit.held.wait(3) and commit.projection[:2] == (last, targets[last])
+                commit.release.set()
+                assert commit.sent.wait(3)
             assert confirm.held.wait(8)
             os.write(terminal.fd, b"BEFORE LAST DRAW" + BEGIN_PASTE + b"EARLY PASTE" + END_PASTE)
             observe_for(terminal, 0.20)
-            assert projects[last].name.upper().encode() not in terminal.data[pending:]
+            assert marker not in terminal.data[pending:]
             assert not requests(tap, first), "the active run received input before the last pane was restored"
             assert {pane: read(project) for pane, project in projects.items()} == previous
+            if commit is not None:
+                hold_final_output(tap, terminal, root / "viewer.pid", confirm, commit, pending, first, marker)
         finally:
             if http is not None:
                 http.release.set()
             confirm.release.set()
+            if commit is not None:
+                commit.release.set()
 
         if input_mode:
             painted(tap, terminal, active, targets, projects, first, pending)
@@ -93,6 +138,8 @@ def recover(soda, tap, group, control, url, operator, token, root, input_mode):
                 terminal.until(project.name.upper().encode(), pending)
         steps = {"pane_subscribe", "pane_confirm", "pane_ack"}
         fixture.until(lambda: sum(event["method"] == "pane_ack" for event in tap.commands[first:]) == len(targets))
+        if commit is not None:
+            assert tap.acked(commit)
         by_pane = {}
         for event in tap.commands[first:]:
             if event["method"] in steps:
@@ -117,6 +164,8 @@ def recover(soda, tap, group, control, url, operator, token, root, input_mode):
         restored(terminal, baseline, attrs, 0, owned=input_mode)
     mode = "interactive" if input_mode else "read-only"
     print(f"ok {len(visible)} actual {mode} panes restored the same runs after the management socket cut", flush=True)
+    if commit is not None:
+        print("ok no input or matching ACK passed while the last confirmed frame was physically blocked", flush=True)
 
 
 def interrupted(soda, tap, group, control, url, operator, token, root, reason):
@@ -190,18 +239,15 @@ def unfinished(soda, tap, group, control, url, operator, token, root):
         pid = int((root / "viewer.pid").read_text())
         fd = os.open(f"/proc/{pid}/fd/0", os.O_RDONLY | os.O_NOCTTY)
         try:
-            def pending_bytes():
-                return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, bytes(4)))[0]
-
             os.kill(pid, signal.SIGSTOP)
             try:
-                fixture.until(lambda: Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T")
+                wait_stopped(pid)
                 partial = "日".encode()[:1]
                 os.write(terminal.fd, partial)
-                fixture.until(lambda: pending_bytes() == len(partial))
+                fixture.until(lambda: pending_bytes(fd) == len(partial))
             finally:
                 os.kill(pid, signal.SIGCONT)
-            fixture.until(lambda: pending_bytes() == 0)
+            fixture.until(lambda: pending_bytes(fd) == 0)
         finally:
             os.close(fd)
         sockets = len(tap.sockets)
