@@ -22,8 +22,143 @@ fn add(from: Uuid, to: Uuid, rule: Value) -> Value {
     json!({"op":"add","from":from,"to":to,"rule":rule,"limit":10})
 }
 
+fn move_node(pane: Uuid, x: f64, y: f64) -> Value {
+    json!({"op":"move_node","pane_id":pane,"x":x,"y":y})
+}
+
 fn patch(revision: u64, operations: &[Value]) -> Patch {
     serde_json::from_value(json!({"base_revision":revision,"operations":operations})).unwrap()
+}
+
+#[test]
+fn positions_round_trip_separately_from_links_and_preserve_unedited_nodes() {
+    let (terminal, peer, app) = (id(1), id(2), id(9));
+    let terminals = HashSet::from([terminal, peer]);
+    let nodes = HashSet::from([terminal, peer, app]);
+    let initial = Document::default();
+    let (saved, bytes) = initial
+        .apply_for_nodes(
+            patch(
+                0,
+                &[
+                    move_node(app, -1_000_000.0, 1_000_000.0),
+                    add(terminal, peer, trigger("ship", None)),
+                    move_node(terminal, -0.0, -25.125),
+                ],
+            ),
+            &terminals,
+            &nodes,
+        )
+        .unwrap();
+    assert_eq!(Document::parse(&bytes), Ok(saved.clone()));
+    let expected = json!({"revision":1,"positions":[
+        {"pane_id":terminal,"x":0.0,"y":-25.125},
+        {"pane_id":app,"x":-1_000_000.0,"y":1_000_000.0},
+    ]});
+    assert_eq!(
+        serde_json::to_value(saved.layout(&nodes)).unwrap(),
+        expected
+    );
+    let previous_links = serde_json::to_value(saved.view(&terminals)).unwrap();
+    assert_eq!(previous_links.as_object().unwrap().len(), 3);
+
+    let (moved, _) = saved
+        .apply_for_nodes(
+            patch(1, &[move_node(terminal, 3.5, -8.75)]),
+            &terminals,
+            &nodes,
+        )
+        .unwrap();
+    let projection = serde_json::to_value(moved.layout(&nodes)).unwrap();
+    assert_eq!(projection["positions"][1], expected["positions"][1]);
+    assert_eq!(
+        serde_json::to_value(moved.view(&terminals)).unwrap()["links"],
+        previous_links["links"]
+    );
+
+    let (cleared, _) = moved
+        .apply_for_nodes(
+            patch(2, &[json!({"op":"clear_position","pane_id":terminal})]),
+            &terminals,
+            &nodes,
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(cleared.layout(&nodes)).unwrap()["positions"],
+        json!([expected["positions"][1]])
+    );
+    assert_eq!(
+        serde_json::to_value(cleared.layout(&terminals)).unwrap()["positions"],
+        json!([])
+    );
+    let (pruned, _) = cleared
+        .apply_for_nodes(
+            patch(3, &[move_node(peer, 1.0, 2.0)]),
+            &terminals,
+            &terminals,
+        )
+        .unwrap();
+    assert_eq!(pruned.positions.len(), 1);
+    assert_eq!(pruned.positions[0].pane_id, peer);
+}
+
+#[test]
+fn position_changes_reject_conflicts_duplicates_and_unknown_nodes_atomically() {
+    let terminals = terminals();
+    let (saved, _) = Document::default()
+        .apply(patch(0, &[move_node(id(1), 1.0, 2.0)]), &terminals)
+        .unwrap();
+    let result = saved.apply(patch(0, &[move_node(id(2), 3.0, 4.0)]), &terminals);
+    assert_eq!(result, Err(Error::Conflict));
+    for invalid in [
+        move_node(id(1), 10.0, 10.0),
+        json!({"op":"clear_position","pane_id":id(1)}),
+        move_node(id(99), 10.0, 10.0),
+        move_node(Uuid::nil(), 3.0, 4.0),
+    ] {
+        let operations = [
+            move_node(id(1), 5.0, 6.0),
+            add(id(1), id(2), approval(5)),
+            invalid,
+        ];
+        assert_eq!(
+            saved.apply(patch(1, &operations), &terminals),
+            Err(Error::Invalid)
+        );
+    }
+    assert_eq!(saved.revision, 1);
+    assert!(saved.links.is_empty());
+    assert_eq!(
+        serde_json::to_value(saved.layout(&terminals)).unwrap()["positions"][0]["x"],
+        1.0
+    );
+}
+
+#[test]
+fn persisted_positions_reject_duplicate_ids_nonfinite_values_and_excess_rows() {
+    let row = |pane_id, x| json!({"pane_id":pane_id,"x":x,"y":10.0});
+    let parse = |positions: Vec<Value>| {
+        Document::parse(
+            &serde_json::to_vec(&json!({
+                "schema_version":1,"revision":2,"paused":false,"links":[],"positions":positions,
+            }))
+            .unwrap(),
+        )
+    };
+    assert_eq!(
+        parse(vec![row(id(1), 1.0), row(id(1), 2.0)]),
+        Err(Error::Invalid)
+    );
+    assert_eq!(parse(vec![row(Uuid::nil(), 1.0)]), Err(Error::Invalid));
+    assert_eq!(parse(vec![row(id(1), f64::NAN)]), Err(Error::Invalid));
+    assert_eq!(parse(vec![row(id(1), 1_000_000.25)]), Err(Error::Invalid));
+    let rows: Vec<_> = (1..=crate::MAX_PANES as u128 + 1)
+        .map(|n| row(id(n), 32.0))
+        .collect();
+    assert!(parse(rows[..crate::MAX_PANES].to_vec()).is_ok());
+    assert_eq!(parse(rows), Err(Error::Limit));
+    let sorted = parse(vec![row(id(2), 2.0), row(id(1), 1.0)]).unwrap();
+    assert_eq!(sorted.positions[0].pane_id, id(1));
 }
 
 #[test]
@@ -715,6 +850,15 @@ fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() 
     assert_eq!(Document::parse(&admitted), Ok(document.clone()));
 
     let terms = (1..=MAX_LINKS as u128 + 1).map(id).collect();
+    let position_over_budget = [
+        json!({"op":"pause_all","paused":true}),
+        move_node(id(1), 32.25, -41.125),
+    ];
+    assert_eq!(
+        document.apply(patch(0, &position_over_budget), &terms),
+        Err(Error::Limit)
+    );
+    assert!(document.positions.is_empty() && !document.paused);
     let selected = document.view(&terms).triggers().next().unwrap().identity();
     let (charged, result, _) = document
         .reserve_delivery(selected, trigger::DeliveryKind::Completion, &terms)

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 mod message;
+pub mod positions;
 pub mod supervision;
 pub mod trigger;
 
@@ -32,6 +33,8 @@ pub struct Document {
     revision: u64,
     paused: bool,
     links: Vec<Link>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    positions: Vec<positions::Position>,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +44,8 @@ struct Wire {
     revision: u64,
     paused: bool,
     links: Vec<Link>,
+    #[serde(default)]
+    positions: Vec<positions::Position>,
 }
 
 #[derive(Serialize)]
@@ -180,6 +185,14 @@ enum Operation {
     },
     PauseAll {
         paused: bool,
+    },
+    MoveNode {
+        pane_id: Uuid,
+        x: positions::Coordinate,
+        y: positions::Coordinate,
+    },
+    ClearPosition {
+        pane_id: Uuid,
     },
 }
 
@@ -321,6 +334,7 @@ impl Default for Document {
             revision: 0,
             paused: false,
             links: Vec::new(),
+            positions: Vec::new(),
         }
     }
 }
@@ -336,12 +350,15 @@ impl Document {
             revision,
             paused,
             links,
+            mut positions,
         } = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
+        positions.sort_unstable_by_key(|position| position.pane_id);
         let document = Self {
             schema_version,
             revision,
             paused,
             links,
+            positions,
         };
         document.validate()?;
         // Count the canonical replacement. Input may use a shorter UUID
@@ -362,8 +379,29 @@ impl Document {
         }
     }
 
+    pub fn layout(&self, nodes: &HashSet<Uuid>) -> positions::Layout<'_> {
+        positions::Layout {
+            revision: self.revision,
+            positions: self
+                .positions
+                .iter()
+                .filter(|position| nodes.contains(&position.pane_id))
+                .collect(),
+        }
+    }
+
     /// Prepare both the typed replacement and the bounded bytes to write.
     pub fn apply(&self, patch: Patch, terminals: &HashSet<Uuid>) -> Result<(Self, Vec<u8>)> {
+        self.apply_for_nodes(patch, terminals, terminals)
+    }
+
+    /// Terminals can be link endpoints while every current node can have a position.
+    pub fn apply_for_nodes(
+        &self,
+        patch: Patch,
+        terminals: &HashSet<Uuid>,
+        nodes: &HashSet<Uuid>,
+    ) -> Result<(Self, Vec<u8>)> {
         if patch.base_revision != self.revision {
             return Err(Error::Conflict);
         }
@@ -374,10 +412,19 @@ impl Document {
             return Err(Error::Limit);
         }
         let mut used_ids = self.links.iter().map(|link| link.id).collect();
+        let mut changed_positions = HashSet::new();
         let mut next = self.clone();
         next.links.retain(|link| link.present(terminals));
+        next.positions
+            .retain(|position| nodes.contains(&position.pane_id));
         for operation in patch.operations {
-            next.edit(operation, terminals, &mut used_ids)?;
+            next.edit(
+                operation,
+                terminals,
+                &mut used_ids,
+                nodes,
+                &mut changed_positions,
+            )?;
         }
         next.revision += 1;
         next.validate()?;
@@ -507,6 +554,8 @@ impl Document {
         operation: Operation,
         terminals: &HashSet<Uuid>,
         used_ids: &mut HashSet<Uuid>,
+        nodes: &HashSet<Uuid>,
+        changed_positions: &mut HashSet<Uuid>,
     ) -> Result<()> {
         match operation {
             Operation::Add {
@@ -566,6 +615,18 @@ impl Document {
                 link.paused = paused;
             }
             Operation::PauseAll { paused } => self.paused = paused,
+            Operation::MoveNode { pane_id, x, y } => {
+                positions::edit(
+                    &mut self.positions,
+                    pane_id,
+                    Some((x, y)),
+                    nodes,
+                    changed_positions,
+                )?;
+            }
+            Operation::ClearPosition { pane_id } => {
+                positions::edit(&mut self.positions, pane_id, None, nodes, changed_positions)?;
+            }
         }
         Ok(())
     }
@@ -587,6 +648,7 @@ impl Document {
         if self.links.len() > MAX_LINKS {
             return Err(Error::Limit);
         }
+        positions::validate(&self.positions)?;
         let mut ids = HashSet::new();
         let mut directions = HashSet::new();
         let mut supervisors = HashSet::new();
