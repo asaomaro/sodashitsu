@@ -26,6 +26,21 @@ fn terminal_single_choice_classifies_only_its_visible_plain_form() {
     assert!(supports(plain(options(9))));
     assert!(!supports(plain(options(10))));
     assert!(!supports(fixture()));
+    let form = parse(&plain(options(9))).unwrap();
+    let view = form.terminal_single_choice().unwrap();
+    assert_eq!(view.title, "Choose");
+    assert_eq!(view.intro, Some("Intro"));
+    assert_eq!(view.question_id, "choice");
+    assert_eq!(view.label, "Choice");
+    assert_eq!(view.help, Some("Hint"));
+    assert_eq!(
+        view.choices()
+            .map(|choice| (choice.value.to_owned(), choice.label.to_owned()))
+            .collect::<Vec<_>>(),
+        (1..=9)
+            .map(|index| (format!("choice{index}"), format!("Option {index}")))
+            .collect::<Vec<_>>()
+    );
     for (key, extra) in [
         ("type", json!("multi")),
         ("required", json!(false)),

@@ -164,6 +164,29 @@ fn conditions<'de, D: Deserializer<'de>>(
 #[serde(transparent)]
 pub struct Form(RawForm);
 
+pub struct TerminalSingleChoice<'a> {
+    pub title: &'a str,
+    pub intro: Option<&'a str>,
+    pub question_id: &'a str,
+    pub label: &'a str,
+    pub help: Option<&'a str>,
+    choices: &'a [Choice],
+}
+
+pub struct TerminalChoiceOption<'a> {
+    pub value: &'a str,
+    pub label: &'a str,
+}
+
+impl<'a> TerminalSingleChoice<'a> {
+    pub fn choices(&self) -> impl ExactSizeIterator<Item = TerminalChoiceOption<'a>> + 'a {
+        self.choices.iter().map(|choice| TerminalChoiceOption {
+            value: &choice.value,
+            label: &choice.label,
+        })
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct RawForm {
@@ -515,20 +538,34 @@ impl Form {
 
     /// The simple terminal screen can present only one required plain-text choice.
     pub fn is_terminal_single_choice(&self) -> bool {
+        self.terminal_single_choice().is_some()
+    }
+
+    pub fn terminal_single_choice(&self) -> Option<TerminalSingleChoice<'_>> {
         let [question] = self.0.questions.as_slice() else {
-            return false;
+            return None;
         };
-        question.kind == Kind::Single
-            && question.required
-            && question.show_if.is_none()
-            && question.preview.is_none()
-            && question.thumb.is_none()
-            && question.options.as_ref().is_some_and(|choices| {
-                (1..=TERMINAL_CHOICE_COUNT).contains(&choices.len())
-                    && choices.iter().all(|choice| {
-                        choice.code.is_none() && choice.lang.is_none() && choice.group.is_none()
-                    })
+        let choices = question.options.as_deref()?;
+        if question.kind != Kind::Single
+            || !question.required
+            || question.show_if.is_some()
+            || question.preview.is_some()
+            || question.thumb.is_some()
+            || !(1..=TERMINAL_CHOICE_COUNT).contains(&choices.len())
+            || choices.iter().any(|choice| {
+                choice.code.is_some() || choice.lang.is_some() || choice.group.is_some()
             })
+        {
+            return None;
+        }
+        Some(TerminalSingleChoice {
+            title: &self.0.title,
+            intro: self.0.intro.as_deref(),
+            question_id: &question.id,
+            label: &question.label,
+            help: question.help.as_deref(),
+            choices,
+        })
     }
 
     fn check(&self) -> Result<()> {
