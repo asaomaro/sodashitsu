@@ -9,12 +9,15 @@ use std::{
 };
 
 #[cfg(target_os = "linux")]
+#[path = "soda/launch.rs"]
+mod launch;
+#[cfg(target_os = "linux")]
 #[path = "soda/voice.rs"]
 mod voice;
 
 const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
-    Serve(Config),
+    Serve { config: Config, detached: bool },
     Reset(PathBuf),
     Help,
     Bridge,
@@ -26,9 +29,15 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
     if args == [OsString::from("--help")] {
         return Ok(Action::Help);
     }
-    let (serve, rest) = match args {
-        [command, rest @ ..] if command == "serve" => (true, rest),
-        [command, reset, rest @ ..] if command == "token" && reset == "reset" => (false, rest),
+    let (serve, detached, rest) = match args {
+        [command, rest @ ..] if command == "serve" => (true, false, rest),
+        #[cfg(target_os = "linux")]
+        [command, flag, _] if command == launch::DAEMON_COMMAND && flag == "--state-dir" => {
+            (true, true, &args[1..])
+        }
+        [command, reset, rest @ ..] if command == "token" && reset == "reset" => {
+            (false, false, rest)
+        }
         _ => return Err(()),
     };
     let mut directory = None;
@@ -77,11 +86,14 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         return Err(());
     }
     Ok(if serve {
-        Action::Serve(Config {
-            state_dir: directory,
-            listen,
-            tls,
-        })
+        Action::Serve {
+            config: Config {
+                state_dir: directory,
+                listen,
+                tls,
+            },
+            detached,
+        }
     } else {
         Action::Reset(directory)
     })
@@ -123,7 +135,7 @@ async fn run(action: Action) -> Result<(), Error> {
             _ = signals.wait() => Ok(()),
             result = sodashitsu_server::runtime::bridge_stdio() => result,
         },
-        Action::Serve(config) => {
+        Action::Serve { config, detached } => {
             let operator_cli = std::env::current_exe()
                 .ok()
                 .filter(|path| path.is_absolute())
@@ -132,12 +144,18 @@ async fn run(action: Action) -> Result<(), Error> {
             tokio::select! { biased;
                 _=signals.wait()=>{server.shutdown().await?;},
                 result=async {
-                    if let Some(token)=server.take_initial_token() {
-                        writeln!(io::stderr().lock(),"{}",serde_json::json!({"event":"token_created","token":token.expose()})).map_err(|_| Error::Internal)?;
-                        io::stderr().flush().map_err(|_| Error::Internal)?;
+                    let token = server.take_initial_token();
+                    if detached {
+                        #[cfg(target_os = "linux")]
+                        launch::announce(&server.url(), token.as_ref());
+                    } else {
+                        if let Some(token) = token {
+                            writeln!(io::stderr().lock(),"{}",serde_json::json!({"event":"token_created","token":token.expose()})).map_err(|_| Error::Internal)?;
+                            io::stderr().flush().map_err(|_| Error::Internal)?;
+                        }
+                        writeln!(io::stdout().lock(),"{}",serde_json::json!({"event":"ready","api_version":1,"url":server.url()})).map_err(|_| Error::Internal)?;
+                        io::stdout().flush().map_err(|_| Error::Internal)?;
                     }
-                    writeln!(io::stdout().lock(),"{}",serde_json::json!({"event":"ready","api_version":1,"url":server.url()})).map_err(|_| Error::Internal)?;
-                    io::stdout().flush().map_err(|_| Error::Internal)?;
                     server.wait().await.map(|_| ())
                 }=>{ result?; },
             }
@@ -177,6 +195,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(target_os = "linux")]
+    if matches!(action, Action::Serve { detached: true, .. }) && nix::unistd::setsid().is_err() {
+        eprintln!("could not detach the soda server");
+        return ExitCode::from(1);
+    }
     let bridge = matches!(action, Action::Bridge);
     let mut builder = if bridge {
         tokio::runtime::Builder::new_current_thread()

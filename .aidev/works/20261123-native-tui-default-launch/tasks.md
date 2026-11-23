@@ -1,6 +1,6 @@
 # タスク · Linuxで引数なしのsodaを起動する
 
-- [ ] T1 · 状態発見と切り離したサーバー起動。
+- [x] T1 · 状態発見と切り離したサーバー起動。
       対象: `crates/server/src/bin/soda.rs`、`soda/launch.rs`、`runtime/bridge/endpoint.rs::Located`。
       依存: なし
       AC: AC1, AC2, AC3

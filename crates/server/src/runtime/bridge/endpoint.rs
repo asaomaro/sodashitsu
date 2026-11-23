@@ -289,7 +289,10 @@ impl Located {
     pub(super) async fn read(path: PathBuf) -> Result<Self> {
         let pool = OperationPool::with_limit(1).map_err(|_| Error::Internal)?;
         let (record, root) = work(&pool, move |ctx| {
-            let metadata = file::metadata(ctx, &path).map_err(|_| Error::InvalidState)?;
+            let metadata = file::metadata(ctx, &path).map_err(|error| match error.kind {
+                Kind::Io(std::io::ErrorKind::NotFound) => Error::Unavailable,
+                _ => Error::InvalidState,
+            })?;
             if metadata.file_type != FileType::Directory {
                 return Err(Error::InvalidState);
             }

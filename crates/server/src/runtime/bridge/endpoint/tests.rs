@@ -1,4 +1,19 @@
 use super::*;
+
+#[tokio::test]
+async fn distinguishes_missing_root_from_wrong_file_types() {
+    let outside = tempfile::tempdir().unwrap();
+    let missing = outside.path().join("missing");
+    assert_eq!(Located::read(missing).await.err(), Some(Error::Unavailable));
+
+    let file = outside.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    assert_eq!(Located::read(file).await.err(), Some(Error::InvalidState));
+
+    let link = outside.path().join("link");
+    std::os::unix::fs::symlink(outside.path().join("absent"), &link).unwrap();
+    assert_eq!(Located::read(link).await.err(), Some(Error::InvalidState));
+}
 use crate::runtime::{bridge::peer, lifecycle::Clients};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 struct Fixture(PathBuf);
