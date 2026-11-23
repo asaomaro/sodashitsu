@@ -187,6 +187,16 @@ impl Resources {
         *self.after_sample.lock().unwrap() = Some(gate);
     }
     #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn hold_graph_slot_for_test(&self) -> OwnedSemaphorePermit {
+        self.graph_slot.clone().try_acquire_owned().unwrap()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn graph_slot_in_use_for_test(&self) -> bool {
+        self.graph_slot.available_permits() == 0
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn reads(&self) -> usize {
         self.reads.load(Ordering::Acquire)
     }

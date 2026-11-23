@@ -904,6 +904,9 @@ async fn owner_graph_patch(live: &Live, revision: u64, operations: Vec<serde_jso
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn owner_graph_discards_in_flight_observation_on_disable_and_reenable() {
     let (live, other, other_run) = two_panes().await;
+    // This test drives the ordinary observer explicitly. The adjacent test
+    // exercises the scheduling and physical slot with the real automatic path.
+    let _background = live.f.context.resources.hold_graph_slot_for_test();
     assert_eq!(live.f.context.resources.reads(), 0);
     let owner = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
     let peer = live.hub.graph_owner_for_test(other).await.unwrap();
@@ -996,12 +999,206 @@ async fn owner_graph_loads_saved_scope_on_startup_and_malformed_graph_remains_lo
         let first = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
         assert_eq!(first.selection(), (u64::from(valid), valid));
         assert!(live.hub.graph_owner_for_test(other_pane).await.is_none());
-        assert_eq!(live.f.context.resources.reads(), 0);
-        let normal = value(live.observe()).await;
-        assert_eq!(normal.status(), AgentStatus::Observed);
-        assert_eq!(first.state().await.is_some(), valid);
+        if valid {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    if let Some(state) = first.state().await {
+                        assert_eq!(state.run_id, live.run);
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(live.f.context.resources.reads() > 0);
+        } else {
+            assert_eq!(live.f.context.resources.reads(), 0);
+            let normal = value(live.observe()).await;
+            assert_eq!(normal.status(), AgentStatus::Observed);
+            assert!(first.state().await.is_none());
+        }
         live.input(b"normal startup terminal input\n").await;
         assert_eq!(fs::read(path).unwrap(), bytes);
         live.finish().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn automatic_graph_holds_physical_slot_and_rejects_an_old_generation() {
+    let (live, other, other_run) = two_panes().await;
+    let resources = &live.f.context.resources;
+    let owner = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
+    let peer = live.hub.graph_owner_for_test(other).await.unwrap();
+    let (gate, release) = Gate::new();
+    resources.after_sample_gate(gate.clone());
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":other,"limit":10,
+        "rule":{"kind":"trigger","on":"done","prompt":"続けて","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    gate.entered().await;
+    assert_eq!(resources.admitted(), 1);
+    let (other_target, other_request, input_bytes) = if live.f.pane < other {
+        let current = live.f.source.current().unwrap();
+        let workspace = current
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| {
+                workspace
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.panes.iter().any(|p| p.id == other))
+            })
+            .unwrap();
+        (
+            other,
+            Request::new(workspace.id, other, other_run).unwrap(),
+            b"PEER_GRAPH_INPUT
+",
+        )
+    } else {
+        (
+            live.f.pane,
+            live.request(),
+            b"PEER_GRAPH_INPUT
+",
+        )
+    };
+    let target = live.f.context.bind(live.f.caller(), other_request).unwrap();
+    let admission = live.f.context.admit(target).unwrap();
+    let ordinary = live.hub.observe_agent(admission).await.unwrap();
+    let expected = if other_target == other {
+        AgentStatus::Unrecognized
+    } else {
+        AgentStatus::Observed
+    };
+    assert_eq!(ordinary.status(), expected);
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let input = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Input(
+                other_target,
+                other_request.run_id(),
+                grant,
+                input_bytes.to_vec(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(input["accepted_bytes"], input_bytes.len());
+    assert_eq!(resources.reads(), 2);
+
+    owner_graph_patch(
+        &live,
+        1,
+        vec![serde_json::json!({"op":"pause_all","paused":true})],
+    )
+    .await;
+    owner_graph_patch(
+        &live,
+        2,
+        vec![serde_json::json!({"op":"pause_all","paused":false})],
+    )
+    .await;
+    assert_eq!(owner.state().await, None);
+    assert_eq!(peer.state().await, None);
+    // The existing owner deadline fires before the blocked physical worker settles.
+    tokio::time::sleep(Duration::from_millis(1250)).await;
+    assert_eq!(resources.reads(), 2);
+    assert_eq!(resources.in_flight(), 1);
+    assert!(resources.graph_slot_in_use_for_test());
+    assert_eq!(owner.state().await, None);
+    assert_eq!(peer.state().await, None);
+
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(state) = owner.state().await {
+                assert_eq!(state.run_id, live.run);
+                assert_eq!(state.completed, 0);
+                assert!(resources.reads() > 2);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn automatic_graph_observes_a_real_working_to_idle_transition() {
+    use sodashitsu_agent_observation::Evidence;
+
+    let live = Live::mode(true, true).await;
+    let result = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Create {
+                cwd: live.f.path.to_str().unwrap().into(),
+                shell: "/bin/cat".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let other: Uuid = serde_json::from_value(result["pane_id"].clone()).unwrap();
+    owner_graph_patch(&live, 0, vec![serde_json::json!({
+        "op":"add","from":live.f.pane,"to":other,"limit":10,
+        "rule":{"kind":"trigger","on":"done","prompt":"続けて","output_lines":null,"when_busy":"wait"},
+    })]).await;
+    let owner = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
+    let idle = "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H";
+    live.input(idle.as_bytes()).await;
+    let baseline = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(state) = owner.state().await
+                && state.evidence == Evidence::ScreenIdle
+            {
+                break state;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(baseline.completed, 0);
+
+    let working = format!("{idle}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
+    live.input(working.as_bytes()).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(state) = owner.state().await
+                && state.evidence == Evidence::ScreenWorking
+            {
+                assert_eq!(state.agent_id, baseline.agent_id);
+                assert_eq!(state.completed, 0);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    live.input(idle.as_bytes()).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(state) = owner.state().await
+                && state.evidence == Evidence::ScreenIdle
+            {
+                assert_eq!(state.agent_id, baseline.agent_id);
+                assert_eq!(state.completed, 1);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    live.finish().await;
 }

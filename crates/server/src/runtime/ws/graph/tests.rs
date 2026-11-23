@@ -557,12 +557,17 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
     assert_eq!(second.selection(), (3, true));
     assert_eq!(outsider.selection(), (0, false));
 
-    let observed = fixture.observe().await;
-    assert!(observed.agent().is_some());
-    assert_eq!(
-        first.state().await.unwrap().agent_id,
-        observed.agent().unwrap().id()
-    );
+    timeout(WAIT, async {
+        loop {
+            if let Some(state) = first.state().await {
+                assert_eq!(state.run_id, fixture.run);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 
     let stopped = fixture
         .client
@@ -602,7 +607,6 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
     assert_ne!(restarted.run, first.run);
     assert_eq!(first.run, fixture.run);
     assert_eq!(restarted.selection(), (1, true));
-    assert_eq!(restarted.state().await, None);
 
     let deleted = fixture
         .client
@@ -620,5 +624,71 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
     assert!(!second.selection().1);
     assert_eq!(outsider.selection(), (0, false));
     drop(connection);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn automatic_graph_observation_continues_without_a_viewer_or_session() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut connection, _) = connected(&fixture).await;
+    let other = other_pane(&fixture, &mut connection).await;
+    let unrelated = other_pane(&fixture, &mut connection).await;
+    let shared = &fixture.server.shared;
+    let context = shared.panes.agent_context();
+    let selected = shared
+        .panes
+        .graph_owner_for_test(fixture.pane)
+        .await
+        .unwrap();
+    let outsider = shared.panes.graph_owner_for_test(unrelated).await.unwrap();
+    assert_eq!(context.physical_reads_for_test(), 0);
+    send(&mut connection, edit(2, 0, vec![json!({
+        "op":"add","from":fixture.pane,"to":other,"limit":10,"rule":{
+            "kind":"trigger","on":"done","prompt":"続けて","output_lines":null,"when_busy":"wait",
+        }
+    })])).await;
+    assert_eq!(reply(&mut connection, 2).await["result"]["revision"], 1);
+    let initial = timeout(WAIT, async {
+        loop {
+            if let Some(state) = selected.state().await {
+                break state;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(connection);
+    let logout = fixture
+        .client
+        .post(format!("{}/api/v1/logout", fixture.server.url()))
+        .header("cookie", &fixture.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), 200);
+    assert!(!shared.auth.verify_session(Some(&fixture.secret())));
+    let before = context.physical_reads_for_test();
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(state) = selected.state().await
+                && state
+                    .captured_at
+                    .saturating_duration_since(initial.captured_at)
+                    >= Duration::from_secs(3)
+            {
+                assert_eq!(state.run_id, initial.run_id);
+                assert_eq!(state.agent_id, initial.agent_id);
+                assert_eq!(state.completed, 0);
+                assert!(context.physical_reads_for_test() > before);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(outsider.selection(), (0, false));
+    assert_eq!(outsider.state().await, None);
     fixture.finish().await;
 }
