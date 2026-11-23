@@ -8,6 +8,9 @@ use sodashitsu_pty::{
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+#[cfg(test)]
+mod timeline;
+
 /// Safe summary only. No grant, terminal text, process IDs or model-readiness claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
