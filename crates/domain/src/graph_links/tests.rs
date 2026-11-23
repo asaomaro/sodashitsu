@@ -274,3 +274,70 @@ fn line_budget_allows_512_distinct_links_and_refuses_the_next_one() {
         Err(Error::Limit)
     );
 }
+
+#[test]
+fn observation_scope_uses_only_unpaused_executable_links_with_live_endpoints() {
+    let present = terminals();
+    let (doc, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    add(id(1), id(2), trigger("続けて", None)),
+                    add(id(1), id(2), approval(40)),
+                    add(id(2), id(3), json!({"kind":"supervise"})),
+                ],
+            ),
+            &present,
+        )
+        .unwrap();
+    let expected = HashSet::from([id(1), id(2)]);
+    assert_eq!(doc.view(&present).observation_panes(), expected);
+    assert!(
+        doc.view(&HashSet::from([id(1), id(3)]))
+            .observation_panes()
+            .is_empty()
+    );
+
+    let (trigger_only, _) = doc
+        .apply(
+            patch(
+                1,
+                &[json!({"op":"pause_link","id":doc.links[1].id,"paused":true})],
+            ),
+            &present,
+        )
+        .unwrap();
+    assert_eq!(trigger_only.view(&present).observation_panes(), expected);
+
+    let (one, _) = doc
+        .apply(
+            patch(
+                1,
+                &[json!({"op":"pause_link","id":doc.links[0].id,"paused":true})],
+            ),
+            &present,
+        )
+        .unwrap();
+    assert_eq!(one.view(&present).observation_panes(), expected);
+    let (all, _) = one
+        .apply(
+            patch(2, &[json!({"op":"pause_all","paused":true})]),
+            &present,
+        )
+        .unwrap();
+    assert!(all.view(&present).observation_panes().is_empty());
+    let (only_supervise, _) = all
+        .apply(
+            patch(
+                3,
+                &[
+                    json!({"op":"pause_all","paused":false}),
+                    json!({"op":"pause_link","id":doc.links[1].id,"paused":true}),
+                ],
+            ),
+            &present,
+        )
+        .unwrap();
+    assert!(only_supervise.view(&present).observation_panes().is_empty());
+}

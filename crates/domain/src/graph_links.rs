@@ -191,6 +191,17 @@ impl Link {
 }
 
 impl View<'_> {
+    /// Current local terminal endpoints eligible for graph observation.
+    pub fn observation_panes(&self) -> HashSet<Uuid> {
+        if self.paused {
+            return HashSet::new();
+        }
+        self.triggers()
+            .filter(|link| !link.link.paused)
+            .flat_map(|link| [link.link.from, link.link.to])
+            .collect()
+    }
+
     pub fn triggers(&self) -> impl Iterator<Item = trigger::TriggerLink<'_>> {
         self.links
             .iter()
