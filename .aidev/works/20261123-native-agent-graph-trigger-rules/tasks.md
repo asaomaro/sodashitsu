@@ -8,7 +8,7 @@
       対象は `crates/domain/src/graph_links/message.rs` と関連テスト。[固定元の文面](research.md#a2--固定した文面)
       依存: T1
       AC: AC4
-- [ ] T3。通常の `Document::parse` から現在の設定を取得し、送り元と先の固定観測を渡して候補の種類・世代・最大待機時間を照合する。選んだ行から組み立てた文字列・UTF-8バイト数・空文面のエラーを確認する。`cargo test --locked -p sodashitsu-domain` と、独立チェックアウトで同じコマンドを実行する `aidev smoke` の出力を `test-result.md` に記録する。
+- [x] T3。通常の `Document::parse` から現在の設定を取得し、送り元と先の固定観測を渡して候補の種類・世代・最大待機時間を照合する。選んだ行から組み立てた文字列・UTF-8バイト数・空文面のエラーを確認する。`cargo test --locked -p sodashitsu-domain` と、独立チェックアウトで同じコマンドを実行する `aidev smoke` の出力を `test-result.md` に記録する。
       対象は `crates/domain/tests/graph_trigger_rules.rs` と検証記録。[現在のドメイン](research.md#a3--現行のドメインと配送)
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4
