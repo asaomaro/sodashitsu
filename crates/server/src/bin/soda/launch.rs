@@ -276,7 +276,9 @@ async fn open(path: PathBuf) -> ExitCode {
             }
         },
     };
-    report_terminal_exit(view::run_tab(&local.endpoint, tab, local.credential.expose(), true).await)
+    report_terminal_exit(
+        view::run_workspace_tab(&local.endpoint, tab, local.credential.expose()).await,
+    )
 }
 
 #[cfg(test)]

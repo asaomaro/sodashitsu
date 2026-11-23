@@ -103,6 +103,10 @@ impl Interactive {
         self.set_notice(Some("pane unavailable"));
     }
 
+    pub(crate) fn tab_switch_failed(&mut self) {
+        self.set_notice(Some("tab unavailable"));
+    }
+
     pub(crate) fn ready(&mut self, modes: &InputModes, pending: usize) {
         if !self.is_ready() {
             self.before_ready = pending;

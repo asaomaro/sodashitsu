@@ -9,7 +9,7 @@ use crate::{
         tab::{Stamp, TabConnection, TabEvent},
     },
     interactive::{Interactive, Job, LocalAction},
-    navigation::Cycle,
+    navigation::{Cycle, TabMove},
     projection::Projection,
     screen::{CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading},
     tab_layout::{PaneBox, arrange},
@@ -40,19 +40,7 @@ pub(super) async fn run(
     input: Option<Interactive>,
     upload: (Endpoint, &str),
 ) -> Result<Exit, Error> {
-    let panes: HashMap<_, _> = connection
-        .targets()
-        .map(|target| {
-            (
-                target.pane_id,
-                Pane {
-                    target,
-                    projection: Projection::new(target),
-                    painted: false,
-                },
-            )
-        })
-        .collect();
+    let panes = projections(&connection);
     let active = input
         .is_some()
         .then_some(connection.initial_focus)
@@ -66,6 +54,7 @@ pub(super) async fn run(
         queued: None,
         clipboard: None,
         presenting: false,
+        save_focus: false,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -74,12 +63,29 @@ pub(super) async fn run(
             quit_prefix,
             input,
             cycle: None,
+            tab_move: None,
             restore_by: None,
         },
         cursor_mode,
     }
     .drive()
     .await
+}
+
+fn projections(connection: &TabConnection) -> HashMap<Uuid, Pane> {
+    connection
+        .targets()
+        .map(|target| {
+            (
+                target.pane_id,
+                Pane {
+                    target,
+                    projection: Projection::new(target),
+                    painted: false,
+                },
+            )
+        })
+        .collect()
 }
 
 struct Pane {
@@ -97,6 +103,7 @@ struct Viewer<'a> {
     queued: Option<TabEvent>,
     clipboard: Option<ClipboardUpload>,
     presenting: bool,
+    save_focus: bool,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -114,6 +121,7 @@ struct Signals {
     quit_prefix: bool,
     input: Option<Interactive>,
     cycle: Option<Cycle>,
+    tab_move: Option<TabMove>,
     restore_by: Option<Instant>,
 }
 
@@ -136,7 +144,14 @@ impl Signals {
         };
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
-            Some(LocalAction::MoveTab(_)) => None,
+            Some(LocalAction::MoveTab(movement)) => {
+                self.tab_move = Some(movement);
+                self.cycle = None;
+                if let Some(input) = self.input.as_mut() {
+                    input.suspend_input();
+                }
+                None
+            }
             Some(LocalAction::Cycle(direction)) => {
                 self.cycle = Some(direction);
                 if let Some(input) = self.input.as_mut() {
@@ -204,6 +219,7 @@ impl Viewer<'_> {
             && !self.presenting
             && self.clipboard.is_none()
             && self.signals.cycle.is_none()
+            && self.signals.tab_move.is_none()
             && !self.signals.quit_prefix
             && self.connection.is_settled()
             && self
@@ -275,6 +291,12 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
+            if self.signals.reply_by().is_none()
+                && let Some(movement) = self.signals.tab_move.take()
+                && let Some(exit) = self.switch_tab(movement).await?
+            {
+                return Ok(exit);
+            }
             if self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.cycle.take()
                 && let Some(exit) = self.focus_next(direction).await?
@@ -519,8 +541,61 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
+    async fn switch_tab(&mut self, movement: TabMove) -> Result<Option<Exit>, Error> {
+        if let Some(upload) = self.clipboard.take() {
+            upload.job.cancel().await;
+        }
+        if let Some(input) = self.signals.input.as_mut() {
+            input.begin_switch();
+        }
+        let endpoint = self.endpoint;
+        let from = self.connection.selection.scope;
+        let session = self.session;
+        let mut replacement = None;
+        let exit = self
+            .signals
+            .guard(self.terminal, async {
+                replacement = Some(endpoint.move_tab(from, movement, session).await);
+                Ok(())
+            })
+            .await?;
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        match replacement.ok_or(connection::Error::Protocol)? {
+            Ok(Some(connection)) => {
+                self.active = Some(connection.initial_focus);
+                self.panes = projections(&connection);
+                self.connection = connection;
+                self.queued = None;
+                self.save_focus = true;
+                self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+                self.redraw().await
+            }
+            Ok(None) => {
+                self.resume_input()?;
+                Ok(None)
+            }
+            Err(
+                connection::Error::TabUnavailable
+                | connection::Error::PaneUnavailable
+                | connection::Error::Transport,
+            ) => {
+                if let Some(input) = self.signals.input.as_mut() {
+                    input.tab_switch_failed();
+                }
+                self.resume_input()?;
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn resume_input(&mut self) -> Result<(), Error> {
-        if self.signals.cycle.is_some() || self.signals.restore_by.is_some() {
+        if self.signals.cycle.is_some()
+            || self.signals.tab_move.is_some()
+            || self.signals.restore_by.is_some()
+        {
             return Ok(());
         }
         let Some(input) = self.signals.input.as_mut() else {
@@ -665,6 +740,24 @@ impl Viewer<'_> {
             self.presenting = false;
             let restored = self.signals.restore_by.is_some() && self.connection.is_settled();
             if restored {
+                if self.save_focus {
+                    let pane = self.active.ok_or(connection::Error::PaneUnavailable)?;
+                    let endpoint = self.endpoint;
+                    let session = self.session;
+                    let exit = self
+                        .signals
+                        .guard(self.terminal, async {
+                            endpoint
+                                .save_tab_focus(session, pane)
+                                .await
+                                .map_err(Error::from)
+                        })
+                        .await?;
+                    if exit.is_some() {
+                        return Ok(exit);
+                    }
+                    self.save_focus = false;
+                }
                 self.signals.restore_by = None;
             }
             if restored || self.active == Some(stamp.target.pane_id) {

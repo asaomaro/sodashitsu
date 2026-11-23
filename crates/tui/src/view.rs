@@ -145,9 +145,18 @@ pub async fn run_tab(
     run_target(endpoint, session, ViewTarget::Tab(tab), interactive).await
 }
 
+pub async fn run_workspace_tab(
+    endpoint: &Endpoint,
+    tab: Uuid,
+    session: &str,
+) -> Result<Exit, Error> {
+    run_target(endpoint, session, ViewTarget::WorkspaceTab(tab), true).await
+}
+
 enum ViewTarget {
     Pane(Uuid),
     Tab(Uuid),
+    WorkspaceTab(Uuid),
 }
 
 enum Attached {
@@ -164,18 +173,24 @@ async fn run_target(
     let mut terminal = Terminal::open().map_err(|_| Error::NotTerminal)?;
     let mut stop = Stop::new()?;
     let resize = signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?;
+    let workspace_tabs = matches!(&target, ViewTarget::WorkspaceTab(_));
     let connection = tokio::select! {
         biased;
         _ = stop.wait() => return Ok(Exit::Signal),
         connection = async {
             match target {
                 ViewTarget::Pane(pane) => endpoint.connect(pane, session).await.map(Attached::Pane),
-                ViewTarget::Tab(tab) => endpoint.connect_tab(tab, session).await.map(Attached::Tab),
+                ViewTarget::Tab(tab) | ViewTarget::WorkspaceTab(tab) => {
+                    endpoint.connect_tab(tab, session).await.map(Attached::Tab)
+                }
             }
         } => connection?,
     };
     let mut quit_prefix = false;
     let mut input = interactive.then(Interactive::new);
+    if workspace_tabs && let Some(input) = input.as_mut() {
+        input.enable_workspace_tabs();
+    }
     let entered = tokio::select! {
         biased;
         _ = stop.wait() => None,

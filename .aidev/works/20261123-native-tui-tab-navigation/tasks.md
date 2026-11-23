@@ -12,7 +12,7 @@
       AC: AC1, AC2, AC3
       番号、前後、拡張入力、貼り付け、無効な入口を扱う。独立点検。
 
-- [ ] T3 · 旧入力を止め、確定・描画・ACK・フォーカス保存を新しい接続に結線する。
+- [x] T3 · 旧入力を止め、確定・描画・ACK・フォーカス保存を新しい接続に結線する。
       対象: `crates/tui/src/view.rs`、`view/tab.rs`、`crates/server/src/bin/soda/launch.rs`。
       依存: T1, T2
       AC: AC1, AC2, AC3
