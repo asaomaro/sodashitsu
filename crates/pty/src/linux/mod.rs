@@ -331,6 +331,12 @@ impl Pty {
         self.guard_prompt_output(gate, false)
     }
 
+    /// Use the exact output a decision was made from as the first-write guard.
+    pub fn guard_same_output(&self, gate: &InputGate, stamp: &OutputStamp) -> bool {
+        Arc::ptr_eq(&self.counters, &stamp.counters)
+            && stamp.epoch == self.consumed_output
+            && self.guard_unwritten_output(gate)
+    }
     /// Require reviewed output on each write after the first body bytes.
     pub fn guard_split_output(&self, gate: &InputGate) -> bool {
         self.guard_prompt_output(gate, true)
@@ -470,8 +476,9 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(ready, b"READY");
+        let recorded = pty.output_stamp().unwrap();
         let old = Arc::new(InputGate::default());
-        assert!(pty.guard_unwritten_output(&old));
+        assert!(pty.guard_same_output(&old, &recorded));
         pty.pause();
         pty.try_write(b"switch\n").unwrap();
         let master = pty.master.lock().unwrap().as_ref().unwrap().clone();
@@ -511,6 +518,7 @@ mod tests {
             .unwrap();
         assert_eq!(mode, b"\x1b[?1h");
         let current = Arc::new(InputGate::default());
+        assert!(!pty.guard_same_output(&current, &recorded));
         assert!(pty.guard_unwritten_output(&current));
         let accepted = pty
             .try_write_split_tracked_when(

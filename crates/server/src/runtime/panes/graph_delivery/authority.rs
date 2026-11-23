@@ -108,6 +108,25 @@ impl GraphWrite {
         self.candidate
     }
 
+    pub(in crate::runtime::panes) fn for_approval_reply(
+        &self,
+        deadline: Instant,
+    ) -> Option<Arc<Self>> {
+        if !self.allows_approval_reply() || self.reserved.get().is_none() {
+            return None;
+        }
+        Some(Arc::new(Self {
+            source: self.source.clone(),
+            clients: self.clients.clone(),
+            from: self.from.clone(),
+            to: self.to.clone(),
+            candidate: self.candidate,
+            rule: self.rule.clone(),
+            deadline,
+            reserved: OnceLock::new(),
+        }))
+    }
+
     pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
         self.deadline
     }

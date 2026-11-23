@@ -212,7 +212,7 @@ pub(in crate::runtime::panes) struct PinnedActor {
 }
 #[cfg(target_os = "linux")]
 impl PinnedActor {
-    pub(super) fn current(&self) -> bool {
+    pub(in crate::runtime::panes) fn current(&self) -> bool {
         self.probe
             .foreground()
             .is_ok_and(|current| current == self.foreground)

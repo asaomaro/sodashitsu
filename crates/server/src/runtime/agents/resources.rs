@@ -103,9 +103,18 @@ impl Resources {
         image: sodashitsu_pty::ProcessImage,
         deadline: Instant,
     ) -> Option<Instant> {
+        self.confirm_images([image], deadline).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn confirm_images<const N: usize>(
+        self: &Arc<Self>,
+        images: [sodashitsu_pty::ProcessImage; N],
+        deadline: Instant,
+    ) -> Option<Instant> {
         let work = loop {
             let timeout = deadline.checked_duration_since(Instant::now())?;
-            match self.start_image_check(image.clone(), timeout) {
+            match self.start_image_check(images.clone(), timeout) {
                 Ok(work) => break work,
                 Err(Failure::Busy) => {
                     tokio::time::sleep(timeout.min(Duration::from_millis(25))).await;
@@ -120,9 +129,9 @@ impl Resources {
     }
 
     #[cfg(target_os = "linux")]
-    fn start_image_check(
+    fn start_image_check<const N: usize>(
         self: &Arc<Self>,
-        image: sodashitsu_pty::ProcessImage,
+        images: [sodashitsu_pty::ProcessImage; N],
         timeout: Duration,
     ) -> Result<Operation<Option<Instant>>> {
         let lease = self.reserve(false)?;
@@ -147,7 +156,9 @@ impl Resources {
                 if let Some(before_lookup) = before_lookup {
                     before_lookup.enter(ctx);
                 }
-                let matched = image.executable_matches()
+                let matched = images
+                    .iter()
+                    .all(sodashitsu_pty::ProcessImage::executable_matches)
                     && started.elapsed() < sodashitsu_pty::INPUT_PROOF_FRESHNESS;
                 ctx.ensure_live()?;
                 guard.complete = true;

@@ -87,6 +87,7 @@ pub struct Request {
 pub enum Operation {
     Status,
     AgentReport(Event),
+    ApprovalReply(approval_reply::Request),
     Ask,
     Display(display::Operation),
     Preview(web_preview::Command),
@@ -148,6 +149,9 @@ impl Request {
         let operation = match fields.get("operation")?.as_str()? {
             "status" if fields.len() == 5 => Operation::Status,
             "ask" if fields.len() == 5 => Operation::Ask,
+            approval_reply::OPERATION if fields.len() == 6 => {
+                Operation::ApprovalReply(approval_reply::Request::parse(fields.get("params")?)?)
+            }
             "operator_project_read" if fields.len() == 5 => Operation::ProjectRead,
             "operator_project_list" if fields.len() == 5 => Operation::ProjectList,
             "operator_project_search" if fields.len() == 5 => Operation::ProjectSearch,
@@ -197,6 +201,7 @@ impl Request {
         let operation = match &self.operation {
             Operation::Status => "status",
             Operation::AgentReport(_) => "agent_report",
+            Operation::ApprovalReply(_) => approval_reply::OPERATION,
             Operation::Ask => "ask",
             Operation::Display(operation) => operation.header(),
             Operation::Preview(command) => command.method().as_str(),
@@ -224,6 +229,7 @@ impl Request {
         });
         match &self.operation {
             Operation::AgentReport(event) => message["event"] = event.encode(),
+            Operation::ApprovalReply(request) => message["params"] = request.parameters(),
             Operation::Preview(command) => message["params"] = command.params(),
             Operation::PreviewOpen(request) => message["params"] = request.params(),
             _ => {}

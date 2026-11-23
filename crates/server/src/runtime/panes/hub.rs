@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+#[path = "approval_reply.rs"]
+pub(super) mod approval_reply;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
@@ -1346,6 +1349,18 @@ impl State {
     async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
             #[cfg(target_os = "linux")]
+            Job::PrepareApprovalReply(authenticated, gate, reply, _permit) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.prepare_approval_reply(authenticated, &gate));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::AdmitApprovalReply(authenticated, admission, reply, _permit) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.admit_approval_reply(&authenticated, admission));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::GraphOrdered { routing, reply } => {
                 if let Err(mut routing) = reply.send(routing) {
                     let admitted = routing.release(Some(_live), 4);
@@ -1623,7 +1638,8 @@ impl State {
         };
         match request.operation {
             pane_invocation::Operation::Status => Reply::Running(request.target),
-            pane_invocation::Operation::ProjectRead
+            pane_invocation::Operation::ApprovalReply(_)
+            | pane_invocation::Operation::ProjectRead
             | pane_invocation::Operation::ProjectList
             | pane_invocation::Operation::ProjectSearch
             | pane_invocation::Operation::ProjectEditRead

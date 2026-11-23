@@ -11,6 +11,7 @@ use tokio::{
     task::{JoinHandle, JoinSet},
     time::Instant,
 };
+mod approval_reply;
 mod display;
 mod preview;
 mod project_read;
@@ -29,6 +30,10 @@ pub(super) struct Authenticated {
 }
 
 impl Authenticated {
+    pub(super) fn request(&self) -> &Request {
+        &self.request
+    }
+
     pub(super) fn into_request(self) -> Request {
         self.request
     }
@@ -162,6 +167,11 @@ async fn connection(
         },
     };
     let request = match Request::parse(&line) {
+        Some(request) if matches!(request.operation, Operation::ApprovalReply(_)) => {
+            let authenticated = Authenticated { request, deadline };
+            approval_reply::serve(shared, reader, outbound, authenticated).await;
+            return;
+        }
         Some(request) if matches!(request.operation, Operation::Ask) => {
             let authenticated = Authenticated { request, deadline };
             question::serve(shared, reader, outbound, authenticated, initial).await;

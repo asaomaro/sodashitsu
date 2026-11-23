@@ -90,9 +90,12 @@ import tty
 from pathlib import Path
 
 tty.setraw(0)
-os.write(1, idle.encode())
+os.write(1, b"\x1b[?2004h" + idle.encode())
 switched = False
-replacement = Path(sys.argv[2]).with_name("replacement")
+phase = Path(sys.argv[2])
+replacement = phase.with_name("replacement")
+repaint = phase.with_name("repaint")
+repainted = phase.with_name("repainted")
 with open(sys.argv[1], "ab", buffering=0) as captured:
     while True:
         if len(sys.argv) == 3 and (replacement / "go").exists():
@@ -100,6 +103,9 @@ with open(sys.argv[1], "ab", buffering=0) as captured:
         if not switched and os.path.exists(sys.argv[2]):
             os.write(1, b"\x1b[?1h" + approval.encode())
             switched = True
+        if repaint.exists() and not repainted.exists():
+            os.write(1, idle.encode())
+            repainted.touch()
         if select.select([0], [], [], 0.01)[0]:
             data = os.read(0, 4096)
             if not data:

@@ -249,6 +249,20 @@ struct ReportRead {
 }
 enum Job {
     #[cfg(target_os = "linux")]
+    PrepareApprovalReply(
+        super::pane_invocation::Authenticated,
+        Arc<sodashitsu_pty::InputGate>,
+        oneshot::Sender<hub::approval_reply::PreparedReply>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
+    AdmitApprovalReply(
+        super::pane_invocation::Authenticated,
+        hub::approval_reply::Admission,
+        oneshot::Sender<hub::approval_reply::AdmittedReply>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
     GraphOrdered {
         routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<hub::operator_jobs::PublicationRouting>,

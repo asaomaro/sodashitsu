@@ -10,9 +10,10 @@ use sodashitsu_domain::graph_links::{
         TargetState, Trigger, TriggerLink, WAIT_LIMIT,
     },
 };
+use sodashitsu_pty::InputGate;
 use std::{
     collections::{BTreeMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Weak},
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -55,15 +56,28 @@ struct RuleState {
     approval_reply: Option<DeliveredApproval>,
 }
 
+#[derive(Clone)]
 pub(super) struct ApprovalOffer {
     pub id: Uuid,
     pub scope: Arc<GraphWrite>,
     pub source: ApprovalSource,
+    pub source_kind: Kind,
+    pub recipient_kind: Kind,
 }
 
 pub(super) struct DeliveredApproval {
     pub offer: ApprovalOffer,
     pub expires: Instant,
+    attempt: Option<Weak<InputGate>>,
+}
+
+impl DeliveredApproval {
+    pub(super) fn has_attempt(&self, gate: &Arc<InputGate>) -> bool {
+        self.attempt
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .is_some_and(|current| Arc::ptr_eq(&current, gate) && current.is_current())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -275,10 +289,59 @@ impl GraphDelivery {
         rule.approval_reply = Some(DeliveredApproval {
             offer,
             expires: now + APPROVAL_REPLY_TIME,
+            attempt: None,
         });
         self.update_deadline();
     }
 
+    pub(super) fn approval_reply(
+        &self,
+        id: Uuid,
+        recipient: sodashitsu_protocol::pane_invocation::Target,
+        now: Instant,
+    ) -> Option<&DeliveredApproval> {
+        self.rules.values().find_map(|rule| {
+            let approval = rule.approval_reply.as_ref()?;
+            let destination = approval.offer.scope.request(GraphEndpoint::Destination);
+            (approval.offer.id == id
+                && now < approval.expires
+                && destination.pane_id() == recipient.pane_id
+                && destination.run_id() == recipient.run_id)
+                .then_some(approval)
+        })
+    }
+
+    pub(super) fn consume_approval_reply(&mut self, link: Uuid) {
+        if let Some(rule) = self.rules.get_mut(&link) {
+            rule.approval_reply = None;
+            self.update_deadline();
+        }
+    }
+
+    pub(super) fn reserve_approval_attempt(
+        &mut self,
+        link: Uuid,
+        request: Uuid,
+        gate: &Arc<InputGate>,
+    ) -> crate::runtime::Result<()> {
+        use crate::runtime::Error;
+        let approval = self
+            .rules
+            .get_mut(&link)
+            .and_then(|rule| rule.approval_reply.as_mut())
+            .filter(|approval| approval.offer.id == request)
+            .ok_or(Error::NotFound)?;
+        if approval
+            .attempt
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .is_some_and(|current| current.is_current())
+        {
+            return Err(Error::Busy);
+        }
+        approval.attempt = Some(Arc::downgrade(gate));
+        Ok(())
+    }
     #[cfg(test)]
     pub(super) fn approval_id_for_test(&self, link: Uuid) -> Option<Uuid> {
         Some(self.rules.get(&link)?.approval_reply.as_ref()?.offer.id)
@@ -435,16 +498,17 @@ impl GraphDelivery {
             let Some(runtime) = self.rules.get_mut(link) else {
                 continue;
             };
-            if runtime.approval_reply.as_ref().is_some_and(|reply| {
-                let candidate = reply.offer.scope.candidate();
-                if candidate.link.from == pane {
-                    source_changed(candidate, sample.as_ref()).is_some()
-                } else {
-                    !sample
-                        .as_ref()
-                        .is_some_and(|sample| actor(sample) == candidate.target)
-                }
-            }) {
+            // A sampler can miss a turn while the reply obtains fresh pins.
+            if let Some(sample) = &sample
+                && runtime.approval_reply.as_ref().is_some_and(|reply| {
+                    let candidate = reply.offer.scope.candidate();
+                    if candidate.link.from == pane {
+                        source_changed(candidate, Some(sample)).is_some()
+                    } else {
+                        actor(sample) != candidate.target
+                    }
+                })
+            {
                 runtime.approval_reply = None;
             }
             let event = if runtime.link.from == pane {

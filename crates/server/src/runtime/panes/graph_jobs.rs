@@ -382,6 +382,8 @@ impl State {
                         id: sodashitsu_domain::new_id().map_err(|_| Error::Internal)?,
                         scope: flight.scope.clone(),
                         source,
+                        source_kind: flight.intent.from_kind,
+                        recipient_kind: flight.intent.to_kind,
                     })
                 })
                 .transpose()?;

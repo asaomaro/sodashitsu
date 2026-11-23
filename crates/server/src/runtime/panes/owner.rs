@@ -24,6 +24,8 @@ use tokio::{
     task::JoinHandle,
 };
 mod observation;
+#[cfg(target_os = "linux")]
+pub(super) use observation::PinnedActor;
 
 pub(super) struct FinalPane {
     pub terminal: Option<LiveSession>,
@@ -37,11 +39,21 @@ enum Control {
     InternalStop(oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
     GraphForTest(oneshot::Sender<Option<sodashitsu_agent_observation::GraphState>>),
+    #[cfg(all(test, target_os = "linux"))]
+    PauseReadForTest(bool, oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
     #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
     #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
+    #[cfg(target_os = "linux")]
+    ApprovalPin(
+        Arc<super::GraphWrite>,
+        Kind,
+        oneshot::Sender<Option<PinnedActor>>,
+    ),
+    #[cfg(target_os = "linux")]
+    ApprovalReply(ApprovalInput),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
@@ -67,6 +79,7 @@ pub(super) struct GraphMaterial {
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Clone)]
 pub(super) struct ApprovalSource {
     pub stamp: sodashitsu_pty::OutputStamp,
     pub revision: u64,
@@ -79,6 +92,41 @@ impl GraphMaterial {
             stamp: self.output.clone()?,
             revision: self.reply_revision?,
         })
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) struct ApprovalInput {
+    pub scope: Arc<super::GraphWrite>,
+    pub authority: ApprovalSource,
+    pub source_kind: Kind,
+    pub recipient: PinnedActor,
+    pub context: Arc<crate::runtime::agents::Context>,
+    pub byte: u8,
+    pub current: Arc<InputGate>,
+    pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
+}
+
+#[cfg(target_os = "linux")]
+pub(super) struct ApprovalRecipient(mpsc::WeakSender<Control>);
+
+#[cfg(target_os = "linux")]
+impl ApprovalRecipient {
+    pub(super) async fn pin(
+        &self,
+        scope: Arc<super::GraphWrite>,
+        kind: Kind,
+    ) -> Result<PinnedActor> {
+        let (reply, received) = oneshot::channel();
+        self.0
+            .upgrade()
+            .ok_or(Error::Conflict)?
+            .try_send(Control::ApprovalPin(scope, kind, reply))
+            .map_err(control_error)?;
+        received
+            .await
+            .map_err(|_| Error::Closed)?
+            .ok_or(Error::Conflict)
     }
 }
 
@@ -367,6 +415,17 @@ impl GraphOwnerProbe {
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
+    pub async fn pause_read_for_test(&self, pause: bool) {
+        let (reply, received) = oneshot::channel();
+        self.control
+            .upgrade()
+            .unwrap()
+            .send(Control::PauseReadForTest(pause, reply))
+            .await
+            .unwrap();
+        received.await.unwrap();
+    }
+
     pub fn pause_next_graph_receipt(
         &self,
         revoke_before_write: bool,
@@ -551,6 +610,19 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn approval_recipient(&self) -> ApprovalRecipient {
+        ApprovalRecipient(self.send.downgrade())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn approval_reply(&self, input: ApprovalInput) -> Result<()> {
+        self.send
+            .try_send(Control::ApprovalReply(input))
+            .map_err(control_error)
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn input_tracked(&self, input: PromptInput) {
         if let Err(error) = self.send.try_send(Control::PromptInput(input)) {
@@ -901,6 +973,87 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 const PROMPT_ENTER: &[u8] = b"\r";
 
 impl PromptVerification {
+    #[cfg(target_os = "linux")]
+    fn start_approval_reply(
+        &mut self,
+        input: ApprovalInput,
+        pty: &Pty,
+        terminal: &LiveSession,
+        responses_empty: bool,
+        observation: &observation::Observation,
+    ) -> bool {
+        let ApprovalInput {
+            scope,
+            authority,
+            source_kind,
+            recipient,
+            context,
+            byte,
+            current,
+            reply,
+        } = input;
+        let result = (|| {
+            if reply.is_closed()
+                || !current.is_current()
+                || observation.revision() != authority.revision
+                || terminal.next_deadline().is_some()
+                || scope.with_current(|| ()).is_none()
+            {
+                return Err(Error::Conflict);
+            }
+            if !responses_empty || self.pending.is_some() || pty.pending_write_chunks() != 0 {
+                return Err(Error::Busy);
+            }
+            let endpoint = super::GraphEndpoint::Source;
+            let source = observation
+                .graph_actor(&scope, endpoint, source_kind)
+                .ok_or(Error::Conflict)?;
+            let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+            if !sodashitsu_agent_observation::explicit_approval_choice(source_kind, &screen)
+                || !pty.guard_same_output(&current, &authority.stamp)
+            {
+                return Err(Error::Conflict);
+            }
+            let deadline = scope.deadline().min(source.expires).min(recipient.expires);
+            let source_image = source.image.clone();
+            let recipient_image = recipient.image.clone();
+            if !current.prepare_with(move || {
+                let context = context.clone();
+                let images = [source_image.clone(), recipient_image.clone()];
+                async move { context.confirm_images(images, deadline).await }
+            }) {
+                return Err(Error::Conflict);
+            }
+            pty.try_write_split_tracked_when(
+                &[byte],
+                b"",
+                Duration::ZERO,
+                deadline,
+                current.clone(),
+                move |step| {
+                    scope
+                        .with_current(|| {
+                            if source.current() && recipient.current() {
+                                step.perform()
+                            } else {
+                                Ok(None)
+                            }
+                        })
+                        .unwrap_or(Ok(None))
+                },
+            )
+            .map_err(input_error)
+        })();
+        let queued = result.is_ok();
+        if queued {
+            self.active = Some(Arc::downgrade(&current));
+            self.protected_actor = None;
+            self.pending_screen = false;
+        }
+        let _ = reply.send(result);
+        queued
+    }
+
     #[cfg(target_os = "linux")]
     fn start_agent_keys(
         &mut self,
@@ -1501,6 +1654,11 @@ async fn run(
                     Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::GraphForTest(reply))=>{let _=reply.send(observation.graph_for_test());},
+                    #[cfg(all(test, target_os = "linux"))]
+                    Some(Control::PauseReadForTest(pause, reply))=>{
+                        if pause { pty.pause(); } else { pty.resume(); }
+                        let _ = reply.send(());
+                    },
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
                     #[cfg(target_os = "linux")]
                     Some(Control::GraphTail(request)) => {
@@ -1510,6 +1668,19 @@ async fn run(
                     #[cfg(target_os = "linux")]
                     Some(Control::AgentKeys(input)) => {
                         if prompt.start_agent_keys(input, &pty, &terminal, pending.is_empty(), &mut observation) && !observation.changed() {
+                            closing = true;
+                            controls.close();
+                            pty.stop();
+                        }
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::ApprovalPin(scope, kind, reply)) => {
+                        let endpoint = super::GraphEndpoint::Destination;
+                        let _ = reply.send(observation.graph_actor(&scope, endpoint, kind));
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::ApprovalReply(input)) => {
+                        if prompt.start_approval_reply(input, &pty, &terminal, pending.is_empty(), &observation) && !observation.changed() {
                             closing = true;
                             controls.close();
                             pty.stop();
@@ -1565,6 +1736,8 @@ async fn run(
             Control::GraphForTest(reply) => {
                 let _ = reply.send(None);
             }
+            #[cfg(all(test, target_os = "linux"))]
+            Control::PauseReadForTest(_, _) => {}
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
             #[cfg(target_os = "linux")]
             Control::GraphTail(request) => {
@@ -1572,6 +1745,14 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::AgentKeys(input) => input.reply_with(Err(Error::Conflict)),
+            #[cfg(target_os = "linux")]
+            Control::ApprovalPin(_, _, reply) => {
+                let _ = reply.send(None);
+            }
+            #[cfg(target_os = "linux")]
+            Control::ApprovalReply(input) => {
+                let _ = input.reply.send(Err(Error::Conflict));
+            }
             Control::Observe(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
