@@ -184,6 +184,8 @@ pub mod agent_transfer;
 pub mod agent_usage;
 pub mod clipboard_image;
 #[cfg(feature = "json")]
+pub mod dropped_file;
+#[cfg(feature = "json")]
 pub mod git_diff;
 #[cfg(feature = "json")]
 pub mod git_history;
