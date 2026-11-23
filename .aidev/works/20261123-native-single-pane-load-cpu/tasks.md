@@ -22,7 +22,7 @@
       対象: `crates/tui/src/projection.rs::RowKey` / [A3](research.md#a3--追加改善後に残る解析とハッシュ)
       依存: T3
       AC: AC1, AC2
-- [ ] T6: 追加候補の実TTY・同じ直結負荷の結果を記録し、親の条件を判定する。
+- [x] T6: 追加候補の実TTY・同じ直結負荷の結果を記録し、親の条件を判定する。
       対象: `tools/perf/linux_paired_idle.py::run` / [A1](research.md#a1--固定測定)
       依存: T4, T5
       AC: AC1, AC2

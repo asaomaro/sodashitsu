@@ -16,3 +16,21 @@
 - [改善後の全生値](evidence/first-followup-after.json.gz)。展開後SHA-256 `5dd5c0495006939c808de6b9886eaa7b124b86c2db1718b786acf0a49e8aed49`。
 - 改善後のRust実行物SHA-256 `9a6a2947c0c1b70d499c70210bc07c5804ba90974e247be898fc555584db1b1d`。固定された実行物と有効設定は各生値の冒頭に記載した。
 - 固定実行物の実TTYで、タブ表示・物理描画後のACK、複数ペインの再接続、通常画面の待機一覧を確認した。4コマンドの [aidev smokeログ](evidence/first-followup-tty.log.gz) を保存した。
+
+## 追加改善候補の直結比較
+
+2026-11-23 17:06:18–17:20:09 JSTに、同じ観測条件で候補 `d09a6e7d` と最終候補 `3eb815fd` をそれぞれ固定Node `176b2025` と比較した。採取器は `4708078f`。同一組内でNodeとRustの全18試行を交互に実行し、物理ソケット2本、各試行の時刻と生サンプル、実TTYに最後まで表示された固定出力を確認した。Windows Balancedの生値は両組の前後で等しい。
+
+| ペイン | 改善前 Node CPU | 改善前 Rust CPU | 改善後 Node CPU | 改善後 Rust CPU | 改善後 Node/Rust PSS | PSS削減率 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 7.385% | 7.862% | 10.442% | 9.371% | 248.20 / 46.64 MiB | 81.2% |
+| 9 | 9.078% | 7.862% | 9.710% | 9.038% | 264.17 / 68.09 MiB | 74.2% |
+| 32 | 10.017% | 8.371% | 11.077% | 7.489% | 288.68 / 123.46 MiB | 57.2% |
+
+最終候補は同じ組のNodeよりCPU使用率がそれぞれ10.3%・6.9%・32.4%低い。1・9ペインでは前の組よりRustの絶対CPU使用率が上がり、Nodeの基準値も両組で変動した。予算は定義どおり同じ組の時間加重値で判定した。改善後の最大書込み遅れは2.362 ms、最終TTY描画までの最大は16.724 ms。今回の最終候補は1・9・32の全条件でCPUとPSSの予算を満たした。
+
+- 改善前の [全生値](evidence/final-before.json.gz) と [試行順のジャーナル](evidence/final-before-trials.jsonl.gz)。主ファイルの展開後SHA-256は `cf0a99998d0f2b992793b49e8c823f39bd45d143cdfaa48b38126c4575fd2b34`。
+- 改善後の [全生値](evidence/final-after.json.gz) と [試行順のジャーナル](evidence/final-after-trials.jsonl.gz)。主ファイルの展開後SHA-256は `32ea684bd8985745424fee49b82bc99b27c68c0466b427c7add26ad51b3c5c44`。
+- 最終候補のRust実行物SHA-256は `ffdaa9e6513a49f4317a6189becc7ed71e6e72fbd632b1860da3223c4c5fa579`。各組の [電源プランの生値](evidence/final-power.raw.gz) と実行物の情報を保存した。
+
+固定候補の実TTY試験で1・9・32ペインの表示、物理描画後のACK、カーソル、版の違う枠の分離、切断と復元、失効とrun交代、途中のUTF-8と遅延入力を確認した。隔離作業ツリーで必要なJS依存とRustフォーマッターの場所を指定し、外部の `aidev smoke` 4コマンドが通った。 [合格ログ](evidence/final-aidev.log.gz) [依存準備前のログ](evidence/final-aidev-deps-missing.log.gz) [フォーマッター指定前のログ](evidence/final-aidev-formatter-missing.log.gz)
