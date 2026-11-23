@@ -255,6 +255,7 @@ enum Method {
     WorkImportInstall,
     PaneSubscribe,
     PaneUnsubscribe,
+    PaneUnsubscribeAll,
     Ping,
     PaneAck,
     #[cfg(target_os = "linux")]
@@ -1739,6 +1740,10 @@ pub(super) async fn run(
                             }
                             _ => Err(Error::InvalidInput),
                         }
+                    }
+                    Method::PaneUnsubscribeAll if request.params.is_none() => {
+                        subscriptions.clear();
+                        Ok(json!({"unsubscribed":true}))
                     }
                     Method::PaneSubscribe => {
                         let value = request

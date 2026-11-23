@@ -168,6 +168,7 @@ pub(crate) struct Stamp {
 
 pub(crate) enum TabEvent {
     Subscribed,
+    ProjectionsPaused,
     Frame(Target, Utf8Bytes),
     Confirmed(Stamp),
     InputReply(Utf8Bytes),
@@ -180,6 +181,7 @@ impl TabEvent {
         match self {
             Self::Frame(_, text) | Self::InputReply(text) => text.len(),
             Self::Subscribed
+            | Self::ProjectionsPaused
             | Self::Confirmed(_)
             | Self::WaitingChanged
             | Self::QuestionChanged => 0,
@@ -208,6 +210,7 @@ impl Subscription {
 enum Control {
     Subscribe(Target),
     Confirm(Stamp),
+    PauseProjections,
 }
 
 struct Pending {
@@ -226,6 +229,7 @@ pub(crate) struct TabConnection {
     starting: Option<(Target, Instant)>,
     validation: Option<Stamp>,
     pending: Option<Pending>,
+    projections_paused: bool,
     input_id: Option<u32>,
     waiting: Option<Waiting>,
     questions: Option<Questions>,
@@ -381,6 +385,7 @@ impl Endpoint {
             starting: None,
             validation: None,
             pending: None,
+            projections_paused: false,
             input_id: None,
             waiting: None,
             questions: None,
@@ -517,7 +522,8 @@ impl TabConnection {
     }
 
     pub(crate) fn is_settled(&self) -> bool {
-        self.remaining.is_empty()
+        !self.projections_paused
+            && self.remaining.is_empty()
             && self.starting.is_none()
             && self.validation.is_none()
             && self.pending.is_none()
@@ -526,6 +532,35 @@ impl TabConnection {
                 .subscriptions
                 .values()
                 .all(|entry| entry.painted(entry.target))
+    }
+
+    pub(crate) async fn pause_projections(&mut self) -> Result<(), Error> {
+        if !self.is_settled() {
+            return Err(Error::Protocol);
+        }
+        self.send_projection_control(Control::PauseProjections)
+            .await
+    }
+
+    pub(crate) fn resume_projections(&mut self) -> Result<(), Error> {
+        if !self.projections_paused {
+            return Err(Error::Protocol);
+        }
+        self.remaining = self
+            .selection
+            .terminal_order()
+            .into_iter()
+            .filter_map(|pane| {
+                self.subscriptions.get_mut(&pane).map(|subscription| {
+                    subscription.subscribed = false;
+                    subscription.confirmed = false;
+                    subscription.acknowledged = None;
+                    subscription.target
+                })
+            })
+            .collect();
+        self.projections_paused = false;
+        Ok(())
     }
 
     pub(crate) fn focus_request(
@@ -652,16 +687,22 @@ impl TabConnection {
         } else {
             return self.progress_questions().await;
         };
+        self.send_projection_control(command).await
+    }
+
+    async fn send_projection_control(&mut self, command: Control) -> Result<(), Error> {
         let id = self.request_id()?;
-        let (method, params) = match command {
-            Control::Subscribe(target) => (
-                "pane_subscribe",
-                json!({"pane_id": target.pane_id, "run_id": target.run_id}),
-            ),
-            Control::Confirm(stamp) => ("pane_confirm", stamp.params()),
+        let message = match command {
+            Control::Subscribe(target) => json!({
+                "id":id, "method":"pane_subscribe",
+                "params":{"pane_id":target.pane_id,"run_id":target.run_id}
+            }),
+            Control::Confirm(stamp) => {
+                json!({"id":id,"method":"pane_confirm","params":stamp.params()})
+            }
+            Control::PauseProjections => json!({"id":id,"method":"pane_unsubscribe_all"}),
         };
-        self.send(json!({"id":id,"method":method,"params":params}))
-            .await?;
+        self.send(message).await?;
         let now = Instant::now();
         if let Control::Subscribe(target) = command {
             self.starting = Some((target, now + FIRST_PROJECTION_TIME));
@@ -722,6 +763,17 @@ impl TabConnection {
                 "terminal_begin" | "terminal_rows" | "terminal_commit" => {
                     let target = frame_target(&text)?;
                     self.subscription(target)?;
+                    if self
+                        .pending
+                        .as_ref()
+                        .is_some_and(|pending| matches!(pending.command, Control::PauseProjections))
+                    {
+                        // The ordered stream may still contain frames from before the pause reply.
+                        continue;
+                    }
+                    if self.projections_paused {
+                        return Err(Error::Protocol);
+                    }
                     return Ok(TabEvent::Frame(target, text));
                 }
                 "" => {
@@ -777,6 +829,18 @@ impl TabConnection {
                     .ok_or(Error::Protocol)?;
                 entry.confirmed = true;
                 Ok(TabEvent::Confirmed(stamp))
+            }
+            Control::PauseProjections => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Unsubscribed {
+                    unsubscribed: bool,
+                }
+                if !decode::<Unsubscribed>(result.as_bytes())?.unsubscribed {
+                    return Err(Error::Protocol);
+                }
+                self.projections_paused = true;
+                Ok(TabEvent::ProjectionsPaused)
             }
         }
     }

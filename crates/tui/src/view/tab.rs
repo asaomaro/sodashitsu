@@ -475,6 +475,9 @@ impl Viewer<'_> {
                         .await?
                 }
                 Event::Socket(TabEvent::Subscribed | TabEvent::QuestionChanged) => None,
+                Event::Socket(TabEvent::ProjectionsPaused) => {
+                    return Err(connection::Error::Protocol.into());
+                }
                 Event::Socket(TabEvent::WaitingChanged) => {
                     let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
                     let heading = refresh_heading(size, &self.heading());
@@ -715,11 +718,28 @@ impl Viewer<'_> {
     async fn show_question(&mut self, question: Arc<Question>) -> Result<Option<Exit>, Error> {
         self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         self.suspend_for_switch().await;
+        let pause = self.signals.guard(self.terminal, async {
+            self.connection.pause_projections().await?;
+            loop {
+                let deadline = self.connection.control_at().ok_or(connection::Error::Protocol)?;
+                tokio::select! {
+                    biased;
+                    _ = expiry(Some(deadline)) => return Err(connection::Error::Transport.into()),
+                    event = self.connection.receive() => match event? {
+                        TabEvent::ProjectionsPaused => return Ok(()),
+                        TabEvent::QuestionChanged | TabEvent::WaitingChanged => {}
+                        _ => return Err(connection::Error::Protocol.into()),
+                    }
+                }
+            }
+        }).await?;
+        if pause.is_some() {
+            return Ok(pause);
+        }
         let mut form = QuestionView::default();
         let mut repaint = true;
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut queued_bytes = self.queued.iter().map(TabEvent::wire_bytes).sum::<usize>();
         while self
             .connection
             .active_question()
@@ -758,8 +778,9 @@ impl Viewer<'_> {
                 _ = self.signals.resize.recv() => repaint = true,
                 _ = heartbeat.tick() => self.connection.keepalive().await?,
                 event = self.connection.receive() => {
-                    if !matches!(event.as_ref(), Ok(TabEvent::QuestionChanged)) {
-                        self.queue_overlay_event(event?, &mut queued_bytes)?;
+                    match event? {
+                        TabEvent::QuestionChanged | TabEvent::WaitingChanged => {}
+                        _ => return Err(connection::Error::Protocol.into()),
                     }
                 }
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
@@ -798,8 +819,15 @@ impl Viewer<'_> {
         if let Some(input) = self.signals.input.as_mut() {
             input.suspend_input();
         }
-        self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
-        self.restore_after_overlay().await
+        self.connection.resume_projections()?;
+        self.panes = projections(&self.connection);
+        self.queued.clear();
+        self.overlay_restore_by = None;
+        self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        match self.redraw().await? {
+            Some(exit) => Ok(Some(exit)),
+            None => self.finish_switch().await,
+        }
     }
 
     async fn pick_workspace(&mut self) -> Result<Option<Exit>, Error> {

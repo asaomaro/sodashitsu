@@ -25,6 +25,9 @@ CLEAR = b"\x1b[2J"
 EARLY = b"\rTYPO\x1b[200~1\rPASTE\x1b[201~"
 CANCELLED = {"status": "cancelled", "reason": "screen_cancelled"}
 ANSWERED = {"status": "answered", "answers": {"pick": "two"}}
+BACKGROUND = b"background draw"
+UPDATED = b"FRESH_BACKGROUND"
+BACKGROUND_PAINT = b"\x1b[2;1H" + UPDATED
 
 
 def questions(cli, author, target, project):
@@ -80,7 +83,13 @@ def main(soda, cli):
         project.mkdir()
         receipts.mkdir()
         program = root / "inner"
-        program.write_text(INNER)
+        program.write_text(INNER.replace(
+            "    os.write(fd, data)",
+            f"    if data == {BACKGROUND!r}:\n"
+            f"        os.write(1, {BACKGROUND_PAINT!r})\n"
+            "        continue\n"
+            "    os.write(fd, data)",
+        ))
         program.chmod(0o700)
         env = {"PATH": "/usr/bin:/bin", "HOME": directory, "LANG": "C.UTF-8", "TERM": "xterm-256color",
                "XDG_STATE_HOME": directory, "SODA_FIXTURE_RECEIPTS": str(receipts)}
@@ -117,6 +126,11 @@ def main(soda, cli):
             assert b"Question hint" in terminal.data[start:end]
             assert b"From " in terminal.data[start:end] and b"ASK_ORIGIN" in terminal.data[start:end]
             assert inner_sockets(pid) == sockets
+            assert supervisor.input(displayed, run, BACKGROUND)["accepted_bytes"] == len(BACKGROUND)
+            # A committed pane update used to close the shared connection
+            # after waiting three seconds for an ACK while the form was shown.
+            time.sleep(3.35)
+            assert not result.exists()
             with suspended_output(viewer) as slave:
                 os.write(terminal.fd, b"2\r")
                 wait_tty_input_drained(slave)
@@ -128,7 +142,7 @@ def main(soda, cli):
             assert not result.exists() and received(record) == b"A"
             os.write(terminal.fd, b"\x1b[13u")
             finish(ANSWERED)
-            end = redraw(terminal, end, marker(displayed))
+            end = redraw(terminal, end, UPDATED)
             send_when_ready(terminal, record, b"B")
             assert received(record) == b"AB"
             print("ok real answer across the existing management socket, with blocked paint and input/paste fenced", flush=True)
