@@ -5,6 +5,7 @@ import MachinePicker from './components/MachinePicker.vue';
 import MachineManager from './components/MachineManager.vue';
 import MachineOperatorRequests from './components/MachineOperatorRequests.vue';
 import { Client, type Phase, type PreviewController } from './client';
+import { GraphLimitDisplay, type GraphLimitNotice, type GraphLimitNoticeRow } from './graph-limit-notice';
 import { MachineClient, MachineRequestError } from './machine-client';
 import { coversProtection, DeferredOperations, machineDestination, type DeferredOperation, type WorkspaceProtection } from './machine-leave';
 import { scopeMatches, type MachineCatalog, type MachineIntent, type MachinePacket, type MachineRow } from './machine-model';
@@ -38,6 +39,8 @@ const operatorScreen = shallowRef<OperatorScreen | null>(null);
 const operatorDestination = shallowRef<OperatorDestination | null>(null);
 const localOperatorPane = shallowRef<OperatorLocation | null>(null);
 const operatorNavigationError = ref('');
+const graphLimitRows = shallowRef<readonly GraphLimitNoticeRow[]>([]);
+const graphLimits = new GraphLimitDisplay(rows => { graphLimitRows.value = rows; });
 const chosen = ref('');
 const chosenWorkspace = ref('');
 let chosenPane: UUID | null = null;
@@ -210,11 +213,19 @@ function resetMachines(): void {
   opening?.abort();
 }
 
+function receiveLocalGraphLimit(connection: UUID, notice: GraphLimitNotice): void {
+  if (!disposed && !remote.value) graphLimits.receive(connection, notice);
+}
+
 function startMonitor(): void {
   if (monitor) return;
   const monitorId = ++operatorMonitorId;
   const observer = new Client({
     machineMonitor: true,
+    graphLimit: (connection, notice) => {
+      if (!disposed && monitor === observer && remote.value) graphLimits.receive(connection, notice);
+    },
+    graphLimitRetired: connection => graphLimits.retire(connection),
     machines: packet => {
       if (monitor !== observer) return;
       if (packet.kind === 'catalog') monitorObserved = packet.catalog !== null;
@@ -370,6 +381,7 @@ async function selectMachine(machine: MachineRow, destination: Destination, appr
       scopeMatches(scope, latest.runtime_id, latestRow);
     if (!currentScope) transport.suspend();
     remote.value = { transport, label: matchingRow.label, workspace: destination.workspace };
+    monitor?.enableGraphLimitNotices();
     disconnected.value = !currentScope;
     finishPicker();
   } catch (error) {
@@ -648,6 +660,7 @@ watch([open, manageOpen, workspace, remote], () => {
   if (!remote.value) workspace.value?.setMachineOverview(open.value || manageOpen.value);
 }, { flush: 'post' });
 watch([operationRows, viewKey], pruneReturns);
+watch(viewKey, () => graphLimits.clear(), { flush: 'sync' });
 watch([phase, remote, workspace, localOperatorPane], async ([state, view, session, location]) => {
   if (state !== 'ready' || view || !session || !location) return;
   localOperatorPane.value = null;
@@ -663,6 +676,7 @@ onBeforeUnmount(() => {
   opening?.abort();
   remote.value?.transport.dispose();
   stopMonitor();
+  graphLimits.clear();
   operations.clear();
 });
 </script>
@@ -677,6 +691,9 @@ onBeforeUnmount(() => {
     :preview-operator="capturePreviewOperator"
     :preview-machine="remote?.transport.identity.machine_id"
     :controls-blocked="controlsBlocked"
+    :graph-limit-notices="graphLimitRows"
+    @graph-limit="receiveLocalGraphLimit"
+    @graph-limit-retired="connection => graphLimits.retire(connection)"
     @phase="workspacePhase"
     @machines="packet => { if (!remote) receiveMachines(packet); }"
     @machines-reset="() => { if (!remote && !switching) resetMachines(); }"

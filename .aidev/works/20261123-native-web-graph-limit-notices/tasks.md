@@ -4,7 +4,7 @@
       対象 `web/src/{graph-limit-notice,client}.ts`、 `web/tests/client.test.ts`、 `crates/server/src/runtime/ws.rs`。 [既存のClientとwire](research.md#a2-現在の通常管理接続と資格)。 `pnpm --dir web exec vitest run tests/client.test.ts`、 `pnpm --dir web typecheck`、 `cargo check --locked -p sodashitsu-server --lib`。
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2。現在の画面が所有する既存ClientとAppの通知モデルを結線する。Appで採用から4秒の最大3件、古い接続による誤消去の防止、グラフ開閉と消灯時刻の保持を実装する。通常画面とLocalGraph内に同じ読み上げ部品を使う。時計を使った4件の順序、消灯と接続世代の試験を作る。接続の所有は独立点検対象。
+- [x] T2。現在の画面が所有する既存ClientとAppの通知モデルを結線する。Appで採用から4秒の最大3件、古い接続による誤消去の防止、グラフ開閉と消灯時刻の保持を実装する。通常画面とLocalGraph内に同じ読み上げ部品を使う。時計を使った4件の順序、消灯と接続世代の試験を作る。接続の所有は独立点検対象。
       対象 `web/src/App.vue`、 `web/src/graph-limit-notice.ts`、 `web/src/components/{WorkspaceSession,LocalGraph,GraphLimitNotices}.vue`、 `web/tests/graph-limit-notice.test.ts`。 [固定TypeScriptの表示](research.md#a1-固定typescriptの通知)。 `pnpm --dir web exec vitest run tests/graph-limit-notice.test.ts` と `pnpm --dir web typecheck`。
       依存: T1
       AC: AC1, AC2, AC3

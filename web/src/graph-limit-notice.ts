@@ -38,3 +38,59 @@ export function graphLimitSubscription(value: unknown): UUID | null {
     return null;
   }
 }
+
+const NOTICE_LIFETIME_MS = 4000;
+const VISIBLE_NOTICES = 3;
+
+export interface GraphLimitNoticeRow extends GraphLimitNotice {
+  readonly id: number;
+}
+
+export class GraphLimitDisplay {
+  private owner: UUID | null = null;
+  private next = 0;
+  private readonly entries = new Map<number, { row: GraphLimitNoticeRow; timer: ReturnType<typeof setTimeout> }>();
+
+  constructor(private readonly changed: (rows: readonly GraphLimitNoticeRow[]) => void) {}
+
+  receive(connection: UUID, notice: GraphLimitNotice): void {
+    if (this.owner !== connection) {
+      this.clear();
+      this.owner = connection;
+    }
+    if (this.entries.size === VISIBLE_NOTICES) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.remove(oldest);
+    }
+    const id = ++this.next;
+    const timer = setTimeout(() => {
+      this.remove(id);
+      this.publish();
+    }, NOTICE_LIFETIME_MS);
+    this.entries.set(id, { row: { ...notice, id }, timer });
+    this.publish();
+  }
+
+  retire(connection: UUID): void {
+    if (this.owner === connection) this.clear();
+  }
+
+  clear(): void {
+    this.owner = null;
+    if (!this.entries.size) return;
+    for (const { timer } of this.entries.values()) clearTimeout(timer);
+    this.entries.clear();
+    this.publish();
+  }
+
+  private remove(id: number): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.entries.delete(id);
+  }
+
+  private publish(): void {
+    this.changed(Array.from(this.entries.values(), entry => entry.row));
+  }
+}

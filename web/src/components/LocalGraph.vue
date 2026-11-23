@@ -2,6 +2,8 @@
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
 import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
 import GraphEdges from './GraphEdges.vue';
+import GraphLimitNotices from './GraphLimitNotices.vue';
+import type { GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphLocation, GraphPane, GraphWorkspace } from '../agent-graph';
 import type { GraphLinks } from '../graph-links';
 import type { GraphRun, GraphRunUpdate } from '../graph-history';
@@ -13,6 +15,7 @@ const props = defineProps<{
   checking: boolean;
   error: string;
   linkConnection: () => GraphLinkConnection;
+  limitNotices: readonly GraphLimitNoticeRow[];
 }>();
 const emit = defineEmits<{ refresh: []; close: []; select: [location: GraphLocation] }>();
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
@@ -178,6 +181,7 @@ onBeforeUnmount(() => {
         <button type="button" class="quiet" @click="requestClose">閉じる</button>
       </div>
     </header>
+    <GraphLimitNotices :rows="limitNotices" />
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
     <p v-else-if="!error && !workspaces.length" role="status">ペインがありません。</p>
