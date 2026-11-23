@@ -18,7 +18,7 @@ T1で既存の両版の観測アダプターに採取接続を加え、T2で操�
       対象: `tools/perf/linux_node_idle.py`、`tools/perf/linux_tab_idle.py`、`tools/perf/linux_direct_viewer.py` / Research A1–A3
       依存: なし
       AC: AC1, AC3
-- [ ] T2: 一件ずつ相関する構成取得の測定、構造の照合、固定manifestと比較を実装する。
+- [x] T2: 一件ずつ相関する構成取得の測定、構造の照合、固定manifestと比較を実装する。
       対象: `tools/perf/linux_paired_idle.py::run` と管理RPC採取器 / Research A1–A3
       依存: T1
       AC: AC1, AC2, AC3

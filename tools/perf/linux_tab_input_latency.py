@@ -38,13 +38,13 @@ def take_input_group(binary, settings, panes, count, *, observe, measure=measure
     return entry
 
 
-def compare_input(panes, reference, candidate, budgets):
+def compare_input(panes, reference, candidate, budgets, *, operation=OPERATION):
     baseline = reference["p95Ms"]
     observed = candidate["p95Ms"]
     limit = max(baseline * budgets["latencyRatio"], baseline + budgets["latencySlackMs"])
     return {
         "panes": panes,
-        "operation": OPERATION,
+        "operation": operation,
         "reference": {"p95Ms": baseline, "medianMs": reference["medianMs"]},
         "candidate": {"p95Ms": observed, "medianMs": candidate["medianMs"]},
         "p95LimitMs": limit,
