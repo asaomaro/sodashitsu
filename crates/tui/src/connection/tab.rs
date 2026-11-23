@@ -156,6 +156,15 @@ pub(crate) enum TabEvent {
     InputReply(Utf8Bytes),
 }
 
+impl TabEvent {
+    pub(crate) fn wire_bytes(&self) -> usize {
+        match self {
+            Self::Frame(_, text) | Self::InputReply(text) => text.len(),
+            Self::Subscribed | Self::Confirmed(_) => 0,
+        }
+    }
+}
+
 struct Subscription {
     target: Target,
     subscribed: bool,

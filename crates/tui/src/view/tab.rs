@@ -20,7 +20,7 @@ use crate::{
 };
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     future::{Future, pending},
     ops::AsyncFnOnce,
     time::Duration,
@@ -33,6 +33,8 @@ use uuid::Uuid;
 
 const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
 const WORKSPACE_CHOICE_TIME: Duration = Duration::from_secs(3);
+const WORKSPACE_QUEUED_EVENTS: usize = 512;
+const WORKSPACE_QUEUED_BYTES: usize = 16 * crate::projection::FRAME_BYTES;
 
 pub(super) async fn run(
     terminal: &Terminal,
@@ -55,7 +57,8 @@ pub(super) async fn run(
         panes,
         boxes: Vec::new(),
         active,
-        queued: None,
+        queued: VecDeque::new(),
+        picker_restore_by: None,
         clipboard: None,
         presenting: false,
         focus_after_draw: None,
@@ -105,7 +108,8 @@ struct Viewer<'a> {
     panes: HashMap<Uuid, Pane>,
     boxes: Vec<PaneBox>,
     active: Option<Uuid>,
-    queued: Option<TabEvent>,
+    queued: VecDeque<TabEvent>,
+    picker_restore_by: Option<Instant>,
     clipboard: Option<ClipboardUpload>,
     presenting: bool,
     focus_after_draw: Option<Uuid>,
@@ -238,7 +242,8 @@ impl Viewer<'_> {
 
     fn can_reconnect(&self) -> bool {
         self.signals.restore_by.is_none()
-            && self.queued.is_none()
+            && self.queued.is_empty()
+            && self.picker_restore_by.is_none()
             && !self.presenting
             && self.clipboard.is_none()
             && self.signals.cycle.is_none()
@@ -316,6 +321,9 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
+            if self.picker_restore_by.is_some() {
+                self.resume_input()?;
+            }
             if self.signals.reply_by().is_none()
                 && self
                     .signals
@@ -348,6 +356,7 @@ impl Viewer<'_> {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
                 _ = expiry(self.signals.restore_by) => return Err(Error::ProjectionTimeout),
+                _ = expiry(self.picker_restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, input, prefer_socket) => {
                     Event::Outer(outer?)
@@ -356,7 +365,7 @@ impl Viewer<'_> {
                 _ = self.signals.resize.recv() => Event::Resize,
                 _ = heartbeat.tick() => Event::Keepalive,
                 event = async {
-                    match self.queued.take() {
+                    match self.queued.pop_front() {
                         Some(event) => Ok(event),
                         None => self.connection.receive().await,
                     }
@@ -589,6 +598,7 @@ impl Viewer<'_> {
     }
 
     async fn pick_workspace(&mut self) -> Result<Option<Exit>, Error> {
+        self.picker_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         self.suspend_for_switch().await;
         let endpoint = self.endpoint;
         let current = self.connection.selection.scope.workspace;
@@ -626,19 +636,28 @@ impl Viewer<'_> {
                 .map_err(|_| Error::TerminalIo)?,
         );
         let deadline = Instant::now() + WORKSPACE_CHOICE_TIME;
+        let mut queued_bytes = self.queued.iter().map(TabEvent::wire_bytes).sum::<usize>();
         let selected = loop {
             tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Some(Exit::Signal)),
                 _ = self.signals.resize.recv() => break None,
                 _ = sleep_until(deadline) => break None,
+                event = self.connection.receive() => {
+                    // Keep reading revocation and scope changes while paint is suspended.
+                    let event = event?;
+                    queued_bytes += event.wire_bytes();
+                    if self.queued.len() == WORKSPACE_QUEUED_EVENTS
+                        || queued_bytes > WORKSPACE_QUEUED_BYTES
+                    {
+                        return Err(connection::Error::Protocol.into());
+                    }
+                    self.queued.push_back(event);
+                }
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
                     if let Some(exit) = self.signals.handle_outer(outer?) {
                         return Ok(Some(exit));
                     }
-                }
-                event = self.connection.receive(), if self.queued.is_none() => {
-                    self.queued = Some(event?);
                 }
             }
             match self.signals.workspace_key.take() {
@@ -700,7 +719,8 @@ impl Viewer<'_> {
                     .then_some(connection.initial_focus);
                 self.focus_after_draw = Some(connection.initial_focus);
                 self.connection = connection;
-                self.queued = None;
+                self.queued.clear();
+                self.picker_restore_by = None;
                 self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
                 let exit = self.redraw().await?;
                 if exit.is_none() {
@@ -735,6 +755,12 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
+        if self.picker_restore_by.is_some() {
+            if !self.queued.is_empty() || self.panes.values().any(|p| p.projection.has_pending()) {
+                return Ok(());
+            }
+            self.picker_restore_by = None;
+        }
         if self.signals.cycle.is_some()
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
@@ -915,8 +941,8 @@ impl Viewer<'_> {
                     tokio::pin!(save);
                     tokio::select! {
                         biased;
-                        event = self.connection.receive(), if self.queued.is_none() => {
-                            self.queued = Some(event?);
+                        event = self.connection.receive(), if self.queued.is_empty() => {
+                            self.queued.push_back(event?);
                             save.await.map_err(Error::from)
                         }
                         result = &mut save => result.map_err(Error::from),
@@ -949,8 +975,8 @@ impl Viewer<'_> {
             tokio::pin!(write);
             tokio::select! {
                 biased;
-                event = self.connection.receive(), if self.queued.is_none() => {
-                    self.queued = Some(event?);
+                event = self.connection.receive(), if self.queued.is_empty() => {
+                    self.queued.push_back(event?);
                     write.await
                 }
                 result = &mut write => result,

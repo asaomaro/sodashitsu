@@ -8,10 +8,11 @@ import tempfile
 import termios
 import uuid
 
+from native_ws import WebSocket
 from smoke_terminal_default_launch import leave, outer, pane_run
 from smoke_terminal_tab import INNER
 from smoke_terminal_tab_navigation import blocked_output, document, received, started, wait_tty_input_drained
-from smoke_terminal_viewer import RESTORE, fixture, login, resize, screen
+from smoke_terminal_viewer import RESTORE, fixture, login, query_session, resize, screen
 
 PICK = b"\x02u"
 MENU = b"Choose workspace"
@@ -154,15 +155,32 @@ def main(soda):
                 os.write(terminal.fd, b"\n")
                 start = started(terminal, b"CHARLIE")
                 end = open_picker(terminal, ["日本の作業"])
-                server.terminate()
+                observer = WebSocket(url, query_session(cookie))
                 try:
-                    restored = terminal.until(RESTORE, end)
+                    observer.subscribe(charlie[2], runs["charlie"])
+                    observer.input(charlie[2], runs["charlie"], b"u")
+                    while "UPDie" not in observer.text():
+                        observer.event()
+                    os.write(terminal.fd, b"\x1b")
+                    terminal.until(b"UPDie", end)
+                    assert received(charlie[3]) == b"u"
+                    print("ok cancelling the chooser painted the pending update in the original run", flush=True)
+
+                    end = open_picker(terminal, ["日本の作業"])
+                    observer.input(charlie[2], runs["charlie"], b"z")
+                    while "POSTie" not in observer.text():
+                        observer.event()
+                    server.terminate()
+                finally:
+                    observer.socket.close()
+                try:
+                    restored = terminal.until(RESTORE, end, forbidden=b"POSTie", timeout=1.5)
                 except AssertionError as error:
-                    raise AssertionError(f"shutdown suffix {bytes(terminal.data[end:])!r}") from error
+                    raise AssertionError(f"shutdown after a terminal update, suffix {bytes(terminal.data[end:])!r}") from error
                 terminal.until(b"VIEWER_STATUS_", restored)
                 assert restored > start and termios.tcgetattr(terminal.fd) == attrs
-                assert received(charlie[3]) == b"" and server.wait(timeout=12) == 0
-            print("ok shutdown while the chooser was open restored the outer TTY without forwarding", flush=True)
+                assert received(charlie[3]) == b"uz" and server.wait(timeout=12) == 0
+            print("ok shutdown after a terminal update in the chooser promptly restored the outer TTY", flush=True)
 
 
 if __name__ == "__main__":
