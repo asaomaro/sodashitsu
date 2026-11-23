@@ -1,6 +1,6 @@
 # タスク · Linux端末版でペインを右・下へ分割する
 
-- [ ] T1 · 分割前の表示確認と分割後の実行確認を私有HTTPへ結線する。
+- [x] T1 · 分割前の表示確認と分割後の実行確認を私有HTTPへ結線する。
       対象: `crates/protocol/src/local_tui.rs`、`crates/server/src/runtime` と既存の私有TUI試験。
       依存: なし
       AC: AC1, AC2, AC3

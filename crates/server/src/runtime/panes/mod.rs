@@ -148,6 +148,14 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use work_binding::BindingScope;
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(super) enum TerminalTabEdit {
+    Focus,
+    ToggleZoom,
+    Split(sodashitsu_domain::Direction),
+}
+
 pub(super) enum Operation {
     Create {
         cwd: String,
@@ -159,9 +167,11 @@ pub(super) enum Operation {
         shell: String,
     },
     #[cfg(target_os = "linux")]
-    FocusTerminalTab(sodashitsu_protocol::local_tui::TabFocus, ConnectionGrant),
-    #[cfg(target_os = "linux")]
-    ZoomTerminalTab(sodashitsu_protocol::local_tui::TabFocus, ConnectionGrant),
+    EditTerminalTab(
+        TerminalTabEdit,
+        sodashitsu_protocol::local_tui::TabFocus,
+        ConnectionGrant,
+    ),
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
     App(crate::runtime::apps::control::AppJob),

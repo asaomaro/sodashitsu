@@ -274,6 +274,20 @@ impl Drop for Guard {
         }
     }
 }
+#[cfg(target_os = "linux")]
+fn terminal_ids(tab: &sodashitsu_domain::Tab) -> impl Iterator<Item = Uuid> + '_ {
+    tab.panes
+        .iter()
+        .filter(|pane| pane.content.terminal().is_some())
+        .map(|pane| pane.id)
+}
+
+#[cfg(target_os = "linux")]
+fn terminal_tab_digest(tab: &sodashitsu_domain::Tab) -> Result<[u8; 32]> {
+    sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, terminal_ids(tab))
+        .map_err(|_| Error::Internal)
+}
+
 impl State {
     pub fn new(
         source: Source,
@@ -645,8 +659,11 @@ impl State {
         &mut self,
         focus: sodashitsu_protocol::local_tui::TabFocus,
         grant: super::super::lifecycle::ConnectionGrant,
-        toggle_zoom: bool,
+        action: super::TerminalTabEdit,
     ) -> Result<Value> {
+        use super::TerminalTabEdit;
+        use sodashitsu_domain::Edit;
+
         grant.check()?;
         let expected: BTreeMap<_, _> = focus
             .runs
@@ -655,36 +672,34 @@ impl State {
             .collect();
         if expected.len() != focus.runs.len()
             || expected.len() > sodashitsu_domain::MAX_PANES
-            || ((toggle_zoom || !expected.is_empty()) && !expected.contains_key(&focus.pane_id))
+            || ((!matches!(action, TerminalTabEdit::Focus) || !expected.is_empty())
+                && !expected.contains_key(&focus.pane_id))
         {
             return Err(Error::InvalidInput);
         }
         let document = self.current()?;
-        let tab = document
+        let workspace = document
             .snapshot()
             .workspaces
             .iter()
             .find(|workspace| workspace.id == focus.workspace_id)
-            .and_then(|workspace| workspace.tabs.iter().find(|tab| tab.id == focus.tab_id))
+            .ok_or(Error::Conflict)?;
+        let tab = workspace
+            .tabs
+            .iter()
+            .find(|tab| tab.id == focus.tab_id)
             .ok_or(Error::Conflict)?;
         if expected.is_empty() && focus.pane_id != tab.zoomed_pane_id.unwrap_or(tab.focused_pane_id)
         {
             return Err(Error::Conflict);
         }
-        let terminals = || {
-            tab.panes
-                .iter()
-                .filter(|pane| pane.content.terminal().is_some())
-                .map(|pane| pane.id)
-        };
-        let current_digest =
-            sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, terminals())
-                .map_err(|_| Error::Internal)?;
-        if current_digest != focus.layout_digest {
+        if terminal_tab_digest(tab)? != focus.layout_digest {
             return Err(Error::Conflict);
         }
         let mut observed = BTreeMap::new();
-        for pane in terminals().filter(|pane| tab.zoomed_pane_id.is_none_or(|zoom| zoom == *pane)) {
+        for pane in
+            terminal_ids(tab).filter(|pane| tab.zoomed_pane_id.is_none_or(|zoom| zoom == *pane))
+        {
             let slot = self.slots.get_mut(&pane).ok_or(Error::Internal)?;
             slot.refresh().await?;
             if let Some(run) = slot.run_id.filter(|&run| slot.active_run(run)) {
@@ -694,18 +709,71 @@ impl State {
         if observed != expected {
             return Err(Error::Conflict);
         }
-        let edit = if toggle_zoom {
-            sodashitsu_domain::Edit::ZoomPane {
+        let edit = match action {
+            TerminalTabEdit::Focus => Edit::FocusPane {
+                pane_id: focus.pane_id,
+            },
+            TerminalTabEdit::ToggleZoom => Edit::ZoomPane {
                 pane_id: focus.pane_id,
                 enabled: tab.zoomed_pane_id != Some(focus.pane_id),
-            }
-        } else {
-            sodashitsu_domain::Edit::FocusPane {
-                pane_id: focus.pane_id,
+            },
+            TerminalTabEdit::Split(direction) => {
+                let (cwd, shell) = tab
+                    .panes
+                    .iter()
+                    .find(|pane| pane.id == focus.pane_id)
+                    .and_then(|pane| pane.content.terminal())
+                    .ok_or(Error::Conflict)?;
+                Edit::SplitPane {
+                    pane_id: focus.pane_id,
+                    direction,
+                    ratio: 0.5,
+                    cwd: workspace.project_dir.as_deref().unwrap_or(cwd).to_owned(),
+                    shell: shell.to_owned(),
+                }
             }
         };
         grant.check()?;
-        self.edit(edit).await
+        let result = self.edit(edit).await?;
+        if matches!(action, TerminalTabEdit::Split(_)) {
+            let pane = result
+                .get("pane_id")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse().ok())
+                .ok_or(Error::Internal)?;
+            let response = self.split_terminal_result(focus.workspace_id, focus.tab_id, pane)?;
+            grant.check()?;
+            Ok(response)
+        } else {
+            Ok(result)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn split_terminal_result(&self, workspace: Uuid, tab: Uuid, pane: Uuid) -> Result<Value> {
+        use sodashitsu_protocol::local_tui::{DisplayedRun, TabSplit};
+
+        let document = self.current()?;
+        let tab = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|item| item.id == workspace)
+            .and_then(|workspace| workspace.tabs.iter().find(|item| item.id == tab))
+            .ok_or(Error::Internal)?;
+        let slot = self.slots.get(&pane).ok_or(Error::Internal)?;
+        let run = slot
+            .run_id
+            .filter(|&run| slot.active_run(run))
+            .ok_or(Error::Conflict)?;
+        serde_json::to_value(TabSplit {
+            layout_digest: terminal_tab_digest(tab)?,
+            selected: DisplayedRun {
+                pane_id: pane,
+                run_id: run,
+            },
+        })
+        .map_err(|_| Error::Internal)
     }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
@@ -734,12 +802,8 @@ impl State {
                 self.initial_terminal_tab(cwd, shell).await
             }
             #[cfg(target_os = "linux")]
-            Operation::FocusTerminalTab(focus, grant) => {
-                self.edit_displayed_terminal_tab(focus, grant, false).await
-            }
-            #[cfg(target_os = "linux")]
-            Operation::ZoomTerminalTab(focus, grant) => {
-                self.edit_displayed_terminal_tab(focus, grant, true).await
+            Operation::EditTerminalTab(action, focus, grant) => {
+                self.edit_displayed_terminal_tab(focus, grant, action).await
             }
             Operation::Remove(id) => {
                 let expected = self.current()?;

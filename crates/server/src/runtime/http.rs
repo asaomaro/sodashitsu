@@ -560,13 +560,7 @@ async fn focus_terminal_tab(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    edit_displayed_terminal_tab(
-        &shared,
-        headers,
-        body,
-        super::panes::Operation::FocusTerminalTab,
-    )
-    .await
+    edit_displayed_terminal_tab(&shared, headers, body, super::panes::TerminalTabEdit::Focus).await
 }
 #[cfg(target_os = "linux")]
 async fn zoom_terminal_tab(
@@ -578,7 +572,22 @@ async fn zoom_terminal_tab(
         &shared,
         headers,
         body,
-        super::panes::Operation::ZoomTerminalTab,
+        super::panes::TerminalTabEdit::ToggleZoom,
+    )
+    .await
+}
+#[cfg(target_os = "linux")]
+async fn split_terminal_tab(
+    State(shared): State<Arc<Shared>>,
+    Path(direction): Path<sodashitsu_domain::Direction>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    edit_displayed_terminal_tab(
+        &shared,
+        headers,
+        body,
+        super::panes::TerminalTabEdit::Split(direction),
     )
     .await
 }
@@ -587,10 +596,7 @@ async fn edit_displayed_terminal_tab(
     shared: &Shared,
     headers: HeaderMap,
     body: Bytes,
-    edit: impl FnOnce(
-        sodashitsu_protocol::local_tui::TabFocus,
-        super::lifecycle::ConnectionGrant,
-    ) -> super::panes::Operation,
+    edit: super::panes::TerminalTabEdit,
 ) -> Response {
     let operation = (|| -> super::Result<_> {
         let secret = session(&headers, shared).ok_or(super::Error::Unauthorized)?;
@@ -604,7 +610,10 @@ async fn edit_displayed_terminal_tab(
         }
         let focus = serde_json::from_slice::<sodashitsu_protocol::local_tui::TabFocus>(&body)
             .map_err(|_| super::Error::InvalidInput)?;
-        Ok((secret, edit(focus, grant)))
+        Ok((
+            secret,
+            super::panes::Operation::EditTerminalTab(edit, focus, grant),
+        ))
     })();
     match operation {
         Ok((secret, operation)) => match shared.panes.call(secret, operation).await {
@@ -894,6 +903,13 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
             .route(
                 sodashitsu_protocol::local_tui::ZOOM_TAB_PATH,
                 post(zoom_terminal_tab),
+            )
+            .route(
+                &format!(
+                    "{}/{{direction}}",
+                    sodashitsu_protocol::local_tui::SPLIT_TAB_PATH
+                ),
+                post(split_terminal_tab),
             ),
         shared,
     )

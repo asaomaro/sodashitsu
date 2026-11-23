@@ -6,7 +6,8 @@ use crate::{
     },
 };
 use sodashitsu_protocol::local_tui::{
-    BOOTSTRAP_HEADER_BYTES, DisplayedRun, FOCUS_TAB_PATH, TabFocus, ZOOM_TAB_PATH,
+    BOOTSTRAP_HEADER_BYTES, DisplayedRun, FOCUS_TAB_PATH, SPLIT_TAB_PATH, TabFocus, TabSplit,
+    ZOOM_TAB_PATH,
 };
 use tokio_tungstenite::{
     WebSocketStream,
@@ -238,7 +239,7 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
     use futures_util::StreamExt;
     use sodashitsu_domain::{Direction, Edit, Layout, terminal_layout_digest};
 
-    let fixture = AgentHttpFixture::new().await;
+    let fixture = AgentHttpFixture::with_nested_project().await;
     let scope = scope(&fixture).await;
     let session = attach(fixture.config.state_dir.clone()).await.unwrap();
     let address = fixture.server.address();
@@ -321,7 +322,9 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
             response.starts_with(expected),
             "unexpected terminal tab edit response for {path}"
         );
+        response
     };
+    let split_down = format!("{SPLIT_TAB_PATH}/down");
     let Layout::Split { id: split_id, .. } = tab.layout else {
         panic!("fixture is missing its split");
     };
@@ -333,6 +336,7 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
     let resized = snapshot();
     assert_ne!(resized.snapshot().workspaces[0].tabs[0].layout, tab.layout);
     submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 409").await;
+    submit(&split_down, &focus, b"HTTP/1.1 409").await;
     assert_eq!(
         snapshot().snapshot().workspaces[0].tabs[0],
         resized.snapshot().workspaces[0].tabs[0]
@@ -349,7 +353,7 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
         enabled: true,
     })
     .await;
-    for path in [FOCUS_TAB_PATH, ZOOM_TAB_PATH] {
+    for path in [FOCUS_TAB_PATH, ZOOM_TAB_PATH, &split_down] {
         submit(path, &focus, b"HTTP/1.1 409").await;
     }
     assert_eq!(
@@ -388,7 +392,7 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
         .await
         .unwrap();
     apply(Edit::FocusPane { pane_id: sibling }).await;
-    for path in [FOCUS_TAB_PATH, ZOOM_TAB_PATH] {
+    for path in [FOCUS_TAB_PATH, ZOOM_TAB_PATH, &split_down] {
         submit(path, &focus, b"HTTP/1.1 409").await;
     }
     assert_eq!(
@@ -404,6 +408,8 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
         .unwrap();
     focus.runs[1].run_id = status["run_id"].as_str().unwrap().parse().unwrap();
     assert_ne!(focus.runs[1].run_id, sibling_run);
+    let original_runs = focus.runs.clone();
+    let original_digest = focus.layout_digest;
     submit(FOCUS_TAB_PATH, &focus, b"HTTP/1.1 200").await;
     assert_eq!(
         snapshot().snapshot().focus.as_ref().unwrap().pane_id,
@@ -427,6 +433,56 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
     );
     focus.runs.clear();
     submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 400").await;
+    submit(&split_down, &focus, b"HTTP/1.1 400").await;
+
+    focus.runs = original_runs;
+    focus.layout_digest = original_digest;
+    focus.pane_id = sibling;
+    let project = fixture.root.join("project");
+    let moved = fixture.root.join("project-moved");
+    std::fs::rename(&project, &moved).unwrap();
+    submit(&split_down, &focus, b"HTTP/1.1 503").await;
+    std::fs::rename(&moved, &project).unwrap();
+    assert_eq!(snapshot().snapshot(), released.snapshot());
+
+    let response = submit(&split_down, &focus, b"HTTP/1.1 200").await;
+    let headers = response
+        .windows(4)
+        .position(|part| part == b"\r\n\r\n")
+        .unwrap();
+    let split: TabSplit = serde_json::from_slice(&response[headers + 4..]).unwrap();
+    let current = snapshot();
+    let tab = &current.snapshot().workspaces[0].tabs[0];
+    assert_eq!(tab.panes.len(), 3);
+    assert_eq!(tab.focused_pane_id, split.selected.pane_id);
+    let pane = tab
+        .panes
+        .iter()
+        .find(|pane| pane.id == split.selected.pane_id)
+        .unwrap();
+    assert_eq!(
+        pane.content.terminal(),
+        Some((project.to_str().unwrap(), "/bin/cat"))
+    );
+    assert_eq!(
+        split.layout_digest,
+        terminal_layout_digest(
+            &tab.layout,
+            tab.zoomed_pane_id,
+            [fixture.pane, sibling, split.selected.pane_id]
+        )
+        .unwrap()
+    );
+    for target in focus.runs.iter().chain(std::iter::once(&split.selected)) {
+        let status = panes
+            .call(
+                session.credential.clone(),
+                panes::Operation::Status(target.pane_id),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status["run_id"], target.run_id.to_string());
+    }
     drop(socket);
     drop(session);
     fixture.finish().await;

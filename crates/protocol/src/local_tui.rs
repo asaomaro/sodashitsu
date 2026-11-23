@@ -11,6 +11,7 @@ pub const ACCEPTED: u8 = 1;
 pub const INITIAL_TAB_PATH: &str = "/api/v1/terminal/initial-tab";
 pub const FOCUS_TAB_PATH: &str = "/api/v1/terminal/focus-tab";
 pub const ZOOM_TAB_PATH: &str = "/api/v1/terminal/zoom-tab";
+pub const SPLIT_TAB_PATH: &str = "/api/v1/terminal/split-tab";
 
 #[cfg(feature = "json")]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -29,6 +30,14 @@ pub struct TabFocus {
 pub struct DisplayedRun {
     pub pane_id: Uuid,
     pub run_id: Uuid,
+}
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TabSplit {
+    pub layout_digest: [u8; 32],
+    pub selected: DisplayedRun,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
