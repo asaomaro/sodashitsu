@@ -102,12 +102,12 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T6 | 2 | 0 | 0 | 0 | 2 |
 | T7 | 16 | 0 | 0 | 1 | 17 |
 | T8 | 16 | 2 | 0 | 2 | 20 |
-| T9 | 0 | 3 | 0 | 1 | 4 |
+| T9 | 0 | 4 | 0 | 0 | 4 |
 | T10 | 0 | 3 | 0 | 1 | 4 |
 | T13 | 0 | 3 | 0 | 1 | 4 |
 | T11 | 0 | 3 | 0 | 0 | 3 |
 | T12 | 0 | 0 | 0 | 2 | 2 |
-| 合計 | 45 | 14 | 0 | 8 | 67 |
+| 合計 | 45 | 15 | 0 | 7 | 67 |
 
 新しい受け入れや差し戻しを親計画に記録するときは、該当行の状態、根拠、残る検証と集計も更新する。実装や検証の手順と判定はリンク先のaidev workに置く。
 
@@ -208,7 +208,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T9.01 | soda/sodactlの起動・認証と実装済み機能のCLI | 部分受入 | Linuxの引数なしの `soda` と `--state-dir ABS` からの起動・認証を受入。対応コマンド全体、JSON結果・終了コード・手順を照合する。 [検証1](../20261115-native-server-startup/test-result.md) [検証2](../20261118-native-pane-invocation/test-result.md) [検証3](../20261119-native-pane-questions/test-result.md) [検証4](../20261120-native-machine-operator-project-exec-a/test-result.md) [手元の状態から接続](../20261123-native-tui-local-attach/test-result.md) [引数なし起動](../20261123-native-tui-default-launch/test-result.md) |
 | T9.02 | スタンドアロンTUIの端末描画・キー・IME・ペイン操作・再接続 | 部分受入 | Linuxの閲覧用 `soda tui` で認証済みの現在のローカルペインを描画する経路を受入。内外の実PTYで、投影の確定と描画後のACK、期限・切断での未確定の抑止、端末の復元、同じ実行の継続を確認した。Linuxの操作用 `soda tui --input` で通常キー、確定UTF-8、1件8KiB以内のテキスト貼り付けを受入。入力は初回描画とACK後のペイン・runに束縛し、失効・期限・実行交代で遅れた入力が次の実行へ入らないことを実PTYで確認した。同じタブの実行中ペインを前後に巡回し、表示完了前の切替競合では元の同じrunに復帰する経路を受入。Linuxでアイドル時の管理WS切断後に同じタブとrunへ再接続する経路を受入。Linux X11のGTK VTEとFcitx5/Mozcで日本語IME入力を受入。Linuxの閲覧用 `--tab` で一つの管理WSを使う1・9・32ペインの同時表示を受入。`--input --tab` で、同じ画面に全ペインを置いたまま選択したrunへの入力と前後切替、応答保留・失効・切断・run交代での破棄と復元を受入。Linuxの複数表示で選択先のカーソルを表示し、別枠の更新、切替、外側のサイズ変更、外側モード不明時の反転と端末復元を受入。Linuxの複数表示も切断後に同じ配置と全runへ再接続し、全枠の新規確認・描画・ACKまで入力を保留する経路を受入。LinuxのmodifyOtherKeysと基本CSI uから通常VT、同じペインの操作・切替・画像貼り付けへ復帰する経路を実XTermで受入。稼働中の同一ユーザーのRustサーバーに絶対state dirからUnixソケットで接続する経路を受入。Linuxの引数なし起動で、最初のタブ作成、共有する実行への再接続、保存したタブの復元を受入。Linuxの通常TUIで同じワークスペースのタブを前後と番号で移動する経路を受入。Linuxの通常TUIで、番号付き一覧から別ワークスペースのアクティブタブを開く経路を受入。 Linuxの通常TUIで、選択ペインの拡大・復帰を受入。 右・下への分割と新しい実行への移動を受入。 上下左右の稼働ペイン選択とフォーカス保存を受入。ほかのIME環境と端末拡張、ワークスペース・タブ・ペインの編集、他OSが残る。 [端末表示](../20261122-native-tui-terminal-view/test-result.md) [キーと貼り付け](../20261122-native-tui-terminal-input/test-result.md) [ペイン巡回](../20261122-native-tui-pane-cycle/test-result.md) [再接続](../20261122-native-tui-reconnect/test-result.md) [日本語IME](../20261122-native-tui-japanese-ime/test-result.md) [複数ペイン表示](../20261122-native-tui-tab-view/test-result.md) [複数ペイン入力](../20261122-native-tui-tab-input/test-result.md) [選択カーソル](../20261123-native-tui-tab-cursor/test-result.md) [複数表示の再接続](../20261123-native-tui-tab-reconnect/test-result.md) [拡張形式のキー](../20261123-native-tui-extended-keys/test-result.md) [手元の状態から接続](../20261123-native-tui-local-attach/test-result.md) [引数なし起動](../20261123-native-tui-default-launch/test-result.md) [同じ作業先のタブ移動](../20261123-native-tui-tab-navigation/test-result.md) [ワークスペース選択](../20261123-native-tui-workspace-navigation/test-result.md) [ペイン拡大・復帰](../20261123-native-tui-zoom/test-result.md) [ペイン分割](../20261123-native-tui-pane-split/test-result.md) [方向移動](../20261123-native-tui-direction-focus/test-result.md) |
 | T9.03 | TUIの画像・ファイル・クリップボード・質問・通知 | 部分受入 | ローカルLinux X11のCtrl+Vで4形式のクリップボード画像を同じ実行に保存し、パスを入力順どおりに貼り付ける経路を受入。X11選択領域と保存物の実バイト、実PTY、ブラケットペースト、上限、期限での子の回収、ペイン切替・再起動・ログアウトでの保留破棄を確認した。Waylandのローカル画像取得も受入。隔離Swayと実PTYで4形式、既存のX11、実行境界を確認した。Linuxの複数表示でも実X11と単一座席WaylandのPNGを選択したrunへ渡し、入力順、切替と終了時の子回収、保留した応答の破棄を確認した。Linuxの通常TUIで現在の作業先の入力待ち件数を受入。単純選択に対応する画面への配信と、Linuxの通常TUIで発信元・長文の表示、回答と取消を受入。背後の更新中も同じ管理接続を使い、閉じた後に元のrunの最新描画を確認した。Linuxの通常TUIで現在の待機一覧と対象runへの移動を受入。ほかのWaylandコンポジター、他OS、ファイル、画像表示、端末での追加質問形式と通知履歴が残る。通常TUIの先送り・対応済みの共有は受入。 [TUI共有判断](../20261123-native-tui-waiting-decisions/test-result.md) [TUI待機一覧](../20261123-native-tui-waiting-list/test-result.md) [TUI質問](../20261123-native-tui-single-questions/test-result.md) [質問の配信](../20261123-native-question-screen-capability/test-result.md) [TUI待機件数](../20261123-native-tui-waiting-notices/test-result.md) [X11](../20261122-native-tui-clipboard-x11/test-result.md) [Wayland](../20261122-native-tui-clipboard-wayland/test-result.md) [複数表示](../20261123-native-tui-tab-clipboard/test-result.md) |
-| T9.04 | 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI | 未受入 | T7/T8の確定経路を結線し、操作一覧と正常・拒否時の結果を検証する。 |
+| T9.04 | 作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI | 部分受入 | 通常管理CLIの担当・利用状況・サブエージェントを現在のrunで取得し、実PTY・認証失効・run交代・終了コードを確認した。他の通常管理操作、機器選択、TUIの機能が残る。 [検証](../20261123-native-cli-agent-reads/test-result.md) |
 
 ### T10
 
@@ -526,3 +526,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T8.17・T9.03のLinux通常TUIの共有通知判断を受け入れた。** 実TTYと別の認証済みWSで同じ待機の先送り・対応済みを双方向に確認した。結果不明の切断後の再送なし、通常入力の復元、サーバー再起動後の保存、横断点検と独立最終レビューの残指摘0件。全体は45/67項目（67.2%）、部分受入14項目。 [検証](../20261123-native-tui-waiting-decisions/test-result.md)
 
 **T8.17・T10.01のGTKからの共有通知判断を受け入れた。** 実GTKと実Chromiumで双方向に先送り・対応済みを反映し、応答を失った切断で再送せず、現行の端末を独立したWebKitで開くことを確認した。失敗対照、横断点検、独立最終レビューの残指摘0件。全体は45/67項目（67.2%）、部分受入14項目。 [検証](../20261123-native-desktop-waiting-actions/test-result.md)
+
+**T9.04の通常管理CLIによるエージェント読取りを受け入れた。** 固定候補 `038b1632` で実PTYから担当・利用量・サブエージェントを取得し、現行HTTPと結果を照合した。認証失効とrun交代の終了コードと空の標準出力も確認した。独立最終レビューの残指摘0件。全体は45/67項目（67.2%）、部分受入15項目、未着手7項目。 [検証](../20261123-native-cli-agent-reads/test-result.md)
