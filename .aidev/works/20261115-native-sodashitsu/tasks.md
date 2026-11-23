@@ -171,7 +171,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 受入済 | [検証](../20261120-native-machine-operator-project-skill-mcp/test-result.md) |
 | T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 受入済 | 両SDKの4実PTYと実OpenSSHで共有・版競合・領域差し替え・返信喪失・失効を確認した。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md) |
 | T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 受入済 | 両SDKで両エンジンの初回指示と追加指示が実モデル経路へ届いた。Claude Codeの長時間待機とCodexの公式Stopの後、同じ会話への一回だけの配送を確認した。 [検証](../20261120-native-machine-operator-codex-stop/test-result.md) |
-| T7.14 | 拡張と専用デスクトップの接続 | 未受入 | 表示・通知等をT10の実デスクトップに結線し、認可・切断・終了を確認する。 |
+| T7.14 | 拡張と専用デスクトップの接続 | 部分受入 | Linuxの実Wry/WebKitGTKでRust製とNode.js上のJS製拡張の承認、表示・操作、無効化、旧操作と画面の失効、別セッションを維持した窓の終了と再ログインを受入。会話からの拡張専用の操作と通知、他OSが残る。 [検証](../20261123-native-desktop-extension-webview/test-result.md) |
 | T7.15 | プラグインアプリの画面・操作とplugin CLI | 受入済 | T8のpluginCLIに対応。操作の一覧・実行・結果照会まで。[検証](../20261116-native-plugin-applications/test-result.md) |
 | T7.16 | 拡張の成果物登録・取得とVue導線 | 受入済 | [検証](../20261117-native-extension-artifacts/test-result.md) |
 | T7.17 | 拡張タスクの登録・保存・起動とVue導線 | 受入済 | [検証](../20261117-native-extension-tasks/test-result.md) |
@@ -544,3 +544,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T13.01のローカル任意ファイル受信を受け入れた。** 固定配布版と実PTYでSHA-256・空・256MiB・21秒の低速送信と正常停止を確認した。実HTTPと永続化、既存画像、隔離起動と独立最終レビューが通過した。全体は45/67項目（67.2%）、部分受入17項目。 [検証](../20261123-native-local-drop-file-ingress/test-result.md)
 
 **T13.01のローカルVueでのファイルドロップを受け入れた。** 配布Vueの一般端末とエージェント端末で実ファイル・順序・キーモードを確認した。独立最終レビュー、Vue611件、実Chromium17件、選択中のフォーカスを失う負対照を通過した。全体は45/67項目（67.2%）、部分受入17項目。 [検証](../20261123-native-local-web-file-drop/test-result.md)
+
+**T7.14のLinux操舵室WebViewで拡張メインアプリを受け入れた。** RustとNode.js上のJSの両方を実プロジェクト承認で起動し、実GUI、旧操作の404と新run、窓の２プロセスと接続の回収、別セッションの実PTYを確認した。固定の起動確認3本と独立最終レビューが通過した。全体は45/67項目（67.2%）、部分受入18項目。 [検証](../20261123-native-desktop-extension-webview/test-result.md)
