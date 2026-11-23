@@ -1,0 +1,21 @@
+{
+  "sourceCommit": "0df246ee25e8a03513f7ae9abc67b366f06ad349",
+  "target": "x86_64-unknown-linux-gnu",
+  "profile": "release",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "instructionsCommit": "f6364ee3353fbac55c4ff47037f2563212ff5105",
+  "files": {
+    "INSTALL.md": {
+      "bytes": 3152,
+      "sha256": "d0712765be01a8288697cd34bfb6dc9e213a279f474e84adab8f0260407a9aae"
+    },
+    "bin/soda": {
+      "bytes": 59378960,
+      "sha256": "d9e5ae19cad92cf1ca7b6b79f962a8d2e9a16bba1d60c3e63abec8489db148a8"
+    },
+    "bin/sodactl": {
+      "bytes": 11612648,
+      "sha256": "eaa53dc9e7da228b24bf255f7c70c44957090b8c81c709e7789ef2206f5574ce"
+    }
+  }
+}

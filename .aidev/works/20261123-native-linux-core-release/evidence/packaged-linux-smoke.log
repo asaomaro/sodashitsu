@@ -1,0 +1,8 @@
+ok fresh extracted release served the pinned Vue, authenticated the CLI and exchanged real PTY bytes
+ok ordinary restart kept the authenticated layout and created a different run
+ok a failed packaged upgrade left saved files untouched and the original package restored them
+ok updating to another fixed archive preserved the workspace and used the replacement Rust binary
+ok two real TTYs shared one detached server, one initial token and the same inner run
+ok attaching again reused the same run and SIGTERM restored the outer terminal
+ok a later server restored the saved tab and pane under a new run without a new token
+ok default launch of the extracted replacement started from a new state in two real TTYs
