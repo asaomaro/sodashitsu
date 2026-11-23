@@ -10,7 +10,7 @@ use crate::{
     },
     input::WorkspaceKey,
     interactive::{Interactive, Job, LocalAction},
-    navigation::{Cycle, TabMove},
+    navigation::{Cycle, TabEdit, TabMove},
     projection::Projection,
     screen::{
         CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, workspace_picker,
@@ -72,7 +72,7 @@ pub(super) async fn run(
             cycle: None,
             tab_move: None,
             workspace_key: None,
-            zoom: false,
+            edit_tab: None,
             restore_by: None,
         },
         cursor_mode,
@@ -133,7 +133,7 @@ struct Signals {
     cycle: Option<Cycle>,
     tab_move: Option<TabMove>,
     workspace_key: Option<WorkspaceKey>,
-    zoom: bool,
+    edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
 
@@ -181,8 +181,8 @@ impl Signals {
                 }
                 None
             }
-            Some(LocalAction::Zoom) => {
-                self.zoom = true;
+            Some(LocalAction::EditTab(edit)) => {
+                self.edit_tab = Some(edit);
                 self.cycle = None;
                 if let Some(input) = self.input.as_mut() {
                     input.suspend_input();
@@ -259,7 +259,7 @@ impl Viewer<'_> {
             && self.signals.cycle.is_none()
             && self.signals.tab_move.is_none()
             && self.signals.workspace_key.is_none()
-            && !self.signals.zoom
+            && self.signals.edit_tab.is_none()
             && !self.signals.quit_prefix
             && self.connection.is_settled()
             && self
@@ -351,13 +351,11 @@ impl Viewer<'_> {
             {
                 return Ok(exit);
             }
-            if self.signals.reply_by().is_none() && std::mem::take(&mut self.signals.zoom) {
-                #[cfg(target_os = "linux")]
-                if let Some(exit) = self.toggle_zoom().await? {
-                    return Ok(exit);
-                }
-                #[cfg(not(target_os = "linux"))]
-                self.resume_input()?;
+            if self.signals.reply_by().is_none()
+                && let Some(edit) = self.signals.edit_tab.take()
+                && let Some(exit) = self.edit_displayed_tab(edit).await?
+            {
+                return Ok(exit);
             }
             if self.signals.reply_by().is_none()
                 && let Some(direction) = self.signals.cycle.take()
@@ -757,7 +755,7 @@ impl Viewer<'_> {
     }
 
     #[cfg(target_os = "linux")]
-    async fn toggle_zoom(&mut self) -> Result<Option<Exit>, Error> {
+    async fn edit_displayed_tab(&mut self, edit: TabEdit) -> Result<Option<Exit>, Error> {
         let Some(pane) = self.active.filter(|_| self.connection.is_settled()) else {
             self.resume_input()?;
             return Ok(None);
@@ -773,13 +771,26 @@ impl Viewer<'_> {
         let exit = self
             .signals
             .guard(self.terminal, async {
-                endpoint
-                    .toggle_tab_zoom(session, connection_id, &proof)
-                    .await?;
+                let split = match edit {
+                    TabEdit::Zoom => {
+                        endpoint
+                            .toggle_tab_zoom(session, connection_id, &proof)
+                            .await?;
+                        None
+                    }
+                    TabEdit::Split(direction) => Some(
+                        endpoint
+                            .split_tab(session, connection_id, &proof, direction)
+                            .await?,
+                    ),
+                };
                 let next = endpoint
                     .connect_tab(from.selection.scope.tab, session)
                     .await?;
-                from.verify_zoomed(&next, pane)?;
+                match split {
+                    Some(split) => from.verify_split(&next, split)?,
+                    None => from.verify_zoomed(&next, pane)?,
+                }
                 replacement = Some(next);
                 Ok(())
             })
@@ -820,7 +831,7 @@ impl Viewer<'_> {
         if self.signals.cycle.is_some()
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
-            || self.signals.zoom
+            || self.signals.edit_tab.is_some()
             || self.signals.restore_by.is_some()
         {
             return Ok(());

@@ -1,5 +1,5 @@
 //! Read the selected tab's terminal traversal from the current session.
-use sodashitsu_domain::{Layout, SessionDocument};
+use sodashitsu_domain::{Direction, Layout, SessionDocument};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -20,6 +20,12 @@ pub(crate) enum Cycle {
 pub(crate) enum TabMove {
     Relative(Cycle),
     Number(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TabEdit {
+    Zoom,
+    Split(Direction),
 }
 
 #[cfg(target_os = "linux")]

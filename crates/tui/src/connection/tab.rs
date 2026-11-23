@@ -86,6 +86,15 @@ impl TabSelection {
     pub(crate) fn is_terminal(&self, pane: Uuid) -> bool {
         self.terminals.contains(&pane)
     }
+
+    fn layout_digest(&self) -> Result<[u8; 32], Error> {
+        sodashitsu_domain::terminal_layout_digest(
+            &self.layout,
+            self.zoom,
+            self.terminals.iter().copied(),
+        )
+        .map_err(|_| Error::Protocol)
+    }
 }
 
 enum TabRequest {
@@ -402,14 +411,43 @@ impl TabConnection {
             .subscriptions
             .get(&pane)
             .ok_or(Error::PaneUnavailable)?;
-        if replacement
-            .subscriptions
-            .get(&pane)
-            .is_none_or(|entry| entry.target != shown.target)
+        if !replacement.contains_target(shown.target) {
+            return Err(Error::PaneUnavailable);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn verify_split(
+        &self,
+        replacement: &Self,
+        split: sodashitsu_protocol::local_tui::TabSplit,
+    ) -> Result<(), Error> {
+        let selected = split.selected;
+        if replacement.selection.scope != self.selection.scope
+            || self.selection.is_terminal(selected.pane_id)
+            || replacement.selection.layout_digest()? != split.layout_digest
+            || replacement.initial_focus != selected.pane_id
+        {
+            return Err(Error::TabUnavailable);
+        }
+        let new_target = Target {
+            pane_id: selected.pane_id,
+            run_id: selected.run_id,
+        };
+        if !replacement.contains_target(new_target)
+            || !self
+                .targets()
+                .all(|target| replacement.contains_target(target))
         {
             return Err(Error::PaneUnavailable);
         }
         Ok(())
+    }
+
+    fn contains_target(&self, target: Target) -> bool {
+        self.subscriptions
+            .get(&target.pane_id)
+            .is_some_and(|entry| entry.target == target)
     }
 
     pub(crate) fn is_settled(&self) -> bool {
@@ -438,12 +476,6 @@ impl TabConnection {
             return Err(Error::PaneUnavailable);
         }
         let selection = &self.selection;
-        let layout_digest = sodashitsu_domain::terminal_layout_digest(
-            &selection.layout,
-            selection.zoom,
-            selection.terminals.iter().copied(),
-        )
-        .map_err(|_| Error::Protocol)?;
         let runs = self
             .targets()
             .map(|target| DisplayedRun {
@@ -457,7 +489,7 @@ impl TabConnection {
                 workspace_id: selection.scope.workspace,
                 tab_id: selection.scope.tab,
                 pane_id: pane,
-                layout_digest,
+                layout_digest: selection.layout_digest()?,
                 runs,
             },
         ))

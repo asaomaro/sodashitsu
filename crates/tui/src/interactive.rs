@@ -2,7 +2,7 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{Action, CLIPBOARD_KEY, Decoder, PASTE_OVERHEAD, WorkspaceKey},
-    navigation::{Cycle, TabMove},
+    navigation::{Cycle, TabEdit, TabMove},
     view::Error,
 };
 use sodashitsu_protocol::clipboard_image::MAX_PATH_BYTES;
@@ -37,7 +37,7 @@ pub(crate) enum LocalAction {
     Cycle(Cycle),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
-    Zoom,
+    EditTab(TabEdit),
 }
 
 pub(crate) struct Interactive {
@@ -187,8 +187,10 @@ impl Interactive {
                 Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
-                Action::Zoom if self.workspace_tabs => return Some(LocalAction::Zoom),
-                Action::Zoom => (),
+                Action::EditTab(edit) if self.workspace_tabs => {
+                    return Some(LocalAction::EditTab(edit));
+                }
+                Action::EditTab(_) => (),
             }
         }
         None
@@ -383,14 +385,43 @@ mod tests {
         assert!(input.read(b"\x02z").is_none());
         input.enable_workspace_tabs();
         assert!(input.read(b"\x02\x1b[122;2u").is_none());
-        assert!(matches!(input.read(b"\x02z"), Some(LocalAction::Zoom)));
+        assert!(matches!(
+            input.read(b"\x02z"),
+            Some(LocalAction::EditTab(TabEdit::Zoom))
+        ));
         for chord in [b"\x02\x1b[122u".as_slice(), b"\x1b[27;5;98~\x1b[27;1;122~"] {
-            assert!(matches!(input.read(chord), Some(LocalAction::Zoom)));
+            assert!(matches!(
+                input.read(chord),
+                Some(LocalAction::EditTab(TabEdit::Zoom))
+            ));
         }
         input.suspend_input();
         input.ready_navigation_only(0);
         assert!(input.read(b"\x02z").is_none());
         assert!(input.take().is_none());
+    }
+
+    #[test]
+    fn splits_require_a_painted_workspace_tab_and_unmodified_direction_keys() {
+        use sodashitsu_domain::Direction;
+
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        assert!(input.read(b"\x02v").is_none());
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        for (chord, direction) in [
+            (b"\x02v".as_slice(), Direction::Right),
+            (b"\x02-", Direction::Down),
+            (b"\x1b[27;5;98~\x1b[27;1;118~", Direction::Right),
+            (b"\x02\x1b[45u", Direction::Down),
+        ] {
+            assert!(
+                matches!(input.read(chord), Some(LocalAction::EditTab(TabEdit::Split(actual)))
+                if actual == direction)
+            );
+        }
+        assert!(input.read(b"\x02\x1b[118;2u").is_none());
+        assert!(input.read(b"\x02\x1b[45;3u").is_none());
     }
 
     #[test]

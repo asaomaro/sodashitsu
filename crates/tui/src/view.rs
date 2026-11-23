@@ -918,7 +918,7 @@ impl Controls<'_> {
         let action = event.dispatch(self.input.as_deref_mut())?;
         match action {
             LocalAction::Quit => Some(Outcome::End(Exit::Quit)),
-            LocalAction::MoveTab(_) | LocalAction::Workspace(_) | LocalAction::Zoom => None,
+            LocalAction::MoveTab(_) | LocalAction::Workspace(_) | LocalAction::EditTab(_) => None,
             LocalAction::Cycle(direction) => {
                 let navigation = &self.reader.navigation;
                 let Some(pane) = navigation.candidate(direction) else {

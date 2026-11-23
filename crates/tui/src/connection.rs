@@ -187,6 +187,7 @@ impl Endpoint {
             focus,
         )
         .await
+        .map(|_| ())
     }
 
     #[cfg(target_os = "linux")]
@@ -203,6 +204,33 @@ impl Endpoint {
             focus,
         )
         .await
+        .map(|_| ())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn split_tab(
+        &self,
+        session: &str,
+        connection: Uuid,
+        focus: &sodashitsu_protocol::local_tui::TabFocus,
+        direction: sodashitsu_domain::Direction,
+    ) -> Result<sodashitsu_protocol::local_tui::TabSplit, Error> {
+        use sodashitsu_domain::Direction;
+        use sodashitsu_protocol::local_tui::SPLIT_TAB_PATH;
+
+        let direction = match direction {
+            Direction::Right => "right",
+            Direction::Down => "down",
+        };
+        let path = format!("{SPLIT_TAB_PATH}/{direction}");
+        timeout(OPEN_DEADLINE, async {
+            let response = self
+                .edit_displayed_tab(&path, session, connection, focus)
+                .await?;
+            decode(&bounded_body(response).await?)
+        })
+        .await
+        .map_err(|_| Error::Transport)?
     }
 
     #[cfg(target_os = "linux")]
@@ -212,7 +240,7 @@ impl Endpoint {
         session: &str,
         connection: Uuid,
         focus: &sodashitsu_protocol::local_tui::TabFocus,
-    ) -> Result<(), Error> {
+    ) -> Result<Response<Incoming>, Error> {
         let mut request = self.local_json_post(path, session, focus)?;
         request.headers_mut().insert(
             "soda-connection-id",
@@ -225,7 +253,7 @@ impl Endpoint {
             .await
             .map_err(|_| Error::Transport)??;
         match response.status() {
-            StatusCode::OK => Ok(()),
+            StatusCode::OK => Ok(response),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::Unauthorized),
             StatusCode::NOT_FOUND | StatusCode::CONFLICT => Err(Error::TabUnavailable),
             _ => Err(Error::Protocol),
