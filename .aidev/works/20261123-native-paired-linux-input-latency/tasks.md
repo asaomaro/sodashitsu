@@ -28,7 +28,7 @@
       対象: `tools/perf/linux_paired_idle.py::run`、`tools/perf/protocol.py::validate` / research A5
       依存: T1, T2
       AC: AC2, AC3
-- [ ] T4: 全ペイン数で固定の両版を正式採取し、生値、予算、条件を記録する。
+- [x] T4: 全ペイン数で固定の両版を正式採取し、生値、予算、条件を記録する。
       対象: `tools/perf/linux_paired_idle.py::run`、`docs/migration/performance.md` / research A5
       依存: T3
       AC: AC1, AC2, AC3
