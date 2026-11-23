@@ -6,6 +6,9 @@ use sodashitsu_terminal::render::InputModes;
 use std::time::Duration;
 use tokio::time::Instant;
 
+mod extended;
+use extended::ExtendedKey;
+
 const BEGIN_PASTE: &[u8] = b"\x1b[200~";
 const END_PASTE: &[u8] = b"\x1b[201~";
 pub(crate) const PASTE_OVERHEAD: usize = BEGIN_PASTE.len() + END_PASTE.len();
@@ -214,7 +217,7 @@ impl Decoder {
                 }
                 Token::Key => {
                     if let Some(action) =
-                        route_key(&mut self.prefix, now, &pending[..length], eligible)
+                        route_key(&mut self.prefix, now, &pending[..length], eligible, true)
                     {
                         actions.push(action);
                     }
@@ -222,6 +225,15 @@ impl Decoder {
                         // Preserve the boundary if a report starts before activation.
                         self.deferred_escape = true;
                         break;
+                    }
+                }
+                Token::Extended => {
+                    if let Some(key) =
+                        ExtendedKey::parse(&pending[..length]).and_then(|key| key.encode())
+                        && let Some(action) =
+                            route_key(&mut self.prefix, now, &key, eligible, false)
+                    {
+                        actions.push(action);
                     }
                 }
                 Token::Ignore | Token::Report => {}
@@ -249,9 +261,13 @@ fn route_key(
     now: Instant,
     key: &[u8],
     eligible: bool,
+    local: bool,
 ) -> Option<Action> {
     if let Some((deadline, eligible_prefix)) = prefix.take() {
         if now < deadline {
+            if !local {
+                return None;
+            }
             return match key {
                 b"q" => Some(Action::Quit),
                 b"\t" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Next)),
@@ -261,12 +277,12 @@ fn route_key(
             };
         }
     }
-    if key == [PREFIX] {
+    if local && key == [PREFIX] {
         *prefix = Some((now + PREFIX_WAIT, eligible));
         return None;
     }
     eligible.then(|| match key {
-        [CLIPBOARD_KEY] => Action::Clipboard,
+        [CLIPBOARD_KEY] if local => Action::Clipboard,
         _ => Action::Key(key.to_vec()),
     })
 }
@@ -352,6 +368,7 @@ impl SequenceTail {
 #[derive(Clone, Copy)]
 enum Token {
     Key,
+    Extended,
     Paste,
     Ignore,
     Report,
@@ -392,6 +409,7 @@ fn token(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
             if tail.first().is_some_and(|byte| matches!(byte, b'[' | b'O')) {
                 return token(remaining, force).map(|(item, length)| match item {
                     Token::Key => (Token::Key, length + 1),
+                    Token::Extended => (Token::Ignore, length + 1),
                     _ => (Token::Key, 1),
                 });
             }
@@ -565,6 +583,12 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     }
     if report || csi && params.starts_with(b"<") {
         return Some((Token::Ignore, length));
+    }
+    if csi
+        && (final_byte == b'u' && params.first().is_some_and(u8::is_ascii_digit)
+            || final_byte == b'~' && params.starts_with(b"27;"))
+    {
+        return Some((Token::Extended, length));
     }
     Some((Token::Key, length))
 }

@@ -1,0 +1,94 @@
+//! Convert XTerm's two modified-character formats to ordinary terminal input.
+
+use super::decimal;
+
+const SHIFT: u8 = 1;
+const ALT: u8 = 2;
+const CONTROL: u8 = 4;
+const META: u8 = 8;
+
+pub(super) struct ExtendedKey {
+    character: char,
+    modifiers: u8,
+}
+
+impl ExtendedKey {
+    pub(super) fn parse(bytes: &[u8]) -> Option<Self> {
+        let [0x1b, b'[', body @ .., end] = bytes else {
+            return None;
+        };
+        let mut fields = body.split(|byte| *byte == b';');
+        let first = fields.next()?;
+        let (code, modifier) = match *end {
+            b'~' if first == b"27" => {
+                let modifier = number(fields.next()?)?;
+                (number(fields.next()?)?, modifier)
+            }
+            b'u' => {
+                let modifier = match fields.next() {
+                    Some(field) => number(field)?,
+                    None => 1,
+                };
+                (number(first)?, modifier)
+            }
+            _ => return None,
+        };
+        if fields.next().is_some()
+            || !(1..=u32::from(SHIFT | ALT | CONTROL | META) + 1).contains(&modifier)
+        {
+            return None;
+        }
+        Some(Self {
+            character: char::from_u32(code)?,
+            modifiers: (modifier - 1) as u8,
+        })
+    }
+
+    pub(super) fn encode(&self) -> Option<Vec<u8>> {
+        let shift = self.modifiers & SHIFT != 0;
+        let ctrl = self.modifiers & CONTROL != 0;
+        if self.character == '\t' && shift {
+            return Some(b"\x1b[Z".to_vec());
+        }
+        let key = if shift {
+            self.character.to_ascii_uppercase()
+        } else {
+            self.character
+        };
+        let mut bytes = Vec::with_capacity(5);
+        if self.modifiers & ALT != 0 {
+            bytes.push(0x1b);
+        }
+        match key {
+            '\r' | '\t' | '\x1b' => bytes.push(key as u8),
+            '\x08' | '\x7f' => bytes.push(if ctrl { 0x08 } else { 0x7f }),
+            _ if key.is_control() => return None,
+            _ => match ctrl.then(|| control_byte(key)).flatten() {
+                Some(control) => bytes.push(control),
+                None => bytes.extend_from_slice(key.encode_utf8(&mut [0; 4]).as_bytes()),
+            },
+        }
+        Some(bytes)
+    }
+}
+
+fn number(field: &[u8]) -> Option<u32> {
+    if !decimal(field) {
+        return None;
+    }
+    std::str::from_utf8(field).ok()?.parse().ok()
+}
+
+fn control_byte(key: char) -> Option<u8> {
+    Some(match key.to_ascii_uppercase() {
+        ' ' | '@' | '2' => 0x00,
+        '3' => 0x1b,
+        '4' => 0x1c,
+        '5' => 0x1d,
+        '6' => 0x1e,
+        '7' | '/' | '-' => 0x1f,
+        '8' | '?' => 0x7f,
+        letter @ ('A'..='Z' | '['..='_') => (letter as u8) & 0x1f,
+        _ => return None,
+    })
+}
