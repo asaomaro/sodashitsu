@@ -1,6 +1,6 @@
 # タスク · WSL2の冷起動・温起動比較
 
-- [ ] T1: 実PTYの新規印と通常キー応答、外側TTYの物理受信時計と検証を実装する。独立点検対象。
+- [x] T1: 実PTYの新規印と通常キー応答、外側TTYの物理受信時計と検証を実装する。独立点検対象。
       対象: `tools/perf/linux_startup_tty.py`、`tools/perf/test_linux_startup_tty.py` / [A4](research.md#a4--実画面に届いた時点の記録)
       依存: なし
       AC: AC2, AC3

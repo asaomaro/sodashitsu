@@ -403,17 +403,23 @@ class Outer:
                 return found + len(marker)
             left = deadline - time.monotonic()
             assert left > 0, f"outer PTY did not display {marker!r}"
-            ready, _, _ = select.select([self.fd], [], [], left)
-            assert ready, f"outer PTY did not display {marker!r}"
-            try:
-                chunk = os.read(self.fd, 65536)
-            except OSError as error:
-                if error.errno != errno.EIO:
-                    raise
-                chunk = b""
-            assert chunk, f"outer PTY closed before {marker!r}"
-            self.data.extend(chunk)
-            assert len(self.data) < 2 * 1024 * 1024
+            self.receive(left, marker)
+
+    def receive(self, timeout, marker):
+        ready, _, _ = select.select([self.fd], [], [], timeout)
+        assert ready, f"outer PTY did not display {marker!r}"
+        try:
+            chunk = os.read(self.fd, 65536)
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            chunk = b""
+        assert chunk, f"outer PTY closed before {marker!r}"
+        self.record(chunk)
+
+    def record(self, chunk):
+        self.data.extend(chunk)
+        assert len(self.data) < 2 * 1024 * 1024
 
 
 @contextmanager
