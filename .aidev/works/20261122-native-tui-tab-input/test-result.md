@@ -105,3 +105,55 @@ AssertionError: sent a key before processing the queued tab change
 AssertionError
 smoke: fail (exit 1, 8 本)
 ```
+
+固定最終候補 `d2207edd` はRust TUI 57件と外部起動8コマンドが合格した。18列で左右の操作対象を見分けて各実行に入力できた。同時に待機させたWS通知を先に処理し、古いフォーカスへの `pane_input` を送らなかった。配置失効の同じ実試験を別に3回繰り返し、すべて合格した。
+
+```text
+smoke: 20261122-native-tui-tab-input
+$ ./scripts/smoke --tui-tab-input
+
+running 57 tests
+.........................................................
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+ok 1 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 9 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok 32 actual panes stayed visible during scoped key, UTF-8, paste and selection
+ok a held input reply delayed selection and discarded old queued and physical input
+ok logout, transport cut and replacement of a run restored the real TTY without replay
+ok a tab with only stopped terminals explained why input was unavailable
+ok an 18-column terminal kept the active pane visible before accepting its input
+ok a queued tab change stopped input even with bytes already on the physical TTY
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab.py /workspaces/sodashiitsu-rust/target/release/soda
+ok 1 actual panes shared one WebSocket, drew in different cells and resized locally
+ok 9 actual panes shared one WebSocket, drew in different cells and resized locally
+ok 32 actual panes shared one WebSocket, drew in different cells and resized locally
+ok the management ACK waited for an actual tab pane to be painted on the outer PTY
+ok a held first projection blocked every later subscription until confirm, visible paint and ACK
+ok two established panes repainted later output in the same cells and kept the same runs through quit
+ok a different tab stayed independent, and disconnect, logout, zoom and replaced run restored the outer PTY
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_reconnect.py /workspaces/sodashiitsu-rust/target/release/soda
+ok view restored the same run with a confirmed paint and discarded old keystrokes
+ok input restored the same run after a retry with a confirmed paint and discarded old keystrokes
+ok quit restored the surrounding terminal with no available management connection
+ok retry-timeout restored the surrounding terminal with no available management connection
+ok a replacement projection timed out behind the real confirmation gate without drawing or ACK
+ok cutting the socket with an unfinished physical UTF-8 key restored the surrounding terminal
+ok reconnect did not renew revoked authentication
+ok a moved run identity could not be substituted on reconnect
+$ ./scripts/smoke --tui-terminal-view
+ok Linux terminal viewer: inner/outer PTY, cells, cursor, no forwarding, restore on quit, signal and logout
+$ ./scripts/smoke --tui-terminal-input
+ok Linux terminal input: scope, raw keys, paste, response backpressure, discard and restore
+$ ./scripts/smoke --tui-pane-cycle
+ok Linux pane cycling: local order, scoped input, late failures, recovery and terminal ownership
+$ ./scripts/smoke --tui-clipboard-x11
+ok Linux X11 clipboard: four real formats, ordered PTY paths, fallback, limits, switching and cancellation
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 8 本)
+```
