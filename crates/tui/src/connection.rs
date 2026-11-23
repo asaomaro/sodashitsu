@@ -146,19 +146,11 @@ impl Endpoint {
     pub async fn initial_tab(&self, session: &str, cwd: &str, shell: &str) -> Result<Uuid, Error> {
         use sodashitsu_protocol::local_tui::INITIAL_TAB_PATH;
 
-        if self.local.is_none() {
-            return Err(Error::Address);
-        }
-        loopback::validate_session(session)?;
-        let request = self
-            .request(INITIAL_TAB_PATH, session)
-            .method(hyper::Method::POST)
-            .header(header::ORIGIN, format!("http://{}", self.address()))
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Full::new(Bytes::from(
-                json!({"cwd":cwd,"shell":shell}).to_string(),
-            )))
-            .map_err(|_| Error::Protocol)?;
+        let request = self.local_json_post(
+            INITIAL_TAB_PATH,
+            session,
+            &json!({ "cwd":cwd, "shell":shell }),
+        )?;
         timeout(OPEN_DEADLINE, async {
             let response = self.send(request).await?;
             match response.status() {
@@ -179,6 +171,44 @@ impl Endpoint {
         })
         .await
         .map_err(|_| Error::Transport)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn save_tab_focus(&self, session: &str, pane: Uuid) -> Result<(), Error> {
+        let request = self.local_json_post(
+            "/api/v1/workspace-operations",
+            session,
+            &sodashitsu_domain::Edit::FocusPane { pane_id: pane },
+        )?;
+        let response = timeout(OPEN_DEADLINE, self.send(request))
+            .await
+            .map_err(|_| Error::Transport)??;
+        match response.status() {
+            StatusCode::OK => Ok(()),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::Unauthorized),
+            StatusCode::NOT_FOUND | StatusCode::CONFLICT => Err(Error::TabUnavailable),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn local_json_post(
+        &self,
+        path: &str,
+        session: &str,
+        input: &impl serde::Serialize,
+    ) -> Result<Request<Full<Bytes>>, Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        loopback::validate_session(session)?;
+        let body = serde_json::to_vec(input).map_err(|_| Error::Protocol)?;
+        self.request(path, session)
+            .method(hyper::Method::POST)
+            .header(header::ORIGIN, format!("http://{}", self.address()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|_| Error::Protocol)
     }
 
     pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {

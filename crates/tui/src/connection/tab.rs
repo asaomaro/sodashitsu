@@ -4,7 +4,7 @@ use super::{
     SessionDocument, Socket, Subscribed, Welcome, decode, json, kind, load_state, loopback,
     pane_input_request, parse_document, parse_id, read_text, receive_reply, response, send_json,
 };
-use crate::navigation::{TabScope, collect};
+use crate::navigation::{Cycle, TabMove, TabScope, collect};
 use futures_util::SinkExt;
 use serde::Deserialize;
 use sodashitsu_domain::Layout;
@@ -88,6 +88,39 @@ impl TabSelection {
     }
 }
 
+enum TabRequest {
+    Exact(Uuid),
+    Move(TabScope, TabMove),
+}
+
+fn tab_for_move(
+    document: &SessionDocument,
+    scope: TabScope,
+    movement: TabMove,
+) -> Result<Option<Uuid>, Error> {
+    let workspace = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == scope.workspace)
+        .ok_or(Error::TabUnavailable)?;
+    let tabs = &workspace.tabs;
+    let from = tabs
+        .iter()
+        .position(|tab| tab.id == scope.tab)
+        .ok_or(Error::TabUnavailable)?;
+    let index = match movement {
+        TabMove::Relative(Cycle::Next) => (from + 1) % tabs.len(),
+        TabMove::Relative(Cycle::Previous) => (from + tabs.len() - 1) % tabs.len(),
+        TabMove::Number(number @ 1..=9) => usize::from(number) - 1,
+        TabMove::Number(_) => return Ok(None),
+    };
+    Ok(tabs
+        .get(index)
+        .map(|tab| tab.id)
+        .filter(|id| *id != scope.tab))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stamp {
     pub(crate) target: Target,
@@ -151,13 +184,40 @@ impl Endpoint {
         id: Uuid,
         session: &str,
     ) -> Result<TabConnection, Error> {
+        self.request_tab(TabRequest::Exact(id), session)
+            .await?
+            .ok_or(Error::TabUnavailable)
+    }
+
+    pub(crate) async fn move_tab(
+        &self,
+        from: TabScope,
+        movement: TabMove,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        self.request_tab(TabRequest::Move(from, movement), session)
+            .await
+    }
+
+    async fn request_tab(
+        &self,
+        request: TabRequest,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
         loopback::validate_session(session)?;
-        timeout(OPEN_DEADLINE, self.open_tab(id, session))
+        timeout(OPEN_DEADLINE, self.open_tab(request, session))
             .await
             .map_err(|_| Error::Transport)?
     }
 
-    async fn open_tab(&self, id: Uuid, session: &str) -> Result<TabConnection, Error> {
+    async fn open_tab(
+        &self,
+        request: TabRequest,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
         let mut socket = self.open_socket(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
@@ -168,6 +228,16 @@ impl Endpoint {
         send_json(&mut socket, json!({"id":1,"method":"state_read"})).await?;
         let text = receive_reply(&mut socket, 1, &mut None).await?;
         let document = parse_document(response(&text, 1)?.get())?;
+        let relative = matches!(request, TabRequest::Move(..));
+        let id = match request {
+            TabRequest::Exact(id) => id,
+            TabRequest::Move(from, movement) => {
+                let Some(id) = tab_for_move(&document, from, movement)? else {
+                    return Ok(None);
+                };
+                id
+            }
+        };
         let (selection, initial_focus) = TabSelection::read(&document, id)?;
         let mut remaining = VecDeque::new();
         let mut subscriptions = HashMap::new();
@@ -191,7 +261,16 @@ impl Endpoint {
                 },
             );
         }
-        Ok(TabConnection {
+        if relative && remaining.is_empty() {
+            return Ok(None);
+        }
+        // The saved focus can be outside a zoomed layout or currently stopped.
+        let initial_focus = if relative && !subscriptions.contains_key(&initial_focus) {
+            remaining.front().ok_or(Error::TabUnavailable)?.pane_id
+        } else {
+            initial_focus
+        };
+        Ok(Some(TabConnection {
             socket,
             connection_id,
             selection,
@@ -204,7 +283,7 @@ impl Endpoint {
             input_id: None,
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
-        })
+        }))
     }
 }
 
@@ -499,6 +578,46 @@ fn frame_target(text: &Utf8Bytes) -> Result<Target, Error> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Snapshot, Workspace};
+
+    #[test]
+    fn tab_selection_uses_the_current_workspaces_order_and_wraps() {
+        let workspace = || Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let mut owner = workspace();
+        let other = workspace();
+        let first = owner.tabs[0].id;
+        let second = workspace().tabs.pop().unwrap();
+        let second_id = second.id;
+        owner.tabs.push(second);
+        let from = TabScope {
+            workspace: owner.id,
+            tab: first,
+        };
+        let invalid = TabScope {
+            workspace: other.id,
+            tab: first,
+        };
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![other, owner],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        for action in [
+            TabMove::Relative(Cycle::Next),
+            TabMove::Relative(Cycle::Previous),
+            TabMove::Number(2),
+        ] {
+            assert_eq!(tab_for_move(&document, from, action), Ok(Some(second_id)));
+        }
+        for action in [TabMove::Number(0), TabMove::Number(1), TabMove::Number(9)] {
+            assert_eq!(tab_for_move(&document, from, action), Ok(None));
+        }
+        assert_eq!(
+            tab_for_move(&document, invalid, TabMove::Number(1)),
+            Err(Error::TabUnavailable)
+        );
+    }
 
     #[test]
     fn unrelated_tabs_do_not_rebind_the_selected_geometry() {

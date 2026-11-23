@@ -1,6 +1,6 @@
 # タスク · Linux端末で同じワークスペースのタブへ移る
 
-- [ ] T1 · 現在のワークスペースから相対タブを解決し、既存管理接続を開く。
+- [x] T1 · 現在のワークスペースから相対タブを解決し、既存管理接続を開く。
       対象: `crates/tui/src/connection.rs`、`connection/tab.rs`、`navigation.rs`。
       依存: なし
       AC: AC1, AC2, AC3

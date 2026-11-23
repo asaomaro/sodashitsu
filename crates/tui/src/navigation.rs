@@ -15,6 +15,13 @@ pub(crate) enum Cycle {
     Previous,
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TabMove {
+    Relative(Cycle),
+    Number(u8),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Neighbor {
     pub(crate) from: Uuid,
