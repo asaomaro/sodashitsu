@@ -6,7 +6,7 @@
       対象: `crates/desktop-assistant/src/notices.rs::{receive,Feed}` / [A2](research.md#a2--現行のサービスとデスクトップ)
       依存: なし
       AC: AC1, AC2
-- [ ] T2: GTKの行に明示操作・保存と失敗の表示をつなぎ、既存の端末を開く機能を保つ。
+- [x] T2: GTKの行に明示操作・保存と失敗の表示をつなぎ、既存の端末を開く機能を保つ。
       対象: `crates/desktop-assistant/src/main.rs::{Launcher,render,add_rows}` / [A2](research.md#a2--現行のサービスとデスクトップ)
       依存: T1
       AC: AC1, AC2

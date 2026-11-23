@@ -73,9 +73,13 @@ impl Update {
     }
 
     pub fn owns(&self, selection: Selection, row: Row) -> bool {
+        self.owns_decision(selection, row, Status::Resolved)
+    }
+
+    pub fn owns_decision(&self, selection: Selection, row: Row, status: Status) -> bool {
         self.selection == Some(selection)
             && matches!(&self.view, View::Connected { waiting, deferred }
-                if waiting.contains(&row) || deferred.contains(&row))
+                if waiting.contains(&row) || (status == Status::Resolved && deferred.contains(&row)))
     }
 }
 
@@ -464,7 +468,7 @@ async fn receive(
                         if request.epoch != decision_epoch || *write_unconfirmed || confirmation.is_some() || mutation.is_some() {
                             continue;
                         }
-                        if !updates.borrow().owns(request.selection, request.row) {
+                        if !updates.borrow().owns_decision(request.selection, request.row, request.status) {
                             decision_state = DecisionState::Failed;
                             publish(&feed, decision_state, decision_epoch);
                             continue;
@@ -948,6 +952,12 @@ mod tests {
                 .unwrap();
 
             choose(&actions, selection, notice, Status::Deferred, 0).await;
+            assert!(
+                timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err()
+            );
+            choose(&actions, selection, notice, Status::Deferred, first).await;
             assert!(
                 timeout(Duration::from_millis(80), socket.next())
                     .await

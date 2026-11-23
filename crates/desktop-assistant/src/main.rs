@@ -2,11 +2,14 @@
 mod linux {
     use gtk::{gio, glib, prelude::*};
     use sodashitsu_desktop_assistant::notices::{
-        self, Action, OpenCheck, OpenRequest, Row, Update, View,
+        self, Action, DecisionRequest, DecisionState, OpenCheck, OpenRequest, Row, Update, View,
     };
     use sodashitsu_desktop_assistant::preferences::Store;
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
-    use sodashitsu_protocol::{notifications::live::Selection, pane_invocation::parse_id};
+    use sodashitsu_protocol::{
+        notifications::{Status, live::Selection},
+        pane_invocation::parse_id,
+    };
     use std::{cell::Cell, ffi::OsStr, future::Future, process::ExitCode, rc::Rc};
     use tokio::sync::{mpsc, oneshot, watch};
     use uuid::Uuid;
@@ -178,11 +181,41 @@ mod linux {
     }
 
     const STALE_NOTICE: &str = "この通知の待機は終了しました。";
+    const CHANGED_NOTICE: &str = "通知の状態が変わりました。";
     const CHECK_FAILED: &str = "通知の状態を確認できませんでした。";
     const LAUNCH_FAILED: &str = "端末ウィンドウを起動できませんでした。";
     const CHILD_FAILED: &str = "端末ウィンドウが異常終了しました。";
 
     impl Launcher {
+        fn decide(&self, selection: Selection, row: Row, epoch: u32, status: Status) -> bool {
+            if self.pending.get() || !self.alive.get() {
+                return false;
+            }
+            let update = self.updates.borrow();
+            if !update.owns_decision(selection, row, status) || update.decision_epoch != epoch {
+                self.feedback.set_label(CHANGED_NOTICE);
+                return false;
+            }
+            if !can_decide(update.decision_state) {
+                return false;
+            }
+            if self
+                .actions
+                .try_send(Action::Decide(DecisionRequest {
+                    selection,
+                    row,
+                    status,
+                    epoch,
+                }))
+                .is_err()
+            {
+                self.feedback.set_label(CHECK_FAILED);
+                return false;
+            }
+            self.feedback.set_label("");
+            true
+        }
+
         fn open(self: &Rc<Self>, selection: Selection, row: Row) {
             if self.pending.get() || !self.alive.get() {
                 return;
@@ -294,6 +327,11 @@ mod linux {
         let status = gtk::Label::new(None);
         status.set_xalign(0.0);
         layout.pack_start(&status, false, false, 0);
+        let decision_status = gtk::Label::new(None);
+        decision_status.set_xalign(0.0);
+        decision_status.set_line_wrap(true);
+        decision_status.set_no_show_all(true);
+        layout.pack_start(&decision_status, false, false, 0);
 
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::None);
@@ -328,7 +366,7 @@ mod linux {
         window.add(&layout);
 
         let initial = updates.borrow_and_update().clone();
-        render(&status, &list, &initial, &launcher);
+        render(&status, &decision_status, &list, &initial, &launcher);
         initial.rendered();
         window.show_all();
 
@@ -336,7 +374,7 @@ mod linux {
         let watcher = glib::MainContext::default().spawn_local(async move {
             while updates.changed().await.is_ok() {
                 let update = updates.borrow_and_update().clone();
-                render(&status, &list, &update, &render_launcher);
+                render(&status, &decision_status, &list, &update, &render_launcher);
                 update.rendered();
             }
         });
@@ -348,21 +386,42 @@ mod linux {
         window
     }
 
-    fn render(status: &gtk::Label, list: &gtk::ListBox, update: &Update, launcher: &Rc<Launcher>) {
+    fn can_decide(state: DecisionState) -> bool {
+        matches!(state, DecisionState::Ready | DecisionState::Failed)
+    }
+
+    fn render(
+        status: &gtk::Label,
+        decision_status: &gtk::Label,
+        list: &gtk::ListBox,
+        update: &Update,
+        launcher: &Rc<Launcher>,
+    ) {
         for child in list.children() {
             list.remove(&child);
         }
+        let message = match update.decision_state {
+            DecisionState::Ready => "",
+            DecisionState::Saving => "通知の判断を保存中…",
+            DecisionState::Failed => "通知の判断を保存できませんでした。",
+            DecisionState::Unconfirmed => "判断の保存結果を確認しています。",
+            DecisionState::Blocked => {
+                "判断の保存結果が不明です。追加の判断には通知ウィンドウを開き直してください。"
+            }
+        };
+        decision_status.set_label(message);
+        decision_status.set_visible(!message.is_empty());
         status.set_label(&match &update.view {
             View::Connecting => "接続中".to_owned(),
             View::Disconnected => "接続が切断されました".to_owned(),
             View::AuthorizationRequired => "認証が必要です".to_owned(),
             View::Connected { waiting, deferred } => {
-                add_rows(list, waiting, update.selection, launcher);
+                add_rows(list, waiting, update, false, launcher);
                 let heading = gtk::Label::new(Some(&format!("先送り {}件", deferred.len())));
                 heading.set_xalign(0.0);
                 heading.set_margin_top(12);
                 list.add(&heading);
-                add_rows(list, deferred, update.selection, launcher);
+                add_rows(list, deferred, update, true, launcher);
                 format!("入力待ち {}件", waiting.len())
             }
         });
@@ -372,7 +431,8 @@ mod linux {
     fn add_rows(
         list: &gtk::ListBox,
         rows: &[Row],
-        selection: Option<Selection>,
+        update: &Update,
+        deferred: bool,
         launcher: &Rc<Launcher>,
     ) {
         for row in rows {
@@ -381,19 +441,44 @@ mod linux {
             let label =
                 gtk::Label::new(Some(&format!("ペイン {}  実行 {}", &pane[..8], &run[..8])));
             label.set_xalign(0.0);
-            let item = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
             item.set_margin_top(6);
             item.set_margin_bottom(6);
             item.pack_start(&label, true, true, 0);
-            if let Some(selection) = selection {
+            if let Some(selection) = update.selection {
+                let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 let open = gtk::Button::with_label("端末を開く");
                 if let Some(accessible) = open.accessible() {
                     accessible.set_name(&format!("端末を開く {} {}", &pane[..8], &run[..8]));
                 }
-                let launcher = Rc::clone(launcher);
+                open.set_sensitive(!matches!(
+                    update.decision_state,
+                    DecisionState::Saving | DecisionState::Unconfirmed
+                ));
+                let opening = Rc::clone(launcher);
                 let row = *row;
-                open.connect_clicked(move |_| launcher.open(selection, row));
-                item.pack_end(&open, false, false, 0);
+                open.connect_clicked(move |_| opening.open(selection, row));
+                buttons.pack_start(&open, false, false, 0);
+                let epoch = update.decision_epoch;
+                let decisions = [(Status::Deferred, "先送り"), (Status::Resolved, "対応済み")];
+                for (decision, label) in decisions
+                    .into_iter()
+                    .filter(|(decision, _)| !deferred || *decision == Status::Resolved)
+                {
+                    let button = gtk::Button::with_label(label);
+                    if let Some(accessible) = button.accessible() {
+                        accessible.set_name(&format!("{label} {} {}", &pane[..8], &run[..8]));
+                    }
+                    button.set_sensitive(can_decide(update.decision_state));
+                    let chooser = Rc::clone(launcher);
+                    button.connect_clicked(move |button| {
+                        if chooser.decide(selection, row, epoch, decision) {
+                            button.set_sensitive(false);
+                        }
+                    });
+                    buttons.pack_start(&button, false, false, 0);
+                }
+                item.pack_start(&buttons, false, false, 0);
             }
             list.add(&item);
         }
