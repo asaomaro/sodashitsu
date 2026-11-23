@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 mod message;
+pub mod supervision;
 pub mod trigger;
 
 const SCHEMA: u16 = 1;

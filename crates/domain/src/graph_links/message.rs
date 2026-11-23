@@ -98,7 +98,7 @@ impl TriggerLink<'_> {
     }
 }
 
-fn inline_name(label: &str) -> String {
+pub(super) fn inline_name(label: &str) -> String {
     let mut name = String::new();
     let mut in_break = false;
     copy_plain(label.chars().map(|ch| (0, ch)), |_, ch| {

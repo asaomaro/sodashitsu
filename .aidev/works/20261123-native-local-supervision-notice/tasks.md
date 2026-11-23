@@ -1,6 +1,6 @@
 # タスク · ローカル監督役へ配下を知らせる
 
-- [ ] T1。現在の線から監督役ごとの配下ペインID・線ID・停止を得る。表示する配下は順序を安定させ、UTF-8の単行化と16 KiBの予算、残り件数の表示を使う。現行コマンドの案内を付す。グループ抽出と予算境界は独立点検対象。
+- [x] T1。現在の線から監督役ごとの配下ペインID・線ID・停止を得る。表示する配下は順序を安定させ、UTF-8の単行化と16 KiBの予算、残り件数の表示を使う。現行コマンドの案内を付す。グループ抽出と予算境界は独立点検対象。
       対象 `crates/domain/src/graph_links.rs` の `View`、`crates/domain/src/graph_links/{message,supervision,tests}.rs`。 `cargo test --locked -p sodashitsu-domain graph_links`。 [Viewと文面](research.md#実装アンカー)
       依存: なし
       AC: AC1, AC2

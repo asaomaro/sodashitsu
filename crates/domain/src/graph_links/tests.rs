@@ -345,6 +345,66 @@ fn observation_scope_uses_only_unpaused_executable_links_with_live_endpoints() {
 }
 
 #[test]
+fn supervision_groups_only_current_links_and_include_paused_members() {
+    let present = HashSet::from([id(1), id(2), id(3), id(4), id(5)]);
+    let rule = json!({"kind":"supervise"});
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    add(id(2), id(3), rule.clone()),
+                    add(id(1), id(3), rule.clone()),
+                    add(id(3), id(4), rule),
+                    add(id(4), id(5), approval(40)),
+                ],
+            ),
+            &present,
+        )
+        .unwrap();
+    let [two, one, three, _] = document.links.as_slice() else {
+        panic!("expected four links")
+    };
+    let pause = |link: &Link| json!({"op":"pause_link","id":link.id,"paused":true});
+    let (partial, _) = document.apply(patch(1, &[pause(one)]), &present).unwrap();
+    let groups = partial.view(&present).supervision_groups();
+    assert_eq!(groups.keys().copied().collect::<Vec<_>>(), [id(3), id(4)]);
+    assert_eq!(
+        groups[&id(3)]
+            .members()
+            .iter()
+            .map(|(&pane, &link)| (pane, link))
+            .collect::<Vec<_>>(),
+        [(id(1), one.id), (id(2), two.id)]
+    );
+    assert!(!groups[&id(3)].paused());
+    assert_eq!(groups[&id(4)].members().get(&id(3)), Some(&three.id));
+
+    let (all, _) = partial.apply(patch(2, &[pause(two)]), &present).unwrap();
+    let groups = all.view(&present).supervision_groups();
+    assert!(groups[&id(3)].paused());
+    assert!(!groups[&id(4)].paused());
+    let (global, _) = partial
+        .apply(
+            patch(2, &[json!({"op":"pause_all","paused":true})]),
+            &present,
+        )
+        .unwrap();
+    assert!(
+        global
+            .view(&present)
+            .supervision_groups()
+            .values()
+            .all(supervision::Group::paused)
+    );
+
+    let remaining = HashSet::from([id(2), id(3)]);
+    let groups = partial.view(&remaining).supervision_groups();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[&id(3)].members(), &[(id(2), two.id)].into());
+}
+
+#[test]
 fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fields() {
     let terms = terminals();
     let (document, _) = Document::default()
