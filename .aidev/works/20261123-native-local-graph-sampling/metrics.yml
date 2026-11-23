@@ -28,3 +28,13 @@ events:
   - { ts: 2026-11-23T14:32:26Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T1, findings: 1 } }
   - { ts: 2026-11-23T14:32:36Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T2, mode: delegated } }
   - { ts: 2026-11-23T14:34:04Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T2, findings: 0 } }
+  - { ts: 2026-11-23T14:37:51Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-23T14:38:32Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-23T14:38:32Z, phase: coding, event: approved, metrics: { task_checks: 2, task_check_findings: 3, task_check_must: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-23T14:38:32Z, phase: test, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T14:41:20Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
+  - { ts: 2026-11-23T14:41:43Z, phase: test, event: approved, metrics: { passed: 102, failed: 0 } }
+  - { ts: 2026-11-23T14:41:43Z, phase: review, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T14:42:54Z, phase: review, event: approved, metrics: { findings: 0, ac_total: 4, ac_covered: 4, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-23T14:42:54Z, phase: deliver, event: start }
+  - { ts: 2026-11-23T14:42:54Z, phase: deliver, event: approved, metrics: { remote: none } }
