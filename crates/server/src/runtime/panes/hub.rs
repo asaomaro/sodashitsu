@@ -1348,6 +1348,13 @@ impl State {
                     .and_then(|slot| Some(slot.handle.as_ref()?.graph_for_test(slot.run_id?)));
                 let _ = reply.send(probe);
             }
+            #[cfg(all(test, target_os = "linux"))]
+            Job::GraphResultForTest(link, reply) => {
+                self.graph_delivery
+                    .history
+                    .record(link, super::graph_history::Outcome::Waiting);
+                let _ = reply.send(());
+            }
             #[cfg(target_os = "linux")]
             Job::GraphLinks {
                 grant,

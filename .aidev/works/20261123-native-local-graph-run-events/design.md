@@ -2,7 +2,7 @@
 
 ## 購読と順序
 
-- AC1。認証済みの通常管理WebSocketで、パラメーターを持たない `graph_history_watch` を受理する。登録の成功応答は `{subscription_id: UUID}`。同じ接続の生きた購読は1件とし、重複登録は `busy`。登録後に共有リングが受けた結果を返す。接続のループは登録応答を書き終えるまでその購読をポーリングしない。
+- AC1。認証済みの通常管理WebSocketで、パラメーターを持たない `graph_history_watch` を受理する。登録の成功応答は `{subscription_id: UUID}`。同じ接続の生きた購読は1件とし、重複登録は既存の管理APIと同じ `capacity`。登録後に共有リングが受けた結果を返す。接続のループは登録応答を書き終えるまでその購読をポーリングしない。
 - 採用順に `graph_fired` イベントを送る。フィールドは `event`、`subscription_id`、`sequence`、`run`。`sequence` はHub内の採用順を表す10進文字列。`run` は既存履歴と同じ線ID、時刻、結果、本文または理由。時計の巻戻りや同時刻は採用順に影響しない。既存の `graph_history` の順序・出力を維持する。履歴・grant・送信準備の入口は[調査の現在の保存と配信先](research.md#rustの現在の保存と配信先)。
 - AC2。共有リングは64件。履歴の永続化やPTYを待たせず、遅延検知で `graph_history_gap`（`event` と `subscription_id`）を一度送り、累積済みの結果を破棄して購読を終了する。この後は同じ接続から新しい購読の登録と履歴の読取りが可能。
 - `graph_history_unwatch` は `{subscription_id: UUID}` を取り、現行IDと一致したときに解除し `{completed: true}` を返す。現在と異なるIDは `not_found`。閉じた接続の登録は落とす。新規登録時のIDが新しい所有を示す。
