@@ -1,4 +1,5 @@
 //! Current native core session model. Validation never starts processes or performs IO.
+pub mod graph_links;
 mod model;
 mod operations;
 pub use operations::{AppEdit, Change, Edit, EditError, EditOutcome, TaskPane};
