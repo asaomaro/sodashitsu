@@ -223,7 +223,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 
 | ID | 機能 | 状態 | 根拠・残る作業 |
 |---|---|---|---|
-| T13.01 | 端末内画像表示、任意ファイルの受け渡し、SSH先への画像ペースト | 部分受入 | Vueから現在のSSH端末へ4形式の画像を貼り付ける経路を、実ChromiumとOpenSSH、実PTYで受入。同じrunへの入力順と切替での破棄、ローカルHTTPを確認した。ローカルWebではセル指定のiTerm2 PNGを実PTYとChromiumで受入。画素、上書き、履歴、同じrunの再購読、切替と上限時の文字継続を確認した。ローカル任意ファイルのサーバー受信を256MiB、公開境界、停止の実PTYで受け入れた。Webからの操作とSSHでの任意ファイル、Kitty・Sixel・残りのiTerm2、SSH先・文字端末での画像表示が残る。 [ファイル受信](../20261123-native-local-drop-file-ingress/test-result.md) [端末内PNG](../20261123-native-iterm-inline-png/test-result.md) [検証](../20261123-native-remote-clipboard-image/test-result.md) |
+| T13.01 | 端末内画像表示、任意ファイルの受け渡し、SSH先への画像ペースト | 部分受入 | Vueから現在のSSH端末へ4形式の画像を貼り付ける経路を、実ChromiumとOpenSSH、実PTYで受入。同じrunへの入力順と切替での破棄、ローカルHTTPを確認した。ローカルWebではセル指定のiTerm2 PNGを実PTYとChromiumで受入。画素、上書き、履歴、同じrunの再購読、切替と上限時の文字継続を確認した。ローカル任意ファイルのサーバー受信を256MiB、公開境界、停止の実PTYで受け入れた。ローカルVueの単一ファイルドロップ、未選択ペインの入力順、エージェント専用窓を実Chromiumで受け入れた。SSH先の任意ファイル、端末リンクと元のパス解決、複数転送、他の画像表示方式と表示先が残る。 [Webドロップ](../20261123-native-local-web-file-drop/test-result.md) [ファイル受信](../20261123-native-local-drop-file-ingress/test-result.md) [端末内PNG](../20261123-native-iterm-inline-png/test-result.md) [検証](../20261123-native-remote-clipboard-image/test-result.md) |
 | T13.02 | 追加質問形式・メディア・成果物と表示パネル・全設定 | 部分受入 | 追加形式と既存設定を揃え、端末・別画面との操作を確認する。 [検証1](../20261119-native-pane-question-structured/test-result.md) [検証2](../20261116-native-extension-display/test-result.md) |
 | T13.03 | ワークスペース・エージェント操作の画面導線、会話・グラフ・利用状況・予約 | 部分受入 | 既存導線に加え、自動・手動のヘルパーでのVueプレビューの開閉、CLIからの起動、複数表示の切替を受入。現在の会話の要約、モデル選択と取消を受入。Git全操作、会話のほかの操作、予約などの残る導線を結線する。 [Vueプレビュー](../20261121-native-web-preview-vue/test-result.md) [検証1](../20261117-native-workspace-files/test-result.md) [検証2](../20261119-native-machine-operator-web/test-result.md) |
 | T13.04 | モバイル・アクセシビリティ・CLI／デスクトップとの画面連携 | 部分受入 | 全機能の画面に対し、小画面、IME、キーボードと端末へのフォーカス復帰を検証する。 [検証1](../20261115-native-web-shell/test-result.md) [検証2](../20261115-native-web-multipane/test-result.md) |
@@ -542,3 +542,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T13.01のローカルWeb端末でiTerm2のインラインPNGを受け入れた。** 実PTYと配布VueのChromiumで3場面、関連Web13件、端末58件、サーバー1件、文字TUI13件とVue600件に合格した。固定ビルドからの起動確認と独立最終レビューも通過した。残りの画像方式と他の表示先、任意ファイルを続ける。全体は45/67項目（67.2%）、部分受入17項目。 [検証](../20261123-native-iterm-inline-png/test-result.md)
 
 **T13.01のローカル任意ファイル受信を受け入れた。** 固定配布版と実PTYでSHA-256・空・256MiB・21秒の低速送信と正常停止を確認した。実HTTPと永続化、既存画像、隔離起動と独立最終レビューが通過した。全体は45/67項目（67.2%）、部分受入17項目。 [検証](../20261123-native-local-drop-file-ingress/test-result.md)
+
+**T13.01のローカルVueでのファイルドロップを受け入れた。** 配布Vueの一般端末とエージェント端末で実ファイル・順序・キーモードを確認した。独立最終レビュー、Vue611件、実Chromium17件、選択中のフォーカスを失う負対照を通過した。全体は45/67項目（67.2%）、部分受入17項目。 [検証](../20261123-native-local-web-file-drop/test-result.md)
