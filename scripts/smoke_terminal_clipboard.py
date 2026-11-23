@@ -41,8 +41,8 @@ def terminate(process):
 
 
 @contextmanager
-def x11(root):
-    binary = os.environ.get("SODA_TEST_XVFB") or shutil.which("Xvfb")
+def x11(root, *, screen=None, executable=None, server_args=()):
+    binary = executable or os.environ.get("SODA_TEST_XVFB") or shutil.which("Xvfb")
     assert binary, "Xvfb is required (or set SODA_TEST_XVFB)"
     local_socket = root / "sockets"
     local_socket.mkdir()
@@ -56,8 +56,11 @@ def x11(root):
     read_fd, write_fd = os.pipe()
     try:
         with (root / "xvfb.log").open("wb") as log:
-            server = subprocess.Popen([binary, display, "-auth", str(auth), "-nolisten", "tcp", "-nolock",
-                "-displayfd", str(write_fd)], pass_fds=(write_fd,), stdout=log, stderr=log)
+            args = [binary, display, "-auth", str(auth), "-nolisten", "tcp", "-nolock",
+                    "-displayfd", str(write_fd), *server_args]
+            if screen is not None:
+                args.extend(["-screen", "0", screen])
+            server = subprocess.Popen(args, pass_fds=(write_fd,), stdout=log, stderr=log)
     finally:
         os.close(write_fd)
     try:
