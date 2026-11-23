@@ -26,3 +26,6 @@ events:
   - { ts: 2026-11-23T04:08:04Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
   - { ts: 2026-11-23T04:08:04Z, phase: coding, event: approved, metrics: { task_checks: 2, task_check_findings: 0, task_check_mode: delegated } }
   - { ts: 2026-11-23T04:08:04Z, phase: test, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T04:13:17Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 10 } }
+  - { ts: 2026-11-23T04:13:56Z, phase: test, event: approved, metrics: { passed: 132, failed: 0 } }
+  - { ts: 2026-11-23T04:13:56Z, phase: review, event: start, metrics: { marks: 0 } }

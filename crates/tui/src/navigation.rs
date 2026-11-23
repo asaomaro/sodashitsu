@@ -1,5 +1,7 @@
 //! Read the selected tab's terminal traversal from the current session.
-use sodashitsu_domain::{Direction, Layout, SessionDocument};
+#[cfg(any(target_os = "linux", test))]
+use sodashitsu_domain::Direction;
+use sodashitsu_domain::{Layout, SessionDocument};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -15,6 +17,7 @@ pub(crate) enum Cycle {
     Previous,
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PaneDirection {
     Left,
@@ -30,6 +33,7 @@ pub(crate) enum TabMove {
     Number(u8),
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabEdit {
     Zoom,
@@ -161,12 +165,14 @@ pub(crate) fn collect(layout: &Layout, terminals: &HashSet<Uuid>, order: &mut Ve
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 struct SplitBranch<'a> {
     axis: Direction,
     from_first: bool,
     sibling: &'a Layout,
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn pane_in_direction(
     layout: &Layout,
     pane: Uuid,
@@ -192,6 +198,7 @@ pub(crate) fn pane_in_direction(
         .find_map(|branch| first_running(branch.sibling, running))
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn split_ancestors<'a>(layout: &'a Layout, pane: Uuid, path: &mut Vec<SplitBranch<'a>>) -> bool {
     match layout {
         Layout::Pane { pane_id } => *pane_id == pane,
@@ -218,6 +225,7 @@ fn split_ancestors<'a>(layout: &'a Layout, pane: Uuid, path: &mut Vec<SplitBranc
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn first_running(layout: &Layout, running: &HashSet<Uuid>) -> Option<Uuid> {
     match layout {
         Layout::Pane { pane_id } => running.contains(pane_id).then_some(*pane_id),
