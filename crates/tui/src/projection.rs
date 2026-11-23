@@ -6,6 +6,7 @@ use sodashitsu_terminal::render::{
     StyleSpan,
 };
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fmt,
     mem::size_of,
@@ -54,11 +55,13 @@ fn sequence(raw: &str) -> Result<u64, Error> {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
-enum Event {
-    TerminalBegin(Box<Begin>),
-    TerminalRows(Batch),
-    TerminalCommit(Commit),
+struct EventTag<'a> {
+    #[serde(borrow)]
+    event: Cow<'a, str>,
+}
+
+fn decode<'a, T: Deserialize<'a>>(input: &'a [u8]) -> Result<T, Error> {
+    serde_json::from_slice(input).map_err(|_| Error::Invalid)
 }
 
 #[derive(Deserialize)]
@@ -82,6 +85,8 @@ impl Buffer {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Begin {
+    #[serde(rename = "event")]
+    _event: de::IgnoredAny,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -259,6 +264,8 @@ fn valid_cell_text(text: &str, width: usize) -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Batch {
+    #[serde(rename = "event")]
+    _event: de::IgnoredAny,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -270,6 +277,8 @@ struct Batch {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Commit {
+    #[serde(rename = "event")]
+    _event: de::IgnoredAny,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -387,10 +396,16 @@ impl Projection {
         if input.len() > FRAME_BYTES {
             return Err(Error::Limit);
         }
-        match serde_json::from_slice(input).map_err(|_| Error::Invalid)? {
-            Event::TerminalBegin(header) => self.begin(header, input.len()).map(|()| false),
-            Event::TerminalRows(batch) => self.rows(batch, input.len()).map(|()| false),
-            Event::TerminalCommit(commit) => self.commit(commit, input.len()).map(|()| true),
+        if input.trim_ascii_start().first() != Some(&b'{') {
+            return Err(Error::Invalid);
+        }
+        // Select the concrete decoder without materializing the internally
+        // tagged enum's temporary copy of every field and row.
+        match decode::<EventTag<'_>>(input)?.event.as_ref() {
+            "terminal_begin" => self.begin(decode(input)?, input.len()).map(|()| false),
+            "terminal_rows" => self.rows(decode(input)?, input.len()).map(|()| false),
+            "terminal_commit" => self.commit(decode(input)?, input.len()).map(|()| true),
+            _ => Err(Error::Invalid),
         }
     }
 

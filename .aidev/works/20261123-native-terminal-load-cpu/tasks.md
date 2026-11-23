@@ -14,7 +14,7 @@
 
 ## タスク
 
-- [ ] T1: イベント型の判別と構造体の直接decodeによりTUIの一時割当を減らす。
+- [x] T1: イベント型の判別と構造体の直接decodeによりTUIの一時割当を減らす。
       対象: `crates/tui/src/projection.rs::Projection::apply` / Research A3
       依存: なし
       AC: AC1, AC2

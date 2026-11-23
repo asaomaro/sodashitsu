@@ -262,6 +262,46 @@ fn rejects_wrong_run_incomplete_and_unsafe_rows_before_publishing() {
 }
 
 #[test]
+fn decodes_the_event_independently_of_order_without_relaxing_the_object_format() {
+    let (terminal, mut cache) = fixture();
+    let [mut begin, rows, mut commit] = capture(&terminal, &mut cache, 1, None);
+    begin.as_object_mut().unwrap().remove("event");
+    let late_event = format!(
+        r#"{}, "event": "terminal_\u0062egin"}}"#,
+        begin.to_string().strip_suffix('}').unwrap()
+    );
+    let mut viewer = Projection::new(OWNER);
+    assert!(viewer.receive(late_event.as_bytes()).unwrap().is_none());
+    send(&mut viewer, &rows).unwrap();
+
+    let duplicated = format!(
+        r#"{}, "event": "terminal_commit"}}"#,
+        commit.to_string().strip_suffix('}').unwrap()
+    );
+    assert!(matches!(
+        viewer.receive(duplicated.as_bytes()),
+        Err(Error::Invalid)
+    ));
+    assert!(viewer.current().is_none());
+
+    let tuple = json!([
+        "terminal_commit",
+        OWNER.pane_id,
+        OWNER.run_id,
+        "1",
+        null,
+        null
+    ]);
+    assert!(matches!(send(&mut viewer, &tuple), Err(Error::Invalid)));
+    commit["unexpected"] = json!(true);
+    viewer.receive(late_event.as_bytes()).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    assert!(matches!(send(&mut viewer, &commit), Err(Error::Invalid)));
+    assert!(!viewer.has_pending());
+    assert!(viewer.current().is_none());
+}
+
+#[test]
 fn preserves_combining_marks_on_a_producer_tab_and_rejects_extra_base_glyphs() {
     let (mut terminal, mut cache) = fixture();
     terminal.feed(b"\x1b[1;7H\t").unwrap();
