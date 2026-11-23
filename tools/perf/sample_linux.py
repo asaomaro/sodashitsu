@@ -42,7 +42,8 @@ def snapshot(pids, proc=Path('/proc')):
     return result
 
 def collect(pids, count=180, interval=1.0, warmup=60.0, index=0,
-            reader=snapshot, clock=time.monotonic, sleep=time.sleep, ticks_per_second=None):
+            reader=snapshot, clock=time.monotonic, sleep=time.sleep, ticks_per_second=None,
+            begin=None, stop_when=None):
     if not pids or len(set(pids)) != len(pids) or any(type(pid) is not int or pid <= 0 for pid in pids):
         raise ValueError('distinct positive PIDs required')
     if type(count) is not int or count < 1 or not math.isfinite(interval) or interval <= 0 or not math.isfinite(warmup) or warmup < 0:
@@ -60,6 +61,8 @@ def collect(pids, count=180, interval=1.0, warmup=60.0, index=0,
         for pid in pids:
             if previous[pid]['startTime'] != identities[pid]:
                 raise SampleError('target identity changed during warmup')
+        if begin is not None:
+            begin(start)
         for sample_index in range(count):
             sleep(max(0, start + (sample_index+1)*interval - clock()))
             current = reader(pids); now = clock()
@@ -78,6 +81,8 @@ def collect(pids, count=180, interval=1.0, warmup=60.0, index=0,
                                      'rssBytes': sum(v['rss'] for v in current.values()),
                                      'cpuPercent': delta / hz / (now-previous_time)*100})
             previous, previous_time = current, now
+            if stop_when is not None and stop_when(now):
+                break
     except (OSError, ValueError, KeyError, IndexError) as error:
         trial['failure'] = str(error) if isinstance(error, SampleError) else 'target unavailable or proc data invalid'
     return {'schemaVersion': 1, 'kind': 'collector-fragment; not a formal result',

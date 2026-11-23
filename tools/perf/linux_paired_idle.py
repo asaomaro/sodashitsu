@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the fixed WSL2/Linux server+TUI idle comparison with real PTYs."""
+"""Run fixed WSL2/Linux server+TUI comparisons with real PTYs."""
 import argparse
 from functools import partial
 from hashlib import sha256
@@ -12,6 +12,7 @@ from linux_node_idle import observed_node_tab
 from linux_tab_idle import (
     ROOT, SIZE_OWNER_PING_SECONDS, artifact_digest, isolate, observed_tab, summarize, take_trial, utc_now,
 )
+from linux_tab_load import load_input, take_load_trial
 from node_reference_artifact import REFERENCE, identify
 from protocol import validate
 
@@ -39,7 +40,7 @@ def observations(panes, repetitions):
                 yield index, count, side
 
 
-def manifest(trials, side, panes, settings, conditions_hash, metadata):
+def manifest(trials, side, panes, settings, conditions_hash, metadata, *, scenario="idle"):
     records = []
     for entry in trials:
         if entry["implementation"] != side or entry["panes"] != panes:
@@ -47,13 +48,13 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata):
         trial = dict(entry.get("collector", {}).get("trial", {}))
         trial.update(index=entry["round"] - 1, failure=entry["failure"], noise=trial.get("noise", []))
         records.append(trial)
-    return {
+    record = {
         "schemaVersion": 1,
         "protocolId": settings["protocolId"],
         "protocolSha256": conditions_hash,
         "implementation": side,
         "synthetic": False,
-        "scenario": "idle",
+        "scenario": scenario,
         "targetGroup": "server-tui",
         "paneCount": panes,
         "columns": settings["columns"],
@@ -62,28 +63,37 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata):
         "metadata": metadata,
         "trials": records,
     }
+    if scenario == "load":
+        record["corpusSha256"] = settings["corpus"]["sha256"]
+    return record
 
 
-def compare(trials, panes, budgets):
+def compare(trials, panes, budgets, *, scenario="idle"):
     reference, candidate = [
         summarize(panes, [entry for entry in trials if entry["implementation"] == side])
         for side in SIDES
     ]
     memory = candidate["pssBytes"]["median"] / reference["pssBytes"]["median"]
-    cpu_limit = max(reference["meanCpuPercent"] * budgets["idleCpuRatio"], budgets["idleCpuFloorPercent"])
-    return {
+    record = {
         "panes": panes,
         "reference": reference,
         "candidate": candidate,
         "pssRatio": memory,
         "pssReductionPercent": (1 - memory) * 100,
         "meetsPssBudget": memory <= budgets["serverTuiMemoryRatio"],
-        "cpuLimitPercent": cpu_limit,
-        "meetsIdleCpuBudget": candidate["meanCpuPercent"] <= cpu_limit,
     }
+    baseline = reference["meanCpuPercent"]
+    if scenario == "load":
+        cpu_limit = baseline * budgets["loadCpuRatio"]
+        record["meetsLoadCpuBudget"] = candidate["meanCpuPercent"] <= cpu_limit
+    else:
+        cpu_limit = max(baseline * budgets["idleCpuRatio"], budgets["idleCpuFloorPercent"])
+        record["meetsIdleCpuBudget"] = candidate["meanCpuPercent"] <= cpu_limit
+    record["cpuLimitPercent"] = cpu_limit
+    return record
 
 
-def host_metadata(args, settings):
+def host_metadata(args, settings, features=FEATURES):
     kernel = os.uname()
     cpu = next(
         (line.partition(":")[2].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
@@ -95,13 +105,13 @@ def host_metadata(args, settings):
         "os": f"{kernel.sysname} {kernel.release} ({kernel.machine})",
         "powerMode": args.power_mode,
         "effectiveSettings": {
-            **FEATURES,
+            **features,
             "cpuAffinity": sorted(os.sched_getaffinity(0)),
             "columns": settings["columns"],
             "rows": settings["rows"],
             "scrollback": settings["scrollback"],
         },
-        "featureSetSha256": canonical_hash(FEATURES),
+        "featureSetSha256": canonical_hash(features),
         "processRoles": ["server", "tui"],
         "platform": "linux",
         "memoryMetric": "pss",
@@ -134,11 +144,25 @@ def run(args):
     settings = json.loads(conditions)
     conditions_hash = sha256(conditions).hexdigest()
     idle = settings["idle"]
+    scenario = args.scenario
+    workload = load_input(settings) if scenario == "load" else None
     warmup, samples, repetitions = (
         (1, 2, 1) if args.quick else
         (idle["warmupSeconds"], idle["sampleSeconds"], idle["repetitions"])
     )
-    common = host_metadata(args, settings)
+    if workload:
+        repetitions = 1 if args.quick else settings["load"]["repetitions"]
+        features = dict(FEATURES, oneIdleShellPerPane=False, operatorInputDuringSample=False,
+                        replayPane="first visible pane; other panes remain idle",
+                        corpusSha256=workload["sha256"], totalOutputBytes=workload["bytes"],
+                        bytesPerSecond=workload["bytesPerSecond"])
+        schedule = {"intervalMs": idle["sampleIntervalMs"], "repetitions": repetitions,
+                    "outputSeconds": workload["bytes"] // workload["bytesPerSecond"]}
+    else:
+        features = FEATURES
+        schedule = {"warmupSeconds": warmup, "samplesPerTrial": samples, "repetitions": repetitions,
+                    "intervalMs": idle["sampleIntervalMs"]}
+    common = host_metadata(args, settings, features)
     metadata = {
         "reference": dict(common, sourceCommit=REFERENCE, artifactSha256=canonical_hash(node_before),
                           runtime="Node.js " + node_before["node"]["version"]),
@@ -146,18 +170,17 @@ def run(args):
     }
     record = {
         "schemaVersion": 1,
-        "kind": "linux-paired-idle",
+        "kind": "linux-paired-" + scenario,
         "quick": args.quick,
         "startedAt": utc_now(),
         "conditionsSha256": conditions_hash,
-        "schedule": {"warmupSeconds": warmup, "samplesPerTrial": samples, "repetitions": repetitions,
-                     "intervalMs": idle["sampleIntervalMs"]},
+        "schedule": schedule,
         "metadata": metadata,
         "referenceBuild": node_before,
     }
     observe = {
-        "reference": partial(observed_node_tab, source=source, paired=True),
-        "candidate": partial(observed_tab, paired=True),
+        "reference": partial(observed_node_tab, source=source, paired=True, load=bool(workload)),
+        "candidate": partial(observed_tab, paired=True, load=bool(workload)),
     }
     trials = []
     journal = args.out.with_name(args.out.name + ".trials.jsonl")
@@ -165,7 +188,10 @@ def run(args):
         journal_line(log, record)
         for index, panes, side in observations(settings["panes"], repetitions):
             start_load = os.getloadavg()
-            entry = take_trial(paths[side], settings, panes, index, samples, warmup, observe=observe[side])
+            if workload:
+                entry = take_load_trial(paths[side], settings, panes, index, workload, observe=observe[side])
+            else:
+                entry = take_trial(paths[side], settings, panes, index, samples, warmup, observe=observe[side])
             entry.update(implementation=side, hostLoadBefore=start_load, hostLoadAfter=os.getloadavg())
             trials.append(entry)
             journal_line(log, entry)
@@ -176,13 +202,15 @@ def run(args):
             artifact_error = "reference artifact changed"
         if artifact_digest(paths["candidate"]) != rust_before:
             artifact_error = "candidate artifact changed"
+        if workload and load_input(settings) != workload:
+            artifact_error = "fixed workload changed"
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         artifact_error = f"artifact became unreadable: {type(error).__name__}"
     record.update(finishedAt=utc_now(), trials=trials, artifactError=artifact_error)
     valid = artifact_error is None and all(entry["failure"] is None for entry in trials)
     if not args.quick:
         manifests = [
-            manifest(trials, side, panes, settings, conditions_hash, metadata[side])
+            manifest(trials, side, panes, settings, conditions_hash, metadata[side], scenario=scenario)
             for panes in settings["panes"]
             for side in SIDES
         ]
@@ -195,7 +223,9 @@ def run(args):
         record["validation"] = validation
         valid = valid and bool(validation) and all(item["eligibleRecord"] for item in validation)
         if valid:
-            record["comparison"] = [compare(trials, panes, settings["budgets"]) for panes in settings["panes"]]
+            record["comparison"] = [
+                compare(trials, panes, settings["budgets"], scenario=scenario) for panes in settings["panes"]
+            ]
     with args.out.open("x") as destination:
         json.dump(record, destination, ensure_ascii=False, indent=2)
         destination.write("\n")
@@ -220,6 +250,7 @@ def main():
     parser.add_argument("--provenance", required=True, type=Path)
     parser.add_argument("--power-mode", required=True, help="measured host power plan")
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--scenario", choices=["idle", "load"], default="idle")
     parser.add_argument("--quick", action="store_true", help="check the live path without forming a comparison")
     parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
     return isolate(parser.parse_args(), parser, __file__, run)

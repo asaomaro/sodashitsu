@@ -24,7 +24,7 @@
       対象: `tools/perf/linux_node_idle.py::observed_node_tab`、`tools/perf/linux_tab_idle.py::observed_tab` / research A2
       依存: T1
       AC: AC1, AC3
-- [ ] T3: 描画完了までの測定を交互実行と記録検査につなぎ、PSSと時刻加重CPUを予算と比較する。
+- [x] T3: 描画完了までの測定を交互実行と記録検査につなぎ、PSSと時刻加重CPUを予算と比較する。
       対象: `tools/perf/sample_linux.py::collect`、`tools/perf/linux_paired_idle.py::run`、`tools/perf/protocol.py::validate` / research A1, A3, A4
       依存: T1, T2
       AC: AC1, AC2, AC3
