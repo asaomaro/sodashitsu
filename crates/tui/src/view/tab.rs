@@ -1,11 +1,11 @@
 //! Paint verified tab projections and optionally operate one of those runs.
 use super::{
-    ClipboardJob, ClipboardResult, Error, Exit, Outer, SEND_TIME, Stop, clipboard_notice, expiry,
-    keyboard,
+    ClipboardJob, ClipboardResult, Error, Exit, Outer, RECONNECT_TIME, SEND_TIME, Stop,
+    clipboard_notice, expiry, keyboard, retry_transport,
 };
 use crate::{
     connection::{
-        Endpoint, KEEPALIVE_INTERVAL,
+        self, Endpoint, KEEPALIVE_INTERVAL,
         tab::{Stamp, TabConnection, TabEvent},
     },
     interactive::{Interactive, Job, LocalAction},
@@ -20,12 +20,15 @@ use std::{
     collections::HashMap,
     future::{Future, pending},
     ops::AsyncFnOnce,
+    time::Duration,
 };
 use tokio::{
     signal::unix::Signal,
-    time::{Instant, MissedTickBehavior, interval_at, sleep_until},
+    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
 };
 use uuid::Uuid;
+
+const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
 
 pub(super) async fn run(
     terminal: &Terminal,
@@ -62,6 +65,7 @@ pub(super) async fn run(
         active,
         queued: None,
         clipboard: None,
+        presenting: false,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -70,6 +74,7 @@ pub(super) async fn run(
             quit_prefix,
             input,
             cycle: None,
+            restore_by: None,
         },
         cursor_mode,
     }
@@ -91,6 +96,7 @@ struct Viewer<'a> {
     active: Option<Uuid>,
     queued: Option<TabEvent>,
     clipboard: Option<ClipboardUpload>,
+    presenting: bool,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -108,6 +114,7 @@ struct Signals {
     quit_prefix: bool,
     input: Option<Interactive>,
     cycle: Option<Cycle>,
+    restore_by: Option<Instant>,
 }
 
 enum Event {
@@ -156,6 +163,7 @@ impl Signals {
             tokio::select! {
                 biased;
                 _ = self.stop.wait() => return Ok(Some(Exit::Signal)),
+                _ = expiry(self.restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(terminal, &mut self.quit_prefix, self.input.as_ref(), prefer_effect) => {
                     if let Some(exit) = self.handle_outer(outer?) {
@@ -171,11 +179,78 @@ impl Signals {
 
 impl Viewer<'_> {
     async fn drive(mut self) -> Result<Exit, Error> {
-        let outcome = self.view().await;
+        let outcome = loop {
+            match self.view().await {
+                Err(Error::Connection(connection::Error::Transport)) if self.can_reconnect() => {
+                    match self.reconnect().await {
+                        Ok(None) => continue,
+                        Ok(Some(exit)) => break Ok(exit),
+                        Err(error) => break Err(error),
+                    }
+                }
+                result => break result,
+            }
+        };
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
         outcome
+    }
+
+    fn can_reconnect(&self) -> bool {
+        self.signals.input.is_none()
+            && self.signals.restore_by.is_none()
+            && self.queued.is_none()
+            && !self.presenting
+            && self.connection.is_settled()
+            && self
+                .panes
+                .values()
+                .all(|pane| pane.painted && !pane.projection.has_pending())
+    }
+
+    async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
+        let terminal = self.terminal;
+        let size = terminal.size().map_err(|_| Error::TerminalIo)?;
+        let heading = clear_and_heading(size, "Reconnecting to the same tab", self.cursor_mode);
+        let tab = self.connection.selection.scope.tab;
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let mut replacement = None;
+        let exit = self
+            .signals
+            .guard(terminal, async {
+                let reconnect = async {
+                    terminal
+                        .write(heading.as_bytes())
+                        .await
+                        .map_err(|_| Error::TerminalIo)?;
+                    retry_transport(async || endpoint.connect_tab(tab, session).await)
+                        .await
+                        .map_err(Error::from)
+                };
+                replacement = Some(
+                    timeout(RECONNECT_TIME, reconnect)
+                        .await
+                        .map_err(|_| Error::ReconnectTimeout)??,
+                );
+                Ok(())
+            })
+            .await?;
+        if let Some(exit) = exit {
+            return Ok(Some(exit));
+        }
+        let replacement = replacement.ok_or(connection::Error::Protocol)?;
+        self.connection.verify_reconnected(&replacement)?;
+        self.connection = replacement;
+        for pane in self.panes.values_mut() {
+            pane.projection = Projection::new(pane.target);
+            pane.painted = false;
+        }
+        if !self.panes.is_empty() {
+            self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        }
+        Ok(None)
     }
 
     async fn view(&mut self) -> Result<Exit, Error> {
@@ -201,6 +276,7 @@ impl Viewer<'_> {
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
+                _ = expiry(self.signals.restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, input, prefer_socket) => {
                     Event::Outer(outer?)
@@ -519,6 +595,7 @@ impl Viewer<'_> {
     }
 
     async fn present(&mut self, stamp: Stamp) -> Result<Option<Exit>, Error> {
+        self.presenting = true;
         let entry = self
             .boxes
             .iter()
@@ -571,6 +648,10 @@ impl Viewer<'_> {
                 .get_mut(&stamp.target.pane_id)
                 .ok_or(super::connection::Error::Protocol)?
                 .painted = true;
+            self.presenting = false;
+            if self.signals.restore_by.is_some() && self.connection.is_settled() {
+                self.signals.restore_by = None;
+            }
             if self.active == Some(stamp.target.pane_id) {
                 self.resume_input()?;
             }

@@ -213,6 +213,34 @@ impl TabConnection {
         self.subscriptions.values().map(|entry| entry.target)
     }
 
+    pub(crate) fn verify_reconnected(&self, replacement: &Self) -> Result<(), Error> {
+        if self.selection != replacement.selection {
+            return Err(Error::TabUnavailable);
+        }
+        if self.subscriptions.len() != replacement.subscriptions.len()
+            || replacement.targets().any(|target| {
+                self.subscriptions
+                    .get(&target.pane_id)
+                    .is_none_or(|previous| previous.target != target)
+            })
+        {
+            return Err(Error::PaneUnavailable);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_settled(&self) -> bool {
+        self.remaining.is_empty()
+            && self.starting.is_none()
+            && self.validation.is_none()
+            && self.pending.is_none()
+            && self.input_id.is_none()
+            && self
+                .subscriptions
+                .values()
+                .all(|entry| entry.painted(entry.target))
+    }
+
     fn subscription(&self, target: Target) -> Result<&Subscription, Error> {
         self.subscriptions
             .get(&target.pane_id)

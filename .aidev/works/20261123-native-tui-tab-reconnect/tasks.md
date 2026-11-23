@@ -2,7 +2,7 @@
 
 T1とT2は接続と入力の状態を扱うため個別に独立点検する。T3の点検は横断点検で行う。
 
-- [ ] T1 · 同じタブの読み取り専用表示を復帰する。
+- [x] T1 · 同じタブの読み取り専用表示を復帰する。
       対象: `crates/tui/src/view.rs`、`crates/tui/src/view/tab.rs`、`crates/tui/src/connection/tab.rs`。
       依存: なし
       AC: AC1, AC2, AC3

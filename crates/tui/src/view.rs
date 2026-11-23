@@ -384,19 +384,13 @@ impl TerminalSession<'_> {
                 .write(display.as_bytes())
                 .await
                 .map_err(|_| Error::TerminalIo)?;
-            let mut delay = RECONNECT_INITIAL_DELAY;
-            loop {
-                sleep(delay).await;
-                match endpoint
+            let result = retry_transport(async || {
+                endpoint
                     .connect_in_tab(prior.pane_id, session, tab, Some(prior.run_id))
                     .await
-                {
-                    Err(connection::Error::Transport) => {
-                        delay = (delay * 2).min(RECONNECT_MAX_DELAY);
-                    }
-                    result => return Ok(connection_attempt(result)),
-                }
-            }
+            })
+            .await;
+            Ok(connection_attempt(result))
         };
         match self
             .wait_disconnected(timeout(RECONNECT_TIME, reconnect))
@@ -459,6 +453,19 @@ fn connection_attempt(result: Result<Connection, connection::Error>) -> Connecti
     match result {
         Ok(connection) => ConnectionAttempt::Connected(connection),
         Err(error) => ConnectionAttempt::Failed(error),
+    }
+}
+
+async fn retry_transport<T>(
+    mut connect: impl AsyncFnMut() -> Result<T, connection::Error>,
+) -> Result<T, connection::Error> {
+    let mut delay = RECONNECT_INITIAL_DELAY;
+    loop {
+        sleep(delay).await;
+        match connect().await {
+            Err(connection::Error::Transport) => delay = (delay * 2).min(RECONNECT_MAX_DELAY),
+            result => return result,
+        }
     }
 }
 
