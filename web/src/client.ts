@@ -35,6 +35,10 @@ import {
   clipboardChunkBytes, clipboardChunkData, clipboardImageBytes, clipboardImagePath, clipboardPathReply,
   clipboardReplyBytes, type ClipboardImageInput,
 } from './clipboard-image';
+import {
+  droppedFileError, droppedFileHold, droppedFileLimit, droppedFileName, droppedFilePaste,
+  droppedFilePath, droppedFileReplyBytes, type DroppedFileInput,
+} from './dropped-file';
 import { localGraph, type GraphWorkspace } from './agent-graph';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
@@ -103,7 +107,14 @@ interface Entry {
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
 }
-interface InputJob { bytes: Uint8Array; epoch: number; pane: UUID; run: UUID; image?: ImageInput; guard?: () => boolean }
+interface InputJob {
+  bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
+  image?: ImageInput; file?: FileInput; guard?: () => boolean;
+}
+interface FileInput {
+  request: DroppedFileInput; controller: AbortController; connection: UUID;
+  deadline: number; stopTimer: () => void;
+}
 interface ClipboardTarget {
   binding: object;
   connection: UUID;
@@ -113,6 +124,9 @@ interface ImageInput {
   request: ClipboardImageInput; read: Promise<Blob | null>;
   controller: AbortController; cancelled: Promise<void>;
   remote?: ClipboardTarget;
+}
+function inputTransfer(job: InputJob | null): ImageInput | FileInput | undefined {
+  return job?.image ?? job?.file;
 }
 const defaultEnvironment = (): Environment => ({
   fetch: (...args) => fetch(...args),
@@ -202,9 +216,12 @@ export class Client {
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
   private setStatus(pane: UUID, value: PaneStatus | null): void {
     if (value) this.statuses.set(pane, value); else this.statuses.delete(pane);
-    const lostImageRun = (job: InputJob | null) => job?.image && !job.image.controller.signal.aborted &&
-      job.epoch === this.epoch && job.pane === pane && (value?.status !== 'running' || value.run_id !== job.run);
-    if (lostImageRun(this.activeInput) || this.inputs.some(lostImageRun)) this.discardInput();
+    const lostTransferRun = (job: InputJob | null) => {
+      const transfer = inputTransfer(job);
+      return job && transfer && !transfer.controller.signal.aborted &&
+        job.epoch === this.epoch && job.pane === pane && (value?.status !== 'running' || value.run_id !== job.run);
+    };
+    if (lostTransferRun(this.activeInput) || this.inputs.some(lostTransferRun)) this.discardInput();
     this.hooks.status(pane, value);
   }
   private release(pane: UUID, entry: Entry): void {
@@ -213,9 +230,9 @@ export class Client {
     this.setStatus(pane, null);
   }
   discardInput(): void {
-    const active = this.activeInput?.image;
+    const active = inputTransfer(this.activeInput);
     if (this.inputs.length || active && !active.controller.signal.aborted) this.hooks.notice('input_discarded');
-    for (const job of this.inputs) job.image?.controller.abort();
+    for (const job of this.inputs) inputTransfer(job)?.controller.abort();
     active?.controller.abort();
     this.inputs = [];
     this.inputBytes = this.activeInput?.epoch === this.epoch ? this.activeInput.bytes.length : 0;
@@ -845,7 +862,7 @@ export class Client {
     if (pane !== this.active || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
-    const space = tail && tail.guard === guard && !tail.image && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const space = tail && tail.guard === guard && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
     const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
     const joined = Math.min(space, bytes.length);
@@ -870,7 +887,7 @@ export class Client {
       remote = { binding, workspace, connection: this.connection };
     }
     const active = this.activeInput?.epoch === this.epoch ? this.activeInput : null;
-    if (active?.image || this.inputs.some(job => job.image)) throw new OperationError('clipboard_image_busy');
+    if (inputTransfer(active) || this.inputs.some(inputTransfer)) throw new OperationError('clipboard_image_busy');
     if (this.inputs.length + Number(active !== null) >= 32) throw new OperationError('input_limit');
     const controller = new AbortController();
     const cancelled = new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
@@ -898,6 +915,34 @@ export class Client {
     if (!this.pumping) void this.pump();
   }
 
+  inputDroppedFile(pane: UUID, request: DroppedFileInput): void {
+    if (request.file.size > droppedFileLimit) throw new OperationError('dropped_file_limit');
+    const deadline = request.beganAt + droppedFileHold;
+    if (performance.now() >= deadline) throw new OperationError('dropped_file_timeout');
+    const entry = this.entries.get(pane);
+    if (this.env.binding || !this.connection || pane !== this.active || this.phase !== 'ready' ||
+        entry?.draining || !entry?.painted || entry.status?.status !== 'running' ||
+        entry.status.run_id !== request.run || request.scope.aborted || !request.selected && !request.modes()) {
+      throw new OperationError('not_running');
+    }
+    const active = this.activeInput?.epoch === this.epoch ? this.activeInput : null;
+    if (inputTransfer(active) || this.inputs.some(inputTransfer)) throw new OperationError('dropped_file_busy');
+    if (this.inputs.length + Number(active !== null) >= 32) throw new OperationError('input_limit');
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const stopTimer = () => clearTimeout(timer);
+    const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: request.run,
+      file: { request, controller, connection: this.connection, deadline, stopTimer } };
+    this.inputs.push(job);
+    timer = setTimeout(() => this.expireDroppedFile(job), Math.max(0, deadline - performance.now()));
+    controller.signal.addEventListener('abort', stopTimer, { once: true });
+    request.scope.addEventListener('abort', () => {
+      if (job.epoch === this.epoch && (this.activeInput === job || this.inputs.includes(job))) this.discardInput();
+      else controller.abort();
+    }, { once: true, signal: controller.signal });
+    if (!this.pumping) void this.pump();
+  }
+
   private clipboardWorkspace(pane: UUID): UUID | undefined {
     return this.state?.snapshot.workspaces
       .find(workspace => workspace.tabs.some(tab => tab.panes.some(item => item.id === pane)))?.id;
@@ -911,7 +956,8 @@ export class Client {
   private inputEntry(job: InputJob): Entry | undefined {
     const entry = this.entries.get(job.pane);
     if (job.epoch !== this.epoch || job.pane !== this.active || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
-    if (job.image?.controller.signal.aborted) return;
+    if (inputTransfer(job)?.controller.signal.aborted ||
+        job.file && (this.phase !== 'ready' || this.connection !== job.file.connection)) return;
     const remote = job.image?.remote;
     if (remote && (!this.clipboardConnection(job, remote) || this.clipboardWorkspace(job.pane) !== remote.workspace)) return;
     return entry;
@@ -1001,6 +1047,55 @@ export class Client {
     return encoder.encode(pasteInput(path, modes));
   }
 
+  private expireDroppedFile(job: InputJob): void {
+    const file = job.file;
+    if (!file || file.controller.signal.aborted) return;
+    const queued = this.inputs.indexOf(job);
+    if (queued >= 0) this.inputs.splice(queued, 1);
+    if (job.epoch === this.epoch && (queued >= 0 || this.activeInput === job)) this.hooks.notice('dropped_file_timeout');
+    file.controller.abort();
+  }
+
+  private async prepareFile(job: InputJob, file: FileInput): Promise<Uint8Array> {
+    let stop!: () => void;
+    const cancelled = new Promise<null>(resolve => { stop = () => resolve(null); });
+    const signal = file.controller.signal;
+    signal.addEventListener('abort', stop, { once: true });
+    const check = () => {
+      if (performance.now() >= file.deadline) this.expireDroppedFile(job);
+      const modes = file.request.modes();
+      if (this.inputEntry(job)?.status?.status !== 'running' || !modes) {
+        throw new OperationError('input_discarded');
+      }
+      return modes;
+    };
+    try {
+      if (file.request.selected && !await Promise.race([file.request.selected, cancelled])) {
+        throw new OperationError('input_discarded');
+      }
+      check();
+      const path = await Promise.race([
+        this.http(`/api/v1/panes/${job.pane}/dropped-file`, {
+          method: 'POST', body: file.request.file, redirect: 'error',
+          headers: { 'Soda-Connection-Id': file.connection, 'Soda-Run-Id': job.run,
+            'Soda-File-Name': droppedFileName(file.request.file.name), 'Soda-File-Length': String(file.request.file.size) },
+        }, cancelled.then(() => undefined), { expectedStatus: 201, maximum: droppedFileReplyBytes,
+          parse: droppedFilePath, error: (status, raw) => new OperationError(droppedFileError(status, raw)),
+          errorMaximum: 1024, timeout: droppedFileHold }),
+        cancelled,
+      ]);
+      const modes = check();
+      if (typeof path !== 'string') throw new ProtocolError();
+      return droppedFilePaste(path, modes);
+    } catch (error) {
+      if (error instanceof ProtocolError) throw new OperationError('dropped_file_path');
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', stop);
+      stop();
+    }
+  }
+
   private async pump(): Promise<void> {
     this.pumping = true;
     try {
@@ -1010,17 +1105,25 @@ export class Client {
           if (job.guard && !job.guard()) continue;
           if (!this.inputEntry(job)) throw new OperationError('input_discarded');
           let bytes = job.bytes;
-          if (job.image) {
-            try { bytes = await this.prepareImage(job, job.image); }
-            catch (error) {
-              if (job.image.controller.signal.aborted || job.epoch !== this.epoch) continue;
+          const transfer = inputTransfer(job);
+          if (transfer) {
+            try {
+              if (job.file) bytes = await this.prepareFile(job, job.file);
+              else if (job.image) bytes = await this.prepareImage(job, job.image);
+            } catch (error) {
+              if (transfer.controller.signal.aborted || job.epoch !== this.epoch) continue;
               if (error instanceof OperationError && error.code === 'input_discarded') throw error;
               this.report(error);
               continue;
             }
           }
           if (!bytes.length) continue;
-          if (!this.inputEntry(job)) throw new OperationError('input_discarded');
+          if (job.file && performance.now() >= job.file.deadline) {
+            this.expireDroppedFile(job);
+            continue;
+          }
+          if (!this.inputEntry(job) || job.file && !job.file.request.modes()) throw new OperationError('input_discarded');
+          job.file?.stopTimer();
           let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
           const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
           const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }), ['accepted_bytes']);
@@ -1030,13 +1133,13 @@ export class Client {
         } catch (error) {
           if (job.epoch === this.epoch) this.report(error);
           if (job.epoch === this.epoch) {
-            for (const queued of this.inputs) queued.image?.controller.abort();
+            for (const queued of this.inputs) inputTransfer(queued)?.controller.abort();
             this.inputs = []; this.inputBytes = job.bytes.length;
           }
           if (job.epoch === this.epoch && error instanceof ProtocolError) this.protocol(error);
           break;
         } finally {
-          job.image?.controller.abort();
+          inputTransfer(job)?.controller.abort();
           if (job.epoch === this.epoch) this.inputBytes -= job.bytes.length;
           this.activeInput = null;
         }

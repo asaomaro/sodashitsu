@@ -4,7 +4,7 @@
       対象: `web/src/dropped-file.ts` / [A1](research.md#a1--固定-typescript-実装) [A2](research.md#a2--rustサーバーとvueの既存部品)
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2: 物理接続、実行、画面スコープと有界FIFOにファイル送信を結線する。順序、失効、期限、リトライの無効化を検証する。独立点検対象。
+- [x] T2: 物理接続、実行、画面スコープと有界FIFOにファイル送信を結線する。順序、失効、期限、リトライの無効化を検証する。独立点検対象。
       対象: `web/src/client.ts` と `web/tests/client.test.ts`（先行キー、後続キー、先に登録した保留枠、同じ入力先の期限、切替後の遅延応答） / [A2](research.md#a2--rustサーバーとvueの既存部品)
       依存: T1
       AC: AC2, AC3, AC4

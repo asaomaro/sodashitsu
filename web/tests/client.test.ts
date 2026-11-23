@@ -1545,3 +1545,122 @@ describe('conversation summary on the current management socket', () => {
     expect(socket.closed).toBe(false);
   });
 });
+
+const savedFile = '/private/soda state/dropped-files/soda-drop-44444444-4444-4444-8444-444444444444/資 料.txt';
+const fileURL = '/dropped-file';
+const fileBytes = (socket: FakeSocket) => socket.sent.filter(command => command.method === 'pane_input')
+  .map(command => Buffer.from(String(command.params?.data_base64), 'base64url').toString());
+function dropped(file = new File(['one'], '資料.txt'), scope = new AbortController()) {
+  return { file, scope: scope.signal, beganAt: performance.now(), run: R, modes: () => header().input };
+}
+
+it('puts one File after preceding keys and directly before subsequent keys in the native input queue', async () => {
+  const f = fixture(); await f.selected();
+  const socket = f.sockets[0]!;
+  let finish!: (value: Response) => void;
+  f.setHttp(path => path.endsWith(fileURL) ? new Promise(resolve => { finish = resolve; }) : Response.json({authenticated:true}));
+  f.setInputReply(false);
+  const request = dropped();
+  f.c.input(P, Uint8Array.of(76));
+  f.c.inputDroppedFile(P, request);
+  f.c.input(P, Uint8Array.of(82));
+  await tick();
+  expect(fileBytes(socket)).toEqual(['L']);
+  expect(f.fetches.filter(x=>x.path.endsWith(fileURL))).toHaveLength(0);
+  const left = socket.sent.find(command => command.method === 'pane_input')!;
+  f.setInputReply(true); socket.reply(left.id, {accepted_bytes:1}); await tick();
+  expect(fileBytes(socket)).toEqual(['L']);
+  const [upload] = f.fetches.filter(x=>x.path.endsWith(fileURL));
+  expect(upload!.path).toBe('/api/v1/panes/' + P + fileURL);
+  expect(upload!.init?.body).toBe(request.file);
+  expect(upload!.init?.headers).toEqual({
+    'Soda-Connection-Id': C, 'Soda-Run-Id': R, 'Soda-File-Length': '3',
+    'Soda-File-Name': Buffer.from(request.file.name).toString('base64url'),
+  });
+  expect(upload!.init?.redirect).toBe('error');
+  expect(() => f.c.inputDroppedFile(P, request)).toThrow(new OperationError('dropped_file_busy'));
+  finish(Response.json({path:savedFile}, {status:201})); await tick(); await tick();
+  expect(fileBytes(socket)).toEqual(['L', "'" + savedFile + "' ", 'R']);
+});
+
+it('allows an unselected terminal to reserve its FIFO position before selection settles', async () => {
+  const f = fixture(); await f.selected();
+  const socket = f.sockets[0]!;
+  const request = dropped();
+  let resolve!: (value: boolean) => void;
+  const selected = new Promise<boolean>(done => { resolve = done; });
+  f.setHttp(() => Response.json({path:savedFile}, {status:201}));
+  f.c.inputDroppedFile(P, { ...request, selected });
+  f.c.input(P, Uint8Array.of(107));
+  await tick();
+  expect(f.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
+  expect(fileBytes(socket)).toEqual([]);
+  resolve(true); await tick(); await tick();
+  expect(fileBytes(socket)).toEqual(["'" + savedFile + "' ", 'k']);
+});
+
+it('aborts expired uploads at the capture deadline, releasing same-owner keys without replay', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'performance']});
+  const f = fixture(); await f.selected();
+  const socket = f.sockets[0]!;
+  let finish!: (value: Response) => void;
+  f.setHttp(() => new Promise(resolve => { finish = resolve; }));
+  f.c.inputDroppedFile(P, { ...dropped(), beganAt: performance.now() - 19_000 });
+  f.c.input(P, Uint8Array.of(107));
+  await tick();
+  const request = f.fetches.find(x=>x.path.endsWith(fileURL))!;
+  expect(request.init?.signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000); await tick();
+  expect(request.init?.signal?.aborted).toBe(true);
+  expect(f.notices).toContain('dropped_file_timeout');
+  expect(fileBytes(socket)).toEqual(['k']);
+  finish(Response.json({path:savedFile}, {status:201})); await tick();
+  expect(fileBytes(socket)).toEqual(['k']);
+  expect(f.fetches.filter(x=>x.path.endsWith(fileURL))).toHaveLength(1);
+});
+
+it('retires a queued upload at its deadline even before preceding keys are acknowledged', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'performance']});
+  const f = fixture(); await f.selected();
+  const socket = f.sockets[0]!;
+  f.setInputReply(false);
+  f.c.input(P, Uint8Array.of(76));
+  f.c.inputDroppedFile(P, { ...dropped(), beganAt: performance.now() - 19_000 });
+  f.c.input(P, Uint8Array.of(82));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(f.notices).toContain('dropped_file_timeout');
+  expect(f.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
+  expect(fileBytes(socket)).toEqual(['L']);
+  const preceding = socket.sent.find(command => command.method === 'pane_input')!;
+  f.setInputReply(true); socket.reply(preceding.id, {accepted_bytes:1}); await tick();
+  expect(fileBytes(socket)).toEqual(['L', 'R']);
+});
+
+it('discards delayed upload and subsequent keys at a physical input owner change', async () => {
+  const f = fixture(); await f.selected();
+  const socket = f.sockets[0]!, original = new AbortController();
+  let finish!: (value: Response) => void;
+  f.setHttp(() => new Promise(resolve => { finish = resolve; }));
+  f.c.inputDroppedFile(P, dropped(new File(['one'], '資料.txt'), original));
+  f.c.input(P, Uint8Array.of(107));
+  await tick();
+  await f.c.view([P], null);
+  await f.c.view([P], P);
+  const request = f.fetches.find(x=>x.path.endsWith(fileURL))!;
+  expect(request.init?.signal?.aborted).toBe(true);
+  f.c.input(P, Uint8Array.of(110));
+  finish(Response.json({path:savedFile}, {status:201})); await tick(); await tick();
+  expect(fileBytes(socket)).toEqual(['n']);
+  expect(f.notices).toContain('input_discarded');
+});
+
+it('never writes a malformed upload path or submits a file from a remote Client', async () => {
+  const f = fixture(); await f.selected();
+  f.setHttp(() => Response.json({path:'/unknown'}, {status:201}));
+  f.c.inputDroppedFile(P, dropped()); f.c.input(P, Uint8Array.of(107)); await tick(); await tick();
+  expect(fileBytes(f.sockets[0]!)).toEqual(['k']);
+  expect(f.notices).toContain('dropped_file_path');
+  const remote = fixture(true); await remote.selected();
+  expect(() => remote.c.inputDroppedFile(P, dropped())).toThrow(new OperationError('not_running'));
+  expect(remote.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
+});
