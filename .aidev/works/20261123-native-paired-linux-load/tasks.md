@@ -28,7 +28,7 @@
       対象: `tools/perf/sample_linux.py::collect`、`tools/perf/linux_paired_idle.py::run`、`tools/perf/protocol.py::validate` / research A1, A3, A4
       依存: T1, T2
       AC: AC1, AC2, AC3
-- [ ] T4: 固定した両版の全ペアを隔離実行し、時間、条件、予算と生値を記録する。
+- [x] T4: 固定した両版の全ペアを隔離実行し、時間、条件、予算と生値を記録する。
       対象: `tools/perf/linux_paired_idle.py::run`、`docs/migration/performance.md` / research A4
       依存: T3
       AC: AC1, AC2, AC3
