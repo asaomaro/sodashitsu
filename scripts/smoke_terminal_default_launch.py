@@ -13,8 +13,8 @@ import tempfile
 import termios
 import time
 
-from smoke_terminal_cycle import QUIT
-from smoke_terminal_input import INNER, MARKER, restored, start_probe
+from smoke_terminal_cycle import QUIT, edit
+from smoke_terminal_input import INNER, MARKER, create_pane, restored, start_probe
 from smoke_terminal_viewer import COLUMNS, OPEN, ROWS, Outer, fixture, login, resize
 
 OUTER = r"""
@@ -236,7 +236,51 @@ def refused(soda, root, environment):
     print("ok SIGTERM cancelled the wait before the TUI changed the terminal", flush=True)
 
 
+def restart_with_missing_project(soda, root, environment, shell):
+    root.mkdir()
+    bad, good = root / "missing-project", root / "healthy-project"
+    bad.mkdir()
+    good.mkdir()
+    state = root / "state"
+    with fixture.server(state, environment, root) as (_, url, token):
+        cookie = login(url, token)
+        left, _ = create_pane(url, cookie, bad, shell)
+        result = edit(url, cookie, {"op": "split_pane", "pane_id": left, "direction": "right",
+                                    "ratio": 0.5, "cwd": str(good), "shell": str(shell)})
+        right = result["pane_id"]
+        old_run = pane_run(url, cookie, right)
+        edit(url, cookie, {"op": "focus_pane", "pane_id": left})
+    bad.rename(root / "removed-project")
+
+    with outer(soda, ["--state-dir", str(state)], root / "partial.pid", root,
+               environment) as (terminal, attrs):
+        os.write(terminal.fd, b"\n")
+        try:
+            start = enter(terminal)
+        except AssertionError:
+            if b"local terminal startup failed:" in terminal.data:
+                raise AssertionError("one missing pane aborted startup before showing its healthy sibling")
+            raise
+        terminal.until(b"stopped", start)
+        url = re.search(URL, terminal.data[:start])[1].decode()
+        cookie = login(url, token)
+        new_run = pane_run(url, cookie, right)
+        assert old_run != new_run
+        code, _, unavailable = fixture.http(url, "GET", f"/api/v1/panes/{left}/status", cookie=cookie)
+        assert code == 200 and unavailable["status"] == "not_running"
+        received = good / "received"
+        previous = received.read_bytes()
+        os.write(terminal.fd, b"HEALTHY_SIBLING")
+        fixture.until(lambda: received.read_bytes() == previous + b"HEALTHY_SIBLING")
+        leave(terminal, start, attrs)
+    [daemon] = daemons(soda, state)
+    os.kill(daemon, signal.SIGTERM)
+    fixture.until(lambda: not daemons(soda, state), timeout=12)
+    print("ok a missing saved pane left its healthy sibling displayed and able to receive input", flush=True)
+
+
 def main(soda):
+    fixture.binary = soda
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
     with tempfile.TemporaryDirectory(prefix="soda-default-tui-") as directory:
         root = Path(directory)
@@ -248,6 +292,7 @@ def main(soda):
                        "HOME": directory, "XDG_STATE_HOME": str(xdg), "SHELL": str(shell)}
         refused(soda, root, environment)
         concurrent(soda, root, xdg / "sodashitsu-rust", environment)
+        restart_with_missing_project(soda, root / "partial-restart", environment, shell)
 
 
 if __name__ == "__main__":

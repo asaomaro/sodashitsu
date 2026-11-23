@@ -632,7 +632,10 @@ impl State {
                     .get(&pane.id)
                     .is_some_and(|slot| slot.run_id.is_none())
             {
-                self.start_terminal(pane.id).await?;
+                match self.start_terminal(pane.id).await {
+                    Ok(()) | Err(Error::SpawnFailed) => (),
+                    Err(error) => return Err(error),
+                }
             }
         }
         Ok(json!({"tab_id":tab_id}))

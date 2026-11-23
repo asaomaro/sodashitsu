@@ -144,12 +144,11 @@ async fn run(action: Action) -> Result<(), Error> {
             tokio::select! { biased;
                 _=signals.wait()=>{server.shutdown().await?;},
                 result=async {
-                    let token = server.take_initial_token();
                     if detached {
                         #[cfg(target_os = "linux")]
-                        launch::announce(&server.url(), token.as_ref());
+                        launch::announce(&server.url(), server.take_initial_token().as_ref());
                     } else {
-                        if let Some(token) = token {
+                        if let Some(token) = server.take_initial_token() {
                             writeln!(io::stderr().lock(),"{}",serde_json::json!({"event":"token_created","token":token.expose()})).map_err(|_| Error::Internal)?;
                             io::stderr().flush().map_err(|_| Error::Internal)?;
                         }
