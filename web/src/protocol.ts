@@ -6,6 +6,7 @@ const FRAME = 1024 * 1024;
 const DOCUMENT = 4 * FRAME + 8192;
 const TRANSACTION = 16 * FRAME;
 export type UUID = string;
+export const workspacePaneLimit = 64;
 export type RGB = readonly [number, number, number];
 export type Color = 'foreground' | 'background' | 'cursor' | 'bright_foreground' | 'dim_foreground'
   | { indexed: number } | { rgb: RGB } | { dim: number };
@@ -268,11 +269,11 @@ export function document(value:unknown):Document {
     const w=object(value,['id','label','cwd','project_dir','group_id','active_tab_id','tabs']);add(w.id);domainText(w.label,false);domainText(w.cwd,true);nullable(w.project_dir,value=>{const p=text(value,4096);if(!p.length||/[\u0000-\u001f\u007f-\u009f]/u.test(p)||!(/^(?:\/|[A-Za-z]:[\\/]|\\\\)/u.test(p)))fail();return p;});nullable(w.group_id,uuid);uuid(w.active_tab_id);
     const tabs=array(w.tabs,64).map(value=>{
       const t=object(value,['id','label','focused_pane_id','zoomed_pane_id','layout','panes','views']);add(t.id);domainText(t.label,false);uuid(t.focused_pane_id);nullable(t.zoomed_pane_id,uuid);
-      const panes=array(t.panes,64).map(value=>{const p=object(value,['id','label','content']);add(p.id);nullable(p.label,v=>domainText(v,false));
+      const panes=array(t.panes,workspacePaneLimit).map(value=>{const p=object(value,['id','label','content']);add(p.id);nullable(p.label,v=>domainText(v,false));
         const c=p.content as ObjectValue;
         if(c?.kind==='terminal'){const v=object(c,['kind','cwd','shell']);domainText(v.cwd,true);domainText(v.shell,true);}
         else {const v=object(c,['kind','binding']);if(v.kind!=='app')fail();const b=object(v.binding,['id','extension_key']);add(b.id);key(b.extension_key);}
-        if(++paneCount>64)fail();return p as unknown as Pane;});
+        if(++paneCount>workspacePaneLimit)fail();return p as unknown as Pane;});
       const views=array(t.views,8).map(value=>{const v=object(value,['id','extension_key','view_id','target','pane_id','placement']);add(v.id);key(v.extension_key);
         if(!/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(text(v.view_id,64)))fail();oneOf(v.target,['tab','pane']);const anchor=uuid(v.pane_id);
         if(!panes.some(p=>p.id===anchor)||++viewCount>64)fail();oneOf(v.placement,['left','right','top','bottom','float','band-top','band-bottom']);return v as unknown as ViewBinding;});

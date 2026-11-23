@@ -5,11 +5,12 @@ import {appCatalogFixture,rawAppOperationFixture,publicOperationsFixture,appSele
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, OperationError, type Hooks, type Socket } from '../src/client';
 import { desktopAgentTarget, type DesktopAgentTarget } from '../src/desktop-agent-target';
-import { commit, domain, emptyDocument, C, header, P, R, rows, W } from './fixtures';
+import { commit, domain, emptyDocument, C, header, P, R, rows, T, W } from './fixtures';
 import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
+import { localGraph } from '../src/agent-graph';
 import { clipboardChunkBytes } from '../src/clipboard-image';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
@@ -58,6 +59,59 @@ function fixture(scoped=false, target?: DesktopAgentTarget){
     async selected(){await this.ready();await c.view([P],P);await tick();},
   };
 }
+
+function graphFixture() {
+  return {workspaces: [{workspace_id: W, label: '作業先', group_id: null, tabs: [{
+    tab_id: T, label: '同じ名前', panes: [{pane_id: P, label: null, kind: 'terminal', run_id: R,
+      agent: 'claude', subagents: {count: 0, count_incomplete: false}}],
+  }]}]};
+}
+
+it('decodes exact local graph identities and distinguishes a known zero from no report', () => {
+  const valid = graphFixture();
+  expect(localGraph(valid)).toEqual(valid.workspaces);
+  expect(localGraph({workspaces: []})).toEqual([]);
+  const row = valid.workspaces[0]!.tabs[0]!.panes[0]!;
+  for (const invalid of [
+    {...row, kind: 'app'}, {...row, run_id: null}, {...row, pane_id: T},
+    {...row, agent: 'code'}, {...row, subagents: {count: 257, count_incomplete: false}},
+  ]) {
+    const value = graphFixture();
+    const tab = value.workspaces[0]!.tabs[0]!;
+    expect(() => localGraph({workspaces: [{...value.workspaces[0], tabs: [{...tab, panes: [invalid]}]}]}))
+      .toThrow(ProtocolError);
+  }
+  const excessive = graphFixture();
+  const tab = excessive.workspaces[0]!.tabs[0]!;
+  tab.panes = [...Array(65)].map(() => ({...row, pane_id: crypto.randomUUID()}));
+  expect(() => localGraph(excessive)).toThrow(ProtocolError);
+});
+
+it('adopts only the newest local graph request and does not use a remote scope', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const pending: Sent[] = [];
+  socket.handler = command => command.method === 'graph_read' ? pending.push(command) : original(command);
+  let version = 1;
+  const old = f.c.graphLocal(() => version === 1).catch(error => error);
+  await tick();
+  version = 2;
+  const latest = f.c.graphLocal(() => version === 2);
+  await tick();
+  expect(pending).toHaveLength(2);
+  expect(pending.every(command => command.params === undefined)).toBe(true);
+  socket.reply(pending[1]!.id, graphFixture());
+  expect(await latest).toEqual(graphFixture().workspaces);
+  socket.reply(pending[0]!.id, {bad: 'retired result'});
+  expect(await old).toMatchObject({code: 'stale_connection'});
+  expect(f.c.phase).toBe('ready');
+
+  const remote = fixture(true);
+  await remote.ready();
+  await expect(remote.c.graphLocal(() => true)).rejects.toMatchObject({code: 'stale_connection'});
+  expect(remote.sockets[0]!.sent.some(command => command.method === 'graph_read')).toBe(false);
+});
 
 describe('desktop agent terminal target', () => {
   const target = { workspace_id: W, pane_id: P, run_id: R };

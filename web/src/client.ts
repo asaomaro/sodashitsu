@@ -35,6 +35,7 @@ import {
   clipboardChunkBytes, clipboardChunkData, clipboardImageBytes, clipboardImagePath, clipboardPathReply,
   clipboardReplyBytes, type ClipboardImageInput,
 } from './clipboard-image';
+import { localGraph, type GraphWorkspace } from './agent-graph';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -564,7 +565,7 @@ export class Client {
       || method === 'notification_live_subscribe' || method === 'notification_subscribe'
       || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
-      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
+      || method === 'graph_read' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -1562,6 +1563,18 @@ export class Client {
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
     if(result.completed!==true)throw new ProtocolError();
   }
+  async graphLocal(current: () => boolean): Promise<GraphWorkspace[]> {
+    const epoch = this.epoch, connection = this.connection;
+    const valid = () => !this.env.binding && connection !== null && this.connection === connection &&
+      this.epoch === epoch && this.phase === 'ready' && current();
+    if (!valid()) throw new OperationError('stale_connection');
+    let result: GraphWorkspace[] = [];
+    await this.control('graph_read', undefined, value => { result = localGraph(value); },
+      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+    if (!valid()) throw new OperationError('stale_connection');
+    return result;
+  }
+
   async refreshState(): Promise<void> {
     this.requireReady(); const epoch = this.epoch;
     const value = document(await this.control('state_read'));
