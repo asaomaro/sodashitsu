@@ -16,7 +16,7 @@
 
 ## タスク
 
-- [ ] T1: 実PTYへの固定ペースのコーパス再生と外側TTYの末尾観測を実装する。
+- [x] T1: 実PTYへの固定ペースのコーパス再生と外側TTYの末尾観測を実装する。
       対象: `tools/perf/protocol.py::ansi_corpus`、`scripts/smoke_terminal_tab.py::INNER` / research A1, A2
       依存: なし
       AC: AC1, AC3
