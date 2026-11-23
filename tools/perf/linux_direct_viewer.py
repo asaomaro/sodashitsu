@@ -10,11 +10,9 @@ from urllib.parse import urlsplit
 SOCKET = re.compile(r"socket:\[(\d+)\]")
 
 
-def established(pid):
-    """Return the local and peer addresses of TCP sockets owned by this PID."""
-    proc = Path("/proc") / str(pid)
+def socket_inodes(pid):
     inodes = set()
-    for descriptor in (proc / "fd").iterdir():
+    for descriptor in (Path("/proc") / str(pid) / "fd").iterdir():
         try:
             match = SOCKET.fullmatch(str(descriptor.readlink()))
         except FileNotFoundError:
@@ -22,13 +20,34 @@ def established(pid):
             continue
         if match:
             inodes.add(match[1])
+    return inodes
 
-    addresses = []
-    for row in (proc / "net/tcp").read_text().splitlines()[1:]:
+
+def established_rows(pid):
+    """Read the IPv4 table shared by processes in the same network namespace."""
+    table = Path("/proc") / str(pid) / "net/tcp"
+    for row in table.read_text().splitlines()[1:]:
         fields = row.split()
-        if fields[3] == "01" and fields[9] in inodes:
-            addresses.append((fields[1], fields[2]))
-    return addresses
+        if fields[3] == "01":
+            yield fields[9], fields[1], fields[2]
+
+
+def established(pid):
+    """Return the local and peer addresses of TCP sockets owned by this PID."""
+    inodes = socket_inodes(pid)
+    return [(local, peer) for inode, local, peer in established_rows(pid) if inode in inodes]
+
+
+def established_snapshot(server, viewer, owner):
+    """Match all roles against one table, with descriptor samples bracketing the read."""
+    pids = (viewer, owner, server)
+    before = {pid: socket_inodes(pid) for pid in pids}
+    rows = tuple(established_rows(server))
+    result = {}
+    for pid in pids:
+        observed = before[pid] | socket_inodes(pid)
+        result[pid] = [(local, peer) for inode, local, peer in rows if inode in observed]
+    return result
 
 
 def proc_address(host, port):

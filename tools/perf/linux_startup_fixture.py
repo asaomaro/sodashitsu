@@ -12,7 +12,7 @@ import subprocess
 import time
 from urllib.parse import urlsplit
 
-from linux_direct_viewer import established, proc_address, verify_connections
+from linux_direct_viewer import established_snapshot, proc_address, verify_connections
 from linux_node_idle import close_setup_input, reap_setup, standard_tui
 from linux_startup_tty import (
     TimedOuter, generation, marker, observe_input, receipt_name, size_name,
@@ -34,20 +34,24 @@ MAX_STARTUP_OUTPUT = 64 * 1024
 def connections_at_ready(url, server, viewer, owner):
     endpoint = urlsplit(url)
     listener = proc_address(endpoint.hostname, endpoint.port)
-    accepted = sorted(remote for local, remote in established(server) if local == listener)
+    began = time.monotonic_ns()
+    snapshot = established_snapshot(server, viewer, owner)
+    ended_scan = time.monotonic_ns()
+    accepted = sorted(remote for local, remote in snapshot[server] if local == listener)
     owners = {
-        "tui": sorted(local for local, peer in established(viewer) if peer == listener),
-        "size-owner": sorted(local for local, peer in established(owner) if peer == listener),
+        "tui": sorted(local for local, peer in snapshot[viewer] if peer == listener),
+        "size-owner": sorted(local for local, peer in snapshot[owner] if peer == listener),
     }
     settled = verify_connections(url, server, viewer, owner, settle_seconds=8)
     if any(sock["local"] not in owners[sock["role"]] or sock["local"] not in accepted
            for sock in settled["sockets"]):
-        raise ValueError("the direct management sockets changed after the readiness marker")
+        raise ValueError(f"the direct management sockets changed after the readiness marker ({accepted=}, {owners=})")
     ended = set(accepted) - set(settled["accepted"])
     if not ended.issubset(set(owners["tui"] + owners["size-owner"])):
-        raise ValueError("an extra TCP connection did not belong to either measured client")
+        raise ValueError(f"an extra TCP connection did not belong to either measured client ({accepted=}, {owners=})")
     return {
-        "atReady": {"listener": listener, "serverPid": server, "owners": owners, "accepted": accepted},
+        "atReady": {"listener": listener, "serverPid": server, "owners": owners, "accepted": accepted,
+                    "captureBoundsNs": [began, ended_scan]},
         "settled": settled,
         "endedAfterReady": sorted(ended),
     }

@@ -5,7 +5,9 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+from linux_startup_fixture import connections_at_ready
 from linux_paired_startup import (
     EXPECTED_TIMES, compare_results, latency, manifests, metadata_for,
     same_topology, schedule, stamp, state_digest,
@@ -25,6 +27,41 @@ class PairedStartupTests(unittest.TestCase):
             self.assertNotEqual(a[-1], b[-1])
         self.assertEqual(order[0][-1], order[13][-1])
         self.assertNotEqual(order[0][-1], order[12][-1])
+
+    def test_readiness_keeps_owned_http_that_closes_during_the_single_table_read(self):
+        listener = "0100007F:1000"
+        tui, owner, http = ("0100007F:8421", "0100007F:8422", "0100007F:8423")
+        server, viewer, holder = 101, 102, 103
+        sockets = {
+            "server": [(listener, tui), (listener, owner)],
+            "client": [(tui, listener), (owner, listener)],
+        }
+        settled = {"listener": listener, "serverPid": server,
+                   "accepted": sorted([tui, owner]), "sockets": [
+                       {"role": "tui", "pid": viewer, "local": tui, "server": listener},
+                       {"role": "size-owner", "pid": holder, "local": owner, "server": listener},
+                   ]}
+        table = [("server_tui", *sockets["server"][0]), ("server_owner", *sockets["server"][1]),
+                 ("tui", *sockets["client"][0]), ("owner", *sockets["client"][1]),
+                 ("server_http", listener, http), ("client_http", http, listener)]
+        with (patch("linux_direct_viewer.socket_inodes", side_effect=[
+                {"tui", "client_http"}, {"owner"}, {"server_tui", "server_owner", "server_http"},
+                {"tui"}, {"owner"}, {"server_tui", "server_owner"}]),
+              patch("linux_direct_viewer.established_rows", return_value=iter(table)) as read,
+              patch("linux_startup_fixture.verify_connections", return_value=settled)):
+            proof = connections_at_ready("http://127.0.0.1:4096", server, viewer, holder)
+        read.assert_called_once_with(server)
+        self.assertEqual(proof["endedAfterReady"], [http])
+        self.assertEqual(proof["atReady"]["owners"]["tui"], [tui, http])
+
+        # A matching server-side endpoint with unowned client still fails.
+        with (patch("linux_direct_viewer.socket_inodes", side_effect=[
+                {"tui"}, {"owner"}, {"server_tui", "server_owner", "server_http"},
+                {"tui"}, {"owner"}, {"server_tui", "server_owner"}]),
+              patch("linux_direct_viewer.established_rows", return_value=iter(table)),
+              patch("linux_startup_fixture.verify_connections", return_value=settled)):
+            with self.assertRaisesRegex(ValueError, "extra TCP connection did not belong"):
+                connections_at_ready("http://127.0.0.1:4096", server, viewer, holder)
 
     def test_clock_metric_finishes_at_the_outer_read_and_rejects_inversions(self):
         clock = dict(zip(EXPECTED_TIMES, (10, 20, 30, 40, 50, 1_000_010)))
