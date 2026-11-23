@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{self, GridCell};
 use crate::index::Column;
+use crate::term::InlineImageTile;
 use crate::vte::ansi::{Color, Hyperlink as VteHyperlink, NamedColor};
 
 mod storage;
@@ -137,6 +138,8 @@ pub struct CellExtra {
     zerowidth: Vec<char>,
     underline_color: Option<Color>,
     hyperlink: Option<Hyperlink>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    inline_image: Option<InlineImageTile>,
 }
 
 impl PartialEq for Cell {
@@ -233,7 +236,11 @@ impl Cell {
     pub fn clear_wide(&mut self) {
         self.remove_flags(Flags::WIDE_CHAR);
         if self.extra().is_some() {
-            self.with_extra(|extra| extra.as_mut().expect("checked extra").zerowidth = Vec::new());
+            self.with_extra(|extra| {
+                let extra = extra.as_mut().expect("checked extra");
+                extra.zerowidth = Vec::new();
+                extra.inline_image = None;
+            });
         }
         self.c = ' ';
     }
@@ -244,7 +251,9 @@ impl Cell {
         if color.is_none()
             && self
                 .extra()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.hyperlink.is_none())
+                .is_none_or(|extra| {
+                    extra.zerowidth.is_empty() && extra.hyperlink.is_none() && extra.inline_image.is_none()
+                })
         {
             self.replace_extra(None);
         } else {
@@ -265,7 +274,11 @@ impl Cell {
         let should_drop = hyperlink.is_none()
             && self
                 .extra()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.underline_color.is_none());
+                .is_none_or(|extra| {
+                    extra.zerowidth.is_empty()
+                        && extra.underline_color.is_none()
+                        && extra.inline_image.is_none()
+                });
 
         if should_drop {
             self.replace_extra(None);
@@ -280,6 +293,16 @@ impl Cell {
     #[inline]
     pub fn hyperlink(&self) -> Option<Hyperlink> {
         self.extra()?.hyperlink.clone()
+    }
+
+    /// Graphic occupying this cell, if any.
+    #[inline]
+    pub fn inline_image(&self) -> Option<&InlineImageTile> {
+        self.extra()?.inline_image.as_ref()
+    }
+
+    pub(super) fn set_inline_image(&mut self, tile: InlineImageTile) {
+        self.with_extra(|extra| extra.get_or_insert_with(CellExtra::default).inline_image = Some(tile));
     }
 }
 
@@ -297,7 +320,7 @@ impl GridCell for Cell {
                     | Flags::WIDE_CHAR_SPACER
                     | Flags::LEADING_WIDE_CHAR_SPACER,
             )
-            && self.extra().map(|extra| extra.zerowidth.is_empty()) != Some(false)
+            && self.extra().is_none_or(|extra| extra.zerowidth.is_empty() && extra.inline_image.is_none())
     }
 
     #[inline]

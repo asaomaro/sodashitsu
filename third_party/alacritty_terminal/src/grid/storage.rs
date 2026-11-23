@@ -141,6 +141,10 @@ impl<T> Storage<T> {
         self.len
     }
 
+    pub(super) fn has_cached_rows(&self) -> bool {
+        self.inner.len() > self.len
+    }
+
     /// Swap complete rows, including compatibility metadata, without layout assumptions.
     pub fn swap(&mut self, a: Line, b: Line) {
         let a = self.compute_index(a);

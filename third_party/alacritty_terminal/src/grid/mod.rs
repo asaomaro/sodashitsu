@@ -419,6 +419,13 @@ impl<T> Grid<T> {
         self.raw.truncate();
     }
 
+    /// Free cached rows outside the live grid when they retain bounded resources.
+    pub(crate) fn discard_cached_rows(&mut self) {
+        if self.raw.has_cached_rows() {
+            self.raw.truncate();
+        }
+    }
+
     /// Iterate over all cells in the grid starting at a specific point.
     #[inline]
     pub fn iter_from(&self, point: Point) -> GridIterator<'_, T> {

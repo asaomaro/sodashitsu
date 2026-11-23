@@ -512,6 +512,9 @@ pub trait Handler {
         self.set_title(title);
     }
 
+    /// Handle a completed inline image OSC with no embedded control bytes.
+    fn inline_image(&mut self, _: &[&[u8]]) {}
+
     /// Set the cursor style.
     fn set_cursor_style(&mut self, _: Option<CursorStyle>) {}
 
@@ -1391,6 +1394,11 @@ where
         }
 
         match params[0] {
+            b"1337" => {
+                if !ignored_control {
+                    self.handler.inline_image(&params[1..]);
+                }
+            },
             // Text fields are complete UTF8 values; never drop invalid segments or trim paths.
             b"0" | b"2" => {
                 if params.len() >= 2 {

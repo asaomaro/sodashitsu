@@ -1,6 +1,6 @@
 # タスク · ローカルWeb端末のiTerm2 PNG
 
-- [ ] T1: VTEからグリッドへの入力、PNG検証、画像片と資産の上限、既存セル操作との整合を実装する。独立点検対象。
+- [x] T1: VTEからグリッドへの入力、PNG検証、画像片と資産の上限、既存セル操作との整合を実装する。独立点検対象。
       対象: `third_party/vte`、`third_party/alacritty_terminal`、端末入力試験 / [A1](research.md#a1--固定typescript版) [A2](research.md#a2--rust側が所有する端末と行順) [A4](research.md#a4--png検証とリソース)
       依存: なし
       AC: AC1, AC2, AC3, AC4

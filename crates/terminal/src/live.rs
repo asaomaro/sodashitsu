@@ -132,6 +132,163 @@ impl LiveSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
+
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4byzwHwAFuQJC7TDWsgAAAABJRU5ErkJggg==";
+    const PNG_WITH_TEXT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAF3pUWHRub3RlAAB4nMvIzBiFo3AU4oAABJFGoDZ1EpQAAAANSURBVHicY/hvLPAfAAW5AkLtMNayAAAAAElFTkSuQmCC";
+
+    fn session(cols: usize, rows: usize, history: usize) -> LiveSession {
+        LiveSession::new(
+            LiveConfig {
+                cols,
+                rows,
+                scrollback: history,
+                ..LiveConfig::default()
+            },
+            QueryContext::default(),
+            ResponseRole::Owner,
+        )
+        .unwrap()
+    }
+
+    fn image(cols: usize, rows: usize, png: &str, size: usize, end: &str) -> String {
+        format!(
+            "\x1b]1337;File=inline=1;size={size};width={cols};height={rows};preserveAspectRatio=0:{png}{end}"
+        )
+    }
+
+    fn write(session: &mut LiveSession, bytes: &str) {
+        session.feed(bytes.as_bytes()).unwrap();
+    }
+
+    fn tile_coordinates(
+        buffer: crate::BufferView<'_>,
+        line: i32,
+        column: usize,
+    ) -> Option<(u64, usize, usize)> {
+        let tile = buffer.cell(line, column)?.0.inline_image()?;
+        Some((tile.image.id, tile.x, tile.y))
+    }
+
+    #[test]
+    fn inline_png_follows_split_osc_cells_right_edge_and_bottom_scroll() {
+        let mut session = session(5, 3, 4);
+        write(&mut session, "\x1b[3;4H");
+        let output = image(3, 2, PNG_WITH_TEXT, 105, "\x1b\\");
+        for byte in &output.as_bytes()[..output.len() - 1] {
+            session.feed(std::slice::from_ref(byte)).unwrap();
+        }
+        assert_eq!(session.view().active().cursor(), (3, 2));
+        assert!(!session.session.term.has_inline_images());
+        write(&mut session, "\\");
+        let view = session.view().active();
+        assert_eq!(view.history_lines(), 1);
+        assert_eq!(view.cursor(), (3, 2));
+        assert_eq!(tile_coordinates(view, 1, 3), Some((1, 0, 0)));
+        assert_eq!(tile_coordinates(view, 1, 4), Some((1, 1, 0)));
+        assert_eq!(tile_coordinates(view, 2, 3), Some((1, 0, 1)));
+        assert_eq!(tile_coordinates(view, 2, 4), Some((1, 1, 1)));
+        assert_eq!(tile_coordinates(view, 2, 2), None);
+        let retained = view.cell(1, 3).unwrap().0.inline_image().unwrap();
+        assert_eq!(retained.image.base64, PNG);
+
+        write(&mut session, "Z\x1b[6n");
+        assert_eq!(session.take_responses(), vec!["\x1b[3;5R"]);
+        let view = session.view().active();
+        assert_eq!(view.cell(2, 3).unwrap().character(), 'Z');
+        assert_eq!(tile_coordinates(view, 2, 3), None);
+        assert_eq!(tile_coordinates(view, 2, 4), Some((1, 1, 1)));
+    }
+
+    #[test]
+    fn inline_png_reflows_with_cells_and_keeps_alternate_images_separate() {
+        let mut session = session(6, 4, 6);
+        write(&mut session, "ABCDQ\x1b[1;4H");
+        write(&mut session, &image(2, 1, PNG, 70, "\x07"));
+        let normal = session.view().normal();
+        assert_eq!(tile_coordinates(normal, 0, 3), Some((1, 0, 0)));
+        assert_eq!(tile_coordinates(normal, 0, 4), Some((1, 1, 0)));
+        write(&mut session, "\x1b[?1049h\x1b[1;1H");
+        write(&mut session, &image(1, 1, PNG, 70, "\x07"));
+        assert!(session.view().alternate_active());
+        assert_eq!(
+            tile_coordinates(session.view().alternate(), 0, 0),
+            Some((2, 0, 0))
+        );
+        assert_eq!(
+            tile_coordinates(session.view().normal(), 0, 3),
+            Some((1, 0, 0))
+        );
+        write(&mut session, "\x1b[?1049l");
+        session.resize(4, 4).unwrap();
+        let normal = session.view().normal();
+        assert_eq!(normal.cell(-1, 3).unwrap().character(), 'D');
+        assert_eq!(normal.cell(0, 0).unwrap().character(), 'Q');
+        assert_eq!(tile_coordinates(normal, -1, 3), Some((1, 0, 0)));
+        assert_eq!(tile_coordinates(normal, 0, 0), Some((1, 1, 0)));
+        write(&mut session, "\x1bc");
+        assert!(!session.view().alternate_active());
+        assert_eq!(tile_coordinates(session.view().active(), 0, 3), None);
+        write(&mut session, &image(1, 1, PNG, 70, "\x07"));
+        assert_eq!(
+            tile_coordinates(session.view().active(), 0, 0),
+            Some((3, 0, 0))
+        );
+    }
+
+    #[test]
+    fn inline_png_bounds_and_parser_recover_without_moving_the_cursor() {
+        let mut session = session(12, 4, 8);
+        let valid = image(1, 1, PNG, 70, "\x07");
+        for invalid in [
+            image(2, 2, PNG, 71, "\x07"),
+            image(513, 2, PNG, 70, "\x07"),
+            image(1, 1, &format!("{PNG}AAAA"), 73, "\x07"),
+            image(1, 1, &"A".repeat(66_000), 49_500, "\x07"),
+            valid.replace("inline=1", "inl\tine=1"),
+            valid.replace("width=1", "width=1;width=1"),
+            valid.replace(&PNG[80..84], "AAAA"),
+            valid.replace("\x07", "\x18"),
+            valid.replace("\x07", "\x1b[0m"),
+        ] {
+            for chunk in invalid.as_bytes().chunks(4096) {
+                session.feed(chunk).unwrap();
+            }
+            assert!(!session.session.term.has_inline_images());
+            assert_eq!(session.view().active().cursor(), (0, 0));
+        }
+        write(&mut session, "TEXT");
+        assert_eq!(session.view().active().cell(0, 3).unwrap().character(), 'T');
+        let mut output = String::new();
+        for col in 1..=9 {
+            write!(output, "\x1b[1;{col}H{valid}").unwrap();
+        }
+        write(&mut session, &output);
+        assert_eq!(
+            tile_coordinates(session.view().active(), 0, 7),
+            Some((8, 0, 0))
+        );
+        assert_eq!(tile_coordinates(session.view().active(), 0, 8), None);
+        write(&mut session, "\x1b[1;1H\x1b[1X\x1b[1;9H");
+        write(&mut session, &valid);
+        assert_eq!(
+            tile_coordinates(session.view().active(), 0, 8),
+            Some((9, 0, 0))
+        );
+        write(&mut session, "\x1b[4;1H\n");
+        assert_eq!(
+            tile_coordinates(session.view().active(), -1, 8),
+            Some((9, 0, 0))
+        );
+        write(&mut session, "\x1b[3J\x1b[1;1H");
+        assert_eq!(session.view().active().history_lines(), 0);
+        write(&mut session, &valid);
+        assert_eq!(
+            tile_coordinates(session.view().active(), 0, 0),
+            Some((10, 0, 0))
+        );
+    }
+
     #[test]
     fn continuous_input_exceeds_finite_budgets_without_retaining_journal() {
         let mut session = LiveSession::new(

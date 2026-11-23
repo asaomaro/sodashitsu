@@ -28,7 +28,11 @@ use crate::vte::ansi::{
 
 pub mod cell;
 pub mod color;
+mod inline_image;
 pub mod search;
+
+pub use self::inline_image::{InlineImage, InlineImageTile};
+use self::inline_image::InlineImages;
 
 /// Minimum number of columns.
 ///
@@ -287,6 +291,7 @@ pub struct Term<T> {
     /// Opposite of the active grid. While the alternate screen buffer is active, this will be the
     /// primary grid. Otherwise it is the alternate screen buffer.
     inactive_grid: Grid<Cell>,
+    inline_images: InlineImages,
 
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
@@ -428,6 +433,7 @@ impl<T> Term<T> {
 
         Term {
             inactive_grid,
+            inline_images: InlineImages::default(),
             scroll_region,
             event_proxy,
             damage,
@@ -448,6 +454,10 @@ impl<T> Term<T> {
             report_color_scheme: false,
             mode: Default::default(),
         }
+    }
+
+    pub fn has_inline_images(&self) -> bool {
+        self.inline_images.has_live()
     }
 
     /// Collect the information about the changes in the lines, which
@@ -1092,6 +1102,36 @@ impl<T> Dimensions for Term<T> {
 }
 
 impl<T: EventListener> Handler for Term<T> {
+    fn inline_image(&mut self, fields: &[&[u8]]) {
+        if !self.inline_images.admit_slot() {
+            // Cached, unreachable rows may still hold a reference after scrollback removal.
+            self.grid.discard_cached_rows();
+            self.inactive_grid.discard_cached_rows();
+            if !self.inline_images.admit_slot() {
+                return;
+            }
+        }
+        let Some(image) = self.inline_images.insert(fields) else { return };
+        let left = self.grid.cursor.point.column.0;
+        let right = (left + image.cols).min(self.columns());
+        self.grid.cursor.input_needs_wrap = false;
+        for y in 0..image.rows {
+            if y > 0 {
+                self.linefeed();
+            }
+            let line = self.grid.cursor.point.line;
+            let row = &mut self.grid[line];
+            for column in left..right {
+                row[Column(column)].set_inline_image(InlineImageTile {
+                    image: image.clone(),
+                    x: column - left,
+                    y,
+                });
+            }
+            self.damage.damage_line(line.0 as usize, left, right - 1);
+        }
+    }
+
     /// A character to be displayed.
     #[inline(never)]
     fn input(&mut self, c: char) {
