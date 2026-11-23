@@ -30,7 +30,7 @@
       対象: `crates/tui/src/projection.rs::Buffer` と行の表、`third_party/alacritty_terminal/src/grid/row.rs::RowStamp::token` / Research A4
       依存: T2
       AC: AC1, AC2
-- [ ] T5: 固定成果物の実PTY回帰と固定WSL2直結の負荷を比較する。
+- [x] T5: 固定成果物の実PTY回帰と固定WSL2直結の負荷を比較する。
       対象: `tools/perf/linux_paired_idle.py::run` / Research A1
       依存: T1, T2, T3, T4
       AC: AC1, AC2, AC3
