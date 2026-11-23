@@ -1,11 +1,11 @@
 # テスト結果 · Linuxで引数なしのsodaを起動する
 
-固定コミット `023ca597` の外部detached worktreeでrelease成果物を使った。Rust 76件と、実行時の観測14件が合格、失敗0件。
+修正版の固定コミット `0f37444c` の外部detached worktreeでrelease成果物を使った。Rust 77件と、実行時の観測15件が合格、失敗0件。
 
 ## 受け入れ基準ごとの判定
 
 - AC1 合格。新しいXDGディレクトリを用意し実端末から起動した。子のPIDとSID・PGIDが一致し、TUIは別SIDだった。実ブラウザー用トークンで通常HTTPログインし、作業ディレクトリと内側PTYへ届いた入力を照合した。
-- AC2 合格。実端末2台から同じrootを開き、子サーバー1台、ワークスペース1件、ペイン1件、トークンを表示した実端末1台を確認した。両端末から同じrunへ打鍵した。通常終了・SIGTERM後の再接続で同じrun、サーバー再起動後に同じpane・tabの新しいrunを確認した。
+- AC2 合格。実端末2台から同じrootを開き、子サーバー1台、ワークスペース1件、ペイン1件、トークンを表示した実端末1台を確認した。両端末から同じrunへ打鍵した。通常終了・SIGTERM後の再接続で同じrun、サーバー再起動後に同じpane・tabの新しいrunを確認した。元のフォーカス先のcwdを外した場合は停止表示となり、同じタブの正常なペインに打鍵できた。
 - AC3 合格。非TTY、入れ子、不正なroot、壊れた現在形式、ロック競合の15秒期限、待機中SIGTERM、TTYの復元を確認した。公開TCPから初期タブ用の経路に届かないことを確認し、既存の明示サーバーとローカル・URL指定のTUIを再確認した。
 
 ## 失敗の証跡
@@ -99,14 +99,15 @@ ok SIGTERM cancelled the wait before the TUI changed the terminal
 ok two real TTYs shared one detached server, one initial token and the same inner run
 ok attaching again reused the same run and SIGTERM restored the outer terminal
 ok a later server restored the saved tab and pane under a new run without a new token
+ok a missing saved pane left its healthy sibling displayed and able to receive input
 $ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-server --bin soda
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 $ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-server --lib private_local_tui -- --test-threads=3
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1191 filtered out; finished in 0.73s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1191 filtered out; finished in 0.76s
 $ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-server --lib distinguishes_missing_root_from_wrong_file_types
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1196 filtered out; finished in 0.00s
 $ /home/asaomaro/.cargo/bin/cargo test --locked -p sodashitsu-tui
-test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
 $ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_local_attach.py /workspaces/sodashiitsu-rust/target/release/soda
 ok the redirected CLI rejected before allocating a session
 ok private local TUI drew, typed, switched and pasted the PNG without TCP or a persisted grant
