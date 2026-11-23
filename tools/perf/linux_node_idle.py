@@ -194,7 +194,9 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
             maps = Path(f"/proc/{server.pid}/maps").read_text()
             assert any(line.endswith(f" {addon}") for line in maps.splitlines())
             if paired:
-                verify_connections(url, server.pid, tui, setup.pid)
+                # The normal local login and size-owner login may briefly leave
+                # pooled HTTP connections. Start measuring only after they close.
+                verify_connections(url, server.pid, tui, setup.pid, settle_seconds=8)
             if latency:
                 yield TypingTerminal(roles, trace.fd, tuple(projects))
             else:

@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import socket
 import sys
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 SOCKET = re.compile(r"socket:\[(\d+)\]")
@@ -29,7 +30,7 @@ def established(pid):
     return addresses
 
 
-def verify_connections(url, server, viewer, owner):
+def verify_connections(url, server, viewer, owner, *, settle_seconds=0):
     endpoint = urlsplit(url)
     if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
         raise ValueError("direct comparison requires the isolated IPv4 loopback listener")
@@ -37,9 +38,15 @@ def verify_connections(url, server, viewer, owner):
         raise ValueError("the server, TUI and size owner require separate PIDs")
     address = int.from_bytes(socket.inet_aton(endpoint.hostname), sys.byteorder)
     target = f"{address:08X}:{endpoint.port:04X}"
-    servers = [remote for local, remote in established(server) if local == target]
-    viewers = [local for local, remote in established(viewer) if remote == target]
-    owners = [local for local, remote in established(owner) if remote == target]
-    if (len(viewers) != 1 or len(owners) != 1 or viewers == owners
-            or sorted(servers) != sorted(viewers + owners)):
-        raise ValueError("TUI and size owner did not connect directly to the isolated server")
+    deadline = monotonic() + settle_seconds
+    while True:
+        servers = [remote for local, remote in established(server) if local == target]
+        viewers = [local for local, remote in established(viewer) if remote == target]
+        owners = [local for local, remote in established(owner) if remote == target]
+        if (len(viewers) == len(owners) == 1 and viewers != owners
+                and sorted(servers) == sorted(viewers + owners)):
+            return
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise ValueError("TUI and size owner did not connect directly to the isolated server")
+        sleep(min(remaining, 0.1))
