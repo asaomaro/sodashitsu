@@ -376,18 +376,21 @@ impl Document {
         identity: trigger::LinkIdentity,
         terminals: &HashSet<Uuid>,
     ) -> Result<(Self, Vec<u8>, DeliveryReservation)> {
+        self.reserve_delivery(identity, trigger::DeliveryKind::Completion, terminals)
+    }
+
+    pub fn reserve_delivery(
+        &self,
+        identity: trigger::LinkIdentity,
+        kind: trigger::DeliveryKind,
+        terminals: &HashSet<Uuid>,
+    ) -> Result<(Self, Vec<u8>, DeliveryReservation)> {
         let position = self.link_index(identity.id)?;
         let link = &self.links[position];
-        if self.paused
-            || link.paused
-            || (link.from, link.to) != (identity.from, identity.to)
-            || !matches!(
-                link.rule,
-                Rule::Trigger {
-                    on: Transition::Done,
-                    ..
-                }
-            )
+        let current = trigger::TriggerLink::new(link, self.paused).ok_or(Error::Conflict)?;
+        if !current.delivery_configured()
+            || current.identity() != identity
+            || current.delivery_kind() != Some(kind)
             || !link.present(terminals)
         {
             return Err(Error::Conflict);
@@ -484,7 +487,7 @@ impl Document {
                 let link = &mut self.links[position];
                 if !paused
                     && (link.paused || link.limit_reached())
-                    && link.rule.kind() == Kind::Trigger
+                    && link.rule.kind() != Kind::Supervise
                 {
                     link.usage = Usage {
                         epoch: self.revision + 1,
@@ -528,8 +531,8 @@ impl Document {
                 || !directions.insert((link.from, link.to, kind))
                 || !link.usage.valid()
                 || link.usage.epoch > self.revision
-                || (kind != Kind::Trigger
-                    && (!link.usage.is_empty() || !supervisors.insert((link.from, kind))))
+                || (kind == Kind::Supervise && !link.usage.is_empty())
+                || (kind != Kind::Trigger && !supervisors.insert((link.from, kind)))
             {
                 return Err(Error::Invalid);
             }
@@ -541,7 +544,7 @@ impl Document {
     fn usage_headroom(&self) -> usize {
         self.links
             .iter()
-            .filter(|link| link.rule.kind() == Kind::Trigger)
+            .filter(|link| link.rule.kind() != Kind::Supervise)
             .map(|link| link.usage.additional_bytes())
             .sum()
     }

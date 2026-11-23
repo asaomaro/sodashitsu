@@ -1,6 +1,6 @@
 # タスク · ローカルの承認待ち通知
 
-- [ ] T1。現在の線と発火種別の照合、通知の文面と、使用枠の保存候補を計算するDomainの処理を実装する。承認待ちトリガと通知モードの本文を作り、呼び名の制御・改行、Unicodeと上限、未対応の規則や異なる端点の拒否を確認する。独立点検対象。
+- [x] T1。現在の線と発火種別の照合、通知の文面と、使用枠の保存候補を計算するDomainの処理を実装する。承認待ちトリガと通知モードの本文を作り、呼び名の制御・改行、Unicodeと上限、未対応の規則や異なる端点の拒否を確認する。独立点検対象。
       対象 `crates/domain/src/graph_links{.rs,/trigger.rs,/message.rs}`。[文面と判定](research.md#a1-固定の発火と文面)。試験は `cargo test --locked -p sodashitsu-domain graph_links`。
       依存: なし
       AC: AC1, AC2, AC3

@@ -36,6 +36,45 @@ impl<'a> TriggerLink<'a> {
         u64::from(self.link.usage.used)
     }
 
+    pub fn delivery_kind(&self) -> Option<DeliveryKind> {
+        match self.link.rule {
+            Rule::Trigger {
+                on: Transition::Done,
+                ..
+            } => Some(DeliveryKind::Completion),
+            Rule::Trigger {
+                on: Transition::Blocked,
+                ..
+            } => Some(DeliveryKind::ApprovalTrigger),
+            Rule::Approval {
+                mode: ApprovalMode::Notify,
+                ..
+            } => Some(DeliveryKind::ApprovalNotice),
+            Rule::Approval {
+                mode: ApprovalMode::Delegate,
+                ..
+            }
+            | Rule::Supervise {} => None,
+        }
+    }
+
+    pub fn delivery_configured(&self) -> bool {
+        self.delivery_kind().is_some() && !self.graph_paused && !self.link.paused
+    }
+
+    pub fn enables_delivery(&self) -> bool {
+        self.delivery_configured() && !self.link.limit_reached()
+    }
+
+    pub fn delivery_output_lines(&self) -> Option<usize> {
+        self.delivery_kind()?;
+        match self.link.rule {
+            Rule::Trigger { output_lines, .. } => Some(usize::from(output_lines.unwrap_or(0))),
+            Rule::Approval { output_lines, .. } => Some(usize::from(output_lines)),
+            Rule::Supervise {} => None,
+        }
+    }
+
     pub fn is_completion_trigger(&self) -> bool {
         matches!(
             self.link.rule,
@@ -59,6 +98,9 @@ impl<'a> TriggerLink<'a> {
             self.link.rule,
             Rule::Trigger {
                 when_busy: Busy::Wait,
+                ..
+            } | Rule::Approval {
+                mode: ApprovalMode::Notify,
                 ..
             }
         )
@@ -179,6 +221,24 @@ pub struct Candidate {
     pub target: Actor,
     pub cause: Cause,
     pub action: Action,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeliveryKind {
+    Completion,
+    ApprovalTrigger,
+    ApprovalNotice,
+}
+
+impl DeliveryKind {
+    pub fn for_candidate(candidate: Candidate) -> Option<Self> {
+        match (candidate.action, candidate.cause) {
+            (Action::Trigger, Cause::Completed(_)) => Some(Self::Completion),
+            (Action::Trigger, Cause::Approval(_)) => Some(Self::ApprovalTrigger),
+            (Action::ApprovalNotice, Cause::Approval(_)) => Some(Self::ApprovalNotice),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,4 +1,7 @@
-use super::{Error, Rule, trigger::TriggerLink};
+use super::{
+    Error, Rule,
+    trigger::{DeliveryKind, TriggerLink},
+};
 use std::{
     collections::VecDeque,
     iter::{Peekable, once, repeat_n},
@@ -10,6 +13,52 @@ const OUTPUT_BYTES: usize = 256 * 1024;
 const DELIVERY_BYTES: usize = 1024 * 1024;
 
 impl TriggerLink<'_> {
+    /// Builds the body for a currently supported local delivery rule.
+    pub fn delivery_text(
+        &self,
+        label: &str,
+        lines: &[&str],
+        delivery_bytes: usize,
+    ) -> Result<String, Error> {
+        match self.delivery_kind() {
+            Some(DeliveryKind::Completion | DeliveryKind::ApprovalTrigger) => {
+                self.trigger_text(lines, delivery_bytes)
+            }
+            Some(DeliveryKind::ApprovalNotice) => {
+                let count = self.delivery_output_lines().ok_or(Error::Invalid)?;
+                self.approval_notice(label, lines, count, delivery_bytes.min(DELIVERY_BYTES))
+            }
+            None => Err(Error::Invalid),
+        }
+    }
+
+    fn approval_notice(
+        &self,
+        label: &str,
+        lines: &[&str],
+        count: usize,
+        budget: usize,
+    ) -> Result<String, Error> {
+        const END: &str = "\n\n返答は利用者が行います（あなたは答えないでください）。";
+        let mut name = inline_name(label);
+        let pane = self.identity().from.to_string();
+        if name.trim().is_empty() {
+            name = format!("pane {}", &pane[..8]);
+        }
+        let mut body =
+            format!("配下 {name}（{pane}）が承認待ちです。画面の末尾（{count} 行）:\n\n");
+        let remaining = budget
+            .checked_sub(body.len() + END.len())
+            .ok_or(Error::Limit)?;
+        body.push_str(&output_text(
+            lines,
+            lines.len().saturating_sub(count),
+            remaining.min(OUTPUT_BYTES),
+        ));
+        body.push_str(END);
+        Ok(body)
+    }
+
     /// Assembles a normal trigger, before a caller checks and admits its delivery.
     pub fn trigger_text(&self, lines: &[&str], delivery_bytes: usize) -> Result<String, Error> {
         let Rule::Trigger {
@@ -24,6 +73,23 @@ impl TriggerLink<'_> {
         let start = lines.len().saturating_sub(lines_to_keep);
         build_text(prompt, lines, start, delivery_bytes.min(DELIVERY_BYTES))
     }
+}
+
+fn inline_name(label: &str) -> String {
+    let mut name = String::new();
+    let mut in_break = false;
+    copy_plain(label.chars().map(|ch| (0, ch)), |_, ch| {
+        if matches!(ch, '\n' | '\t') {
+            if !in_break {
+                name.push(' ');
+            }
+            in_break = true;
+        } else {
+            name.push(ch);
+            in_break = false;
+        }
+    });
+    name
 }
 
 fn build_text(prompt: &str, lines: &[&str], first: usize, budget: usize) -> Result<String, Error> {

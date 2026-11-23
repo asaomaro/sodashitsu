@@ -168,6 +168,49 @@ fn approval_does_not_build_a_trigger_message() {
 }
 
 #[test]
+fn local_approval_notice_uses_the_current_label_and_bounded_plain_tail() {
+    let mut link = link("", None);
+    link.rule = Rule::Approval {
+        mode: ApprovalMode::Notify,
+        output_lines: 2,
+    };
+    let notice = TriggerLink::new(&link, false).unwrap();
+    assert_eq!(notice.delivery_output_lines(), Some(2));
+    assert!(notice.waits_for_busy_destination());
+    let text = notice
+        .delivery_text(
+            "元\x1b[31m\n\t担当\u{202e}",
+            &["以前", "\x1b[32m承認の確認\x1b[0m", "次の行 🧪"],
+            4096,
+        )
+        .unwrap();
+    assert_eq!(
+        text,
+        format!(
+            "配下 元 担当（{}）が承認待ちです。画面の末尾（2 行）:\n\n承認の確認\n次の行 🧪\n\n返答は利用者が行います（あなたは答えないでください）。",
+            link.from
+        )
+    );
+    let long = format!("{}末尾🧪", "行".repeat(2000));
+    let bounded = notice.delivery_text("", &[&long], 310).unwrap();
+    assert!(bounded.starts_with("配下 pane 00000000（"));
+    assert!(bounded.contains("末尾🧪\n\n返答は利用者"));
+    assert!(bounded.len() <= 310);
+    assert_eq!(notice.delivery_text("", &[], 10), Err(Error::Limit));
+
+    link.rule = Rule::Approval {
+        mode: ApprovalMode::Delegate,
+        output_lines: 2,
+    };
+    let delegate = TriggerLink::new(&link, false).unwrap();
+    assert_eq!(delegate.delivery_kind(), None);
+    assert_eq!(
+        delegate.delivery_text("端末", &["確認"], 4096),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
 fn sequences_can_cross_rows_and_bell_only_closes_osc() {
     let tail = [
         "visible \x1b]secret first OSC",

@@ -506,6 +506,96 @@ fn reservation_rechecks_rule_identity_and_current_terminal_scope() {
 }
 
 #[test]
+fn approval_reservations_require_the_current_supported_delivery_kind() {
+    use trigger::DeliveryKind::{ApprovalNotice, ApprovalTrigger, Completion};
+    let terms = terminals();
+    let blocked = json!({
+        "kind":"trigger","on":"blocked","prompt":"check {output}",
+        "output_lines":1,"when_busy":"wait",
+    });
+    let delegate = json!({"kind":"approval","mode":"delegate","output_lines":2});
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[
+                    add(id(1), id(2), blocked),
+                    add(id(1), id(3), approval(3)),
+                    add(id(2), id(3), delegate),
+                ],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let view = document.view(&terms);
+    let entries: Vec<_> = view.triggers().collect();
+    assert_eq!(entries[0].delivery_kind(), Some(ApprovalTrigger));
+    assert_eq!(entries[1].delivery_kind(), Some(ApprovalNotice));
+    assert_eq!(entries[2].delivery_kind(), None);
+    let ids: Vec<_> = entries.iter().map(|link| link.identity()).collect();
+    for (index, kind) in [(0, ApprovalTrigger), (1, ApprovalNotice)] {
+        let (used, bytes, reservation) =
+            document.reserve_delivery(ids[index], kind, &terms).unwrap();
+        assert_eq!(used.links[index].usage.used, 1);
+        assert_eq!(Document::parse(&bytes), Ok(used.clone()));
+        assert_eq!(
+            used.release_unwritten(reservation)
+                .unwrap()
+                .unwrap()
+                .0
+                .links[index]
+                .usage
+                .used,
+            0
+        );
+    }
+    assert_eq!(
+        document.reserve_delivery(ids[0], Completion, &terms),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        document.reserve_delivery(ids[1], ApprovalTrigger, &terms),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        document.reserve_delivery(ids[2], ApprovalNotice, &terms),
+        Err(Error::Conflict)
+    );
+    let (used, _, _) = document
+        .reserve_delivery(ids[1], ApprovalNotice, &terms)
+        .unwrap();
+    let (edited, bytes) = used
+        .apply(
+            patch(
+                1,
+                &[json!({
+                    "op":"edit","id":ids[1].id,"limit":1,
+                    "rule":{"kind":"approval","mode":"delegate","output_lines":2}
+                })],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let reopened = Document::parse(&bytes).unwrap();
+    assert_eq!(reopened, edited);
+    assert_eq!(reopened.links[1].usage.used, 1);
+    assert_eq!(
+        reopened.reserve_delivery(ids[1], ApprovalNotice, &terms),
+        Err(Error::Conflict)
+    );
+    let (resumed, _) = reopened
+        .apply(
+            patch(
+                2,
+                &[json!({"op":"pause_link","id":ids[1].id,"paused":false})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    assert_eq!(resumed.links[1].usage.used, 0);
+}
+
+#[test]
 fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() {
     let rule = Rule::Trigger {
         on: Transition::Done,
