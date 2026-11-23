@@ -9,7 +9,9 @@ from pathlib import Path
 import subprocess
 
 from linux_node_idle import observed_node_tab
-from linux_tab_idle import ROOT, artifact_digest, isolate, observed_tab, summarize, take_trial, utc_now
+from linux_tab_idle import (
+    ROOT, SIZE_OWNER_PING_SECONDS, artifact_digest, isolate, observed_tab, summarize, take_trial, utc_now,
+)
 from node_reference_artifact import REFERENCE, identify
 from protocol import validate
 
@@ -17,6 +19,7 @@ SIDES = ("reference", "candidate")
 FEATURES = {
     "view": "interactive local terminal tab",
     "webSocketConnections": ["terminal viewer", "terminal size controller"],
+    "sizeControllerTransportPingSeconds": SIZE_OWNER_PING_SECONDS,
     "oneIdleShellPerPane": True,
     "preloadedScrollback": False,
     "enabledExternalProcesses": [],
@@ -153,7 +156,7 @@ def run(args):
         "referenceBuild": node_before,
     }
     observe = {
-        "reference": partial(observed_node_tab, source=source),
+        "reference": partial(observed_node_tab, source=source, paired=True),
         "candidate": partial(observed_tab, paired=True),
     }
     trials = []

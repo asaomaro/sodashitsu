@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Calibrate the isolated Linux Rust server and tab viewer using the proc collector."""
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,6 +12,7 @@ from statistics import median
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +25,45 @@ from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab import INNER, make_tab, positions, viewer
 from smoke_terminal_viewer import login, query_session
 from sample_linux import collect
+
+SIZE_OWNER_PING_SECONDS = 20
+
+
+@contextmanager
+def keep_size_owner(socket):
+    """Keep the independent size owner's transport live without application requests."""
+    stop = threading.Event()
+    failures = []
+    payload = b"soda-idle-size-owner"
+
+    def maintain():
+        try:
+            while not stop.wait(SIZE_OWNER_PING_SECONDS):
+                socket.send(9, payload)
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    opcode, received = socket.frame()
+                    if opcode == 10 and received == payload:
+                        break
+                    if opcode == 9:
+                        socket.send(10, received)
+                    if opcode == 8:
+                        raise AssertionError("size-controller WS closed")
+                else:
+                    raise TimeoutError("size-controller WS did not answer the ping")
+        except (OSError, AssertionError) as error:
+            failures.append(error)
+
+    worker = threading.Thread(target=maintain, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+    assert not worker.is_alive(), "size-controller reader did not finish"
+    if failures:
+        raise AssertionError("size-controller WS did not stay live") from failures[0]
 
 
 def check_geometry(url, cookie, setup, targets, projects, settings):
@@ -81,7 +121,8 @@ def observed_tab(binary, count, settings, *, paired=False):
             assert roles["server"] != roles["tui"]
             for pid in roles.values():
                 assert os.path.samefile(f"/proc/{pid}/exe", binary)
-            yield roles
+            with keep_size_owner(setup) if paired else nullcontext():
+                yield roles
             assert len(tap.sockets) == 1
             assert not any(event["method"] in ("pane_input", "pane_resize") for event in tap.commands[start:])
             if paired:

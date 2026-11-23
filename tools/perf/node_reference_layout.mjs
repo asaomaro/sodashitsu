@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const [source, url, root, ...geometry] = process.argv.slice(2);
-const [count, cols, rows, scrollback] = geometry.map(Number);
+const [count, cols, rows, scrollback, pingSeconds] = geometry.map(Number);
 assert.equal(new URL(url).hostname, "127.0.0.1");
 
 const input = createInterface({ input: process.stdin });
@@ -52,6 +52,7 @@ function rpc(method, params) {
   });
 }
 
+let keepalive;
 try {
   await new Promise((resolve, reject) => {
     ws.once("open", resolve);
@@ -90,11 +91,15 @@ try {
     visible: paneIds.map((id) => ({ paneId: id, cols, rows })),
   });
   console.log("layout-ready");
+  if (pingSeconds) {
+    keepalive = setInterval(() => ws.ping(), pingSeconds * 1000);
+  }
   await Promise.race([
     reader.next(),
     new Promise((_, reject) => ws.once("close", () => reject(new Error("size owner disconnected")))),
   ]);
 } finally {
+  clearInterval(keepalive);
   input.close();
   ws.close();
 }

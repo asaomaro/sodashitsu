@@ -17,7 +17,7 @@ import tempfile
 import termios
 import time
 
-from linux_tab_idle import calibration, isolate
+from linux_tab_idle import SIZE_OWNER_PING_SECONDS, calibration, isolate
 from node_reference_artifact import REFERENCE, identify
 from smoke_machine_ssh import until
 from smoke_terminal_tab import INNER
@@ -118,7 +118,7 @@ def assert_geometry(projects, dimensions):
 
 
 @contextmanager
-def observed_node_tab(binary, count, settings, *, source):
+def observed_node_tab(binary, count, settings, *, source, paired=False):
     entry = source / "packages/server/dist/main.js"
     addon = (source / "packages/server/node_modules/node-pty/prebuilds/linux-x64/pty.node").resolve(strict=True)
     dimensions = settings["columns"], settings["rows"]
@@ -151,9 +151,10 @@ def observed_node_tab(binary, count, settings, *, source):
         token = re.search(rb"#token=([^\s]+)", log.read_bytes())
         assert token is not None
         owner = Path(__file__).with_name("node_reference_layout.mjs")
+        keepalive = [str(SIZE_OWNER_PING_SECONDS)] if paired else []
         setup = subprocess.Popen(
             [binary, owner, source, f"http://127.0.0.1:{port}", root, str(count),
-             *(str(value) for value in dimensions), str(settings["scrollback"])],
+             *(str(value) for value in dimensions), str(settings["scrollback"]), *keepalive],
             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         cleanup.callback(setup.stdout.close)
         cleanup.callback(reap_setup, setup)
