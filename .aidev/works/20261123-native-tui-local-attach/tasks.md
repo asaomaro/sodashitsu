@@ -8,7 +8,7 @@
       AC: AC1, AC2
       版、操作、UUID、root、数値ループバック、資格情報の長さと解析境界を照合する。
 
-- [ ] T2 · 稼働サーバーがローカル接続の所有と失効を扱う。
+- [x] T2 · 稼働サーバーがローカル接続の所有と失効を扱う。
       対象: `crates/server/src/runtime/bridge/`、`runtime/transport.rs`、既存認証worker。
       依存: T1
       AC: AC1, AC2, AC3

@@ -21,13 +21,13 @@ use tokio::{
 pub(super) const CONNECTIONS: usize = 64;
 const HANDSHAKES: usize = 8;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
-struct SocketIo {
-    stream: TcpStream,
-    _permit: OwnedSemaphorePermit,
+struct SocketIo<T = TcpStream, P = OwnedSemaphorePermit> {
+    stream: T,
+    _permit: P,
     #[cfg(all(test, target_os = "linux"))]
     preview_writes: Option<Arc<super::ws::PreviewController>>,
 }
-impl AsyncRead for SocketIo {
+impl<T: AsyncRead + Unpin, P: Unpin> AsyncRead for SocketIo<T, P> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -36,7 +36,7 @@ impl AsyncRead for SocketIo {
         Pin::new(&mut self.stream).poll_read(cx, buffer)
     }
 }
-impl AsyncWrite for SocketIo {
+impl<T: AsyncWrite + Unpin, P: Unpin> AsyncWrite for SocketIo<T, P> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -59,6 +59,23 @@ impl AsyncWrite for SocketIo {
         Pin::new(&mut self.stream).poll_shutdown(cx)
     }
 }
+#[cfg(target_os = "linux")]
+pub(super) fn with_permits<T, P>(
+    stream: T,
+    permits: P,
+) -> impl AsyncRead + AsyncWrite + Unpin + Send + 'static
+where
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    P: Unpin + Send + 'static,
+{
+    SocketIo {
+        stream,
+        _permit: permits,
+        #[cfg(test)]
+        preview_writes: None,
+    }
+}
+
 async fn accept(listener: &TcpListener, slots: Arc<Semaphore>) -> io::Result<SocketIo> {
     let permit = slots
         .acquire_owned()
@@ -184,6 +201,7 @@ pub(super) async fn run(
     shared: Arc<Shared>,
     tls: Option<tokio_rustls::TlsAcceptor>,
     #[cfg(target_os = "linux")] mut bridge: super::bridge::service::Owner,
+    #[cfg(target_os = "linux")] local_tui: Option<super::bridge::local_tui::Endpoint>,
     #[cfg(target_os = "linux")] machines: super::machines::Owner,
     #[cfg(target_os = "linux")] invocations: tokio::task::JoinHandle<Result<()>>,
     #[cfg(target_os = "linux")] schedules: tokio::task::JoinHandle<Result<()>>,
@@ -216,9 +234,33 @@ pub(super) async fn run(
                     Err(_)=>shared.clients.fault(),
                 }
             },
+            incoming = async {
+                #[cfg(target_os = "linux")]
+                { super::bridge::local_tui::accept(local_tui.as_ref(), &slots).await }
+                #[cfg(not(target_os = "linux"))]
+                { std::future::pending::<()>().await }
+            } => {
+                #[cfg(target_os = "linux")]
+                match incoming {
+                    Ok(Some(connection)) => {
+                        let shared = shared.clone();
+                        connections.spawn(async move {
+                            if matches!(connection.serve(shared.clone()).await, Err(Error::ShutdownIncomplete)) {
+                                shared.clients.fault();
+                            }
+                        });
+                    }
+                    Ok(None) => {}
+                    Err(_) => shared.clients.fault(),
+                }
+                #[cfg(not(target_os = "linux"))]
+                let _ = incoming;
+            },
         }
     }
     drop(listener);
+    #[cfg(target_os = "linux")]
+    drop(local_tui);
     shared.agents.stop();
     // Cleanup owns Shared even when the public shutdown deadline expires.
     let mut drain = tokio::spawn(async move {

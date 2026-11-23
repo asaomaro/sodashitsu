@@ -61,35 +61,36 @@ impl Drop for Owner {
         self.stop();
     }
 }
-pub(in crate::runtime) async fn start(shared: Arc<Shared>) -> Result<Owner> {
+pub(in crate::runtime) async fn start(
+    shared: Arc<Shared>,
+) -> Result<(Owner, Option<super::local_tui::Endpoint>)> {
     let instance = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
     let realms = Realms::new(shared.clone(), instance)?;
+    let local = super::local_tui::bind(instance, &shared)?;
     let (listener, published) = endpoint::bind(shared.files.clone(), instance).await?;
+    let published = Arc::new(published);
+    let local = local.map(|binding| super::local_tui::Endpoint::new(binding, published.clone()));
     let (stop, shutdown) = watch::channel(false);
     let (finish, finished) = watch::channel(false);
     let (drained, drained_state) = watch::channel(None);
     let owned_stop = stop.clone();
     let task = tokio::spawn(async move {
         run(
-            listener,
-            Arc::new(published),
-            shared,
-            realms,
-            owned_stop,
-            shutdown,
-            drained,
-            finished,
+            listener, published, shared, realms, owned_stop, shutdown, drained, finished,
         )
         .await
     });
-    Ok(Owner {
-        instance,
-        stop,
-        finish,
-        drained: drained_state,
-        task: Some(task),
-        outcome: None,
-    })
+    Ok((
+        Owner {
+            instance,
+            stop,
+            finish,
+            drained: drained_state,
+            task: Some(task),
+            outcome: None,
+        },
+        local,
+    ))
 }
 async fn accept(
     listener: &UnixListener,

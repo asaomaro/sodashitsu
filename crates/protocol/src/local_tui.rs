@@ -16,10 +16,8 @@ pub struct Scope {
     pub inode: u64,
 }
 
-impl Scope {
-    pub fn socket_name(self) -> String {
-        format!("soda-tui-{}", self.instance)
-    }
+pub fn socket_name(instance: Uuid) -> String {
+    format!("soda-tui-{instance}")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +143,7 @@ mod tests {
             assert_eq!(Request::decode(&encoded), Some(request));
         }
         assert_eq!(
-            SCOPE.socket_name(),
+            socket_name(SCOPE.instance),
             "soda-tui-00000000-0000-0000-0000-000000001234"
         );
     }

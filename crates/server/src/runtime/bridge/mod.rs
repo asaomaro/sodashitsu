@@ -4,6 +4,7 @@ pub(in crate::runtime) use dispatch::path_allowed;
 mod endpoint;
 pub(in crate::runtime) mod io;
 mod link;
+pub(in crate::runtime) mod local_tui;
 pub(in crate::runtime) mod mux;
 pub(crate) mod peer;
 pub(in crate::runtime) mod realm;
