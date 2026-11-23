@@ -282,13 +282,19 @@ impl View<'_> {
 
     /// Current local terminal endpoints eligible for graph observation.
     pub fn observation_panes(&self) -> HashSet<Uuid> {
-        if self.paused {
-            return HashSet::new();
-        }
         self.triggers()
-            .filter(|link| !link.link.paused)
+            .filter(trigger::TriggerLink::delivery_configured)
             .flat_map(|link| [link.link.from, link.link.to])
             .collect()
+    }
+
+    pub fn delivery(&self, candidate: trigger::Candidate) -> Option<trigger::TriggerLink<'_>> {
+        let kind = trigger::DeliveryKind::for_candidate(candidate)?;
+        self.triggers().find(|link| {
+            link.identity() == candidate.link
+                && link.delivery_kind() == Some(kind)
+                && link.enables_delivery()
+        })
     }
 
     pub fn triggers(&self) -> impl Iterator<Item = trigger::TriggerLink<'_>> {
@@ -371,14 +377,6 @@ impl Document {
 
     /// Charge one slot in the replacement document before starting any PTY write.
     /// The caller must install it only after durable publication has succeeded.
-    pub fn reserve_completion(
-        &self,
-        identity: trigger::LinkIdentity,
-        terminals: &HashSet<Uuid>,
-    ) -> Result<(Self, Vec<u8>, DeliveryReservation)> {
-        self.reserve_delivery(identity, trigger::DeliveryKind::Completion, terminals)
-    }
-
     pub fn reserve_delivery(
         &self,
         identity: trigger::LinkIdentity,

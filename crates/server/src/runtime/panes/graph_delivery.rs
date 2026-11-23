@@ -1,7 +1,7 @@
-//! Current local observations and one decision state for each enabled completion link.
+//! Current local observations and one decision state for each configured delivery link.
 use super::graph_history::{History, Outcome};
 use crate::runtime::{agents::GraphObservation, lifecycle::RunSendGate};
-use sodashitsu_agent_observation::{Kind, State, limits};
+use sodashitsu_agent_observation::{Evidence, Kind, State, limits};
 use sodashitsu_domain::graph_links::{
     self,
     trigger::{
@@ -93,10 +93,7 @@ impl GraphDelivery {
             .collect();
         let mut rules = BTreeMap::new();
         let mut by_endpoint = BTreeMap::<Uuid, Vec<Uuid>>::new();
-        for link in current
-            .triggers()
-            .filter(|link| link.completion_configured())
-        {
+        for link in current.triggers().filter(|link| link.delivery_configured()) {
             let identity = link.identity();
             let settings = link.settings(link.used_slots());
             let mut runtime = match self.rules.remove(&identity.id) {
@@ -142,7 +139,7 @@ impl GraphDelivery {
             if let Ok(decision) = configured {
                 runtime.decide(decision, now, &mut self.history);
             }
-            if !link.enables_completion_delivery() && runtime.ready.take().is_some() {
+            if !link.enables_delivery() && runtime.ready.take().is_some() {
                 self.history
                     .record(identity.id, Outcome::skipped(Reason::LimitReached));
             }
@@ -224,8 +221,8 @@ impl GraphDelivery {
                 to.and_then(|sample| target(sample, self.busy.contains_key(&candidate.link.to)));
             let reason = if now >= ready.until {
                 Some(Reason::BusyTimeout)
-            } else if from.is_none_or(|sample| actor(sample) != candidate.source) {
-                Some(Reason::SourceChanged)
+            } else if let Some(reason) = source_changed(candidate, from) {
+                Some(reason)
             } else {
                 match destination {
                     None => Some(Reason::TargetAbsent),
@@ -319,15 +316,11 @@ impl GraphDelivery {
             };
             let event = if runtime.link.from == pane {
                 let state = sample.as_ref().map(source);
-                if runtime.ready.is_some_and(|ready| {
-                    !state.is_some_and(|value| {
-                        value.actor == ready.candidate.source
-                            && ready.candidate.cause == Cause::Completed(value.completed)
-                    })
-                }) {
+                if let Some(ready) = runtime.ready
+                    && let Some(reason) = source_changed(ready.candidate, sample.as_ref())
+                {
                     runtime.ready = None;
-                    self.history
-                        .record(*link, Outcome::skipped(Reason::SourceChanged));
+                    self.history.record(*link, Outcome::skipped(reason));
                 }
                 Event::Source(state)
             } else {
@@ -367,6 +360,11 @@ impl GraphDelivery {
                 self.rules
                     .values()
                     .filter_map(|rule| rule.trigger.waiting_deadline()),
+            )
+            .chain(
+                self.rules
+                    .values()
+                    .filter_map(|rule| rule.trigger.approval_deadline()),
             )
             .chain(self.busy.values().filter_map(|busy| busy.until))
             .chain(
@@ -430,6 +428,20 @@ fn source(observation: &GraphObservation) -> Source {
     }
 }
 
+fn source_changed(candidate: Candidate, sample: Option<&GraphObservation>) -> Option<Reason> {
+    let Some(current) = sample.filter(|sample| actor(sample) == candidate.source) else {
+        return Some(Reason::SourceChanged);
+    };
+    match candidate.cause {
+        Cause::Completed(completed) => {
+            (current.state.completed != completed).then_some(Reason::SourceChanged)
+        }
+        Cause::Approval(round) => (current.state.evidence != Evidence::ScreenBlocked
+            || current.state.approval_round != Some(round))
+        .then_some(Reason::ApprovalResolved),
+    }
+}
+
 fn target(observation: &GraphObservation, busy: bool) -> Option<Target> {
     if !matches!(observation.kind, Kind::Claude | Kind::Codex) {
         return None;
@@ -474,15 +486,19 @@ mod tests {
     }
 
     fn document() -> (graph_links::Document, HashSet<Uuid>, Uuid) {
+        document_with_rule(json!({
+            "kind": "trigger", "on": "done", "prompt": "continue",
+            "output_lines": null, "when_busy": "wait",
+        }))
+    }
+
+    fn document_with_rule(rule: serde_json::Value) -> (graph_links::Document, HashSet<Uuid>, Uuid) {
         let terminals: HashSet<_> = [id(1), id(2)].into();
         let patch = serde_json::from_value(json!({
             "base_revision": 0,
             "operations": [{
                 "op": "add", "from": id(1), "to": id(2), "limit": 5,
-                "rule": {
-                    "kind": "trigger", "on": "done", "prompt": "continue",
-                    "output_lines": null, "when_busy": "wait",
-                }
+                "rule": rule,
             }]
         }))
         .unwrap();
@@ -497,6 +513,63 @@ mod tests {
             .identity()
             .id;
         (document, terminals, link)
+    }
+
+    #[test]
+    fn graph_approval_deadline_and_ready_state_follow_the_current_round() {
+        for rule in [
+            json!({ "kind": "approval", "mode": "notify", "output_lines": 2 }),
+            json!({
+                "kind": "trigger", "on": "blocked", "prompt": "review",
+                "output_lines": null, "when_busy": "wait",
+            }),
+        ] {
+            let (document, terminals, link) = document_with_rule(rule);
+            let start = Instant::now();
+            let at = |ms| start + Duration::from_millis(ms);
+            let mut graph = GraphDelivery::default();
+            graph.reconcile(None, Some(&document), &terminals, start);
+            graph.observe(
+                id(2),
+                Some(sample(22, start, Evidence::ScreenIdle, 0)),
+                start,
+            );
+            let observe_source = |graph: &mut GraphDelivery, ms, round: Option<u64>| {
+                let evidence = if round.is_some() {
+                    Evidence::ScreenBlocked
+                } else {
+                    Evidence::ScreenIdle
+                };
+                let mut observation = sample(11, at(ms), evidence, 0);
+                observation.state.approval_round = round;
+                graph.observe(id(1), Some(observation), at(ms));
+            };
+            observe_source(&mut graph, 0, Some(1_u64));
+            assert!(graph.take_ready(at(1000)).is_none());
+            assert!(graph.history.outcomes(link).is_empty());
+
+            observe_source(&mut graph, 1010, None);
+            observe_source(&mut graph, 1011, Some(2));
+            assert_eq!(graph.deadline(), Some(at(2011).into()));
+            assert!(graph.take_ready(at(2010)).is_none());
+            graph.advance(at(2011));
+            assert_eq!(
+                graph.rules[&link].ready.unwrap().candidate.cause,
+                Cause::Approval(2)
+            );
+            observe_source(&mut graph, 2012, None);
+            assert!(graph.take_ready(at(2012)).is_none());
+            assert_eq!(
+                graph.history.outcomes(link),
+                [&Outcome::skipped(Reason::ApprovalResolved)]
+            );
+
+            observe_source(&mut graph, 2013, Some(3));
+            let intent = graph.take_ready(at(3013)).unwrap();
+            assert_eq!(intent.candidate.cause, Cause::Approval(3));
+            observe_source(&mut graph, 3014, Some(3));
+            assert!(graph.take_ready(at(4014)).is_none());
+        }
     }
 
     #[test]
@@ -711,7 +784,13 @@ mod tests {
             at(2),
         );
         let first = graph.take_ready(at(2)).unwrap().candidate;
-        let (charged, _, _) = document.reserve_completion(first.link, &terminals).unwrap();
+        let (charged, _, _) = document
+            .reserve_delivery(
+                first.link,
+                graph_links::trigger::DeliveryKind::Completion,
+                &terminals,
+            )
+            .unwrap();
         graph.reconcile(Some(&document), Some(&charged), &terminals, at(3));
         assert!(graph.take_ready(at(3)).is_none());
         let waiting = graph.rules.values().find_map(|rule| rule.ready).unwrap();

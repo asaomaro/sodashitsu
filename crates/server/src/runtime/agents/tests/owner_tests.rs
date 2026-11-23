@@ -1324,7 +1324,7 @@ async fn graph_completion_writes_body_then_enter_once_using_the_final_durable_sl
     let view = document.view(&panes);
     let link = view.triggers().next().unwrap();
     assert_eq!(link.used_slots(), 1);
-    assert!(!link.enables_completion_delivery());
+    assert!(!link.enables_delivery());
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(fs::read(&recorded).unwrap(), all);
     live.finish().await;
@@ -1455,7 +1455,7 @@ async fn graph_completion_reopening_the_exhausted_line_revokes_an_earlier_submit
     let view = document.view(&panes);
     let link = view.triggers().next().unwrap();
     assert_eq!(link.used_slots(), 0);
-    assert!(link.enables_completion_delivery());
+    assert!(link.enables_delivery());
     live.finish().await;
 }
 

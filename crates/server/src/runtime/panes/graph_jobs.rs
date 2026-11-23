@@ -9,7 +9,7 @@ use crate::runtime::{
     },
 };
 use sodashitsu_agent_observation::{Evidence, Kind, Reply as AgentReply, Request};
-use sodashitsu_domain::graph_links::DeliveryReservation;
+use sodashitsu_domain::graph_links::{DeliveryReservation, trigger::DeliveryKind};
 use sodashitsu_pty::{InputGate, InputWrite};
 use std::{
     future::Future,
@@ -277,9 +277,8 @@ impl State {
         let terminals = self.slots.keys().copied().collect();
         let view = document.view(&terminals);
         let lines = view
-            .triggers()
-            .find(|link| link.identity() == flight.intent.candidate.link)
-            .and_then(|link| link.completion_output_lines())
+            .delivery(flight.intent.candidate)
+            .and_then(|link| link.delivery_output_lines())
             .ok_or(Error::Conflict)?;
         let from = self
             .slots
@@ -343,21 +342,31 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<Option<Waiting>> {
         let candidate = flight.intent.candidate;
+        let delivery = DeliveryKind::for_candidate(candidate).ok_or(Error::Conflict)?;
         let (next, bytes, reservation, text) = {
             let document = self.graph_links.as_ref().ok_or(Error::Conflict)?;
             let terminals = self.slots.keys().copied().collect();
             let view = document.view(&terminals);
-            let link = view
-                .triggers()
-                .find(|link| link.identity() == candidate.link)
-                .filter(|link| link.enables_completion_delivery())
-                .ok_or(Error::Conflict)?;
+            let link = view.delivery(candidate).ok_or(Error::Conflict)?;
             let lines: Vec<&str> = material.lines.iter().map(String::as_str).collect();
+            let label = if delivery == DeliveryKind::ApprovalNotice {
+                self.current()?
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.tabs)
+                    .flat_map(|tab| &tab.panes)
+                    .find(|pane| pane.id == candidate.link.from)
+                    .and_then(|pane| pane.label.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             let text = link
-                .trigger_text(&lines, GRAPH_BODY_BYTES)
+                .delivery_text(&label, &lines, GRAPH_BODY_BYTES)
                 .map_err(|_| Error::InvalidInput)?;
             let (next, bytes, reservation) = document
-                .reserve_completion(candidate.link, &terminals)
+                .reserve_delivery(candidate.link, delivery, &terminals)
                 .map_err(|_| Error::Conflict)?;
             (next, bytes, reservation, text)
         };

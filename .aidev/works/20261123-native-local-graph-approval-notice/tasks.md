@@ -8,7 +8,7 @@
       対象 `crates/pty/src/linux`、`runtime/panes/{owner,graph_delivery/authority}.rs` と既存の入力経路。[現在の所有者](research.md#a2-現在の所有者と発火決定)。試験は `cargo test --locked -p sodashitsu-pty --features process output_stamp` とサーバーの `--lib graph`。
       依存: T1
       AC: AC2, AC4
-- [ ] T3。有効な線の採取、初回の基準、承認1秒の期限、待機中の解消と新しいラウンド、T1の枠の候補を既存のHubの開始順で確定保存し、必要時に返却する。本文・Enter、履歴を組み込む。完了線と異なるモードの現在の動きを確認する。独立点検対象。
+- [x] T3。有効な線の採取、初回の基準、承認1秒の期限、待機中の解消と新しいラウンド、T1の枠の候補を既存のHubの開始順で確定保存し、必要時に返却する。本文・Enter、履歴を組み込む。完了線と異なるモードの現在の動きを確認する。独立点検対象。
       対象 `runtime/panes/{graph_delivery,graph_jobs,hub}.rs` と `View::observation_panes`。[配送とUI](research.md#a3-現在の配送とui)。試験は `cargo test --locked -p sodashitsu-server --lib graph`。
       依存: T1, T2
       AC: AC1, AC2, AC3

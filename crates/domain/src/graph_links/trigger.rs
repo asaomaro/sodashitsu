@@ -75,24 +75,6 @@ impl<'a> TriggerLink<'a> {
         }
     }
 
-    pub fn is_completion_trigger(&self) -> bool {
-        matches!(
-            self.link.rule,
-            Rule::Trigger {
-                on: Transition::Done,
-                ..
-            }
-        )
-    }
-
-    pub fn enables_completion_delivery(&self) -> bool {
-        self.completion_configured() && !self.link.limit_reached()
-    }
-
-    pub fn completion_configured(&self) -> bool {
-        self.is_completion_trigger() && !self.graph_paused && !self.link.paused
-    }
-
     pub fn waits_for_busy_destination(&self) -> bool {
         matches!(
             self.link.rule,
@@ -104,17 +86,6 @@ impl<'a> TriggerLink<'a> {
                 ..
             }
         )
-    }
-
-    pub fn completion_output_lines(&self) -> Option<usize> {
-        match &self.link.rule {
-            Rule::Trigger {
-                on: Transition::Done,
-                output_lines,
-                ..
-            } => Some(usize::from(output_lines.unwrap_or(0))),
-            _ => None,
-        }
     }
 
     pub fn same_configuration(&self, previous: &Self) -> bool {

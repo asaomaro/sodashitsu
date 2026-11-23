@@ -358,7 +358,9 @@ fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fie
         )
         .unwrap();
     let identity = document.view(&terms).triggers().next().unwrap().identity();
-    let (charged, bytes, reservation) = document.reserve_completion(identity, &terms).unwrap();
+    let (charged, bytes, reservation) = document
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
     let reopened = Document::parse(&bytes).unwrap();
     assert_eq!(reopened, charged);
     assert_eq!(reopened.revision, document.revision);
@@ -372,7 +374,7 @@ fn completion_slot_is_durable_without_a_configuration_revision_or_new_public_fie
         1
     );
     assert_eq!(
-        reopened.reserve_completion(identity, &terms),
+        reopened.reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms),
         Err(Error::Limit)
     );
     let public = serde_json::to_value(reopened.view(&terms)).unwrap();
@@ -402,8 +404,12 @@ fn completion_count_survives_edit_pause_and_reopen_until_explicit_link_resume() 
         )
         .unwrap();
     let identity = document.view(&terms).triggers().next().unwrap().identity();
-    let (first, _, older) = document.reserve_completion(identity, &terms).unwrap();
-    let (charged, _, reserved) = first.reserve_completion(identity, &terms).unwrap();
+    let (first, _, older) = document
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    let (charged, _, reserved) = first
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
     assert_eq!(charged.release_unwritten(older), Ok(None));
     let (edited, bytes) = charged
         .apply(
@@ -421,7 +427,7 @@ fn completion_count_survives_edit_pause_and_reopen_until_explicit_link_resume() 
     assert_eq!(reopened, edited);
     assert_eq!(reopened.links[0].usage.used, 2);
     assert_eq!(
-        reopened.reserve_completion(identity, &terms),
+        reopened.reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms),
         Err(Error::Conflict)
     );
     let (unpaused, _) = reopened
@@ -431,7 +437,7 @@ fn completion_count_survives_edit_pause_and_reopen_until_explicit_link_resume() 
         )
         .unwrap();
     assert_eq!(
-        unpaused.reserve_completion(identity, &terms),
+        unpaused.reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms),
         Err(Error::Limit)
     );
     let (refunded, _) = unpaused.release_unwritten(reserved).unwrap().unwrap();
@@ -447,7 +453,9 @@ fn completion_count_survives_edit_pause_and_reopen_until_explicit_link_resume() 
         .unwrap();
     assert_eq!(Document::parse(&bytes), Ok(resumed.clone()));
     assert_eq!(resumed.links[0].usage.used, 0);
-    let (newly_charged, _, newer) = resumed.reserve_completion(identity, &terms).unwrap();
+    let (newly_charged, _, newer) = resumed
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
     assert_ne!(newer, reserved);
     assert_eq!(newly_charged.release_unwritten(reserved), Ok(None));
     assert_eq!(newly_charged.links[0].usage.used, 1);
@@ -473,15 +481,19 @@ fn reservation_rechecks_rule_identity_and_current_terminal_scope() {
     let done = identities.next().unwrap();
     let approval = identities.next().unwrap();
     assert_eq!(
-        document.reserve_completion(approval, &terms),
+        document.reserve_delivery(approval, trigger::DeliveryKind::Completion, &terms),
         Err(Error::Conflict)
     );
     assert_eq!(
-        document.reserve_completion(trigger::LinkIdentity { to: id(3), ..done }, &terms),
+        document.reserve_delivery(
+            trigger::LinkIdentity { to: id(3), ..done },
+            trigger::DeliveryKind::Completion,
+            &terms
+        ),
         Err(Error::Conflict)
     );
     assert_eq!(
-        document.reserve_completion(done, &[id(1)].into()),
+        document.reserve_delivery(done, trigger::DeliveryKind::Completion, &[id(1)].into()),
         Err(Error::Conflict)
     );
     let (paused, _) = document
@@ -491,11 +503,13 @@ fn reservation_rechecks_rule_identity_and_current_terminal_scope() {
         )
         .unwrap();
     assert_eq!(
-        paused.reserve_completion(done, &terms),
+        paused.reserve_delivery(done, trigger::DeliveryKind::Completion, &terms),
         Err(Error::Conflict)
     );
 
-    let (charged, bytes, _) = document.reserve_completion(done, &terms).unwrap();
+    let (charged, bytes, _) = document
+        .reserve_delivery(done, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
     assert_eq!(charged.links[0].usage.used, 1);
     let mut corrupt: Value = serde_json::from_slice(&bytes).unwrap();
     corrupt["links"][0]["usage"]["used"] = json!(0);
@@ -638,7 +652,9 @@ fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() 
 
     let terms = (1..=MAX_LINKS as u128 + 1).map(id).collect();
     let selected = document.view(&terms).triggers().next().unwrap().identity();
-    let (charged, result, _) = document.reserve_completion(selected, &terms).unwrap();
+    let (charged, result, _) = document
+        .reserve_delivery(selected, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
     assert_eq!(Document::parse(&result), Ok(charged));
     for link in &mut document.links {
         let Rule::Trigger { prompt, .. } = &mut link.rule else {
