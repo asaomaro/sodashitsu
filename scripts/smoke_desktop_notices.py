@@ -26,6 +26,8 @@ EMPTY = "入力待ち 0件"
 ONE = "入力待ち 1件"
 LOST = "接続が切断されました"
 LOGIN = "認証が必要です"
+UNKNOWN = "判断の保存結果を確認しています。"
+BLOCKED = "判断の保存結果が不明です。追加の判断には通知ウィンドウを開き直してください。"
 
 
 class HoldSharedReply(FrameGate):
@@ -36,6 +38,21 @@ class HoldSharedReply(FrameGate):
 
     def takes(self, packet):
         return packet.get("id") == 2 and "result" in packet
+
+
+class HoldDecisionReply(FrameGate):
+    block_following = False
+
+    def __init__(self, commands):
+        super().__init__(cut=False, suppress_following=False)
+        self.commands = commands
+        self.offset = len(commands)
+
+    def updates(self):
+        return [call for call in self.commands[self.offset:] if call.get("method") == "notification_update"]
+
+    def takes(self, packet):
+        return "result" in packet and any(call["id"] == packet.get("id") for call in self.updates())
 
 
 class ClientFrames:
@@ -154,6 +171,59 @@ def report(cli, project, terminal, target, initial):
     fixture.until(done.exists)
 
 
+def decision_button(label, target):
+    return f"{label} {target['pane_id'][:8]} {target['run_id'][:8]}"
+
+
+def interrupted_decision(screen, desktop, gui_env, watch_server, cookie, cli, project, terminal, target, mutate):
+    resolve = decision_button("対応済み", target)
+    defer = decision_button("先送り", target)
+    sensitive = screen.atspi.StateType.SENSITIVE
+    old = mutate("current", target)["notice"]["notice_id"]
+    with assistant(desktop, gui_env, watch_server.url, target["workspace_id"], cookie) as child:
+        button = screen.observe(child.pid, ONE, row(target), defer)[defer]
+        gate = HoldDecisionReply(watch_server.commands)
+        assert watch_server.gate is None
+        watch_server.gate = gate
+        try:
+            assert button.do_action(0)
+            assert gate.held.wait(4), "desktop did not send its choice"
+            delayed = screen.observe(child.pid, UNKNOWN, "先送り 1件", resolve)
+            assert not delayed[resolve].get_state_set().contains(sensitive)
+            assert [call["params"] for call in gate.updates()] == [dict(target, status="deferred", notice_id=old)]
+            cut(watch_server.connections[-1])
+            replacement = screen.observe(child.pid, BLOCKED, "先送り 1件", resolve)
+            assert not replacement[resolve].get_state_set().contains(sensitive)
+            assert replacement[decision_button("端末を開く", target)].get_state_set().contains(sensitive)
+            assert len(gate.updates()) == 1
+
+            mutate("update", dict(target, status="resolved", notice_id=old))
+            screen.observe(child.pid, BLOCKED, EMPTY, "先送り 0件", absent=(row(target),))
+            output(terminal, target, ":\n")
+            fixture.until(lambda: mutate("current", target)["notice"] is None)
+            report(cli, project, terminal, target, False)
+            fresh = mutate("current", target)["notice"]["notice_id"]
+            assert fresh != old
+            blocked = screen.observe(child.pid, BLOCKED, ONE, defer, resolve)
+            assert all(not blocked[name].get_state_set().contains(sensitive) for name in (defer, resolve))
+            assert len(gate.updates()) == 1
+            screen.close(child)
+        finally:
+            gate.release.set()
+
+    with assistant(desktop, gui_env, watch_server.url, target["workspace_id"], cookie) as child:
+        action = screen.observe(child.pid, ONE, resolve, absent=(BLOCKED,))[resolve]
+        assert action.get_state_set().contains(sensitive) and action.do_action(0)
+        screen.observe(child.pid, EMPTY, "先送り 0件", absent=(row(target),))
+        assert [call["params"] for call in gate.updates()] == [
+            dict(target, status="deferred", notice_id=old), dict(target, status="resolved", notice_id=fresh),
+        ]
+        records = {record["notice_id"]: record["status"] for record in mutate("state", {})["notices"]}
+        assert records[old] == records[fresh] == "resolved"
+        screen.close(child)
+    print("ok real GTK kept one write during a delayed reply, locked decisions on socket loss, and restored them only on a new window", flush=True)
+
+
 def main(soda, cli, desktop):
     fixture.binary = str(soda)
     with tempfile.TemporaryDirectory(prefix="soda-native-desktop-notices-") as temporary, ExitStack() as stack:
@@ -255,6 +325,7 @@ def main(soda, cli, desktop):
             screen.close(child)
         assert pane_status(url, supervisor_cookie, selected["pane_id"])["run_id"] == selected["run_id"]
         print("ok native GTK waits for both feeds on initial and replacement sockets, clears on revocation, and closes only its socket")
+        interrupted_decision(screen, desktop, gui_env, watch_server, login(url, token), cli, project, terminal, selected, mutate)
 
 
 if __name__ == "__main__":

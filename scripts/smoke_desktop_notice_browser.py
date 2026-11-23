@@ -6,17 +6,27 @@ import subprocess
 import sys
 import tempfile
 
-from desktop_accessibility import Screen
+from desktop_accessibility import Screen, until
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = "served Vue decisions update the native GTK notification window"
 
 
-def probe(pid, action=None):
+def probe(pid, action=None, label=None):
     screen = Screen()
     if action == "--close":
         button = screen.tree(pid).get("閉じる")
         assert button is not None and button.do_action(0)
+    elif action == "--invoke":
+        assert label
+
+        def invoke():
+            button = screen.tree(pid).get(label)
+            return (button is not None
+                    and button.get_state_set().contains(screen.atspi.StateType.SENSITIVE)
+                    and button.do_action(0))
+
+        until(invoke)
     else:
         print(json.dumps(sorted(name for name in screen.tree(pid) if name), ensure_ascii=False))
 

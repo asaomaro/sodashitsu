@@ -1093,11 +1093,14 @@ test('served Vue decisions update the native GTK notification window', async ({ 
   const observed = async () => {
     const { stdout } = await probe(python, [accessibility, '--probe', String(pid)], { timeout: 3000 });
     const names: string[] = JSON.parse(stdout);
-    return names.filter(name => name === title || name === row || name.startsWith('入力待ち ') || name.startsWith('先送り ')).sort();
+    return names.filter(name => name === title || name === row || /^(入力待ち|先送り) \d+件$/.test(name)).sort();
   };
   const waitFor = (waiting: number, deferred: number, present: boolean) => expect.poll(observed).toEqual([
     title, `入力待ち ${waiting}件`, `先送り ${deferred}件`, ...(present ? [row] : []),
   ].sort());
+  const invoke = (action: string) => probe(python, [
+    accessibility, '--probe', String(pid), '--invoke', `${action} ${pane.slice(0, 8)} ${run.slice(0, 8)}`,
+  ], { timeout: 10_000 });
 
   try {
     await waitFor(0, 0, false);
@@ -1105,6 +1108,7 @@ test('served Vue decisions update the native GTK notification window', async ({ 
     await open(page);
     await expect(liveRow(page)).toHaveCount(1);
     await waitFor(1, 0, true);
+    const first = await liveRow(page).getAttribute('data-notice-id');
 
     await liveRow(page).getByRole('button', { name: '先送り', exact: true }).click();
     await expect(history(page).locator('[data-notice-id]')).toHaveCount(1);
@@ -1118,6 +1122,22 @@ test('served Vue decisions update the native GTK notification window', async ({ 
     await open(page);
     await expect(liveRow(page)).toHaveCount(1);
     await waitFor(1, 0, true);
+    const second = await liveRow(page).getAttribute('data-notice-id');
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+
+    await invoke('先送り');
+    await expect(history(page).locator('[data-notice-id]')).toHaveAttribute('data-notice-id', second!);
+    await waitFor(0, 1, true);
+    await invoke('対応済み');
+    await expect(liveRow(page)).toHaveCount(0);
+    await expect(history(page).locator('[data-notice-id]')).toHaveCount(0);
+    await waitFor(0, 0, false);
+    const persisted = JSON.parse(await readFile(join(soda.directory, 'state', 'notifications.json'), 'utf8'));
+    expect(persisted.notices).toMatchObject([
+      { workspace_id: selected.workspace_id, pane_id: pane, run_id: run, notice_id: first, status: 'resolved' },
+      { workspace_id: selected.workspace_id, pane_id: pane, run_id: run, notice_id: second, status: 'resolved' },
+    ]);
     await probe(python, [accessibility, '--probe', String(pid), '--close'], { timeout: 3000 });
     await expect.poll(() => child.exitCode).toBe(0);
     expect((await status(page, soda, pane)).run_id).toBe(run);
