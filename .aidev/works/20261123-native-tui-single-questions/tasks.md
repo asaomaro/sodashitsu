@@ -20,7 +20,7 @@
       対象: `crates/protocol/src/pane_question.rs::Form`、同ディレクトリの `tests.rs`
       依存: なし
       AC: AC1, AC4
-- [ ] T2: 管理WSに質問登録、変更通知、一覧、本文、回答の状態を持たせる。質問ID・runの一致と要求の寿命を検証する。
+- [x] T2: 管理WSに質問登録、変更通知、一覧、本文、回答の状態を持たせる。質問ID・runの一致と要求の寿命を検証する。
       対象: `crates/tui/src/connection/tab.rs::TabConnection`、`crates/server/src/runtime/ws/questions.rs`
       依存: T1
       AC: AC3, AC4

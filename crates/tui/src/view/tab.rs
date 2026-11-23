@@ -448,7 +448,7 @@ impl Viewer<'_> {
                         })
                         .await?
                 }
-                Event::Socket(TabEvent::Subscribed) => None,
+                Event::Socket(TabEvent::Subscribed | TabEvent::QuestionChanged) => None,
                 Event::Socket(TabEvent::WaitingChanged) => {
                     let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
                     let heading = refresh_heading(size, &self.heading());

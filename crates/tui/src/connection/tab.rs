@@ -12,6 +12,7 @@ use sodashitsu_protocol::notifications::live;
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
     time::Duration,
 };
 use tokio::time::{Instant, sleep_until, timeout};
@@ -20,6 +21,9 @@ use uuid::Uuid;
 
 mod waiting;
 use waiting::Waiting;
+mod questions;
+pub(crate) use questions::Question;
+use questions::Questions;
 
 const MAX_SUBSCRIPTIONS: usize = 64;
 // Match the paced control lane already used by the Vue client.
@@ -168,13 +172,17 @@ pub(crate) enum TabEvent {
     Confirmed(Stamp),
     InputReply(Utf8Bytes),
     WaitingChanged,
+    QuestionChanged,
 }
 
 impl TabEvent {
     pub(crate) fn wire_bytes(&self) -> usize {
         match self {
             Self::Frame(_, text) | Self::InputReply(text) => text.len(),
-            Self::Subscribed | Self::Confirmed(_) | Self::WaitingChanged => 0,
+            Self::Subscribed
+            | Self::Confirmed(_)
+            | Self::WaitingChanged
+            | Self::QuestionChanged => 0,
         }
     }
 }
@@ -220,6 +228,7 @@ pub(crate) struct TabConnection {
     pending: Option<Pending>,
     input_id: Option<u32>,
     waiting: Option<Waiting>,
+    questions: Option<Questions>,
     next_send: Instant,
     next_id: u32,
 }
@@ -374,6 +383,7 @@ impl Endpoint {
             pending: None,
             input_id: None,
             waiting: None,
+            questions: None,
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
         }))
@@ -381,6 +391,32 @@ impl Endpoint {
 }
 
 impl TabConnection {
+    pub(crate) fn enable_questions(&mut self) {
+        self.questions.get_or_insert_with(Questions::new);
+    }
+
+    pub(crate) fn active_question(&self) -> Option<Arc<Question>> {
+        self.questions.as_ref()?.active()
+    }
+
+    pub(crate) fn responding_to_question(&self) -> bool {
+        self.questions.as_ref().is_some_and(Questions::responding)
+    }
+
+    pub(crate) async fn respond_to_question(
+        &mut self,
+        question: Uuid,
+        choice: Option<usize>,
+    ) -> Result<(), Error> {
+        let id = self.request_id()?;
+        let questions = self.questions.as_mut().ok_or(Error::Protocol)?;
+        if let Some(message) = questions.respond(id, question, choice)? {
+            self.send(message).await?;
+            self.next_send = Instant::now() + CONTROL_SPACING;
+        }
+        Ok(())
+    }
+
     pub(crate) fn enable_waiting(&mut self) {
         if self.waiting.is_none()
             && let Ok(watch_id) = sodashitsu_domain::new_id()
@@ -564,17 +600,29 @@ impl TabConnection {
                 (self.validation.is_some()
                     || (self.starting.is_none()
                         && (!self.remaining.is_empty()
-                            || self.waiting.as_ref().is_some_and(Waiting::can_start))))
+                            || self.waiting.as_ref().is_some_and(Waiting::can_start)
+                            || self.questions.as_ref().is_some_and(Questions::can_progress))))
                 .then_some(self.next_send)
             });
         control
             .into_iter()
             .chain(self.starting.map(|(_, deadline)| deadline))
+            .chain(
+                self.questions
+                    .as_ref()
+                    .and_then(Questions::pending)
+                    .map(|(_, deadline)| deadline),
+            )
             .min()
     }
 
     pub(crate) async fn send_control(&mut self) -> Result<(), Error> {
-        if self.pending.is_some()
+        if self
+            .questions
+            .as_ref()
+            .and_then(Questions::pending)
+            .is_some_and(|(_, deadline)| Instant::now() >= deadline)
+            || self.pending.is_some()
             || self
                 .starting
                 .is_some_and(|(_, deadline)| Instant::now() >= deadline)
@@ -587,8 +635,18 @@ impl TabConnection {
             return Err(Error::Protocol);
         } else if let Some(target) = self.remaining.pop_front() {
             Control::Subscribe(target)
-        } else {
+        } else if self.waiting.as_ref().is_some_and(Waiting::can_start) {
             return self.start_waiting().await;
+        } else {
+            let id = self.request_id()?;
+            let message = self
+                .questions
+                .as_mut()
+                .and_then(|questions| questions.progress(id))
+                .ok_or(Error::Protocol)?;
+            self.send(message).await?;
+            self.next_send = Instant::now() + CONTROL_SPACING;
+            return Ok(());
         };
         let id = self.request_id()?;
         let (method, params) = match command {
@@ -640,6 +698,11 @@ impl TabConnection {
                         return Ok(TabEvent::WaitingChanged);
                     }
                 }
+                questions::CHANGED => {
+                    let questions = self.questions.as_mut().ok_or(Error::Protocol)?;
+                    questions.changed();
+                    return Ok(TabEvent::QuestionChanged);
+                }
                 "terminal_begin" | "terminal_rows" | "terminal_commit" => {
                     let target = frame_target(&text)?;
                     self.subscription(target)?;
@@ -657,6 +720,13 @@ impl TabConnection {
                             return Ok(TabEvent::WaitingChanged);
                         }
                         continue;
+                    }
+                    if let Some(questions) = self.questions.as_mut()
+                        && let Some((id, _)) = questions.pending()
+                        && id == reply_id(&text)?
+                    {
+                        questions.reply(response(&text, id))?;
+                        return Ok(TabEvent::QuestionChanged);
                     }
                     return self.reply(&text);
                 }
