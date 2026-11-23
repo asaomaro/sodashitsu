@@ -637,20 +637,20 @@ impl TabConnection {
             Control::Confirm(stamp)
         } else if self.starting.is_some() {
             return Err(Error::Protocol);
+        } else if self
+            .questions
+            .as_ref()
+            .is_some_and(Questions::needs_registration)
+        {
+            // A newly painted pane can immediately run sodactl ask. The WS must
+            // register its screen before giving that pane a usable projection.
+            return self.progress_questions().await;
         } else if let Some(target) = self.remaining.pop_front() {
             Control::Subscribe(target)
         } else if self.waiting.as_ref().is_some_and(Waiting::can_start) {
             return self.start_waiting().await;
         } else {
-            let id = self.request_id()?;
-            let message = self
-                .questions
-                .as_mut()
-                .and_then(|questions| questions.progress(id))
-                .ok_or(Error::Protocol)?;
-            self.send(message).await?;
-            self.next_send = Instant::now() + CONTROL_SPACING;
-            return Ok(());
+            return self.progress_questions().await;
         };
         let id = self.request_id()?;
         let (method, params) = match command {
@@ -684,6 +684,18 @@ impl TabConnection {
             .ok_or(Error::Protocol)?;
         self.send(json!({"id":id,"method":live::SUBSCRIBE,"params":selection}))
             .await?;
+        self.next_send = Instant::now() + CONTROL_SPACING;
+        Ok(())
+    }
+
+    async fn progress_questions(&mut self) -> Result<(), Error> {
+        let id = self.request_id()?;
+        let message = self
+            .questions
+            .as_mut()
+            .and_then(|questions| questions.progress(id))
+            .ok_or(Error::Protocol)?;
+        self.send(message).await?;
         self.next_send = Instant::now() + CONTROL_SPACING;
         Ok(())
     }

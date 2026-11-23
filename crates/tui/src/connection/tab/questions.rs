@@ -110,6 +110,10 @@ impl Questions {
             && (!self.subscribed || self.dirty || (self.current.is_none() && !self.list.is_empty()))
     }
 
+    pub(super) fn needs_registration(&self) -> bool {
+        !self.subscribed && self.pending.is_none()
+    }
+
     pub(super) fn progress(&mut self, id: u32) -> Option<Value> {
         if !self.can_progress() {
             return None;
