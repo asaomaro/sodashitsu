@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { activePane, command, create, frames, input, login, root, test, type Harness } from './harness';
 
@@ -392,9 +392,9 @@ test('independent browser edits merge and overlapping edits and stale deletion r
   }
 });
 
-type GraphMethod = 'graph_links_get' | 'graph_links_update' | 'graph_history';
+type GraphMethod = 'graph_links_get' | 'graph_links_update' | 'graph_history' | 'graph_history_watch';
 interface HeldGraphReply {
-  message: { id: number; result?: { revision?: number; runs?: unknown[] } };
+  message: { id: number; result?: { revision?: number; runs?: unknown[]; subscription_id?: string } };
   release: (result?: unknown) => void;
   fail: (code: string) => void;
   close: () => Promise<void>;
@@ -406,14 +406,30 @@ async function delayGraphReplies(page: Page) {
   let sending: ((release: () => void) => void) | undefined;
   let rejectUpdate: string | undefined;
   let sockets = 0;
+  let inject: ((value: unknown) => void) | undefined;
+  let gap: ((subscription: string) => Promise<void>) | undefined;
   await page.routeWebSocket('**/api/v1/ws', route => {
     const server = route.connectToServer();
     const requests = new Map<number, GraphMethod>();
     sockets++;
+    const gapRequestId = 4_000_000_000 + sockets;
+    let gapSent: ((message: { result?: { completed?: boolean } }) => void) | undefined;
+    inject = value => route.send(JSON.stringify(value));
+    gap = subscription => new Promise<void>((resolve, reject) => {
+      gapSent = message => {
+        if (message.result?.completed !== true) { reject(new Error('server did not end the test subscription')); return; }
+        route.send(JSON.stringify({ event: 'graph_history_gap', subscription_id: subscription }));
+        resolve();
+      };
+      server.send(JSON.stringify({
+        id: gapRequestId, method: 'graph_history_unwatch', params: { subscription_id: subscription },
+      }));
+    });
     route.onMessage(raw => {
       if (typeof raw === 'string') {
         const frame = JSON.parse(raw);
-        if (frame.method === 'graph_links_get' || frame.method === 'graph_links_update' || frame.method === 'graph_history') {
+        if (frame.method === 'graph_links_get' || frame.method === 'graph_links_update' ||
+            frame.method === 'graph_history' || frame.method === 'graph_history_watch') {
           requests.set(frame.id, frame.method);
         }
         if (frame.method === 'graph_links_update' && sending) {
@@ -434,6 +450,12 @@ async function delayGraphReplies(page: Page) {
     server.onMessage(raw => {
       if (typeof raw === 'string') {
         const message = JSON.parse(raw);
+        if (message.id === gapRequestId && gapSent) {
+          const finish = gapSent;
+          gapSent = undefined;
+          finish(message);
+          return;
+        }
         const method = requests.get(message.id);
         requests.delete(message.id);
         if (wanted && method === wanted && accept) {
@@ -454,6 +476,14 @@ async function delayGraphReplies(page: Page) {
   });
   return {
     sockets: () => sockets,
+    inject(value: unknown) {
+      if (!inject) throw new Error('graph test socket is not open');
+      inject(value);
+    },
+    gap(subscription: string) {
+      if (!gap) throw new Error('graph test socket is not open');
+      return gap(subscription);
+    },
     rejectNextUpdate: (code: string) => { rejectUpdate = code; },
     holdUpdateSend() {
       if (sending) throw new Error('an outgoing graph edit is already armed');
@@ -723,4 +753,259 @@ test('an endpoint closed between the settings read and topology refresh disappea
   await save(page);
   await expect(panel(page).getByRole('alert')).toContainText('端末が閉じられました');
   expect(changes(wire)).toHaveLength(1);
+});
+
+const graphHistoryRegion = (page: Page) => panel(page).getByRole('region', { name: '配送履歴', exact: true });
+const watches = (wire: ReturnType<typeof frames>) => wire.sent.filter(frame => frame.method === 'graph_history_watch');
+const unwatches = (wire: ReturnType<typeof frames>) => wire.sent.filter(frame => frame.method === 'graph_history_unwatch');
+
+async function graphSubscription(wire: ReturnType<typeof frames>, index: number): Promise<string> {
+  const id = () => {
+    const request = watches(wire)[index];
+    const reply = request && wire.received.find(frame => frame.id === request.id);
+    return (reply?.result as { subscription_id?: string } | undefined)?.subscription_id;
+  };
+  await expect.poll(id).toEqual(expect.any(String));
+  return id()!;
+}
+
+function graphEvent(subscription: string, link: string, sequence: number, run: Record<string, unknown>) {
+  return { event: 'graph_fired', subscription_id: subscription, sequence: String(sequence),
+    run: { link_id: link, ...run } };
+}
+
+async function closeGraph(page: Page) {
+  if (await panel(page).isVisible()) await toggle(page).click();
+  await graph(page).getByRole('button', { name: '閉じる', exact: true }).first().click();
+  await expect(graph(page)).not.toBeVisible();
+  await expect(opener(page)).toBeFocused();
+}
+
+async function codexGraphTerminals(directory: string) {
+  const phase = join(directory, 'codex-phase');
+  const recorded = join(directory, 'codex-received');
+  const script = join(directory, 'codex-screen.py');
+  await writeFile(phase, 'idle');
+  await writeFile(script, [
+    'import os, pathlib, select, sys, tty',
+    'tty.setraw(0)',
+    'source, path = sys.argv[1] == "source", sys.argv[2]',
+    'capture = None if source else open(path, "wb", buffering=0)',
+    'seen = None',
+    'os.write(1, b"\\x1b[?2004h")',
+    'while True:',
+    '    mode = pathlib.Path(path).read_text() if source else "idle"',
+    '    rows = os.get_terminal_size(0).lines',
+    '    if mode in ("idle", "working") and rows > 4 and (mode, rows) != seen:',
+    '        seen = (mode, rows)',
+    '        p = rows - 2',
+    '        skin = f"\\x1b[2J\\x1b[{p};1H› \\x1b[{p+1};1H  ? for shortcuts"',
+    '        if mode == "working": skin += f"\\x1b[{p-1};1H  ◦ Working (2s • esc to interrupt)"',
+    '        os.write(1, (skin + f"\\x1b[{p};3H").encode())',
+    '    if select.select([0], [], [], 0.02)[0]:',
+    '        got = os.read(0, 16384)',
+    '        if not got: break',
+    '        if capture is not None: capture.write(got)',
+  ].join('\n') + '\n');
+  const launch = async (mode: string, file: string) => {
+    const folder = join(directory, mode);
+    await mkdir(folder);
+    const program = join(folder, 'codex'), executable = join(folder, 'launch');
+    await copyFile('/usr/bin/python3', program);
+    await chmod(program, 0o700);
+    const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+    await writeFile(executable, '#!/bin/sh\nexec ' + [program, script, mode, file].map(quote).join(' ') + '\n', { mode: 0o700 });
+    return executable;
+  };
+  return { from: await launch('source', phase), to: await launch('target', recorded), phase, recorded };
+}
+
+test('shows one real PTY delivery on both current Vue edges and updates the open histories', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const terminals = await codexGraphTerminals(soda.directory);
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, terminals.from);
+  const from = await paneId(page);
+  const created = await page.request.post(soda.url + '/api/v1/workspaces', {
+    data: { cwd: soda.project, shell: terminals.to },
+  });
+  expect(created.status()).toBe(201);
+  const to = (await created.json()).pane_id as string;
+  expect(to).toEqual(expect.any(String));
+  await open(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '元の端末', exact: true }).selectOption(from);
+  await panel(page).getByRole('combobox', { name: '先の端末', exact: true }).selectOption(to);
+  await panel(page).getByLabel('出力を受け渡す', { exact: true }).uncheck();
+  await prompt(page).fill('paired graph browser');
+  await save(page);
+  await expect(row(page, 'トリガ')).toHaveCount(1);
+
+  const reduced = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const other = await reduced.newPage(), otherWire = frames(other);
+    await login(other, soda);
+    await open(other);
+    await expect(row(other, 'トリガ')).toHaveCount(1);
+    const firstEdge = edges(page).first(), secondEdge = edges(other).first();
+    await expect(firstEdge).toBeVisible();
+    await expect(secondEdge).toBeVisible();
+    await graphSubscription(wire, 0);
+    await graphSubscription(otherWire, 0);
+    for (const tab of [page, other]) {
+      await row(tab, 'トリガ').getByRole('button', { name: '履歴', exact: true }).click();
+      await expect(graphHistoryRegion(tab).getByText('配送履歴はありません。')).toBeVisible();
+    }
+    // The private fixture supplies a stable working screen across both endpoint sampling turns.
+    await page.waitForTimeout(3200);
+    await writeFile(terminals.phase, 'working');
+    await page.waitForTimeout(1200);
+    await writeFile(terminals.phase, 'idle');
+    await Promise.all([
+      expect(firstEdge).toHaveAttribute('data-graph-result', 'sent'),
+      expect(secondEdge).toHaveAttribute('data-graph-result', 'sent'),
+    ]);
+    await expect(firstEdge.locator('.result-name')).toHaveText('送信済み');
+    expect(await secondEdge.locator('.shaft').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+    for (const tab of [page, other]) {
+      await expect(graphHistoryRegion(tab).getByRole('listitem')).toHaveCount(1);
+      await expect(graphHistoryRegion(tab).locator('pre')).toHaveText('paired graph browser');
+    }
+    await expect.poll(async () => (await readFile(terminals.recorded)).toString('hex'))
+      .toBe(Buffer.from('\x1b[200~paired graph browser\x1b[201~\r').toString('hex'));
+    await expect(firstEdge).not.toHaveAttribute('data-graph-result');
+    await expect(secondEdge).not.toHaveAttribute('data-graph-result');
+
+    await graphHistoryRegion(page).getByRole('button', { name: '履歴を閉じる', exact: true }).click();
+    await toggle(page).click();
+    await graph(page).locator(`[data-graph-pane="${from}"]`).click();
+    await expect(input(page)).toBeFocused();
+    await input(page).press('x');
+    await expect.poll(() => wire.bytes().at(-1)).toBe('x'.charCodeAt(0));
+  } finally {
+    await reduced.close();
+  }
+});
+
+test('orders the retired Vue subscription before reopening and renews the active edge result', async ({ page, soda }) => {
+  const delay = await delayGraphReplies(page), wire = frames(page);
+  await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  const link = await row(page, 'トリガ').getAttribute('data-graph-link');
+  expect(link).toEqual(expect.any(String));
+  await graphSubscription(wire, 0);
+  await closeGraph(page);
+  await expect.poll(() => {
+    const request = unwatches(wire)[0];
+    return request && (wire.received.find(frame => frame.id === request.id)?.result as { completed?: boolean })?.completed;
+  }).toBe(true);
+
+  const oldReply = delay.hold('graph_history_watch');
+  await opener(page).click();
+  const retired = await oldReply;
+  const old = retired.message.result?.subscription_id;
+  expect(old).toEqual(expect.any(String));
+  await closeGraph(page);
+  await opener(page).click();
+  await expect(edges(page)).toHaveCount(1);
+  expect(watches(wire)).toHaveLength(2);
+  expect(unwatches(wire)).toHaveLength(1);
+  const nextReply = delay.hold('graph_history_watch');
+  retired.release();
+  const next = await nextReply;
+  const recent = next.message.result?.subscription_id;
+  expect(recent).toEqual(expect.any(String));
+  expect(recent).not.toBe(old);
+  const operations = wire.sent.filter(frame =>
+    frame.method === 'graph_history_watch' || frame.method === 'graph_history_unwatch');
+  expect(operations.slice(-3).map(frame => frame.method)).toEqual([
+    'graph_history_watch', 'graph_history_unwatch', 'graph_history_watch',
+  ]);
+  expect(operations.at(-2)!.params).toEqual({ subscription_id: old });
+  next.release();
+
+  const edge = edges(page).first();
+  await edge.evaluate(element => {
+    const changed: string[] = [];
+    new MutationObserver(() => {
+      const result = element.getAttribute('data-graph-result');
+      if (result) changed.push(result);
+      element.setAttribute('data-observed-results', JSON.stringify(changed));
+    }).observe(element, { attributes: true, attributeFilter: ['data-graph-result'] });
+  });
+  delay.inject(graphEvent(old!, link!, 99, { at_ms: 12, result: 'failed', reason: 'partial' }));
+  delay.inject(graphEvent(recent!, link!, 1, { at_ms: 12, result: 'waiting' }));
+  await expect(edge).toHaveAttribute('data-graph-result', 'waiting');
+  await expect(edge.locator('.result-name')).toHaveText('待機');
+  await page.waitForTimeout(875);
+  delay.inject(graphEvent(recent!, link!, 2, { at_ms: 13, result: 'skipped', reason: 'resolved' }));
+  await expect(edge.filter({ hasText: '見送り' })).toHaveAttribute('data-graph-result', 'skipped');
+  await page.waitForTimeout(725);
+  await expect(edge).toHaveAttribute('data-graph-result', 'skipped');
+  await expect(edge).toHaveAttribute('data-observed-results', '["waiting","skipped"]');
+  await expect(edge).not.toHaveAttribute('data-graph-result');
+
+  await open(page);
+  delay.inject(graphEvent(recent!, link!, 3, { at_ms: 14, result: 'waiting' }));
+  await expect(edge).toHaveAttribute('data-graph-result', 'waiting');
+  await row(page, 'トリガ').getByRole('button', { name: '削除', exact: true }).click();
+  await page.getByRole('button', { name: '線を削除する', exact: true }).click();
+  await expect(edges(page)).toHaveCount(0);
+  delay.inject(graphEvent(recent!, link!, 4, { at_ms: 15, result: 'waiting' }));
+  await expect(edges(page)).toHaveCount(0);
+  await closeGraph(page);
+});
+
+test('refreshes an open history after concurrent results and fences an old reply at a gap', async ({ page, soda }) => {
+  const delay = await delayGraphReplies(page), wire = frames(page);
+  await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  const link = await row(page, 'トリガ').getAttribute('data-graph-link');
+  expect(link).toEqual(expect.any(String));
+  const observer = await graphSubscription(wire, 0);
+  const history = graphHistoryRegion(page);
+  const reads = () => wire.sent.filter(frame => frame.method === 'graph_history');
+  const initialReply = delay.hold('graph_history');
+  await row(page, 'トリガ').getByRole('button', { name: '履歴', exact: true }).click();
+  const initial = await initialReply;
+  const first = { link_id: link, at_ms: 12, result: 'sent', text: '一回目の配送' };
+  const latest = { link_id: link, at_ms: 14, result: 'sent', text: '二回目の配送' };
+  delay.inject(graphEvent(observer, link!, 0, first));
+  delay.inject(graphEvent(observer, link!, 1, latest));
+  await expect(edges(page).first()).toHaveAttribute('data-graph-result', 'sent');
+  expect(reads()).toHaveLength(1);
+  const followUpReply = delay.hold('graph_history');
+  initial.release({ runs: [first] });
+  const followUp = await followUpReply;
+  followUp.release({ runs: [latest, first] });
+  await expect(history.locator('pre')).toHaveText(['二回目の配送', '一回目の配送']);
+  expect(reads()).toHaveLength(2);
+
+  const heldHistory = delay.hold('graph_history');
+  await history.getByRole('button', { name: '履歴を更新', exact: true }).click();
+  const held = await heldHistory;
+  // Arm an additional read in the old generation while the first response is held.
+  delay.inject(graphEvent(observer, link!, 2, { at_ms: 15, result: 'waiting' }));
+  await expect(edges(page).first()).toHaveAttribute('data-graph-result', 'waiting');
+  const gapWatch = delay.hold('graph_history_watch');
+  await delay.gap(observer);
+  const recovery = await gapWatch;
+  expect(recovery.message.result?.subscription_id).not.toBe(observer);
+  await expect(history.getByRole('status')).toHaveText('配送履歴を読み込み中');
+  expect(reads()).toHaveLength(3);
+
+  const restoredHistory = delay.hold('graph_history');
+  recovery.release();
+  await expect.poll(() => reads().length).toBe(4);
+  const restored = await restoredHistory;
+  held.release({ runs: [{ ...latest, text: '旧購読から届いた行' }] });
+  await expect(history.getByText('旧購読から届いた行')).toHaveCount(0);
+  restored.release({ runs: [{ ...latest, at_ms: 18, text: '再購読後の配送履歴' }, first] });
+  await expect(history.locator('pre')).toHaveText(['再購読後の配送履歴', '一回目の配送']);
+  expect(reads()).toHaveLength(4);
+  await history.getByRole('button', { name: '履歴を閉じる', exact: true }).click();
+  await closeGraph(page);
 });
