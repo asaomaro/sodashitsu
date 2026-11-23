@@ -185,7 +185,7 @@ pub(super) enum Operation {
     ConfirmProjection(Uuid, Uuid, ConnectionGrant),
     Start(Uuid),
     #[cfg(target_os = "linux")]
-    ClipboardRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
+    UploadRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
     Stop(Uuid, Uuid, ConnectionGrant),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
@@ -208,7 +208,7 @@ impl Operation {
                 | Self::Input(..)
                 | Self::Resize(..)
                 | Self::Observe(..)
-                | Self::ClipboardRun(..)
+                | Self::UploadRun(..)
         )
     }
 }
@@ -1153,7 +1153,7 @@ impl Hub {
         receive.await.map_err(|_| Error::Internal)?
     }
     #[cfg(target_os = "linux")]
-    pub(in crate::runtime) async fn clipboard_run(
+    pub(in crate::runtime) async fn upload_run(
         &self,
         secret: Secret,
         pane: Uuid,
@@ -1161,7 +1161,7 @@ impl Hub {
         grant: ConnectionGrant,
     ) -> Result<BindingRun> {
         let (send, receive) = oneshot::channel();
-        self.call(secret, Operation::ClipboardRun(pane, run, grant, send))
+        self.call(secret, Operation::UploadRun(pane, run, grant, send))
             .await?;
         receive.await.map_err(|_| Error::Internal)
     }

@@ -972,7 +972,7 @@ impl State {
                 Ok(json!({"started":true}))
             }
             #[cfg(target_os = "linux")]
-            Operation::ClipboardRun(pane, run, grant, reply) => {
+            Operation::UploadRun(pane, run, grant, reply) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);
                 }

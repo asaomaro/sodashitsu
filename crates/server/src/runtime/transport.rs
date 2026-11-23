@@ -21,6 +21,35 @@ use tokio::{
 pub(super) const CONNECTIONS: usize = 64;
 const HANDSHAKES: usize = 8;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+const HTTP_LIFETIME: Duration = Duration::from_secs(20);
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(super) struct HttpDeadline(tokio::sync::watch::Sender<tokio::time::Instant>);
+
+#[cfg(target_os = "linux")]
+impl HttpDeadline {
+    pub(super) fn allow_admitted_upload(&self, duration: Duration) {
+        self.0.send_replace(tokio::time::Instant::now() + duration);
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn http_lifetime(mut deadline: tokio::sync::watch::Receiver<tokio::time::Instant>) {
+    loop {
+        let limit = *deadline.borrow_and_update();
+        tokio::select! {
+            biased;
+            changed = deadline.changed() => {
+                if changed.is_err() {
+                    tokio::time::sleep_until(limit).await;
+                    return;
+                }
+            }
+            () = tokio::time::sleep_until(limit) => return,
+        }
+    }
+}
+
 struct SocketIo<T = TcpStream, P = OwnedSemaphorePermit> {
     stream: T,
     _permit: P,
@@ -155,6 +184,17 @@ pub(super) async fn serve<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     keep_alive: bool,
 ) {
     let mut status = shared.clients.subscribe();
+    #[cfg(target_os = "linux")]
+    let (router, lifetime) = {
+        let (send, receive) =
+            tokio::sync::watch::channel(tokio::time::Instant::now() + HTTP_LIFETIME);
+        (
+            router.layer(axum::Extension(HttpDeadline(send))),
+            http_lifetime(receive),
+        )
+    };
+    #[cfg(not(target_os = "linux"))]
+    let lifetime = tokio::time::sleep(HTTP_LIFETIME);
     let service = TowerToHyperService::new(router);
     let mut builder = hyper::server::conn::http1::Builder::new();
     builder
@@ -180,7 +220,8 @@ pub(super) async fn serve<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         let _ = connection.await;
     };
     // Includes body/handler and an unresponsive reader of the response.
-    let _ = tokio::time::timeout(Duration::from_secs(20), serve).await;
+    // The file route can extend this only after admission; HTTP responses close the socket.
+    tokio::select! { () = lifetime => (), () = serve => () }
 }
 // Upgraded WS tasks can release their client lease before the underlying
 // SocketIo drops its TCP permit. Keep Shared/state ownership until both budgets
@@ -327,6 +368,8 @@ pub(super) async fn finish_services(
     let operator_requests = shared.operator_requests.drain().await;
     #[cfg(target_os = "linux")]
     let clipboard_images = shared.clipboard_images.drain().await;
+    #[cfg(target_os = "linux")]
+    let dropped_files = shared.dropped_files.drain().await;
     let work = shared
         .work
         .shutdown()
@@ -378,6 +421,8 @@ pub(super) async fn finish_services(
     operator_requests?;
     #[cfg(target_os = "linux")]
     clipboard_images?;
+    #[cfg(target_os = "linux")]
+    dropped_files?;
     workspace_files?;
     panes?;
     agents?;

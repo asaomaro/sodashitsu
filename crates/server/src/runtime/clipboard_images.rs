@@ -307,8 +307,7 @@ impl Broker {
             .map_err(|_| Failure::Busy)?;
         let owner = tokio::time::timeout(
             LOOKUP_TIME,
-            self.panes
-                .clipboard_run(secret, pane, run, connection.clone()),
+            self.panes.upload_run(secret, pane, run, connection.clone()),
         )
         .await
         .map_err(|_| Failure::Timeout)?

@@ -148,6 +148,8 @@ struct Shared {
     #[cfg(target_os = "linux")]
     clipboard_images: Arc<clipboard_images::Broker>,
     #[cfg(target_os = "linux")]
+    dropped_files: Arc<dropped_files::Broker>,
+    #[cfg(target_os = "linux")]
     git_history: Arc<git_history::Broker>,
     work: Arc<work::Broker>,
     #[cfg(target_os = "linux")]
@@ -404,6 +406,10 @@ impl Server {
         #[cfg(target_os = "linux")]
         clipboard_images.prune_on_start().await;
         #[cfg(target_os = "linux")]
+        let dropped_files = dropped_files::Broker::new(files.clone(), panes.clone());
+        #[cfg(target_os = "linux")]
+        dropped_files.prune_on_start().await;
+        #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
@@ -453,6 +459,8 @@ impl Server {
             workspace_files,
             #[cfg(target_os = "linux")]
             clipboard_images,
+            #[cfg(target_os = "linux")]
+            dropped_files,
             work,
             #[cfg(target_os = "linux")]
             work_binding,

@@ -6,6 +6,8 @@ mod artifacts;
 #[cfg(target_os = "linux")]
 mod clipboard_image;
 mod displays;
+#[cfg(target_os = "linux")]
+mod dropped_file;
 mod files;
 #[cfg(target_os = "linux")]
 mod machines;
@@ -129,10 +131,10 @@ fn machine_body_limit(_request: &Request) -> Option<usize> {
         None
     }
 }
-fn clipboard_body(request: &Request) -> bool {
+fn streamed_pane_upload(request: &Request) -> bool {
     #[cfg(target_os = "linux")]
     {
-        clipboard_image::direct_body(request)
+        clipboard_image::direct_body(request) || dropped_file::direct_body(request)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -162,8 +164,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         scoped.unwrap_or_else(|| failure(StatusCode::SERVICE_UNAVAILABLE))
     } else if !valid_origin(&request, &shared) {
         failure(StatusCode::FORBIDDEN)
-    } else if clipboard_body(&request) {
-        // This route acquires its qualified upload permit before polling Body.
+    } else if streamed_pane_upload(&request) {
+        // These routes acquire a qualified upload permit before polling Body.
         next.run(request).await
     } else if let Some(response) = artifacts::preflight(&request, &shared) {
         response
@@ -202,8 +204,9 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let allow = response.headers().get(header::ALLOW).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
-        let machine =
-            machines::sanitize(&response).or_else(|| clipboard_image::sanitize(&response));
+        let machine = machines::sanitize(&response)
+            .or_else(|| clipboard_image::sanitize(&response))
+            .or_else(|| dropped_file::sanitize(&response));
         #[cfg(not(target_os = "linux"))]
         let machine: Option<Response> = None;
         machine
@@ -920,6 +923,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     let router = router
         .merge(machines::routes())
         .merge(clipboard_image::routes())
+        .merge(dropped_file::routes())
         .merge(schedules::routes());
     router
         .merge(files::routes())

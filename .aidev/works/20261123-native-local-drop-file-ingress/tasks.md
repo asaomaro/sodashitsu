@@ -8,7 +8,7 @@
       対象: `crates/server/src/runtime/dropped_files/storage.rs`、`crates/persist/src/atomic/directory.rs`、`runtime/dropped_files/storage/tests.rs` / [A3](research.md#a3--プライベート保存と回収) [A4](research.md#a4--メモリーと停止)
       依存: T1
       AC: AC1, AC2, AC3, AC4
-- [ ] T3: 専用HTTPと物理管理WS・run、サーバー終了を結線し、実PTYで検証する。満杯のキュー、無通信と全体期限、公開前後の切断、応答の喪失と枠再利用も検証する。独立点検対象。
+- [x] T3: 専用HTTPと物理管理WS・run、サーバー終了を結線し、実PTYで検証する。満杯のキュー、無通信と全体期限、公開前後の切断、応答の喪失と枠再利用も検証する。独立点検対象。
       対象: `crates/server/src/runtime/http/dropped_file.rs` と `runtime/dropped_files.rs`、`runtime/http/dropped_file/tests.rs`、`scripts/smoke_dropped_file.py` / [A2](research.md#a2--現行の接続と実行の保護) [A4](research.md#a4--メモリーと停止)
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4
