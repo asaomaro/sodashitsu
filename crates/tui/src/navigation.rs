@@ -15,6 +15,14 @@ pub(crate) enum Cycle {
     Previous,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaneDirection {
+    Left,
+    Down,
+    Up,
+    Right,
+}
+
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabMove {
@@ -153,6 +161,72 @@ pub(crate) fn collect(layout: &Layout, terminals: &HashSet<Uuid>, order: &mut Ve
     }
 }
 
+struct SplitBranch<'a> {
+    axis: Direction,
+    from_first: bool,
+    sibling: &'a Layout,
+}
+
+pub(crate) fn pane_in_direction(
+    layout: &Layout,
+    pane: Uuid,
+    direction: PaneDirection,
+    running: &HashSet<Uuid>,
+) -> Option<Uuid> {
+    if !running.contains(&pane) {
+        return None;
+    }
+    let mut ancestors = Vec::new();
+    if !split_ancestors(layout, pane, &mut ancestors) {
+        return None;
+    }
+    let (axis, wants_first) = match direction {
+        PaneDirection::Left => (Direction::Right, true),
+        PaneDirection::Down => (Direction::Down, false),
+        PaneDirection::Up => (Direction::Down, true),
+        PaneDirection::Right => (Direction::Right, false),
+    };
+    ancestors
+        .into_iter()
+        .filter(|branch| branch.axis == axis && branch.from_first != wants_first)
+        .find_map(|branch| first_running(branch.sibling, running))
+}
+
+fn split_ancestors<'a>(layout: &'a Layout, pane: Uuid, path: &mut Vec<SplitBranch<'a>>) -> bool {
+    match layout {
+        Layout::Pane { pane_id } => *pane_id == pane,
+        Layout::Split {
+            direction,
+            first,
+            second,
+            ..
+        } => {
+            let (from_first, sibling) = if split_ancestors(first, pane, path) {
+                (true, second)
+            } else if split_ancestors(second, pane, path) {
+                (false, first)
+            } else {
+                return false;
+            };
+            path.push(SplitBranch {
+                axis: *direction,
+                from_first,
+                sibling,
+            });
+            true
+        }
+    }
+}
+
+fn first_running(layout: &Layout, running: &HashSet<Uuid>) -> Option<Uuid> {
+    match layout {
+        Layout::Pane { pane_id } => running.contains(pane_id).then_some(*pane_id),
+        Layout::Split { first, second, .. } => {
+            first_running(first, running).or_else(|| first_running(second, running))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +244,34 @@ mod tests {
 
     fn leaf(pane_id: Uuid) -> Layout {
         Layout::Pane { pane_id }
+    }
+
+    #[test]
+    fn directional_neighbours_use_the_closest_matching_split_and_first_running_leaf() {
+        use PaneDirection::*;
+
+        let [a, b, c, d, distant] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+        let right = |id, first, second| Layout::Split {
+            id: Uuid::from_u128(id),
+            direction: Direction::Right,
+            ratio: 0.5,
+            first: Box::new(first),
+            second: Box::new(second),
+        };
+        let tree = right(11, right(12, leaf(a), leaf(b)), split(13, leaf(c), leaf(d)));
+        let running = HashSet::from([a, b, c, d, distant]);
+        let navigate = |pane, direction| pane_in_direction(&tree, pane, direction, &running);
+        assert_eq!(navigate(a, Right), Some(b));
+        assert_eq!(navigate(b, Right), Some(c));
+        assert_eq!(navigate(d, Left), Some(a));
+        assert_eq!(navigate(c, Down), Some(d));
+        assert_eq!(navigate(d, Up), Some(c));
+        assert_eq!(navigate(a, Left), None);
+        assert_eq!(navigate(c, Up), None);
+        assert_eq!(navigate(distant, Right), None);
+        let running = HashSet::from([a, d]);
+        assert_eq!(pane_in_direction(&tree, a, Right, &running), Some(d));
+        assert_eq!(pane_in_direction(&tree, b, Right, &running), None);
     }
 
     #[test]
