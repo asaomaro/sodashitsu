@@ -10,7 +10,7 @@ mod tracker;
 pub use detect::{detect, editable_composer};
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
-pub use tracker::{Observation, Tracker};
+pub use tracker::{GraphState, Observation, Tracker};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

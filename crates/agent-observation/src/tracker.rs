@@ -8,8 +8,9 @@ use sodashitsu_pty::{
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-#[cfg(test)]
 mod timeline;
+pub use timeline::GraphState;
+use timeline::Timeline;
 
 /// Safe summary only. No grant, terminal text, process IDs or model-readiness claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,7 @@ pub struct Tracker {
     run: Uuid,
     probe: ObservationProbe,
     current: Option<Current>,
+    graph: Option<Box<Timeline>>,
 }
 impl Tracker {
     pub fn new(run: Uuid, probe: ObservationProbe) -> Result<Self> {
@@ -54,6 +56,7 @@ impl Tracker {
             run,
             probe,
             current: None,
+            graph: None,
         })
     }
     pub fn run_id(&self) -> Uuid {
@@ -61,6 +64,26 @@ impl Tracker {
     }
     pub fn invalidate(&mut self) {
         self.current.take();
+        if let Some(timeline) = &mut self.graph {
+            timeline.clear();
+        }
+    }
+
+    /// Enable tracking of transitions on observations already owned by this run.
+    /// This allocates only the history, and never requests a sample.
+    pub fn track_graph(&mut self, enabled: bool) {
+        if enabled {
+            self.graph
+                .get_or_insert_with(|| Box::new(Timeline::starting_after(Instant::now())));
+        } else {
+            self.graph = None;
+        }
+    }
+
+    pub fn graph_state(&self, now: Instant) -> Option<GraphState> {
+        let snapshot = self.graph.as_ref()?.snapshot(now)?;
+        let current = self.current.as_ref()?;
+        (current.id == snapshot.agent_id && now < current.expires).then_some(snapshot)
     }
     pub fn next_deadline(&self) -> Option<Instant> {
         self.current.as_ref().map(|c| {
@@ -87,6 +110,9 @@ impl Tracker {
 
     /// Pure expiry, with no process IO or periodic polling.
     pub fn expire(&mut self, now: Instant) -> bool {
+        if let Some(timeline) = &mut self.graph {
+            timeline.expire(now);
+        }
         if self.current.as_ref().is_some_and(|c| now >= c.expires) {
             self.invalidate();
             true
@@ -160,6 +186,9 @@ impl Tracker {
             kind,
             expires,
         });
+        if let Some(timeline) = &mut self.graph {
+            timeline.record(run, agent, captured);
+        }
         Ok(Observation {
             status: Status::Observed,
             agent: Some(agent),

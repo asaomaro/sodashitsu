@@ -4,7 +4,7 @@
       対象 `crates/agent-observation/src/tracker/timeline.rs` と状態の単体試験。[固定元](research.md#a1--固定元の状態と猶予)
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2。既存の `Tracker` が現在の前面と同一と採用した観測を、明示で有効な場合だけT1に渡す。違うrunや別の観測器のサンプルを拒否し、切断・期限・再有効化で旧状態を返さず、通常返信と入力像の認可を維持する。独立点検対象。
+- [x] T2。既存の `Tracker` が現在の前面と同一と採用した観測を、明示で有効な場合だけT1に渡す。違うrunや別の観測器のサンプルを拒否し、切断・期限・再有効化で旧状態を返さず、通常返信と入力像の認可を維持する。独立点検対象。
       対象 `crates/agent-observation/src/{lib.rs,tracker.rs}`。[現行Rust](research.md#a2--現行のrustの観測)
       依存: T1
       AC: AC1, AC2, AC3, AC4

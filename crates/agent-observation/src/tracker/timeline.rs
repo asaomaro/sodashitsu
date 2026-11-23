@@ -38,6 +38,13 @@ enum Approval {
 }
 
 impl Timeline {
+    pub(super) fn starting_after(at: Instant) -> Self {
+        Self {
+            current: None,
+            last_capture: Some(at),
+        }
+    }
+
     pub(super) fn record(&mut self, run: Uuid, agent: Agent, at: Instant) {
         if self.last_capture.is_some_and(|previous| at <= previous) {
             return;
