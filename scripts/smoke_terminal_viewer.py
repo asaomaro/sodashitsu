@@ -472,7 +472,7 @@ def suspended_output(pid_path):
     try:
         termios.tcflow(fd, termios.TCOOFF)
         try:
-            yield
+            yield fd
         finally:
             termios.tcflow(fd, termios.TCOON)
     finally:
