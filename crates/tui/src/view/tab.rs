@@ -198,18 +198,31 @@ impl Viewer<'_> {
     }
 
     fn can_reconnect(&self) -> bool {
-        self.signals.input.is_none()
-            && self.signals.restore_by.is_none()
+        self.signals.restore_by.is_none()
             && self.queued.is_none()
             && !self.presenting
+            && self.clipboard.is_none()
+            && self.signals.cycle.is_none()
+            && !self.signals.quit_prefix
             && self.connection.is_settled()
             && self
                 .panes
                 .values()
                 .all(|pane| pane.painted && !pane.projection.has_pending())
+            && self.signals.input.as_ref().is_none_or(|input| {
+                input.input_idle()
+                    && !input.decoder.has_local_prefix()
+                    && self
+                        .terminal
+                        .pending_input()
+                        .is_ok_and(|pending| pending == 0)
+            })
     }
 
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
+        if let Some(input) = self.signals.input.as_mut() {
+            input.begin_switch();
+        }
         let terminal = self.terminal;
         let size = terminal.size().map_err(|_| Error::TerminalIo)?;
         let heading = clear_and_heading(size, "Reconnecting to the same tab", self.cursor_mode);
@@ -506,7 +519,7 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
-        if self.signals.cycle.is_some() {
+        if self.signals.cycle.is_some() || self.signals.restore_by.is_some() {
             return Ok(());
         }
         let Some(input) = self.signals.input.as_mut() else {
@@ -649,10 +662,11 @@ impl Viewer<'_> {
                 .ok_or(super::connection::Error::Protocol)?
                 .painted = true;
             self.presenting = false;
-            if self.signals.restore_by.is_some() && self.connection.is_settled() {
+            let restored = self.signals.restore_by.is_some() && self.connection.is_settled();
+            if restored {
                 self.signals.restore_by = None;
             }
-            if self.active == Some(stamp.target.pane_id) {
+            if restored || self.active == Some(stamp.target.pane_id) {
                 self.resume_input()?;
             }
         }
