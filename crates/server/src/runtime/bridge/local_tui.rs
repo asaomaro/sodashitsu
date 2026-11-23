@@ -167,7 +167,7 @@ impl Accepted {
                     .await
                     .map_err(|_| Error::Unavailable)?
                     .map_err(|_| Error::Unavailable)?;
-                let router = http::router(shared.clone());
+                let router = http::local_terminal_router(shared.clone());
                 let socket = transport::with_permits(self.stream, self.permits);
                 transport::serve(socket, shared, router, true).await;
                 Ok(())

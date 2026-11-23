@@ -6,7 +6,7 @@ use futures_util::{
     SinkExt, StreamExt,
     stream::{SplitSink, SplitStream},
 };
-use http_body_util::{BodyExt, Empty};
+use http_body_util::{BodyExt, Full};
 use hyper::{
     Request, Response, StatusCode,
     body::{Bytes, Incoming},
@@ -142,6 +142,45 @@ impl Endpoint {
         ))
     }
 
+    #[cfg(target_os = "linux")]
+    pub async fn initial_tab(&self, session: &str, cwd: &str, shell: &str) -> Result<Uuid, Error> {
+        use sodashitsu_protocol::local_tui::INITIAL_TAB_PATH;
+
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        loopback::validate_session(session)?;
+        let request = self
+            .request(INITIAL_TAB_PATH, session)
+            .method(hyper::Method::POST)
+            .header(header::ORIGIN, format!("http://{}", self.address()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Full::new(Bytes::from(
+                json!({"cwd":cwd,"shell":shell}).to_string(),
+            )))
+            .map_err(|_| Error::Protocol)?;
+        timeout(OPEN_DEADLINE, async {
+            let response = self.send(request).await?;
+            match response.status() {
+                StatusCode::OK => (),
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                    return Err(Error::Unauthorized);
+                }
+                _ => return Err(Error::TabUnavailable),
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Tab<'a> {
+                tab_id: &'a str,
+            }
+            let bytes = bounded_body(response).await?;
+            let tab: Tab<'_> = decode(&bytes)?;
+            parse_id(tab.tab_id).ok_or(Error::Protocol)
+        })
+        .await
+        .map_err(|_| Error::Transport)?
+    }
+
     pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
         self.connect_to(pane, session, None).await
     }
@@ -274,7 +313,7 @@ impl Endpoint {
     async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
         let request = self
             .request(&format!("/api/v1/panes/{pane}/status"), session)
-            .body(Empty::new())
+            .body(Full::new(Bytes::new()))
             .map_err(|_| Error::Protocol)?;
         let response = self.send(request).await?;
         match response.status() {
@@ -283,16 +322,7 @@ impl Endpoint {
             StatusCode::NOT_FOUND => return Err(Error::PaneUnavailable),
             _ => return Err(Error::Protocol),
         }
-        let mut body = response.into_body();
-        let mut bytes = Vec::new();
-        while let Some(frame) = body.frame().await {
-            let frame = frame.map_err(|_| Error::Transport)?;
-            let data = frame.into_data().map_err(|_| Error::Protocol)?;
-            if bytes.len() + data.len() > STATUS_BYTES {
-                return Err(Error::Protocol);
-            }
-            bytes.extend_from_slice(&data);
-        }
+        let bytes = bounded_body(response).await?;
         let status: Status<'_> = decode(&bytes)?;
         if parse_id(status.pane_id) != Some(pane) || status._terminal.get() != "null" {
             return Err(Error::Protocol);
@@ -316,7 +346,7 @@ impl Endpoint {
             .header(header::COOKIE, format!("soda_rust_session={session}"))
     }
 
-    async fn send(&self, request: Request<Empty<Bytes>>) -> Result<Response<Incoming>, Error> {
+    async fn send(&self, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, Error> {
         let socket = self.connect_http().await?;
         let (mut sender, connection) = http1::handshake(TokioIo::new(socket))
             .await
@@ -329,6 +359,20 @@ impl Endpoint {
             .await
             .map_err(|_| Error::Transport)
     }
+}
+
+async fn bounded_body(response: Response<Incoming>) -> Result<Vec<u8>, Error> {
+    let mut body = response.into_body();
+    let mut bytes = Vec::new();
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|_| Error::Transport)?;
+        let data = frame.into_data().map_err(|_| Error::Protocol)?;
+        if bytes.len() + data.len() > STATUS_BYTES {
+            return Err(Error::Protocol);
+        }
+        bytes.extend_from_slice(&data);
+    }
+    Ok(bytes)
 }
 
 pub struct Connection {

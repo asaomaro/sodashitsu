@@ -153,6 +153,11 @@ pub(super) enum Operation {
         cwd: String,
         shell: String,
     },
+    #[cfg(target_os = "linux")]
+    InitialTerminalTab {
+        cwd: String,
+        shell: String,
+    },
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
     App(crate::runtime::apps::control::AppJob),

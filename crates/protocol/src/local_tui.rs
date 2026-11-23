@@ -8,6 +8,7 @@ const SESSION_BYTES: usize = 43;
 pub const REQUEST_BYTES: usize = 37;
 pub const BOOTSTRAP_HEADER_BYTES: usize = 2;
 pub const ACCEPTED: u8 = 1;
+pub const INITIAL_TAB_PATH: &str = "/api/v1/terminal/initial-tab";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scope {

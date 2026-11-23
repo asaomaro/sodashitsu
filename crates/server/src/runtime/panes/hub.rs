@@ -545,6 +545,98 @@ impl State {
         let candidate = SessionDocument::new(candidate).map_err(|_| Error::InvalidInput)?;
         Ok((candidate, pane, workspace_id, tab_id))
     }
+    async fn create_workspace(&mut self, cwd: String, shell: String) -> Result<Focus> {
+        if !valid_path(&cwd) || !valid_path(&shell) {
+            return Err(Error::InvalidInput);
+        }
+        if self.pane_count()? >= sodashitsu_domain::MAX_PANES {
+            return Err(Error::Busy);
+        }
+        let expected = self.current()?;
+        let (candidate, pane, workspace_id, tab_id) =
+            self.plan_workspace(&expected, cwd, shell, None)?;
+        let run = self.prepare_run()?;
+        let mut handle = self.launch(&pane, &run).await?;
+        let publication = match self.publish(expected, candidate).await {
+            Ok(report) if report.published => report,
+            report => {
+                handle.stop();
+                let _ = handle.finish().await;
+                return Err(match report {
+                    Err(error) => error,
+                    Ok(report) => report.saved.result.err().unwrap_or(Error::Persistence),
+                });
+            }
+        };
+        let pane_id = pane.id;
+        let mut slot = self.fresh_slot(pane, workspace_id);
+        slot.install(run, handle);
+        self.slots.insert(pane_id, slot);
+        publication.saved.result?;
+        Ok(Focus {
+            workspace_id,
+            tab_id,
+            pane_id,
+        })
+    }
+    async fn start_terminal(&mut self, id: Uuid) -> Result<()> {
+        {
+            let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+            #[cfg(target_os = "linux")]
+            if slot.operator_pending() {
+                return Err(Error::Busy);
+            }
+            slot.refresh().await?;
+            if slot.handle.is_some() {
+                return Err(Error::Conflict);
+            }
+        }
+        let pane = self.slots.get(&id).ok_or(Error::NotFound)?.pane.clone();
+        let run = self.prepare_run()?;
+        let handle = self.launch(&pane, &run).await?;
+        let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
+        slot.install(run, handle);
+        slot.terminal = None;
+        slot.exit = None;
+        slot.error = None;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    async fn initial_terminal_tab(&mut self, cwd: String, shell: String) -> Result<Value> {
+        let document = self.current()?;
+        let snapshot = document.snapshot();
+        let Some(first) = snapshot.workspaces.first() else {
+            let focus = self.create_workspace(cwd, shell).await?;
+            return Ok(json!({"tab_id":focus.tab_id}));
+        };
+        let (workspace, tab_id) = match &snapshot.focus {
+            Some(focus) => {
+                let workspace = snapshot
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.id == focus.workspace_id)
+                    .ok_or(Error::InvalidState)?;
+                (workspace, focus.tab_id)
+            }
+            None => (first, first.active_tab_id),
+        };
+        let tab = workspace
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .ok_or(Error::InvalidState)?;
+        for pane in &tab.panes {
+            if tab.zoomed_pane_id.is_none_or(|zoom| zoom == pane.id)
+                && self
+                    .slots
+                    .get(&pane.id)
+                    .is_some_and(|slot| slot.run_id.is_none())
+            {
+                self.start_terminal(pane.id).await?;
+            }
+        }
+        Ok(json!({"tab_id":tab_id}))
+    }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => self.edit(edit).await,
@@ -563,35 +655,13 @@ impl State {
                 };
                 job.complete(report)
             }
-            Operation::Create { cwd, shell } => {
-                if !valid_path(&cwd) || !valid_path(&shell) {
-                    return Err(Error::InvalidInput);
-                }
-                if self.pane_count()? >= sodashitsu_domain::MAX_PANES {
-                    return Err(Error::Busy);
-                }
-                let expected = self.current()?;
-                let (candidate, pane, workspace_id, tab_id) =
-                    self.plan_workspace(&expected, cwd, shell, None)?;
-                let run = self.prepare_run()?;
-                let mut handle = self.launch(&pane, &run).await?;
-                let publication = match self.publish(expected, candidate).await {
-                    Ok(report) if report.published => report,
-                    report => {
-                        handle.stop();
-                        let _ = handle.finish().await;
-                        return Err(match report {
-                            Err(error) => error,
-                            Ok(report) => report.saved.result.err().unwrap_or(Error::Persistence),
-                        });
-                    }
-                };
-                let pane_id = pane.id;
-                let mut slot = self.fresh_slot(pane, workspace_id);
-                slot.install(run, handle);
-                self.slots.insert(pane_id, slot);
-                publication.saved.result?;
-                Ok(json!({"workspace_id":workspace_id,"tab_id":tab_id,"pane_id":pane_id}))
+            Operation::Create { cwd, shell } => self
+                .create_workspace(cwd, shell)
+                .await
+                .map(|focus| json!(focus)),
+            #[cfg(target_os = "linux")]
+            Operation::InitialTerminalTab { cwd, shell } => {
+                self.initial_terminal_tab(cwd, shell).await
             }
             Operation::Remove(id) => {
                 let expected = self.current()?;
@@ -684,25 +754,7 @@ impl State {
                 self.current().map(|document| json!(document.as_ref()))
             }
             Operation::Start(id) => {
-                {
-                    let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
-                    #[cfg(target_os = "linux")]
-                    if slot.operator_pending() {
-                        return Err(Error::Busy);
-                    }
-                    slot.refresh().await?;
-                    if slot.handle.is_some() {
-                        return Err(Error::Conflict);
-                    }
-                }
-                let pane = self.slots.get(&id).ok_or(Error::NotFound)?.pane.clone();
-                let run = self.prepare_run()?;
-                let handle = self.launch(&pane, &run).await?;
-                let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
-                slot.install(run, handle);
-                slot.terminal = None;
-                slot.exit = None;
-                slot.error = None;
+                self.start_terminal(id).await?;
                 Ok(json!({"started":true}))
             }
             #[cfg(target_os = "linux")]

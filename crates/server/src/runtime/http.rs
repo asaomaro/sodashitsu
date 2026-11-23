@@ -532,7 +532,36 @@ async fn create_workspace(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !authenticated(&headers, &shared) {
+    workspace_input(&shared, headers, body, StatusCode::CREATED, |input| {
+        super::panes::Operation::Create {
+            cwd: input.cwd,
+            shell: input.shell,
+        }
+    })
+    .await
+}
+#[cfg(target_os = "linux")]
+async fn initial_terminal_tab(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    workspace_input(&shared, headers, body, StatusCode::OK, |input| {
+        super::panes::Operation::InitialTerminalTab {
+            cwd: input.cwd,
+            shell: input.shell,
+        }
+    })
+    .await
+}
+async fn workspace_input(
+    shared: &Shared,
+    headers: HeaderMap,
+    body: Bytes,
+    status: StatusCode,
+    operation: impl FnOnce(WorkspaceInput) -> super::panes::Operation,
+) -> Response {
+    if !authenticated(&headers, shared) {
         return failure(StatusCode::UNAUTHORIZED);
     }
     if single(&headers, "content-type").and_then(|value| value.split(';').next())
@@ -543,16 +572,7 @@ async fn create_workspace(
     let Ok(input) = serde_json::from_slice::<WorkspaceInput>(&body) else {
         return failure(StatusCode::BAD_REQUEST);
     };
-    operate(
-        &shared,
-        &headers,
-        super::panes::Operation::Create {
-            cwd: input.cwd,
-            shell: input.shell,
-        },
-        StatusCode::CREATED,
-    )
-    .await
+    operate(shared, &headers, operation(input), status).await
 }
 async fn workspace_operation(
     State(shared): State<Arc<Shared>>,
@@ -796,7 +816,21 @@ async fn websocket(
     })
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
-    let router = Router::new();
+    complete_router(Router::new(), shared)
+}
+
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
+    complete_router(
+        Router::new().route(
+            sodashitsu_protocol::local_tui::INITIAL_TAB_PATH,
+            post(initial_terminal_tab),
+        ),
+        shared,
+    )
+}
+
+fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = router
         .merge(machines::routes())

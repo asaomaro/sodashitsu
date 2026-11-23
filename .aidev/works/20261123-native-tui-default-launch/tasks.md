@@ -6,7 +6,7 @@
       AC: AC1, AC2, AC3
       未作成と不正状態を区別し、Linuxの子の準備通知、期限、終了コードと継承環境を実装する。独立点検。
 
-- [ ] T2 · 初期タブをプライベート接続から確定する。
+- [x] T2 · 初期タブをプライベート接続から確定する。
       対象: `crates/server/src/runtime/{http.rs,panes/hub.rs,bridge/local_tui.rs}`、`crates/tui/src/connection.rs::Endpoint`。
       依存: T1
       AC: AC1, AC2, AC3

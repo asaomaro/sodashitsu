@@ -1,10 +1,150 @@
 use super::*;
 use crate::{
     auth::Command,
-    runtime::{auth_command, bridge::endpoint::Located, http::AgentHttpFixture},
+    runtime::{
+        Config, Server, auth_command, bridge::endpoint::Located, http::AgentHttpFixture, panes,
+    },
 };
 use sodashitsu_protocol::local_tui::BOOTSTRAP_HEADER_BYTES;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::header};
+
+#[tokio::test]
+async fn private_local_tui_initial_tab_is_atomic_and_restores_current_selection() {
+    use serde_json::json;
+    use sodashitsu_protocol::local_tui::INITIAL_TAB_PATH;
+
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let config = Config {
+        state_dir: state.clone(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        tls: None,
+    };
+    let server = Server::start(config.clone()).await.unwrap();
+    let a = attach(state.clone()).await.unwrap();
+    let b = attach(state.clone()).await.unwrap();
+    let first = root.path().to_str().unwrap();
+    let second = state.to_str().unwrap();
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let public = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .post(format!("{}{INITIAL_TAB_PATH}", server.url()))
+        .header(header::ORIGIN, server.url())
+        .header(
+            header::COOKIE,
+            format!("soda_rust_session={}", a.credential.expose()),
+        )
+        .json(&json!({"cwd":first,"shell":"/bin/cat"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(public.status(), reqwest::StatusCode::NOT_FOUND);
+    assert!(
+        server
+            .shared
+            .panes
+            .source()
+            .current()
+            .unwrap()
+            .snapshot()
+            .workspaces
+            .is_empty()
+    );
+
+    let (left, right) = tokio::join!(
+        a.endpoint
+            .initial_tab(a.credential.expose(), first, "/bin/cat"),
+        b.endpoint
+            .initial_tab(b.credential.expose(), second, "/bin/cat"),
+    );
+    let first_tab = left.unwrap();
+    assert_eq!(right.unwrap(), first_tab);
+    let initial = server.shared.panes.source().current().unwrap();
+    let [workspace] = initial.snapshot().workspaces.as_slice() else {
+        panic!("expected one workspace after simultaneous TUI requests");
+    };
+    assert_eq!(workspace.active_tab_id, first_tab);
+    assert!(workspace.cwd == first || workspace.cwd == second);
+
+    let selected = server
+        .shared
+        .panes
+        .call(
+            a.credential.clone(),
+            panes::Operation::Create {
+                cwd: first.to_owned(),
+                shell: "/bin/cat".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    let selected_tab = selected["tab_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    let selected_pane = selected["pane_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    assert_ne!(selected_tab, first_tab);
+    assert_eq!(
+        a.endpoint
+            .initial_tab(a.credential.expose(), first, "/bin/cat")
+            .await
+            .unwrap(),
+        selected_tab
+    );
+    let before = server
+        .shared
+        .panes
+        .call(
+            a.credential.clone(),
+            panes::Operation::Status(selected_pane),
+        )
+        .await
+        .unwrap();
+    assert_eq!(before["status"], "running");
+
+    drop((a, b));
+    server.shutdown().await.unwrap();
+    let restarted = Server::start(config).await.unwrap();
+    let session = attach(state).await.unwrap();
+    let restored = session
+        .endpoint
+        .initial_tab(session.credential.expose(), first, "/bin/cat")
+        .await
+        .unwrap();
+    assert_eq!(restored, selected_tab);
+    let after = restarted
+        .shared
+        .panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Status(selected_pane),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after["status"], "running");
+    assert_ne!(before["run_id"], after["run_id"]);
+    assert_eq!(
+        restarted
+            .shared
+            .panes
+            .source()
+            .current()
+            .unwrap()
+            .snapshot()
+            .workspaces
+            .len(),
+        2
+    );
+    drop(session);
+    restarted.shutdown().await.unwrap();
+}
 
 async fn scope(fixture: &AgentHttpFixture) -> Scope {
     let located = Located::read(fixture.config.state_dir.clone())
