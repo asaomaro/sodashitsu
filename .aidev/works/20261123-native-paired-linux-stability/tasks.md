@@ -23,7 +23,7 @@
       対象: `tools/perf/linux_tab_load.py::take_load_trial`、`tools/perf/linux_paired_idle.py::run`、`tools/perf/protocol.py::validate` / research A1, A3, A4
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3: 固定の両版で全試行を採り、安定性と生値を報告する。
+- [x] T3: 固定の両版で全試行を採り、安定性と生値を報告する。
       対象: `tools/perf/linux_paired_idle.py::run`、`docs/migration/performance.md` / research A4
       依存: T2
       AC: AC1, AC2, AC3
