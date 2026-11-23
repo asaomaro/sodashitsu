@@ -538,6 +538,18 @@ enum During {
 
 type ClipboardResult = Result<Option<String>, UploadError>;
 
+fn clipboard_notice(error: UploadError) -> Result<&'static str, Error> {
+    Ok(match error {
+        UploadError::Invalid => "invalid clipboard image",
+        UploadError::Limit => "clipboard image too large",
+        UploadError::Busy => "clipboard image upload busy",
+        UploadError::Timeout => "clipboard image upload timed out",
+        UploadError::Failed => "clipboard image upload failed",
+        UploadError::Unauthorized => return Err(connection::Error::Unauthorized.into()),
+        UploadError::Changed => return Err(connection::Error::PaneUnavailable.into()),
+    })
+}
+
 struct ClipboardJob {
     stop: oneshot::Sender<()>,
     work: JoinHandle<ClipboardResult>,
@@ -571,6 +583,10 @@ impl ClipboardJob {
     async fn cancel(self) {
         let _ = self.stop.send(());
         let _ = self.work.await;
+    }
+
+    async fn wait(&mut self) -> ClipboardResult {
+        (&mut self.work).await.unwrap_or(Err(UploadError::Failed))
     }
 }
 
@@ -612,7 +628,7 @@ impl Viewer<'_> {
                 } => Event::Socket(message),
                 result = async {
                     match clipboard.as_mut() {
-                        Some(job) => (&mut job.work).await.unwrap_or(Err(UploadError::Failed)),
+                        Some(job) => job.wait().await,
                         None => pending().await,
                     }
                 } => Event::Clipboard(result),
@@ -750,20 +766,7 @@ impl Viewer<'_> {
                                 return Ok(outcome);
                             }
                         }
-                        Err(UploadError::Unauthorized) => {
-                            return Err(connection::Error::Unauthorized.into());
-                        }
-                        Err(UploadError::Changed) => {
-                            return Err(connection::Error::PaneUnavailable.into());
-                        }
-                        Err(error) => input.clipboard_failed(match error {
-                            UploadError::Invalid => "invalid clipboard image",
-                            UploadError::Limit => "clipboard image too large",
-                            UploadError::Busy => "clipboard image upload busy",
-                            UploadError::Timeout => "clipboard image upload timed out",
-                            UploadError::Failed => "clipboard image upload failed",
-                            UploadError::Unauthorized | UploadError::Changed => unreachable!(),
-                        }),
+                        Err(error) => input.clipboard_failed(clipboard_notice(error)?),
                     }
                 }
                 Event::Resize => {

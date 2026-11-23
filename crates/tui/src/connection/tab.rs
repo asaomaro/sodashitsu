@@ -1,8 +1,8 @@
 //! One paced management connection for a tab and its selected runs.
 use super::{
-    Endpoint, Error, INPUT_REQUEST_BYTES, OPEN_DEADLINE, PendingInput, SessionDocument, Socket,
-    Subscribed, Welcome, decode, json, kind, load_state, loopback, pane_input_request,
-    parse_document, parse_id, read_text, receive_reply, response, send_json,
+    ClipboardTarget, Endpoint, Error, INPUT_REQUEST_BYTES, OPEN_DEADLINE, PendingInput,
+    SessionDocument, Socket, Subscribed, Welcome, decode, json, kind, load_state, loopback,
+    pane_input_request, parse_document, parse_id, read_text, receive_reply, response, send_json,
 };
 use crate::navigation::{TabScope, collect};
 use futures_util::SinkExt;
@@ -109,13 +109,12 @@ struct Subscription {
 }
 
 impl Subscription {
+    fn painted(&self, target: Target) -> bool {
+        self.target == target && self.subscribed && self.confirmed && self.acknowledged.is_some()
+    }
+
     fn accepts_input(&self, target: Target, bytes: &[u8]) -> bool {
-        self.target == target
-            && self.subscribed
-            && self.confirmed
-            && self.acknowledged.is_some()
-            && !bytes.is_empty()
-            && bytes.len() <= INPUT_REQUEST_BYTES
+        self.painted(target) && !bytes.is_empty() && bytes.len() <= INPUT_REQUEST_BYTES
     }
 }
 
@@ -133,6 +132,7 @@ struct Pending {
 
 pub(crate) struct TabConnection {
     socket: Socket,
+    connection_id: Uuid,
     pub(crate) selection: TabSelection,
     pub(crate) initial_focus: Uuid,
     subscriptions: HashMap<Uuid, Subscription>,
@@ -161,9 +161,10 @@ impl Endpoint {
         let mut socket = self.0.open(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
-        if event.event != "welcome" || parse_id(event.connection_id).is_none() {
+        if event.event != "welcome" {
             return Err(Error::Protocol);
         }
+        let connection_id = parse_id(event.connection_id).ok_or(Error::Protocol)?;
         send_json(&mut socket, json!({"id":1,"method":"state_read"})).await?;
         let text = receive_reply(&mut socket, 1, &mut None).await?;
         let document = parse_document(response(&text, 1)?.get())?;
@@ -192,6 +193,7 @@ impl Endpoint {
         }
         Ok(TabConnection {
             socket,
+            connection_id,
             selection,
             initial_focus,
             subscriptions,
@@ -408,6 +410,13 @@ impl TabConnection {
         self.send(message).await?;
         self.input_id = Some(id);
         Ok(pending)
+    }
+
+    pub(crate) fn clipboard_target(&self, target: Target) -> Result<ClipboardTarget, Error> {
+        if !self.subscription(target)?.painted(target) {
+            return Err(Error::PaneUnavailable);
+        }
+        Ok(ClipboardTarget::new(self.connection_id, target))
     }
 
     fn request_id(&mut self) -> Result<u32, Error> {
