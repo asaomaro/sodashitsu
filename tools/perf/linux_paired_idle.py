@@ -22,6 +22,7 @@ SIDES = ("reference", "candidate")
 FEATURES = {
     "view": "interactive local terminal tab",
     "webSocketConnections": ["terminal viewer", "terminal size controller"],
+    "managementTransport": "direct TCP loopback, no intermediary",
     "sizeControllerTransportPingSeconds": SIZE_OWNER_PING_SECONDS,
     "oneIdleShellPerPane": True,
     "preloadedScrollback": False,

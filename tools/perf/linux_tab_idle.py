@@ -19,12 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from native_ws import WebSocket
+from linux_direct_viewer import verify_connections
 import smoke_machine_ssh as fixture
 from smoke_terminal_cycle import edit
-from smoke_terminal_input import restored
+from smoke_terminal_input import restored, start_probe
 from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab import INNER, make_tab, positions, viewer
-from smoke_terminal_viewer import login, query_session
+from smoke_terminal_viewer import OPEN, login, outer, query_session
 from sample_linux import collect
 from pty_load import LoadTerminal, prepare_replay, with_load
 from pty_input_latency import TypingTerminal, with_input_latency
@@ -95,6 +96,17 @@ def check_geometry(url, cookie, setup, targets, projects, settings):
 
 
 @contextmanager
+def direct_viewer(soda, url, tab, projects, cookie, pid_path, dimensions):
+    with outer(soda, url, tab, cookie, pid_path, selector="--tab",
+               dimensions=dimensions, interactive=True) as (terminal, attrs):
+        baseline = start_probe(terminal)
+        terminal.until(OPEN, baseline)
+        for project in projects.values():
+            terminal.until(project.name.upper().encode(), baseline)
+        yield terminal, attrs, baseline, None
+
+
+@contextmanager
 def observed_tab(binary, count, settings, *, paired=False, load=False, latency=False):
     if latency and (load or not paired):
         raise ValueError("latency needs its own paired terminal fixture")
@@ -119,31 +131,31 @@ def observed_tab(binary, count, settings, *, paired=False, load=False, latency=F
         if not paired:
             setup.socket.close()
         expected_sizes = [(project / "sizes").read_bytes() for project in projects.values()]
-        tap = stack.enter_context(reconnect_tap(url))
-        tap.idle_timeout = 45
         pid_path = root / "viewer.pid"
         dimensions = settings["columns"], settings["rows"]
-        with viewer(str(binary), tap, tab, targets, projects, login(url, token),
-                    pid_path, dimensions=dimensions, interactive=paired) as (terminal, attrs, baseline, start):
+        viewer_cookie = login(url, token)
+        if paired:
+            view = direct_viewer(str(binary), url, tab, projects, viewer_cookie, pid_path, dimensions)
+        else:
+            tap = stack.enter_context(reconnect_tap(url))
+            tap.idle_timeout = 45
+            view = viewer(str(binary), tap, tab, targets, projects, viewer_cookie,
+                          pid_path, dimensions=dimensions)
+        with view as (terminal, attrs, baseline, start):
             positions(terminal.data, dimensions, tab, targets, projects, interactive=paired)
-            assert len(tap.sockets) == 1
             roles = {"server": server.pid, "tui": int(pid_path.read_text())}
             assert roles["server"] != roles["tui"]
             for pid in roles.values():
                 assert os.path.samefile(f"/proc/{pid}/exe", binary)
+            if paired:
+                verify_connections(url, server.pid, roles["tui"], os.getpid())
             with keep_size_owner(setup) if paired else nullcontext():
                 if latency:
                     yield TypingTerminal(roles, terminal.fd, tuple(projects.values()))
                 else:
                     yield LoadTerminal(roles, terminal.fd, work) if work else roles
-            assert len(tap.sockets) == 1
-            assert not any(event["method"] == "pane_resize" for event in tap.commands[start:])
-            inputs = [event for event in tap.commands[start:] if event["method"] == "pane_input"]
-            assert not inputs or (latency and all(
-                event["params"]["pane_id"] == first_pane
-                and event["params"]["run_id"] == targets[first_pane] for event in inputs
-            ))
             if paired:
+                verify_connections(url, server.pid, roles["tui"], os.getpid())
                 assert setup.request(61, "ping")["result"] == {"pong": True}
                 assert [(project / "sizes").read_bytes() for project in projects.values()] == expected_sizes
                 if not latency:
@@ -151,6 +163,10 @@ def observed_tab(binary, count, settings, *, paired=False, load=False, latency=F
                 for pane, run in targets.items():
                     status, _, result = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=cookie)
                     assert status == 200 and result["status"] == "running" and result["run_id"] == run
+            else:
+                assert len(tap.sockets) == 1
+                assert not any(event["method"] in ("pane_resize", "pane_input")
+                               for event in tap.commands[start:])
             os.write(terminal.fd, b"\x02q")
             restored(terminal, baseline, attrs, 0, owned=paired)
 

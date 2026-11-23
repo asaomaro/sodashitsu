@@ -17,6 +17,7 @@ import tempfile
 import termios
 import time
 
+from linux_direct_viewer import verify_connections
 from linux_tab_idle import SIZE_OWNER_PING_SECONDS, calibration, isolate
 from node_reference_artifact import REFERENCE, identify
 from pty_load import LoadTerminal, prepare_replay, with_load
@@ -142,6 +143,7 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = str(reservation.getsockname()[1])
+        url = f"http://127.0.0.1:{port}"
         log = root / "startup"
         with log.open("xb") as output:
             server = subprocess.Popen(
@@ -161,7 +163,7 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
         if latency:
             keepalive.append("1")
         setup = subprocess.Popen(
-            [binary, owner, source, f"http://127.0.0.1:{port}", root, str(count),
+            [binary, owner, source, url, root, str(count),
              *(str(value) for value in dimensions), str(settings["scrollback"]), *keepalive],
             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         cleanup.callback(setup.stdout.close)
@@ -191,11 +193,15 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
             assert all(os.path.samefile(f"/proc/{pid}/exe", binary) for pid in roles.values())
             maps = Path(f"/proc/{server.pid}/maps").read_text()
             assert any(line.endswith(f" {addon}") for line in maps.splitlines())
+            if paired:
+                verify_connections(url, server.pid, tui, setup.pid)
             if latency:
                 yield TypingTerminal(roles, trace.fd, tuple(projects))
             else:
                 yield LoadTerminal(roles, trace.fd, work) if work else roles
             assert setup.poll() is None and server.poll() is None
+            if paired:
+                verify_connections(url, server.pid, tui, setup.pid)
             assert all((pane / "sizes").read_bytes() == size for pane, size in zip(projects, before_sizes))
             if not latency:
                 assert not any((pane / "received").stat().st_size for pane in projects)

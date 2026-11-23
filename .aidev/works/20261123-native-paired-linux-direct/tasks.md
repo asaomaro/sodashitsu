@@ -18,7 +18,7 @@ T1で経路の検査を作り、T2でNodeとRustのアダプターを同じ経�
       対象: `tools/perf/linux_direct_viewer.py::verify_connections` / Research A3
       依存: なし
       AC: AC1, AC2
-- [ ] T2: 両実行アダプターを直結と採取前後の検証につなぎ、正式メタデータを識別する。
+- [x] T2: 両実行アダプターを直結と採取前後の検証につなぎ、正式メタデータを識別する。
       対象: `tools/perf/linux_tab_idle.py::observed_tab`、`tools/perf/linux_node_idle.py::observed_node_tab`、`tools/perf/linux_paired_idle.py::FEATURES` / Research A1, A2
       依存: T1
       AC: AC1, AC2
