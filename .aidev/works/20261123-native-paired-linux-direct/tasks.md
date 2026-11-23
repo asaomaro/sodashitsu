@@ -22,7 +22,7 @@ T1で経路の検査を作り、T2でNodeとRustのアダプターを同じ経�
       対象: `tools/perf/linux_tab_idle.py::observed_tab`、`tools/perf/linux_node_idle.py::observed_node_tab`、`tools/perf/linux_paired_idle.py::FEATURES` / Research A1, A2
       依存: T1
       AC: AC1, AC2
-- [ ] T3: 旧採取と原因診断を保存し、修正版で固定成果物の全短縮試験と正式再測定を起動する。
+- [x] T3: 旧採取と原因診断を保存し、修正版で固定成果物の全短縮試験と正式再測定を起動する。
       対象: `tools/perf/linux_paired_idle.py::run`、`docs/migration/performance.md` / Research A2
       依存: T2
       AC: AC1, AC2, AC3
