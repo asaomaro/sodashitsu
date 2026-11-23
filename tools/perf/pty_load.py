@@ -109,11 +109,13 @@ def signal_replay(directory, request):
 
 
 class TerminalDrain:
-    def __init__(self):
+    def __init__(self, marker):
+        self.marker = marker
         self.marker_at = None
         self.failure = None
         self.paint = b""
         self.ready = threading.Event()
+        self.finished = threading.Event()
         self.stop = threading.Event()
 
     def drain(self, fd):
@@ -137,18 +139,20 @@ class TerminalDrain:
                     start, end = combined.rfind(SYNC_START), combined.rfind(SYNC_END)
                     if start != end:
                         synchronizing = start > end
-                    matching |= END in CSI.sub(b"", combined)
+                    matching |= self.marker in CSI.sub(b"", combined)
                     self.paint = (self.paint + data)[-TTY_TAIL_BYTES:]
                     if matching and not synchronizing:
                         self.marker_at = time.monotonic_ns()
+                        self.finished.set()
                     pending = combined[-MATCH_WINDOW_BYTES:]
         except OSError as error:
             self.failure = str(error)
+            self.finished.set()
 
 
 @contextmanager
-def watch_output(fd):
-    drain = TerminalDrain()
+def watch_output(fd, marker=END):
+    drain = TerminalDrain(marker)
     worker = threading.Thread(target=drain.drain, args=(fd,), daemon=True)
     worker.start()
     try:

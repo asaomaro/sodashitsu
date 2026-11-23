@@ -16,7 +16,7 @@
 
 ## タスク
 
-- [ ] T1: 合成の打鍵応答と識別文字付き外側PTYの時刻観測を追加する。
+- [x] T1: 合成の打鍵応答と識別文字付き外側PTYの時刻観測を追加する。
       対象: `scripts/smoke_terminal_tab.py::INNER`、`tools/perf/pty_load.py::watch_output` / research A3, A4
       依存: なし
       AC: AC1, AC3
