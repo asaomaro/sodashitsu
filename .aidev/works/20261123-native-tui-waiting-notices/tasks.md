@@ -1,6 +1,6 @@
 # タスク · Linux端末版で操作待ちの件数を見る
 
-- [ ] T1 · 今の管理WSから待機を一度購読する。
+- [x] T1 · 今の管理WSから待機を一度購読する。
       対象: `crates/tui/src/connection/tab.rs` と通知購読の状態。
       依存: なし
       AC: AC1, AC2, AC3

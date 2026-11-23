@@ -8,6 +8,7 @@ use crate::navigation::{Cycle, TabMove, TabScope, WorkspaceChoice, collect, work
 use futures_util::SinkExt;
 use serde::Deserialize;
 use sodashitsu_domain::Layout;
+use sodashitsu_protocol::notifications::live;
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -16,6 +17,9 @@ use std::{
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
+
+mod waiting;
+use waiting::Waiting;
 
 const MAX_SUBSCRIPTIONS: usize = 64;
 // Match the paced control lane already used by the Vue client.
@@ -163,13 +167,14 @@ pub(crate) enum TabEvent {
     Frame(Target, Utf8Bytes),
     Confirmed(Stamp),
     InputReply(Utf8Bytes),
+    WaitingChanged,
 }
 
 impl TabEvent {
     pub(crate) fn wire_bytes(&self) -> usize {
         match self {
             Self::Frame(_, text) | Self::InputReply(text) => text.len(),
-            Self::Subscribed | Self::Confirmed(_) => 0,
+            Self::Subscribed | Self::Confirmed(_) | Self::WaitingChanged => 0,
         }
     }
 }
@@ -214,6 +219,7 @@ pub(crate) struct TabConnection {
     validation: Option<Stamp>,
     pending: Option<Pending>,
     input_id: Option<u32>,
+    waiting: Option<Waiting>,
     next_send: Instant,
     next_id: u32,
 }
@@ -367,6 +373,7 @@ impl Endpoint {
             validation: None,
             pending: None,
             input_id: None,
+            waiting: None,
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
         }))
@@ -374,6 +381,25 @@ impl Endpoint {
 }
 
 impl TabConnection {
+    pub(crate) fn enable_waiting(&mut self) {
+        if self.waiting.is_none()
+            && let Ok(watch_id) = sodashitsu_domain::new_id()
+        {
+            self.waiting = Some(Waiting::new(live::Selection {
+                workspace_id: self.selection.scope.workspace,
+                watch_id,
+            }));
+        }
+    }
+
+    pub(crate) fn observes_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    pub(crate) fn waiting_count(&self) -> usize {
+        self.waiting.as_ref().map_or(0, Waiting::count)
+    }
+
     pub(crate) fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         self.subscriptions.values().map(|entry| entry.target)
     }
@@ -536,7 +562,9 @@ impl TabConnection {
             .map(|pending| pending.deadline)
             .or_else(|| {
                 (self.validation.is_some()
-                    || (self.starting.is_none() && !self.remaining.is_empty()))
+                    || (self.starting.is_none()
+                        && (!self.remaining.is_empty()
+                            || self.waiting.as_ref().is_some_and(Waiting::can_start))))
                 .then_some(self.next_send)
             });
         control
@@ -555,10 +583,12 @@ impl TabConnection {
         }
         let command = if let Some(stamp) = self.validation.take() {
             Control::Confirm(stamp)
-        } else if self.starting.is_none() {
-            Control::Subscribe(self.remaining.pop_front().ok_or(Error::Protocol)?)
-        } else {
+        } else if self.starting.is_some() {
             return Err(Error::Protocol);
+        } else if let Some(target) = self.remaining.pop_front() {
+            Control::Subscribe(target)
+        } else {
+            return self.start_waiting().await;
         };
         let id = self.request_id()?;
         let (method, params) = match command {
@@ -583,11 +613,33 @@ impl TabConnection {
         Ok(())
     }
 
+    async fn start_waiting(&mut self) -> Result<(), Error> {
+        let id = self.request_id()?;
+        let selection = self
+            .waiting
+            .as_mut()
+            .and_then(|waiting| waiting.start(id))
+            .ok_or(Error::Protocol)?;
+        self.send(json!({"id":id,"method":live::SUBSCRIBE,"params":selection}))
+            .await?;
+        self.next_send = Instant::now() + CONTROL_SPACING;
+        Ok(())
+    }
+
     pub(crate) async fn receive(&mut self) -> Result<TabEvent, Error> {
         loop {
             let text = read_text(&mut self.socket).await?;
             match kind(&text)? {
                 "state_changed" => self.selection.verify(&load_state(&text)?)?,
+                live::CHANGED => {
+                    if self
+                        .waiting
+                        .as_mut()
+                        .is_some_and(|waiting| waiting.changed(&text))
+                    {
+                        return Ok(TabEvent::WaitingChanged);
+                    }
+                }
                 "terminal_begin" | "terminal_rows" | "terminal_commit" => {
                     let target = frame_target(&text)?;
                     self.subscription(target)?;
@@ -596,6 +648,15 @@ impl TabConnection {
                 "" => {
                     if take_input_reply(&mut self.input_id, &text)? {
                         return Ok(TabEvent::InputReply(text));
+                    }
+                    if let Some(waiting) = self.waiting.as_mut()
+                        && let Some(id) = waiting.pending()
+                        && id == reply_id(&text)?
+                    {
+                        if waiting.accept_reply(response(&text, id).ok()) {
+                            return Ok(TabEvent::WaitingChanged);
+                        }
+                        continue;
                     }
                     return self.reply(&text);
                 }
@@ -715,15 +776,21 @@ impl TabConnection {
 }
 
 fn take_input_reply(input_id: &mut Option<u32>, text: &Utf8Bytes) -> Result<bool, Error> {
-    #[derive(Deserialize)]
-    struct ReplyId {
-        id: u32,
-    }
-    if input_id.is_some() && *input_id == Some(decode::<ReplyId>(text.as_bytes())?.id) {
+    if let Some(expected) = *input_id
+        && expected == reply_id(text)?
+    {
         input_id.take();
         return Ok(true);
     }
     Ok(false)
+}
+
+fn reply_id(text: &Utf8Bytes) -> Result<u32, Error> {
+    #[derive(Deserialize)]
+    struct ReplyId {
+        id: u32,
+    }
+    Ok(decode::<ReplyId>(text.as_bytes())?.id)
 }
 
 impl Stamp {

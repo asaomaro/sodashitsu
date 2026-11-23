@@ -444,7 +444,7 @@ impl Viewer<'_> {
                         })
                         .await?
                 }
-                Event::Socket(TabEvent::Subscribed) => None,
+                Event::Socket(TabEvent::Subscribed | TabEvent::WaitingChanged) => None,
                 Event::Socket(TabEvent::InputReply(reply)) => {
                     self.signals
                         .input
