@@ -3,6 +3,7 @@ use futures_util::{Sink, SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sodashitsu_protocol::{
+    agent_keys,
     agent_transfer::{
         CHUNK_REPLY_BYTES, IMPORT_CHUNK_REQUEST_BYTES, IMPORT_START_REQUEST_BYTES,
         INSTALL_REPLY_BYTES, START_REPLY_BYTES,
@@ -62,6 +63,7 @@ pub enum Method {
     GraphLinksGet,
     GraphRead,
     GraphHistory,
+    AgentSendKeys,
     ExportStart,
     ExportRead,
     ImportStart,
@@ -78,6 +80,11 @@ impl Method {
             Self::GraphLinksGet => ("graph_links_get", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphRead => ("graph_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::GraphHistory => ("graph_history", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
+            Self::AgentSendKeys => (
+                agent_keys::METHOD,
+                agent_keys::REQUEST_BYTES,
+                agent_keys::REPLY_BYTES,
+            ),
             Self::Preview(method) => method.wire(),
             Self::PreviewSelect => (managed::SELECT, SMALL_REQUEST_BYTES, SMALL_REQUEST_BYTES),
             Self::ExportStart => ("work_export_start", SMALL_REQUEST_BYTES, START_REPLY_BYTES),

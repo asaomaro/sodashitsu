@@ -1,6 +1,6 @@
 # タスク · ローカルのエージェントへ現在のキーを送る
 
-- [ ] T1。共有プロトコルにキー列の要求と結果を定義し、固定TypeScriptの名・別名・1文字・修飾と標準／アプリケーションカーソルの符号を実装する。1〜256の数・一括検証・UUID・最大サイズ・不正な形・結果を試験する。既存プロトコルに影響するため独立点検対象。
+- [x] T1。共有プロトコルにキー列の要求と結果を定義し、固定TypeScriptの名・別名・1文字・修飾と標準／アプリケーションカーソルの符号を実装する。1〜256の数・一括検証・UUID・最大サイズ・不正な形・結果を試験する。既存プロトコルに影響するため独立点検対象。
       対象 `crates/protocol/src/{agent_keys,lib}.rs` とその試験、 `crates/management-client/src/lib.rs` の方式と入出力の上限。[固定版のキー規則](research.md#a1-固定cliとキーの規則)。`cargo test --locked -p sodashitsu-protocol --features json agent_keys` と `cargo check --locked -p sodashitsu-management-client`。
       依存: なし
       AC: AC2, AC3
