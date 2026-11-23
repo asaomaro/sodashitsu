@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build a versioned Linux archive from a fixed Git revision."""
 import argparse
-import fcntl
 import gzip
 from hashlib import sha256
 from io import BytesIO
@@ -95,8 +94,6 @@ def main():
         parser.error("this packager is for GNU Linux")
     directory = args.output_directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    build_dir = ROOT / "target" / "package-linux"
-    build_dir.mkdir(parents=True, exist_ok=True)
     commit = revision_commit(args.revision)
     instructions_commit = revision_commit("HEAD")
     instructions = subprocess.check_output(
@@ -108,9 +105,9 @@ def main():
         if (directory / (name + ".tar.gz")).exists():
             raise FileExistsError(f"archive already exists in {directory} for {commit}")
         fixed_source(commit, source)
-        with (build_dir / ".lock").open("ab") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            binaries, rustc = build(source, build_dir)
+        # Git archives carry commit timestamps. A shared Cargo target could
+        # consider an older exported source up to date against another revision.
+        binaries, rustc = build(source, source / "target")
         files = {"INSTALL.md": instructions, **{f"bin/{name}": data for name, data in binaries.items()}}
         metadata = {
             "sourceCommit": commit, "target": TARGET, "profile": "release", "rustc": rustc,
