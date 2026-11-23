@@ -45,6 +45,9 @@ class StartupTtyTests(unittest.TestCase):
                             measured = observe_input(TimedOuter(master), (project,), stamp)
                             self.assertIn(marker(project, stamp), measured.ready_screen)
                             self.assertIn(marker(project, stamp, response=True), measured.reply_screen)
+                            self.assertTrue(all(a != b for a, b in zip(
+                                marker(project, stamp), marker(project, stamp, response=True), strict=True,
+                            )))
                             self.assertLessEqual(measured.ready_ns, measured.key_ns)
                             self.assertLessEqual(measured.key_ns, measured.reply_ns)
                             self.assertEqual(validate_receipts((project,), stamp, (132, 43)), [["132x43"]])

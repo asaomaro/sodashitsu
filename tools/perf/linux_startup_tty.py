@@ -12,6 +12,10 @@ from smoke_terminal_viewer import Outer, screen
 
 GENERATION = re.compile(r"[A-Z0-9]{2}")
 KEY_DEADLINE_SECONDS = 4
+MARKER_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+# Change every cell so a delta-only viewer emits the complete response marker.
+RESPONSE_ALPHABET = MARKER_ALPHABET[13:] + MARKER_ALPHABET[:13]
+RESPONSE_CELLS = str.maketrans(MARKER_ALPHABET, RESPONSE_ALPHABET)
 
 
 def generation(value):
@@ -31,7 +35,8 @@ def size_name(stamp):
 def marker(project, stamp, *, response=False):
     if not re.fullmatch(r"p[0-9]{4}", project.name):
         raise ValueError("project needs a fixed pane name")
-    return (project.name.upper() + generation(stamp) + ("R" if response else "T")).encode()
+    label = project.name.upper() + generation(stamp) + "T"
+    return (label.translate(RESPONSE_CELLS) if response else label).encode()
 
 
 def startup_program(inner):
@@ -40,12 +45,13 @@ def startup_program(inner):
             "import tty\n",
             "import tty\n\n"
             'generation = Path(__file__).with_name("startup-generation").read_text().strip()\n'
-            'marker = Path.cwd().name.upper() + generation\n',
+            'marker = Path.cwd().name.upper() + generation + "T"\n'
+            f"response_marker = marker.translate(str.maketrans({MARKER_ALPHABET!r}, {RESPONSE_ALPHABET!r}))\n",
         ),
         ('open("sizes", "a")', 'open("sizes-" + generation, "a")'),
         (
             '("\\x1b[2J\\x1b[H" + Path.cwd().name.upper()).encode()',
-            '("\\x1b[2J\\x1b[3J\\x1b[H" + marker + "T").encode()',
+            '("\\x1b[2J\\x1b[3J\\x1b[H" + marker).encode()',
         ),
         (
             'os.open("received", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)',
@@ -55,7 +61,7 @@ def startup_program(inner):
             '    os.write(fd, data)\n',
             '    os.write(fd, data)\n'
             f'    if Path.cwd().name.endswith("00") and data == {TYPING_KEY!r}:\n'
-            '        os.write(1, ("\\x1b[H\\x1b[2K" + marker + "R").encode())\n',
+            '        os.write(1, ("\\x1b[H\\x1b[2K" + response_marker).encode())\n',
         ),
     ]
     for old, new in replacements:
