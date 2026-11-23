@@ -134,7 +134,6 @@ impl State {
         }
         #[cfg(target_os = "linux")]
         if removed_panes {
-            self.refresh_graph_owners();
             self.reconcile_graph_delivery(None);
         }
         for (pane, workspace, run, handle) in launched {

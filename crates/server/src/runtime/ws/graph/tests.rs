@@ -533,6 +533,7 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
     let fixture = AgentHttpFixture::new().await;
     let (mut connection, connection_id) = connected(&fixture).await;
     let other = other_pane(&fixture, &mut connection).await;
+    let supervisor = other_pane(&fixture, &mut connection).await;
     let unrelated = other_pane(&fixture, &mut connection).await;
     let shared = &fixture.server.shared;
     let first = shared
@@ -541,6 +542,7 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
         .await
         .unwrap();
     let second = shared.panes.graph_owner_for_test(other).await.unwrap();
+    let supervising = shared.panes.graph_owner_for_test(supervisor).await.unwrap();
     let outsider = shared.panes.graph_owner_for_test(unrelated).await.unwrap();
     assert_eq!(first.selection(), (0, false));
     assert_eq!(second.selection(), (0, false));
@@ -552,19 +554,22 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
         json!({"op":"add","from":fixture.pane,"to":other,"limit":10,"rule":{
             "kind":"approval","mode":"notify","output_lines":40,
         }}),
-        supervise(fixture.pane, unrelated),
+        supervise(fixture.pane, supervisor),
     ];
     let (prepared, commit) = shared.files.pause_next_graph_save(false);
     send(&mut connection, edit(2, 0, operations)).await;
     timeout(WAIT, prepared).await.unwrap().unwrap();
     assert_eq!(first.selection(), (0, false));
     assert_eq!(second.selection(), (0, false));
+    assert_eq!(supervising.selection(), (0, false));
+    assert_eq!(outsider.selection(), (0, false));
     commit.send(()).unwrap();
     let saved = reply(&mut connection, 2).await;
     assert_eq!(saved["result"]["revision"], 1);
     let trigger = saved["result"]["links"][0]["id"].clone();
     assert_eq!(first.selection(), (1, true));
     assert_eq!(second.selection(), (1, true));
+    assert_eq!(supervising.selection(), (1, true));
     assert_eq!(outsider.selection(), (0, false));
 
     send(
@@ -605,9 +610,11 @@ async fn graph_links_arm_current_owners_only_after_commit_and_recover_after_unce
     );
     assert_eq!(first.selection(), (2, false));
     assert_eq!(second.selection(), (2, false));
+    assert_eq!(supervising.selection(), (2, false));
     assert_eq!(get(&mut connection, 6).await["result"]["revision"], 3);
     assert_eq!(first.selection(), (3, true));
     assert_eq!(second.selection(), (3, true));
+    assert_eq!(supervising.selection(), (3, true));
     assert_eq!(outsider.selection(), (0, false));
 
     timeout(WAIT, async {

@@ -19,6 +19,7 @@ use std::{
 use uuid::Uuid;
 
 mod authority;
+mod supervision;
 pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite};
 
 pub(super) const LIMIT_EVENT_CAPACITY: usize = 64;
@@ -42,6 +43,7 @@ pub(super) struct GraphDelivery {
     edited_limits: BTreeMap<Uuid, LimitEvent>,
     by_endpoint: BTreeMap<Uuid, Vec<Uuid>>,
     busy: BTreeMap<Uuid, AssumedBusy>,
+    supervision: supervision::Supervision,
     deadline: Option<Instant>,
     pub(super) history: History,
 }
@@ -109,6 +111,7 @@ impl GraphDelivery {
     ) {
         let Some(current) = current else {
             self.history.invalidate_events();
+            self.supervision.revoke();
             for event in self.edited_limits.values() {
                 event.current.close();
             }
@@ -128,6 +131,8 @@ impl GraphDelivery {
         let previous = previous.map(|doc| doc.view(terminals));
         let current = current.view(terminals);
         self.history.reconcile(current.link_ids());
+        self.supervision
+            .reconcile(current.supervision_groups(), now);
         let previous: BTreeMap<_, _> = previous
             .as_ref()
             .into_iter()
@@ -207,10 +212,12 @@ impl GraphDelivery {
         }
         self.rules = rules;
         self.by_endpoint = by_endpoint;
-        self.observed
-            .retain(|pane, _| self.by_endpoint.contains_key(pane));
-        self.busy
-            .retain(|pane, _| self.by_endpoint.contains_key(pane));
+        self.observed.retain(|pane, _| {
+            self.by_endpoint.contains_key(pane) || self.supervision.groups.contains_key(pane)
+        });
+        self.busy.retain(|pane, _| {
+            self.by_endpoint.contains_key(pane) || self.supervision.groups.contains_key(pane)
+        });
         self.update_deadline();
         self.advance(now);
     }
@@ -354,7 +361,7 @@ impl GraphDelivery {
         now: Instant,
     ) {
         self.advance(now);
-        if !self.by_endpoint.contains_key(&pane) {
+        if !self.by_endpoint.contains_key(&pane) && !self.supervision.groups.contains_key(&pane) {
             return;
         }
         if let Some(observation) = observation.filter(|sample| fresh(sample, now)) {
@@ -385,6 +392,23 @@ impl GraphDelivery {
 
     pub(super) fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline.map(Into::into)
+    }
+
+    pub(super) fn observation_owners(&self) -> HashSet<Uuid> {
+        self.by_endpoint
+            .keys()
+            .chain(self.supervision.groups.keys())
+            .copied()
+            .collect()
+    }
+
+    pub(super) fn samples_pane(&self, pane: Uuid) -> bool {
+        self.by_endpoint.contains_key(&pane)
+            || self
+                .supervision
+                .groups
+                .get(&pane)
+                .is_some_and(supervision::State::needs_observation)
     }
 
     pub(super) fn take_ready(&mut self, now: Instant) -> Option<Intent> {
@@ -715,6 +739,92 @@ mod tests {
             .identity()
             .id;
         (document, terminals, link)
+    }
+
+    #[test]
+    fn supervision_observes_only_pending_destinations_and_never_rearms_a_restored_group() {
+        let start = Instant::now();
+        let (first, second, supervisor) = (id(1), id(2), id(3));
+        let terminals = HashSet::from([first, second, supervisor]);
+        let supervise = |from| {
+            json!({
+                "op":"add","from":from,"to":supervisor,"limit":5,"rule":{"kind":"supervise"},
+            })
+        };
+        let change = |doc: &graph_links::Document, revision, operations: Vec<_>| {
+            doc.apply(
+                serde_json::from_value(json!({"base_revision":revision,"operations":operations}))
+                    .unwrap(),
+                &terminals,
+            )
+            .unwrap()
+            .0
+        };
+        let empty = graph_links::Document::default();
+        let initial = change(&empty, 0, vec![supervise(first)]);
+        let mut graph = GraphDelivery::default();
+        graph.reconcile(None, Some(&initial), &terminals, start);
+        assert_eq!(graph.observation_owners(), HashSet::from([supervisor]));
+        assert!(!graph.samples_pane(supervisor));
+        assert!(graph.supervision.groups[&supervisor].due.is_none());
+
+        let added = change(&initial, 1, vec![supervise(second)]);
+        let at = start + Duration::from_millis(500);
+        graph.reconcile(Some(&initial), Some(&added), &terminals, at);
+        let due = at + supervision::DEBOUNCE;
+        let gate = graph.supervision.groups[&supervisor].gate.clone();
+        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        assert!(graph.samples_pane(supervisor));
+        assert!(!graph.samples_pane(first) && !graph.samples_pane(second));
+        graph.observe(
+            supervisor,
+            Some(sample(40, at, Evidence::ScreenWorking, 0)),
+            at,
+        );
+        graph.observe(
+            supervisor,
+            Some(sample(41, due, Evidence::ScreenIdle, 0)),
+            due,
+        );
+        assert_eq!(graph.observed[&supervisor].state.agent_id, id(41));
+        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+
+        let paused = change(&added, 2, vec![json!({"op":"pause_all","paused":true})]);
+        graph.reconcile(Some(&added), Some(&paused), &terminals, due);
+        assert!(gate.lock_open().is_none());
+        assert!(!graph.samples_pane(supervisor));
+        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        let resumed = change(&paused, 3, vec![json!({"op":"pause_all","paused":false})]);
+        graph.reconcile(Some(&paused), Some(&resumed), &terminals, due);
+        assert!(graph.samples_pane(supervisor));
+        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        let gate = graph.supervision.groups[&supervisor].gate.clone();
+
+        let link = resumed.view(&terminals).supervision_groups()[&supervisor].members()[&first];
+        let replacement = change(
+            &resumed,
+            4,
+            vec![json!({"op":"remove","id":link}), supervise(first)],
+        );
+        graph.reconcile(Some(&resumed), Some(&replacement), &terminals, due);
+        assert!(gate.lock_open().is_none());
+        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        let gate = graph.supervision.groups[&supervisor].gate.clone();
+
+        graph.reconcile(
+            Some(&replacement),
+            Some(&replacement),
+            &HashSet::from([supervisor]),
+            due,
+        );
+        assert!(gate.lock_open().is_none());
+        assert!(!graph.samples_pane(supervisor));
+        assert!(graph.observation_owners().is_empty());
+
+        graph.reconcile(Some(&replacement), None, &terminals, due);
+        graph.reconcile(None, Some(&replacement), &terminals, due);
+        assert!(!graph.samples_pane(supervisor));
+        assert!(graph.observed.is_empty());
     }
 
     #[test]

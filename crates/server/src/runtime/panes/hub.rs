@@ -430,33 +430,31 @@ impl State {
     #[cfg(target_os = "linux")]
     fn publish_graph_links(&mut self, document: Option<graph_links::Document>) {
         let previous = std::mem::replace(&mut self.graph_links, document);
-        self.refresh_graph_owners();
         self.reconcile_graph_delivery(previous.as_ref());
     }
 
     #[cfg(target_os = "linux")]
     fn refresh_graph_owners(&mut self) {
-        let current = self
-            .graph_links
-            .as_ref()
-            .map_or_else(HashSet::new, |document| {
-                document
-                    .view(&self.slots.keys().copied().collect())
-                    .observation_panes()
-            });
+        let current = self.graph_delivery.observation_owners();
         for pane in current.symmetric_difference(&self.graph_owners) {
             if let Some(handle) = self.slots.get(pane).and_then(|slot| slot.handle.as_ref()) {
                 handle.watch_graph(current.contains(pane));
             }
         }
-        self.graph_sampling
-            .replace(current.iter().copied().filter(|id| {
-                self.slots
-                    .get(id)
-                    .and_then(|slot| slot.run_id.map(|run| slot.active_run(run)))
-                    .unwrap_or(false)
-            }));
         self.graph_owners = current;
+        self.refresh_graph_sampling();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn refresh_graph_sampling(&mut self) {
+        self.graph_sampling
+            .replace(self.graph_owners.iter().copied().filter(|id| {
+                self.graph_delivery.samples_pane(*id)
+                    && self
+                        .slots
+                        .get(id)
+                        .is_some_and(|slot| slot.run_id.is_some_and(|run| slot.active_run(run)))
+            }));
     }
 
     #[cfg(target_os = "linux")]
@@ -467,6 +465,7 @@ impl State {
             &self.slots.keys().copied().collect(),
             std::time::Instant::now(),
         );
+        self.refresh_graph_owners();
     }
 
     #[cfg(target_os = "linux")]
@@ -911,7 +910,9 @@ impl State {
         #[cfg(target_os = "linux")]
         if self.graph_owners.contains(&id) {
             self.forget_graph_run(id);
-            self.graph_sampling.insert(id);
+            if self.graph_delivery.samples_pane(id) {
+                self.graph_sampling.insert(id);
+            }
         }
         Ok(())
     }
@@ -1207,10 +1208,7 @@ impl State {
                         self.slots.remove(&id);
                     }
                     #[cfg(target_os = "linux")]
-                    {
-                        self.refresh_graph_owners();
-                        self.reconcile_graph_delivery(None);
-                    }
+                    self.reconcile_graph_delivery(None);
                 }
                 publication.saved.result?;
                 Ok(json!({"removed":true}))
