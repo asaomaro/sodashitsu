@@ -1,0 +1,197 @@
+import { expect, type Page } from '@playwright/test';
+import { activePane, create, frames, input, login, output, test } from './harness';
+
+const openButton = (page: Page) => page.getByRole('button', { name: '連携グラフ', exact: true });
+const graph = (page: Page) => page.getByRole('dialog', { name: '連携グラフ', exact: true });
+const card = (page: Page, pane: string) => graph(page).locator(`[data-graph-pane="${pane}"]`);
+const refresh = (page: Page) => graph(page).getByRole('button', { name: '更新', exact: true });
+
+async function namePane(page: Page, name: string) {
+  await page.getByRole('button', { name: 'ペイン名を変更', exact: true }).click();
+  await page.getByLabel('新しい名前').fill(name);
+  await page.getByRole('button', { name: '名前を保存', exact: true }).click();
+  await expect(activePane(page).locator('.pane-heading')).toContainText(name);
+}
+
+test('local graph opens by keyboard and selects exact same-name stopped and running panes', async ({ page, soda }) => {
+  await login(page, soda);
+  await openButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(refresh(page)).toBeFocused();
+  await expect(graph(page).getByRole('status')).toHaveText('ペインがありません。');
+  await page.keyboard.press('Escape');
+  await expect(openButton(page)).toBeFocused();
+
+  await create(page, soda, '/bin/sh');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  await namePane(page, '同じ端末');
+  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('button', { name: '停止する', exact: true }).click();
+  await expect(page.getByRole('button', { name: '起動', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '＋ タブ追加', exact: true }).click();
+  await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
+  const second = (await activePane(page).getAttribute('data-pane-id'))!;
+  expect(second).not.toBe(first);
+  await namePane(page, '同じ端末');
+
+  await openButton(page).click();
+  await expect(card(page, first)).toContainText('停止中');
+  await expect(card(page, second)).toContainText('稼働中');
+  await expect(graph(page).getByRole('button', { name: /同じ端末/ })).toHaveCount(2);
+  await expect(refresh(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(graph(page).getByRole('button', { name: '閉じる', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(card(page, first)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', first);
+  await expect(activePane(page).locator('.pane-heading button')).toBeFocused();
+
+  await openButton(page).click();
+  await card(page, second).press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
+  await expect(input(page)).toBeFocused();
+  await input(page).pressSequentially("printf 'GRAPH_%s\\n' 'RUN'", { delay: 5 });
+  await input(page).press('Enter');
+  await expect(output(page)).toContainText('GRAPH_RUN');
+});
+
+test('retired preflight and old graph replies cannot move a pane or block manual retry', async ({ page, soda }) => {
+  type RPC = { id?: number; method?: string; result?: { workspaces?: unknown } };
+  const wire = frames(page);
+  let holdState = false;
+  let failGraph = false;
+  let changeMembership = false;
+  let resume: (() => void) | undefined;
+  await page.routeWebSocket('**/api/v1/ws', route => {
+    const server = route.connectToServer();
+    const commands = new Map<number, string>();
+    route.onMessage(message => {
+      if (typeof message === 'string') {
+        const request = JSON.parse(message) as RPC;
+        if (request.id && request.method) commands.set(request.id, request.method);
+      }
+      server.send(message);
+    });
+    server.onMessage(message => {
+      if (typeof message !== 'string') { route.send(message); return; }
+      const reply = JSON.parse(message) as RPC;
+      const method = reply.id === undefined ? undefined : commands.get(reply.id);
+      if (reply.id !== undefined) commands.delete(reply.id);
+      if (method === 'state_read' && holdState && !resume) {
+        resume = () => route.send(message);
+      } else if (method === 'graph_read' && failGraph) {
+        failGraph = false;
+        route.send(JSON.stringify({ id: reply.id, error: { code: 'unavailable' } }));
+      } else if (method === 'graph_read' && changeMembership) {
+        changeMembership = false;
+        const workspaces = reply.result!.workspaces as { tabs: { tab_id: string }[] }[];
+        workspaces[0]!.tabs[0]!.tab_id = crypto.randomUUID();
+        route.send(JSON.stringify(reply));
+      } else {
+        route.send(message);
+      }
+    });
+  });
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  await page.getByRole('button', { name: '＋ タブ追加', exact: true }).click();
+  await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
+  const second = (await activePane(page).getAttribute('data-pane-id'))!;
+  const inputBefore = wire.bytes().length;
+
+  await openButton(page).click();
+  await expect(card(page, first)).toBeEnabled();
+  holdState = true;
+  await card(page, first).click();
+  await expect(graph(page).getByRole('status')).toHaveText('移動先を確認中');
+  await expect.poll(() => Boolean(resume)).toBe(true);
+  await page.keyboard.type('discard');
+  await page.keyboard.press('Escape');
+  await expect(openButton(page)).toBeFocused();
+  holdState = false;
+  await openButton(page).click();
+  await expect(card(page, first)).toBeEnabled();
+  resume!();
+  expect(wire.bytes().length).toBe(inputBefore);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
+
+  failGraph = true;
+  await refresh(page).click();
+  await expect(graph(page).getByRole('alert')).toHaveText('連携グラフを読み込めませんでした。');
+  changeMembership = true;
+  await refresh(page).press('Enter');
+  await card(page, first).click();
+  await expect(graph(page).getByRole('alert')).toContainText('ペインの所属が変わりました');
+  await expect(refresh(page)).toBeFocused();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
+  await refresh(page).press('Enter');
+  await card(page, first).press('Enter');
+  await expect(graph(page)).toHaveCount(0);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', first);
+  await expect(input(page)).toBeFocused();
+});
+
+test('a selected graph pane uses the normal unzoom action and logout closes the graph', async ({ page, soda }) => {
+  const wire = frames(page);
+  let unzoomReady = false;
+  let releaseUnzoom!: () => void;
+  const held = new Promise<void>(resolve => { releaseUnzoom = resolve; });
+  let holdUnzoom = true;
+  await page.route('**/api/v1/workspace-operations', async route => {
+    const operation = route.request().postDataJSON() as { op?: string; enabled?: boolean };
+    if (holdUnzoom && operation.op === 'zoom_pane' && operation.enabled === false) {
+      holdUnzoom = false;
+      const response = await route.fetch();
+      unzoomReady = true;
+      await held;
+      await route.fulfill({ response });
+    } else await route.continue();
+  });
+  await login(page, soda);
+  await create(page, soda, '/bin/sh');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  await page.getByRole('button', { name: '右に分割', exact: true }).click();
+  await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
+  const second = (await activePane(page).getAttribute('data-pane-id'))!;
+  await page.getByRole('button', { name: '拡大', exact: true }).click();
+  await expect(page.getByRole('button', { name: '分割表示に戻す', exact: true })).toBeVisible();
+  await openButton(page).click();
+  await card(page, first).click();
+  try {
+    await expect.poll(() => unzoomReady).toBe(true);
+    await expect(graph(page)).toHaveCount(0);
+    await openButton(page).click();
+    await expect(card(page, first)).toBeEnabled();
+    const reads = () => wire.sent.filter(packet => packet.method === 'state_read').length;
+    const before = reads();
+    const delivered = page.waitForResponse(response => response.url().endsWith('/api/v1/workspace-operations'));
+    releaseUnzoom();
+    expect((await delivered).ok()).toBe(true);
+    for (let round = 0; round < 2; round++) {
+      await refresh(page).click();
+      await expect(card(page, first)).toBeEnabled();
+    }
+    expect(reads()).toBe(before);
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
+  } finally {
+    releaseUnzoom();
+  }
+  await card(page, first).click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', first);
+  await expect(page.locator(`.pane-surface[data-pane-id="${second}"]`)).toBeVisible();
+  await expect(input(page)).toBeFocused();
+
+  await openButton(page).click();
+  await expect(card(page, first)).toBeVisible();
+  const logout = await page.request.post(soda.url + '/api/v1/logout', { headers: { Origin: soda.url } });
+  expect(logout.ok()).toBe(true);
+  await expect(graph(page)).toHaveCount(0);
+  await expect(page.getByLabel('ログイントークン')).toBeVisible();
+});

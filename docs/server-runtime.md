@@ -180,6 +180,8 @@ Vue/TUIのcurrent描画adapter、画像/IME/clipboardの全機能、正式OS/製
 readyのURLからRustに埋め込まれたVue画面を利用できる。現在の対応範囲、ログイン、ワークスペースと端末の操作、入力・再接続、ビルド・試験は[ブラウザ画面](web.md)を参照する。配信は固定のpublic asset whitelistのみで、任意パスのファイルを公開しない。
 
 
+ローカルのヘッダーの「連携グラフ」で、作業先とタブごとのペインを読み取れます。「更新」で現在の状態を取得し、ノードを選ぶと表示していた所属を照合してペインへ移動します。閉じるにはEscapeまたは「閉じる」を使います。
+
 ## タブとペイン構造の操作
 
 認証済み `POST /api/v1/workspace-operations` にJSONを送る。各操作は現在の保存状態へ直列適用し、成功は200。共通で `op` が必須、UUIDは小文字の完全なnonnil表記のみ、未知fieldは拒否する。既存のCookie/Host/Origin/body8KiB制限を使用する。
