@@ -504,3 +504,234 @@ async fn stale_or_future_snapshot_clears_identity_while_manual_invalidation_reke
     tracker.invalidate();
     finish(&mut pty).await;
 }
+
+const GRAPH_SCREEN_READY: &str = "\x1b[?25h";
+
+async fn graph_screen(
+    pty: &mut Pty,
+    terminal: &mut sodashitsu_terminal::LiveSession,
+    state: &[u8],
+) -> Screen {
+    pty.try_write(state).unwrap();
+    let bytes = until(pty, GRAPH_SCREEN_READY.as_bytes()).await;
+    for chunk in bytes.chunks(8192) {
+        terminal.feed(chunk).unwrap();
+    }
+    Screen::capture(terminal).unwrap()
+}
+
+#[tokio::test]
+async fn graph_tracks_current_owned_frames_and_restarts_on_opt_in_and_exec() {
+    let _serial = SERIAL.lock().await;
+    let home = Home::new();
+    let codex = home.program("codex", "/bin/sh");
+    let claude = home.program("claude", "/bin/cat");
+    let idle = "\x1b[2J\x1b[22;1H› \x1b[23;3H? for shortcuts\x1b[22;3H";
+    let working = format!("{idle}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
+    let blocked = concat!(
+        "\x1b[2J\x1b[20;1HWould you like to run the following command?",
+        "\x1b[21;1H› 1. Yes, proceed (y)",
+        "\x1b[22;1H  2. No, and tell Codex what to do differently (esc)",
+        "\x1b[23;1HPress enter to confirm or esc to cancel\x1b[21;3H",
+    );
+    let script = r#"
+        stty -echo
+        printf 'GRAPH_FIXTURE_READY\n'
+        while IFS= read -r state; do
+            case "$state" in
+                idle) printf '%s%s' "$1" "$5" ;;
+                working) printf '%s%s' "$2" "$5" ;;
+                blocked) printf '%s%s' "$3" "$5" ;;
+                unknown) printf '%s%s' "$4" "$5" ;;
+                replace) printf '%s%s' "$4" "$5"; exec "$6" ;;
+                *) exit 2 ;;
+            esac
+        done
+    "#;
+    let mut pty = home.start(
+        &codex,
+        vec![
+            "-c".into(),
+            script.into(),
+            "graph-observation-fixture".into(),
+            idle.into(),
+            working.into(),
+            blocked.into(),
+            "\x1b[2J\x1b[1;1HSign in to continue".into(),
+            GRAPH_SCREEN_READY.into(),
+            claude.into_os_string(),
+        ],
+    );
+    until(&mut pty, b"GRAPH_FIXTURE_READY").await;
+    program_is(&pty, "codex").await;
+    let mut terminal = crate::test_support::terminal(100, 24);
+    let probe = pty.observation_probe();
+    let run = Uuid::new_v4();
+    let mut tracker = Tracker::new(run, probe.clone()).unwrap();
+    let screen = graph_screen(&mut pty, &mut terminal, b"idle\n").await;
+    let original = observe(&mut tracker, &probe, Some(&screen))
+        .agent()
+        .unwrap();
+    assert_eq!(original.evidence(), Evidence::ScreenIdle);
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+
+    let captured_before_enable = Instant::now();
+    let sampled_before_enable = sample(&probe);
+    tracker.track_graph(true);
+    let old_reply = tracker
+        .observe(
+            run,
+            sampled_before_enable,
+            Some(&screen),
+            captured_before_enable,
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(old_reply.agent().unwrap().id(), original.id());
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+
+    let started = observe(&mut tracker, &probe, Some(&screen))
+        .agent()
+        .unwrap();
+    let graph = tracker.graph_state(Instant::now()).unwrap();
+    assert_eq!((graph.run_id, graph.agent_id), (run, original.id()));
+    assert_eq!(
+        (started.id(), started.evidence()),
+        (original.id(), Evidence::ScreenIdle)
+    );
+    assert_eq!(graph.evidence, Evidence::None);
+    tracker.track_graph(true);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let screen = graph_screen(&mut pty, &mut terminal, b"working\n").await;
+    let active = observe(&mut tracker, &probe, Some(&screen))
+        .agent()
+        .unwrap();
+    assert_eq!(
+        (active.id(), active.evidence()),
+        (original.id(), Evidence::ScreenWorking)
+    );
+    assert_eq!(tracker.graph_state(Instant::now()).unwrap().completed, 0);
+    let screen = graph_screen(&mut pty, &mut terminal, b"idle\n").await;
+    observe(&mut tracker, &probe, Some(&screen));
+    assert_eq!(tracker.graph_state(Instant::now()).unwrap().completed, 1);
+
+    for (state, evidence, approval) in [
+        (&b"blocked\n"[..], Evidence::ScreenBlocked, Some(1)),
+        (&b"unknown\n"[..], Evidence::None, None),
+        (&b"blocked\n"[..], Evidence::ScreenBlocked, Some(1)),
+        (&b"working\n"[..], Evidence::ScreenWorking, None),
+        (&b"blocked\n"[..], Evidence::ScreenBlocked, Some(2)),
+    ] {
+        let screen = graph_screen(&mut pty, &mut terminal, state).await;
+        let agent = observe(&mut tracker, &probe, Some(&screen))
+            .agent()
+            .unwrap();
+        let graph = tracker.graph_state(Instant::now()).unwrap();
+        assert_eq!(
+            (
+                agent.id(),
+                graph.agent_id,
+                graph.evidence,
+                graph.completed,
+                graph.approval_round
+            ),
+            (original.id(), original.id(), evidence, 1, approval)
+        );
+    }
+
+    tracker.track_graph(false);
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+    let screen = graph_screen(&mut pty, &mut terminal, b"idle\n").await;
+    assert_eq!(
+        observe(&mut tracker, &probe, Some(&screen))
+            .agent()
+            .unwrap()
+            .id(),
+        original.id()
+    );
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+    tracker.track_graph(true);
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+    assert_eq!(
+        observe(&mut tracker, &probe, Some(&screen))
+            .agent()
+            .unwrap()
+            .id(),
+        original.id()
+    );
+    let reenabled = tracker.graph_state(Instant::now()).unwrap();
+    assert_eq!(
+        (
+            reenabled.agent_id,
+            reenabled.evidence,
+            reenabled.completed,
+            reenabled.approval_round
+        ),
+        (original.id(), Evidence::None, 0, None)
+    );
+
+    let pid = pty.pid();
+    let screen = graph_screen(&mut pty, &mut terminal, b"replace\n").await;
+    program_is(&pty, "claude").await;
+    assert_eq!(pty.pid(), pid);
+    let replacement = observe(&mut tracker, &probe, Some(&screen))
+        .agent()
+        .unwrap();
+    assert_eq!(replacement.kind(), Kind::Claude);
+    assert_ne!(replacement.id(), original.id());
+    let graph = tracker.graph_state(Instant::now()).unwrap();
+    assert_eq!(
+        (
+            graph.run_id,
+            graph.agent_id,
+            graph.evidence,
+            graph.completed,
+            graph.approval_round
+        ),
+        (run, replacement.id(), Evidence::None, 0, None)
+    );
+
+    finish(&mut pty).await;
+    tracker.invalidate();
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+}
+
+#[tokio::test]
+async fn foreign_owned_pty_and_expired_sample_never_yield_a_graph_state() {
+    let _serial = SERIAL.lock().await;
+    let home = Home::new();
+    let agent = home.program("claude", "/bin/cat");
+    let mut pty = home.start(&agent, vec![]);
+    let mut foreign = home.start(&agent, vec![]);
+    let probe = pty.observation_probe();
+    let foreign_probe = foreign.observation_probe();
+    let run = Uuid::new_v4();
+    let mut tracker = Tracker::new(run, probe.clone()).unwrap();
+    tracker.track_graph(true);
+    observe(&mut tracker, &probe, None);
+    assert!(tracker.graph_state(Instant::now()).is_some());
+
+    let captured = Instant::now();
+    let outside_run = sample(&foreign_probe);
+    assert_eq!(
+        tracker.observe(run, outside_run, None, captured, Instant::now()),
+        Err(Error::Changed)
+    );
+    assert_eq!(tracker.graph_state(Instant::now()), None);
+
+    observe(&mut tracker, &probe, None);
+    let current = tracker.graph_state(Instant::now()).unwrap();
+    let deadline = current.captured_at + Duration::from_millis(limits::FRESH_MS);
+    assert!(
+        tracker
+            .graph_state(deadline - Duration::from_millis(1))
+            .is_some()
+    );
+    assert_eq!(tracker.graph_state(deadline), None);
+    assert!(tracker.expire(deadline));
+    assert_eq!(tracker.graph_state(deadline), None);
+
+    finish(&mut foreign).await;
+    finish(&mut pty).await;
+}

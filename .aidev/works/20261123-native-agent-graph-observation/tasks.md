@@ -8,7 +8,7 @@
       対象 `crates/agent-observation/src/{lib.rs,tracker.rs}`。[現行Rust](research.md#a2--現行のrustの観測)
       依存: T1
       AC: AC1, AC2, AC3, AC4
-- [ ] T3。隔離した実PTY、採用した実前面の実行ファイル、実VTを使い、run・担当UUIDと未知／作業中／完了／承認回の値を照合する。別の実PTYの前面から採ったサンプルと、前面の別実行への切替で旧連携状態が使えないことを確認する。同じ実プロセスで無効化・再有効化し、通常の担当UUIDは同じで連携側だけ新しい基準になることを実VTで確かめる。`cargo test --locked -p sodashitsu-agent-observation` と、独立作業ツリーでこのコマンドを繰り返す `aidev smoke` の結果を `test-result.md` に記録する。
+- [x] T3。隔離した実PTY、採用した実前面の実行ファイル、実VTを使い、run・担当UUIDと未知／作業中／完了／承認回の値を照合する。別の実PTYの前面から採ったサンプルと、前面の別実行への切替で旧連携状態が使えないことを確認する。同じ実プロセスで無効化・再有効化し、通常の担当UUIDは同じで連携側だけ新しい基準になることを実VTで確かめる。`cargo test --locked -p sodashitsu-agent-observation` と、独立作業ツリーでこのコマンドを繰り返す `aidev smoke` の結果を `test-result.md` に記録する。
       対象 `crates/agent-observation/src/tracker/tests.rs` と検証記録。[発火の契約](research.md#a3--発火側の契約と試験)
       依存: T1, T2
       AC: AC1, AC2, AC3, AC4
