@@ -592,6 +592,7 @@ impl TabConnection {
                 pane_id: pane,
                 layout_digest: selection.layout_digest()?,
                 runs,
+                waiting_notice_id: None,
             },
         ))
     }

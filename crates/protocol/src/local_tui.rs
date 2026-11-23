@@ -22,6 +22,8 @@ pub struct TabFocus {
     pub pane_id: Uuid,
     pub layout_digest: [u8; 32],
     pub runs: Vec<DisplayedRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_notice_id: Option<Uuid>,
 }
 
 #[cfg(feature = "json")]

@@ -16,7 +16,7 @@
 
 ## タスク
 
-- [ ] T1: ローカルの描画済みフォーカスへ現在の待機通知の照合を加え、古い待機とrunを拒否する。
+- [x] T1: ローカルの描画済みフォーカスへ現在の待機通知の照合を加え、古い待機とrunを拒否する。
       対象: `crates/protocol/src/local_tui.rs::TabFocus`、`crates/server/src/runtime/panes/hub.rs::edit_displayed_terminal_tab` / research A3, A4
       依存: なし
       AC: AC2, AC3

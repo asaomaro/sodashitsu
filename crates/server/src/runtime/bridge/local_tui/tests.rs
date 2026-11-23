@@ -303,6 +303,7 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
                 run_id: sibling_run,
             },
         ],
+        waiting_notice_id: None,
     };
     let submit = async |path: &str, focus: &TabFocus, expected: &[u8]| {
         let body = serde_json::to_string(focus).unwrap();
@@ -408,6 +409,14 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
         .unwrap();
     focus.runs[1].run_id = status["run_id"].as_str().unwrap().parse().unwrap();
     assert_ne!(focus.runs[1].run_id, sibling_run);
+    focus.waiting_notice_id = Some(Uuid::from_u128(542));
+    submit(FOCUS_TAB_PATH, &focus, b"HTTP/1.1 409").await;
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 400").await;
+    assert_eq!(
+        snapshot().snapshot().focus.as_ref().unwrap().pane_id,
+        sibling
+    );
+    focus.waiting_notice_id = None;
     let original_runs = focus.runs.clone();
     let original_digest = focus.layout_digest;
     submit(FOCUS_TAB_PATH, &focus, b"HTTP/1.1 200").await;

@@ -677,6 +677,13 @@ impl State {
         {
             return Err(Error::InvalidInput);
         }
+        if focus.waiting_notice_id.is_some_and(|id| {
+            id.is_nil()
+                || !matches!(action, TerminalTabEdit::Focus)
+                || !expected.contains_key(&focus.pane_id)
+        }) {
+            return Err(Error::InvalidInput);
+        }
         let document = self.current()?;
         let workspace = document
             .snapshot()
@@ -708,6 +715,16 @@ impl State {
         }
         if observed != expected {
             return Err(Error::Conflict);
+        }
+        if let Some(notice_id) = focus.waiting_notice_id {
+            let current = self
+                .slots
+                .get(&focus.pane_id)
+                .and_then(|slot| slot.notices.waiting())
+                .and_then(|waiting| waiting.current());
+            if !current.is_some_and(|notice| notice.notice_id == notice_id) {
+                return Err(Error::Conflict);
+            }
         }
         let edit = match action {
             TerminalTabEdit::Focus => Edit::FocusPane {
