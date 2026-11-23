@@ -1,7 +1,7 @@
 # タスク · ローカル連携線の描画
 
-- [ ] T1。固定版の線の計算、平行線の離隔、印を現行Vueの型に持ち込み、実際のノード矩形の縁に合わせる。独立点検対象。
-      対象 `web/src/graph-edge-geometry.ts` と固定 `packages/client-core/src/graph/geometry.ts`。頂点、向き、対向線と複数線、斜めの実矩形の境界を純粋計算で確認する。試験は `pnpm --dir web test src/graph-edge-geometry.test.ts`。[参照](research.md#a1-固定-typescript-の連携線)
+- [x] T1。固定版の線の計算、平行線の離隔、印を現行Vueの型に持ち込み、実際のノード矩形の縁に合わせる。独立点検対象。
+      対象 `web/src/graph-edge-geometry.ts` と固定 `packages/client-core/src/graph/geometry.ts`。頂点、向き、対向線と複数線、斜めの実矩形の境界を純粋計算で確認する。試験は `pnpm --dir web test tests/graph-edge-geometry.test.ts`。[参照](research.md#a1-固定-typescript-の連携線)
       依存: なし
       AC: AC2, AC4
 - [ ] T2。ローカルの現行接続で線を取得し、画面の世代、管理が取得・保存した確定値、更新、拒否と確定不能、失敗時のノード移動を管理する。同じ接続の要求世代と改訂、接続交代を検査する。独立点検対象。
