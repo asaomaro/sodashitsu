@@ -250,15 +250,27 @@ def exercise_lifecycle(soda, tap, grid, other, cookie, url, token, root):
         resize_start = len(terminal.data)
         resize(terminal.fd, *SMALLER)
         terminal.until(projects[selected].name.upper().encode(), resize_start)
+        checked = tap.hold_status(selected)
         tap.disconnect_viewer()
-        restored(terminal, baseline, attrs, 1, owned=False)
+        reconnecting = terminal.until(b"Reconnecting to the same tab", resize_start)
+        try:
+            assert checked.held.wait(4)
+            edit(url, cookie, {"op": "zoom_pane", "pane_id": other_pane, "enabled": False})
+        finally:
+            checked.release.set()
+        for project in projects.values():
+            terminal.until(project.name.upper().encode(), reconnecting)
+        assert len(positions(terminal.data, SMALLER, tab, targets, projects)) == len(targets)
+        os.write(terminal.fd, b"\x02q")
+        restored(terminal, baseline, attrs, 0, owned=False)
 
     viewer_cookie = login(url, token)
     with viewer(soda, tap, tab, targets, projects, viewer_cookie, root / "logout.pid") as (
             terminal, attrs, baseline, _):
         code, _, _ = fixture.http(url, "POST", "/api/v1/logout", cookie=viewer_cookie)
         assert code == 200
-        restored(terminal, baseline, attrs, 1, owned=False)
+        end = restored(terminal, baseline, attrs, 3, owned=False)
+        assert b"authentication rejected" in terminal.data[end:]
 
     edit(url, cookie, {"op": "zoom_pane", "pane_id": selected, "enabled": True})
     target = {selected: targets[selected]}
@@ -282,7 +294,7 @@ def exercise_lifecycle(soda, tap, grid, other, cookie, url, token, root):
             assert sum(event.get("method") == "pane_subscribe" for event in tap.commands[first:]) == len(targets)
     finally:
         supervisor.socket.close()
-    print("ok a different tab stayed independent, and disconnect, logout, zoom and replaced run restored the outer PTY", flush=True)
+    print("ok changes to another tab stayed independent during reconnection, and logout, zoom and replaced run restored the outer PTY", flush=True)
 
 
 def main(soda):
