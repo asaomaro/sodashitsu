@@ -1,6 +1,6 @@
 # タスク · Linux端末版で選択ペインを拡大・復帰する
 
-- [ ] T1 · 私有HTTPから表示を照合して現行タブの拡大を変更する。
+- [x] T1 · 私有HTTPから表示を照合して現行タブの拡大を変更する。
       対象: `crates/protocol/src/local_tui.rs`、`crates/server/src/runtime` と既存の私有TUI試験。
       依存: なし
       AC: AC1, AC2, AC3

@@ -6,7 +6,7 @@ use crate::{
     },
 };
 use sodashitsu_protocol::local_tui::{
-    BOOTSTRAP_HEADER_BYTES, DisplayedRun, FOCUS_TAB_PATH, TabFocus,
+    BOOTSTRAP_HEADER_BYTES, DisplayedRun, FOCUS_TAB_PATH, TabFocus, ZOOM_TAB_PATH,
 };
 use tokio_tungstenite::{
     WebSocketStream,
@@ -234,7 +234,7 @@ async fn websocket(
 }
 
 #[tokio::test]
-async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_panes() {
+async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_panes() {
     use futures_util::StreamExt;
     use sodashitsu_domain::{Direction, Edit, terminal_layout_digest};
 
@@ -303,11 +303,11 @@ async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_pane
             },
         ],
     };
-    let submit = async |focus: &TabFocus, expected: &[u8]| {
+    let submit = async |path: &str, focus: &TabFocus, expected: &[u8]| {
         let body = serde_json::to_string(focus).unwrap();
         let mut stream = http_stream(scope).await;
         let request = format!(
-            "POST {FOCUS_TAB_PATH} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: soda_rust_session={}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nsoda-connection-id: {connection}\r\nConnection: close\r\n\r\n{body}",
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: soda_rust_session={}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nsoda-connection-id: {connection}\r\nConnection: close\r\n\r\n{body}",
             session.credential.expose(),
             body.len(),
         );
@@ -319,7 +319,7 @@ async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_pane
             .unwrap();
         assert!(
             response.starts_with(expected),
-            "unexpected focus response status"
+            "unexpected terminal tab edit response for {path}"
         );
     };
     // A different pane is still a valid focus target in the ordinary editor, which
@@ -329,7 +329,9 @@ async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_pane
         enabled: true,
     })
     .await;
-    submit(&focus, b"HTTP/1.1 409").await;
+    for path in [FOCUS_TAB_PATH, ZOOM_TAB_PATH] {
+        submit(path, &focus, b"HTTP/1.1 409").await;
+    }
     assert_eq!(
         snapshot().snapshot().workspaces[0].tabs[0].zoomed_pane_id,
         Some(sibling)
@@ -366,7 +368,9 @@ async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_pane
         .await
         .unwrap();
     apply(Edit::FocusPane { pane_id: sibling }).await;
-    submit(&focus, b"HTTP/1.1 409").await;
+    for path in [FOCUS_TAB_PATH, ZOOM_TAB_PATH] {
+        submit(path, &focus, b"HTTP/1.1 409").await;
+    }
     assert_eq!(
         snapshot().snapshot().focus.as_ref().unwrap().pane_id,
         sibling
@@ -380,11 +384,29 @@ async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_pane
         .unwrap();
     focus.runs[1].run_id = status["run_id"].as_str().unwrap().parse().unwrap();
     assert_ne!(focus.runs[1].run_id, sibling_run);
-    submit(&focus, b"HTTP/1.1 200").await;
+    submit(FOCUS_TAB_PATH, &focus, b"HTTP/1.1 200").await;
     assert_eq!(
         snapshot().snapshot().focus.as_ref().unwrap().pane_id,
         fixture.pane
     );
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 200").await;
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 409").await;
+    assert_eq!(
+        snapshot().snapshot().workspaces[0].tabs[0].zoomed_pane_id,
+        Some(fixture.pane)
+    );
+    focus.layout_digest =
+        terminal_layout_digest(&tab.layout, Some(fixture.pane), [fixture.pane, sibling]).unwrap();
+    focus.runs.truncate(1);
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 200").await;
+    let released = snapshot();
+    assert_eq!(released.snapshot().workspaces[0].tabs[0].layout, tab.layout);
+    assert_eq!(
+        released.snapshot().workspaces[0].tabs[0].zoomed_pane_id,
+        None
+    );
+    focus.runs.clear();
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 400").await;
     drop(socket);
     drop(session);
     fixture.finish().await;

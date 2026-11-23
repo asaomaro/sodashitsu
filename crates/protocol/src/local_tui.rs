@@ -10,6 +10,7 @@ pub const BOOTSTRAP_HEADER_BYTES: usize = 2;
 pub const ACCEPTED: u8 = 1;
 pub const INITIAL_TAB_PATH: &str = "/api/v1/terminal/initial-tab";
 pub const FOCUS_TAB_PATH: &str = "/api/v1/terminal/focus-tab";
+pub const ZOOM_TAB_PATH: &str = "/api/v1/terminal/zoom-tab";
 
 #[cfg(feature = "json")]
 #[derive(serde::Deserialize, serde::Serialize)]

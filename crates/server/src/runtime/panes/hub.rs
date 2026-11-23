@@ -641,10 +641,11 @@ impl State {
         Ok(json!({"tab_id":tab_id}))
     }
     #[cfg(target_os = "linux")]
-    async fn focus_terminal_tab(
+    async fn edit_displayed_terminal_tab(
         &mut self,
         focus: sodashitsu_protocol::local_tui::TabFocus,
         grant: super::super::lifecycle::ConnectionGrant,
+        toggle_zoom: bool,
     ) -> Result<Value> {
         grant.check()?;
         let expected: BTreeMap<_, _> = focus
@@ -654,7 +655,7 @@ impl State {
             .collect();
         if expected.len() != focus.runs.len()
             || expected.len() > sodashitsu_domain::MAX_PANES
-            || (!expected.is_empty() && !expected.contains_key(&focus.pane_id))
+            || ((toggle_zoom || !expected.is_empty()) && !expected.contains_key(&focus.pane_id))
         {
             return Err(Error::InvalidInput);
         }
@@ -693,11 +694,18 @@ impl State {
         if observed != expected {
             return Err(Error::Conflict);
         }
+        let edit = if toggle_zoom {
+            sodashitsu_domain::Edit::ZoomPane {
+                pane_id: focus.pane_id,
+                enabled: tab.zoomed_pane_id != Some(focus.pane_id),
+            }
+        } else {
+            sodashitsu_domain::Edit::FocusPane {
+                pane_id: focus.pane_id,
+            }
+        };
         grant.check()?;
-        self.edit(sodashitsu_domain::Edit::FocusPane {
-            pane_id: focus.pane_id,
-        })
-        .await
+        self.edit(edit).await
     }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
@@ -727,7 +735,11 @@ impl State {
             }
             #[cfg(target_os = "linux")]
             Operation::FocusTerminalTab(focus, grant) => {
-                self.focus_terminal_tab(focus, grant).await
+                self.edit_displayed_terminal_tab(focus, grant, false).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::ZoomTerminalTab(focus, grant) => {
+                self.edit_displayed_terminal_tab(focus, grant, true).await
             }
             Operation::Remove(id) => {
                 let expected = self.current()?;

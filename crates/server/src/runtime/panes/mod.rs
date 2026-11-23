@@ -160,6 +160,8 @@ pub(super) enum Operation {
     },
     #[cfg(target_os = "linux")]
     FocusTerminalTab(sodashitsu_protocol::local_tui::TabFocus, ConnectionGrant),
+    #[cfg(target_os = "linux")]
+    ZoomTerminalTab(sodashitsu_protocol::local_tui::TabFocus, ConnectionGrant),
     Remove(Uuid),
     Edit(sodashitsu_domain::Edit),
     App(crate::runtime::apps::control::AppJob),
