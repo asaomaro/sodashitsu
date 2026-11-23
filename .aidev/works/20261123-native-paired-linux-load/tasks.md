@@ -20,7 +20,7 @@
       対象: `tools/perf/protocol.py::ansi_corpus`、`scripts/smoke_terminal_tab.py::INNER` / research A1, A2
       依存: なし
       AC: AC1, AC3
-- [ ] T2: 固定NodeとRustの隔離PTYアダプターで同じ合成データを送り、寸法と管理接続を揃える。
+- [x] T2: 固定NodeとRustの隔離PTYアダプターで同じ合成データを送り、寸法と管理接続を揃える。
       対象: `tools/perf/linux_node_idle.py::observed_node_tab`、`tools/perf/linux_tab_idle.py::observed_tab` / research A2
       依存: T1
       AC: AC1, AC3

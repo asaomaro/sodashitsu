@@ -4,7 +4,7 @@ from select import select
 import tty
 import unittest
 
-from pty_load import BLOCK_BYTES, END, FINAL_PAINT, replay, watch_output
+from pty_load import BLOCK_BYTES, END, FINAL_PAINT, SYNC_END, SYNC_START, replay, watch_output
 
 
 class LoadReplay(unittest.TestCase):
@@ -35,9 +35,9 @@ class LoadReplay(unittest.TestCase):
         try:
             tty.setraw(slave)
             with watch_output(master) as drain:
-                os.write(slave, b"ANSI " + END[:3])
+                os.write(slave, SYNC_START + b"ANSI " + END[:3])
                 self.assertIsNone(drain.marker_at)
-                os.write(slave, END[3:])
+                os.write(slave, b"\x1b[1;6H" + END[3:] + SYNC_END)
                 for _ in range(100):
                     if drain.marker_at is not None:
                         break

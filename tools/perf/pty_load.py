@@ -1,9 +1,11 @@
 """Feed a fixed corpus through the measured pane and witness its actual TUI output."""
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 from select import select
 import threading
 import time
@@ -13,6 +15,25 @@ NANOSECONDS = 1_000_000_000
 END = b"SODAEND"
 FINAL_PAINT = b"\x1b[2J\x1b[H" + END
 LOAD_ENV = "SODA_PERF_LOAD"
+TTY_TAIL_BYTES = 256 * 1024
+MATCH_WINDOW_BYTES = 2048
+CSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
+SYNC_END = b"\x1b[?2026l"
+SYNC_START = b"\x1b[?2026h"
+
+@dataclass
+class LoadTerminal:
+    roles: dict[str, int]
+    fd: int
+    directory: Path
+
+
+def prepare_replay(root, environment):
+    directory = root / "load"
+    directory.mkdir(mode=0o700)
+    os.mkfifo(directory / "begin", mode=0o600)
+    environment[LOAD_ENV] = str(directory)
+    return directory
 
 
 def wait_until(at, clock=time.monotonic_ns, sleep=time.sleep):
@@ -71,6 +92,7 @@ def with_load(inner):
     hook = f"""
 if Path.cwd().name.endswith("00"):
     import sys
+    sys.dont_write_bytecode = True
     sys.path.insert(0, {package!r})
     from pty_load import inner_load
     inner_load(os.environ[{LOAD_ENV!r}])
@@ -90,12 +112,15 @@ class TerminalDrain:
     def __init__(self):
         self.marker_at = None
         self.failure = None
+        self.paint = b""
         self.ready = threading.Event()
         self.stop = threading.Event()
 
     def drain(self, fd):
         self.ready.set()
         pending = b""
+        synchronizing = False
+        matching = False
         try:
             while not self.stop.is_set():
                 readable, _, _ = select([fd], [], [], 0.05)
@@ -106,9 +131,17 @@ class TerminalDrain:
                     raise OSError("outer PTY closed before ending the trial")
                 if self.marker_at is None:
                     combined = pending + data
-                    if END in combined:
+                    # The reference TUI may move the cursor between even
+                    # adjacent glyphs. The completed rows are verified later
+                    # by the physical-terminal parser before assessing a trial.
+                    start, end = combined.rfind(SYNC_START), combined.rfind(SYNC_END)
+                    if start != end:
+                        synchronizing = start > end
+                    matching |= END in CSI.sub(b"", combined)
+                    self.paint = (self.paint + data)[-TTY_TAIL_BYTES:]
+                    if matching and not synchronizing:
                         self.marker_at = time.monotonic_ns()
-                    pending = combined[-(len(END) - 1):]
+                    pending = combined[-MATCH_WINDOW_BYTES:]
         except OSError as error:
             self.failure = str(error)
 

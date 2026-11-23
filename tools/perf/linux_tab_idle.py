@@ -25,6 +25,7 @@ from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab import INNER, make_tab, positions, viewer
 from smoke_terminal_viewer import login, query_session
 from sample_linux import collect
+from pty_load import LoadTerminal, prepare_replay, with_load
 
 SIZE_OWNER_PING_SECONDS = 20
 
@@ -92,14 +93,15 @@ def check_geometry(url, cookie, setup, targets, projects, settings):
 
 
 @contextmanager
-def observed_tab(binary, count, settings, *, paired=False):
+def observed_tab(binary, count, settings, *, paired=False, load=False):
     fixture.binary = str(binary)
     with tempfile.TemporaryDirectory(prefix="soda-rust-idle-") as directory, ExitStack() as stack:
         root = Path(directory)
         script = root / "inner"
-        script.write_text(INNER)
+        script.write_text(with_load(INNER) if load else INNER)
         script.chmod(0o700)
         env = {"PATH": "/usr/bin:/bin", "HOME": directory, "TMPDIR": directory, "LANG": "C.UTF-8"}
+        work = prepare_replay(root, env) if load else None
         server, url, token = stack.enter_context(fixture.server(root / "state", env, root))
         cookie = login(url, token)
         setup = WebSocket(url, query_session(cookie))
@@ -122,7 +124,7 @@ def observed_tab(binary, count, settings, *, paired=False):
             for pid in roles.values():
                 assert os.path.samefile(f"/proc/{pid}/exe", binary)
             with keep_size_owner(setup) if paired else nullcontext():
-                yield roles
+                yield LoadTerminal(roles, terminal.fd, work) if work else roles
             assert len(tap.sockets) == 1
             assert not any(event["method"] in ("pane_input", "pane_resize") for event in tap.commands[start:])
             if paired:
