@@ -1,7 +1,7 @@
 schema: 11
 slug: native-paired-linux-idle
 current: deliver
-approved: [requirements, research, design, architecture, tasks, coding, test, review, deliver]
+approved: [requirements, research, design, architecture, tasks, coding, review, deliver, test]
 mode: autonomous
 profile: full
 humanGates: []
