@@ -1,6 +1,8 @@
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
+use super::graph_sampling::GraphSampling;
+#[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
@@ -251,6 +253,8 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
+    graph_sampling: GraphSampling,
+    #[cfg(target_os = "linux")]
     summary_ids: Vec<(
         crate::runtime::agent_summary::record::Key,
         std::sync::Weak<RunSendGate>,
@@ -384,7 +388,56 @@ impl State {
                 handle.watch_graph(current.contains(pane));
             }
         }
+        self.graph_sampling
+            .replace(current.iter().copied().filter(|id| {
+                self.slots
+                    .get(id)
+                    .and_then(|slot| slot.run_id.map(|run| slot.active_run(run)))
+                    .unwrap_or(false)
+            }));
         self.graph_owners = current;
+    }
+
+    #[cfg(target_os = "linux")]
+    fn graph_sample(&mut self) {
+        use crate::runtime::agents::{Job, ObservationReply};
+        use sodashitsu_agent_observation::Request;
+
+        let Some(pane) = self.graph_sampling.attempt(tokio::time::Instant::now()) else {
+            return;
+        };
+        let Some((run, owner)) = self.slots.get(&pane).and_then(|slot| {
+            let run = slot.run_id.filter(|run| slot.active_run(*run))?;
+            Some((run, slot.handle.as_ref()?))
+        }) else {
+            self.graph_sampling.remove(pane);
+            return;
+        };
+        let Ok(document) = self.current() else {
+            return;
+        };
+        let Ok(workspace) = Self::workspace_for_pane(&document, pane) else {
+            self.graph_sampling.remove(pane);
+            return;
+        };
+        let Ok(request) = Request::new(workspace, pane, run) else {
+            return;
+        };
+        let Some(selection) = owner.graph_selection(request) else {
+            self.graph_sampling.remove(pane);
+            return;
+        };
+        let Ok(admission) = self
+            .agents
+            .bind_graph_observation(selection)
+            .and_then(|target| self.agents.admit(target))
+        else {
+            return;
+        };
+        owner.observe_agent(Job {
+            admission,
+            reply: ObservationReply::Graph,
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -445,6 +498,8 @@ impl State {
             graph_links: None,
             #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
+            #[cfg(target_os = "linux")]
+            graph_sampling: GraphSampling::default(),
             #[cfg(target_os = "linux")]
             summary_ids: Vec::new(),
             #[cfg(target_os = "linux")]
@@ -751,6 +806,10 @@ impl State {
         slot.terminal = None;
         slot.exit = None;
         slot.error = None;
+        #[cfg(target_os = "linux")]
+        if self.graph_owners.contains(&id) {
+            self.graph_sampling.insert(id);
+        }
         Ok(())
     }
     #[cfg(target_os = "linux")]
@@ -2004,6 +2063,13 @@ fn now() -> Result<u64> {
         .try_into()
         .map_err(|_| Error::Internal)
 }
+async fn wait_for_graph_sample(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
 pub(super) async fn run(
     mut state: State,
     mut receive: mpsc::Receiver<Job>,
@@ -2019,6 +2085,10 @@ pub(super) async fn run(
         }
     }
     while state.clients.status() == Status::Running {
+        #[cfg(target_os = "linux")]
+        let graph_deadline = state.graph_sampling.deadline(tokio::time::Instant::now());
+        #[cfg(not(target_os = "linux"))]
+        let graph_deadline = None;
         tokio::select! {
             biased;
             _ = status.changed() => {}
@@ -2026,6 +2096,10 @@ pub(super) async fn run(
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();
                 }
+            }
+            _ = wait_for_graph_sample(graph_deadline), if graph_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                state.graph_sample();
             }
             job = receive.recv() => {
                 let Some(job) = job else { break; };
