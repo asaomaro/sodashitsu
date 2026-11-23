@@ -77,6 +77,7 @@ impl ExtendedKey {
             (
                 0,
                 'q' | '\t'
+                    | '\r'
                     | '\x1b'
                     | 'n'
                     | 'p'

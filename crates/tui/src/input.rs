@@ -33,6 +33,7 @@ pub(crate) enum Action {
     FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    Question(QuestionKey),
     EditTab(TabEdit),
 }
 
@@ -41,6 +42,30 @@ pub(crate) enum WorkspaceKey {
     Open,
     Choose(u8),
     Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuestionKey {
+    Choose(usize),
+    Confirm,
+    Cancel,
+    Scroll(Scroll),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scroll {
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Overlay {
+    #[default]
+    None,
+    Workspace,
+    Question,
 }
 
 impl Action {
@@ -102,7 +127,7 @@ fn keypad(code: u8) -> Option<u8> {
 
 #[derive(Default)]
 pub(crate) struct Decoder {
-    workspace_picker: bool,
+    overlay: Overlay,
     pending: Vec<u8>,
     blocked: usize,
     pending_until: Option<Instant>,
@@ -114,12 +139,12 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
-    pub(crate) fn set_workspace_picker(&mut self, open: bool) {
-        self.workspace_picker = open;
+    pub(crate) fn set_overlay(&mut self, overlay: Overlay) {
+        self.overlay = overlay;
     }
 
-    pub(crate) fn workspace_picker(&self) -> bool {
-        self.workspace_picker
+    pub(crate) fn overlay_open(&self) -> bool {
+        self.overlay != Overlay::None
     }
 
     pub(crate) fn discard_input(&mut self) {
@@ -243,7 +268,7 @@ impl Decoder {
                         &pending[..length],
                         eligible,
                         true,
-                        self.workspace_picker,
+                        self.overlay,
                     ) {
                         actions.push(action);
                     }
@@ -262,7 +287,7 @@ impl Decoder {
                             &bytes,
                             eligible,
                             key.allows_local_binding(),
-                            self.workspace_picker,
+                            self.overlay,
                         )
                     {
                         actions.push(action);
@@ -294,18 +319,25 @@ fn route_key(
     key: &[u8],
     eligible: bool,
     local: bool,
-    workspace_picker: bool,
+    overlay: Overlay,
 ) -> Option<Action> {
-    if workspace_picker && local && eligible && key == [ESC] {
+    if overlay != Overlay::None && local && eligible && key == [ESC] {
         *prefix = None;
-        return Some(Action::Workspace(WorkspaceKey::Cancel));
+        return Some(match overlay {
+            Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
+            Overlay::Question => Action::Question(QuestionKey::Cancel),
+            Overlay::None => unreachable!("no overlay"),
+        });
     }
     if let Some((deadline, eligible_prefix)) = prefix.take() {
         if now < deadline {
             if !local {
                 return None;
             }
-            let tab_action_allowed = !workspace_picker && eligible_prefix && eligible;
+            if overlay == Overlay::Question {
+                return (key == b"q").then_some(Action::Quit);
+            }
+            let tab_action_allowed = overlay == Overlay::None && eligible_prefix && eligible;
             return match key {
                 b"q" => Some(Action::Quit),
                 b"\t" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Next)),
@@ -340,7 +372,13 @@ fn route_key(
         *prefix = Some((now + PREFIX_WAIT, eligible));
         return None;
     }
-    if workspace_picker
+    if overlay == Overlay::Question {
+        return (local && eligible)
+            .then(|| question_key(key))
+            .flatten()
+            .map(Action::Question);
+    }
+    if overlay == Overlay::Workspace
         && local
         && eligible
         && let [digit @ b'0'..=b'9'] = key
@@ -350,6 +388,18 @@ fn route_key(
     eligible.then(|| match key {
         [CLIPBOARD_KEY] if local => Action::Clipboard,
         _ => Action::Key(key.to_vec()),
+    })
+}
+
+fn question_key(key: &[u8]) -> Option<QuestionKey> {
+    Some(match key {
+        [digit @ b'1'..=b'9'] => QuestionKey::Choose(usize::from(digit - b'1')),
+        b"\r" | b"\n" | b"\x1bOM" => QuestionKey::Confirm,
+        b"\x1b[A" | b"\x1bOA" => QuestionKey::Scroll(Scroll::Up),
+        b"\x1b[B" | b"\x1bOB" => QuestionKey::Scroll(Scroll::Down),
+        b"\x1b[5~" => QuestionKey::Scroll(Scroll::PageUp),
+        b"\x1b[6~" => QuestionKey::Scroll(Scroll::PageDown),
+        _ => return None,
     })
 }
 

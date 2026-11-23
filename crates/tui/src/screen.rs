@@ -202,7 +202,7 @@ fn viewport(buffer: &Buffer, height: usize) -> (usize, &[String]) {
     (start, &rows[start..])
 }
 
-fn position(output: &mut String, x: usize, y: usize) {
+pub(crate) fn position(output: &mut String, x: usize, y: usize) {
     let _ = write!(output, "\x1b[{};{}H", y + 1, x + 1);
 }
 

@@ -1,7 +1,7 @@
 //! Keep input local to one painted run and one request in flight.
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
-    input::{Action, CLIPBOARD_KEY, Decoder, PASTE_OVERHEAD, WorkspaceKey},
+    input::{Action, CLIPBOARD_KEY, Decoder, Overlay, PASTE_OVERHEAD, QuestionKey, WorkspaceKey},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
 };
@@ -38,6 +38,7 @@ pub(crate) enum LocalAction {
     FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
+    Question(QuestionKey),
     EditTab(TabEdit),
 }
 
@@ -91,9 +92,9 @@ impl Interactive {
         self.before_ready = pending;
     }
 
-    pub(crate) fn begin_workspace_picker(&mut self, pending: usize) {
+    pub(crate) fn begin_overlay(&mut self, overlay: Overlay, pending: usize) {
         self.suspend_input();
-        self.decoder.set_workspace_picker(true);
+        self.decoder.set_overlay(overlay);
         self.before_ready = pending;
     }
 
@@ -111,7 +112,7 @@ impl Interactive {
 
     pub(crate) fn suspend_input(&mut self) {
         self.decoder.discard_input();
-        self.decoder.set_workspace_picker(false);
+        self.decoder.set_overlay(Overlay::None);
         self.modes = None;
         self.navigation_only = false;
         self.before_ready = 0;
@@ -147,7 +148,7 @@ impl Interactive {
                 return Some(action);
             }
         }
-        let eligible = self.is_ready() || self.navigation_only || self.decoder.workspace_picker();
+        let eligible = self.is_ready() || self.navigation_only || self.decoder.overlay_open();
         let actions = self.decoder.feed(&bytes[before_ready..], eligible, now);
         self.route(actions)
     }
@@ -168,7 +169,10 @@ impl Interactive {
                 }
                 continue;
             }
-            if self.decoder.workspace_picker() {
+            if let Action::Question(key) = action {
+                return Some(LocalAction::Question(key));
+            }
+            if self.decoder.overlay_open() {
                 continue;
             }
             if let Action::MoveTab(movement) = action {
@@ -192,6 +196,7 @@ impl Interactive {
                 Action::FocusDirection(_) => (),
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
+                Action::Question(_) => unreachable!("local question action was consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -368,7 +373,7 @@ mod tests {
             input.read(b"\x02u"),
             Some(LocalAction::Workspace(WorkspaceKey::Open))
         ));
-        input.begin_workspace_picker(1);
+        input.begin_overlay(Overlay::Workspace, 1);
         assert!(input.read(b"2").is_none());
         assert!(input.read(b"text\x1b[200~3\x1b[201~").is_none());
         assert!(input.read(b"\x1b[51;2u").is_none());
@@ -380,6 +385,36 @@ mod tests {
         assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
         input.suspend_input();
         assert!(input.read(b"5").is_none());
+    }
+
+    #[test]
+    fn question_keys_use_the_painted_overlay_and_reject_modified_enter() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        input.read(b"QUEUED");
+        input.read(b"\x1b[200~1");
+        input.begin_overlay(Overlay::Question, 2);
+        assert!(input.read(b"2\r\x1b[201~").is_none());
+        assert!(input.read(b"ignored\x1b[200~3\r\x1b[201~").is_none());
+        assert!(input.take().is_none());
+        assert!(matches!(
+            input.read(b"4\r"),
+            Some(LocalAction::Question(QuestionKey::Choose(3)))
+        ));
+
+        input.begin_overlay(Overlay::Question, 1);
+        assert!(input.read(b"\r").is_none());
+        for key in [b"\x1b[13;2u".as_slice(), b"\x1b[27;5;13~", b"\x1b[13;9u"] {
+            assert!(input.read(key).is_none());
+        }
+        for key in [b"\r".as_slice(), b"\x1b[13u", b"\x1b[27;1;13~"] {
+            assert!(matches!(
+                input.read(key),
+                Some(LocalAction::Question(QuestionKey::Confirm))
+            ));
+        }
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+        assert!(input.take().is_none());
     }
 
     #[test]

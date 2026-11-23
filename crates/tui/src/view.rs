@@ -223,6 +223,7 @@ async fn run_target(
             Attached::Tab(mut connection) => {
                 if workspace_tabs {
                     connection.enable_waiting();
+                    connection.enable_questions();
                 }
                 tab::run(
                     &terminal,
@@ -923,6 +924,7 @@ impl Controls<'_> {
             LocalAction::Quit => Some(Outcome::End(Exit::Quit)),
             LocalAction::MoveTab(_)
             | LocalAction::Workspace(_)
+            | LocalAction::Question(_)
             | LocalAction::EditTab(_)
             | LocalAction::FocusDirection(_) => None,
             LocalAction::Cycle(direction) => {

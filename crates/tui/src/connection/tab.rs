@@ -395,6 +395,10 @@ impl TabConnection {
         self.questions.get_or_insert_with(Questions::new);
     }
 
+    pub(crate) fn observes_questions(&self) -> bool {
+        self.questions.is_some()
+    }
+
     pub(crate) fn active_question(&self) -> Option<Arc<Question>> {
         self.questions.as_ref()?.active()
     }

@@ -6,9 +6,9 @@ use super::{
 use crate::{
     connection::{
         self, Endpoint, KEEPALIVE_INTERVAL,
-        tab::{Stamp, TabConnection, TabEvent},
+        tab::{Question, Stamp, TabConnection, TabEvent},
     },
-    input::WorkspaceKey,
+    input::{Overlay, QuestionKey, WorkspaceKey},
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
@@ -24,6 +24,7 @@ use std::{
     collections::{HashMap, VecDeque},
     future::{Future, pending},
     ops::AsyncFnOnce,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -32,10 +33,13 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod questions;
+use questions::QuestionView;
+
 const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
 const WORKSPACE_CHOICE_TIME: Duration = Duration::from_secs(3);
-const WORKSPACE_QUEUED_EVENTS: usize = 512;
-const WORKSPACE_QUEUED_BYTES: usize = 16 * crate::projection::FRAME_BYTES;
+const OVERLAY_QUEUED_EVENTS: usize = 512;
+const OVERLAY_QUEUED_BYTES: usize = 16 * crate::projection::FRAME_BYTES;
 
 pub(super) async fn run(
     terminal: &Terminal,
@@ -59,7 +63,7 @@ pub(super) async fn run(
         boxes: Vec::new(),
         active,
         queued: VecDeque::new(),
-        picker_restore_by: None,
+        overlay_restore_by: None,
         clipboard: None,
         presenting: false,
         focus_after_draw: None,
@@ -74,6 +78,7 @@ pub(super) async fn run(
             pane_direction: None,
             tab_move: None,
             workspace_key: None,
+            question_key: None,
             edit_tab: None,
             restore_by: None,
         },
@@ -112,7 +117,7 @@ struct Viewer<'a> {
     boxes: Vec<PaneBox>,
     active: Option<Uuid>,
     queued: VecDeque<TabEvent>,
-    picker_restore_by: Option<Instant>,
+    overlay_restore_by: Option<Instant>,
     clipboard: Option<ClipboardUpload>,
     presenting: bool,
     focus_after_draw: Option<Uuid>,
@@ -136,6 +141,7 @@ struct Signals {
     pane_direction: Option<PaneDirection>,
     tab_move: Option<TabMove>,
     workspace_key: Option<WorkspaceKey>,
+    question_key: Option<QuestionKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -165,6 +171,10 @@ impl Signals {
         };
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
+            Some(LocalAction::Question(key)) => {
+                self.question_key = Some(key);
+                None
+            }
             Some(LocalAction::Workspace(key)) => {
                 self.workspace_key = Some(key);
                 if key == WorkspaceKey::Open {
@@ -267,7 +277,8 @@ impl Viewer<'_> {
     fn can_reconnect(&self) -> bool {
         self.signals.restore_by.is_none()
             && self.queued.is_empty()
-            && self.picker_restore_by.is_none()
+            && self.overlay_restore_by.is_none()
+            && !self.connection.responding_to_question()
             && !self.presenting
             && self.clipboard.is_none()
             && self.signals.cycle.is_none()
@@ -284,7 +295,7 @@ impl Viewer<'_> {
             && self.signals.input.as_ref().is_none_or(|input| {
                 input.input_idle()
                     && !input.decoder.has_local_prefix()
-                    && !input.decoder.workspace_picker()
+                    && !input.decoder.overlay_open()
                     && self
                         .terminal
                         .pending_input()
@@ -331,6 +342,9 @@ impl Viewer<'_> {
         if self.connection.observes_waiting() {
             replacement.enable_waiting();
         }
+        if self.connection.observes_questions() {
+            replacement.enable_questions();
+        }
         self.connection = replacement;
         for pane in self.panes.values_mut() {
             pane.projection = Projection::new(pane.target);
@@ -350,7 +364,7 @@ impl Viewer<'_> {
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prefer_socket = false;
         loop {
-            if self.picker_restore_by.is_some() {
+            if self.overlay_restore_by.is_some() {
                 self.resume_input()?;
             }
             if self.signals.reply_by().is_none()
@@ -387,6 +401,18 @@ impl Viewer<'_> {
             {
                 return Ok(exit);
             }
+            if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && let Some(question) = self.connection.active_question()
+            {
+                if let Some(exit) = self.show_question(question).await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
             let control = self.connection.control_at();
             let reply_by = self.signals.reply_by();
             let input = self.signals.input.as_ref();
@@ -397,7 +423,7 @@ impl Viewer<'_> {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
                 _ = expiry(self.signals.restore_by) => return Err(Error::ProjectionTimeout),
-                _ = expiry(self.picker_restore_by) => return Err(Error::ProjectionTimeout),
+                _ = expiry(self.overlay_restore_by) => return Err(Error::ProjectionTimeout),
                 _ = expiry(reply_by) => return Err(Error::InputTimeout),
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, input, prefer_socket) => {
                     Event::Outer(outer?)
@@ -686,8 +712,98 @@ impl Viewer<'_> {
         }
     }
 
+    async fn show_question(&mut self, question: Arc<Question>) -> Result<Option<Exit>, Error> {
+        self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        self.suspend_for_switch().await;
+        let mut form = QuestionView::default();
+        let mut repaint = true;
+        let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
+        heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut queued_bytes = self.queued.iter().map(TabEvent::wire_bytes).sum::<usize>();
+        while self
+            .connection
+            .active_question()
+            .is_some_and(|current| current.id() == question.id())
+        {
+            if repaint {
+                self.signals.question_key = None;
+                let input = self
+                    .signals
+                    .input
+                    .as_mut()
+                    .ok_or(connection::Error::Protocol)?;
+                input.suspend_input();
+                let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                let frame = form.frame(size, &question, self.cursor_mode);
+                if let Some(exit) = self.write(&frame, None).await? {
+                    return Ok(Some(exit));
+                }
+                let pending = self
+                    .terminal
+                    .pending_input()
+                    .map_err(|_| Error::TerminalIo)?;
+                self.signals
+                    .input
+                    .as_mut()
+                    .ok_or(connection::Error::Protocol)?
+                    .begin_overlay(Overlay::Question, pending);
+                repaint = false;
+                continue;
+            }
+            let control = self.connection.control_at();
+            tokio::select! {
+                biased;
+                _ = self.signals.stop.wait() => return Ok(Some(Exit::Signal)),
+                _ = expiry(control) => self.connection.send_control().await?,
+                _ = self.signals.resize.recv() => repaint = true,
+                _ = heartbeat.tick() => self.connection.keepalive().await?,
+                event = self.connection.receive() => {
+                    if !matches!(event.as_ref(), Ok(TabEvent::QuestionChanged)) {
+                        self.queue_overlay_event(event?, &mut queued_bytes)?;
+                    }
+                }
+                outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
+                    if let Some(exit) = self.signals.handle_outer(outer?) {
+                        return Ok(Some(exit));
+                    }
+                }
+            }
+            let Some(key) = self.signals.question_key.take() else {
+                continue;
+            };
+            if self.connection.responding_to_question() {
+                continue;
+            }
+            match key {
+                QuestionKey::Choose(index) if index < question.choice().choices().len() => {
+                    form.selected = Some(index);
+                    repaint = true;
+                }
+                QuestionKey::Choose(_) => (),
+                QuestionKey::Scroll(movement) => repaint |= form.scroll(movement),
+                QuestionKey::Confirm if form.selected.is_some() => {
+                    self.connection
+                        .respond_to_question(question.id(), form.selected)
+                        .await?;
+                }
+                QuestionKey::Confirm => (),
+                QuestionKey::Cancel => {
+                    self.connection
+                        .respond_to_question(question.id(), None)
+                        .await?
+                }
+            }
+        }
+        self.signals.question_key = None;
+        if let Some(input) = self.signals.input.as_mut() {
+            input.suspend_input();
+        }
+        self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        self.restore_after_overlay().await
+    }
+
     async fn pick_workspace(&mut self) -> Result<Option<Exit>, Error> {
-        self.picker_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         self.suspend_for_switch().await;
         let endpoint = self.endpoint;
         let current = self.connection.selection.scope.workspace;
@@ -719,7 +835,8 @@ impl Viewer<'_> {
             .input
             .as_mut()
             .ok_or(connection::Error::Protocol)?;
-        input.begin_workspace_picker(
+        input.begin_overlay(
+            Overlay::Workspace,
             self.terminal
                 .pending_input()
                 .map_err(|_| Error::TerminalIo)?,
@@ -727,21 +844,17 @@ impl Viewer<'_> {
         let deadline = Instant::now() + WORKSPACE_CHOICE_TIME;
         let mut queued_bytes = self.queued.iter().map(TabEvent::wire_bytes).sum::<usize>();
         let selected = loop {
+            let control = self.connection.control_at();
             tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Some(Exit::Signal)),
                 _ = self.signals.resize.recv() => break None,
                 _ = sleep_until(deadline) => break None,
+                _ = expiry(control) => self.connection.send_control().await?,
                 event = self.connection.receive() => {
                     // Keep reading revocation and scope changes while paint is suspended.
                     let event = event?;
-                    queued_bytes += event.wire_bytes();
-                    if self.queued.len() == WORKSPACE_QUEUED_EVENTS
-                        || queued_bytes > WORKSPACE_QUEUED_BYTES
-                    {
-                        return Err(connection::Error::Protocol.into());
-                    }
-                    self.queued.push_back(event);
+                    self.queue_overlay_event(event, &mut queued_bytes)?;
                 }
                 outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
                     if let Some(exit) = self.signals.handle_outer(outer?) {
@@ -766,16 +879,25 @@ impl Viewer<'_> {
         if let Some(selected) = selected {
             self.switch_to(Destination::Workspace(selected)).await
         } else {
-            self.restore_after_picker().await
+            self.restore_after_overlay().await
         }
     }
 
-    async fn restore_after_picker(&mut self) -> Result<Option<Exit>, Error> {
+    async fn restore_after_overlay(&mut self) -> Result<Option<Exit>, Error> {
         let exit = self.redraw().await?;
         if exit.is_none() {
             self.resume_input()?;
         }
         Ok(exit)
+    }
+
+    fn queue_overlay_event(&mut self, event: TabEvent, bytes: &mut usize) -> Result<(), Error> {
+        *bytes += event.wire_bytes();
+        if self.queued.len() == OVERLAY_QUEUED_EVENTS || *bytes > OVERLAY_QUEUED_BYTES {
+            return Err(connection::Error::Protocol.into());
+        }
+        self.queued.push_back(event);
+        Ok(())
     }
 
     async fn switch_to(&mut self, destination: Destination) -> Result<Option<Exit>, Error> {
@@ -803,7 +925,7 @@ impl Viewer<'_> {
             Ok(Some(connection)) => self.display_tab(connection, true).await,
             Ok(None) => {
                 if matches!(destination, Destination::Workspace(_)) {
-                    return self.restore_after_picker().await;
+                    return self.restore_after_overlay().await;
                 }
                 self.resume_input()?;
                 Ok(None)
@@ -817,7 +939,7 @@ impl Viewer<'_> {
                     input.tab_switch_failed();
                 }
                 if matches!(destination, Destination::Workspace(_)) {
-                    return self.restore_after_picker().await;
+                    return self.restore_after_overlay().await;
                 }
                 self.resume_input()?;
                 Ok(None)
@@ -886,9 +1008,12 @@ impl Viewer<'_> {
         if self.connection.observes_waiting() {
             connection.enable_waiting();
         }
+        if self.connection.observes_questions() {
+            connection.enable_questions();
+        }
         self.connection = connection;
         self.queued.clear();
-        self.picker_restore_by = None;
+        self.overlay_restore_by = None;
         self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         match self.redraw().await? {
             Some(exit) => Ok(Some(exit)),
@@ -897,11 +1022,11 @@ impl Viewer<'_> {
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
-        if self.picker_restore_by.is_some() {
+        if self.overlay_restore_by.is_some() {
             if !self.queued.is_empty() || self.panes.values().any(|p| p.projection.has_pending()) {
                 return Ok(());
             }
-            self.picker_restore_by = None;
+            self.overlay_restore_by = None;
         }
         if self.signals.cycle.is_some()
             || self.signals.pane_direction.is_some()

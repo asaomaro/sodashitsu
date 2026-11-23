@@ -24,7 +24,7 @@
       対象: `crates/tui/src/connection/tab.rs::TabConnection`、`crates/server/src/runtime/ws/questions.rs`
       依存: T1
       AC: AC3, AC4
-- [ ] T3: 通常起動で質問登録を有効にし、既存の外側TTYの停止・復帰にフォーム、選択、スクロール、回答・取消をつなぐ。
+- [x] T3: 通常起動で質問登録を有効にし、既存の外側TTYの停止・復帰にフォーム、選択、スクロール、回答・取消をつなぐ。
       対象: `crates/tui/src/view/tab.rs::Viewer`、`crates/tui/src/interactive.rs`、`crates/tui/src/input.rs`
       依存: T2
       AC: AC1, AC2, AC3, AC4
