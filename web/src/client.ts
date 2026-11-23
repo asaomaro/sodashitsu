@@ -41,6 +41,7 @@ import {
 } from './dropped-file';
 import { localGraph, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
+import { graphHistory, type GraphRun } from './graph-history';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -592,6 +593,7 @@ export class Client {
       || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
+      || method === 'graph_history'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
@@ -1714,6 +1716,21 @@ export class Client {
     }).finally(() => { this.graphLinkRequestCount--; });
     this.graphLinkRequests = request.then(() => {}, () => {});
     return request;
+  }
+
+  async graphLinkHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
+    const epoch = this.epoch, connection = this.connection;
+    const valid = () => !this.env.binding && connection !== null && this.connection === connection &&
+      this.epoch === epoch && this.phase === 'ready' && current();
+    const check = () => {
+      if (!valid()) throw new OperationError('stale_connection');
+    };
+    check();
+    let result: GraphRun[] = [];
+    await this.control('graph_history', { link_id: link },
+      value => { result = graphHistory(value, link); }, check, valid);
+    check();
+    return result;
   }
 
   async refreshState(current?: () => boolean): Promise<void> {

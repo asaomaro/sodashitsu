@@ -1,22 +1,25 @@
 <script lang="ts">
 import type { GraphWorkspace } from '../agent-graph';
+import type { GraphRun } from '../graph-history';
 import type { GraphLinkPatch, GraphLinks } from '../graph-links';
+import type { UUID } from '../protocol';
 
 export interface GraphLinkConnection {
   request(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks>;
   terminals(current: () => boolean): Promise<GraphWorkspace[]>;
+  history(link: UUID, current: () => boolean): Promise<GraphRun[]>;
 }
 </script>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { OperationError } from '../client';
+import GraphLinkHistory from './GraphLinkHistory.vue';
 import {
   defaultGraphRule, graphLinkConfig, graphLinkKindName, graphLinkLimits, mergeGraphLink, sameGraphLink,
   type GraphLink, type GraphLinkConflict, type GraphLinkField, type GraphLinkKind,
   type GraphLinkOperation, type GraphRule,
 } from '../graph-links';
-import type { UUID } from '../protocol';
 
 const props = defineProps<{ connection: GraphLinkConnection }>();
 const emit = defineEmits<{ close: [] }>();
@@ -54,7 +57,9 @@ type Confirmation =
 const draft = ref<Draft>();
 const baseline = ref<GraphLink>();
 const confirmation = shallowRef<Confirmation>();
+const historyId = ref<UUID>();
 let draftOrigin: HTMLElement | null = null;
+let historyOpener: HTMLElement | null = null;
 let initial = '';
 let live = true;
 let generation = 0;
@@ -66,6 +71,7 @@ const currentEdit = computed(() => snapshot.value?.links.find(link => link.id ==
 const choices = computed(() => terminalChoices(workspaces.value));
 const names = computed(() => new Map(choices.value.map(item => [item.id, item.label])));
 const links = computed(() => snapshot.value?.links.filter(link => names.value.has(link.from) && names.value.has(link.to)) ?? []);
+const historyLink = computed(() => links.value.find(link => link.id === historyId.value));
 
 function terminalChoices(workspaces: readonly GraphWorkspace[]): { id: UUID; label: string }[] {
   return workspaces.flatMap(workspace => workspace.tabs.flatMap(tab =>
@@ -356,6 +362,25 @@ function latestText(field: GraphLinkConflict): string | number {
   return valueNames[field.latest] ?? field.latest;
 }
 
+function showHistory(link: UUID, opener: EventTarget | null): void {
+  if (historyId.value === link) {
+    closeHistory();
+    return;
+  }
+  historyOpener = opener instanceof HTMLElement ? opener : null;
+  historyId.value = link;
+}
+
+function closeHistory(): void {
+  historyId.value = undefined;
+  focus(historyOpener);
+  historyOpener = null;
+}
+
+function readHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
+  return props.connection.history(link, () => current() && historyLink.value?.id === link);
+}
+
 defineExpose({ requestClose, reload });
 onMounted(() => {
   heading.value?.focus();
@@ -427,12 +452,16 @@ onBeforeUnmount(() => { live = false; });
         <strong>{{ caption(link.from) }} → {{ caption(link.to) }}</strong>
         <span>{{ kindNames[link.rule.kind] }} · 上限 {{ link.limit }} 回<span v-if="link.paused"> · 一時停止中</span></span>
         <div class="link-actions">
+          <button type="button" :disabled="!canChange || !!draft" :aria-expanded="historyId === link.id"
+            @click="showHistory(link.id, $event.currentTarget)">履歴</button>
           <button type="button" :disabled="!canChange || !!draft" @click="edit(link, $event.currentTarget)">編集</button>
           <button type="button" :disabled="!canChange || !!draft" @click="changePause(!link.paused, link)">{{ link.paused ? '再開' : '一時停止' }}</button>
           <button type="button" class="danger quiet" :disabled="!canChange || !!draft" @click="confirm({kind:'remove',link,opener:$event.currentTarget as HTMLElement})">削除</button>
         </div>
       </li>
     </ul>
+    <GraphLinkHistory v-if="historyLink" :key="historyLink.id" :link="historyLink.id"
+      :label="`${caption(historyLink.from)} → ${caption(historyLink.to)}`" :request="readHistory" @close="closeHistory" />
     <dialog v-if="confirmation" ref="confirmDialog" class="graph-link-confirm" aria-labelledby="graph-link-confirm-title"
       @cancel.stop.prevent="dismissConfirmation(true)">
       <h4 id="graph-link-confirm-title">{{ confirmation.kind === 'remove' ? '線を削除しますか？' : '変更を破棄しますか？' }}</h4>

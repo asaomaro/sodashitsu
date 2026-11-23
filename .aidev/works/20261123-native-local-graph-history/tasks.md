@@ -8,7 +8,7 @@
       対象 `runtime/{ws,ws/graph}.rs` と Hub の既存管理経路。`cargo test --locked -p sodashitsu-server --lib graph_history` で制御文字のエスケープを含む応答を作り、既存のWSバイト上限内で最新の連続した行を返すことを確認する。[現在の入口](research.md#a3-現行の利用者入口)
       依存: T1
       AC: AC2, AC3, AC4
-- [ ] T3。ローカル Vue の線管理から履歴を読み、現在の接続と線の切替に従って状態と結果を描画する。配布アセットを更新する。独立点検対象。
+- [x] T3。ローカル Vue の線管理から履歴を読み、現在の接続と線の切替に従って状態と結果を描画する。配布アセットを更新する。独立点検対象。
       対象 `web/src/client.ts`、`WorkspaceSession.vue`、`GraphLinksPanel.vue` と固定画面の履歴。[現在の入口](research.md#a3-現行の利用者入口)
       依存: T2
       AC: AC3, AC4
