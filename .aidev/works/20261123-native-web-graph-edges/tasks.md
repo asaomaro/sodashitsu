@@ -8,7 +8,7 @@
       対象 `web/src/components/{LocalGraph,GraphLinksPanel,WorkspaceSession}.vue` と `web/src/client.ts::graphLinkSettings`。[参照](research.md#a2-現行-vue-と管理経路)
       依存: なし
       AC: AC1, AC3, AC4
-- [ ] T3。実DOMの矩形とT1・T2の線を結び、線種・向き・停止・出力や代理の強調・線の読み上げを描画する。サイズ変更とノード更新に追従し、選択と入力の操作を保つ。
+- [x] T3。実DOMの矩形とT1・T2の線を結び、線種・向き・停止・出力や代理の強調・線の読み上げを描画する。サイズ変更とノード更新に追従し、選択と入力の操作を保つ。
       対象 `web/src/components/LocalGraph.vue` と描画部品。ブラウザーが入力を受ける面と描画を分ける。[参照](research.md#a3-描画と検証)
       依存: T1, T2
       AC: AC2, AC3, AC4

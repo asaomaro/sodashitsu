@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
+import GraphEdges from './GraphEdges.vue';
 import type { GraphLocation, GraphPane, GraphWorkspace } from '../agent-graph';
 import type { GraphLinks } from '../graph-links';
 
@@ -13,6 +14,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ refresh: []; close: []; select: [location: GraphLocation] }>();
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
+const surface = ref<HTMLDivElement>();
 const linksButton = ref<HTMLButtonElement>(), linksPanel = ref<InstanceType<typeof GraphLinksPanel>>();
 const links = shallowRef<GraphLinkConnection>();
 const edgeSettings = shallowRef<GraphLinks>();
@@ -111,24 +113,27 @@ onBeforeUnmount(() => { live = false; });
     <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
       @settings="adoptSettings" @invalidated="invalidateSettings" />
 
-    <section v-for="workspace in workspaces" :key="workspace.workspace_id" class="graph-workspace">
-      <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
-      <section v-for="tab in workspace.tabs" :key="tab.tab_id" class="graph-tab">
-        <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
-        <ul class="graph-panes">
-          <li v-for="row in tab.panes" :key="row.pane_id">
-            <button type="button" class="graph-pane" :data-graph-pane="row.pane_id" :disabled="loading || checking || !!links"
-              @click="emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })">
-              <strong>{{ caption(row) }}</strong>
-              <small v-if="row.label">{{ row.pane_id.slice(0, 8) }}</small>
-              <span>{{ row.kind === 'app' ? 'アプリ' : row.run_id ? '稼働中' : '停止中' }}</span>
-              <span v-if="row.agent">{{ names[row.agent] }}</span>
-              <span v-if="row.subagents">サブエージェント {{ row.subagents.count }} 件<span v-if="row.subagents.count_incomplete">（一部）</span></span>
-            </button>
-          </li>
-        </ul>
+    <div ref="surface" class="graph-canvas">
+      <GraphEdges :surface="surface" :workspaces="workspaces" :settings="edgeSettings" />
+      <section v-for="workspace in workspaces" :key="workspace.workspace_id" class="graph-workspace">
+        <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
+        <section v-for="tab in workspace.tabs" :key="tab.tab_id" class="graph-tab">
+          <h4>{{ tab.label || tab.tab_id.slice(0, 8) }}</h4>
+          <ul class="graph-panes">
+            <li v-for="row in tab.panes" :key="row.pane_id">
+              <button type="button" class="graph-pane" :data-graph-pane="row.pane_id" :disabled="loading || checking || !!links"
+                @click="emit('select', { workspace_id: workspace.workspace_id, tab_id: tab.tab_id, pane_id: row.pane_id })">
+                <strong>{{ caption(row) }}</strong>
+                <small v-if="row.label">{{ row.pane_id.slice(0, 8) }}</small>
+                <span>{{ row.kind === 'app' ? 'アプリ' : row.run_id ? '稼働中' : '停止中' }}</span>
+                <span v-if="row.agent">{{ names[row.agent] }}</span>
+                <span v-if="row.subagents">サブエージェント {{ row.subagents.count }} 件<span v-if="row.subagents.count_incomplete">（一部）</span></span>
+              </button>
+            </li>
+          </ul>
+        </section>
       </section>
-    </section>
+    </div>
   </dialog>
 </template>
 
@@ -140,7 +145,8 @@ onBeforeUnmount(() => { live = false; });
 }
 .graph-heading, .graph-heading div { display: flex; gap: .5rem; align-items: center; }
 .graph-heading { justify-content: space-between; flex-wrap: wrap; }
-.graph-workspace { padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
+.graph-canvas { position: relative; }
+.graph-workspace { position: relative; padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
 .graph-workspace + .graph-workspace { margin-top: .75rem; }
 .graph-workspace h3, .graph-tab h4 { margin: 0 0 .5rem; overflow-wrap: anywhere; }
 .graph-tab + .graph-tab { margin-top: 1rem; }
