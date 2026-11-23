@@ -3167,6 +3167,7 @@ name = "sodashitsu-terminal"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "rustc-hash",
  "serde",
  "serde_json",
  "sodashitsu-pty",

@@ -10,9 +10,10 @@ use alacritty_terminal::{
     },
     vte::ansi::{Color, CursorShape, NamedColor},
 };
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::hash_map::Entry,
     mem::size_of,
     sync::{
         Arc,
@@ -368,7 +369,8 @@ struct CachedRow {
 pub struct RenderCache {
     maximum: usize,
     budget: RenderBudget,
-    rows: HashMap<RowStamp, CachedRow>,
+    // The grid generates these stamps internally. No wire keys enter this table.
+    rows: FxHashMap<RowStamp, CachedRow>,
     generation: u64,
 }
 impl Default for RenderCache {
@@ -381,7 +383,7 @@ impl RenderCache {
         Self {
             maximum,
             budget,
-            rows: HashMap::new(),
+            rows: FxHashMap::default(),
             generation: 0,
         }
     }
@@ -485,7 +487,7 @@ impl RenderCache {
     fn buffer(
         &self,
         buffer: BufferView<'_>,
-        cached: &mut HashMap<RowStamp, CachedRow>,
+        cached: &mut FxHashMap<RowStamp, CachedRow>,
         used: &mut usize,
     ) -> Result<RenderBuffer, Error> {
         let mut lines = Vec::with_capacity(buffer.line_range().len());
