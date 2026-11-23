@@ -1,6 +1,6 @@
 # 性能比較の固定条件と採取
 
-正典は[conditions.json](../../fixtures/perf/conditions.json)。[全体design](../../.aidev/works/20261114-rust-migration/design.md)の予算を弱めず固定する。同一WSL2ホストでサーバーと操作用TUIの正式アイドル比較を実施した。負荷・遅延・連続運転と製品全体の性能は別の測定で扱う。
+正典は[conditions.json](../../fixtures/perf/conditions.json)。[全体design](../../.aidev/works/20261114-rust-migration/design.md)の予算を弱めず固定する。WSL2での最初の採取ではRustの操作用TUIだけに検査用中継が入った。アイドル、負荷、打鍵は両版を直接接続して採り直す。負荷・遅延・連続運転と製品全体の性能は別の測定で扱う。
 
 ```sh
 python3 tools/perf/protocol.py generate fixtures/perf --check
@@ -58,7 +58,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_tab_idle.py \
   --binary /path/to/soda --commit FULL_SOURCE_COMMIT --out /tmp/soda-idle-new.json
 ```
 
-Linuxのユーザー名前空間を利用できる環境と `unshare`、`ip`、既存の実PTY試験の依存が必要。外側端末の描画確認には `web/` のNode.js依存を使い、CPUとPSSの採取対象はRustの二つのPID。出力先には新規ファイルを指定し、`--quick` で各条件の採取経路を約数秒ずつ観測できる。ここで示す短時間値と正式比較の条件は後で揃えた。結果は「WSL2の正式アイドル比較」を参照。
+Linuxのユーザー名前空間を利用できる環境と `unshare`、`ip`、既存の実PTY試験の依存が必要。外側端末の描画確認には `web/` のNode.js依存を使い、CPUとPSSの採取対象はRustの二つのPID。出力先には新規ファイルを指定し、`--quick` で各条件の採取経路を約数秒ずつ観測できる。ここで示す短時間値と正式比較の条件は後で揃えた。最初の長時間採取の生値は「WSL2の初回採取」を参照。
 
 ## 固定Node版のアイドル校正
 
@@ -71,11 +71,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_node_idle.py \
   --out "$node_dir/idle-calibration.json"
 ```
 
-Nodeの通常TUIは操作可能で、内側PTYの132×43を保持するため制御WSを1本追加する。その接続の処理はNodeサーバーに含まれる。Rustの短時間校正は読み取り専用タブと一つの接続を使う。以下の正式アイドル比較では、両版で操作用TUIと寸法保持の追加接続を使う。
+Nodeの通常TUIは操作可能で、内側PTYの132×43を保持するため制御WSを1本追加する。その接続の処理はNodeサーバーに含まれる。Rustの短時間校正は読み取り専用タブと一つの接続を使う。以下の初回アイドル採取では、両版で操作用TUIと寸法保持の追加接続を使う。
 
-## WSL2の正式アイドル比較
+## WSL2の初回採取と直結への変更
 
-2026-11-23に、固定Node版とRust版のサーバー＋操作用TUIを同じWSL2ホストで交互に測定した。1・9・32ペイン、132列43行、履歴5000、両版で2本の管理WSを使った。各条件・各版で60秒待機した後、1秒間隔で180点を3回採取した。[固定条件と全生データ](../../.aidev/works/20261123-native-paired-linux-idle/test-result.md)
+2026-11-23に固定Node版とRust版を交互に測定した。NodeのTUIはサーバーへ直結し、Rustだけにフレーム単位の検査用中継が入った。下表は初回のアイドル実測の記録で、直結の性能予算判定は再採取で行う。1・9・32ペイン、132列43行、履歴5000、両版で2本の管理WSを使った。各条件・各版で60秒待機した後、1秒間隔で180点を3回採取した。[固定条件と全生データ](../../.aidev/works/20261123-native-paired-linux-idle/test-result.md)
 
 | ペイン数 | Node PSS (MiB) | Rust PSS (MiB) | PSS削減率 | Node CPU | Rust CPU |
 |---:|---:|---:|---:|---:|---:|
@@ -83,4 +83,10 @@ Nodeの通常TUIは操作可能で、内側PTYの132×43を保持するため制
 | 9 | 147.83 | 46.03 | 68.9% | 1.618% | 0.046% |
 | 32 | 167.84 | 102.69 | 38.8% | 2.157% | 0.046% |
 
-全条件でPSSはNode版の70%以下、CPUはNode版の80%と0.5%の大きい方以下だった。PSSは計測群の合計の中央値、CPUは1論理コアを100%とした時間加重平均。Rustの実行物は `eed0a514`、Nodeの固定ソースは `176b2025`。この結果の範囲は同じ環境の基盤アイドル時。端末出力負荷、応答、長時間、拡張や音声・デスクトップを含む製品全体はそれぞれ個別に測る。
+この採取では全条件でPSSはNode版の70%以下、CPUはNode版の80%と0.5%の大きい方以下だった。PSSは計測群の合計の中央値、CPUは1論理コアを100%とした時間加重平均。Rustの実行物は `eed0a514`、Nodeの固定ソースは `176b2025`。この結果の範囲は同じ環境の基盤アイドル時。端末出力負荷、応答、長時間、拡張や音声・デスクトップを含む製品全体はそれぞれ個別に測る。
+
+打鍵の診断では同じ固定Rust版で旧中継時47.9〜49.1ms、直結時1.6〜3.4msのp95を観測した。中継の下流でTCP_NODELAYを有効にした場合も1.9〜2.8msだった。旧試行を保存し、両版とも2本が直結する状態でアイドル・端末負荷・打鍵・連続負荷を再採取する。[診断と変更点](../../.aidev/works/20261123-native-paired-linux-direct/research.md)
+
+## WSL2の直結での打鍵
+
+各版・各ペイン数で3打鍵ずつ暖機し、続く30打鍵を、外側TTYへキーを書いてから同じ画面の対応セルに描画するまで測った。全180打鍵が有効。1・9・32ペインのp95はNode版6.559・6.099・7.089ms、Rust版1.846・1.654・2.931msで、全条件で予算を満たした。両版とも操作用TUIと寸法保持用の2接続をサーバーに直結し、開始と終了にソケット所有を照合した。[固定条件と全測定値](../../.aidev/works/20261123-native-paired-linux-input-latency/test-result.md)
