@@ -28,7 +28,7 @@
       対象: `crates/tui/src/view/tab.rs::show_question`、`crates/tui/src/input.rs`、`crates/tui/src/interactive.rs` / research A1, A5
       依存: T2
       AC: AC1, AC2, AC3
-- [ ] T4: 実CLIの入力待ち報告、実TTYでの移動と失効、対応する端末手順を確認する。
+- [x] T4: 実CLIの入力待ち報告、実TTYでの移動と失効、対応する端末手順を確認する。
       対象: `scripts/smoke_terminal_waiting_notices.py`、`docs/tui.md` / research A1, A5
       依存: T3
       AC: AC1, AC2, AC3
