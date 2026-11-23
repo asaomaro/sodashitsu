@@ -1,0 +1,4 @@
+5bb08ea096c2938b3bdfb32fbb17c008a98e422a9a92d0ea461c7cff623ccfca   soda
+5c9c0a8e6a12bacfe7346e3aa560cd63ab381c9c3caf5e7ec2fb7d99921853df   soda-desktop-assistant
+3cd3977c490afe69347df891d304e6ea9b179ba3138455cb7df62c6eb431c2a3   soda-desktop-webview
+7c4aa0526058fa1fb2f9c3bc0b4a43206956265536c54e00ecb85fb4763ff01d   sodactl
