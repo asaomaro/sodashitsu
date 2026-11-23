@@ -44,6 +44,14 @@ fn safe_heading(output: &mut String, heading: &str, columns: usize) {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
+    let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
+    safe_heading(&mut output, heading, size.columns);
+    output.push_str("\x1b8");
+    output
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
     if area.width == 0 || area.height == 0 {
         return;

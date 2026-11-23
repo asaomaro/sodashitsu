@@ -6,7 +6,7 @@
       AC: AC1, AC2, AC3
       既存の通知スナップショットでworkspace・watch・revisionと値を照合し、通常の投影・入力の応答と区別する。独立点検。
 
-- [ ] T2 · 通常端末版の現在の画面に待機件数を結線する。
+- [x] T2 · 通常端末版の現在の画面に待機件数を結線する。
       対象: `crates/tui/src/view.rs`、`view/tab.rs`、`screen.rs`。
       依存: T1
       AC: AC1, AC2, AC3

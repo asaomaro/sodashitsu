@@ -220,7 +220,10 @@ async fn run_target(
                 .drive(connection)
                 .await
             }
-            Attached::Tab(connection) => {
+            Attached::Tab(mut connection) => {
+                if workspace_tabs {
+                    connection.enable_waiting();
+                }
                 tab::run(
                     &terminal,
                     connection,

@@ -13,7 +13,8 @@ use crate::{
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
     screen::{
-        CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, workspace_picker,
+        CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, refresh_heading,
+        workspace_picker,
     },
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
@@ -325,8 +326,11 @@ impl Viewer<'_> {
         if let Some(exit) = exit {
             return Ok(Some(exit));
         }
-        let replacement = replacement.ok_or(connection::Error::Protocol)?;
+        let mut replacement = replacement.ok_or(connection::Error::Protocol)?;
         self.connection.verify_reconnected(&replacement)?;
+        if self.connection.observes_waiting() {
+            replacement.enable_waiting();
+        }
         self.connection = replacement;
         for pane in self.panes.values_mut() {
             pane.projection = Projection::new(pane.target);
@@ -444,7 +448,12 @@ impl Viewer<'_> {
                         })
                         .await?
                 }
-                Event::Socket(TabEvent::Subscribed | TabEvent::WaitingChanged) => None,
+                Event::Socket(TabEvent::Subscribed) => None,
+                Event::Socket(TabEvent::WaitingChanged) => {
+                    let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                    let heading = refresh_heading(size, &self.heading());
+                    self.write(&heading, None).await?
+                }
                 Event::Socket(TabEvent::InputReply(reply)) => {
                     self.signals
                         .input
@@ -504,20 +513,8 @@ impl Viewer<'_> {
                 .find(|entry| self.panes.contains_key(&entry.pane))
                 .map(|entry| entry.pane);
         }
-        let tab_heading = format!(
-            "Sodashitsu tab {}",
-            &tab.scope.tab.simple().to_string()[..8]
-        );
-        let mut heading = match self.active {
-            Some(pane) => format!("input {} / {tab_heading}", &pane.simple().to_string()[..8]),
-            None if self.signals.input.is_some() => format!("no running pane / {tab_heading}"),
-            None => format!("{tab_heading} / view"),
-        };
+        let heading = self.heading();
         if let Some(input) = self.signals.input.as_mut() {
-            if let Some(notice) = input.notice() {
-                heading.push_str(" / ");
-                heading.push_str(notice);
-            }
             input.consume_repaint();
         }
         let mut output = clear_and_heading(size, &heading, self.cursor_mode);
@@ -571,6 +568,38 @@ impl Viewer<'_> {
             self.resume_input()?;
         }
         Ok(None)
+    }
+
+    fn heading(&self) -> String {
+        let tab = self.connection.selection.scope.tab;
+        let count = self.connection.waiting_count();
+        let mut heading = if count == 0 {
+            String::new()
+        } else {
+            format!("waiting {count} / ")
+        };
+        let tab_heading = format!("Sodashitsu tab {}", &tab.simple().to_string()[..8]);
+        match self.active {
+            Some(pane) => {
+                heading.push_str(&format!(
+                    "input {} / {tab_heading}",
+                    &pane.simple().to_string()[..8]
+                ));
+            }
+            None if self.signals.input.is_some() => {
+                heading.push_str("no running pane / ");
+                heading.push_str(&tab_heading);
+            }
+            None => {
+                heading.push_str(&tab_heading);
+                heading.push_str(" / view");
+            }
+        }
+        if let Some(notice) = self.signals.input.as_ref().and_then(Interactive::notice) {
+            heading.push_str(" / ");
+            heading.push_str(notice);
+        }
+        heading
     }
 
     fn native_cursor(&self) -> bool {
@@ -847,13 +876,16 @@ impl Viewer<'_> {
 
     async fn display_tab(
         &mut self,
-        connection: TabConnection,
+        mut connection: TabConnection,
         save_focus: bool,
     ) -> Result<Option<Exit>, Error> {
         self.panes = projections(&connection);
         let pane = connection.initial_focus;
         self.active = self.panes.contains_key(&pane).then_some(pane);
         self.focus_after_draw = save_focus.then_some(pane);
+        if self.connection.observes_waiting() {
+            connection.enable_waiting();
+        }
         self.connection = connection;
         self.queued.clear();
         self.picker_restore_by = None;
