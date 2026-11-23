@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::questions::ScreenKind;
 use crate::runtime::{
     Error,
     lifecycle::ClientLease,
@@ -21,7 +22,9 @@ fn broker(f: &AgentHttpFixture) -> Arc<Broker> {
 fn screen(f: &AgentHttpFixture, broker: &Arc<Broker>) -> (ClientLease, Screen) {
     let shared = &f.server.shared;
     let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
-    let screen = broker.register(lease.grant(&shared.auth).unwrap()).unwrap();
+    let screen = broker
+        .register(lease.grant(&shared.auth).unwrap(), ScreenKind::Full)
+        .unwrap();
     (lease, screen)
 }
 
@@ -208,7 +211,9 @@ async fn actual_question_authority_from_another_runtime_is_not_reused() {
         .register(&shared.auth, other.secret())
         .unwrap();
     assert_eq!(
-        broker.register(foreign.grant(&shared.auth).unwrap()).err(),
+        broker
+            .register(foreign.grant(&shared.auth).unwrap(), ScreenKind::Full)
+            .err(),
         Some(Error::Unauthorized)
     );
     assert_eq!(

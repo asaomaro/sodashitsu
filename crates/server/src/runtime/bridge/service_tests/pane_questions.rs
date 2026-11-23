@@ -1,7 +1,7 @@
 use super::{Fixture, id};
 use crate::runtime::{
     Error, bridge::stream::MuxStream, http::AgentHttpFixture,
-    pane_invocation::test_reporter::prompt_reporter,
+    pane_invocation::test_reporter::prompt_reporter, questions::ScreenKind,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -202,14 +202,16 @@ async fn physically_closed_actor_does_not_count_as_a_question_screen_before_regi
         .register(&shared.auth, fixture.f.secret())
         .unwrap();
     assert!(matches!(
-        shared
-            .questions
-            .register_bridged(ordinary_client.grant(&shared.auth).unwrap(), &actor),
+        shared.questions.register_bridged(
+            ordinary_client.grant(&shared.auth).unwrap(),
+            &actor,
+            ScreenKind::Full
+        ),
         Err(Error::Unauthorized)
     ));
     let screen = shared
         .questions
-        .register_bridged(grant.clone(), &actor)
+        .register_bridged(grant.clone(), &actor, ScreenKind::Full)
         .unwrap();
     assert!(screen.list().unwrap().is_empty());
     peer.lifetime.close();
@@ -243,7 +245,11 @@ async fn pane_question_socket_reports_pane_ended_to_a_reader_that_outlives_the_p
         .unwrap();
     let screen = shared
         .questions
-        .register_bridged(remote.grant(&shared.auth).unwrap(), &actor)
+        .register_bridged(
+            remote.grant(&shared.auth).unwrap(),
+            &actor,
+            ScreenKind::Full,
+        )
         .unwrap();
     let mut changed = screen.changes();
     // The header comes from the actual PTY. This test keeps the receiving
@@ -332,7 +338,11 @@ async fn question_publication_retains_run_and_physical_peer_until_acceptance() {
         .unwrap();
     let screen = shared
         .questions
-        .register_bridged(client.grant(&shared.auth).unwrap(), &actor)
+        .register_bridged(
+            client.grant(&shared.auth).unwrap(),
+            &actor,
+            ScreenKind::Full,
+        )
         .unwrap();
     let mut changed = screen.changes();
     let pending = ask(&fixture.f).await;

@@ -1,6 +1,6 @@
 //! Displays questions only on their registered normal WebSocket connection.
 use super::*;
-use crate::runtime::questions::{Read, Screen, media::Media};
+use crate::runtime::questions::{Read, Screen, ScreenKind, media::Media};
 use serde_json::Value;
 use sodashitsu_protocol::{
     pane_invocation::parse_id,
@@ -19,6 +19,7 @@ pub(super) fn handles(method: &Method) -> bool {
     matches!(
         method,
         Method::QuestionSubscribe
+            | Method::QuestionSubscribeSingle
             | Method::QuestionUnsubscribe
             | Method::QuestionList
             | Method::QuestionRead
@@ -98,16 +99,22 @@ fn subscribe(
     shared: &Shared,
     lease: &ClientLease,
     subscription: &mut Option<Subscription>,
+    kind: ScreenKind,
 ) -> Result<(), Error> {
-    if subscription.is_none() {
-        let grant = lease.grant(&shared.auth)?;
-        let screen = match &shared.actor {
-            Some(actor) => shared.questions.register_bridged(grant, actor)?,
-            None => shared.questions.register(grant)?,
+    if let Some(current) = subscription {
+        return if current.screen.kind() == kind {
+            Ok(())
+        } else {
+            Err(Error::InvalidInput)
         };
-        let changes = screen.changes();
-        *subscription = Some(Subscription { screen, changes });
     }
+    let grant = lease.grant(&shared.auth)?;
+    let screen = match &shared.actor {
+        Some(actor) => shared.questions.register_bridged(grant, actor, kind)?,
+        None => shared.questions.register(grant, kind)?,
+    };
+    let changes = screen.changes();
+    *subscription = Some(Subscription { screen, changes });
     Ok(())
 }
 
@@ -185,11 +192,19 @@ pub(super) async fn handle(
 ) -> Result<(), ()> {
     let id = request.id;
     let result = match request.method {
-        method @ (Method::QuestionSubscribe | Method::QuestionList) if request.params.is_none() => {
-            let prepared = if matches!(method, Method::QuestionSubscribe) {
-                subscribe(shared, lease, subscription)
-            } else {
-                Ok(())
+        method @ (Method::QuestionSubscribe
+        | Method::QuestionSubscribeSingle
+        | Method::QuestionList)
+            if request.params.is_none() =>
+        {
+            let prepared = match method {
+                Method::QuestionSubscribe => {
+                    subscribe(shared, lease, subscription, ScreenKind::Full)
+                }
+                Method::QuestionSubscribeSingle => {
+                    subscribe(shared, lease, subscription, ScreenKind::Single)
+                }
+                _ => Ok(()),
             };
             match prepared.and_then(|()| require(subscription)) {
                 Ok(screen) => {

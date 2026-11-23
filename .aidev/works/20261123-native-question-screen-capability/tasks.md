@@ -6,7 +6,7 @@
       AC: AC1, AC2
       1問、候補数、条件とコード・グループ・プレビューの有無を検証する。独立点検。
 
-- [ ] T2 · 管理WSと質問brokerで登録種別を照合する。
+- [x] T2 · 管理WSと質問brokerで登録種別を照合する。
       対象: `crates/server/src/runtime/questions.rs`、`ws/questions.rs`、`pane_invocation/question.rs`。
       依存: T1
       AC: AC1, AC2, AC3

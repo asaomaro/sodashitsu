@@ -43,7 +43,7 @@ pub(super) async fn serve(
     let opened = if sources.is_empty() {
         broker.open(author, question_deadline, form, None)
     } else {
-        match broker.preflight(&author) {
+        match broker.preflight_media(&author) {
             Ok(None) => {
                 let stopped = async {
                     let _ = shutdown.wait_for(|status| *status != Status::Running).await;

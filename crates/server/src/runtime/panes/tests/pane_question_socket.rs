@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::questions::ScreenKind;
 use sodashitsu_protocol::{
     pane_invocation::{Capability, Failure},
     pane_question::{Cancellation, Form, Open, Outcome, RESULT_LINE_BYTES, Unavailable},
@@ -76,7 +77,7 @@ async fn actual_pane_socket_ask_validates_both_lines_and_retracts_on_disconnect(
     let screen = shared.clients.register(&shared.auth, f.secret()).unwrap();
     let view = shared
         .questions
-        .register(screen.grant(&shared.auth).unwrap())
+        .register(screen.grant(&shared.auth).unwrap(), ScreenKind::Full)
         .unwrap();
     let mut changed = view.changes();
     let peer = ask(&f, f.pane, &body, true).await;
@@ -117,7 +118,7 @@ async fn actual_pane_socket_keeps_short_requests_available_with_all_question_slo
     let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
     let screen = shared
         .questions
-        .register(lease.grant(&shared.auth).unwrap())
+        .register(lease.grant(&shared.auth).unwrap(), ScreenKind::Full)
         .unwrap();
     let mut changed = screen.changes();
     let body = open_line();
@@ -175,7 +176,7 @@ async fn incomplete_question_body_cannot_hold_multiple_slots_for_the_same_pane()
     let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
     let screen = shared
         .questions
-        .register(lease.grant(&shared.auth).unwrap())
+        .register(lease.grant(&shared.auth).unwrap(), ScreenKind::Full)
         .unwrap();
     let created = f
         .client

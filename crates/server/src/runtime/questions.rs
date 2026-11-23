@@ -30,6 +30,7 @@ pub(super) struct Broker {
     issuer: Arc<agents::Context>,
     records: Mutex<Records>,
     changes: watch::Sender<()>,
+    single_changes: watch::Sender<()>,
     pub(super) media: Workers,
     #[cfg(test)]
     test_close: Mutex<Option<Arc<CloseGate>>>,
@@ -48,6 +49,7 @@ struct Entry {
     author: Arc<QuestionAuthor>,
     form: Arc<Form>,
     media: Option<PublishedMedia>,
+    required_screen: ScreenKind,
     deadline: Instant,
     answer: oneshot::Sender<Outcome>,
 }
@@ -97,9 +99,22 @@ pub(super) struct Screen {
     viewer: Arc<Viewer>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ScreenKind {
+    Full,
+    Single,
+}
+
+impl ScreenKind {
+    fn supports(self, required: Self) -> bool {
+        self == Self::Full || self == required
+    }
+}
+
 struct Viewer {
     connection: ConnectionGrant,
     attachment: Option<WeakActor>,
+    kind: ScreenKind,
 }
 
 impl Viewer {
@@ -129,11 +144,13 @@ impl Drop for SocketSlot {
 impl Broker {
     pub(super) fn new(clients: Arc<Clients>, issuer: Arc<agents::Context>) -> Arc<Self> {
         let (changes, _) = watch::channel(());
+        let (single_changes, _) = watch::channel(());
         Arc::new(Self {
             clients,
             issuer,
             records: Mutex::default(),
             changes,
+            single_changes,
             media: Workers::default(),
             #[cfg(test)]
             test_close: Mutex::new(None),
@@ -144,6 +161,13 @@ impl Broker {
 
     fn records(&self) -> Result<MutexGuard<'_, Records>> {
         self.records.lock().map_err(|_| Error::Internal)
+    }
+
+    fn notify(&self, required: ScreenKind) {
+        self.changes.send_replace(());
+        if required == ScreenKind::Single {
+            self.single_changes.send_replace(());
+        }
     }
 
     pub(super) fn reserve_socket(self: &Arc<Self>, author: &QuestionAuthor) -> Result<SocketSlot> {
@@ -167,17 +191,22 @@ impl Broker {
         })
     }
 
-    pub(super) fn register(self: &Arc<Self>, connection: ConnectionGrant) -> Result<Screen> {
+    pub(super) fn register(
+        self: &Arc<Self>,
+        connection: ConnectionGrant,
+        kind: ScreenKind,
+    ) -> Result<Screen> {
         if !connection.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
         }
-        self.register_view(connection, None)
+        self.register_view(connection, None, kind)
     }
 
     pub(super) fn register_bridged(
         self: &Arc<Self>,
         connection: ConnectionGrant,
         actor: &Actor,
+        kind: ScreenKind,
     ) -> Result<Screen> {
         use sodashitsu_machines::control::Role;
         if actor.role() != Role::TerminalClient || !connection.belongs_to(&self.clients) {
@@ -185,18 +214,20 @@ impl Broker {
         }
         let secret = actor.secret().ok_or(Error::Unauthorized)?;
         connection.check_session(&secret)?;
-        self.register_view(connection, Some(actor.downgrade()))
+        self.register_view(connection, Some(actor.downgrade()), kind)
     }
 
     fn register_view(
         self: &Arc<Self>,
         connection: ConnectionGrant,
         attachment: Option<WeakActor>,
+        kind: ScreenKind,
     ) -> Result<Screen> {
         let id = connection.id();
         let viewer = Arc::new(Viewer {
             connection,
             attachment,
+            kind,
         });
         let mut records = self.records()?;
         viewer.publish(|| {
@@ -222,6 +253,11 @@ impl Broker {
         let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
         let author = Arc::new(author);
         let form = Arc::new(form);
+        let required_screen = if media.is_none() && form.is_terminal_single_choice() {
+            ScreenKind::Single
+        } else {
+            ScreenKind::Full
+        };
         let media = media.map(|prepared| {
             let (presentation, items) = prepared.into_parts();
             PublishedMedia {
@@ -231,7 +267,7 @@ impl Broker {
         });
         let (send, answer) = oneshot::channel();
         let mut records = self.records()?;
-        if let Some(outcome) = self.check_open(&records, &author)? {
+        if let Some(outcome) = self.check_open(&records, &author, required_screen)? {
             return Ok(Opened::Immediate(outcome));
         }
         if Instant::now() >= deadline {
@@ -248,11 +284,12 @@ impl Broker {
                         author: author.clone(),
                         form,
                         media,
+                        required_screen,
                         deadline,
                         answer: send,
                     },
                 );
-                self.changes.send_replace(());
+                self.notify(required_screen);
             })
             .ok_or(Error::NotFound)?;
         Ok(Opened::Pending(Pending {
@@ -264,11 +301,16 @@ impl Broker {
         }))
     }
 
-    pub(super) fn preflight(&self, author: &QuestionAuthor) -> Result<Option<Outcome>> {
-        self.check_open(&*self.records()?, author)
+    pub(super) fn preflight_media(&self, author: &QuestionAuthor) -> Result<Option<Outcome>> {
+        self.check_open(&*self.records()?, author, ScreenKind::Full)
     }
 
-    fn check_open(&self, records: &Records, author: &QuestionAuthor) -> Result<Option<Outcome>> {
+    fn check_open(
+        &self,
+        records: &Records,
+        author: &QuestionAuthor,
+        required: ScreenKind,
+    ) -> Result<Option<Outcome>> {
         if !author.is_for(&self.issuer) {
             return Err(Error::Unauthorized);
         }
@@ -288,7 +330,11 @@ impl Broker {
         {
             return Err(Error::Busy);
         }
-        if !records.screens.values().any(|viewer| viewer.live()) {
+        if !records
+            .screens
+            .values()
+            .any(|viewer| viewer.kind.supports(required) && viewer.live())
+        {
             return Ok(Some(Outcome::Unavailable {
                 reason: Unavailable::NoScreen,
             }));
@@ -301,7 +347,7 @@ impl Broker {
             if let Some(outcome) = outcome {
                 let _ = entry.answer.send(outcome);
             }
-            self.changes.send_replace(());
+            self.notify(entry.required_screen);
         }
     }
 }
@@ -377,6 +423,23 @@ impl Drop for Pending {
 }
 
 impl Screen {
+    pub(super) fn kind(&self) -> ScreenKind {
+        self.viewer.kind
+    }
+
+    fn supported_entry<'a>(&self, records: &'a Records, id: Uuid) -> Option<&'a Entry> {
+        records
+            .pending
+            .get(&id)
+            .filter(|entry| self.kind().supports(entry.required_screen))
+    }
+
+    fn same_question<'a>(&self, records: &'a Records, id: Uuid, read: &Read) -> Result<&'a Entry> {
+        self.supported_entry(records, id)
+            .filter(|entry| Arc::ptr_eq(&entry.form, &read.form))
+            .ok_or(Error::NotFound)
+    }
+
     fn records(&self) -> Result<MutexGuard<'_, Records>> {
         let records = self.broker.records()?;
         self.viewer.connection.check()?;
@@ -391,7 +454,10 @@ impl Screen {
     }
 
     pub(super) fn changes(&self) -> watch::Receiver<()> {
-        self.broker.changes.subscribe()
+        match self.kind() {
+            ScreenKind::Full => self.broker.changes.subscribe(),
+            ScreenKind::Single => self.broker.single_changes.subscribe(),
+        }
     }
 
     #[cfg(test)]
@@ -402,7 +468,11 @@ impl Screen {
     pub(super) fn with_list<T>(&self, send: impl FnOnce(Vec<Summary>) -> Result<T>) -> Result<T> {
         let records = self.records()?;
         self.viewer.publish(|| {
-            let mut targets: Vec<_> = records.pending.iter().collect();
+            let mut targets: Vec<_> = records
+                .pending
+                .iter()
+                .filter(|(_, entry)| self.kind().supports(entry.required_screen))
+                .collect();
             targets.sort_unstable_by_key(|(_, entry)| entry.author.origin().run_id);
             // The broker admits at most one question per pane. Keep each
             // distinct run in UUID order until the transport accepts the list.
@@ -427,9 +497,8 @@ impl Screen {
     pub(super) fn read(&self, id: Uuid) -> Result<Read> {
         let records = self.records()?;
         self.viewer.publish(|| {
-            let entry = records
-                .pending
-                .get(&id)
+            let entry = self
+                .supported_entry(&records, id)
                 .filter(|entry| entry.current())
                 .ok_or(Error::NotFound)?;
             Ok(read_entry(id, entry))
@@ -439,9 +508,8 @@ impl Screen {
     pub(super) fn read_media(&self, request: &MediaRead) -> Result<(Read, Arc<Media>)> {
         let records = self.records()?;
         self.viewer.publish(|| {
-            let entry = records
-                .pending
-                .get(&request.question_id)
+            let entry = self
+                .supported_entry(&records, request.question_id)
                 .filter(|entry| entry.author.origin().run_id == request.run_id && entry.current())
                 .ok_or(Error::NotFound)?;
             let item = entry
@@ -465,7 +533,7 @@ impl Screen {
     ) -> Result<T> {
         let records = self.records()?;
         self.viewer.publish(|| {
-            let entry = same_question(&records, id, read)?;
+            let entry = self.same_question(&records, id, read)?;
             entry
                 .author
                 .while_current(|| {
@@ -494,7 +562,7 @@ impl Screen {
         };
         let mut records = self.records()?;
         let entry = self.viewer.publish(|| {
-            let author = same_question(&records, id, &read)?.author.clone();
+            let author = self.same_question(&records, id, &read)?.author.clone();
             author
                 .while_current(|| {
                     let entry = records
@@ -509,7 +577,7 @@ impl Screen {
         })?;
         drop(records);
         let _ = entry.answer.send(outcome);
-        self.broker.changes.send_replace(());
+        self.broker.notify(entry.required_screen);
         Ok(())
     }
 }
@@ -523,14 +591,6 @@ fn read_entry(id: Uuid, entry: &Entry) -> Read {
         form: entry.form.clone(),
         presentation: entry.media.as_ref().map(|media| media.presentation.clone()),
     }
-}
-
-fn same_question<'a>(records: &'a Records, id: Uuid, read: &Read) -> Result<&'a Entry> {
-    records
-        .pending
-        .get(&id)
-        .filter(|entry| Arc::ptr_eq(&entry.form, &read.form))
-        .ok_or(Error::NotFound)
 }
 
 impl Drop for Screen {

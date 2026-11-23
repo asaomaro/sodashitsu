@@ -270,6 +270,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     QuestionSubscribe,
     #[cfg(target_os = "linux")]
+    QuestionSubscribeSingle,
+    #[cfg(target_os = "linux")]
     QuestionUnsubscribe,
     #[cfg(target_os = "linux")]
     QuestionList,
