@@ -196,6 +196,7 @@ impl Viewer<'_> {
             let input = self.signals.input.as_ref();
             let send_at = input.and_then(Interactive::send_at);
             let repaint = input.is_some_and(Interactive::repaint_needed);
+            let local_prefix = input.is_some_and(|input| input.decoder.has_local_prefix());
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
@@ -212,13 +213,14 @@ impl Viewer<'_> {
                         None => self.connection.receive().await,
                     }
                 } => Event::Socket(event?),
-                // A ready scope change must be applied before a key can be sent.
+                // A ready scope change or an unfinished local chord takes
+                // priority over releasing a completed image to the pane.
                 result = async {
                     match self.clipboard.as_mut() {
                         Some(upload) => upload.job.wait().await,
                         None => pending().await,
                     }
-                } => Event::Clipboard(result),
+                }, if !local_prefix => Event::Clipboard(result),
                 _ = expiry(send_at) => Event::SendInput,
                 _ = async {}, if repaint => Event::Resize,
             };

@@ -26,6 +26,18 @@ fn key(bytes: &[u8]) -> Action {
 }
 
 #[test]
+fn a_local_prefix_has_a_deadline_even_without_another_key() {
+    let now = Instant::now();
+    let mut decoder = Decoder::default();
+    assert!(decoder.feed(&[PREFIX], true, now).is_empty());
+    assert!(decoder.has_local_prefix());
+    assert_eq!(decoder.deadline(), Some(now + PREFIX_WAIT));
+    assert!(decoder.expire(now + PREFIX_WAIT).is_empty());
+    assert!(!decoder.has_local_prefix());
+    assert_eq!(decoder.deadline(), None);
+}
+
+#[test]
 fn a_split_paste_opener_or_utf8_key_is_unfinished_input() {
     let now = Instant::now();
     let mut decoder = Decoder::default();

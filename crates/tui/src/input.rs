@@ -116,8 +116,16 @@ impl Decoder {
         self.pasting() || self.pending.len() > self.blocked
     }
 
+    pub(crate) fn has_local_prefix(&self) -> bool {
+        self.prefix.is_some()
+    }
+
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        self.activation_probe_until.or(self.pending_until)
+        self.activation_probe_until
+            .or(self.pending_until)
+            .into_iter()
+            .chain(self.prefix.map(|(deadline, _)| deadline))
+            .min()
     }
 
     pub(crate) fn feed(&mut self, bytes: &[u8], ready: bool, now: Instant) -> Vec<Action> {
@@ -134,6 +142,9 @@ impl Decoder {
 
     pub(crate) fn expire(&mut self, now: Instant) -> Vec<Action> {
         let mut actions = Vec::new();
+        if self.prefix.is_some_and(|(deadline, _)| now >= deadline) {
+            self.prefix = None;
+        }
         if self.deadline().is_some_and(|deadline| now >= deadline) {
             self.drain(now, true, &mut actions);
         }

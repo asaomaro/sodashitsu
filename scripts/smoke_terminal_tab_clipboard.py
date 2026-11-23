@@ -1,14 +1,19 @@
 """Verify real Linux clipboard images, managed HTTP and scoped multipane PTY input."""
 import base64
 from contextlib import ExitStack
+import fcntl
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 
 from native_ws import WebSocket
-from smoke_terminal_clipboard import CONTROL_V, IMAGES, delay_upload, selection, sent, slow_helper, wayland, x11
+from smoke_terminal_clipboard import (
+    CONTROL_V, IMAGES, delay_upload, selection, sent, slow_helper, trap_x11, wayland, x11,
+)
 from smoke_terminal_cycle import NEXT, QUIT, edit, stop
 from smoke_terminal_input import requests, restored
 from smoke_terminal_reconnect import reconnect_tap
@@ -105,12 +110,48 @@ def lifecycle(soda, tap, group, control, url, operator, token, root, env):
     print("ok logout, disconnect and a replaced run discarded delayed image paths and restored the original TTY", flush=True)
 
 
+def fragmented_switch(soda, tap, group, control, url, operator, token, root, env):
+    tab, targets, projects = group
+    left, right = order(control, tab)
+    set_focus(url, operator, left)
+    with operate(soda, tap, tab, login(url, token), root, extra_env=env) as (terminal, attrs, baseline, first):
+        painted(tap, terminal, left, targets, projects, first, baseline)
+        previous = {pane: read(project) for pane, project in projects.items()}
+        with selection(env, "image/png", IMAGE):
+            gate = upload(tap, terminal, left)
+            try:
+                pid = int((root / "viewer.pid").read_text())
+                fd = os.open(f"/proc/{pid}/fd/0", os.O_RDONLY | os.O_NOCTTY)
+                try:
+                    # The viewer reads 256 bytes at a time. Leave the final Tab in a later read.
+                    os.write(terminal.fd, b"x" * 255 + b"\x02")
+                    observe_for(terminal, 0.12)
+                    fixture.until(lambda: struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, bytes(4)))[0] == 0)
+                finally:
+                    os.close(fd)
+                gate.release.set()
+                assert gate.sent.wait(3)
+                observe_for(terminal, 0.18)
+                assert not requests(tap, first), "image path was sent before the split switch key finished"
+                offset = len(terminal.data)
+                os.write(terminal.fd, b"\t")
+                focused(terminal, right, projects, offset)
+            finally:
+                gate.release.set()
+        assert not requests(tap, first)
+        assert previous == {pane: read(project) for pane, project in projects.items()}
+        os.write(terminal.fd, QUIT)
+        restored(terminal, baseline, attrs, 0, owned=True)
+    print("ok an available HTTP image waited for a split selection key and its path was discarded", flush=True)
+
+
 def helper_reaped(soda, tap, group, control, url, operator, token, root, env):
     tab, targets, projects = group
     left, right = order(control, tab)
     set_focus(url, operator, left)
     helper = "wl-paste" if "WAYLAND_DISPLAY" in env else "xclip"
-    options, marker = slow_helper(root, helper)
+    _, marker = slow_helper(root, helper)
+    options = {"PATH": f"{root / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"}
     with operate(soda, tap, tab, login(url, token), root, extra_env={**env, **options}) as (
             terminal, attrs, baseline, first):
         painted(tap, terminal, left, targets, projects, first, baseline)
@@ -141,6 +182,9 @@ def main(soda, backend):
         program.write_text(INNER)
         program.chmod(0o700)
         env = stack.enter_context(wayland(root) if backend == "Wayland" else x11(root))
+        if backend == "Wayland":
+            env, unexpected_x11 = trap_x11(root, env)
+            env.pop("DISPLAY", None)
         _, url, token = stack.enter_context(fixture.server(root / "state", {"PATH": "/usr/bin:/bin",
             "HOME": directory, "TMPDIR": directory, "LANG": "C.UTF-8"}, root))
         operator = login(url, token)
@@ -150,8 +194,11 @@ def main(soda, backend):
         tap.idle_timeout = 25
         group = make_tab(root, url, operator, control, program, 2)
         image_and_switch(soda, tap, group, control, url, operator, token, root, env)
+        fragmented_switch(soda, tap, group, control, url, operator, token, root, env)
         helper_reaped(soda, tap, group, control, url, operator, token, root, env)
         lifecycle(soda, tap, group, control, url, operator, token, root, env)
+        if backend == "Wayland":
+            assert not unexpected_x11.exists(), "Wayland tried the X11 helper"
         print(f"ok Linux {backend} multipane clipboard", flush=True)
 
 

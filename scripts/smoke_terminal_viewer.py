@@ -213,6 +213,7 @@ class ResponseGate:
         self.request = request
         self.held = threading.Event()
         self.release = threading.Event()
+        self.sent = threading.Event()
         self.response = None
 
 
@@ -317,8 +318,10 @@ class ManagementHandler(socketserver.BaseRequestHandler):
                         status_gate.held.set()
                         if not status_gate.release.wait(8):
                             return
-                        status_gate = None
                     local.sendall(chunk)
+                    if status_gate:
+                        status_gate.sent.set()
+                        status_gate = None
                 else:
                     frames.extend(chunk)
                     if not header_sent:
