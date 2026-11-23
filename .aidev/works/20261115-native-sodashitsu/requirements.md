@@ -43,7 +43,7 @@ full/autonomous aidev、task別local commit、途中push無し、最後に履歴
 - [ ] AC11: Vueの端末・pane機能を現行APIへ接続し、必要時WebView/IME/画像/clipboard/フォーム・権限分離・終了を検証する。
 - [ ] AC12: Python音声合成・再生・停止とnative録音/OS音声の役割を検証する。
 - [ ] AC13: Windows/WSL/Linux/macOSの対応水準と実機結果を明記し、未検証を受入済みとしない。
-- [ ] AC14: 性能目標は旧design「性能予算」（20261114-rust-migration/design.md:264–295）と固定条件fixtures/perf/conditions.jsonから継承する。比較基準BはNode版HEAD176b20258b2082fa92b70abebc07e08e3023caefを別state/portで新規起動した同機能・同入力の正式測定値とし、artifact hash/OS/runtime/プロセス群を固定する。1/9/32pane・132x43・history5000、idle warmup60s/採取180s×3trial、CPUは1論理core=100%、Linux PSSはMiBの対象群合計の中央値、latencyは操作別30回のp95(ms)。server+TUI PSS<=0.70B、idle CPU<=max(0.8B,0.5%)、load CPU<=B、全体PSS（通常Node拡張/Python/UI含む）<=1.05B、操作遅延<=max(1.10B,B+5ms)を満たす。条件/単位/各trialはdocs/migration/performance.mdとconditions.jsonに従う。正式比較は現在未測定であり未完了。予備値/未測定の明記を合格の代替にせず、正式結果が全基準を満たすことを完了条件とする。
+- [ ] AC14: 性能目標は旧design「性能予算」（20261114-rust-migration/design.md:264–295）と固定条件fixtures/perf/conditions.jsonから継承する。比較基準BはNode版HEAD176b20258b2082fa92b70abebc07e08e3023caefを別state/portで新規起動した同機能・同入力の正式測定値とし、artifact hash/OS/runtime/プロセス群を固定する。1/9/32pane・132x43・history5000、idle warmup60s/採取180s×3trial、CPUは1論理core=100%、Linux PSSはMiBの対象群合計の中央値、latencyは操作別30回のp95(ms)。server+TUI PSS<=0.70B、idle CPU<=max(0.8B,0.5%)、load CPU<=B、全体PSS（通常Node拡張/Python/UI含む）<=1.05B、操作遅延<=max(1.10B,B+5ms)を満たす。条件/単位/各trialはdocs/migration/performance.mdとconditions.jsonに従う。打鍵と端末出力の正式WSL2比較は結果を台帳に記録した。負荷CPU改善と他の測定が完了するまで、この基準は未受入。予備値/未測定の明記を合格の代替にせず、正式結果が全基準を満たすことを完了条件とする。
 - [ ] AC15: Rust版自身の正常停止/再起動/更新/障害復旧・process所有を隔離環境で検証する。Node版からの切替は要求しない。
 - [ ] AC16: 大規模変更を独立workへ分割し、各taskのlocal commit/検証/smoke/独立review・修正再reviewを記録する。
 - [ ] AC17: 新規導入・現行設定/API・依存・OS制限を文書化し、本体にコンバーター/移行導線を含めない。
