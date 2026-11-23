@@ -5,7 +5,7 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 mod directory;
 #[cfg(target_os = "linux")]
-pub use directory::PreparedDirectory;
+pub use directory::{PreparedDirectory, is_staging_directory, remove_empty_private_directory};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitMode {
     Replace,
@@ -30,7 +30,7 @@ mod linux {
     };
     use std::{fs::File, io::Write, path::PathBuf};
     const DATA: &str = "data";
-    const STAGING_PREFIX: &str = ".soda-tmp-";
+    pub(super) const STAGING_PREFIX: &str = ".soda-tmp-";
     pub(crate) fn os(error: nix::errno::Errno, stage: Stage) -> Error {
         file::io(error.into(), stage)
     }

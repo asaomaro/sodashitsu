@@ -4,7 +4,7 @@
       対象: `crates/protocol/src/dropped_file.rs` / [A1](research.md#a1--typescript版の仕様と実装)
       依存: なし
       AC: AC1, AC3, AC4
-- [ ] T2: 固定ストリーム、保護した公開と管理物の保持を永続化に実装する。書きかけの再起動時回収と、失敗した受信では期限内の既存物を追い出さないことを検証する。独立点検対象。
+- [x] T2: 固定ストリーム、保護した公開と管理物の保持を永続化に実装する。書きかけの再起動時回収と、失敗した受信では期限内の既存物を追い出さないことを検証する。独立点検対象。
       対象: `crates/server/src/runtime/dropped_files/storage.rs`、`crates/persist/src/atomic/directory.rs`、`runtime/dropped_files/storage/tests.rs` / [A3](research.md#a3--プライベート保存と回収) [A4](research.md#a4--メモリーと停止)
       依存: T1
       AC: AC1, AC2, AC3, AC4

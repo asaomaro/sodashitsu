@@ -1,5 +1,5 @@
 //! Publish a group of private files through a single create-only rename.
-use super::linux::{create_private_staging, identity_at, os};
+use super::linux::{STAGING_PREFIX, create_private_staging, identity_at, os};
 use crate::{
     Error, Kind, Result, Stage, TargetEffect,
     file::{self, FileType, Identity, Metadata, ParentDir},
@@ -100,10 +100,23 @@ impl<'parent, 'op> PreparedDirectory<'parent, 'op> {
     /// are inspected. A claimed operation remains tracked through completion.
     #[cfg(target_env = "gnu")]
     pub fn publish(
+        self,
+        target: &Path,
+        accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+        verify_scope: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        self.publish_guarded(target, accept, verify_scope, |rename| rename())
+    }
+
+    /// After the operation is claimed and the files are revalidated, give the
+    /// exact create-only placement to the owner's short publication guard.
+    #[cfg(target_env = "gnu")]
+    pub fn publish_guarded(
         mut self,
         target: &Path,
         accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
         verify_scope: impl FnOnce() -> Result<()>,
+        publish: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) -> Result<()> {
         use nix::fcntl::{RenameFlags, renameat2};
         file::basename(target)?;
@@ -116,29 +129,39 @@ impl<'parent, 'op> PreparedDirectory<'parent, 'op> {
         verify_scope()?;
         self.verify()?;
 
-        let previously_none = self.context.possible_replacement();
-        match renameat2(
-            &self.parent.file,
-            &self.temporary,
-            &self.parent.file,
-            target,
-            RenameFlags::RENAME_NOREPLACE,
-        ) {
-            Ok(()) => {
-                self.moved = true;
-                self.context.set_effect(TargetEffect::Replaced);
-                Ok(())
+        let mut invoked = false;
+        publish(&mut || {
+            if std::mem::replace(&mut invoked, true) {
+                return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
             }
-            Err(Errno::EEXIST) => {
-                self.context.no_replacement(previously_none);
-                Err(Error::new(Kind::ConditionChanged, Stage::Commit))
+            let previously_none = self.context.possible_replacement();
+            match renameat2(
+                &self.parent.file,
+                &self.temporary,
+                &self.parent.file,
+                target,
+                RenameFlags::RENAME_NOREPLACE,
+            ) {
+                Ok(()) => {
+                    self.moved = true;
+                    self.context.set_effect(TargetEffect::Replaced);
+                    Ok(())
+                }
+                Err(Errno::EEXIST) => {
+                    self.context.no_replacement(previously_none);
+                    Err(Error::new(Kind::ConditionChanged, Stage::Commit))
+                }
+                Err(Errno::EXDEV | Errno::ENOSYS | Errno::EOPNOTSUPP) => {
+                    self.context.no_replacement(previously_none);
+                    Err(Error::new(Kind::Unsupported, Stage::Commit))
+                }
+                Err(error) => Err(os(error, Stage::Commit)),
             }
-            Err(Errno::EXDEV | Errno::ENOSYS | Errno::EOPNOTSUPP) => {
-                self.context.no_replacement(previously_none);
-                Err(Error::new(Kind::Unsupported, Stage::Commit))
-            }
-            Err(error) => Err(os(error, Stage::Commit)),
+        })?;
+        if !self.moved {
+            return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
         }
+        Ok(())
     }
 
     #[cfg(not(target_env = "gnu"))]
@@ -147,6 +170,17 @@ impl<'parent, 'op> PreparedDirectory<'parent, 'op> {
         _: &Path,
         _: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
         _: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        Err(Error::new(Kind::Unsupported, Stage::Commit))
+    }
+
+    #[cfg(not(target_env = "gnu"))]
+    pub fn publish_guarded(
+        self,
+        _: &Path,
+        _: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+        _: impl FnOnce() -> Result<()>,
+        _: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) -> Result<()> {
         Err(Error::new(Kind::Unsupported, Stage::Commit))
     }
@@ -235,4 +269,40 @@ impl Drop for PreparedDirectory<'_, '_> {
             self.context.cleanup_failed(error.os_code);
         }
     }
+}
+
+pub fn is_staging_directory(name: &Path) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix(STAGING_PREFIX))
+        .is_some_and(|nonce| {
+            nonce.len() == 32
+                && nonce
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+}
+
+/// Remove the exact empty, private directory opened under this pinned parent.
+pub fn remove_empty_private_directory(
+    context: &Context,
+    parent: &ParentDir<'_>,
+    name: &Path,
+    child: &ParentDir<'_>,
+) -> Result<()> {
+    file::basename(name)?;
+    if child.path().parent() != Some(parent.path()) || child.path().file_name() != name.file_name()
+    {
+        return Err(Error::new(Kind::InvalidPath, Stage::Cleanup));
+    }
+    let metadata = child.metadata(context)?;
+    if metadata.uid != file::current_uid()? || metadata.mode & 0o7777 != 0o700 {
+        return Err(Error::new(Kind::Permissions, Stage::Cleanup));
+    }
+    child.verify_current(context)?;
+    let identity = identity_at(&parent.file, name)?;
+    if identity != metadata.identity {
+        return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup));
+    }
+    unlinkat(&parent.file, name, UnlinkatFlags::RemoveDir)
+        .map_err(|error| os(error, Stage::Cleanup))
 }

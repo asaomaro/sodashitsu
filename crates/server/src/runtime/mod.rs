@@ -15,6 +15,8 @@ mod child_group;
 #[cfg(target_os = "linux")]
 mod clipboard_images;
 mod displays;
+#[cfg(target_os = "linux")]
+mod dropped_files;
 mod extensions;
 mod files;
 #[cfg(target_os = "linux")]
