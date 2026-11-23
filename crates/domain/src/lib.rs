@@ -1,4 +1,5 @@
 //! Current native core session model. Validation never starts processes or performs IO.
+pub mod graph_layout;
 pub mod graph_links;
 mod model;
 mod operations;
@@ -8,6 +9,7 @@ pub use model::*;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use uuid::Uuid;
+pub const GRAPH_COORDINATE_LIMIT: f64 = 1_000_000.0;
 pub const MAX_PANES: usize = 64;
 pub const MAX_VIEWS: usize = 64;
 pub const MAX_TAB_VIEWS: usize = 8;

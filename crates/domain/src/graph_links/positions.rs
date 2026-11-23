@@ -1,11 +1,9 @@
 //! Bounded coordinates for current nodes in the local graph.
 use super::{Error, Result};
-use crate::MAX_PANES;
+use crate::{GRAPH_COORDINATE_LIMIT, MAX_PANES};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
-
-const COORDINATE_LIMIT: f64 = 1_000_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "f64", into = "f64")]
@@ -18,7 +16,7 @@ impl TryFrom<f64> for Coordinate {
     type Error = &'static str;
 
     fn try_from(value: f64) -> std::result::Result<Self, Self::Error> {
-        if !(-COORDINATE_LIMIT..=COORDINATE_LIMIT).contains(&value) {
+        if !(-GRAPH_COORDINATE_LIMIT..=GRAPH_COORDINATE_LIMIT).contains(&value) {
             return Err("graph coordinate must be finite and within ±1000000");
         }
         Ok(Self(if value == 0.0 { 0.0 } else { value }))

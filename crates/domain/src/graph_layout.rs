@@ -1,0 +1,242 @@
+//! Geometry for the current pane graph, in world coordinates.
+use crate::GRAPH_COORDINATE_LIMIT;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+const NODE_WIDTH: f64 = 200.0;
+const NODE_HEIGHT: f64 = 80.0;
+const FRAME_PADDING: f64 = 20.0;
+const FRAME_HEADING: f64 = 40.0;
+const FRAME_MIN_WIDTH: f64 = 320.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Point {
+    fn is_bounded(self) -> bool {
+        let bounds = -GRAPH_COORDINATE_LIMIT..=GRAPH_COORDINATE_LIMIT;
+        bounds.contains(&self.x) && bounds.contains(&self.y)
+    }
+
+    fn rect(self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            width: NODE_WIDTH,
+            height: NODE_HEIGHT,
+        }
+    }
+}
+
+pub type Positions = BTreeMap<Uuid, Point>;
+
+#[derive(Clone, Debug)]
+pub struct Member {
+    pub workspace_id: Uuid,
+    pub panes: Vec<Uuid>,
+}
+
+/// The caller supplies the current topology in display order, with distinct
+/// workspace, worktree, and pane identifiers within their respective kinds.
+#[derive(Clone, Debug)]
+pub enum Top {
+    Workspace(Member),
+    Worktree { key: String, members: Vec<Member> },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum FrameId<'a> {
+    Workspace(Uuid),
+    Worktree(&'a str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect {
+    fn right(self) -> f64 {
+        self.x + self.width
+    }
+
+    fn bottom(self) -> f64 {
+        self.y + self.height
+    }
+
+    fn union(rectangles: impl IntoIterator<Item = Self>) -> Option<Self> {
+        let mut rectangles = rectangles.into_iter();
+        let first = rectangles.next()?;
+        let (mut left, mut top, mut right, mut bottom) =
+            (first.x, first.y, first.right(), first.bottom());
+        for rect in rectangles {
+            left = left.min(rect.x);
+            top = top.min(rect.y);
+            right = right.max(rect.right());
+            bottom = bottom.max(rect.bottom());
+        }
+        Some(Self {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        })
+    }
+
+    fn padded_frame(self) -> Self {
+        Self {
+            x: self.x - FRAME_PADDING,
+            y: self.y - FRAME_HEADING,
+            width: (self.width + FRAME_PADDING * 2.0).max(FRAME_MIN_WIDTH),
+            height: self.height + FRAME_HEADING + FRAME_PADDING,
+        }
+    }
+
+    fn overlap(self, other: Self, separation: f64) -> f64 {
+        let margin = separation / 2.0;
+        let width = (self.right() + margin).min(other.right() + margin)
+            - (self.x - margin).max(other.x - margin);
+        let height = (self.bottom() + margin).min(other.bottom() + margin)
+            - (self.y - margin).max(other.y - margin);
+        width.max(0.0) * height.max(0.0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame<'a> {
+    pub id: FrameId<'a>,
+    pub parent: Option<FrameId<'a>>,
+    pub rect: Rect,
+}
+
+struct TopFrames<'a> {
+    outer: Frame<'a>,
+    children: Vec<Frame<'a>>,
+}
+
+fn member_frame<'a>(
+    member: &Member,
+    parent: Option<FrameId<'a>>,
+    positions: &Positions,
+) -> Option<Frame<'a>> {
+    let points = member
+        .panes
+        .iter()
+        .filter_map(|pane| positions.get(pane).copied())
+        .filter(|point| point.is_bounded());
+    let rect = Rect::union(points.map(Point::rect))?.padded_frame();
+    Some(Frame {
+        id: FrameId::Workspace(member.workspace_id),
+        parent,
+        rect,
+    })
+}
+
+fn top_frames<'a>(top: &'a Top, positions: &Positions) -> Option<TopFrames<'a>> {
+    match top {
+        Top::Workspace(member) => Some(TopFrames {
+            outer: member_frame(member, None, positions)?,
+            children: Vec::new(),
+        }),
+        Top::Worktree { key, members } => {
+            let id = FrameId::Worktree(key);
+            let children: Vec<_> = members
+                .iter()
+                .filter_map(|member| member_frame(member, Some(id), positions))
+                .collect();
+            let rect = Rect::union(children.iter().map(|frame| frame.rect))?.padded_frame();
+            Some(TopFrames {
+                outer: Frame {
+                    id,
+                    parent: None,
+                    rect,
+                },
+                children,
+            })
+        }
+    }
+}
+
+/// Return positioned frames in display order, with each worktree before its children.
+pub fn frames<'a>(topology: &'a [Top], positions: &Positions) -> Vec<Frame<'a>> {
+    topology
+        .iter()
+        .filter_map(|top| top_frames(top, positions))
+        .flat_map(|frames| std::iter::once(frames.outer).chain(frames.children))
+        .collect()
+}
+
+type Pair<'a> = (FrameId<'a>, FrameId<'a>);
+
+fn record_overlap<'a>(
+    areas: &mut BTreeMap<Pair<'a>, f64>,
+    first: Frame<'a>,
+    second: Frame<'a>,
+    separation: f64,
+) {
+    let area = first.rect.overlap(second.rect, separation);
+    if area > 0.0 {
+        areas.insert((first.id.min(second.id), first.id.max(second.id)), area);
+    }
+}
+
+fn overlap_areas<'a>(
+    topology: &'a [Top],
+    positions: &Positions,
+    separation: f64,
+) -> BTreeMap<Pair<'a>, f64> {
+    let groups: Vec<_> = topology
+        .iter()
+        .filter_map(|top| top_frames(top, positions))
+        .collect();
+    let mut areas = BTreeMap::new();
+    for (index, group) in groups.iter().enumerate() {
+        for previous in &groups[..index] {
+            record_overlap(&mut areas, previous.outer, group.outer, separation);
+        }
+        for (index, &child) in group.children.iter().enumerate() {
+            for &previous in &group.children[..index] {
+                record_overlap(&mut areas, previous, child, separation);
+            }
+        }
+    }
+    areas
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlapIncrease<'a> {
+    pub first: FrameId<'a>,
+    pub second: FrameId<'a>,
+    pub before: f64,
+    pub after: f64,
+}
+
+/// Report only the frame pairs whose actual intersection grew.
+pub fn overlap_increases<'a>(
+    topology: &'a [Top],
+    before: &Positions,
+    after: &Positions,
+) -> Vec<OverlapIncrease<'a>> {
+    let previous = overlap_areas(topology, before, 0.0);
+    overlap_areas(topology, after, 0.0)
+        .into_iter()
+        .filter_map(|((first, second), after)| {
+            let before = previous.get(&(first, second)).copied().unwrap_or_default();
+            (after > before).then_some(OverlapIncrease {
+                first,
+                second,
+                before,
+                after,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
