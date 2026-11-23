@@ -10,7 +10,7 @@ use super::{
 };
 #[cfg(target_os = "linux")]
 use super::{
-    graph_delivery::GraphDelivery,
+    graph_delivery::{GraphDelivery, LIMIT_EVENT_CAPACITY, LimitEvent},
     graph_history::RunEvent,
     graph_sampling::{self, GraphSampling},
 };
@@ -262,6 +262,8 @@ pub(super) struct State {
     graph_delivery: GraphDelivery,
     #[cfg(target_os = "linux")]
     graph_flight: Option<graph_jobs::Flight>,
+    #[cfg(target_os = "linux")]
+    pub(super) graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
     #[cfg(target_os = "linux")]
     pub(super) operator_publications: Arc<std::sync::Mutex<usize>>,
     #[cfg(target_os = "linux")]
@@ -583,6 +585,8 @@ impl State {
             graph_delivery: GraphDelivery::default(),
             #[cfg(target_os = "linux")]
             graph_flight: None,
+            #[cfg(target_os = "linux")]
+            graph_limits: tokio::sync::broadcast::channel(LIMIT_EVENT_CAPACITY).0,
             #[cfg(target_os = "linux")]
             operator_publications: Arc::default(),
             #[cfg(target_os = "linux")]

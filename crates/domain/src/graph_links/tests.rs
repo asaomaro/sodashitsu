@@ -676,3 +676,52 @@ fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() 
     assert!(short.len() + document.usage_headroom() < MAX_DOCUMENT_BYTES);
     assert_eq!(Document::parse(&short), Err(Error::Limit));
 }
+
+#[test]
+fn a_limit_notice_matches_only_the_current_charged_slot_and_present_endpoints() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[json!({"op":"add","from":id(1),"to":id(2),
+                "rule":trigger("run",None),"limit":2})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let identity = document.view(&terms).triggers().next().unwrap().identity();
+    let (first, _, early) = document
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    assert_eq!(first.limit_for_reservation(early, &terms), None);
+    let (charged, bytes, final_slot) = first
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    let paid = Document::parse(&bytes).unwrap();
+    assert_eq!(paid, charged);
+    assert_eq!(paid.limit_for_reservation(early, &terms), None);
+    assert_eq!(paid.limit_for_reservation(final_slot, &terms), Some(2));
+    assert_eq!(
+        paid.limit_for_reservation(final_slot, &[identity.from].into()),
+        None
+    );
+    for change in [
+        json!({"op":"pause_all","paused":true}),
+        json!({"op":"pause_link","id":identity.id,"paused":true}),
+        json!({"op":"pause_link","id":identity.id,"paused":false}),
+        json!({"op":"remove","id":identity.id}),
+        json!({"op":"edit","id":identity.id,"rule":trigger("run",None),"limit":3}),
+    ] {
+        let (changed, _) = paid.apply(patch(1, &[change]), &terms).unwrap();
+        assert_eq!(changed.limit_for_reservation(final_slot, &terms), None);
+    }
+    let (returned, _) = paid.release_unwritten(final_slot).unwrap().unwrap();
+    assert_eq!(returned.limit_for_reservation(final_slot, &terms), None);
+    let (second, _, replacement) = returned
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    assert_ne!(replacement, final_slot);
+    assert_eq!(second.limit_for_reservation(final_slot, &terms), None);
+    assert_eq!(second.limit_for_reservation(replacement, &terms), Some(2));
+}

@@ -412,6 +412,21 @@ impl Document {
         ))
     }
 
+    /// Check the final charged slot of a delivery against the current saved settings.
+    pub fn limit_for_reservation(
+        &self,
+        reservation: DeliveryReservation,
+        terminals: &HashSet<Uuid>,
+    ) -> Option<u16> {
+        let link = self.links.iter().find(|link| link.id == reservation.link)?;
+        (!self.paused
+            && !link.paused
+            && link.usage.last_slot == Some(reservation.slot)
+            && link.limit_reached()
+            && link.present(terminals))
+        .then_some(link.limit)
+    }
+
     /// Refund only an exactly matching slot after the PTY has confirmed zero
     /// writes. A removed, reset or superseded reservation has no effect.
     pub fn release_unwritten(

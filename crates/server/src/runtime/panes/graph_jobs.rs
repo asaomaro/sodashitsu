@@ -3,7 +3,7 @@ use crate::runtime::{
     agents::{self, ObservationReply},
     panes::{
         GraphEndpoint, GraphWrite, PromptActor,
-        graph_delivery::Intent,
+        graph_delivery::{Intent, LimitEvent},
         graph_history::{Failure, Outcome, preview},
         owner::{GraphMaterial, PromptAuthority, PromptInput},
     },
@@ -480,7 +480,29 @@ impl State {
         self.settle_graph_flight(flight, !unwritten);
     }
 
+    fn publish_graph_limit(&self, flight: &Flight) {
+        let (Some(reservation), Some(document)) = (flight.reservation, self.graph_links.as_ref())
+        else {
+            return;
+        };
+        let terminals = self.slots.keys().copied().collect();
+        let Some(limit) = document.limit_for_reservation(reservation, &terminals) else {
+            return;
+        };
+        let current = &flight.intent.gate;
+        current.while_open(|| {
+            let _ = self.graph_limits.send(LimitEvent {
+                link_id: flight.intent.candidate.link.id,
+                limit,
+                current: current.clone(),
+            });
+        });
+    }
+
     fn settle_graph_flight(&mut self, flight: Flight, may_have_written: bool) {
+        if may_have_written {
+            self.publish_graph_limit(&flight);
+        }
         self.graph_delivery.history.record(
             flight.intent.candidate.link.id,
             flight

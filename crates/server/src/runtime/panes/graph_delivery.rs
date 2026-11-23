@@ -19,6 +19,15 @@ use uuid::Uuid;
 mod authority;
 pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite};
 
+pub(super) const LIMIT_EVENT_CAPACITY: usize = 64;
+
+#[derive(Clone)]
+pub(in crate::runtime) struct LimitEvent {
+    pub(in crate::runtime) link_id: Uuid,
+    pub(in crate::runtime) limit: u16,
+    pub(in crate::runtime) current: Arc<RunSendGate>,
+}
+
 const FRESHNESS: Duration = Duration::from_millis(limits::FRESH_MS);
 const ASSUMED_BUSY: Duration = Duration::from_secs(5);
 

@@ -1,6 +1,6 @@
 # タスク · ローカル連携の自動上限に到達したことを配信する
 
-- [ ] T1。現在の設定と保存済みの最後の枠で上限に達したことを `Document` で照合し、実配送を消費するHubが完全・部分・結果不明の場合に通知を一回伝える。設定を変更・削除した線や返金の枠は伝えない。到達専用の64件broadcastを作り、通常管理資格で受信器を得る。独立点検対象。
+- [x] T1。現在の設定と保存済みの最後の枠で上限に達したことを `Document` で照合し、実配送を消費するHubが完全・部分・結果不明の場合に通知を一回伝える。設定を変更・削除した線や返金の枠は伝えない。到達専用の64件broadcastを作り、通常管理資格で受信器を得る。独立点検対象。
       対象 `crates/{domain/src/graph_links*,server/src/runtime/panes/{graph_jobs.rs,graph_delivery.rs,hub.rs,mod.rs}}`。 [保存と実端末の調査](research.md#a2-現行rustの実端末と回数枠)。既存のDomain試験に枠変更、未達、削除、返金、再開と設定を加える。実行は `cargo test --locked -p sodashitsu-domain graph_links` と `cargo check --locked -p sodashitsu-server --lib`。
       依存: なし
       AC: AC1
