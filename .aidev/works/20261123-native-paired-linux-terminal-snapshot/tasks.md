@@ -8,7 +8,7 @@
       対象: `tools/perf/linux_paired_idle.py`、`tools/perf/linux_rpc_wire.py` / [A1](research.md#a1--固定の条件と既存の採取)
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3: WSL2で固定180試行と接続・画面の確認を行い、未完了も全件保存する。
+- [x] T3: WSL2で固定180試行と接続・画面の確認を行い、未完了も全件保存する。
       対象: 採取ジャーナルと親の性能結果 / [A1](research.md#a1--固定の条件と既存の採取)
       依存: T1, T2
       AC: AC1, AC2, AC3
