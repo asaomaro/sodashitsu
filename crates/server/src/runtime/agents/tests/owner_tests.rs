@@ -1275,6 +1275,31 @@ async fn received_prefix(path: &std::path::Path, prefix: &[u8]) {
     .unwrap();
 }
 
+async fn wait_for_graph_history(live: &Live) -> Vec<serde_json::Value> {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let grant = live.client.grant(&live.f.auth).unwrap();
+            let runs = live.hub.graph_history(grant, None, 10).await.unwrap();
+            if !runs.is_empty() {
+                return runs
+                    .iter()
+                    .map(|run| serde_json::to_value(run.as_ref()).unwrap())
+                    .collect();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn assert_single_graph_failure(runs: &[serde_json::Value], reason: &str) {
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["result"], "failed");
+    assert_eq!(runs[0]["reason"], reason);
+    assert!(runs[0].get("text").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_completion_writes_body_then_enter_once_using_the_final_durable_slot() {
     let live = Live::mode(true, true).await;
@@ -1330,6 +1355,7 @@ async fn graph_completion_stops_before_enter_when_manual_input_wins() {
     received_prefix(&recorded, &expected).await;
     tokio::time::sleep(Duration::from_millis(1250)).await;
     assert_eq!(fs::read(&recorded).unwrap(), expected);
+    assert_single_graph_failure(&wait_for_graph_history(&live).await, "partial");
     let saved = fs::read(live.f.path.join("state/graph-links.json")).unwrap();
     let document = sodashitsu_domain::graph_links::Document::parse(&saved).unwrap();
     let panes = [live.f.pane, to].into();
@@ -1397,6 +1423,7 @@ async fn graph_completion_never_writes_when_its_durable_reservation_cannot_commi
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(fs::read(path).unwrap(), before);
     assert!(fs::read(&recorded).unwrap_or_default().is_empty());
+    assert_single_graph_failure(&wait_for_graph_history(&live).await, "reservation_failed");
     live.finish().await;
 }
 

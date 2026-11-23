@@ -46,6 +46,7 @@ async fn active_terminal_bridge_actor_cannot_read_or_replace_local_graph_setting
         json!({"id":2,"method":"graph_links_update","params":{"base_revision":0,"operations":[
             {"op":"pause_all","paused":true},
         ]}}),
+        json!({"id":3,"method":"graph_history"}),
     ] {
         socket
             .send(Message::Text(request.to_string().into()))

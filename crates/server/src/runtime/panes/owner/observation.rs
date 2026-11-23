@@ -33,6 +33,8 @@ pub(super) struct Activity {
     #[cfg(target_os = "linux")]
     graph_observed:
         std::sync::Mutex<Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>>,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) omit_graph_receipt: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(target_os = "linux")]
@@ -201,6 +203,13 @@ impl PinnedActor {
     }
 }
 impl Observation {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn omit_graph_receipt(&self) -> bool {
+        self.activity
+            .omit_graph_receipt
+            .swap(false, Ordering::AcqRel)
+    }
+
     pub(super) fn new(probe: ObservationProbe, activity: Arc<Activity>) -> Self {
         Self {
             activity,

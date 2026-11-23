@@ -290,10 +290,10 @@ test('independent browser edits merge and overlapping edits and stale deletion r
   }
 });
 
-type GraphMethod = 'graph_links_get' | 'graph_links_update';
+type GraphMethod = 'graph_links_get' | 'graph_links_update' | 'graph_history';
 interface HeldGraphReply {
-  message: { result?: { revision: number } };
-  release: () => void;
+  message: { id: number; result?: { revision?: number; runs?: unknown[] } };
+  release: (result?: unknown) => void;
   close: () => Promise<void>;
 }
 
@@ -309,7 +309,9 @@ async function delayGraphReplies(page: Page) {
     route.onMessage(raw => {
       if (typeof raw === 'string') {
         const frame = JSON.parse(raw);
-        if (frame.method === 'graph_links_get' || frame.method === 'graph_links_update') requests.set(frame.id, frame.method);
+        if (frame.method === 'graph_links_get' || frame.method === 'graph_links_update' || frame.method === 'graph_history') {
+          requests.set(frame.id, frame.method);
+        }
         if (frame.method === 'graph_links_update' && sending) {
           const resolve = sending;
           sending = undefined;
@@ -330,7 +332,7 @@ async function delayGraphReplies(page: Page) {
           accept = undefined;
           resolve({
             message,
-            release: () => route.send(raw),
+            release: result => route.send(result === undefined ? raw : JSON.stringify({ id: message.id, result })),
             close: () => route.close({ code: 1013, reason: 'isolated link edit connection cutoff' }),
           });
           return;
@@ -352,6 +354,92 @@ async function delayGraphReplies(page: Page) {
     },
   };
 }
+
+test('shows current delivery history and fences late line and connection replies', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const sockets: WebSocket[] = [];
+    Object.defineProperty(window, 'historyTestSockets', { value: sockets });
+    const ClientSocket = window.WebSocket;
+    window.WebSocket = class extends ClientSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        sockets.push(this);
+      }
+    };
+  });
+  const wire = frames(page);
+  const delay = await delayGraphReplies(page);
+  await twoPanes(page, soda);
+  await open(page);
+  await addTrigger(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '線の種類', exact: true }).selectOption('approval');
+  await save(page);
+  const trigger = row(page, 'トリガ');
+  const approval = row(page, '承認の代理');
+  await expect(approval).toHaveCount(1);
+  const triggerId = await trigger.getAttribute('data-graph-link');
+  const approvalId = await approval.getAttribute('data-graph-link');
+  const triggerHistory = trigger.getByRole('button', { name: '履歴', exact: true });
+  const approvalHistory = approval.getByRole('button', { name: '履歴', exact: true });
+  const history = panel(page).getByRole('region', { name: '配送履歴', exact: true });
+
+  const request = delay.hold('graph_history');
+  await triggerHistory.click();
+  const oldLine = await request;
+  expect(oldLine.message.result?.runs).toEqual([]);
+  await expect(history.getByRole('status')).toHaveText('配送履歴を読み込み中');
+  const currentRequest = delay.hold('graph_history');
+  await approvalHistory.click();
+  const current = await currentRequest;
+  expect(current.message.result?.runs).toEqual([]);
+  current.release({ runs: [
+    { link_id: approvalId, at_ms: 2000, result: 'failed', reason: 'partial' },
+    { link_id: approvalId, at_ms: 1000, result: 'sent', text: '現在の配送メモ' },
+  ] });
+  await expect(history.getByRole('listitem').first()).toContainText('部分配送');
+  await expect(history.getByRole('listitem').first().locator('pre')).toHaveCount(0);
+  await expect(history.locator('time')).toHaveCount(2);
+  await expect(history.locator('pre')).toHaveText('現在の配送メモ');
+  oldLine.release({ runs: [{ link_id: triggerId, at_ms: 3000, result: 'sent', text: '以前の線の配送メモ' }] });
+  await expect.poll(() => wire.received.some(frame => frame.id === oldLine.message.id)).toBe(true);
+  await expect(history.locator('pre')).toHaveText('現在の配送メモ');
+  await expect(approvalHistory).toHaveAttribute('aria-expanded', 'true');
+
+  const refresh = delay.hold('graph_history');
+  await history.getByRole('button', { name: '履歴を更新', exact: true }).click();
+  const oldConnection = await refresh;
+  await expect(history.getByRole('status')).toHaveText('配送履歴を読み込み中');
+  await page.evaluate(() => {
+    const state = window as Window & {
+      historyTestSockets: WebSocket[];
+      releasePreviousHistory?: (data: string) => void;
+    };
+    const socket = state.historyTestSockets.at(-1)!;
+    const receive = socket.onmessage!;
+    state.releasePreviousHistory = data => receive.call(socket, new MessageEvent('message', { data }));
+  });
+  const physical = delay.sockets();
+  await oldConnection.close();
+  await expect(graph(page)).toHaveCount(0);
+  await expect(opener(page)).toBeEnabled();
+  expect(delay.sockets()).toBeGreaterThan(physical);
+  await open(page);
+  await approvalHistory.click();
+  await expect(history.getByText('配送履歴はありません。')).toBeVisible();
+  await page.evaluate(data => {
+    const state = window as Window & { releasePreviousHistory?: (data: string) => void };
+    state.releasePreviousHistory!(data);
+  }, JSON.stringify({
+    id: oldConnection.message.id,
+    result: { runs: [{ link_id: approvalId, at_ms: 4000, result: 'sent', text: '以前の接続の配送メモ' }] },
+  }));
+  await expect(history.getByText('配送履歴はありません。')).toBeVisible();
+  await expect(history.locator('pre')).toHaveCount(0);
+  await history.getByRole('button', { name: '履歴を閉じる', exact: true }).click();
+  await expect(approvalHistory).toBeFocused();
+});
 
 test('withdraws untransmitted preflight and preserves pending draft until the user decides', async ({ page, soda }) => {
   const wire = frames(page);

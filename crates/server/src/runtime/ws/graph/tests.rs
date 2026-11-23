@@ -164,6 +164,37 @@ async fn graph_read_drops_a_captured_response_on_connection_revocation() {
     fixture.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_history_requires_a_current_authenticated_management_connection() {
+    let fixture = AgentHttpFixture::new().await;
+    assert!(socket(&fixture, false).await.is_err());
+    let (mut socket, lease) = connected(&fixture).await;
+    assert_eq!(
+        request(&mut socket, 1, "graph_history", Some(json!({"limit":0}))).await["error"]["code"],
+        "invalid_request"
+    );
+    let (before_publication, release) = fixture.server.shared.ws_output_test.pause_for(lease);
+    send(&mut socket, json!({"id":2,"method":"graph_history"})).await;
+    timeout(WAIT, before_publication).await.unwrap().unwrap();
+    fixture
+        .server
+        .shared
+        .clients
+        .cancel_connection_for_test(lease);
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = socket.next().await {
+            if let Message::Text(text) = frame {
+                let packet: Value = serde_json::from_str(&text).unwrap();
+                assert_ne!(packet["id"], 2);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    fixture.finish().await;
+}
+
 fn edit(id: u32, revision: u64, operations: Vec<Value>) -> Value {
     json!({"id":id,"method":"graph_links_update","params":{
         "base_revision":revision,"operations":operations,
@@ -219,6 +250,28 @@ async fn other_pane(fixture: &AgentHttpFixture, connection: &mut Socket) -> Uuid
 
 async fn get(socket: &mut Socket, id: u32) -> Value {
     request(socket, id, "graph_links_get", None).await
+}
+
+async fn history(socket: &mut Socket, id: u32, params: Option<Value>) -> Vec<Value> {
+    let response = request(socket, id, "graph_history", params).await;
+    response["result"]["runs"]
+        .as_array()
+        .unwrap_or_else(|| panic!("invalid history response: {response}"))
+        .clone()
+}
+
+async fn recorded_history(socket: &mut Socket, link: &Value) -> Vec<Value> {
+    timeout(WAIT, async {
+        loop {
+            let runs = history(socket, 71, Some(json!({"link_id":link}))).await;
+            if !runs.is_empty() {
+                return runs;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap()
 }
 
 fn supervise(from: Uuid, to: Uuid) -> Value {
@@ -751,8 +804,18 @@ async fn graph_completion_delivers_from_a_management_websocket_configuration() {
     let status = get(&mut socket, 1).await;
     assert_eq!(status["result"]["revision"], 1);
     assert_eq!(status["result"]["links"][0]["paused"], true);
-    drop(socket);
     let link = status["result"]["links"][0]["id"].clone();
+    let runs = recorded_history(&mut socket, &link).await;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["link_id"], link);
+    assert_eq!(runs[0]["result"], "sent");
+    assert_eq!(runs[0]["text"], "WebSocket follow-up");
+    assert!(runs[0]["at_ms"].as_u64().unwrap() > 0);
+    assert_eq!(
+        history(&mut socket, 72, Some(json!({"limit":1}))).await,
+        runs
+    );
+    drop(socket);
     let report = fixture.server.shutdown().await.unwrap();
     assert!(report.complete);
     fixture.server = crate::runtime::Server::start(fixture.config.clone())
@@ -806,6 +869,7 @@ async fn graph_completion_delivers_from_a_management_websocket_configuration() {
         get(&mut socket, 1).await["result"]["links"][0]["paused"],
         true
     );
+    assert!(history(&mut socket, 2, None).await.is_empty());
     graph_web_completion(&fixture, &mut socket, from, new_run, to).await;
     let source = fixture
         .server
@@ -830,6 +894,11 @@ async fn graph_completion_delivers_from_a_management_websocket_configuration() {
     .unwrap();
     tokio::time::sleep(Duration::from_millis(1300)).await;
     assert!(std::fs::read(&recorded).unwrap().is_empty());
+    let limited = recorded_history(&mut socket, &link).await;
+    assert_eq!(limited.len(), 1);
+    assert_eq!(limited[0]["result"], "skipped");
+    assert_eq!(limited[0]["reason"], "limit");
+    assert!(limited[0].get("text").is_none());
     send(
         &mut socket,
         edit(
@@ -842,6 +911,14 @@ async fn graph_completion_delivers_from_a_management_websocket_configuration() {
     assert_eq!(reply(&mut socket, 20).await["result"]["revision"], 2);
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(std::fs::read(&recorded).unwrap().is_empty());
+    fixture
+        .server
+        .shared
+        .panes
+        .graph_owner_for_test(to)
+        .await
+        .unwrap()
+        .omit_next_graph_receipt();
     graph_web_completion(&fixture, &mut socket, from, new_run, to).await;
     timeout(WAIT, async {
         loop {
@@ -855,6 +932,27 @@ async fn graph_completion_delivers_from_a_management_websocket_configuration() {
     })
     .await
     .unwrap();
+    let runs = recorded_history(&mut socket, &link).await;
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs[0]["result"], "failed");
+    assert_eq!(runs[0]["reason"], "write_unknown");
+    assert!(runs[0].get("text").is_none());
+    assert_eq!(&runs[1..], limited.as_slice());
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    assert_eq!(history(&mut socket, 73, None).await, runs);
+    let before_delete = get(&mut socket, 74).await;
+    let revision = before_delete["result"]["revision"].as_u64().unwrap();
+    send(
+        &mut socket,
+        edit(75, revision, vec![json!({"op":"remove","id":link})]),
+    )
+    .await;
+    assert_eq!(reply(&mut socket, 75).await["result"]["links"], json!([]));
+    assert!(
+        history(&mut socket, 76, Some(json!({"link_id":link})))
+            .await
+            .is_empty()
+    );
     drop(socket);
     fixture.finish().await;
 }

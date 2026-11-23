@@ -298,6 +298,12 @@ impl GraphOwnerProbe {
         self.activity.graph_for_test()
     }
 
+    pub fn omit_next_graph_receipt(&self) {
+        self.activity
+            .omit_graph_receipt
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
     pub async fn state(&self) -> Option<sodashitsu_agent_observation::GraphState> {
         let (reply, receive) = oneshot::channel();
         self.control
@@ -1039,6 +1045,16 @@ impl PromptVerification {
                     None
                 };
                 self.pending_screen = false;
+            }
+            #[cfg(test)]
+            if accepted && input.scope.graph_scope().is_some() && observation.omit_graph_receipt() {
+                // Settle the physical write before dropping its confirmation to the Hub.
+                let pending = result.unwrap();
+                tokio::spawn(async move {
+                    let _ = pending.wait().await;
+                    drop(input);
+                });
+                return true;
             }
             input.reply_with(result);
             accepted

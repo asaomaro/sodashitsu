@@ -12,7 +12,7 @@
       対象 `web/src/client.ts`、`WorkspaceSession.vue`、`GraphLinksPanel.vue` と固定画面の履歴。[現在の入口](research.md#a3-現行の利用者入口)
       依存: T2
       AC: AC3, AC4
-- [ ] T4。実WSから配送履歴を取得する。実PTYで本文とEnterを受けた場合は送信済み1件とプレビューを確認する。本文後の手動入力でEnterが止まった場合は部分1件、書込み確認の途絶は結果不明1件、予約保存の拒否は書込みなしで予約失敗1件とし、それぞれプレビューがないことを確認する。停止と削除、再起動、認証拒否を確認する。実Chromiumで同じ接続の線切替と接続の交代後に、保留していた旧応答を解放して現行の表示を確認する。
+- [x] T4。実WSから配送履歴を取得する。実PTYで本文とEnterを受けた場合は送信済み1件とプレビューを確認する。本文後の手動入力でEnterが止まった場合は部分1件、書込み確認の途絶は結果不明1件、予約保存の拒否は書込みなしで予約失敗1件とし、それぞれプレビューがないことを確認する。停止と削除、再起動、認証拒否を確認する。実Chromiumで同じ接続の線切替と接続の交代後に、保留していた旧応答を解放して現行の表示を確認する。
       対象 `runtime/ws/graph/tests`、PTY所有者の試験と `web/e2e` のグラフ管理シナリオ。`cargo test --locked -p sodashitsu-server --lib graph_history` を実行する。配布アセットの更新後、webで `SODA_SERVER_BIN=<固定候補> node node_modules/@playwright/test/cli.js test tests/graph-links.spec.ts` を実行する。[現在の実装](research.md#a2-現行rust)
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC4
