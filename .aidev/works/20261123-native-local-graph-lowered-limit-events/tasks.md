@@ -8,7 +8,7 @@
       対象 `crates/server/src/runtime/panes/{hub,graph_delivery,graph_jobs,mod}.rs` と `runtime/ws/graph/{runs,tests}.rs`。物理結果の保留は試験ビルドだけの `panes/owner.rs` と `panes/owner/observation.rs` のfixtureを使う。[永続化と通常接続](research.md#a3-物理接続と配信後の画面)。`cargo test --locked -p sodashitsu-server --lib runtime::ws::graph::tests` と `cargo test --locked -p sodashitsu-server --lib approval_limit`。物理接続除外と未決枠の扱いを外す負の対照を実行する。
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3。配布Linuxサーバー・Vueと二つのChromiumで、一度配送した同じ線の上限を下げる。実PTYの本文とEnter、保存元は停止表示になり通知はなく、他画面は通知が一件と現在の管理欄になることを観測する。別画面でグラフを閉じた状態でも通知は一件で、追加の設定取得がないことを観測する。既存の自動到達、配送履歴、配送と描画の世代、フォーカスも入った既存の試験を実行する。固定候補を外部作業ツリーで再生成し、別のコンテキストで証跡と製品差分を独立最終レビューする。
+- [x] T3。配布Linuxサーバー・Vueと二つのChromiumで、一度配送した同じ線の上限を下げる。実PTYの本文とEnter、保存元は停止表示になり通知はなく、他画面は通知が一件と現在の管理欄になることを観測する。別画面でグラフを閉じた状態でも通知は一件で、追加の設定取得がないことを観測する。既存の自動到達、配送履歴、配送と描画の世代、フォーカスも入った既存の試験を実行する。固定候補を外部作業ツリーで再生成し、別のコンテキストで証跡と製品差分を独立最終レビューする。
       対象 `web/tests/{graph-links,graph-local}.spec.ts`。[実ブラウザの入口](research.md#a3-物理接続と配信後の画面)。別作業ツリーの固定候補で `pnpm --dir web build` と `git diff --exit-code -- web/dist`、`cargo build --locked --release -p sodashitsu-server --bin soda` を行い、生成した `target/release/soda` を渡す。`SODA_SERVER_BIN=/absolute/path/to/soda pnpm --dir web exec playwright test tests/graph-links.spec.ts tests/graph-local.spec.ts` と外部作業ツリーの `aidev smoke`。
       依存: T2
       AC: AC2, AC3

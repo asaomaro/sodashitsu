@@ -1365,3 +1365,88 @@ test('shows the actual graph limit stop at the same revision and keeps the curre
     base_revision: before.revision, operations: [{ op: 'pause_link', id: link, paused: false }],
   });
 });
+
+test('shows a lowered graph limit only in other current views after an actual delivery', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const terminals = await codexGraphTerminals(soda.directory);
+  const editorWire = frames(page);
+  await login(page, soda);
+  await create(page, soda, terminals.from);
+  const from = await paneId(page);
+  const created = await page.request.post(soda.url + '/api/v1/workspaces', {
+    data: { cwd: soda.project, shell: terminals.to },
+  });
+  expect(created.status()).toBe(201);
+  const to = (await created.json()).pane_id as string;
+  await open(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '元の端末', exact: true }).selectOption(from);
+  await panel(page).getByRole('combobox', { name: '先の端末', exact: true }).selectOption(to);
+  await panel(page).getByLabel('出力を受け渡す', { exact: true }).uncheck();
+  await prompt(page).fill('lower saved cap');
+  await limit(page).fill('3');
+  await save(page);
+  await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+  const link = (await row(page, 'トリガ').getAttribute('data-graph-link'))!;
+
+  const observer = await page.context().newPage();
+  const closed = await page.context().newPage();
+  try {
+    const observerWire = frames(observer), closedWire = frames(closed);
+    await Promise.all([observer.goto(soda.url), closed.goto(soda.url)]);
+    await expect(observer.locator('.connection')).toHaveText('接続済み');
+    await expect(closed.locator('.connection')).toHaveText('接続済み');
+    await open(observer);
+    await expect(edges(observer)).toHaveAttribute('data-graph-paused', 'false');
+    await input(closed).click();
+    await expect(input(closed)).toBeFocused();
+    const registrations = await Promise.all([editorWire, observerWire, closedWire]
+      .map(wire => graphSubscription(wire, 0, 'graph_limit_watch')));
+    expect(new Set(registrations).size).toBe(3);
+
+    await page.waitForTimeout(3200);
+    await writeFile(terminals.phase, 'working');
+    await page.waitForTimeout(1200);
+    await writeFile(terminals.phase, 'idle');
+    await expect.poll(async () => (await readFile(terminals.recorded)).toString('hex'))
+      .toBe(Buffer.from('\x1b[200~lower saved cap\x1b[201~\r').toString('hex'));
+    await row(page, 'トリガ').getByRole('button', { name: '履歴', exact: true }).click();
+    await expect(graphHistoryRegion(page).locator('pre')).toHaveText('lower saved cap');
+    await graphHistoryRegion(page).getByRole('button', { name: '履歴を閉じる', exact: true }).click();
+    await expect(edges(page)).toHaveAttribute('data-graph-paused', 'false');
+
+    await edit(page);
+    await limit(page).fill('1');
+    const beforeEditor = reads(editorWire).length;
+    const beforeObserver = reads(observerWire).length;
+    const beforeClosed = reads(closedWire).length;
+    await save(page);
+
+    const notice = (view: Page) => view.locator('[data-graph-limit-notice]');
+    const caption = '連携の線（' + link.slice(0, 8) + '）が上限の 1 回に達したので止めました。';
+    await Promise.all([
+      expect(notice(observer)).toHaveText([caption]), expect(notice(closed)).toHaveText([caption]),
+      expect(edges(page)).toHaveAttribute('data-graph-paused', 'true'),
+      expect(edges(observer)).toHaveAttribute('data-graph-paused', 'true'),
+    ]);
+    for (const view of [page, observer]) {
+      await expect(row(view, 'トリガ').getByRole('button', { name: '再開', exact: true })).toBeEnabled();
+    }
+    await expect(notice(page)).toHaveCount(0);
+    await expect(graph(closed)).toHaveCount(0);
+    await expect(input(closed)).toBeFocused();
+    expect(reads(editorWire)).toHaveLength(beforeEditor + 1);
+    expect(reads(observerWire)).toHaveLength(beforeObserver + 1);
+    expect(reads(closedWire)).toHaveLength(beforeClosed);
+    const notifications = (wire: ReturnType<typeof frames>) => wire.received.filter(frame => frame.event === 'graph_limit_reached');
+    expect(notifications(editorWire)).toEqual([]);
+    expect(notifications(observerWire)).toEqual([limitEvent(registrations[1]!, link, 1)]);
+    expect(notifications(closedWire)).toEqual([limitEvent(registrations[2]!, link, 1)]);
+
+    await opener(closed).click();
+    await expect(edges(closed)).toHaveAttribute('data-graph-paused', 'true');
+    expect(reads(closedWire)).toHaveLength(beforeClosed + 1);
+  } finally {
+    await Promise.all([observer.close(), closed.close()]);
+  }
+});
