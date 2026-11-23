@@ -94,3 +94,39 @@ ok Linux Wayland multipane clipboard
 $ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
 smoke: pass (exit 0, 9 本)
 ```
+
+## 最後の確認応答と入力の再開
+
+9ペインの操作用の復帰で、選択ペインが先に描かれてから、最後の別ペインの同じpaneId/runId/sequenceの確定応答を管理WSから送った。外側PTYの実出力を止め、稼働中の端末が打鍵を読み取ったことを `FIONREAD` で確かめた。その間は最後の本文、同じ投影のACK、入力要求が出なかった。出力再開後、すべての新しい本文とACKを観測し、後から入力した `RESTORED` だけが選択された実PTYに届いた。
+
+別の一時worktreeで入力を最後の確認応答直後に有効化する対照版を作り、三回とも受信が以下の値になって回帰試験が落ちることを確認した。
+
+```text
+inner PTY bytes with input enabled before ACK: b'AFTER CONFIRM BEFORE DRAW'
+AssertionError
+```
+
+製品ソースと依存が `fd966117` と同じことをGitで照合し、その固定リリース（SHA-256 `1ecb8c91e01d4f418d205ff18cb31cd5da67c81638b43f44363ac2b90bea5a12`）を使った。`1e8c41b2` の外部スモーク9コマンドが通過した。
+
+最後の試験の進行順だけを調整した固定候補 `17023495` でも、最新の実PTYスイートと整形・差分検証が通過した。
+
+```text
+smoke: 20261123-native-tui-tab-reconnect
+$ PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_tab_reconnect.py /tmp/soda-tui-tab-reconnect-pre-r2.6AH7ZeeE/soda
+ok 1 actual read-only panes restored the same runs after the management socket cut
+ok 1 actual interactive panes restored the same runs after the management socket cut
+ok 9 actual read-only panes restored the same runs after the management socket cut
+ok 9 actual interactive panes restored the same runs after the management socket cut
+ok no input or matching ACK passed while the last confirmed frame was physically blocked
+ok 32 actual read-only panes restored the same runs after the management socket cut
+ok 32 actual interactive panes restored the same runs after the management socket cut
+ok a partial UTF-8 character at disconnection left the TTY without replay
+ok quit during recovery restored the original TTY with no replacement subscriptions
+ok timeout during recovery restored the original TTY with no replacement subscriptions
+ok logout during recovery restored the original TTY with no replacement subscriptions
+ok zoom during recovery restored the original TTY with no replacement subscriptions
+ok run during recovery restored the original TTY with no replacement subscriptions
+ok cutting an uncommitted update did not paint, acknowledge or reconnect
+$ /home/asaomaro/.cargo/bin/cargo fmt -- --check && git diff --check HEAD
+smoke: pass (exit 0, 2 本)
+```
