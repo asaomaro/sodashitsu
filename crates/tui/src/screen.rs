@@ -1,5 +1,5 @@
 //! Paint a committed projection into the outer terminal.
-use crate::projection::{Begin, Buffer, Error, Row, Snapshot};
+use crate::projection::{Begin, Buffer, Error, Row, RowKey, Snapshot};
 #[cfg(target_os = "linux")]
 use crate::tab_layout::Area;
 use sodashitsu_terminal::render::{RenderColor, Shape, Style, Underline};
@@ -196,7 +196,7 @@ fn cursor_on_row(cursor: Option<(usize, usize)>, row: usize) -> Option<usize> {
         .map(|(x, _)| x)
 }
 
-fn viewport(buffer: &Buffer, height: usize) -> (usize, &[String]) {
+fn viewport(buffer: &Buffer, height: usize) -> (usize, &[RowKey]) {
     let rows = &buffer.lines[buffer.history..];
     let start = (buffer.cursor.1 + 1).saturating_sub(height).min(rows.len());
     (start, &rows[start..])

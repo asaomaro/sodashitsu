@@ -63,7 +63,7 @@ fn decode<'a, T: Deserialize<'a>>(input: &'a [u8]) -> Result<T, Error> {
 pub(crate) struct Buffer {
     pub(crate) history: usize,
     pub(crate) cursor: (usize, usize),
-    pub(crate) lines: Vec<String>,
+    pub(crate) lines: Vec<RowKey>,
 }
 
 impl Buffer {
@@ -72,7 +72,6 @@ impl Buffer {
             && self.cursor.0 <= cols
             && self.cursor.1 < rows
             && self.lines.len() == self.history + rows
-            && self.lines.iter().all(|key| valid_key(key))
     }
 }
 
@@ -148,8 +147,64 @@ impl Begin {
     }
 }
 
-fn valid_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 64 && !value.chars().any(char::is_control)
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum RowKey {
+    Stamp(u64, u64),
+    Text(Box<str>),
+}
+
+impl RowKey {
+    fn parse(value: &str) -> Option<Self> {
+        if let Some((row, revision)) = value.split_once('.')
+            && let (Some(row), Some(revision)) = (canonical_hex(row), canonical_hex(revision))
+        {
+            return Some(Self::Stamp(row, revision));
+        }
+        (!value.is_empty() && value.len() <= 64 && !value.chars().any(char::is_control))
+            .then(|| Self::Text(value.into()))
+    }
+
+    fn bytes(&self) -> usize {
+        fn hex_digits(value: u64) -> usize {
+            (u64::BITS - value.leading_zeros()).max(1).div_ceil(4) as usize
+        }
+        match self {
+            Self::Stamp(row, revision) => hex_digits(*row) + 1 + hex_digits(*revision),
+            Self::Text(value) => value.len(),
+        }
+    }
+}
+
+fn canonical_hex(value: &str) -> Option<u64> {
+    if value.is_empty() || value.len() > 16 || value.len() > 1 && value.starts_with('0') {
+        return None;
+    }
+    let mut result = 0;
+    for byte in value.bytes() {
+        let digit = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => return None,
+        };
+        result = (result << 4) | u64::from(digit);
+    }
+    Some(result)
+}
+
+impl<'de> Deserialize<'de> for RowKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct KeyVisitor;
+        impl de::Visitor<'_> for KeyVisitor {
+            type Value = RowKey;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a nonempty terminal row key of at most 64 bytes")
+            }
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<RowKey, E> {
+                RowKey::parse(value).ok_or_else(|| E::custom("invalid terminal row key"))
+            }
+        }
+        deserializer.deserialize_str(KeyVisitor)
+    }
 }
 
 fn valid_color(color: RenderColor) -> bool {
@@ -159,7 +214,7 @@ fn valid_color(color: RenderColor) -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Row {
-    key: String,
+    key: RowKey,
     text: String,
     cells: Vec<u16>,
     pub(crate) styles: Vec<StyleSpan>,
@@ -208,7 +263,7 @@ impl Row {
             return Err(Error::Invalid);
         }
         let mut bytes = size_of::<Row>()
-            + self.key.len() * 2
+            + self.key.bytes() * 2
             + self.text.len()
             + self.cells.len() * size_of::<u16>();
         for span in &self.styles {
@@ -300,7 +355,7 @@ struct RetainedRow {
 struct Pending {
     header: Box<Begin>,
     sequence: u64,
-    rows: HashMap<String, RetainedRow>,
+    rows: HashMap<RowKey, RetainedRow>,
     missing_rows: usize,
     wrong_width: bool,
     wire_bytes: usize,
@@ -310,7 +365,7 @@ struct Pending {
 
 pub struct Snapshot {
     pub(crate) header: Box<Begin>,
-    rows: HashMap<String, RetainedRow>,
+    rows: HashMap<RowKey, RetainedRow>,
     sequence: u64,
     finished: bool,
     failed: bool,
@@ -340,7 +395,7 @@ impl Snapshot {
         }
     }
 
-    pub(crate) fn row(&self, key: &str) -> Option<&Row> {
+    pub(crate) fn row(&self, key: &RowKey) -> Option<&Row> {
         self.rows.get(key)?.row.as_deref()
     }
 }
@@ -422,7 +477,7 @@ impl Projection {
             return Err(Error::Invalid);
         }
         let row_count = header.normal.lines.len() + header.alternate.lines.len();
-        let header_bytes = bytes * 2 + row_count * (size_of::<String>() + size_of::<usize>());
+        let header_bytes = bytes * 2 + row_count * (size_of::<RowKey>() + size_of::<usize>());
         let mut pending = Pending {
             header,
             sequence,

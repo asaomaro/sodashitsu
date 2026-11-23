@@ -26,7 +26,7 @@
       対象: `crates/terminal/src/render.rs::RenderCache::{capture,buffer}` / Research A2
       依存: なし
       AC: AC1, AC2
-- [ ] T4: Rustで生成される通常の行キーの割当を除き、その他の受理済み文字列の同一性と上限を保つ。
+- [x] T4: Rustで生成される通常の行キーの割当を除き、その他の受理済み文字列の同一性と上限を保つ。
       対象: `crates/tui/src/projection.rs::Buffer` と行の表、`third_party/alacritty_terminal/src/grid/row.rs::RowStamp::token` / Research A4
       依存: T2
       AC: AC1, AC2

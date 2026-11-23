@@ -166,7 +166,10 @@ fn commits_current_producer_rows_and_reuses_only_referenced_delta_rows() {
     terminal.feed(b"\x1b[2;1H\x1b[38;2;19;43;80mNEXT").unwrap();
     let [begin, mut rows, commit] = capture(&terminal, &mut cache, 2, Some(1));
     let changes = rows["rows"].as_array_mut().unwrap();
-    changes.retain(|row| first.row(row["key"].as_str().unwrap()).is_none());
+    changes.retain(|row| {
+        let key = RowKey::parse(row["key"].as_str().unwrap()).unwrap();
+        first.row(&key).is_none()
+    });
     assert!(!changes.is_empty());
     assert!(changes.len() < 8);
     assert!(send(&mut viewer, &begin).unwrap().is_none());
@@ -216,6 +219,38 @@ fn invalid_reused_width_and_repeated_keys_leave_the_previous_snapshot_available(
 
     send(&mut viewer, &begin).unwrap();
     assert_eq!(send(&mut viewer, &commit).unwrap().unwrap().sequence(), 2);
+}
+
+#[test]
+fn compact_row_keys_preserve_the_exact_spelling_and_support_other_text_keys() {
+    let canonical = RowKey::parse("1.a").unwrap();
+    assert_eq!(canonical, RowKey::Stamp(1, 10));
+    assert_eq!(canonical.bytes(), 3);
+    let full = RowKey::parse("ffffffffffffffff.0").unwrap();
+    assert_eq!(full, RowKey::Stamp(u64::MAX, 0));
+    assert_eq!(full.bytes(), 18);
+    for key in ["01.a", "1.A", "行.基礎", "10000000000000000.0"] {
+        let other = RowKey::parse(key).unwrap();
+        assert_eq!(other, RowKey::Text(key.into()));
+        assert_ne!(other, canonical);
+        assert_eq!(other.bytes(), key.len());
+    }
+    assert!(RowKey::parse("").is_none());
+    assert!(RowKey::parse("prefix\u{9b}suffix").is_none());
+    assert!(RowKey::parse(&"x".repeat(65)).is_none());
+
+    let (terminal, mut cache) = fixture();
+    let [mut begin, mut rows, commit] = capture(&terminal, &mut cache, 1, None);
+    begin["normal"]["lines"][0] = json!("1.a");
+    rows["rows"][0]["key"] = json!("1.a");
+    begin["normal"]["lines"][1] = json!("01.a");
+    rows["rows"][1]["key"] = json!("01.a");
+    let mut viewer = Projection::new(OWNER);
+    send(&mut viewer, &begin).unwrap();
+    send(&mut viewer, &rows).unwrap();
+    let snapshot = send(&mut viewer, &commit).unwrap().unwrap();
+    assert!(snapshot.row(&canonical).is_some());
+    assert!(snapshot.row(&RowKey::parse("01.a").unwrap()).is_some());
 }
 
 #[test]
