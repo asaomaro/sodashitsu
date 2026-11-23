@@ -563,8 +563,21 @@ impl TabConnection {
         self.waiting.as_ref().map_or(0, Waiting::count)
     }
 
-    pub(crate) fn waiting_rows(&self) -> &[LiveNotice] {
-        self.waiting.as_ref().map_or(&[], Waiting::rows)
+    pub(crate) fn visible_waiting_rows(&self) -> Vec<LiveNotice> {
+        self.waiting.as_ref().map_or_else(Vec::new, |waiting| {
+            waiting
+                .rows()
+                .iter()
+                .copied()
+                .filter(|row| waiting.decisions.status(*row) != Some(Status::Resolved))
+                .collect()
+        })
+    }
+
+    pub(crate) fn waiting_editable(&self) -> bool {
+        self.waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.decisions.editable())
     }
 
     pub(crate) fn waiting_label(&self, pane: Uuid) -> Option<&WaitingLabel> {
@@ -895,7 +908,11 @@ impl TabConnection {
                         let labels = waiting::labels(&document, self.selection.scope.workspace);
                         if labels != self.waiting_labels {
                             self.waiting_labels = labels;
-                            if self.waiting_count() > 0 {
+                            if self
+                                .waiting
+                                .as_ref()
+                                .is_some_and(|waiting| !waiting.rows().is_empty())
+                            {
                                 return Ok(TabEvent::WaitingChanged);
                             }
                         }

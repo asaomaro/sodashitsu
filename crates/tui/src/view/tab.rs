@@ -6,7 +6,7 @@ use super::{
 use crate::{
     connection::{
         self, Endpoint, KEEPALIVE_INTERVAL,
-        tab::{Question, Stamp, TabConnection, TabEvent},
+        tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
     input::{Overlay, QuestionKey, WaitingKey, WorkspaceKey},
     interactive::{Interactive, Job, LocalAction},
@@ -19,7 +19,10 @@ use crate::{
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
 };
-use sodashitsu_protocol::{notifications::live::LiveNotice, pane_invocation::Target};
+use sodashitsu_protocol::{
+    notifications::{Status, live::LiveNotice},
+    pane_invocation::Target,
+};
 use std::{
     collections::{HashMap, VecDeque},
     future::{Future, pending},
@@ -674,6 +677,9 @@ impl Viewer<'_> {
                 heading.push_str(" / view");
             }
         }
+        if self.connection.decision_display() == DecisionDisplay::Blocked {
+            heading.push_str(" / decision outcome unknown");
+        }
         if let Some(notice) = self.signals.input.as_ref().and_then(Interactive::notice) {
             heading.push_str(" / ");
             heading.push_str(notice);
@@ -926,7 +932,7 @@ impl Viewer<'_> {
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
-        let mut list = WaitingView::new(self.connection.waiting_rows());
+        let mut list = WaitingView::new(&self.connection.visible_waiting_rows());
         let mut repaint = true;
         let mut heartbeat = overlay_heartbeat();
         loop {
@@ -939,7 +945,15 @@ impl Viewer<'_> {
                 repaint = false;
                 continue;
             }
-            match self.paused_overlay_event(&mut heartbeat).await? {
+            let event = match self.paused_overlay_event(&mut heartbeat).await {
+                Err(Error::Connection(connection::Error::Transport)) => {
+                    self.signals.waiting_key = None;
+                    self.signals.quit_prefix = false;
+                    return self.reconnect().await;
+                }
+                event => event?,
+            };
+            match event {
                 OverlayEvent::Exit(exit) => return Ok(Some(exit)),
                 OverlayEvent::WaitingChanged | OverlayEvent::Redraw => {
                     repaint = true;
@@ -950,12 +964,32 @@ impl Viewer<'_> {
             match self.signals.waiting_key.take() {
                 Some(WaitingKey::Cancel) => return self.resume_paused_tab().await,
                 Some(WaitingKey::Choose(movement)) => {
-                    list.choose(self.connection.waiting_rows(), movement);
+                    list.choose(&self.connection.visible_waiting_rows(), movement);
                     repaint = true;
                 }
+                Some(key @ (WaitingKey::Defer | WaitingKey::Resolve)) => {
+                    if let Some(selected) = list.chosen() {
+                        let status = if key == WaitingKey::Defer {
+                            Status::Deferred
+                        } else {
+                            Status::Resolved
+                        };
+                        match self.connection.decide_waiting(selected, status).await {
+                            Ok(sent) => repaint = sent,
+                            Err(connection::Error::Transport) => return self.reconnect().await,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                }
                 Some(WaitingKey::Confirm) => {
+                    if matches!(
+                        self.connection.decision_display(),
+                        DecisionDisplay::Saving | DecisionDisplay::Unconfirmed
+                    ) {
+                        continue;
+                    }
                     if let Some(selected) = list.chosen().filter(|selected| {
-                        self.connection.waiting_rows().contains(selected)
+                        self.connection.visible_waiting_rows().contains(selected)
                             && self
                                 .connection
                                 .waiting_label(selected.target.pane_id)

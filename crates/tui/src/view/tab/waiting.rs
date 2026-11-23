@@ -1,9 +1,9 @@
 use crate::{
-    connection::tab::TabConnection,
+    connection::tab::{DecisionDisplay, TabConnection},
     input::Scroll,
     screen::{CursorMode, Size, clear_and_heading, position},
 };
-use sodashitsu_protocol::notifications::live::LiveNotice;
+use sodashitsu_protocol::notifications::{Status, live::LiveNotice};
 use unicode_width::UnicodeWidthChar;
 
 pub(super) struct WaitingView {
@@ -55,14 +55,14 @@ impl WaitingView {
         connection: &TabConnection,
         cursor: CursorMode,
     ) -> String {
-        let rows = connection.waiting_rows();
+        let rows = connection.visible_waiting_rows();
         let mut output =
             clear_and_heading(size, &format!("Waiting for input ({})", rows.len()), cursor);
-        let index = self.index(rows);
+        let index = self.index(&rows);
         if index.is_none() {
             self.selected = None;
         }
-        let compact = size.columns < 23;
+        let compact = size.columns < 25;
         let height = if compact { 2 } else { 1 };
         self.visible = if size.columns >= 10 {
             size.rows.saturating_sub(2) / height
@@ -86,23 +86,34 @@ impl WaitingView {
                 " "
             };
             let name = connection.waiting_label(notice.target.pane_id);
+            let deferred = connection.waiting_status(*notice) == Some(Status::Deferred);
             if compact {
                 let row = format!("{mark} {}", &pane[..8]);
                 clip(&mut output, &row, size.columns);
+                position(&mut output, 0, line * height + 2);
                 if let Some(label) = name {
-                    position(&mut output, 0, line * height + 2);
                     let tab = label.tab_id.simple().to_string();
-                    let tab = format!("t {}", &tab[..8]);
+                    let kind = if deferred { 'D' } else { 't' };
+                    let tab = format!("{kind} {}", &tab[..8]);
                     clip(&mut output, &tab, size.columns);
+                } else if deferred {
+                    clip(&mut output, "D", size.columns);
                 }
                 continue;
             }
+            let decision = if deferred && size.columns >= 38 {
+                " deferred"
+            } else if deferred {
+                " D"
+            } else {
+                ""
+            };
             let line = match name {
                 Some(label) if label.visible => {
                     let tab = label.tab_id.simple().to_string();
                     let pane_label = label.pane.as_deref().unwrap_or("");
                     format!(
-                        "{mark} {} tab {} {pane_label} {}",
+                        "{mark} {}{decision} tab {} {pane_label} {}",
                         &pane[..8],
                         &tab[..8],
                         label.tab
@@ -110,19 +121,30 @@ impl WaitingView {
                 }
                 Some(label) => {
                     let tab = label.tab_id.simple().to_string();
-                    format!("{mark} {} tab {} (hidden by zoom)", &pane[..8], &tab[..8])
+                    format!(
+                        "{mark} {}{decision} tab {} (hidden by zoom)",
+                        &pane[..8],
+                        &tab[..8]
+                    )
                 }
-                None => format!("{mark} {}", &pane[..8]),
+                None => format!("{mark} {}{decision}", &pane[..8]),
             };
             clip(&mut output, &line, size.columns);
         }
         if size.rows > 1 {
             position(&mut output, 0, size.rows - 1);
-            clip(
-                &mut output,
-                "Up/Down  Enter opens  Esc closes",
-                size.columns,
-            );
+            let help = match connection.decision_display() {
+                DecisionDisplay::Syncing => "Syncing decisions  Enter opens  Esc closes",
+                DecisionDisplay::Saving => "Saving decision  Esc closes",
+                DecisionDisplay::Failed if connection.waiting_editable() => {
+                    "Save failed  d/r retry  Enter opens  Esc closes"
+                }
+                DecisionDisplay::Failed => "Decision unavailable  Enter opens  Esc closes",
+                DecisionDisplay::Unconfirmed => "Outcome unconfirmed  Esc closes",
+                DecisionDisplay::Blocked => "Outcome unknown  restart TUI to edit",
+                DecisionDisplay::Ready => "d defer r resolve  Enter opens  Esc closes",
+            };
+            clip(&mut output, help, size.columns);
         }
         output
     }

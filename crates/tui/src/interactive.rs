@@ -422,6 +422,20 @@ mod tests {
             input.read(b"\x1b[13u"),
             Some(LocalAction::Waiting(WaitingKey::Confirm))
         ));
+        assert!(input.read(b"\x16\x1b[200~dr\x1b[201~").is_none());
+        assert!(input.read(b"\x1b[100;3u\x1b[114;9u").is_none());
+        assert!(input.take().is_none());
+        assert!(matches!(
+            input.read(b"d"),
+            Some(LocalAction::Waiting(WaitingKey::Defer))
+        ));
+        assert!(matches!(
+            input.read(b"\x1b[114u"),
+            Some(LocalAction::Waiting(WaitingKey::Resolve))
+        ));
+        input.suspend_input();
+        assert!(input.read(b"dr").is_none());
+        assert!(input.take().is_none());
     }
 
     #[test]

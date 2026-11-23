@@ -82,6 +82,8 @@ impl ExtendedKey {
                     | 'n'
                     | 'p'
                     | 'u'
+                    | 'd'
+                    | 'r'
                     | 'z'
                     | 'v'
                     | '-'

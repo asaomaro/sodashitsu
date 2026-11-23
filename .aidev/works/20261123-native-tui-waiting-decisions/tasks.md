@@ -22,7 +22,7 @@ T1で既存の共有判断の型を補う。T2で同じWSで購読し、操作�
       対象: `crates/tui/src/connection/tab.rs` と `connection/tab/waiting.rs` / Research A1–A3
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3: 待機一覧の状態・選択・操作と復元の入力境界を統合する。
+- [x] T3: 待機一覧の状態・選択・操作と復元の入力境界を統合する。
       対象: `crates/tui/src/view/tab.rs::show_waiting`、`view/tab/waiting.rs`、`input.rs` / Research A3
       依存: T2
       AC: AC1, AC2, AC3

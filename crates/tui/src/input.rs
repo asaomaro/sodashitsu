@@ -57,6 +57,8 @@ pub(crate) enum QuestionKey {
 pub(crate) enum WaitingKey {
     Open,
     Choose(Scroll),
+    Defer,
+    Resolve,
     Confirm,
     Cancel,
 }
@@ -391,11 +393,19 @@ fn route_key(
             .map(Action::Question);
     }
     if overlay == Overlay::Waiting {
-        return match (local && eligible).then(|| question_key(key)).flatten()? {
-            QuestionKey::Confirm => Some(Action::Waiting(WaitingKey::Confirm)),
-            QuestionKey::Scroll(movement) => Some(Action::Waiting(WaitingKey::Choose(movement))),
-            _ => None,
+        if !local || !eligible {
+            return None;
+        }
+        let action = match key {
+            b"d" => WaitingKey::Defer,
+            b"r" => WaitingKey::Resolve,
+            _ => match question_key(key)? {
+                QuestionKey::Confirm => WaitingKey::Confirm,
+                QuestionKey::Scroll(movement) => WaitingKey::Choose(movement),
+                _ => return None,
+            },
         };
+        return Some(Action::Waiting(action));
     }
     if overlay == Overlay::Workspace
         && local
