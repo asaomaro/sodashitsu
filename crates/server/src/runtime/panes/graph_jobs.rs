@@ -1,0 +1,532 @@
+use super::{operator_jobs::PublicationRouting, *};
+use crate::runtime::{
+    agents::{self, ObservationReply},
+    panes::{
+        GraphEndpoint, GraphWrite, PromptActor,
+        graph_delivery::Intent,
+        owner::{GraphMaterial, PromptAuthority, PromptInput},
+    },
+};
+use sodashitsu_agent_observation::{Evidence, Kind, Reply as AgentReply, Request};
+use sodashitsu_domain::graph_links::DeliveryReservation;
+use sodashitsu_pty::{InputGate, InputWrite};
+use std::{
+    future::Future,
+    pin::Pin,
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+
+const PREPARE_LIFETIME: Duration = Duration::from_secs(4);
+const GRAPH_BODY_BYTES: usize = 16 * 1024;
+
+type Waiting = Pin<Box<dyn Future<Output = Progress> + Send + Sync>>;
+
+pub(super) struct Flight {
+    intent: Intent,
+    scope: Arc<GraphWrite>,
+    waiting: Waiting,
+    reservation: Option<DeliveryReservation>,
+}
+
+pub(super) enum Progress {
+    Retry,
+    Source(agents::Result<AgentReply>),
+    Material(Result<GraphMaterial>),
+    Destination(GraphMaterial, agents::Result<AgentReply>),
+    Written(InputWrite),
+    Persist(Persistence, PublicationRouting),
+    Cancelled,
+}
+
+pub(super) enum Persistence {
+    Reserve(GraphMaterial, Kind),
+    Refund,
+}
+
+pub(super) async fn completed(flight: &mut Option<Flight>) -> Progress {
+    match flight {
+        Some(flight) => flight.waiting.as_mut().await,
+        None => std::future::pending().await,
+    }
+}
+
+impl State {
+    pub(in crate::runtime::panes) fn with_graph_job_route(
+        mut self,
+        route: mpsc::WeakSender<Job>,
+    ) -> Self {
+        self.graph_job_route = Some(route);
+        self
+    }
+
+    pub(super) async fn drain_graph_publication(
+        &mut self,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+        admitted: usize,
+    ) {
+        for _ in 0..admitted {
+            let Ok(terminal) = live.try_recv() else {
+                break;
+            };
+            self.authenticated_job(terminal).await;
+        }
+    }
+
+    pub(super) fn kick_graph_delivery(&mut self) {
+        if self.graph_flight.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        let Some(intent) = self.graph_delivery.take_ready(now) else {
+            return;
+        };
+        let candidate = intent.candidate;
+        let targets = (|| {
+            let document = self.current().ok()?;
+            let from =
+                self.graph_endpoint(&document, candidate.link.from, candidate.source.run_id)?;
+            let to = self.graph_endpoint(&document, candidate.link.to, candidate.target.run_id)?;
+            GraphWrite::new(
+                self.source.clone(),
+                self.clients.clone(),
+                from,
+                to,
+                candidate,
+                intent.gate.clone(),
+                now + PREPARE_LIFETIME,
+            )
+        })();
+        if let Some(scope) = targets {
+            let waiting = Box::pin(async { Progress::Retry });
+            self.graph_flight = Some(Flight {
+                intent,
+                scope,
+                waiting,
+                reservation: None,
+            });
+        } else {
+            self.graph_delivery.settle(candidate, false, now);
+        }
+    }
+
+    fn graph_endpoint(
+        &self,
+        document: &SessionDocument,
+        pane: Uuid,
+        run: Uuid,
+    ) -> Option<agents::Target> {
+        if !self.graph_owners.contains(&pane) {
+            return None;
+        }
+        let workspace = Self::workspace_for_pane(document, pane).ok()?;
+        let request = Request::new(workspace, pane, run).ok()?;
+        let slot = self.slots.get(&pane).filter(|slot| slot.active_run(run))?;
+        let selected = slot.handle.as_ref()?.graph_selection(request)?;
+        self.agents.bind_graph_observation(selected).ok()
+    }
+
+    pub(super) async fn progress_graph_delivery(
+        &mut self,
+        progress: Progress,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) {
+        let Some(mut flight) = self.graph_flight.take() else {
+            return;
+        };
+        let progress = match progress {
+            Progress::Written(outcome) => {
+                self.finish_or_refund(flight, outcome);
+                return;
+            }
+            Progress::Persist(persistence, routing) => {
+                self.persist_graph_delivery(flight, persistence, routing, live)
+                    .await;
+                return;
+            }
+            Progress::Cancelled => {
+                self.settle_graph_flight(flight, false);
+                return;
+            }
+            other => other,
+        };
+        if flight.scope.with_current(|| ()).is_none() {
+            self.finish_or_refund(flight, InputWrite::Unwritten);
+            return;
+        }
+        let step = match progress {
+            Progress::Retry => self.prepare_graph_source(&flight),
+            Progress::Source(reply) => self.read_graph_material(&flight, reply),
+            Progress::Material(material) => {
+                material.and_then(|material| self.prepare_graph_destination(&flight, material))
+            }
+            Progress::Destination(material, reply) => {
+                match observed_actor(
+                    &flight,
+                    GraphEndpoint::Destination,
+                    flight.intent.to_kind,
+                    reply,
+                ) {
+                    Ok(actor) if actor.evidence() == Evidence::ScreenIdle => {
+                        self.ordered_graph_save(Persistence::Reserve(material, actor.kind()))
+                    }
+                    Ok(_) => Err(Error::Conflict),
+                    Err(error) => Err(error),
+                }
+            }
+            _ => unreachable!(),
+        };
+        match step {
+            Ok(waiting) => {
+                flight.waiting = waiting;
+                self.graph_flight = Some(flight);
+            }
+            Err(Error::Busy) => {
+                flight.waiting = Box::pin(async {
+                    tokio::time::sleep(agents::RUN_INTERVAL).await;
+                    Progress::Retry
+                });
+                self.graph_flight = Some(flight);
+            }
+            Err(_) => self.finish_or_refund(flight, InputWrite::Unwritten),
+        }
+    }
+
+    fn ordered_graph_save(&self, persistence: Persistence) -> Result<Waiting> {
+        let send = self
+            .graph_job_route
+            .as_ref()
+            .and_then(mpsc::WeakSender::upgrade)
+            .ok_or(Error::Closed)?;
+        let receive = enqueue_graph_barrier(&send, &self.operator_publications)?;
+        Ok(Box::pin(async move {
+            match receive.await {
+                Ok(routing) => Progress::Persist(persistence, routing),
+                Err(_) => Progress::Cancelled,
+            }
+        }))
+    }
+
+    async fn persist_graph_delivery(
+        &mut self,
+        mut flight: Flight,
+        persistence: Persistence,
+        mut routing: PublicationRouting,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) {
+        let result = match persistence {
+            Persistence::Reserve(material, kind) => {
+                if flight.scope.with_current(|| ()).is_some() {
+                    self.admit_graph_delivery(&mut flight, material, kind, live)
+                        .await
+                } else {
+                    Err(Error::Conflict)
+                }
+            }
+            Persistence::Refund => {
+                if let Some(reservation) = flight.reservation.take()
+                    && let Some(document) = &self.graph_links
+                    && let Ok(Some((next, bytes))) = document.release_unwritten(reservation)
+                {
+                    let _ = self.commit_graph_delivery_document(next, bytes, live).await;
+                }
+                Ok(None)
+            }
+        };
+        let admitted = routing.release(Some(live), 4);
+        self.drain_graph_publication(live, admitted).await;
+        match result {
+            Ok(Some(waiting)) => {
+                flight.waiting = waiting;
+                self.graph_flight = Some(flight);
+            }
+            Ok(None) | Err(_) => self.finish_or_refund(flight, InputWrite::Unwritten),
+        }
+    }
+
+    fn prepare_graph_source(&self, flight: &Flight) -> Result<Waiting> {
+        let receive = self.graph_input_observation(flight, GraphEndpoint::Source)?;
+        let deadline = flight.scope.deadline();
+        Ok(Box::pin(async move {
+            Progress::Source(wait_for_actor(receive, deadline).await)
+        }))
+    }
+
+    fn read_graph_material(
+        &self,
+        flight: &Flight,
+        reply: agents::Result<AgentReply>,
+    ) -> Result<Waiting> {
+        let kind = flight.intent.from_kind;
+        observed_actor(flight, GraphEndpoint::Source, kind, reply)?;
+        let pane = flight.intent.candidate.link.from;
+        let document = self.graph_links.as_ref().ok_or(Error::Conflict)?;
+        let terminals = self.slots.keys().copied().collect();
+        let view = document.view(&terminals);
+        let lines = view
+            .triggers()
+            .find(|link| link.identity() == flight.intent.candidate.link)
+            .and_then(|link| link.completion_output_lines())
+            .ok_or(Error::Conflict)?;
+        let from = self
+            .slots
+            .get(&pane)
+            .and_then(|slot| slot.handle.as_ref())
+            .ok_or(Error::Conflict)?;
+        let receive = from.request_graph_tail(flight.scope.clone(), lines, kind)?;
+        let deadline = flight.scope.deadline();
+        Ok(Box::pin(async move {
+            let received = tokio::time::timeout_at(deadline.into(), receive)
+                .await
+                .map_err(|_| Error::Busy)
+                .and_then(|result| result.map_err(|_| Error::Closed))
+                .flatten();
+            Progress::Material(received)
+        }))
+    }
+
+    fn prepare_graph_destination(
+        &self,
+        flight: &Flight,
+        material: GraphMaterial,
+    ) -> Result<Waiting> {
+        let receive = self.graph_input_observation(flight, GraphEndpoint::Destination)?;
+        let deadline = flight.scope.deadline();
+        Ok(Box::pin(async move {
+            Progress::Destination(material, wait_for_actor(receive, deadline).await)
+        }))
+    }
+
+    fn graph_input_observation(
+        &self,
+        flight: &Flight,
+        endpoint: GraphEndpoint,
+    ) -> Result<oneshot::Receiver<agents::Result<AgentReply>>> {
+        let request = flight.scope.request(endpoint);
+        let owner = self
+            .slots
+            .get(&request.pane_id())
+            .filter(|slot| slot.active_run(request.run_id()))
+            .and_then(|slot| slot.handle.as_ref())
+            .ok_or(Error::Conflict)?;
+        let admission = self
+            .agents
+            .bind_graph_input(flight.scope.clone(), endpoint)
+            .and_then(|target| self.agents.admit(target))
+            .map_err(observation_error)?;
+        let (reply, receive) = oneshot::channel();
+        owner.observe_agent(agents::Job {
+            admission,
+            reply: ObservationReply::Caller(reply),
+        });
+        Ok(receive)
+    }
+
+    async fn admit_graph_delivery(
+        &mut self,
+        flight: &mut Flight,
+        material: GraphMaterial,
+        kind: Kind,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Option<Waiting>> {
+        let candidate = flight.intent.candidate;
+        let (next, bytes, reservation, text) = {
+            let document = self.graph_links.as_ref().ok_or(Error::Conflict)?;
+            let terminals = self.slots.keys().copied().collect();
+            let view = document.view(&terminals);
+            let link = view
+                .triggers()
+                .find(|link| link.identity() == candidate.link)
+                .filter(|link| link.enables_completion_delivery())
+                .ok_or(Error::Conflict)?;
+            let lines: Vec<&str> = material.lines.iter().map(String::as_str).collect();
+            let text = link
+                .trigger_text(&lines, GRAPH_BODY_BYTES)
+                .map_err(|_| Error::InvalidInput)?;
+            let (next, bytes, reservation) = document
+                .reserve_completion(candidate.link, &terminals)
+                .map_err(|_| Error::Conflict)?;
+            (next, bytes, reservation, text)
+        };
+        self.commit_graph_delivery_document(next, bytes, live)
+            .await?;
+        flight.reservation = Some(reservation);
+        if !flight.scope.commit_reservation(reservation)
+            || flight.scope.write_if_current(|| ()).is_none()
+        {
+            return Ok(None);
+        }
+        let current = Arc::new(InputGate::default());
+        let slot = self
+            .slots
+            .get_mut(&candidate.link.to)
+            .filter(|slot| slot.active_run(candidate.target.run_id))
+            .ok_or(Error::Conflict)?;
+        if slot
+            .active_prompt
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .is_some_and(|input| input.is_current())
+        {
+            return Ok(None);
+        }
+        let owner = slot.handle.as_ref().ok_or(Error::Conflict)?;
+        let (reply, receive) = oneshot::channel();
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(b'\r');
+        let scope = PromptAuthority::graph(material, Arc::from(text));
+        let observed = PromptActor {
+            id: candidate.target.agent_id,
+            kind,
+            context: self.agents.clone(),
+        };
+        let deadline = flight.scope.deadline();
+        slot.active_prompt = Some(Arc::downgrade(&current));
+        owner.input_tracked(PromptInput {
+            scope,
+            current,
+            notice: None,
+            observed: Some(observed),
+            bytes,
+            verify: Box::pin(async { Ok(()) }),
+            deadline,
+            reply,
+        });
+        Ok(Some(Box::pin(async move {
+            let outcome = match receive.await {
+                Ok(Ok(pending)) => pending.wait().await,
+                Ok(Err(_)) => InputWrite::Unwritten,
+                Err(_) => InputWrite::Unknown,
+            };
+            Progress::Written(outcome)
+        })))
+    }
+
+    async fn commit_graph_delivery_document(
+        &mut self,
+        next: graph_links::Document,
+        bytes: Vec<u8>,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        let files = self.files.clone();
+        match self.graph_io(live, files.save_graph_links(bytes)).await {
+            Ok(()) => {
+                self.publish_graph_links(Some(next));
+                Ok(())
+            }
+            Err(error) => {
+                if error == Error::OutcomeUnknown {
+                    self.publish_graph_links(None);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn finish_or_refund(&mut self, mut flight: Flight, outcome: InputWrite) {
+        let unwritten = matches!(outcome, InputWrite::Unwritten | InputWrite::Written(0));
+        if unwritten
+            && flight.reservation.is_some()
+            && self.graph_links.is_some()
+            && let Ok(waiting) = self.ordered_graph_save(Persistence::Refund)
+        {
+            flight.waiting = waiting;
+            self.graph_flight = Some(flight);
+            return;
+        }
+        self.settle_graph_flight(flight, !unwritten);
+    }
+
+    fn settle_graph_flight(&mut self, flight: Flight, may_have_written: bool) {
+        self.graph_delivery
+            .settle(flight.intent.candidate, may_have_written, Instant::now());
+        self.kick_graph_delivery();
+    }
+}
+
+fn enqueue_graph_barrier(
+    send: &mpsc::Sender<Job>,
+    active: &Arc<std::sync::Mutex<usize>>,
+) -> Result<oneshot::Receiver<PublicationRouting>> {
+    let (reply, receive) = oneshot::channel();
+    // The marker follows already admitted ordinary work. New live operations
+    // switch lanes only after its position in the ordinary queue is fixed.
+    PublicationRouting::enqueue(send, active, move |routing| Job::GraphOrdered {
+        routing,
+        reply,
+    })?;
+    Ok(receive)
+}
+
+async fn wait_for_actor(
+    receive: oneshot::Receiver<agents::Result<AgentReply>>,
+    deadline: Instant,
+) -> agents::Result<AgentReply> {
+    tokio::time::timeout_at(deadline.into(), receive)
+        .await
+        .map_err(|_| agents::Failure::Changed)?
+        .map_err(|_| agents::Failure::Cancelled)?
+}
+
+fn observed_actor(
+    flight: &Flight,
+    endpoint: GraphEndpoint,
+    kind: Kind,
+    reply: agents::Result<AgentReply>,
+) -> Result<sodashitsu_agent_observation::Agent> {
+    let agent = reply
+        .map_err(observation_error)?
+        .agent()
+        .ok_or(Error::Conflict)?;
+    if agent.id() != flight.scope.actor(endpoint).agent_id || agent.kind() != kind {
+        return Err(Error::Conflict);
+    }
+    Ok(agent)
+}
+
+fn observation_error(error: agents::Failure) -> Error {
+    match error {
+        agents::Failure::Busy => Error::Busy,
+        agents::Failure::Cancelled => Error::Closed,
+        _ => Error::Conflict,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn graph_storage_barrier_stays_behind_previously_admitted_live_operations() {
+        let active = Arc::new(std::sync::Mutex::new(0));
+        let (ordinary, mut ordered) = mpsc::channel(4);
+        let (live, mut live_jobs) = mpsc::channel(4);
+        let job = |pane| AuthenticatedJob {
+            secret: crate::auth::Secret::from_bytes([7; 32]),
+            operation: Operation::Info(pane),
+            reply: oneshot::channel().0,
+        };
+        let first = Uuid::from_u128(1);
+        let second = Uuid::from_u128(2);
+        assert!(ordinary.try_send(Job::Authenticated(job(first))).is_ok());
+        let admission = enqueue_graph_barrier(&ordinary, &active).unwrap();
+        assert_eq!(*active.lock().unwrap(), 1);
+        let later = job(second);
+        assert!(later.operation.touches_only_live_pane());
+        assert!(live.try_send(later).is_ok());
+
+        let Job::Authenticated(before) = ordered.try_recv().unwrap() else {
+            panic!("queue order")
+        };
+        assert!(matches!(before.operation, Operation::Info(pane) if pane == first));
+        let Job::GraphOrdered { routing, reply } = ordered.try_recv().unwrap() else {
+            panic!("queue marker")
+        };
+        assert!(reply.send(routing).is_ok());
+        let mut admitted = admission.await.unwrap();
+        let concurrent = live_jobs.try_recv().unwrap();
+        assert!(matches!(concurrent.operation, Operation::Info(pane) if pane == second));
+        assert_eq!(admitted.release(Some(&live_jobs), 4), 0);
+        assert_eq!(*active.lock().unwrap(), 0);
+    }
+}

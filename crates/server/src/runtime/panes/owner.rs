@@ -123,14 +123,14 @@ impl PromptAuthority {
     fn check(&self) -> Result<()> {
         match self {
             Self::Operator(scope) => scope.check(),
-            Self::Graph { scope, .. } => scope.with_current(|| ()).ok_or(Error::Conflict),
+            Self::Graph { scope, .. } => scope.write_if_current(|| ()).ok_or(Error::Conflict),
         }
     }
 
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
-            Self::Graph { scope, .. } => scope.with_current(write),
+            Self::Graph { scope, .. } => scope.write_if_current(write),
         }
     }
 }

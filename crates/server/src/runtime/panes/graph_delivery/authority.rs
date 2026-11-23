@@ -4,8 +4,14 @@ use crate::runtime::{
     panes::{GraphSelection, Source},
 };
 use sodashitsu_agent_observation::Request;
-use sodashitsu_domain::graph_links::trigger::{Action, Actor, Candidate, Cause};
-use std::{sync::Arc, time::Instant};
+use sodashitsu_domain::graph_links::{
+    DeliveryReservation,
+    trigger::{Action, Actor, Candidate, Cause},
+};
+use std::{
+    sync::{Arc, OnceLock},
+    time::Instant,
+};
 
 /// The graph-owned lease for an input on the destination.
 pub(in crate::runtime) struct GraphWrite {
@@ -16,6 +22,7 @@ pub(in crate::runtime) struct GraphWrite {
     candidate: Candidate,
     rule: Arc<RunSendGate>,
     deadline: Instant,
+    reserved: OnceLock<DeliveryReservation>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -57,6 +64,7 @@ impl GraphWrite {
             candidate,
             rule,
             deadline,
+            reserved: OnceLock::new(),
         }))
     }
 
@@ -91,6 +99,18 @@ impl GraphWrite {
 
     pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
         self.deadline
+    }
+
+    pub(in crate::runtime::panes) fn commit_reservation(&self, slot: DeliveryReservation) -> bool {
+        self.reserved.set(slot).is_ok()
+    }
+
+    pub(in crate::runtime::panes) fn write_if_current<T>(
+        &self,
+        write: impl FnOnce() -> T,
+    ) -> Option<T> {
+        self.reserved.get()?;
+        self.with_current(write)
     }
 
     pub(in crate::runtime) fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {

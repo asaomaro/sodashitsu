@@ -68,6 +68,8 @@ struct Link {
 struct Usage {
     used: u16,
     last_slot: Option<Uuid>,
+    #[serde(default)]
+    epoch: u64,
 }
 
 impl Usage {
@@ -77,9 +79,10 @@ impl Usage {
 
     // Compact JSON size reserved for the largest possible count and UUID.
     fn additional_bytes(self) -> usize {
-        const FIELD: usize = br#","usage":{"used":,"last_slot":}"#.len();
+        const FIELD: usize = br#","usage":{"used":,"last_slot":,"epoch":}"#.len();
         const SLOT_BYTES: usize = 2 + uuid::fmt::Hyphenated::LENGTH;
-        const MAX_BYTES: usize = FIELD + 3 + SLOT_BYTES;
+        const EPOCH_DIGITS: usize = MAX_REVISION.ilog10() as usize + 1;
+        const MAX_BYTES: usize = FIELD + 3 + SLOT_BYTES + EPOCH_DIGITS;
         if self.is_empty() {
             return MAX_BYTES;
         }
@@ -89,11 +92,13 @@ impl Usage {
         } else {
             4
         };
-        MAX_BYTES - (FIELD + digits + slot)
+        let epoch = self.epoch.max(1).ilog10() as usize + 1;
+        MAX_BYTES - (FIELD + digits + slot + epoch)
     }
 
     fn valid(self) -> bool {
         self.used <= MAX_EXECUTIONS
+            && self.epoch <= MAX_REVISION
             && self
                 .last_slot
                 .is_none_or(|slot| self.used != 0 && !slot.is_nil())
@@ -473,8 +478,14 @@ impl Document {
             Operation::PauseLink { id, paused } => {
                 let position = self.link_index(id)?;
                 let link = &mut self.links[position];
-                if !paused && (link.paused || link.limit_reached()) {
-                    link.usage = Usage::default();
+                if !paused
+                    && (link.paused || link.limit_reached())
+                    && link.rule.kind() == Kind::Trigger
+                {
+                    link.usage = Usage {
+                        epoch: self.revision + 1,
+                        ..Usage::default()
+                    };
                 }
                 link.paused = paused;
             }
@@ -512,6 +523,7 @@ impl Document {
                 || !ids.insert(link.id)
                 || !directions.insert((link.from, link.to, kind))
                 || !link.usage.valid()
+                || link.usage.epoch > self.revision
                 || (kind != Kind::Trigger
                     && (!link.usage.is_empty() || !supervisors.insert((link.from, kind))))
             {

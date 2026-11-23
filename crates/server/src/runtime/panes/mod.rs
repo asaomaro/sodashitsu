@@ -247,6 +247,11 @@ struct ReportRead {
 }
 enum Job {
     #[cfg(target_os = "linux")]
+    GraphOrdered {
+        routing: hub::operator_jobs::PublicationRouting,
+        reply: oneshot::Sender<hub::operator_jobs::PublicationRouting>,
+    },
+    #[cfg(target_os = "linux")]
     GraphLinks {
         grant: ConnectionGrant,
         edit: Option<(sodashitsu_domain::graph_links::Patch, std::time::Instant)>,
@@ -544,12 +549,15 @@ impl Hub {
         #[cfg(target_os = "linux")]
         let state = state
             .with_pane_socket(pane_socket)
-            .with_management_port(management_port);
+            .with_management_port(management_port)
+            .with_graph_job_route(send.downgrade());
         #[cfg(all(test, target_os = "linux"))]
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
         #[cfg(target_os = "linux")]
         let notice_changes = state.notice_changes.clone();
+        #[cfg(target_os = "linux")]
+        let operator_publications = state.operator_publications.clone();
         #[cfg(not(target_os = "linux"))]
         drop(live);
         let future = hub::run(state, receive, live_jobs);
@@ -560,7 +568,7 @@ impl Hub {
             #[cfg(target_os = "linux")]
             live,
             #[cfg(target_os = "linux")]
-            operator_publications: Arc::default(),
+            operator_publications,
             source,
             auth,
             clients,

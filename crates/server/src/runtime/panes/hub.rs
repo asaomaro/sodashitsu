@@ -260,6 +260,12 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_delivery: GraphDelivery,
     #[cfg(target_os = "linux")]
+    graph_flight: Option<graph_jobs::Flight>,
+    #[cfg(target_os = "linux")]
+    pub(super) operator_publications: Arc<std::sync::Mutex<usize>>,
+    #[cfg(target_os = "linux")]
+    graph_job_route: Option<mpsc::WeakSender<Job>>,
+    #[cfg(target_os = "linux")]
     summary_ids: Vec<(
         crate::runtime::agent_summary::record::Key,
         std::sync::Weak<RunSendGate>,
@@ -424,6 +430,7 @@ impl State {
         };
         self.graph_delivery
             .observe(pane, observation, std::time::Instant::now());
+        self.kick_graph_delivery();
     }
 
     #[cfg(target_os = "linux")]
@@ -538,6 +545,12 @@ impl State {
             graph_sampling: GraphSampling::default(),
             #[cfg(target_os = "linux")]
             graph_delivery: GraphDelivery::default(),
+            #[cfg(target_os = "linux")]
+            graph_flight: None,
+            #[cfg(target_os = "linux")]
+            operator_publications: Arc::default(),
+            #[cfg(target_os = "linux")]
+            graph_job_route: None,
             #[cfg(target_os = "linux")]
             summary_ids: Vec::new(),
             #[cfg(target_os = "linux")]
@@ -1282,6 +1295,13 @@ impl State {
     }
     async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
+            #[cfg(target_os = "linux")]
+            Job::GraphOrdered { routing, reply } => {
+                if let Err(mut routing) = reply.send(routing) {
+                    let admitted = routing.release(Some(_live), 4);
+                    self.drain_graph_publication(_live, admitted).await;
+                }
+            }
             #[cfg(all(test, target_os = "linux"))]
             Job::GraphOwnerForTest(pane, reply) => {
                 let probe = self
@@ -1302,12 +1322,7 @@ impl State {
                 // pending. Give the already admitted live queue a bounded turn.
                 let admitted = routing.release(Some(_live), 4);
                 let _ = reply.send(result);
-                for _ in 0..admitted {
-                    let Ok(terminal) = _live.try_recv() else {
-                        break;
-                    };
-                    self.authenticated_job(terminal).await;
-                }
+                self.drain_graph_publication(_live, admitted).await;
             }
             #[cfg(all(test, target_os = "linux"))]
             Job::InternalStop(pane, reply) => {
@@ -2126,7 +2141,11 @@ pub(super) async fn run(
     }
     while state.clients.status() == Status::Running {
         #[cfg(target_os = "linux")]
-        let graph_deadline = state.graph_sampling.deadline(tokio::time::Instant::now());
+        let graph_deadline = if state.graph_flight.is_none() {
+            state.graph_sampling.deadline(tokio::time::Instant::now())
+        } else {
+            None
+        };
         #[cfg(not(target_os = "linux"))]
         let graph_deadline = None;
         #[cfg(target_os = "linux")]
@@ -2137,6 +2156,10 @@ pub(super) async fn run(
         let graph_result = state.graph_sampling.completed();
         #[cfg(not(target_os = "linux"))]
         let graph_result = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let flight = graph_jobs::completed(&mut state.graph_flight);
+        #[cfg(not(target_os = "linux"))]
+        let flight = std::future::pending::<()>();
         tokio::select! {
             biased;
             _ = status.changed() => {}
@@ -2151,9 +2174,18 @@ pub(super) async fn run(
                 #[cfg(not(target_os = "linux"))]
                 let _ = result;
             }
+            progress = flight => {
+                #[cfg(target_os = "linux")]
+                state.progress_graph_delivery(progress, &mut live).await;
+                #[cfg(not(target_os = "linux"))]
+                let _ = progress;
+            }
             _ = wait_for_graph_sample(delivery_deadline), if delivery_deadline.is_some() => {
                 #[cfg(target_os = "linux")]
-                state.graph_delivery.advance(std::time::Instant::now());
+                {
+                    state.graph_delivery.advance(std::time::Instant::now());
+                    state.kick_graph_delivery();
+                }
             }
             _ = wait_for_graph_sample(graph_deadline), if graph_deadline.is_some() => {
                 #[cfg(target_os = "linux")]
@@ -2205,6 +2237,10 @@ mod app_tests;
 #[cfg(target_os = "linux")]
 #[path = "operator_jobs.rs"]
 pub(super) mod operator_jobs;
+
+#[cfg(target_os = "linux")]
+#[path = "graph_jobs.rs"]
+mod graph_jobs;
 
 #[path = "task_jobs.rs"]
 mod task_jobs;

@@ -1,5 +1,5 @@
 //! Current local observations and one decision state for each enabled completion link.
-use crate::runtime::agents::GraphObservation;
+use crate::runtime::{agents::GraphObservation, lifecycle::RunSendGate};
 use sodashitsu_agent_observation::{Kind, State, limits};
 use sodashitsu_domain::graph_links::{
     self,
@@ -10,6 +10,7 @@ use sodashitsu_domain::graph_links::{
 };
 use std::{
     collections::{BTreeMap, HashSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -18,12 +19,14 @@ mod authority;
 pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite};
 
 const FRESHNESS: Duration = Duration::from_millis(limits::FRESH_MS);
+const ASSUMED_BUSY: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(super) struct GraphDelivery {
     observed: BTreeMap<Uuid, GraphObservation>,
     rules: BTreeMap<Uuid, RuleState>,
     by_endpoint: BTreeMap<Uuid, Vec<Uuid>>,
+    busy: BTreeMap<Uuid, AssumedBusy>,
     deadline: Option<Instant>,
 }
 
@@ -31,6 +34,20 @@ struct RuleState {
     link: LinkIdentity,
     trigger: Trigger,
     ready: Option<Candidate>,
+    gate: Arc<RunSendGate>,
+}
+
+struct AssumedBusy {
+    actor: Actor,
+    started: Instant,
+    until: Option<Instant>,
+}
+
+pub(super) struct Intent {
+    pub candidate: Candidate,
+    pub from_kind: Kind,
+    pub to_kind: Kind,
+    pub gate: Arc<RunSendGate>,
 }
 
 impl GraphDelivery {
@@ -42,6 +59,9 @@ impl GraphDelivery {
         now: Instant,
     ) {
         let Some(current) = current else {
+            for rule in self.rules.values() {
+                rule.gate.close();
+            }
             *self = Self::default();
             return;
         };
@@ -57,7 +77,7 @@ impl GraphDelivery {
         let mut by_endpoint = BTreeMap::<Uuid, Vec<Uuid>>::new();
         for link in current
             .triggers()
-            .filter(|link| link.enables_completion_delivery())
+            .filter(|link| link.completion_configured())
         {
             let identity = link.identity();
             let settings = link.settings(link.used_slots());
@@ -69,26 +89,37 @@ impl GraphDelivery {
                 {
                     existing
                 }
-                _ => RuleState {
-                    link: identity,
-                    trigger: Trigger::new(
-                        settings,
-                        now,
-                        self.observed
-                            .get(&identity.from)
-                            .filter(|sample| fresh(sample, now))
-                            .map(source),
-                        self.observed
-                            .get(&identity.to)
-                            .filter(|sample| fresh(sample, now))
-                            .and_then(target),
-                    ),
-                    ready: None,
-                },
+                previous => {
+                    if let Some(previous) = previous {
+                        previous.gate.close();
+                    }
+                    RuleState {
+                        link: identity,
+                        trigger: Trigger::new(
+                            settings,
+                            now,
+                            self.observed
+                                .get(&identity.from)
+                                .filter(|sample| fresh(sample, now))
+                                .map(source),
+                            self.observed
+                                .get(&identity.to)
+                                .filter(|sample| fresh(sample, now))
+                                .and_then(|sample| {
+                                    target(sample, self.busy.contains_key(&identity.to))
+                                }),
+                        ),
+                        ready: None,
+                        gate: Arc::default(),
+                    }
+                }
             };
             let configured = runtime.trigger.configure(settings, now);
             if let Ok(decision) = configured {
                 runtime.decide(decision);
+            }
+            if !link.enables_completion_delivery() {
+                runtime.ready = None;
             }
             by_endpoint
                 .entry(identity.from)
@@ -100,9 +131,14 @@ impl GraphDelivery {
                 .push(identity.id);
             rules.insert(identity.id, runtime);
         }
+        for retired in self.rules.values() {
+            retired.gate.close();
+        }
         self.rules = rules;
         self.by_endpoint = by_endpoint;
         self.observed
+            .retain(|pane, _| self.by_endpoint.contains_key(pane));
+        self.busy
             .retain(|pane, _| self.by_endpoint.contains_key(pane));
         self.update_deadline();
         self.advance(now);
@@ -126,6 +162,16 @@ impl GraphDelivery {
             {
                 return;
             }
+            if self.busy.get(&pane).is_some_and(|busy| {
+                busy.until.is_some()
+                    && (busy.actor != actor(&observation)
+                        || matches!(
+                            observation.state.evidence.state(),
+                            State::Working | State::Blocked
+                        ))
+            }) {
+                self.busy.remove(&pane);
+            }
             self.observed.insert(pane, observation);
             self.feed(pane, Some(observation), now);
         } else if self.observed.remove(&pane).is_some() {
@@ -136,6 +182,51 @@ impl GraphDelivery {
 
     pub(super) fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline.map(Into::into)
+    }
+
+    pub(super) fn take_ready(&mut self, now: Instant) -> Option<Intent> {
+        self.advance(now);
+        let intent = self.rules.values_mut().find_map(|rule| {
+            let candidate = rule.ready.take()?;
+            let from = self.observed.get(&candidate.link.from)?;
+            let to = self.observed.get(&candidate.link.to)?;
+            if actor(from) != candidate.source
+                || target(to, self.busy.contains_key(&candidate.link.to)).is_none_or(|target| {
+                    target.actor != candidate.target || target.state != TargetState::Idle
+                })
+            {
+                return None;
+            }
+            Some(Intent {
+                candidate,
+                from_kind: from.kind,
+                to_kind: to.kind,
+                gate: rule.gate.clone(),
+            })
+        })?;
+        let pane = intent.candidate.link.to;
+        self.busy.insert(
+            pane,
+            AssumedBusy {
+                actor: intent.candidate.target,
+                started: now,
+                until: None,
+            },
+        );
+        self.feed(pane, self.observed.get(&pane).copied(), now);
+        self.update_deadline();
+        Some(intent)
+    }
+
+    pub(super) fn settle(&mut self, candidate: Candidate, may_have_written: bool, now: Instant) {
+        if let Some(busy) = self.busy.get_mut(&candidate.link.to)
+            && busy.actor == candidate.target
+        {
+            let base = if may_have_written { now } else { busy.started };
+            busy.until = Some(base + ASSUMED_BUSY);
+            self.update_deadline();
+            self.advance(now);
+        }
     }
 
     pub(super) fn advance(&mut self, now: Instant) {
@@ -151,6 +242,15 @@ impl GraphDelivery {
         for pane in expired {
             self.observed.remove(&pane);
             self.feed(pane, None, now);
+        }
+        let cooled: Vec<_> = self
+            .busy
+            .iter()
+            .filter_map(|(pane, busy)| busy.until.filter(|until| now >= *until).map(|_| *pane))
+            .collect();
+        for pane in cooled {
+            self.busy.remove(&pane);
+            self.feed(pane, self.observed.get(&pane).copied(), now);
         }
         for runtime in self.rules.values_mut() {
             let decision = runtime.trigger.observe(Event::Tick, now);
@@ -179,7 +279,9 @@ impl GraphDelivery {
                 }
                 Event::Source(state)
             } else {
-                let state = sample.as_ref().and_then(target);
+                let state = sample
+                    .as_ref()
+                    .and_then(|sample| target(sample, self.busy.contains_key(&pane)));
                 if runtime.ready.is_some_and(|ready| {
                     !state.is_some_and(|value| {
                         value.actor == ready.target && value.state == TargetState::Idle
@@ -204,6 +306,7 @@ impl GraphDelivery {
                     .values()
                     .filter_map(|rule| rule.trigger.waiting_deadline()),
             )
+            .chain(self.busy.values().filter_map(|busy| busy.until))
             .min();
     }
 }
@@ -239,16 +342,19 @@ fn source(observation: &GraphObservation) -> Source {
     }
 }
 
-fn target(observation: &GraphObservation) -> Option<Target> {
+fn target(observation: &GraphObservation, busy: bool) -> Option<Target> {
     if !matches!(observation.kind, Kind::Claude | Kind::Codex) {
         return None;
     }
-    let state = match observation.state.evidence.state() {
+    let mut state = match observation.state.evidence.state() {
         State::Unknown => TargetState::Unknown,
         State::Working => TargetState::Working,
         State::Idle => TargetState::Idle,
         State::Blocked => TargetState::Blocked,
     };
+    if busy {
+        state = TargetState::Working;
+    }
     Some(Target {
         actor: actor(observation),
         state,

@@ -47,10 +47,22 @@ impl<'a> TriggerLink<'a> {
     }
 
     pub fn enables_completion_delivery(&self) -> bool {
-        self.is_completion_trigger()
-            && !self.graph_paused
-            && !self.link.paused
-            && !self.link.limit_reached()
+        self.completion_configured() && !self.link.limit_reached()
+    }
+
+    pub fn completion_configured(&self) -> bool {
+        self.is_completion_trigger() && !self.graph_paused && !self.link.paused
+    }
+
+    pub fn completion_output_lines(&self) -> Option<usize> {
+        match &self.link.rule {
+            Rule::Trigger {
+                on: Transition::Done,
+                output_lines,
+                ..
+            } => Some(usize::from(output_lines.unwrap_or(0))),
+            _ => None,
+        }
     }
 
     pub fn same_configuration(&self, previous: &Self) -> bool {
@@ -59,6 +71,7 @@ impl<'a> TriggerLink<'a> {
             && self.link.paused == previous.link.paused
             && self.link.limit == previous.link.limit
             && self.link.rule == previous.link.rule
+            && self.link.usage.epoch == previous.link.usage.epoch
     }
 
     pub fn settings(&self, executed: u64) -> Settings {
