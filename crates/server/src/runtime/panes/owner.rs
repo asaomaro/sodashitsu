@@ -160,6 +160,27 @@ impl BindingRun {
                 .is_some_and(|sender| !sender.is_closed())
     }
 }
+/// Proof issued by the running owner of a selected local pane.
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(in crate::runtime) struct GraphSelection {
+    request: sodashitsu_agent_observation::Request,
+    run: BindingRun,
+    activity: Arc<observation::Activity>,
+    generation: observation::GraphGeneration,
+}
+
+#[cfg(target_os = "linux")]
+impl GraphSelection {
+    pub(in crate::runtime) fn request(&self) -> sodashitsu_agent_observation::Request {
+        self.request
+    }
+
+    pub(in crate::runtime) fn current(&self) -> bool {
+        self.run.is_current() && self.activity.graph_generation() == self.generation
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) struct GraphOwnerProbe {
     pub run: uuid::Uuid,
@@ -214,6 +235,28 @@ impl Handle {
     pub(super) fn watch_graph(&self, enabled: bool) {
         self.activity.watch_graph(enabled);
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn bind_graph_run(&self, pane: uuid::Uuid, run: uuid::Uuid) {
+        self.activity.bind_graph_run(pane, run);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn graph_selection(
+        &self,
+        request: sodashitsu_agent_observation::Request,
+    ) -> Option<GraphSelection> {
+        let generation = self.activity.graph_generation();
+        (generation.enabled()
+            && self.activity.matches_graph_run(request)
+            && self.accepts_invocation())
+        .then(|| GraphSelection {
+            request,
+            run: self.binding_run(),
+            activity: self.activity.clone(),
+            generation,
+        })
+    }
+
     pub(super) fn completion(&self) -> watch::Receiver<Option<Result<ExitReport>>> {
         self.completed.clone()
     }

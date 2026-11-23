@@ -112,6 +112,8 @@ impl Slot {
     }
 
     fn install(&mut self, run: PaneRun, handle: Handle) {
+        #[cfg(target_os = "linux")]
+        handle.bind_graph_run(self.pane.id, run.id);
         self.run_id = Some(run.id);
         self.handle = Some(handle);
         #[cfg(target_os = "linux")]

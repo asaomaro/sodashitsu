@@ -18,6 +18,7 @@ pub(in crate::runtime) struct Resources {
     files: Arc<StateFiles>,
     clients: Arc<Clients>,
     slots: Arc<Semaphore>,
+    graph_slot: Arc<Semaphore>,
     pool: OperationPool,
     rate: Mutex<Window>,
     stopped: AtomicBool,
@@ -34,6 +35,7 @@ pub(in crate::runtime) struct Resources {
 }
 pub(super) struct Lease {
     _permit: OwnedSemaphorePermit,
+    _graph_permit: Option<OwnedSemaphorePermit>,
     resources: Arc<Resources>,
 }
 pub(in crate::runtime) struct Admission {
@@ -46,6 +48,7 @@ impl Resources {
             files,
             clients,
             slots: Arc::new(Semaphore::new(MAX_ACTIVE)),
+            graph_slot: Arc::new(Semaphore::new(1)),
             pool: OperationPool::with_limit(MAX_ACTIVE).map_err(|_| Failure::Internal)?,
             rate: Mutex::new(Window::new()),
             stopped: AtomicBool::new(false),
@@ -64,10 +67,14 @@ impl Resources {
     pub(in crate::runtime) fn stopping(&self) -> bool {
         self.stopped.load(Ordering::Acquire) || self.clients.status() != Status::Running
     }
-    pub(super) fn reserve(self: &Arc<Self>) -> Result<Arc<Lease>> {
+    pub(super) fn reserve(self: &Arc<Self>, graph: bool) -> Result<Arc<Lease>> {
         if self.stopping() {
             return Err(Failure::Cancelled);
         }
+        let graph_permit = graph
+            .then(|| self.graph_slot.clone().try_acquire_owned())
+            .transpose()
+            .map_err(|_| Failure::Busy)?;
         let permit = self
             .slots
             .clone()
@@ -86,6 +93,7 @@ impl Resources {
         }
         Ok(Arc::new(Lease {
             _permit: permit,
+            _graph_permit: graph_permit,
             resources: self.clone(),
         }))
     }
@@ -117,7 +125,7 @@ impl Resources {
         image: sodashitsu_pty::ProcessImage,
         timeout: Duration,
     ) -> Result<Operation<Option<Instant>>> {
-        let lease = self.reserve()?;
+        let lease = self.reserve(false)?;
         let files = self.files.clone();
         #[cfg(test)]
         let before_lookup = self

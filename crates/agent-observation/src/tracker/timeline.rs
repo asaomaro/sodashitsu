@@ -68,11 +68,16 @@ impl Timeline {
     }
 
     pub(super) fn expire(&mut self, now: Instant) {
-        if let Some(current) = &mut self.current
-            && now.saturating_duration_since(current.state.captured_at) >= FRESHNESS
-        {
-            // Keep number and time watermarks if the same actor is observed
-            // later. The phase itself cannot span an expired interval.
+        if self.current.as_ref().is_some_and(|current| {
+            now.saturating_duration_since(current.state.captured_at) >= FRESHNESS
+        }) {
+            self.interrupt();
+        }
+    }
+
+    pub(super) fn interrupt(&mut self) {
+        if let Some(current) = &mut self.current {
+            // Keep number and time watermarks. A phase cannot span a gap.
             current.first_observed = None;
             current.state.evidence = Evidence::None;
             current.state.approval_round = None;

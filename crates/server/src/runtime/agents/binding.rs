@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(target_os = "linux")]
-use crate::runtime::panes::PromptScope;
+use crate::runtime::panes::{GraphSelection, PromptScope};
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -29,6 +29,8 @@ enum TargetAuthority {
     },
     #[cfg(target_os = "linux")]
     Scheduled(Arc<PromptScope>),
+    #[cfg(target_os = "linux")]
+    Graph(GraphSelection),
 }
 
 impl Context {
@@ -127,6 +129,15 @@ impl Context {
         self.bind_with(TargetAuthority::Scheduled(scope), request)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_graph_observation(
+        self: &Arc<Self>,
+        selection: GraphSelection,
+    ) -> Result<Target> {
+        let request = selection.request();
+        self.bind_with(TargetAuthority::Graph(selection), request)
+    }
+
     fn bind_with(self: &Arc<Self>, authority: TargetAuthority, request: Request) -> Result<Target> {
         if let TargetAuthority::Session { caller, held } = &authority {
             self.check(caller, *held)?;
@@ -151,7 +162,7 @@ impl Context {
             return Err(Failure::Unauthorized);
         }
         target.check()?;
-        let lease = self.resources.reserve()?;
+        let lease = self.resources.reserve(target.is_graph_observation())?;
         Ok(Admission::new(target, lease))
     }
 }
@@ -193,6 +204,28 @@ impl Target {
         match &self.authority {
             TargetAuthority::Session { held, .. } => *held,
             TargetAuthority::Scheduled(_) => true,
+            TargetAuthority::Graph(_) => false,
+        }
+    }
+
+    pub(in crate::runtime) fn is_graph_observation(&self) -> bool {
+        match &self.authority {
+            #[cfg(target_os = "linux")]
+            TargetAuthority::Graph(_) => true,
+            _ => false,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_scope_lost(&self) -> bool {
+        self.graph_selection().is_some_and(|scope| !scope.current())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_selection(&self) -> Option<&GraphSelection> {
+        match &self.authority {
+            TargetAuthority::Graph(scope) => Some(scope),
+            _ => None,
         }
     }
 
@@ -222,7 +255,10 @@ impl Target {
         operation: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         #[cfg(target_os = "linux")]
-        if matches!(self.authority, TargetAuthority::Scheduled(_)) {
+        if matches!(
+            self.authority,
+            TargetAuthority::Scheduled(_) | TargetAuthority::Graph(_)
+        ) {
             if self.context.resources.stopping() {
                 return Err(Failure::Cancelled);
             }
@@ -277,6 +313,8 @@ impl Target {
     fn check_authority(&self) -> Result<()> {
         match &self.authority {
             TargetAuthority::Session { caller, held } => self.context.check(caller, *held),
+            #[cfg(target_os = "linux")]
+            TargetAuthority::Graph(scope) => scope.current().then_some(()).ok_or(Failure::Changed),
             #[cfg(target_os = "linux")]
             TargetAuthority::Scheduled(scope) => {
                 // Snapshot checks may already hold Source. The scheduling

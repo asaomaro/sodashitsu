@@ -40,6 +40,26 @@ struct Current {
     kind: Kind,
     expires: Instant,
 }
+/// Candidate produced from a physical observation. The caller may drop it
+/// without mutating the tracker's current process or graph state.
+pub struct PreparedObservation {
+    observation: Observation,
+    process: Option<Current>,
+}
+
+impl PreparedObservation {
+    pub fn observation(&self) -> Observation {
+        self.observation
+    }
+
+    fn missing(status: Status) -> Self {
+        Self {
+            observation: Observation::missing(status),
+            process: None,
+        }
+    }
+}
+
 /// One run, one selected process pin. Construct with the actual run and its owned probe.
 pub struct Tracker {
     run: Uuid,
@@ -84,6 +104,14 @@ impl Tracker {
     /// capture in flight. The original capture time and input deadlines stay intact.
     pub fn track_graph_for_new_capture(&mut self) {
         self.graph.get_or_insert_with(Box::default);
+    }
+
+    /// A failed graph-only capture breaks transition continuity without altering
+    /// the ordinary process identity or input authorization.
+    pub fn interrupt_graph(&mut self) {
+        if let Some(timeline) = &mut self.graph {
+            timeline.interrupt();
+        }
     }
 
     pub fn graph_state(&self, now: Instant) -> Option<GraphState> {
@@ -144,8 +172,31 @@ impl Tracker {
         captured: Instant,
         now: Instant,
     ) -> Result<Observation> {
+        let mut prepared = match self.prepare(run, sample, screen, captured, now) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.invalidate();
+                return Err(error);
+            }
+        };
+        let observation = prepared.observation();
+        self.adopt_process(&mut prepared);
+        if let Some(agent) = observation.agent() {
+            self.adopt_graph(agent, captured);
+        }
+        Ok(observation)
+    }
+
+    /// Compute process evidence without publishing before final owner validation.
+    pub fn prepare(
+        &mut self,
+        run: Uuid,
+        sample: ObservationSample,
+        screen: Option<&Screen>,
+        captured: Instant,
+        now: Instant,
+    ) -> Result<PreparedObservation> {
         if run != self.run || !sample.belongs_to(&self.probe) {
-            self.invalidate();
             return Err(Error::Changed);
         }
         let lifetime = Duration::from_millis(limits::FRESH_MS);
@@ -153,19 +204,16 @@ impl Tracker {
             || sample.captured_at() > now
             || now.saturating_duration_since(captured) >= lifetime
         {
-            self.invalidate();
-            return Ok(Observation::missing(Status::Stale));
+            return Ok(PreparedObservation::missing(Status::Stale));
         }
         self.expire(now);
         let foreground = sample.foreground();
         let (kind, mut process) = match process::select(sample.into_processes()) {
             Selection::Unrecognized => {
-                self.invalidate();
-                return Ok(Observation::missing(Status::Unrecognized));
+                return Ok(PreparedObservation::missing(Status::Unrecognized));
             }
             Selection::Ambiguous => {
-                self.invalidate();
-                return Ok(Observation::missing(Status::Unknown));
+                return Ok(PreparedObservation::missing(Status::Unknown));
             }
             Selection::Selected(kind, process) => (kind, process),
         };
@@ -184,21 +232,43 @@ impl Tracker {
         };
         let evidence = screen.map_or(Evidence::None, |screen| detect(kind, screen));
         let agent = Agent::new(id, kind, evidence)?;
-        self.current = Some(Current {
-            process,
-            image,
-            foreground,
-            id,
-            kind,
-            expires,
-        });
-        if let Some(timeline) = &mut self.graph {
-            timeline.record(run, agent, captured);
-        }
-        Ok(Observation {
-            status: Status::Observed,
-            agent: Some(agent),
+        Ok(PreparedObservation {
+            observation: Observation {
+                status: Status::Observed,
+                agent: Some(agent),
+            },
+            process: Some(Current {
+                process,
+                image,
+                foreground,
+                id,
+                kind,
+                expires,
+            }),
         })
+    }
+
+    /// Swap in the validated process. The candidate takes ownership of the old
+    /// process so its resources can be dropped outside the publication guard.
+    pub fn adopt_process(&mut self, prepared: &mut PreparedObservation) {
+        std::mem::swap(&mut self.current, &mut prepared.process);
+        if self.current.is_none()
+            && let Some(timeline) = &mut self.graph
+        {
+            timeline.clear();
+        }
+    }
+
+    /// Commit an accepted observation from the current owner and process.
+    pub fn adopt_graph(&mut self, agent: Agent, captured: Instant) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.id == agent.id())
+            && let Some(timeline) = &mut self.graph
+        {
+            timeline.record(self.run, agent, captured);
+        }
     }
 }
 

@@ -22,7 +22,32 @@ pub(in crate::runtime) enum Failure {
 pub(in crate::runtime) type Result<T> = std::result::Result<T, Failure>;
 pub(in crate::runtime) struct Job {
     pub admission: Admission,
-    pub reply: tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>,
+    pub reply: ObservationReply,
+}
+pub(in crate::runtime) enum ObservationReply {
+    Caller(tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>),
+    #[cfg(target_os = "linux")]
+    Graph,
+}
+impl ObservationReply {
+    pub(in crate::runtime) fn is_closed(&self) -> bool {
+        match self {
+            Self::Caller(reply) => reply.is_closed(),
+            #[cfg(target_os = "linux")]
+            Self::Graph => false,
+        }
+    }
+
+    pub(in crate::runtime) fn send(
+        self,
+        result: Result<sodashitsu_agent_observation::Reply>,
+    ) -> bool {
+        match self {
+            Self::Caller(reply) => reply.send(result).is_ok(),
+            #[cfg(target_os = "linux")]
+            Self::Graph => true,
+        }
+    }
 }
 impl Job {
     pub(in crate::runtime) fn reject(self, error: Failure) {

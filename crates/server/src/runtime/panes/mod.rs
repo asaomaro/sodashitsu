@@ -138,7 +138,7 @@ use super::{
 };
 use crate::auth::{AuthService, Secret};
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use owner::BindingRun;
+pub(in crate::runtime) use owner::{BindingRun, GraphSelection};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
 use std::{path::Path, sync::Arc};
@@ -992,7 +992,10 @@ impl Hub {
         admission.target().check()?;
         let (reply, receive) = oneshot::channel();
         self.send
-            .try_send(Job::Agent(super::agents::Job { admission, reply }))
+            .try_send(Job::Agent(super::agents::Job {
+                admission,
+                reply: super::agents::ObservationReply::Caller(reply),
+            }))
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => Failure::Busy,
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,

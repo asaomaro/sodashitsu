@@ -18,7 +18,7 @@ use std::{
     },
     time::Instant,
 };
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
@@ -28,15 +28,17 @@ pub(super) struct Activity {
     flags: AtomicU8,
     #[cfg(target_os = "linux")]
     graph: AtomicU64,
+    #[cfg(target_os = "linux")]
+    graph_run: std::sync::OnceLock<(Uuid, Uuid)>,
 }
 
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
-struct GraphGeneration(u64);
+pub(super) struct GraphGeneration(u64);
 
 #[cfg(target_os = "linux")]
 impl GraphGeneration {
-    fn enabled(self) -> bool {
+    pub(super) fn enabled(self) -> bool {
         self.0 != u64::MAX && self.0 & 1 != 0
     }
 }
@@ -48,6 +50,17 @@ impl Activity {
 
     pub(super) fn active(&self) -> bool {
         self.flags.load(Ordering::Acquire) & 2 != 0
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn bind_graph_run(&self, pane: Uuid, run: Uuid) {
+        let previous = self.graph_run.set((pane, run));
+        debug_assert!(previous.is_ok());
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn matches_graph_run(&self, request: sodashitsu_agent_observation::Request) -> bool {
+        self.graph_run.get() == Some(&(request.pane_id(), request.run_id()))
     }
 
     #[cfg(target_os = "linux")]
@@ -64,7 +77,7 @@ impl Activity {
     }
 
     #[cfg(target_os = "linux")]
-    fn graph_generation(&self) -> GraphGeneration {
+    pub(super) fn graph_generation(&self) -> GraphGeneration {
         if self.flags.load(Ordering::Acquire) & 1 != 0 {
             GraphGeneration(u64::MAX)
         } else {
@@ -101,7 +114,7 @@ struct Pending {
     waiting: Waiting,
     cancel: Cancellation,
     target: Target,
-    reply: Option<oneshot::Sender<agents::Result<Reply>>>,
+    reply: Option<agents::ObservationReply>,
     screen: Option<Screen>,
     foreground: ForegroundStamp,
     revision: u64,
@@ -208,6 +221,15 @@ impl Observation {
         (generation == self.activity.graph_generation()).then_some(state)
     }
 
+    #[cfg(target_os = "linux")]
+    fn abandon_graph_observation(&mut self, scope_lost: bool) {
+        if scope_lost {
+            self.retire_graph_generation();
+        } else if let Some(tracker) = &mut self.tracker {
+            tracker.interrupt_graph();
+        }
+    }
+
     fn clear(&mut self) {
         if let Some(tracker) = &mut self.tracker {
             tracker.invalidate();
@@ -223,21 +245,36 @@ impl Observation {
             job.reject(Failure::Cancelled);
             return;
         }
+        let target = job.admission.target();
+        let graph = target.is_graph_observation();
+        #[cfg(target_os = "linux")]
+        if let Some(selection) = target.graph_selection()
+            && !Arc::ptr_eq(&self.activity, &selection.activity)
+        {
+            job.reject(Failure::Changed);
+            return;
+        }
         let result = self.begin(&job.admission, terminal, stop);
         let (active, screen, foreground, captured, observed_at) = match result {
             Ok(Capture::Ready(active, screen, foreground, captured, observed_at)) => {
                 (active, screen, foreground, captured, observed_at)
             }
             Ok(Capture::Unavailable(status)) => {
-                self.clear();
                 let target = job.admission.target();
+                #[cfg(target_os = "linux")]
+                if graph {
+                    self.abandon_graph_observation(target.graph_scope_lost());
+                }
+                if !graph {
+                    self.clear();
+                }
                 let prepared = agents::reply(target.request(), status);
                 let result = target.with_current(|| prepared);
                 let _ = job.reply.send(result);
                 return;
             }
             Err(error) => {
-                if error != Failure::Busy {
+                if !graph && error != Failure::Busy {
                     self.clear();
                 }
                 job.reject(error);
@@ -248,7 +285,13 @@ impl Observation {
         let deadline = captured + agents::IO_TIMEOUT;
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
-                self.clear();
+                #[cfg(target_os = "linux")]
+                if graph {
+                    self.abandon_graph_observation(target.graph_scope_lost());
+                }
+                if !graph {
+                    self.clear();
+                }
                 let _ = job.reply.send(Err(error));
             }
             Ok(work) => {
@@ -358,10 +401,20 @@ impl Observation {
             tracker.expire(now);
         }
         let invalidate = self.pending.as_ref().is_some_and(|p| {
-            stopping || p.reply.as_ref().is_some_and(|r| r.is_closed()) || now >= p.deadline
+            p.reply
+                .as_ref()
+                .is_some_and(|reply| stopping || reply.is_closed() || now >= p.deadline)
         });
         if invalidate {
-            self.clear();
+            let target = &self.pending.as_ref().unwrap().target;
+            let graph = target.is_graph_observation();
+            #[cfg(target_os = "linux")]
+            if graph {
+                self.abandon_graph_observation(target.graph_scope_lost());
+            }
+            if !graph {
+                self.clear();
+            }
             let pending = self.pending.as_mut().unwrap();
             pending.cancel.cancel();
             if let Some(reply) = pending.reply.take() {
@@ -390,10 +443,19 @@ impl Observation {
         let Some(mut pending) = self.pending.take() else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        if pending.target.graph_scope_lost() {
+            self.retire_graph_generation();
+            return;
+        }
+        let graph = pending.target.is_graph_observation();
         let Some(reply) = pending.reply.take() else {
-            self.clear();
+            if !graph {
+                self.clear();
+            }
             return;
         };
+        let mut candidate = None;
         let checked = (|| {
             pending.target.check()?;
             if closing || *stop.borrow() || reply.is_closed() {
@@ -427,8 +489,8 @@ impl Observation {
                         }
                     }
                     let tracker = self.tracker.as_mut().ok_or(Failure::Internal)?;
-                    let value = tracker
-                        .observe(
+                    let prepared = tracker
+                        .prepare(
                             pending.target.request().run_id(),
                             sample,
                             pending.screen.as_ref(),
@@ -436,6 +498,8 @@ impl Observation {
                             Instant::now(),
                         )
                         .map_err(|_| Failure::Changed)?;
+                    let value = prepared.observation();
+                    candidate = Some(prepared);
                     Ok((value.status(), value.agent()))
                 }
                 Read::Unknown => Ok((Status::Unknown, None)),
@@ -444,7 +508,7 @@ impl Observation {
             }
         })();
         // Tracker may drop process pins. Do it outside Source's publication guard.
-        if !matches!(&checked, Ok((Status::Observed, _))) {
+        if !graph && !matches!(&checked, Ok((Status::Observed, _))) {
             self.clear();
         }
         let prepared = checked.and_then(|(status, agent)| {
@@ -464,7 +528,21 @@ impl Observation {
                 )
                 .map_err(|_| Failure::Internal)
             } else {
-                prepared
+                let value = prepared?;
+                #[cfg(target_os = "linux")]
+                let graph_current = pending.graph_generation == self.activity.graph_generation();
+                #[cfg(not(target_os = "linux"))]
+                let graph_current = false;
+                if (!graph || graph_current)
+                    && let Some(prepared) = &mut candidate
+                    && let Some(tracker) = &mut self.tracker
+                {
+                    tracker.adopt_process(prepared);
+                    if graph_current && let Some(agent) = value.agent() {
+                        tracker.adopt_graph(agent, pending.captured);
+                    }
+                }
+                Ok(value)
             }
         });
         // The scalar DTO is adopted under Source's current guard. Wake the receiver only
@@ -474,9 +552,15 @@ impl Observation {
         if pending.graph_generation != self.activity.graph_generation() {
             self.retire_graph_generation();
         }
-        let delivered = reply.send(result).is_ok();
+        let delivered = reply.send(result);
         if !observed || !delivered {
-            self.clear();
+            #[cfg(target_os = "linux")]
+            if graph {
+                self.abandon_graph_observation(pending.target.graph_scope_lost());
+            }
+            if !graph {
+                self.clear();
+            }
         }
     }
     pub(super) async fn drain(&mut self) {
