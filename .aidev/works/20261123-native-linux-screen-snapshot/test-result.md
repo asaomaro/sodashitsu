@@ -10,3 +10,7 @@
 デスクトップアシスタントのRust試験は17件すべて合格した。旧の観測に相当する試験用の差し替えで、取得直前のGDKイベント読取りだけを無効にした。実Xorgの同じ差し替え場面は古いDUMMY1を読み取ってプレビューを出し、失効を期待した試験が終了1で失敗した。
 
 [実GUI、Rust試験、負の対照、実行物SHA-256](evidence/screenshot-validation.tar.gz)
+
+## 独立チェックアウトの起動確認
+
+`6542fa5f` を独立チェックアウトからreleaseビルドし、aidev smokeに登録したXvfb、実RandRの複数モニター、Swayの3入口がすべて通過した。 [固定コミット、ビルド、バイナリSHA-256、起動の出力](evidence/screenshot-smoke.tar.gz)
