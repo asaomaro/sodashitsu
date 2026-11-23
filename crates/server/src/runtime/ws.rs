@@ -174,6 +174,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphLinksUpdate,
     #[cfg(target_os = "linux")]
+    GraphHistory,
+    #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
     AgentConversationSourceWatch,
@@ -1624,7 +1626,7 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::GraphLinksGet | Method::GraphLinksUpdate
+                    Method::GraphLinksGet | Method::GraphLinksUpdate | Method::GraphHistory
                 ) {
                     if request.id == 0 {
                         code = 1008;

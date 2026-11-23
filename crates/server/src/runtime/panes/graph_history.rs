@@ -3,12 +3,14 @@ use serde::Serialize;
 use sodashitsu_domain::graph_links::trigger::Reason;
 use std::{
     collections::{BTreeMap, VecDeque},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
 
 const PER_LINK: usize = 50;
 const PREVIEW_CHARS: usize = 200;
+pub(in crate::runtime) const RESPONSE_LIMIT: usize = 6400;
 
 #[derive(Default)]
 pub(super) struct History {
@@ -18,11 +20,11 @@ pub(super) struct History {
 
 struct Entry {
     sequence: u64,
-    run: Run,
+    run: Arc<Run>,
 }
 
 #[derive(Serialize)]
-struct Run {
+pub(in crate::runtime) struct Run {
     link_id: Uuid,
     at_ms: u64,
     #[serde(flatten)]
@@ -108,16 +110,23 @@ impl History {
         }
         log.push_back(Entry {
             sequence: self.next,
-            run: Run {
+            run: Arc::new(Run {
                 link_id,
                 at_ms,
                 outcome,
-            },
+            }),
         });
         self.next += 1;
     }
 
-    #[cfg(test)]
+    pub(super) fn snapshot(&self, link_id: Option<Uuid>, limit: usize) -> Vec<Arc<Run>> {
+        self.newest(link_id)
+            .into_iter()
+            .take(limit.min(RESPONSE_LIMIT))
+            .map(|entry| Arc::clone(&entry.run))
+            .collect()
+    }
+
     fn newest(&self, link_id: Option<Uuid>) -> Vec<&Entry> {
         let mut entries: Vec<_> = match link_id {
             Some(id) => self.logs.get(&id).into_iter().flatten().collect(),
@@ -187,7 +196,7 @@ mod tests {
         assert!(history.newest(Some(link)).is_empty());
         let rows = history.newest(None);
         assert_eq!(rows.len(), 1);
-        let result = serde_json::to_value(&rows[0].run).unwrap();
+        let result = serde_json::to_value(rows[0].run.as_ref()).unwrap();
         assert_eq!(result["result"], "failed");
         assert_eq!(result["reason"], "partial");
         assert!(result.get("text").is_none());

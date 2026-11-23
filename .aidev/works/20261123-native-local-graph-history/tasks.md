@@ -4,7 +4,7 @@
       対象 `runtime/panes/{hub,graph_jobs,graph_delivery,graph_history}.rs`。履歴の単体試験を `cargo test --locked -p sodashitsu-server --lib graph_history` で実行し、51件目で受付順の最古が消えること、同時刻の新着優先、時計逆行でも保持は受付順・取得は時刻順となること、絵文字が200スカラー目で切れることを確認する。[固定の履歴](research.md#a1-固定のtypescript)
       依存: なし
       AC: AC1, AC2, AC4
-- [ ] T2。管理 WS の履歴取得を実装する。通常 grant と応答の資格確認、現行の線、件数とバイト数の上限、未指定と不正値を検証する。独立点検対象。
+- [x] T2。管理 WS の履歴取得を実装する。通常 grant と応答の資格確認、現行の線、件数とバイト数の上限、未指定と不正値を検証する。独立点検対象。
       対象 `runtime/{ws,ws/graph}.rs` と Hub の既存管理経路。`cargo test --locked -p sodashitsu-server --lib graph_history` で制御文字のエスケープを含む応答を作り、既存のWSバイト上限内で最新の連続した行を返すことを確認する。[現在の入口](research.md#a3-現行の利用者入口)
       依存: T1
       AC: AC2, AC3, AC4

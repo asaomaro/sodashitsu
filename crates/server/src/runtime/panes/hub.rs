@@ -1326,6 +1326,31 @@ impl State {
                 let _ = reply.send(result);
                 self.drain_graph_publication(_live, admitted).await;
             }
+            #[cfg(target_os = "linux")]
+            Job::GraphHistory {
+                grant,
+                link_id,
+                limit,
+                reply,
+            } => {
+                if reply.is_closed() {
+                    return;
+                }
+                let result = (|| {
+                    if !grant.is_normal_for(&self.clients) {
+                        return Err(Error::Unauthorized);
+                    }
+                    grant.check()?;
+                    self.current()?;
+                    if self.graph_links.is_none() {
+                        return Err(Error::Unavailable);
+                    }
+                    let runs = self.graph_delivery.history.snapshot(link_id, limit);
+                    grant.check()?;
+                    Ok(runs)
+                })();
+                let _ = reply.send(result);
+            }
             #[cfg(all(test, target_os = "linux"))]
             Job::InternalStop(pane, reply) => {
                 self.slots

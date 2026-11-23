@@ -3,7 +3,11 @@ use super::{
     ClientLease, Error, Method, Request, STATE_BYTES, Shared, WebSocket, category, encode,
     json_send, publication, wait_writer,
 };
-use crate::runtime::{lifecycle::ConnectionGrant, panes::Operation};
+use crate::runtime::{
+    lifecycle::ConnectionGrant,
+    panes::{Operation, graph_history::RESPONSE_LIMIT},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     future::{Future, pending},
@@ -11,6 +15,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use uuid::Uuid;
 
 const CAPTURE_TIME: Duration = Duration::from_secs(2);
 const UPDATE_TIME: Duration = Duration::from_secs(8);
@@ -31,6 +36,72 @@ pub(super) struct Reply {
     result: Result<Value, Error>,
 }
 
+#[derive(Serialize)]
+struct Success {
+    id: u32,
+    result: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoryRequest {
+    #[serde(default, deserialize_with = "history_link")]
+    link_id: Option<Uuid>,
+    #[serde(default = "history_limit")]
+    limit: usize,
+}
+
+fn history_link<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Option<Uuid>, D::Error> {
+    let id = Uuid::deserialize(decoder)?;
+    if id.is_nil() {
+        return Err(serde::de::Error::custom("invalid link id"));
+    }
+    Ok(Some(id))
+}
+
+const fn history_limit() -> usize {
+    RESPONSE_LIMIT
+}
+
+fn history_params(params: Option<Value>) -> Result<HistoryRequest, Error> {
+    let Some(params) = params else {
+        return Ok(HistoryRequest {
+            link_id: None,
+            limit: RESPONSE_LIMIT,
+        });
+    };
+    if !params.is_object() {
+        return Err(Error::InvalidInput);
+    }
+    let request: HistoryRequest =
+        serde_json::from_value(params).map_err(|_| Error::InvalidInput)?;
+    if !(1..=RESPONSE_LIMIT).contains(&request.limit) {
+        return Err(Error::InvalidInput);
+    }
+    Ok(request)
+}
+
+fn history_result(id: u32, runs: impl IntoIterator<Item = impl Serialize>) -> Result<Value, Error> {
+    const ENVELOPE_BYTES: usize = br#"{"id":,"result":{"runs":[]}}"#.len();
+    let mut used = ENVELOPE_BYTES + id.to_string().len();
+    let mut accepted = Vec::new();
+    for run in runs.into_iter().take(RESPONSE_LIMIT) {
+        let value = serde_json::to_value(run).map_err(|_| Error::Internal)?;
+        let bytes = serde_json::to_vec(&value)
+            .map_err(|_| Error::Internal)?
+            .len();
+        used += bytes + usize::from(!accepted.is_empty());
+        if used > STATE_BYTES {
+            break;
+        }
+        accepted.push(value);
+    }
+    Ok(Value::Object(serde_json::Map::from_iter([(
+        "runs".to_owned(),
+        Value::Array(accepted),
+    )])))
+}
+
 pub(super) fn start(
     request: Request,
     occupied: bool,
@@ -46,6 +117,21 @@ pub(super) fn start(
     }
     let grant = lease.grant(&shared.auth).map_err(|error| (id, error))?;
     let started = Instant::now();
+    if matches!(request.method, Method::GraphHistory) {
+        let filter = history_params(request.params).map_err(|error| (id, error))?;
+        let panes = shared.panes.clone();
+        let authority = grant.clone();
+        let query = Box::pin(async move {
+            let runs = tokio::time::timeout_at(
+                (started + CAPTURE_TIME).into(),
+                panes.graph_history(authority, filter.link_id, filter.limit),
+            )
+            .await
+            .unwrap_or(Err(Error::Unavailable))?;
+            history_result(id, runs.iter().map(Arc::as_ref))
+        });
+        return Ok(Pending { id, grant, query });
+    }
     let (edit, deadline, timeout_error) = match request.method {
         Method::GraphLinksGet if request.params.is_none() => {
             (None, started + CAPTURE_TIME, Error::Unavailable)
@@ -114,7 +200,13 @@ pub(super) async fn deliver(
         Ok(observation) => observation,
         Err(error) => return reject(id, error, socket, shared, lease).await,
     };
-    let encoded = encode(&json!({"id":id,"result":observation}), STATE_BYTES)?;
+    let encoded = encode(
+        &Success {
+            id,
+            result: observation,
+        },
+        STATE_BYTES,
+    )?;
     wait_writer(socket, lease).await?;
     #[cfg(test)]
     shared.ws_output_test.before_write(lease.id());
@@ -143,3 +235,85 @@ pub(super) async fn reject(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn graph_history_accepts_bounded_filters_and_rejects_invalid_input() {
+        let id = Uuid::from_u128(1);
+        for params in [None, Some(json!({}))] {
+            let filter = history_params(params).unwrap();
+            assert_eq!((filter.link_id, filter.limit), (None, RESPONSE_LIMIT));
+        }
+        let filter = history_params(Some(json!({ "link_id": id, "limit": 17 }))).unwrap();
+        assert_eq!((filter.link_id, filter.limit), (Some(id), 17));
+        for params in [
+            json!([]),
+            json!({"unknown": true}),
+            json!({"limit": 0}),
+            json!({"limit": RESPONSE_LIMIT + 1}),
+            json!({"limit": 1.5}),
+            json!({"limit": null}),
+            json!({"link_id": null}),
+            json!({"link_id": "not-a-uuid"}),
+            json!({"link_id": Uuid::nil()}),
+        ] {
+            assert!(matches!(
+                history_params(Some(params)),
+                Err(Error::InvalidInput)
+            ));
+        }
+    }
+
+    #[test]
+    fn graph_history_returns_the_newest_prefix_that_fits_exact_wire_bytes() {
+        let id = 987_654_321;
+        let link_id = Uuid::from_u128(1);
+        let escaped = "\u{1}".repeat(200);
+        let row = |index| {
+            json!({
+                "link_id": link_id,
+                "at_ms": RESPONSE_LIMIT - index,
+                "result": "sent",
+                "text": &escaped,
+            })
+        };
+        let result = history_result(id, (0..RESPONSE_LIMIT).map(row)).unwrap();
+        let count = result["runs"].as_array().unwrap().len();
+        assert!((1..RESPONSE_LIMIT).contains(&count));
+        assert_eq!(result["runs"][0], row(0));
+        assert_eq!(result["runs"][count - 1], row(count - 1));
+        assert!(
+            encode(
+                &Success {
+                    id,
+                    result: result.clone()
+                },
+                STATE_BYTES
+            )
+            .is_ok()
+        );
+        let mut too_large = result;
+        too_large["runs"].as_array_mut().unwrap().push(row(count));
+        assert!(
+            encode(
+                &Success {
+                    id,
+                    result: too_large
+                },
+                STATE_BYTES
+            )
+            .is_err()
+        );
+
+        let compact = history_result(
+            id,
+            (0..=RESPONSE_LIMIT)
+                .map(|at_ms| json!({ "link_id": link_id, "at_ms": at_ms, "result": "waiting" })),
+        )
+        .unwrap();
+        assert_eq!(compact["runs"].as_array().unwrap().len(), RESPONSE_LIMIT);
+    }
+}

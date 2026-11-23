@@ -9,7 +9,7 @@ mod graph_delivery;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use graph_delivery::{GraphEndpoint, GraphWrite};
 #[cfg(target_os = "linux")]
-mod graph_history;
+pub(in crate::runtime) mod graph_history;
 #[cfg(target_os = "linux")]
 mod graph_sampling;
 mod hub;
@@ -259,6 +259,13 @@ enum Job {
         edit: Option<(sodashitsu_domain::graph_links::Patch, std::time::Instant)>,
         routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<Result<serde_json::Value>>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphHistory {
+        grant: ConnectionGrant,
+        link_id: Option<Uuid>,
+        limit: usize,
+        reply: oneshot::Sender<Result<Vec<Arc<graph_history::Run>>>>,
     },
     #[cfg(all(test, target_os = "linux"))]
     GraphOwnerForTest(Uuid, oneshot::Sender<Option<owner::GraphOwnerProbe>>),
@@ -1184,6 +1191,32 @@ impl Hub {
                 reply,
             },
         )?;
+        receive.await.map_err(|_| Error::Internal)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn graph_history(
+        &self,
+        grant: ConnectionGrant,
+        link_id: Option<Uuid>,
+        limit: usize,
+    ) -> Result<Vec<Arc<graph_history::Run>>> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        grant.check()?;
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphHistory {
+                grant,
+                link_id,
+                limit,
+                reply,
+            })
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => Error::Busy,
+                mpsc::error::TrySendError::Closed(_) => Error::Closed,
+            })?;
         receive.await.map_err(|_| Error::Internal)?
     }
 
