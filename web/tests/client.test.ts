@@ -11,6 +11,7 @@ import { extensionCandidate, extensionRecord, extensionRow } from './extension-f
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
 import { localGraph } from '../src/agent-graph';
+import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
 import { clipboardChunkBytes } from '../src/clipboard-image';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
@@ -144,6 +145,139 @@ it('serializes only settings requests and respects the graph panel that owns eac
   await remote.ready();
   await expect(remote.c.graphLinkSettings(() => true)).rejects.toMatchObject({ code: 'stale_connection' });
   expect(remote.sockets[0]!.sent.some(command => command.method.startsWith('graph_links_'))).toBe(false);
+});
+
+function graphFired(subscription: string, sequence = '0') {
+  return {
+    event: 'graph_fired',
+    subscription_id: subscription,
+    sequence,
+    run: { link_id: P, at_ms: 12, result: 'sent', text: '現在の結果' },
+  };
+}
+
+function holdGraphSubscriptions(socket: FakeSocket): Sent[] {
+  const pending: Sent[] = [], original = socket.handler;
+  socket.handler = command => {
+    if (command.method === 'graph_history_watch' || command.method === 'graph_history_unwatch') pending.push(command);
+    else original(command);
+  };
+  return pending;
+}
+
+it('validates the same row for live graph results and history while keeping the full sequence', () => {
+  const packet = graphFired(R, '18446744073709551615');
+  const run = graphHistory({ runs: [packet.run] }, P)[0];
+  expect(graphRunPacket(packet, 256)).toEqual({
+    kind: 'fired', link: P, subscription: R, sequence: 18446744073709551615n, run,
+  });
+  expect(graphRunPacket(graphFired(R), 256)).toMatchObject({ sequence: 0n });
+  expect(graphRunPacket({ event: 'graph_history_gap', subscription_id: R }, 256)).toEqual({ kind: 'gap', subscription: R });
+  for (const invalid of [
+    { ...packet, sequence: '18446744073709551616' }, { ...packet, sequence: '-1' },
+    { ...packet, sequence: '00' }, { ...packet, sequence: 0 }, { ...packet, extra: true },
+    { ...packet, run: { ...packet.run, at_ms: 8_640_000_000_000_001 } },
+    { ...packet, run: { ...packet.run, text: '🏠'.repeat(201) } },
+    { ...packet, run: { ...packet.run, reason: 'busy' } },
+    { event: 'graph_history_gap', subscription_id: '00000000-0000-0000-0000-000000000000' },
+  ]) expect(() => graphRunPacket(invalid, 256)).toThrow(ProtocolError);
+  expect(() => graphRunPacket(packet, 4097)).toThrow(ProtocolError);
+  expect(graphRunPacket({ event: 'state_changed' }, 256)).toBeNull();
+});
+
+it('unwatches the retired graph ID before opening a replacement and keeps ordinary requests moving', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, pending = holdGraphSubscriptions(socket);
+  const old: GraphRunUpdate[] = [], current: GraphRunUpdate[] = [];
+  const first = f.c.watchGraphRuns(() => true, update => old.push(update));
+  await tick();
+  expect(pending.map(job => job.method)).toEqual(['graph_history_watch']);
+  first();
+  const second = f.c.watchGraphRuns(() => true, update => current.push(update));
+  await f.c.refreshState();
+  expect(pending).toHaveLength(1);
+  socket.reply(pending[0]!.id, { subscription_id: R });
+  socket.frame(graphFired(R, '10'));
+  await tick();
+  expect(pending).toHaveLength(2);
+  expect(pending[1]).toMatchObject({ method: 'graph_history_unwatch', params: { subscription_id: R } });
+  socket.reply(pending[1]!.id, { completed: true });
+  await tick();
+  expect(pending).toHaveLength(3);
+  expect(pending[2]).toMatchObject({ method: 'graph_history_watch' });
+  socket.reply(pending[2]!.id, { subscription_id: T });
+  socket.frame(graphFired(R, '11'));
+  socket.frame(graphFired(T, '9007199254740993'));
+  socket.frame(graphFired(T, '9007199254740993'));
+  socket.frame(graphFired(T, '9007199254740992'));
+  await tick();
+  expect(old).toEqual([]);
+  expect(current).toEqual([{ kind: 'fired', link: P, run: { atMs: 12, result: 'sent', preview: '現在の結果' } }]);
+  second();
+  await tick();
+  expect(pending[3]).toMatchObject({ method: 'graph_history_unwatch', params: { subscription_id: T } });
+  socket.reply(pending[3]!.id, { completed: true });
+});
+
+it('resubscribes after the current gap and ignores the old ID and scoped connections', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, pending = holdGraphSubscriptions(socket);
+  const updates: GraphRunUpdate[] = [];
+  const dispose = f.c.watchGraphRuns(() => true, update => updates.push(update));
+  await tick();
+  socket.reply(pending[0]!.id, { subscription_id: R });
+  socket.frame({ event: 'graph_history_gap', subscription_id: T });
+  socket.frame({ event: 'graph_history_gap', subscription_id: R });
+  socket.frame(graphFired(R, '4'));
+  await tick();
+  expect(updates).toEqual([{ kind: 'gap' }]);
+  expect(pending.map(job => job.method)).toEqual(['graph_history_watch', 'graph_history_watch']);
+  socket.reply(pending[1]!.id, { subscription_id: T });
+  socket.frame(graphFired(T, '5'));
+  await tick();
+  expect(updates.map(update => update.kind)).toEqual(['gap', 'resynced', 'fired']);
+  dispose();
+  await tick();
+  socket.frame({ id: pending[2]!.id, error: { code: 'not_found' } });
+  await tick();
+  expect(f.c.phase).toBe('ready');
+
+  const remote = fixture(true);
+  await remote.ready();
+  const listener = vi.fn();
+  remote.c.watchGraphRuns(() => true, listener);
+  expect(listener).toHaveBeenCalledExactlyOnceWith({ kind: 'unavailable' });
+  expect(remote.sockets[0]!.sent.some(job => job.method === 'graph_history_watch')).toBe(false);
+});
+
+it.each(['watch', 'unwatch'])('replaces the connection when graph %s was sent and its reply is lost', async method => {
+  vi.useFakeTimers();
+  const f = fixture();
+  await f.ready();
+  const old = f.sockets[0]!, pending = holdGraphSubscriptions(old);
+  const retired = vi.fn(), replacement = vi.fn();
+  const dispose = f.c.watchGraphRuns(() => true, retired);
+  await tick();
+  if (method === 'unwatch') {
+    old.reply(pending[0]!.id, { subscription_id: R });
+    await tick();
+  }
+  dispose();
+  f.c.watchGraphRuns(() => true, replacement);
+  await tick();
+  expect(pending.map(job => job.method)).toEqual(method === 'watch'
+    ? ['graph_history_watch'] : ['graph_history_watch', 'graph_history_unwatch']);
+  await vi.advanceTimersByTimeAsync(5001);
+  await tick();
+  expect(old.closed).toBe(true);
+  expect(f.sockets).toHaveLength(2);
+  expect(pending).toHaveLength(method === 'watch' ? 1 : 2);
+  old.frame(graphFired(R));
+  await tick();
+  expect(retired).not.toHaveBeenCalled();
+  expect(replacement).not.toHaveBeenCalled();
 });
 
 describe('desktop agent terminal target', () => {

@@ -86,7 +86,7 @@ export function uuid(value: unknown): UUID {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(s)) fail();
   return s;
 }
-function sequence(value: unknown): string {
+export function sequence(value: unknown): string {
   const s = text(value, 20);
   if (!/^[1-9][0-9]{0,19}$/.test(s) || BigInt(s) > 18446744073709551615n) fail();
   return s;

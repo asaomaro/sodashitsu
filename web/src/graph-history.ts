@@ -1,9 +1,10 @@
-import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
+import { integer, object, ProtocolError, sequence, text, uuid, type UUID } from './protocol';
 
 const perLink = 50;
 const previewCharacters = 200;
 const previewBytes = 4 * previewCharacters;
 const latestDate = 8_640_000_000_000_000;
+const eventBytes = 4096;
 
 export const graphRunLabels = {
   sent: '送信済み',
@@ -40,33 +41,65 @@ export type GraphRun = { atMs: number } & (
   | { result: 'skipped' | 'failed'; reason: GraphRunReason }
 );
 
+export type GraphRunUpdate =
+  | { kind: 'fired'; link: UUID; run: GraphRun }
+  | { kind: 'gap' | 'resynced' | 'unavailable' };
+
+type GraphRunPacket =
+  | { kind: 'fired'; subscription: UUID; sequence: bigint; link: UUID; run: GraphRun }
+  | { kind: 'gap'; subscription: UUID };
+
+function checkedRun(raw: unknown): { link: UUID; run: GraphRun } {
+  const base = ['link_id', 'at_ms', 'result'];
+  const result = (raw as { result?: GraphRunResult } | null)?.result;
+  const fields = result === 'sent' ? [...base, 'text']
+    : result === 'skipped' || result === 'failed' ? [...base, 'reason'] : base;
+  const row = object(raw, fields);
+  const link = uuid(row.link_id);
+  const atMs = integer(row.at_ms, 0, latestDate);
+  switch (result) {
+    case 'sent': {
+      const preview = text(row.text, previewBytes);
+      if ([...preview].length > previewCharacters) throw new ProtocolError();
+      return { link, run: { result, atMs, preview } };
+    }
+    case 'waiting':
+      return { link, run: { result, atMs } };
+    case 'failed':
+    case 'skipped':
+      if (typeof row.reason !== 'string' || !Object.hasOwn(graphReasonLabels, row.reason)) throw new ProtocolError();
+      return { link, run: { result, atMs, reason: row.reason as GraphRunReason } };
+    default:
+      throw new ProtocolError();
+  }
+}
+
 export function graphHistory(value: unknown, link: UUID): GraphRun[] {
   const { runs } = object(value, ['runs']);
   if (!Array.isArray(runs) || runs.length > perLink) throw new ProtocolError();
   let latest = latestDate;
   return runs.map((raw): GraphRun => {
-    const base = ['link_id', 'at_ms', 'result'];
-    const result = (raw as { result?: GraphRunResult } | undefined | null)?.result;
-    const fields = result === 'sent' ? [...base, 'text']
-      : result === 'skipped' || result === 'failed' ? [...base, 'reason'] : base;
-    const row = object(raw, fields);
-    if (uuid(row.link_id) !== link) throw new ProtocolError();
-    const atMs = integer(row.at_ms, 0, latest);
-    latest = atMs;
-    switch (result) {
-      case 'sent': {
-        const preview = text(row.text, previewBytes);
-        if ([...preview].length > previewCharacters) throw new ProtocolError();
-        return { result, atMs, preview };
-      }
-      case 'waiting':
-        return { result, atMs };
-      case 'failed':
-      case 'skipped':
-        if (typeof row.reason !== 'string' || !Object.hasOwn(graphReasonLabels, row.reason)) throw new ProtocolError();
-        return { result, atMs, reason: row.reason as GraphRunReason };
-      default:
-        throw new ProtocolError();
-    }
+    const parsed = checkedRun(raw);
+    if (parsed.link !== link || parsed.run.atMs > latest) throw new ProtocolError();
+    latest = parsed.run.atMs;
+    return parsed.run;
   });
+}
+
+export function graphRunPacket(value: unknown, wireBytes: number): GraphRunPacket | null {
+  const event = (value as { event?: unknown } | null)?.event;
+  if (event !== 'graph_fired' && event !== 'graph_history_gap') return null;
+  if (wireBytes > eventBytes) throw new ProtocolError();
+  if (event === 'graph_history_gap') {
+    const row = object(value, ['event', 'subscription_id']);
+    return { kind: 'gap', subscription: uuid(row.subscription_id) };
+  }
+  const row = object(value, ['event', 'subscription_id', 'sequence', 'run']);
+  const number = row.sequence === '0' ? 0n : BigInt(sequence(row.sequence));
+  return {
+    kind: 'fired',
+    subscription: uuid(row.subscription_id),
+    sequence: number,
+    ...checkedRun(row.run),
+  };
 }

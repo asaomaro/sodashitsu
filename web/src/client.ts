@@ -41,7 +41,7 @@ import {
 } from './dropped-file';
 import { localGraph, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
-import { graphHistory, type GraphRun } from './graph-history';
+import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -108,6 +108,14 @@ interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
+}
+interface GraphWatch {
+  epoch: number;
+  sameConnection: () => boolean;
+  current: () => boolean;
+  deliver: (update: GraphRunUpdate) => void;
+  subscription: UUID | null;
+  last: bigint | null;
 }
 interface InputJob {
   bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
@@ -200,6 +208,8 @@ export class Client {
   private controls: Promise<unknown> = Promise.resolve();
   private graphLinkRequests: Promise<void> = Promise.resolve();
   private graphLinkRequestCount = 0;
+  private graphWatch: GraphWatch | undefined;
+  private graphWatchQueue: Promise<void> = Promise.resolve();
   private inputs: InputJob[] = [];
   private inputBytes = 0;
   private pumping = false;
@@ -251,6 +261,8 @@ export class Client {
     if (socket) { socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.close(); }
     for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(new OperationError(code)); }
     this.pending.clear(); this.expiredRequests.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
+    this.graphWatch = undefined;
+    this.graphWatchQueue = Promise.resolve();
     for (const [pane, entry] of this.entries) this.release(pane, entry);
     this.reconciliation = null; this.displayPane = null;
     this.discardInput();
@@ -426,6 +438,12 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
+    const graphRun = graphRunPacket(parsed, wireBytes);
+    if (graphRun) {
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      this.receiveGraphRun(graphRun);
+      return;
+    }
     const notification = notificationPacket(parsed, wireBytes);
     if (notification) {
       if (!this.connection || !this.hooks.notifications) throw new ProtocolError();
@@ -593,7 +611,7 @@ export class Client {
       || method === 'notification_update' || method === 'notification_current' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
-      || method === 'graph_history'
+      || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
@@ -1731,6 +1749,81 @@ export class Client {
       value => { result = graphHistory(value, link); }, check, valid);
     check();
     return result;
+  }
+
+  watchGraphRuns(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void {
+    const epoch = this.epoch, connection = this.connection;
+    const sameConnection = () => !this.env.binding && connection !== null && this.connection === connection &&
+      this.epoch === epoch && this.phase === 'ready';
+    if (!sameConnection() || !current()) {
+      deliver({ kind: 'unavailable' });
+      return () => {};
+    }
+    if (this.graphWatch) this.stopGraphWatch(this.graphWatch);
+    const watch: GraphWatch = { epoch, sameConnection, current, deliver, subscription: null, last: null };
+    this.graphWatch = watch;
+    this.queueGraphWatch(() => this.startGraphWatch(watch, false));
+    return () => this.stopGraphWatch(watch);
+  }
+
+  private queueGraphWatch(operation: () => Promise<void>): void {
+    this.graphWatchQueue = this.graphWatchQueue.then(operation).catch(() => {});
+  }
+
+  private currentGraphWatch(watch: GraphWatch): boolean {
+    return this.graphWatch === watch && watch.sameConnection() && watch.current();
+  }
+
+  private async startGraphWatch(watch: GraphWatch, resync: boolean): Promise<void> {
+    if (!this.currentGraphWatch(watch)) return;
+    try {
+      await this.control('graph_history_watch', undefined, result => {
+        watch.subscription = uuid(object(result, ['subscription_id']).subscription_id);
+        watch.last = null;
+      }, () => {
+        if (!this.currentGraphWatch(watch)) throw new OperationError('stale_connection');
+      }, watch.sameConnection);
+      if (resync && this.currentGraphWatch(watch)) watch.deliver({ kind: 'resynced' });
+    } catch (error) {
+      if (watch.sameConnection() && error instanceof OperationError &&
+          (error.code === 'outcome_unknown' || error.code === 'capacity')) {
+        this.lost(watch.epoch);
+      } else if (this.currentGraphWatch(watch)) {
+        watch.deliver({ kind: 'unavailable' });
+      }
+    }
+  }
+
+  private stopGraphWatch(watch: GraphWatch): void {
+    if (this.graphWatch !== watch) return;
+    this.graphWatch = undefined;
+    this.queueGraphWatch(async () => {
+      if (watch.subscription === null || !watch.sameConnection()) return;
+      try {
+        await this.control('graph_history_unwatch', { subscription_id: watch.subscription }, result => {
+          if (object(result, ['completed']).completed !== true) throw new ProtocolError();
+        }, undefined, watch.sameConnection);
+      } catch (error) {
+        if (watch.sameConnection() && !(error instanceof OperationError && error.code === 'not_found')) {
+          this.lost(watch.epoch);
+        }
+      }
+    });
+  }
+
+  private receiveGraphRun(event: NonNullable<ReturnType<typeof graphRunPacket>>): void {
+    const watch = this.graphWatch;
+    if (!watch || !this.currentGraphWatch(watch) || watch.subscription !== event.subscription) return;
+    if (event.kind === 'gap') {
+      watch.subscription = null;
+      watch.last = null;
+      watch.deliver({ kind: 'gap' });
+      this.queueGraphWatch(() => this.startGraphWatch(watch, true));
+      return;
+    }
+    if (watch.last !== null && watch.last >= event.sequence) return;
+    watch.last = event.sequence;
+    watch.deliver({ kind: 'fired', link: event.link, run: event.run });
   }
 
   async refreshState(current?: () => boolean): Promise<void> {
