@@ -74,7 +74,9 @@ impl ExtendedKey {
     pub(super) fn allows_local_binding(&self) -> bool {
         matches!(
             (self.modifiers, self.character),
-            (0, 'q' | '\t') | (SHIFT, '\t') | (CONTROL, 'b' | 'B' | 'v' | 'V')
+            (0, 'q' | '\t' | 'n' | 'p' | '1'..='9')
+                | (SHIFT, '\t')
+                | (CONTROL, 'b' | 'B' | 'v' | 'V')
         )
     }
 }

@@ -1,7 +1,7 @@
 //! Decode the outer TTY before routing any bytes to the selected pane.
 
 use crate::connection::INPUT_REQUEST_BYTES as REQUEST_BYTES;
-use crate::navigation::Cycle;
+use crate::navigation::{Cycle, TabMove};
 use sodashitsu_terminal::render::InputModes;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -29,6 +29,7 @@ pub(crate) enum Action {
     PasteInvalid,
     Quit,
     Cycle(Cycle),
+    MoveTab(TabMove),
 }
 
 impl Action {
@@ -277,6 +278,15 @@ fn route_key(
                 b"q" => Some(Action::Quit),
                 b"\t" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Next)),
                 b"\x1b[Z" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Previous)),
+                b"n" if eligible_prefix && eligible => {
+                    Some(Action::MoveTab(TabMove::Relative(Cycle::Next)))
+                }
+                b"p" if eligible_prefix && eligible => {
+                    Some(Action::MoveTab(TabMove::Relative(Cycle::Previous)))
+                }
+                [digit @ b'1'..=b'9'] if eligible_prefix && eligible => {
+                    Some(Action::MoveTab(TabMove::Number(digit - b'0')))
+                }
                 [PREFIX] if eligible_prefix && eligible => Some(Action::Key(vec![PREFIX])),
                 _ => None,
             };
@@ -676,6 +686,28 @@ fn string_reply(bytes: &[u8]) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+pub(crate) fn test_modes(cursor: bool, keypad: bool, paste: bool) -> InputModes {
+    InputModes {
+        application_cursor: cursor,
+        application_keypad: keypad,
+        bracketed_paste: paste,
+        focus_reporting: false,
+        mouse_click: false,
+        mouse_motion: false,
+        mouse_drag: false,
+        mouse_sgr: false,
+        mouse_utf8: false,
+        alternate_scroll: false,
+        line_feed_new_line: false,
+        disambiguate_escape_codes: false,
+        report_event_types: false,
+        report_alternate_keys: false,
+        report_all_keys_as_escape: false,
+        report_associated_text: false,
+    }
 }
 
 #[cfg(test)]

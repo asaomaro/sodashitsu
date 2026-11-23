@@ -1,25 +1,6 @@
 use super::*;
 
-fn modes(cursor: bool, keypad: bool, paste: bool) -> InputModes {
-    InputModes {
-        application_cursor: cursor,
-        application_keypad: keypad,
-        bracketed_paste: paste,
-        focus_reporting: false,
-        mouse_click: false,
-        mouse_motion: false,
-        mouse_drag: false,
-        mouse_sgr: false,
-        mouse_utf8: false,
-        alternate_scroll: false,
-        line_feed_new_line: false,
-        disambiguate_escape_codes: false,
-        report_event_types: false,
-        report_alternate_keys: false,
-        report_all_keys_as_escape: false,
-        report_associated_text: false,
-    }
-}
+use super::test_modes as modes;
 
 fn key(bytes: &[u8]) -> Action {
     Action::Key(bytes.to_vec())

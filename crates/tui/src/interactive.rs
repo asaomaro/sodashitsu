@@ -2,7 +2,7 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{Action, CLIPBOARD_KEY, Decoder, PASTE_OVERHEAD},
-    navigation::Cycle,
+    navigation::{Cycle, TabMove},
     view::Error,
 };
 use sodashitsu_protocol::clipboard_image::MAX_PATH_BYTES;
@@ -35,6 +35,7 @@ impl Job {
 pub(crate) enum LocalAction {
     Quit,
     Cycle(Cycle),
+    MoveTab(TabMove),
 }
 
 pub(crate) struct Interactive {
@@ -45,6 +46,7 @@ pub(crate) struct Interactive {
     bytes: usize,
     working_bytes: usize,
     waiting: Option<(PendingInput, Instant)>,
+    workspace_tabs: bool,
     next_input: Instant,
     notice: Option<&'static str>,
     repaint: bool,
@@ -60,6 +62,7 @@ impl Interactive {
             bytes: 0,
             working_bytes: 0,
             waiting: None,
+            workspace_tabs: false,
             next_input: Instant::now(),
             notice: None,
             repaint: false,
@@ -68,6 +71,10 @@ impl Interactive {
 
     pub(crate) fn is_ready(&self) -> bool {
         self.modes.is_some()
+    }
+
+    pub(crate) fn enable_workspace_tabs(&mut self) {
+        self.workspace_tabs = true;
     }
 
     pub(crate) fn input_idle(&self) -> bool {
@@ -138,6 +145,10 @@ impl Interactive {
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit => unreachable!("local quit was consumed"),
                 Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
+                Action::MoveTab(movement) if self.workspace_tabs => {
+                    return Some(LocalAction::MoveTab(movement));
+                }
+                Action::MoveTab(_) => (),
             }
         }
         None
@@ -256,6 +267,31 @@ impl Interactive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_enabled_ready_input_routes_unmodified_tab_navigation_keys() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"\x02n").is_none());
+        input.enable_workspace_tabs();
+        for (key, expected) in [
+            (b"\x02n".as_slice(), TabMove::Relative(Cycle::Next)),
+            (b"\x02p".as_slice(), TabMove::Relative(Cycle::Previous)),
+            (b"\x029".as_slice(), TabMove::Number(9)),
+            (b"\x1b[98;5u\x1b[49u".as_slice(), TabMove::Number(1)),
+        ] {
+            assert!(
+                matches!(input.read(key), Some(LocalAction::MoveTab(actual)) if actual == expected)
+            );
+        }
+        assert!(input.read(b"\x02N").is_none());
+        assert!(input.read(b"\x02\x1b[110;5u").is_none());
+        assert!(input.read(b"\x1b[200~\x02n\x1b[201~").is_none());
+        assert_eq!(input.take(), Some(Job::Paste(b"\x02n".to_vec())));
+        input.begin_switch();
+        assert!(input.read(b"\x02p").is_none());
+        assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+    }
 
     #[test]
     fn an_unfinished_outer_paste_is_not_an_idle_input() {

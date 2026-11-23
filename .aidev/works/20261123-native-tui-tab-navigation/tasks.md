@@ -6,7 +6,7 @@
       AC: AC1, AC2, AC3
       既存の `state_read` とrun購読を再利用し、フォーカスを既存の操作で保存する。独立点検。
 
-- [ ] T2 · 通常端末版の無修飾の移動キーを入力から分ける。
+- [x] T2 · 通常端末版の無修飾の移動キーを入力から分ける。
       対象: `crates/tui/src/input.rs`、`interactive.rs` と単体テスト。
       依存: T1
       AC: AC1, AC2, AC3

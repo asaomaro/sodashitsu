@@ -136,6 +136,7 @@ impl Signals {
         };
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
+            Some(LocalAction::MoveTab(_)) => None,
             Some(LocalAction::Cycle(direction)) => {
                 self.cycle = Some(direction);
                 if let Some(input) = self.input.as_mut() {
