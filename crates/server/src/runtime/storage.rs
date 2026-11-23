@@ -24,6 +24,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const SCHEDULE_FILE: &str = "schedules.json";
 #[cfg(target_os = "linux")]
 const NOTIFICATIONS_FILE: &str = "notifications.json";
+#[cfg(target_os = "linux")]
+const GRAPH_LINKS_FILE: &str = "graph-links.json";
 struct ServerLease {
     directory: PathBuf,
     identity: Identity,
@@ -34,6 +36,12 @@ struct ServerLease {
 struct PausedSave {
     entered: tokio::sync::oneshot::Sender<()>,
     release: std::sync::mpsc::Receiver<()>,
+}
+#[cfg(all(test, target_os = "linux"))]
+enum GraphLinksSave {
+    Pause(PausedSave),
+    Reject,
+    LoseResult,
 }
 impl ServerLease {
     #[cfg(target_os = "linux")]
@@ -181,6 +189,8 @@ pub(super) struct StateFiles {
     fail_notification_after_replace: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(all(test, target_os = "linux"))]
     fail_summary_after_replace: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(all(test, target_os = "linux"))]
+    graph_links_save: Arc<std::sync::Mutex<Option<GraphLinksSave>>>,
     #[cfg(test)]
     domain_prepared_pause: Arc<std::sync::Mutex<Option<PausedSave>>>,
     #[cfg(test)]
@@ -311,6 +321,8 @@ impl StateFiles {
             fail_notification_after_replace: Arc::default(),
             #[cfg(all(test, target_os = "linux"))]
             fail_summary_after_replace: Arc::default(),
+            #[cfg(all(test, target_os = "linux"))]
+            graph_links_save: Arc::default(),
             #[cfg(test)]
             domain_prepared_pause: Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
@@ -501,6 +513,102 @@ impl StateFiles {
             return Err(Error::Persistence);
         }
         Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_graph_links(
+        &self,
+    ) -> Result<sodashitsu_domain::graph_links::Document> {
+        use sodashitsu_domain::{MAX_DOCUMENT_BYTES, graph_links::Document};
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |ctx| {
+                Ok(files
+                    .read(ctx, GRAPH_LINKS_FILE, MAX_DOCUMENT_BYTES)
+                    .and_then(|bytes| match bytes {
+                        Some(bytes) => Document::parse(&bytes).map_err(|_| Error::InvalidState),
+                        None => Ok(Document::default()),
+                    }))
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        settle(operation).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn save_graph_links(&self, bytes: Vec<u8>) -> Result<()> {
+        let serial = self.writer.clone().lock_owned().await;
+        let files = self.clone();
+        let operation = self
+            .pool
+            .start_waiting(IO_TIMEOUT, move |ctx| {
+                let _serial = serial;
+                #[cfg(test)]
+                let control = files.graph_links_save.lock().unwrap().take();
+                #[cfg(test)]
+                let lose_result = match control {
+                    Some(GraphLinksSave::Pause(gate)) => {
+                        let _ = gate.entered.send(());
+                        let _ = gate.release.recv();
+                        false
+                    }
+                    Some(GraphLinksSave::Reject) => return Ok(Err(Error::Persistence)),
+                    Some(GraphLinksSave::LoseResult) => true,
+                    None => false,
+                };
+                let result = files.replace(ctx, GRAPH_LINKS_FILE, &bytes);
+                #[cfg(test)]
+                if result.is_ok() && lose_result {
+                    return Ok(Err(Error::Persistence));
+                }
+                Ok(result)
+            })
+            .await
+            .map_err(|_| Error::Persistence)?;
+        let report = settle_domain(operation).await;
+        match report.effect {
+            TargetEffect::Replaced if report.result.is_ok() && !report.cleanup_incomplete => Ok(()),
+            TargetEffect::None if !report.cleanup_incomplete => {
+                Err(report.result.err().unwrap_or(Error::Persistence))
+            }
+            _ => Err(Error::OutcomeUnknown),
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn reject_next_graph_save(&self, after_replace: bool) {
+        let control = if after_replace {
+            GraphLinksSave::LoseResult
+        } else {
+            GraphLinksSave::Reject
+        };
+        assert!(
+            self.graph_links_save
+                .lock()
+                .unwrap()
+                .replace(control)
+                .is_none()
+        );
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn pause_next_graph_save(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (entered, installed) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let gate = PausedSave { entered, release };
+        assert!(
+            self.graph_links_save
+                .lock()
+                .unwrap()
+                .replace(GraphLinksSave::Pause(gate))
+                .is_none()
+        );
+        (installed, resume)
     }
     #[cfg(target_os = "linux")]
     pub(super) async fn load_notifications(

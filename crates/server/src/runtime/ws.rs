@@ -68,6 +68,7 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
         .is_none_or(|actor| actor.role() == sodashitsu_machines::control::Role::TerminalClient)
     {
         return questions::RESPOND_BYTES
+            .max(graph::LINK_UPDATE_BYTES)
             .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES)
@@ -168,6 +169,10 @@ enum Method {
     StateRead,
     #[cfg(target_os = "linux")]
     GraphRead,
+    #[cfg(target_os = "linux")]
+    GraphLinksGet,
+    #[cfg(target_os = "linux")]
+    GraphLinksUpdate,
     #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
@@ -970,6 +975,8 @@ pub(super) async fn run(
     let mut machines: Option<MachineSubscription> = None;
     let mut questions: Option<QuestionSubscription> = None;
     let mut conversation: Option<ConversationPending> = None;
+    #[cfg(target_os = "linux")]
+    let mut graph_links = None;
     let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
     let mut conversation_source: Option<ConversationSource> = None;
@@ -1012,6 +1019,10 @@ pub(super) async fn run(
     let idle_timeout = shared.agent_summaries.management_idle(idle_timeout);
     let mut idle = Instant::now() + idle_timeout;
     let mut code = 1000;
+    #[cfg(target_os = "linux")]
+    type GraphReply = graph::Reply;
+    #[cfg(not(target_os = "linux"))]
+    type GraphReply = ();
     enum Event {
         Incoming(Option<Result<Message, axum::Error>>),
         Pane(usize, bool),
@@ -1020,6 +1031,7 @@ pub(super) async fn run(
         Machine(Option<MachinePacket>),
         Questions(bool),
         Conversation(ConversationReply),
+        GraphLinks(GraphReply),
         ConversationSource(uuid::Uuid),
         Preview(PreviewReply),
         PreviewController(PreviewControllerReply),
@@ -1109,6 +1121,12 @@ pub(super) async fn run(
                 value=next_conversation(&mut conversation)=>Event::Conversation(value),
                 value=next_conversation(&mut source_watch)=>Event::Conversation(value),
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { graph::next(&mut graph_links).await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::GraphLinks(value),
                 id=changed_conversation_source(&mut conversation_source)=>Event::ConversationSource(id),
                 value=async { match deferred_preview.pop_front() {
                     Some(reply) => reply,
@@ -1147,6 +1165,15 @@ pub(super) async fn run(
                 }
             }
             Event::Schedules(None) => schedules = None,
+            Event::GraphLinks(_reply) => {
+                #[cfg(target_os = "linux")]
+                if graph::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Event::Conversation(_reply) => {
                 #[cfg(target_os = "linux")]
                 if conversation::deliver(
@@ -1395,6 +1422,8 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::QuestionRespond => questions::RESPOND_BYTES,
                     #[cfg(target_os = "linux")]
+                    Method::GraphLinksUpdate => graph::LINK_UPDATE_BYTES,
+                    #[cfg(target_os = "linux")]
                     Method::AgentSessions => history::LIST_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentUsage => super::agent_usage::REQUEST_BYTES,
@@ -1593,12 +1622,34 @@ pub(super) async fn run(
                     break;
                 }
                 #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::GraphLinksGet | Method::GraphLinksUpdate
+                ) {
+                    if request.id == 0 {
+                        code = 1008;
+                        break;
+                    }
+                    match graph::start(request, graph_links.is_some(), &shared, &lease) {
+                        Ok(pending) => graph_links = Some(pending),
+                        Err((id, error)) => {
+                            if graph::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
                 if matches!(request.method, Method::GraphRead) {
                     if request.id == 0 {
                         code = 1008;
                         break;
                     }
-                    if graph::respond(request, &mut socket, &shared, &mut lease)
+                    if graph::respond_projection(request, &mut socket, &shared, &mut lease)
                         .await
                         .is_err()
                     {

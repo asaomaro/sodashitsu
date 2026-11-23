@@ -142,7 +142,10 @@ async fn execute(
     let initial = job.prepare(None).await.map_err(failed)?;
 
     let (reply, receive) = oneshot::channel();
-    PublicationRouting::enqueue(send, publications, job.clone(), reply)?;
+    PublicationRouting::enqueue(send, publications, |routing| {
+        Job::Operator(OperatorJob::Reserve(job.clone(), routing, reply))
+    })
+    .map_err(preparation_error)?;
     // A save may already be in progress. Keep ownership until its result is known.
     let reservation = receive.await.map_err(|_| Activation::Unknown)??;
     let Reservation {
@@ -264,27 +267,22 @@ impl Slot {
 pub(in crate::runtime::panes) struct PublicationRouting(Option<Arc<Mutex<usize>>>);
 
 impl PublicationRouting {
-    fn enqueue(
+    pub(in crate::runtime::panes) fn enqueue(
         send: &mpsc::Sender<Job>,
         publications: &Arc<Mutex<usize>>,
-        job: Arc<OperatorLaunch>,
-        reply: oneshot::Sender<LaunchResult<Reservation>>,
-    ) -> LaunchResult<()> {
-        let mut active = publications
-            .lock()
-            .map_err(|_| failed(LaunchFailure::Internal))?;
-        let permit = send
-            .try_reserve()
-            .map_err(|error| preparation_error(super::super::queue_error(error)))?;
+        job: impl FnOnce(Self) -> Job,
+    ) -> Result<()> {
+        let mut active = publications.lock().map_err(|_| Error::Internal)?;
+        let permit = send.try_reserve().map_err(super::super::queue_error)?;
         *active += 1;
-        permit.send(Job::Operator(OperatorJob::Reserve(
-            job,
-            Self(Some(publications.clone())),
-            reply,
-        )));
+        permit.send(job(Self(Some(publications.clone()))));
         Ok(())
     }
-    fn release(&mut self, live: Option<&mpsc::Receiver<AuthenticatedJob>>) -> usize {
+    pub(in crate::runtime::panes) fn release(
+        &mut self,
+        live: Option<&mpsc::Receiver<AuthenticatedJob>>,
+        while_active: usize,
+    ) -> usize {
         let Some(publications) = self.0.take() else {
             return 0;
         };
@@ -294,17 +292,18 @@ impl PublicationRouting {
         *active -= 1;
         // A newly admitted ordinary operation must wait behind work that was
         // already admitted to the live lane before normal routing resumed.
+        let queued = live.map_or(0, mpsc::Receiver::len);
         if *active == 0 {
-            live.map_or(0, mpsc::Receiver::len)
+            queued
         } else {
-            0
+            queued.min(while_active)
         }
     }
 }
 
 impl Drop for PublicationRouting {
     fn drop(&mut self) {
-        self.release(None);
+        self.release(None, 0);
     }
 }
 
@@ -361,7 +360,7 @@ impl State {
                         crate::runtime::storage::OperatorRoutingPoint::BeforeRelease,
                     )
                     .await;
-                let admitted = routing.release(Some(live));
+                let admitted = routing.release(Some(live), 0);
                 #[cfg(test)]
                 self.files
                     .operator_routing_gate(
@@ -580,13 +579,36 @@ mod routing_tests {
             reply: oneshot::channel().0,
         };
         assert!(send.try_send(job()).is_ok());
-        assert_eq!(first.release(Some(&receive)), 0);
+        assert_eq!(first.release(Some(&receive), 0), 0);
         assert_eq!(*active.lock().unwrap(), 1);
         assert!(send.try_send(job()).is_ok());
-        assert_eq!(last.release(Some(&receive)), 2);
+        assert_eq!(last.release(Some(&receive), 0), 2);
         assert_eq!(receive.len(), 2);
         assert_eq!(*active.lock().unwrap(), 0);
         drop((first, last));
         assert_eq!(*active.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn graph_publications_allow_live_progress_with_multiple_other_reservations() {
+        let active = Arc::new(Mutex::new(3));
+        let (send, mut receive) = mpsc::channel(32);
+        let job = || AuthenticatedJob {
+            secret: crate::auth::Secret::from_bytes([5; 32]),
+            operation: Operation::Status(Uuid::nil()),
+            reply: oneshot::channel().0,
+        };
+        for _ in 0..9 {
+            assert!(send.try_send(job()).is_ok());
+        }
+        for (remaining, admitted) in [(2, 4), (1, 4), (0, 1)] {
+            let mut routing = PublicationRouting(Some(active.clone()));
+            assert_eq!(routing.release(Some(&receive), 4), admitted);
+            assert_eq!(*active.lock().unwrap(), remaining);
+            for _ in 0..admitted {
+                assert!(receive.try_recv().is_ok());
+            }
+        }
+        assert!(receive.is_empty());
     }
 }

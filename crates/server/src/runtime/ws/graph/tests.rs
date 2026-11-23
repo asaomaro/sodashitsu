@@ -56,17 +56,16 @@ async fn send(socket: &mut Socket, packet: Value) {
 }
 
 async fn rpc(socket: &mut Socket, id: u32, params: Option<Value>) -> Value {
-    let mut packet = json!({"id":id,"method":"graph_read"});
+    request(socket, id, "graph_read", params).await
+}
+
+async fn request(socket: &mut Socket, id: u32, method: &str, params: Option<Value>) -> Value {
+    let mut packet = json!({"id":id,"method":method});
     if let Some(params) = params {
         packet["params"] = params;
     }
     send(socket, packet).await;
-    loop {
-        let value = receive(socket).await;
-        if value["id"] == id {
-            return value;
-        }
-    }
+    reply(socket, id).await
 }
 
 fn pane(value: &Value) -> &Value {
@@ -162,5 +161,316 @@ async fn graph_read_drops_a_captured_response_on_connection_revocation() {
     .await
     .unwrap();
     drop(socket);
+    fixture.finish().await;
+}
+
+fn edit(id: u32, revision: u64, operations: Vec<Value>) -> Value {
+    json!({"id":id,"method":"graph_links_update","params":{
+        "base_revision":revision,"operations":operations,
+    }})
+}
+
+fn global_pause() -> Vec<Value> {
+    vec![json!({"op":"pause_all","paused":true})]
+}
+
+async fn reply(socket: &mut Socket, id: u32) -> Value {
+    loop {
+        let packet = receive(socket).await;
+        if packet["id"] == id {
+            return packet;
+        }
+    }
+}
+
+async fn connected(fixture: &AgentHttpFixture) -> (Socket, Uuid) {
+    let mut connection = socket(fixture, true).await.unwrap();
+    let id = receive(&mut connection).await["connection_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    (connection, id)
+}
+
+async fn other_pane(fixture: &AgentHttpFixture, connection: &mut Socket) -> Uuid {
+    let created = fixture
+        .client
+        .post(format!("{}/api/v1/workspaces", fixture.server.url()))
+        .header("cookie", &fixture.cookie)
+        .json(&json!({"cwd": fixture.root, "shell": "/bin/cat"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let created: Value = created.json().await.unwrap();
+    let graph = rpc(connection, 1, None).await;
+    graph["result"]["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|workspace| workspace["workspace_id"] == created["workspace_id"])
+        .unwrap()["tabs"][0]["panes"][0]["pane_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+async fn get(socket: &mut Socket, id: u32) -> Value {
+    request(socket, id, "graph_links_get", None).await
+}
+
+fn supervise(from: Uuid, to: Uuid) -> Value {
+    json!({"op":"add","from":from,"to":to,"rule":{"kind":"supervise"},"limit":10})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_graph_competing_writers_advance_once_and_failed_batches_do_not_replace() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut first, _) = connected(&fixture).await;
+    let (mut second, _) = connected(&fixture).await;
+    let other = other_pane(&fixture, &mut first).await;
+    let empty = json!({"revision":0,"paused":false,"links":[]});
+    assert_eq!(get(&mut first, 2).await["result"], empty);
+    assert_eq!(get(&mut second, 2).await["result"], empty);
+
+    let operation = edit(3, 0, vec![supervise(fixture.pane, other)]);
+    let ((), ()) = tokio::join!(
+        send(&mut first, operation.clone()),
+        send(&mut second, operation),
+    );
+    let (left, right) = tokio::join!(reply(&mut first, 3), reply(&mut second, 3));
+    let (commit, conflict) = if left.get("result").is_some() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    assert_eq!(conflict["error"]["code"], "revision_conflict");
+    assert_eq!(commit["result"]["revision"], 1);
+    let path = fixture.config.state_dir.join("graph-links.json");
+    let bytes = std::fs::read(&path).unwrap();
+    send(
+        &mut first,
+        edit(
+            4,
+            1,
+            vec![
+                json!({"op":"pause_all","paused":true}),
+                supervise(other, other),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(
+        reply(&mut first, 4).await["error"]["code"],
+        "invalid_request"
+    );
+    assert_eq!(get(&mut second, 4).await["result"], commit["result"]);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // Escaping can place a valid 8 KiB prompt past the ordinary 16 KiB limit.
+    let escaped = "\u{0001}".repeat(8 * 1024);
+    let packet = edit(
+        5,
+        1,
+        vec![
+            json!({"op":"add","from":other,"to":fixture.pane,"limit":10,"rule":{
+                "kind":"trigger","on":"done","prompt":escaped,"output_lines":null,"when_busy":"skip",
+            }}),
+        ],
+    );
+    assert!(packet.to_string().len() > 16 * 1024);
+    send(&mut first, packet).await;
+    assert_eq!(reply(&mut first, 5).await["result"]["revision"], 2);
+    drop((first, second));
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_graph_preserves_known_failure_and_reloads_an_uncertain_replacement() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut connection, _) = connected(&fixture).await;
+    let files = &fixture.server.shared.files;
+    files.reject_next_graph_save(false);
+    send(&mut connection, edit(1, 0, global_pause())).await;
+    assert_eq!(
+        reply(&mut connection, 1).await["error"]["code"],
+        "unavailable"
+    );
+    assert_eq!(get(&mut connection, 2).await["result"]["revision"], 0);
+    assert!(!fixture.config.state_dir.join("graph-links.json").exists());
+
+    files.reject_next_graph_save(true);
+    send(&mut connection, edit(3, 0, global_pause())).await;
+    assert_eq!(
+        reply(&mut connection, 3).await["error"]["code"],
+        "outcome_unknown"
+    );
+    assert_eq!(
+        get(&mut connection, 4).await["result"],
+        json!({"revision":1,"paused":true,"links":[]})
+    );
+    send(&mut connection, edit(5, 0, global_pause())).await;
+    assert_eq!(
+        reply(&mut connection, 5).await["error"]["code"],
+        "revision_conflict"
+    );
+    drop(connection);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_graph_rejects_pre_admission_revocation_and_keeps_accepted_save_after_cutover() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut sender, sender_id) = connected(&fixture).await;
+    let (mut other, other_id) = connected(&fixture).await;
+    let shared = &fixture.server.shared;
+    let secret = fixture.secret();
+    let available = shared
+        .clients
+        .connection(&shared.auth, secret.clone(), other_id)
+        .unwrap();
+    let expired: sodashitsu_domain::graph_links::Patch =
+        serde_json::from_value(edit(1, 0, global_pause())["params"].clone()).unwrap();
+    assert_eq!(
+        shared
+            .panes
+            .graph_links(available.clone(), Some((expired, Instant::now())))
+            .await,
+        Err(Error::Unavailable)
+    );
+
+    let (writing, release) = shared.files.pause_next_graph_save();
+    send(&mut sender, edit(1, 0, global_pause())).await;
+    timeout(WAIT, writing).await.unwrap().unwrap();
+    shared.clients.cancel_connection_for_test(sender_id);
+    let stale = shared
+        .clients
+        .connection(&shared.auth, secret.clone(), sender_id);
+    assert!(stale.is_err());
+    release.send(()).unwrap();
+    timeout(WAIT, async {
+        while let Some(Ok(frame)) = sender.next().await {
+            if let Message::Text(text) = frame {
+                let packet: Value = serde_json::from_str(&text).unwrap();
+                assert_ne!(packet["id"], 1);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(get(&mut other, 2).await["result"]["revision"], 1);
+
+    let before = std::fs::read(fixture.config.state_dir.join("graph-links.json")).unwrap();
+    let revoked: sodashitsu_domain::graph_links::Patch =
+        serde_json::from_value(edit(3, 1, global_pause())["params"].clone()).unwrap();
+    shared.clients.cancel_connection_for_test(other_id);
+    assert_eq!(
+        shared
+            .panes
+            .graph_links(available, Some((revoked, Instant::now() + WAIT)))
+            .await,
+        Err(Error::Unauthorized)
+    );
+    assert_eq!(
+        std::fs::read(fixture.config.state_dir.join("graph-links.json")).unwrap(),
+        before
+    );
+    drop((sender, other));
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn malformed_local_graph_fails_only_its_entry_points_and_is_preserved() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = AgentHttpFixture::new().await;
+    let path = fixture.config.state_dir.join("graph-links.json");
+    std::fs::write(&path, b"{\"schema_version\":0}").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(socket(&fixture, false).await,
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401
+    ));
+    let (mut connection, _) = connected(&fixture).await;
+    assert_eq!(
+        get(&mut connection, 1).await["error"]["code"],
+        "unavailable"
+    );
+    send(&mut connection, edit(2, 0, global_pause())).await;
+    assert_eq!(
+        reply(&mut connection, 2).await["error"]["code"],
+        "unavailable"
+    );
+    assert_eq!(
+        pane(&rpc(&mut connection, 3, None).await)["run_id"],
+        json!(fixture.run)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"{\"schema_version\":0}");
+    drop(connection);
+    fixture.finish().await;
+}
+
+async fn terminal_commit(connection: &mut Socket) -> Value {
+    loop {
+        let packet = receive(connection).await;
+        if packet["event"] == "terminal_commit" {
+            return packet;
+        }
+    }
+}
+
+async fn acknowledge(connection: &mut Socket, commit: &Value) {
+    send(
+        connection,
+        json!({"id":0,"method":"pane_ack","params":{
+            "pane_id":commit["pane_id"],"run_id":commit["run_id"],"sequence":commit["sequence"],
+        }}),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_save_keeps_same_socket_ack_and_other_socket_live_pty_input_working() {
+    use base64::Engine as _;
+    let fixture = AgentHttpFixture::new().await;
+    let (mut viewing, _) = connected(&fixture).await;
+    let (mut typing, _) = connected(&fixture).await;
+    let target = json!({"pane_id":fixture.pane,"run_id":fixture.run});
+    assert_eq!(
+        request(&mut viewing, 1, "pane_subscribe", Some(target.clone())).await["result"]["subscribed"],
+        true
+    );
+    let displayed = terminal_commit(&mut viewing).await;
+    assert_eq!(displayed["run_id"], target["run_id"]);
+    let (writing, release) = fixture.server.shared.files.pause_next_graph_save();
+    send(&mut viewing, edit(2, 0, global_pause())).await;
+    timeout(WAIT, writing).await.unwrap().unwrap();
+    acknowledge(&mut viewing, &displayed).await;
+
+    let mut input = target;
+    input["data_base64"] =
+        json!(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b"graph live input\n"));
+    let result = timeout(
+        Duration::from_secs(2),
+        request(&mut typing, 1, "pane_input", Some(input)),
+    )
+    .await
+    .expect("live input must be admitted before graph storage resumes");
+    assert!(result.get("result").is_some(), "{result}");
+    let projection = timeout(Duration::from_secs(1), rpc(&mut typing, 2, None))
+        .await
+        .expect("the existing graph read must observe the live topology during storage");
+    assert_eq!(pane(&projection)["run_id"], json!(fixture.run));
+    let next = terminal_commit(&mut viewing).await;
+    assert_ne!(next["sequence"], displayed["sequence"]);
+    acknowledge(&mut viewing, &next).await;
+    assert!(!fixture.config.state_dir.join("graph-links.json").exists());
+
+    // Hold past the first frame's usual ACK deadline while the socket stays active.
+    tokio::time::sleep(Duration::from_millis(3250)).await;
+    release.send(()).unwrap();
+    assert_eq!(reply(&mut viewing, 2).await["result"]["revision"], 1);
+    assert_eq!(get(&mut viewing, 3).await["result"]["paused"], true);
+    drop((viewing, typing));
     fixture.finish().await;
 }

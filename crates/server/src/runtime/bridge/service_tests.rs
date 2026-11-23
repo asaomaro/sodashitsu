@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod clipboard;
 mod conversation;
+mod graph_links;
 mod history;
 mod operator_exec;
 mod operator_memory;

@@ -9,7 +9,7 @@ use super::{
     valid_path,
 };
 #[cfg(target_os = "linux")]
-use crate::runtime::lifecycle::RunSendGate;
+use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
 use crate::{
     auth::AuthService,
     runtime::{
@@ -19,6 +19,8 @@ use crate::{
     },
 };
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+use sodashitsu_domain::graph_links;
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
 use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
 #[cfg(target_os = "linux")]
@@ -241,6 +243,8 @@ pub(super) struct State {
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
     #[cfg(target_os = "linux")]
+    graph_links: Option<graph_links::Document>,
+    #[cfg(target_os = "linux")]
     summary_ids: Vec<(
         crate::runtime::agent_summary::record::Key,
         std::sync::Weak<RunSendGate>,
@@ -289,6 +293,82 @@ fn terminal_tab_digest(tab: &sodashitsu_domain::Tab) -> Result<[u8; 32]> {
 }
 
 impl State {
+    #[cfg(target_os = "linux")]
+    async fn local_graph_links(
+        &mut self,
+        grant: ConnectionGrant,
+        patch: Option<(graph_links::Patch, std::time::Instant)>,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Value> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        grant.check()?;
+        let current = self.current()?;
+        let terminals = current
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|workspace| &workspace.tabs)
+            .flat_map(terminal_ids)
+            .collect();
+        let files = self.files.clone();
+        if self.graph_links.is_none() {
+            self.graph_links = Some(self.graph_io(live, files.load_graph_links()).await?);
+        }
+        let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+        if let Some((patch, deadline)) = patch {
+            let (candidate, bytes) =
+                saved
+                    .apply(patch, &terminals)
+                    .map_err(|error| match error {
+                        graph_links::Error::Conflict => Error::Conflict,
+                        graph_links::Error::MissingLink => Error::NotFound,
+                        graph_links::Error::Invalid | graph_links::Error::Limit => {
+                            Error::InvalidInput
+                        }
+                        graph_links::Error::Entropy => Error::Internal,
+                    })?;
+            // The Hub retains the same topology and revision through this check.
+            // An accepted save continues even if its response can no longer be sent.
+            grant.publish(|| {
+                if std::time::Instant::now() < deadline {
+                    Ok(())
+                } else {
+                    Err(Error::Unavailable)
+                }
+            })??;
+            match self.graph_io(live, files.save_graph_links(bytes)).await {
+                Ok(()) => self.graph_links = Some(candidate),
+                Err(error) => {
+                    if error == Error::OutcomeUnknown {
+                        self.graph_links = None;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        grant.check()?;
+        let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
+        serde_json::to_value(saved.view(&terminals)).map_err(|_| Error::Internal)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn graph_io<T>(
+        &mut self,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+        operation: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        tokio::pin!(operation);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut operation => return result,
+                Some(terminal) = live.recv() => self.authenticated_job(terminal).await,
+            }
+        }
+    }
+
     pub fn new(
         source: Source,
         files: Arc<StateFiles>,
@@ -327,6 +407,8 @@ impl State {
             clients: clients.clone(),
             agents,
             slots,
+            #[cfg(target_os = "linux")]
+            graph_links: None,
             #[cfg(target_os = "linux")]
             summary_ids: Vec::new(),
             #[cfg(target_os = "linux")]
@@ -1059,6 +1141,25 @@ impl State {
     }
     async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
+            #[cfg(target_os = "linux")]
+            Job::GraphLinks {
+                grant,
+                edit,
+                mut routing,
+                reply,
+            } => {
+                let result = self.local_graph_links(grant, edit, _live).await;
+                // Cheap graph reads and stale edits can keep several reservations
+                // pending. Give the already admitted live queue a bounded turn.
+                let admitted = routing.release(Some(_live), 4);
+                let _ = reply.send(result);
+                for _ in 0..admitted {
+                    let Ok(terminal) = _live.try_recv() else {
+                        break;
+                    };
+                    self.authenticated_job(terminal).await;
+                }
+            }
             #[cfg(all(test, target_os = "linux"))]
             Job::InternalStop(pane, reply) => {
                 self.slots

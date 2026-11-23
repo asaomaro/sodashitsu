@@ -203,6 +203,7 @@ impl Operation {
             self,
             Self::Info(_)
                 | Self::Status(_)
+                | Self::GraphRead(_)
                 | Self::ConfirmProjection(..)
                 | Self::Stop(..)
                 | Self::Input(..)
@@ -239,6 +240,13 @@ struct ReportRead {
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 enum Job {
+    #[cfg(target_os = "linux")]
+    GraphLinks {
+        grant: ConnectionGrant,
+        edit: Option<(sodashitsu_domain::graph_links::Patch, std::time::Instant)>,
+        routing: hub::operator_jobs::PublicationRouting,
+        reply: oneshot::Sender<Result<serde_json::Value>>,
+    },
     #[cfg(all(test, target_os = "linux"))]
     RetainedAgentReport(
         Uuid,
@@ -1119,6 +1127,30 @@ impl Hub {
     pub fn current(&self) -> Result<Arc<SessionDocument>> {
         self.source.current()
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn graph_links(
+        &self,
+        grant: ConnectionGrant,
+        edit: Option<(sodashitsu_domain::graph_links::Patch, std::time::Instant)>,
+    ) -> Result<serde_json::Value> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        grant.check()?;
+        let (reply, receive) = oneshot::channel();
+        hub::operator_jobs::PublicationRouting::enqueue(
+            &self.send,
+            &self.operator_publications,
+            |routing| Job::GraphLinks {
+                grant,
+                edit,
+                routing,
+                reply,
+            },
+        )?;
+        receive.await.map_err(|_| Error::Internal)?
+    }
+
     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<serde_json::Value> {
         if self.clients.status() != Status::Running {
             return Err(Error::Closed);
