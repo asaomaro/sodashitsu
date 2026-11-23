@@ -32,11 +32,11 @@ def order(control, tab):
 
 
 @contextmanager
-def operate(soda, tap, tab, cookie, root, dimensions=DIMENSIONS, *, extra_env=None):
+def operate(soda, tap, tab, cookie, root, dimensions=DIMENSIONS, *, extra_env=None, cursor=2):
     first = len(tap.commands)
     with outer(soda, tap.url, tab, cookie, root / "viewer.pid",
                interactive=True, selector="--tab", dimensions=dimensions, extra_env=extra_env) as (terminal, attrs):
-        baseline = start_probe(terminal)
+        baseline = start_probe(terminal, cursor=cursor)
         terminal.until(OPEN, baseline)
         yield terminal, attrs, baseline, first
 

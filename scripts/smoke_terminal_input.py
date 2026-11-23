@@ -70,9 +70,9 @@ def payload(request):
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def start_probe(terminal, paste=2):
+def start_probe(terminal, paste=2, *, cursor=2):
     baseline = terminal.until(INPUT_QUERY)
-    os.write(terminal.fd, f"\x1b[?25;2$y\x1b[?1049;2$y\x1b[?2004;{paste}$y".encode())
+    os.write(terminal.fd, f"\x1b[?25;{cursor}$y\x1b[?1049;2$y\x1b[?2004;{paste}$y".encode())
     return baseline
 
 
@@ -82,8 +82,8 @@ def first_draw(terminal, baseline, tap, start):
     return visible
 
 
-def restored(terminal, start, attrs, status, owned):
-    end = terminal.until(RESTORE, start)
+def restored(terminal, start, attrs, status, owned, *, leave=RESTORE):
+    end = terminal.until(leave, start)
     terminal.until(f"VIEWER_STATUS_{status}".encode(), end)
     assert termios.tcgetattr(terminal.fd) == attrs
     assert (PASTE_OFF in terminal.data[start:end]) == owned
