@@ -1,11 +1,12 @@
 //! Current local observations and one decision state for each enabled completion link.
+use super::graph_history::{History, Outcome};
 use crate::runtime::{agents::GraphObservation, lifecycle::RunSendGate};
 use sodashitsu_agent_observation::{Kind, State, limits};
 use sodashitsu_domain::graph_links::{
     self,
     trigger::{
-        Actor, Candidate, Cause, Decision, Event, LinkIdentity, Source, Target, TargetState,
-        Trigger, WAIT_LIMIT,
+        Actor, Candidate, Cause, Decision, Event, LinkIdentity, Reason, Source, Target,
+        TargetState, Trigger, WAIT_LIMIT,
     },
 };
 use std::{
@@ -28,6 +29,7 @@ pub(super) struct GraphDelivery {
     by_endpoint: BTreeMap<Uuid, Vec<Uuid>>,
     busy: BTreeMap<Uuid, AssumedBusy>,
     deadline: Option<Instant>,
+    pub(super) history: History,
 }
 
 struct RuleState {
@@ -69,12 +71,20 @@ impl GraphDelivery {
         let Some(current) = current else {
             for rule in self.rules.values() {
                 rule.gate.close();
+                if rule.ready.is_some() || rule.waiting.is_some() {
+                    self.history
+                        .record(rule.link.id, Outcome::skipped(Reason::Cancelled));
+                }
             }
-            *self = Self::default();
+            *self = Self {
+                history: std::mem::take(&mut self.history),
+                ..Self::default()
+            };
             return;
         };
         let previous = previous.map(|doc| doc.view(terminals));
         let current = current.view(terminals);
+        self.history.reconcile(current.link_ids());
         let previous: BTreeMap<_, _> = previous
             .as_ref()
             .into_iter()
@@ -100,6 +110,10 @@ impl GraphDelivery {
                 previous => {
                     if let Some(previous) = previous {
                         previous.gate.close();
+                        if previous.ready.is_some() || previous.waiting.is_some() {
+                            self.history
+                                .record(identity.id, Outcome::skipped(Reason::PolicyChanged));
+                        }
                     }
                     RuleState {
                         link: identity,
@@ -126,10 +140,11 @@ impl GraphDelivery {
             };
             let configured = runtime.trigger.configure(settings, now);
             if let Ok(decision) = configured {
-                runtime.decide(decision, now);
+                runtime.decide(decision, now, &mut self.history);
             }
-            if !link.enables_completion_delivery() {
-                runtime.ready = None;
+            if !link.enables_completion_delivery() && runtime.ready.take().is_some() {
+                self.history
+                    .record(identity.id, Outcome::skipped(Reason::LimitReached));
             }
             by_endpoint
                 .entry(identity.from)
@@ -143,6 +158,10 @@ impl GraphDelivery {
         }
         for retired in self.rules.values() {
             retired.gate.close();
+            if retired.ready.is_some() || retired.waiting.is_some() {
+                self.history
+                    .record(retired.link.id, Outcome::skipped(Reason::PolicyChanged));
+            }
         }
         self.rules = rules;
         self.by_endpoint = by_endpoint;
@@ -203,11 +222,20 @@ impl GraphDelivery {
             let to = self.observed.get(&candidate.link.to);
             let destination =
                 to.and_then(|sample| target(sample, self.busy.contains_key(&candidate.link.to)));
-            if now >= ready.until
-                || from.is_none_or(|sample| actor(sample) != candidate.source)
-                || destination.is_none_or(|target| target.actor != candidate.target)
-            {
+            let reason = if now >= ready.until {
+                Some(Reason::BusyTimeout)
+            } else if from.is_none_or(|sample| actor(sample) != candidate.source) {
+                Some(Reason::SourceChanged)
+            } else {
+                match destination {
+                    None => Some(Reason::TargetAbsent),
+                    Some(target) if target.actor != candidate.target => Some(Reason::TargetChanged),
+                    _ => None,
+                }
+            };
+            if let Some(reason) = reason {
                 rule.ready = None;
+                self.history.record(rule.link.id, Outcome::skipped(reason));
                 return None;
             }
             if destination.is_none_or(|target| target.state != TargetState::Idle) {
@@ -272,9 +300,11 @@ impl GraphDelivery {
         for runtime in self.rules.values_mut() {
             if runtime.ready.is_some_and(|ready| now >= ready.until) {
                 runtime.ready = None;
+                self.history
+                    .record(runtime.link.id, Outcome::skipped(Reason::BusyTimeout));
             }
             let decision = runtime.trigger.observe(Event::Tick, now);
-            runtime.decide(decision, now);
+            runtime.decide(decision, now, &mut self.history);
         }
         self.update_deadline();
     }
@@ -296,24 +326,35 @@ impl GraphDelivery {
                     })
                 }) {
                     runtime.ready = None;
+                    self.history
+                        .record(*link, Outcome::skipped(Reason::SourceChanged));
                 }
                 Event::Source(state)
             } else {
                 let state = sample
                     .as_ref()
                     .and_then(|sample| target(sample, self.busy.contains_key(&pane)));
-                if runtime.ready.is_some_and(|ready| {
-                    !state.is_some_and(|value| {
+                if let Some(ready) = runtime.ready
+                    && !state.is_some_and(|value| {
                         value.actor == ready.candidate.target
                             && (value.state == TargetState::Idle || runtime.waits_when_busy)
                     })
-                }) {
+                {
                     runtime.ready = None;
+                    let reason = match state {
+                        None => Reason::TargetAbsent,
+                        Some(value) if value.actor != ready.candidate.target => {
+                            Reason::TargetChanged
+                        }
+                        Some(value) if value.state == TargetState::Blocked => Reason::TargetBlocked,
+                        _ => Reason::TargetBusy,
+                    };
+                    self.history.record(*link, Outcome::skipped(reason));
                 }
                 Event::Target(state)
             };
             let decision = runtime.trigger.observe(event, now);
-            runtime.decide(decision, now);
+            runtime.decide(decision, now, &mut self.history);
         }
     }
 
@@ -338,7 +379,7 @@ impl GraphDelivery {
 }
 
 impl RuleState {
-    fn decide(&mut self, decision: Option<Decision>, now: Instant) {
+    fn decide(&mut self, decision: Option<Decision>, now: Instant, history: &mut History) {
         match decision {
             Some(Decision::Prepare(candidate)) => {
                 let until = self
@@ -347,6 +388,9 @@ impl RuleState {
                     .filter(|previous| previous.candidate == candidate)
                     .map_or(now + WAIT_LIMIT, |previous| previous.until);
                 self.ready = (now < until).then_some(QueuedDelivery { candidate, until });
+                if self.ready.is_none() {
+                    history.record(self.link.id, Outcome::skipped(Reason::BusyTimeout));
+                }
             }
             Some(Decision::Waiting(candidate)) => {
                 self.waiting = self
@@ -354,10 +398,12 @@ impl RuleState {
                     .waiting_deadline()
                     .map(|until| QueuedDelivery { candidate, until });
                 self.ready = None;
+                history.record(self.link.id, Outcome::Waiting);
             }
-            Some(Decision::Skipped(_)) => {
+            Some(Decision::Skipped(reason)) => {
                 self.waiting = None;
                 self.ready = None;
+                history.record(self.link.id, Outcome::skipped(reason));
             }
             None => {}
         }
@@ -508,6 +554,39 @@ mod tests {
         );
         graph.advance(at(5000));
         assert_eq!(graph.rules[&link].ready, None);
+    }
+
+    #[test]
+    fn graph_history_records_waiter_cancellation_once_on_uncertain_settings() {
+        let (document, terminals, link) = document();
+        let start = Instant::now();
+        let completed = start + Duration::from_millis(1);
+        let mut graph = GraphDelivery::default();
+        graph.reconcile(None, Some(&document), &terminals, start);
+        graph.observe(
+            id(2),
+            Some(sample(22, start, Evidence::ScreenWorking, 0)),
+            start,
+        );
+        graph.observe(
+            id(1),
+            Some(sample(11, start, Evidence::ScreenIdle, 3)),
+            start,
+        );
+        graph.observe(
+            id(1),
+            Some(sample(11, completed, Evidence::ScreenIdle, 4)),
+            completed,
+        );
+        assert_eq!(graph.history.outcomes(link), [&Outcome::Waiting]);
+        graph.reconcile(Some(&document), None, &terminals, completed);
+        graph.reconcile(None, None, &terminals, completed);
+        graph.reconcile(None, Some(&document), &terminals, completed);
+        assert_eq!(
+            graph.history.outcomes(link),
+            [&Outcome::Waiting, &Outcome::skipped(Reason::Cancelled)]
+        );
+        assert!(graph.take_ready(completed).is_none());
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::runtime::{
     panes::{
         GraphEndpoint, GraphWrite, PromptActor,
         graph_delivery::Intent,
+        graph_history::{Failure, Outcome, preview},
         owner::{GraphMaterial, PromptAuthority, PromptInput},
     },
 };
@@ -27,6 +28,8 @@ pub(super) struct Flight {
     scope: Arc<GraphWrite>,
     waiting: Waiting,
     reservation: Option<DeliveryReservation>,
+    preview: Option<String>,
+    outcome: Option<Outcome>,
 }
 
 pub(super) enum Progress {
@@ -104,8 +107,13 @@ impl State {
                 scope,
                 waiting,
                 reservation: None,
+                preview: None,
+                outcome: None,
             });
         } else {
+            self.graph_delivery
+                .history
+                .record(candidate.link.id, Outcome::failed(Failure::Revoked));
             self.graph_delivery.settle(candidate, false, now);
         }
     }
@@ -151,6 +159,7 @@ impl State {
             other => other,
         };
         if flight.scope.with_current(|| ()).is_none() {
+            flight.outcome = Some(Outcome::failed(Failure::Revoked));
             self.finish_or_refund(flight, InputWrite::Unwritten);
             return;
         }
@@ -188,7 +197,10 @@ impl State {
                 });
                 self.graph_flight = Some(flight);
             }
-            Err(_) => self.finish_or_refund(flight, InputWrite::Unwritten),
+            Err(_) => {
+                flight.outcome = Some(Outcome::failed(Failure::Revoked));
+                self.finish_or_refund(flight, InputWrite::Unwritten);
+            }
         }
     }
 
@@ -220,6 +232,7 @@ impl State {
                     self.admit_graph_delivery(&mut flight, material, kind, live)
                         .await
                 } else {
+                    flight.outcome = Some(Outcome::failed(Failure::Revoked));
                     Err(Error::Conflict)
                 }
             }
@@ -348,8 +361,15 @@ impl State {
                 .map_err(|_| Error::Conflict)?;
             (next, bytes, reservation, text)
         };
-        self.commit_graph_delivery_document(next, bytes, live)
-            .await?;
+        if let Err(error) = self.commit_graph_delivery_document(next, bytes, live).await {
+            let failure = if error == Error::OutcomeUnknown {
+                Failure::ReservationUnknown
+            } else {
+                Failure::ReservationFailed
+            };
+            flight.outcome = Some(Outcome::failed(failure));
+            return Err(error);
+        }
         flight.reservation = Some(reservation);
         if !flight.scope.commit_reservation(reservation)
             || flight.scope.write_if_current(|| ()).is_none()
@@ -374,6 +394,7 @@ impl State {
         let (reply, receive) = oneshot::channel();
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(b'\r');
+        flight.preview = Some(preview(&text));
         let scope = PromptAuthority::graph(material, Arc::from(text));
         let observed = PromptActor {
             id: candidate.target.agent_id,
@@ -425,6 +446,19 @@ impl State {
 
     fn finish_or_refund(&mut self, mut flight: Flight, outcome: InputWrite) {
         let unwritten = matches!(outcome, InputWrite::Unwritten | InputWrite::Written(0));
+        if flight.outcome.is_none() {
+            flight.outcome = Some(match outcome {
+                InputWrite::Unwritten | InputWrite::Written(0) => {
+                    Outcome::failed(Failure::Unwritten)
+                }
+                InputWrite::Written(_) => flight
+                    .preview
+                    .take()
+                    .map_or_else(|| Outcome::failed(Failure::WriteUnknown), Outcome::sent),
+                InputWrite::Partial(_) => Outcome::failed(Failure::Partial),
+                InputWrite::Unknown => Outcome::failed(Failure::WriteUnknown),
+            });
+        }
         if unwritten
             && flight.reservation.is_some()
             && self.graph_links.is_some()
@@ -438,6 +472,12 @@ impl State {
     }
 
     fn settle_graph_flight(&mut self, flight: Flight, may_have_written: bool) {
+        self.graph_delivery.history.record(
+            flight.intent.candidate.link.id,
+            flight
+                .outcome
+                .unwrap_or_else(|| Outcome::failed(Failure::Revoked)),
+        );
         self.graph_delivery
             .settle(flight.intent.candidate, may_have_written, Instant::now());
         self.kick_graph_delivery();

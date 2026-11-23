@@ -1,6 +1,6 @@
 # タスク · ローカル完了線の配送履歴
 
-- [ ] T1。履歴を Hub に記録する。受付順と上限、記録の所有者、確定と返金、削除と再起動、Unicode のプレビューを実装する。独立点検対象。
+- [x] T1。履歴を Hub に記録する。受付順と上限、記録の所有者、確定と返金、削除と再起動、Unicode のプレビューを実装する。独立点検対象。
       対象 `runtime/panes/{hub,graph_jobs,graph_delivery,graph_history}.rs`。履歴の単体試験を `cargo test --locked -p sodashitsu-server --lib graph_history` で実行し、51件目で受付順の最古が消えること、同時刻の新着優先、時計逆行でも保持は受付順・取得は時刻順となること、絵文字が200スカラー目で切れることを確認する。[固定の履歴](research.md#a1-固定のtypescript)
       依存: なし
       AC: AC1, AC2, AC4

@@ -276,6 +276,10 @@ impl Link {
 }
 
 impl View<'_> {
+    pub fn link_ids(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.links.iter().map(|link| link.id)
+    }
+
     /// Current local terminal endpoints eligible for graph observation.
     pub fn observation_panes(&self) -> HashSet<Uuid> {
         if self.paused {

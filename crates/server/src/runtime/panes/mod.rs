@@ -9,6 +9,8 @@ mod graph_delivery;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use graph_delivery::{GraphEndpoint, GraphWrite};
 #[cfg(target_os = "linux")]
+mod graph_history;
+#[cfg(target_os = "linux")]
 mod graph_sampling;
 mod hub;
 #[cfg(target_os = "linux")]
