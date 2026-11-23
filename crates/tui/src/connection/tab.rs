@@ -8,7 +8,10 @@ use crate::navigation::{Cycle, TabMove, TabScope, WorkspaceChoice, collect, work
 use futures_util::SinkExt;
 use serde::Deserialize;
 use sodashitsu_domain::Layout;
-use sodashitsu_protocol::notifications::live::{self, LiveNotice};
+use sodashitsu_protocol::notifications::{
+    self, Status,
+    live::{self, LiveNotice},
+};
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -21,7 +24,7 @@ use uuid::Uuid;
 
 mod waiting;
 use waiting::Waiting;
-pub(crate) use waiting::WaitingLabel;
+pub(crate) use waiting::{DecisionDisplay, WaitingLabel};
 mod questions;
 pub(crate) use questions::Question;
 use questions::Questions;
@@ -496,6 +499,66 @@ impl TabConnection {
         self.waiting.is_some()
     }
 
+    pub(crate) fn inherit_waiting(&mut self, previous: &Self) {
+        if let Some(previous) = previous.waiting.as_ref() {
+            self.enable_waiting();
+            if previous.decisions.write_unconfirmed()
+                && let Some(waiting) = self.waiting.as_mut()
+            {
+                waiting.decisions.block();
+            }
+        }
+    }
+
+    pub(crate) fn decision_display(&self) -> DecisionDisplay {
+        self.waiting
+            .as_ref()
+            .map_or(DecisionDisplay::Syncing, |waiting| {
+                waiting.decisions.display()
+            })
+    }
+
+    pub(crate) fn waiting_status(&self, row: LiveNotice) -> Option<Status> {
+        self.waiting
+            .as_ref()
+            .and_then(|waiting| waiting.decisions.status(row))
+    }
+
+    pub(crate) fn waiting_decision_at(&self) -> Option<Instant> {
+        self.waiting
+            .as_ref()
+            .and_then(|waiting| waiting.decisions.deadline())
+    }
+
+    pub(crate) fn expire_waiting_decision(&mut self) {
+        if let Some(waiting) = self.waiting.as_mut() {
+            waiting.decisions.expire();
+        }
+    }
+
+    pub(crate) async fn decide_waiting(
+        &mut self,
+        row: LiveNotice,
+        status: Status,
+    ) -> Result<bool, Error> {
+        if !self
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.can_decide(row))
+        {
+            return Ok(false);
+        }
+        let id = self.request_id()?;
+        let message = self
+            .waiting
+            .as_mut()
+            .and_then(|waiting| waiting.decisions.start(id, row, status, Instant::now()))
+            .ok_or(Error::Protocol)?;
+        self.send(message).await?;
+        self.next_send = Instant::now() + CONTROL_SPACING;
+        Ok(true)
+    }
+
     pub(crate) fn waiting_count(&self) -> usize {
         self.waiting.as_ref().map_or(0, Waiting::count)
     }
@@ -703,7 +766,9 @@ impl TabConnection {
                 (self.validation.is_some()
                     || (self.starting.is_none()
                         && (!self.remaining.is_empty()
-                            || self.waiting.as_ref().is_some_and(Waiting::can_start)
+                            || self.waiting.as_ref().is_some_and(|waiting| {
+                                waiting.can_start() || waiting.decisions.can_progress()
+                            })
                             || self.questions.as_ref().is_some_and(Questions::can_progress))))
                 .then_some(self.next_send)
             });
@@ -748,6 +813,20 @@ impl TabConnection {
             Control::Subscribe(target)
         } else if self.waiting.as_ref().is_some_and(Waiting::can_start) {
             return self.start_waiting().await;
+        } else if self
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.decisions.can_progress())
+        {
+            let id = self.request_id()?;
+            let message = self
+                .waiting
+                .as_mut()
+                .and_then(|waiting| waiting.decisions.progress(id))
+                .ok_or(Error::Protocol)?;
+            self.send(message).await?;
+            self.next_send = Instant::now() + CONTROL_SPACING;
+            return Ok(());
         } else {
             return self.progress_questions().await;
         };
@@ -831,6 +910,15 @@ impl TabConnection {
                         return Ok(TabEvent::WaitingChanged);
                     }
                 }
+                notifications::CHANGED => {
+                    if self
+                        .waiting
+                        .as_mut()
+                        .is_some_and(|waiting| waiting.decisions.changed(&text))
+                    {
+                        return Ok(TabEvent::WaitingChanged);
+                    }
+                }
                 questions::CHANGED => {
                     let questions = self.questions.as_mut().ok_or(Error::Protocol)?;
                     questions.changed();
@@ -864,6 +952,13 @@ impl TabConnection {
                             return Ok(TabEvent::WaitingChanged);
                         }
                         continue;
+                    }
+                    if let Some(waiting) = self.waiting.as_mut() {
+                        let id = reply_id(&text)?;
+                        if waiting.decisions.waiting_for(id) {
+                            waiting.decisions.reply(id, &text, Instant::now());
+                            return Ok(TabEvent::WaitingChanged);
+                        }
                     }
                     if let Some(questions) = self.questions.as_mut()
                         && let Some((id, _)) = questions.pending()

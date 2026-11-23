@@ -18,7 +18,7 @@ T1で既存の共有判断の型を補う。T2で同じWSで購読し、操作�
       対象: `crates/protocol/src/notifications.rs` / Research A2
       依存: なし
       AC: AC1, AC2
-- [ ] T2: 通常TUIの同じ管理接続の共有状態と、判断相関・同期と単発の書込みを結線する。
+- [x] T2: 通常TUIの同じ管理接続の共有状態と、判断相関・同期と単発の書込みを結線する。
       対象: `crates/tui/src/connection/tab.rs` と `connection/tab/waiting.rs` / Research A1–A3
       依存: T1
       AC: AC1, AC2, AC3

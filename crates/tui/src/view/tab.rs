@@ -165,6 +165,7 @@ enum Event {
     SendInput,
     Resize,
     Control,
+    WaitingDecisionExpired,
     Keepalive,
 }
 
@@ -368,9 +369,7 @@ impl Viewer<'_> {
         }
         let mut replacement = replacement.ok_or(connection::Error::Protocol)?;
         self.connection.verify_reconnected(&replacement)?;
-        if self.connection.observes_waiting() {
-            replacement.enable_waiting();
-        }
+        replacement.inherit_waiting(&self.connection);
         if self.connection.observes_questions() {
             replacement.enable_questions();
         }
@@ -459,6 +458,7 @@ impl Viewer<'_> {
                 continue;
             }
             let control = self.connection.control_at();
+            let waiting_decision = self.connection.waiting_decision_at();
             let reply_by = self.signals.reply_by();
             let input = self.signals.input.as_ref();
             let send_at = input.and_then(Interactive::send_at);
@@ -474,6 +474,7 @@ impl Viewer<'_> {
                     Event::Outer(outer?)
                 }
                 _ = expiry(control) => Event::Control,
+                _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
                 _ = self.signals.resize.recv() => Event::Resize,
                 _ = heartbeat.tick() => Event::Keepalive,
                 event = async {
@@ -505,6 +506,10 @@ impl Viewer<'_> {
                     None
                 }
                 Event::Resize => self.redraw().await?,
+                Event::WaitingDecisionExpired => {
+                    self.connection.expire_waiting_decision();
+                    None
+                }
                 Event::Keepalive => {
                     self.signals
                         .guard(self.terminal, async {
@@ -812,12 +817,17 @@ impl Viewer<'_> {
         heartbeat: &mut Interval,
     ) -> Result<OverlayEvent, Error> {
         let control = self.connection.control_at();
+        let waiting_decision = self.connection.waiting_decision_at();
         tokio::select! {
             biased;
             _ = self.signals.stop.wait() => Ok(OverlayEvent::Exit(Exit::Signal)),
             _ = expiry(control) => {
                 self.connection.send_control().await?;
                 Ok(OverlayEvent::Activity)
+            }
+            _ = expiry(waiting_decision) => {
+                self.connection.expire_waiting_decision();
+                Ok(OverlayEvent::WaitingChanged)
             }
             _ = self.signals.resize.recv() => Ok(OverlayEvent::Redraw),
             _ = heartbeat.tick() => {
@@ -1190,9 +1200,7 @@ impl Viewer<'_> {
         let pane = connection.initial_focus;
         self.active = self.panes.contains_key(&pane).then_some(pane);
         self.focus_after_draw = save_focus.then_some(pane);
-        if self.connection.observes_waiting() {
-            connection.enable_waiting();
-        }
+        connection.inherit_waiting(&self.connection);
         if self.connection.observes_questions() {
             connection.enable_questions();
         }

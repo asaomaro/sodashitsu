@@ -1,8 +1,15 @@
 use serde_json::value::RawValue;
 use sodashitsu_domain::SessionDocument;
-use sodashitsu_protocol::notifications::live::{LiveNotice, Selection, Snapshot};
+use sodashitsu_protocol::notifications::{
+    Status,
+    live::{LiveNotice, Selection, Snapshot},
+};
 use std::collections::HashMap;
 use uuid::Uuid;
+
+mod decisions;
+pub(crate) use decisions::DecisionDisplay;
+use decisions::Decisions;
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct WaitingLabel {
@@ -50,6 +57,7 @@ pub(super) struct Waiting {
     selection: Selection,
     state: State,
     rows: Vec<LiveNotice>,
+    pub(super) decisions: Decisions,
 }
 
 impl Waiting {
@@ -58,6 +66,7 @@ impl Waiting {
             selection,
             state: State::Ready,
             rows: Vec::new(),
+            decisions: Decisions::default(),
         }
     }
 
@@ -90,11 +99,20 @@ impl Waiting {
     }
 
     pub(super) fn count(&self) -> usize {
-        self.rows.len()
+        self.rows
+            .iter()
+            .filter(|row| self.decisions.status(**row).is_none())
+            .count()
     }
 
     pub(super) fn rows(&self) -> &[LiveNotice] {
         &self.rows
+    }
+
+    pub(super) fn can_decide(&self, row: LiveNotice) -> bool {
+        self.decisions.editable()
+            && self.rows.contains(&row)
+            && self.decisions.status(row) != Some(Status::Resolved)
     }
 
     fn apply(&mut self, text: &str, event: bool) -> bool {
