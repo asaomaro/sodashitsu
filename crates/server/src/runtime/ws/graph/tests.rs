@@ -1708,3 +1708,182 @@ async fn graph_result_watch_discards_a_held_result_after_a_line_is_deleted_or_co
         fixture.finish().await;
     }
 }
+
+async fn graph_limit_watch(socket: &mut Socket, id: u32) -> Value {
+    let packet = request(socket, id, "graph_limit_watch", None).await;
+    assert!(packet["result"]["subscription_id"].is_string(), "{packet}");
+    packet["result"]["subscription_id"].clone()
+}
+
+async fn next_graph_limit(socket: &mut Socket, expected: &str, subscription: &Value) -> Value {
+    loop {
+        let packet = receive(socket).await;
+        if matches!(
+            packet["event"].as_str(),
+            Some("graph_limit_reached" | "graph_limit_gap")
+        ) {
+            assert_eq!(packet["event"], expected, "{packet}");
+            assert_eq!(&packet["subscription_id"], subscription, "{packet}");
+            return packet;
+        }
+    }
+}
+
+async fn no_graph_limit(socket: &mut Socket) {
+    assert!(
+        timeout(Duration::from_millis(260), async {
+            loop {
+                let packet = receive(socket).await;
+                if matches!(
+                    packet["event"].as_str(),
+                    Some("graph_limit_reached" | "graph_limit_gap")
+                ) {
+                    return packet;
+                }
+            }
+        })
+        .await
+        .is_err(),
+        "unexpected graph limit notification",
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_limit_watch_acknowledges_first_and_only_unwatches_its_own_id() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut socket, lease) = connected(&fixture).await;
+    let source = Uuid::new_v4();
+    let log = graph_result_watch(&mut socket, 1).await;
+    let (paused, release) = fixture.server.shared.ws_output_test.pause_for(lease);
+    send(&mut socket, json!({"id":2,"method":"graph_limit_watch"})).await;
+    timeout(WAIT, paused).await.unwrap().unwrap();
+    fixture
+        .server
+        .shared
+        .panes
+        .send_graph_limit_for_test(source, 1);
+    release.send(()).unwrap();
+
+    let registered = loop {
+        let packet = receive(&mut socket).await;
+        assert_ne!(packet["event"], "graph_limit_reached", "{packet}");
+        if packet["id"] == 2 {
+            break packet["result"]["subscription_id"].clone();
+        }
+    };
+    assert!(registered.is_string());
+    assert_ne!(registered, log);
+    assert_eq!(
+        next_graph_limit(&mut socket, "graph_limit_reached", &registered).await,
+        json!({"event":"graph_limit_reached","subscription_id":registered,"link_id":source,"limit":1})
+    );
+    no_graph_limit(&mut socket).await;
+
+    assert_eq!(
+        request(&mut socket, 3, "graph_limit_watch", None).await["error"]["code"],
+        "capacity",
+    );
+    assert_eq!(
+        request(
+            &mut socket,
+            4,
+            "graph_limit_unwatch",
+            Some(json!({"subscription_id":log}))
+        )
+        .await["error"]["code"],
+        "not_found",
+    );
+    assert_eq!(
+        request(
+            &mut socket,
+            5,
+            "graph_limit_unwatch",
+            Some(json!({"subscription_id":registered}))
+        )
+        .await["result"],
+        json!({"completed":true}),
+    );
+    let latest = graph_limit_watch(&mut socket, 6).await;
+    assert_ne!(registered, latest);
+    no_graph_limit(&mut socket).await;
+    assert_eq!(
+        request(
+            &mut socket,
+            7,
+            "graph_history_unwatch",
+            Some(json!({"subscription_id":log}))
+        )
+        .await["result"],
+        json!({"completed":true}),
+    );
+    assert!(rpc(&mut socket, 8, None).await["result"]["workspaces"].is_array());
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_limit_watch_slow_subscription_gaps_without_stopping_history_or_another_client() {
+    let fixture = AgentHttpFixture::new().await;
+    let (mut healthy, _) = connected(&fixture).await;
+    let link = graph_result_test_log(&fixture, &mut healthy).await;
+    let healthy_limit = graph_limit_watch(&mut healthy, 2).await;
+    let (mut slow, lease) = connected(&fixture).await;
+    let history_id = graph_result_watch(&mut slow, 1).await;
+    let (paused, release) = fixture.server.shared.ws_output_test.pause_for(lease);
+    send(&mut slow, json!({"id":2,"method":"graph_limit_watch"})).await;
+    timeout(WAIT, paused).await.unwrap().unwrap();
+    for limit in 1..=65_u16 {
+        fixture
+            .server
+            .shared
+            .panes
+            .send_graph_limit_for_test(link, limit);
+        let event = next_graph_limit(&mut healthy, "graph_limit_reached", &healthy_limit).await;
+        assert_eq!(event["limit"], limit);
+    }
+    release.send(()).unwrap();
+    let prior = loop {
+        let packet = receive(&mut slow).await;
+        assert_ne!(packet["event"], "graph_limit_gap", "{packet}");
+        assert_ne!(packet["event"], "graph_limit_reached", "{packet}");
+        if packet["id"] == 2 {
+            break packet["result"]["subscription_id"].clone();
+        }
+    };
+    assert_eq!(
+        next_graph_limit(&mut slow, "graph_limit_gap", &prior).await,
+        json!({"event":"graph_limit_gap","subscription_id":prior})
+    );
+    fixture
+        .server
+        .shared
+        .panes
+        .send_graph_limit_for_test(link, 66);
+    let live = next_graph_limit(&mut healthy, "graph_limit_reached", &healthy_limit).await;
+    assert_eq!(live["limit"], 66);
+    no_graph_limit(&mut slow).await;
+
+    fixture
+        .server
+        .shared
+        .panes
+        .record_graph_result_for_test(link)
+        .await;
+    let event = next_graph_result(&mut slow, "graph_fired", &history_id).await;
+    assert_eq!(event["run"]["link_id"], link.to_string());
+    assert_eq!(
+        history(&mut slow, 3, None).await,
+        vec![event["run"].clone()]
+    );
+    let fresh = graph_limit_watch(&mut slow, 4).await;
+    assert_ne!(fresh, prior);
+    fixture
+        .server
+        .shared
+        .panes
+        .send_graph_limit_for_test(link, 67);
+    let live = next_graph_limit(&mut slow, "graph_limit_reached", &fresh).await;
+    assert_eq!(live["limit"], 67);
+    drop((healthy, slow));
+    fixture.finish().await;
+}

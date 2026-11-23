@@ -180,6 +180,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphHistoryUnwatch,
     #[cfg(target_os = "linux")]
+    GraphLimitWatch,
+    #[cfg(target_os = "linux")]
+    GraphLimitUnwatch,
+    #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
     AgentConversationSourceWatch,
@@ -1653,7 +1657,10 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
-                    Method::GraphHistoryWatch | Method::GraphHistoryUnwatch
+                    Method::GraphHistoryWatch
+                        | Method::GraphHistoryUnwatch
+                        | Method::GraphLimitWatch
+                        | Method::GraphLimitUnwatch
                 ) {
                     if request.id == 0 {
                         code = 1008;

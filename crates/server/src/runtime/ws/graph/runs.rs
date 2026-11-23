@@ -1,9 +1,13 @@
-//! Delivery results for one ordinary management connection.
+//! Independent delivery and limit subscriptions on one ordinary management connection.
 use super::{ClientLease, ConnectionGrant, Error, Method, Reply, Request, Shared, WebSocket};
 use super::{SEND_TIME, deliver, encode, publication, reject, wait_writer};
-use crate::runtime::{agents::Failure, panes::graph_history::RunEvent};
+use crate::runtime::{
+    agents::Failure,
+    lifecycle::RunSendGate,
+    panes::{LimitEvent, graph_history::RunEvent},
+};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{future::pending, time::Instant};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use uuid::Uuid;
@@ -12,19 +16,75 @@ const EVENT_BYTES: usize = 4096;
 
 #[derive(Default)]
 pub(in crate::runtime::ws) struct Screen {
-    subscription: Option<Subscription>,
+    history: Slot<RunEvent>,
+    limits: Slot<LimitEvent>,
 }
 
-struct Subscription {
+struct Slot<T> {
+    subscription: Option<Subscription<T>>,
+}
+
+impl<T> Default for Slot<T> {
+    fn default() -> Self {
+        Self { subscription: None }
+    }
+}
+
+struct Subscription<T> {
     id: Uuid,
     grant: ConnectionGrant,
-    receive: Receiver<RunEvent>,
+    receive: Receiver<T>,
 }
 
 pub(in crate::runtime::ws) enum Event {
-    Fired(Uuid, RunEvent),
+    History(Delivery<RunEvent>),
+    Limit(Delivery<LimitEvent>),
+}
+
+pub(in crate::runtime::ws) enum Delivery<T> {
+    Item(Uuid, T),
     Gap(Uuid),
     End,
+}
+
+trait GraphEvent {
+    const GAP: &'static str;
+    fn packet(&self, subscription: Uuid) -> Value;
+    fn current(&self) -> &RunSendGate;
+}
+
+impl GraphEvent for RunEvent {
+    const GAP: &'static str = "graph_history_gap";
+
+    fn packet(&self, subscription: Uuid) -> Value {
+        json!({
+            "event": "graph_fired",
+            "subscription_id": subscription,
+            "sequence": self.sequence.to_string(),
+            "run": self.run.as_ref(),
+        })
+    }
+
+    fn current(&self) -> &RunSendGate {
+        &self.current
+    }
+}
+
+impl GraphEvent for LimitEvent {
+    const GAP: &'static str = "graph_limit_gap";
+
+    fn packet(&self, subscription: Uuid) -> Value {
+        json!({
+            "event": "graph_limit_reached",
+            "subscription_id": subscription,
+            "link_id": self.link_id,
+            "limit": self.limit,
+        })
+    }
+
+    fn current(&self) -> &RunSendGate {
+        &self.current
+    }
 }
 
 #[derive(Deserialize)]
@@ -41,79 +101,34 @@ impl Screen {
         shared: &Shared,
         lease: &mut ClientLease,
     ) -> Result<(), ()> {
-        let id = request.id;
         if shared.actor.is_some() {
-            return reject(id, Error::Unauthorized, socket, shared, lease).await;
+            return reject(request.id, Error::Unauthorized, socket, shared, lease).await;
         }
-        let grant = lease.grant(&shared.auth).map_err(|_| ())?;
         match request.method {
-            Method::GraphHistoryWatch if request.params.is_none() => {
-                if self.subscription.is_some() {
-                    return reject(id, Error::Busy, socket, shared, lease).await;
-                }
-                let receive = match shared.panes.subscribe_graph_results(&grant) {
-                    Ok(receive) => receive,
-                    Err(error) => return reject(id, error, socket, shared, lease).await,
-                };
-                let subscription = Uuid::new_v4();
-                deliver(
-                    Reply {
-                        id,
-                        grant: grant.clone(),
-                        result: Ok(json!({ "subscription_id": subscription })),
-                    },
-                    socket,
-                    shared,
-                    lease,
-                )
-                .await?;
-                self.subscription = Some(Subscription {
-                    id: subscription,
-                    grant,
-                    receive,
-                });
-                Ok(())
+            Method::GraphHistoryWatch | Method::GraphHistoryUnwatch => {
+                let start = matches!(request.method, Method::GraphHistoryWatch);
+                self.history
+                    .request(request, start, socket, shared, lease, |grant| {
+                        shared.panes.subscribe_graph_results(grant)
+                    })
+                    .await
             }
-            Method::GraphHistoryUnwatch => {
-                let Some(input) = request
-                    .params
-                    .and_then(|value| serde_json::from_value::<Unwatch>(value).ok())
-                    .filter(|input| !input.subscription_id.is_nil())
-                else {
-                    return reject(id, Error::InvalidInput, socket, shared, lease).await;
-                };
-                if self
-                    .subscription
-                    .as_ref()
-                    .is_none_or(|active| active.id != input.subscription_id)
-                {
-                    return reject(id, Error::NotFound, socket, shared, lease).await;
-                }
-                self.subscription = None;
-                deliver(
-                    Reply {
-                        id,
-                        grant,
-                        result: Ok(json!({ "completed": true })),
-                    },
-                    socket,
-                    shared,
-                    lease,
-                )
-                .await
+            Method::GraphLimitWatch | Method::GraphLimitUnwatch => {
+                let start = matches!(request.method, Method::GraphLimitWatch);
+                self.limits
+                    .request(request, start, socket, shared, lease, |grant| {
+                        shared.panes.subscribe_graph_limits(grant)
+                    })
+                    .await
             }
-            _ => reject(id, Error::InvalidInput, socket, shared, lease).await,
+            _ => reject(request.id, Error::InvalidInput, socket, shared, lease).await,
         }
     }
 
     pub(in crate::runtime::ws) async fn next(&mut self) -> Event {
-        let Some(active) = self.subscription.as_mut() else {
-            return pending().await;
-        };
-        match active.receive.recv().await {
-            Ok(run) => Event::Fired(active.id, run),
-            Err(RecvError::Lagged(_)) => Event::Gap(active.id),
-            Err(RecvError::Closed) => Event::End,
+        tokio::select! {
+            item = self.history.next() => Event::History(item),
+            item = self.limits.next() => Event::Limit(item),
         }
     }
 
@@ -124,10 +139,105 @@ impl Screen {
         shared: &Shared,
         lease: &mut ClientLease,
     ) -> Result<(), ()> {
-        let (id, fired) = match event {
-            Event::Fired(id, fired) => (id, Some(fired)),
-            Event::Gap(id) => (id, None),
-            Event::End => {
+        match event {
+            Event::History(item) => self.history.deliver(item, socket, shared, lease).await,
+            Event::Limit(item) => self.limits.deliver(item, socket, shared, lease).await,
+        }
+    }
+}
+
+impl<T: Clone + GraphEvent> Slot<T> {
+    async fn request(
+        &mut self,
+        request: Request,
+        start: bool,
+        socket: &mut WebSocket,
+        shared: &Shared,
+        lease: &mut ClientLease,
+        subscribe: impl FnOnce(&ConnectionGrant) -> Result<Receiver<T>, Error>,
+    ) -> Result<(), ()> {
+        let id = request.id;
+        let grant = lease.grant(&shared.auth).map_err(|_| ())?;
+        if start {
+            if request.params.is_some() {
+                return reject(id, Error::InvalidInput, socket, shared, lease).await;
+            }
+            if self.subscription.is_some() {
+                return reject(id, Error::Busy, socket, shared, lease).await;
+            }
+            let receive = match subscribe(&grant) {
+                Ok(receive) => receive,
+                Err(error) => return reject(id, error, socket, shared, lease).await,
+            };
+            let subscription = Uuid::new_v4();
+            deliver(
+                Reply {
+                    id,
+                    grant: grant.clone(),
+                    result: Ok(json!({ "subscription_id": subscription })),
+                },
+                socket,
+                shared,
+                lease,
+            )
+            .await?;
+            self.subscription = Some(Subscription {
+                id: subscription,
+                grant,
+                receive,
+            });
+            return Ok(());
+        }
+        let Some(input) = request
+            .params
+            .and_then(|value| serde_json::from_value::<Unwatch>(value).ok())
+            .filter(|input| !input.subscription_id.is_nil())
+        else {
+            return reject(id, Error::InvalidInput, socket, shared, lease).await;
+        };
+        if self
+            .subscription
+            .as_ref()
+            .is_none_or(|active| active.id != input.subscription_id)
+        {
+            return reject(id, Error::NotFound, socket, shared, lease).await;
+        }
+        self.subscription = None;
+        deliver(
+            Reply {
+                id,
+                grant,
+                result: Ok(json!({ "completed": true })),
+            },
+            socket,
+            shared,
+            lease,
+        )
+        .await
+    }
+
+    async fn next(&mut self) -> Delivery<T> {
+        let Some(active) = self.subscription.as_mut() else {
+            return pending().await;
+        };
+        match active.receive.recv().await {
+            Ok(item) => Delivery::Item(active.id, item),
+            Err(RecvError::Lagged(_)) => Delivery::Gap(active.id),
+            Err(RecvError::Closed) => Delivery::End,
+        }
+    }
+
+    async fn deliver(
+        &mut self,
+        event: Delivery<T>,
+        socket: &mut WebSocket,
+        shared: &Shared,
+        lease: &mut ClientLease,
+    ) -> Result<(), ()> {
+        let (id, item) = match event {
+            Delivery::Item(id, item) => (id, Some(item)),
+            Delivery::Gap(id) => (id, None),
+            Delivery::End => {
                 self.subscription = None;
                 return Ok(());
             }
@@ -136,16 +246,11 @@ impl Screen {
             return Ok(());
         };
         let grant = active.grant.clone();
-        let value = match &fired {
-            Some(event) => json!({
-                "event": "graph_fired",
-                "subscription_id": id,
-                "sequence": event.sequence.to_string(),
-                "run": event.run.as_ref(),
-            }),
+        let value = match &item {
+            Some(event) => event.packet(id),
             None => {
                 self.subscription = None;
-                json!({ "event": "graph_history_gap", "subscription_id": id })
+                json!({ "event": T::GAP, "subscription_id": id })
             }
         };
         let encoded = encode(&value, EVENT_BYTES)?;
@@ -153,14 +258,14 @@ impl Screen {
         #[cfg(test)]
         shared.ws_output_test.before_write(lease.id());
         let deadline = Instant::now() + SEND_TIME;
-        let queued = match fired {
+        let queued = match item {
             Some(event) => publication::queue_graph_result(
                 socket,
                 shared,
                 grant,
                 deadline,
                 encoded,
-                &event.current,
+                event.current(),
             ),
             None => publication::queue_connection(socket, shared, grant, deadline, encoded),
         };

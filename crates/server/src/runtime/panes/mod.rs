@@ -7,7 +7,7 @@ mod graph;
 #[cfg(target_os = "linux")]
 mod graph_delivery;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use graph_delivery::{GraphEndpoint, GraphWrite};
+pub(in crate::runtime) use graph_delivery::{GraphEndpoint, GraphWrite, LimitEvent};
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) mod graph_history;
 #[cfg(target_os = "linux")]
@@ -472,7 +472,7 @@ pub(super) struct Hub {
     #[cfg(target_os = "linux")]
     graph_results: tokio::sync::broadcast::Sender<graph_history::RunEvent>,
     #[cfg(target_os = "linux")]
-    graph_limits: tokio::sync::broadcast::Sender<graph_delivery::LimitEvent>,
+    graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
     #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -1234,11 +1234,22 @@ impl Hub {
         Ok(self.graph_results.subscribe())
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn send_graph_limit_for_test(&self, link_id: Uuid, limit: u16) {
+        self.graph_limits
+            .send(LimitEvent {
+                link_id,
+                limit,
+                current: Arc::default(),
+            })
+            .unwrap_or_else(|_| panic!("private test has no limit receiver"));
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn subscribe_graph_limits(
         &self,
         grant: &ConnectionGrant,
-    ) -> Result<tokio::sync::broadcast::Receiver<graph_delivery::LimitEvent>> {
+    ) -> Result<tokio::sync::broadcast::Receiver<LimitEvent>> {
         if !grant.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
         }

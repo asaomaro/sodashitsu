@@ -8,7 +8,7 @@
 
 ## AC2 通常管理接続
 
-- AC2。Linuxサーバーの通常 `/api/v1/ws` に `graph_limit_watch`（paramsなし）と `graph_limit_unwatch`（`{subscription_id}`）を追加する。一接続につき到達を一登録持てる。履歴の登録を同時に持てる。開始応答のresultは `{subscription_id}`、解除は `{completed:true}`。登録の重複はbusy、現在と異なるIDの解除はnot_found。別機器の端末接続は authentication_required。
+- AC2。Linuxサーバーの通常 `/api/v1/ws` に `graph_limit_watch`（paramsなし）と `graph_limit_unwatch`（`{subscription_id}`）を追加する。一接続につき到達を一登録持てる。履歴の登録を同時に持てる。開始応答のresultは `{subscription_id}`、解除は `{completed:true}`。登録の重複はcapacity、現在と異なるIDの解除はnot_found。別機器の端末接続は authentication_required。
 - 到達は `{event:"graph_limit_reached",subscription_id,link_id,limit}`。受信枠は接続に共有される有界broadcastで64件。登録の受信器を作ってから成功応答を送り、その後に通知を送る。通知のない新規登録と切断後の登録に過去の到達を読み込まない。欠落は `{event:"graph_limit_gap",subscription_id}` を送り、対応する登録を終了する。他方の履歴の登録は継続する。
 - 現在の登録のIDを検証してから、通常管理の資格と線のgateを既存の `queue_graph_result`（通常グラフの送出）に渡す。その中で同期の `start_send` を許可とgateで保護し、旧接続・旧線・変更済みの設定で作った待ち通知を退ける。登録応答と通知は既存の有限時間のwriter readiness/flushを使う。欠落は現在の到達登録のIDを照合したときだけ受け付け、対応する登録を閉じてそのIDの欠落通知を接続の許可で保護する。既存と同じwriterの期限や失効で物理書込みに失敗した場合は通常WS全体を閉じる。書込みに成功した欠落では履歴購読を維持する。履歴と到達はそれぞれ順に届き、二つの購読の間に到着順は定義しない。[既存の管理購読](research.md#a3-現行の管理購読と実機試験)
 
