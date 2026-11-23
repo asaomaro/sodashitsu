@@ -8,7 +8,7 @@ use crate::navigation::{Cycle, TabMove, TabScope, WorkspaceChoice, collect, work
 use futures_util::SinkExt;
 use serde::Deserialize;
 use sodashitsu_domain::Layout;
-use sodashitsu_protocol::notifications::live;
+use sodashitsu_protocol::notifications::live::{self, LiveNotice};
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 mod waiting;
 use waiting::Waiting;
+pub(crate) use waiting::WaitingLabel;
 mod questions;
 pub(crate) use questions::Question;
 use questions::Questions;
@@ -109,6 +110,27 @@ enum TabRequest {
     Exact(Uuid),
     Move(TabScope, TabMove),
     Workspace(TabScope, Uuid),
+    Waiting(LiveNotice),
+}
+
+fn tab_for_notice(document: &SessionDocument, notice: LiveNotice) -> Option<Uuid> {
+    let target = notice.target;
+    let workspace = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == target.workspace_id)?;
+    workspace
+        .tabs
+        .iter()
+        .find(|tab| {
+            tab.zoomed_pane_id.is_none_or(|zoom| zoom == target.pane_id)
+                && tab
+                    .panes
+                    .iter()
+                    .any(|pane| pane.id == target.pane_id && pane.content.terminal().is_some())
+        })
+        .map(|tab| tab.id)
 }
 
 fn tab_for_move(
@@ -232,6 +254,7 @@ pub(crate) struct TabConnection {
     projections_paused: bool,
     input_id: Option<u32>,
     waiting: Option<Waiting>,
+    waiting_labels: HashMap<Uuid, WaitingLabel>,
     questions: Option<Questions>,
     next_send: Instant,
     next_id: u32,
@@ -272,6 +295,17 @@ impl Endpoint {
         }
         self.request_tab(TabRequest::Workspace(from, selected), session)
             .await
+    }
+
+    pub(crate) async fn open_waiting_notice(
+        &self,
+        notice: LiveNotice,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        self.request_tab(TabRequest::Waiting(notice), session).await
     }
 
     pub(crate) async fn workspace_choices(
@@ -324,6 +358,7 @@ impl Endpoint {
         let (socket, connection_id, document) = self.read_tab_state(session).await?;
         let navigating = !matches!(request, TabRequest::Exact(_));
         let require_run = matches!(request, TabRequest::Move(..));
+        let mut waiting_target = None;
         let id = match request {
             TabRequest::Exact(id) => id,
             TabRequest::Move(from, movement) => {
@@ -336,6 +371,16 @@ impl Endpoint {
                 let Some(id) = tab_for_workspace(&document, from, selected)? else {
                     return Ok(None);
                 };
+                id
+            }
+            TabRequest::Waiting(notice) => {
+                let Some(id) = tab_for_notice(&document, notice) else {
+                    return Ok(None);
+                };
+                waiting_target = Some(Target {
+                    pane_id: notice.target.pane_id,
+                    run_id: notice.target.run_id,
+                });
                 id
             }
         };
@@ -366,7 +411,15 @@ impl Endpoint {
             return Ok(None);
         }
         // The saved focus can be outside a zoomed layout or currently stopped.
-        let initial_focus = if navigating && !subscriptions.contains_key(&initial_focus) {
+        let initial_focus = if let Some(target) = waiting_target {
+            if subscriptions
+                .get(&target.pane_id)
+                .is_none_or(|entry| entry.target != target)
+            {
+                return Ok(None);
+            }
+            target.pane_id
+        } else if navigating && !subscriptions.contains_key(&initial_focus) {
             remaining
                 .front()
                 .map(|target| target.pane_id)
@@ -375,6 +428,7 @@ impl Endpoint {
         } else {
             initial_focus
         };
+        let waiting_labels = waiting::labels(&document, selection.scope.workspace);
         Ok(Some(TabConnection {
             socket,
             connection_id,
@@ -388,6 +442,7 @@ impl Endpoint {
             projections_paused: false,
             input_id: None,
             waiting: None,
+            waiting_labels,
             questions: None,
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
@@ -443,6 +498,14 @@ impl TabConnection {
 
     pub(crate) fn waiting_count(&self) -> usize {
         self.waiting.as_ref().map_or(0, Waiting::count)
+    }
+
+    pub(crate) fn waiting_rows(&self) -> &[LiveNotice] {
+        self.waiting.as_ref().map_or(&[], Waiting::rows)
+    }
+
+    pub(crate) fn waiting_label(&self, pane: Uuid) -> Option<&WaitingLabel> {
+        self.waiting_labels.get(&pane)
     }
 
     pub(crate) fn targets(&self) -> impl Iterator<Item = Target> + '_ {
@@ -746,7 +809,19 @@ impl TabConnection {
         loop {
             let text = read_text(&mut self.socket).await?;
             match kind(&text)? {
-                "state_changed" => self.selection.verify(&load_state(&text)?)?,
+                "state_changed" => {
+                    let document = load_state(&text)?;
+                    self.selection.verify(&document)?;
+                    if self.observes_waiting() {
+                        let labels = waiting::labels(&document, self.selection.scope.workspace);
+                        if labels != self.waiting_labels {
+                            self.waiting_labels = labels;
+                            if self.waiting_count() > 0 {
+                                return Ok(TabEvent::WaitingChanged);
+                            }
+                        }
+                    }
+                }
                 live::CHANGED => {
                     if self
                         .waiting
@@ -971,6 +1046,39 @@ fn frame_target(text: &Utf8Bytes) -> Result<Target, Error> {
 mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
+    use sodashitsu_protocol::notifications::{Kind, Notice, Target as NoticeTarget};
+
+    #[test]
+    fn a_waiting_notice_points_to_its_pane_in_the_same_workspace_even_when_not_active() {
+        let mut workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let first = workspace.active_tab_id;
+        let mut selected = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let tab = selected.tabs.remove(0);
+        let expected = tab.id;
+        let mut notice = LiveNotice {
+            target: NoticeTarget {
+                workspace_id: workspace.id,
+                pane_id: tab.panes[0].id,
+                run_id: Uuid::from_u128(51),
+            },
+            notice: Notice {
+                notice_id: Uuid::from_u128(52),
+                kind: Kind::Waiting,
+            },
+        };
+        assert_ne!(first, expected);
+        workspace.tabs.push(tab);
+        let document = SessionDocument::new(Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            focus: None,
+            groups: vec![],
+        })
+        .unwrap();
+        assert_eq!(tab_for_notice(&document, notice), Some(expected));
+        notice.target.workspace_id = Uuid::from_u128(53);
+        assert_eq!(tab_for_notice(&document, notice), None);
+    }
 
     #[test]
     fn workspace_choices_use_the_rendered_order_and_keep_the_shown_identity() {

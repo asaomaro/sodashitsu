@@ -20,7 +20,7 @@
       対象: `crates/protocol/src/local_tui.rs::TabFocus`、`crates/server/src/runtime/panes/hub.rs::edit_displayed_terminal_tab` / research A3, A4
       依存: なし
       AC: AC2, AC3
-- [ ] T2: 管理WSの待機snapshotと現在の表示名、選んだペインへ移る接続準備を作る。
+- [x] T2: 管理WSの待機snapshotと現在の表示名、選んだペインへ移る接続準備を作る。
       対象: `crates/tui/src/connection/tab/waiting.rs::Waiting`、`crates/tui/src/connection/tab.rs::Endpoint::open_tab` / research A2, A3
       依存: T1
       AC: AC1, AC2

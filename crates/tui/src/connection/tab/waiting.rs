@@ -1,5 +1,41 @@
 use serde_json::value::RawValue;
-use sodashitsu_protocol::notifications::live::{Selection, Snapshot};
+use sodashitsu_domain::SessionDocument;
+use sodashitsu_protocol::notifications::live::{LiveNotice, Selection, Snapshot};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct WaitingLabel {
+    pub(crate) tab: String,
+    pub(crate) pane: Option<String>,
+    pub(crate) visible: bool,
+}
+
+pub(super) fn labels(document: &SessionDocument, workspace: Uuid) -> HashMap<Uuid, WaitingLabel> {
+    document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|entry| entry.id == workspace)
+        .into_iter()
+        .flat_map(|entry| &entry.tabs)
+        .flat_map(|tab| {
+            tab.panes
+                .iter()
+                .filter(|pane| pane.content.terminal().is_some())
+                .map(|pane| {
+                    (
+                        pane.id,
+                        WaitingLabel {
+                            tab: tab.label.clone(),
+                            pane: pane.label.clone(),
+                            visible: tab.zoomed_pane_id.is_none_or(|zoom| zoom == pane.id),
+                        },
+                    )
+                })
+        })
+        .collect()
+}
 
 enum State {
     Ready,
@@ -11,7 +47,7 @@ enum State {
 pub(super) struct Waiting {
     selection: Selection,
     state: State,
-    count: usize,
+    rows: Vec<LiveNotice>,
 }
 
 impl Waiting {
@@ -19,7 +55,7 @@ impl Waiting {
         Self {
             selection,
             state: State::Ready,
-            count: 0,
+            rows: Vec::new(),
         }
     }
 
@@ -52,7 +88,11 @@ impl Waiting {
     }
 
     pub(super) fn count(&self) -> usize {
-        self.count
+        self.rows.len()
+    }
+
+    pub(super) fn rows(&self) -> &[LiveNotice] {
+        &self.rows
     }
 
     fn apply(&mut self, text: &str, event: bool) -> bool {
@@ -69,16 +109,18 @@ impl Waiting {
             return false;
         }
         self.state = State::Active(revision);
-        let count = snapshot.notices().len();
-        std::mem::replace(&mut self.count, count) != count
+        if self.rows == snapshot.notices() {
+            return false;
+        }
+        self.rows = snapshot.notices().to_vec();
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sodashitsu_protocol::notifications::{Kind, Notice, Target, live::LiveNotice};
-    use uuid::Uuid;
+    use sodashitsu_protocol::notifications::{Kind, Notice, Target};
 
     #[test]
     fn waiting_subscribes_once_and_ignores_another_watch_and_older_snapshots() {
@@ -136,7 +178,13 @@ mod tests {
             assert!(!waiting.changed(&stale.event().to_string()));
             assert_eq!(waiting.count(), 1);
         }
-        assert!(waiting.changed(&snapshot(selection, 4, false).event().to_string()));
+        let mut replacement = row(selection.workspace_id);
+        replacement.notice.notice_id = Uuid::from_u128(13);
+        let new_rows = Snapshot::new(selection, 4, vec![replacement]).unwrap();
+        assert!(waiting.changed(&new_rows.event().to_string()));
+        assert_eq!(waiting.rows(), &[replacement]);
+        assert_eq!(waiting.count(), 1);
+        assert!(waiting.changed(&snapshot(selection, 5, false).event().to_string()));
         assert_eq!(waiting.count(), 0);
 
         let mut refused = Waiting::new(selection);
