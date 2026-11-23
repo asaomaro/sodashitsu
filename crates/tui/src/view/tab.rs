@@ -11,7 +11,7 @@ use crate::{
     interactive::{Interactive, Job, LocalAction},
     navigation::Cycle,
     projection::Projection,
-    screen::{CursorMode, clear_and_heading, pane_body, pane_heading},
+    screen::{CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading},
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
 };
@@ -355,13 +355,50 @@ impl Viewer<'_> {
                 .and_then(|pane| pane.projection.current())
             {
                 let mut output = String::new();
-                pane_body(&mut output, snapshot, entry.area, false)?;
+                pane_body(
+                    &mut output,
+                    snapshot,
+                    entry.area,
+                    self.highlight_cursor(entry.pane),
+                )?;
                 if let Some(exit) = self.write(&output, None).await? {
                     return Ok(Some(exit));
                 }
             }
         }
+        if self.native_cursor() {
+            let mut output = String::new();
+            self.place_painted_cursor(&mut output);
+            if !output.is_empty() {
+                return self.write(&output, None).await;
+            }
+        }
         Ok(None)
+    }
+
+    fn native_cursor(&self) -> bool {
+        self.active.is_some() && matches!(self.cursor_mode, CursorMode::Terminal)
+    }
+
+    fn highlight_cursor(&self, pane: Uuid) -> bool {
+        self.active == Some(pane) && matches!(self.cursor_mode, CursorMode::Cell)
+    }
+
+    fn place_painted_cursor(&self, output: &mut String) {
+        let Some(active) = self.active else {
+            return;
+        };
+        let Some(area) = self.boxes.iter().find(|entry| entry.pane == active) else {
+            return;
+        };
+        if let Some(snapshot) = self
+            .panes
+            .get(&active)
+            .filter(|pane| pane.painted)
+            .and_then(|pane| pane.projection.current())
+        {
+            pane_cursor(output, snapshot, area.area);
+        }
     }
 
     async fn focus_next(&mut self, direction: Cycle) -> Result<Option<Exit>, Error> {
@@ -493,7 +530,23 @@ impl Viewer<'_> {
             .filter(|snapshot| snapshot.sequence() == stamp.sequence)
             .ok_or(super::connection::Error::Protocol)?;
         let mut output = String::new();
-        pane_body(&mut output, snapshot, entry.area, false)?;
+        if self.native_cursor() {
+            output.push_str("\x1b[?25l");
+        }
+        pane_body(
+            &mut output,
+            snapshot,
+            entry.area,
+            self.highlight_cursor(entry.pane),
+        )?;
+        if self.native_cursor() {
+            if self.active == Some(entry.pane) {
+                pane_cursor(&mut output, snapshot, entry.area);
+            } else {
+                // Updating a background pane also moved the outer hardware cursor.
+                self.place_painted_cursor(&mut output);
+            }
+        }
         if let Some(exit) = self
             .write(&output, self.connection.initial_deadline(stamp.target))
             .await?
