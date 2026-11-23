@@ -4,7 +4,7 @@
       対象 `crates/management-client/src/lib.rs` と既存試験。[現在のAPI](research.md#a2-現在のrust-apiと資格)。試験は `cargo test --locked -p sodashitsu-management-client`。
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2。配布sodactlのshow・history、既存認証、構成と線の照合、部分IDと完全ID、上限と履歴の検査、読みやすい安全な表とJSONを実装する。型・UUID・重複・付加フィールド・履歴の順序、範囲、空、不正引数、終了と出力をユニット試験で確かめる。独立点検対象。
+- [x] T2。配布sodactlのshow・history、既存認証、構成と線の照合、部分IDと完全ID、上限と履歴の検査、読みやすい安全な表とJSONを実装する。型・UUID・重複・付加フィールド・履歴の順序、範囲、空、不正引数、終了と出力をユニット試験で確かめる。独立点検対象。
       対象 `crates/sodactl/src/{main,graph_reads}.rs` と `graph_reads/` のワイヤー型と試験。[CLIの固定版](research.md#a1-固定typescript)。試験は `cargo test --locked -p sodactl`。
       依存: T1
       AC: AC1, AC2, AC3
