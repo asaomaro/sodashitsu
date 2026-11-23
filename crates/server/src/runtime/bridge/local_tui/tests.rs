@@ -236,7 +236,7 @@ async fn websocket(
 #[tokio::test]
 async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_panes() {
     use futures_util::StreamExt;
-    use sodashitsu_domain::{Direction, Edit, terminal_layout_digest};
+    use sodashitsu_domain::{Direction, Edit, Layout, terminal_layout_digest};
 
     let fixture = AgentHttpFixture::new().await;
     let scope = scope(&fixture).await;
@@ -322,6 +322,26 @@ async fn private_local_tui_tab_edits_require_the_displayed_tab_and_all_running_p
             "unexpected terminal tab edit response for {path}"
         );
     };
+    let Layout::Split { id: split_id, .. } = tab.layout else {
+        panic!("fixture is missing its split");
+    };
+    apply(Edit::ResizeSplit {
+        split_id,
+        ratio: 0.6,
+    })
+    .await;
+    let resized = snapshot();
+    assert_ne!(resized.snapshot().workspaces[0].tabs[0].layout, tab.layout);
+    submit(ZOOM_TAB_PATH, &focus, b"HTTP/1.1 409").await;
+    assert_eq!(
+        snapshot().snapshot().workspaces[0].tabs[0],
+        resized.snapshot().workspaces[0].tabs[0]
+    );
+    apply(Edit::ResizeSplit {
+        split_id,
+        ratio: 0.5,
+    })
+    .await;
     // A different pane is still a valid focus target in the ordinary editor, which
     // would clear this newer zoom. An older tab projection must not do so.
     apply(Edit::ZoomPane {

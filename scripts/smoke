@@ -61,6 +61,11 @@ for line in sys.stdin:
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_workspace_navigation.py "$soda_target/release/soda"
     exit 0
     ;;
+  --tui-zoom)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_zoom.py "$soda_target/release/soda"
+    exit 0
+    ;;
   --tui-terminal-input)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_input.py "$soda_target/release/soda"
