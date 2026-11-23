@@ -176,6 +176,10 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphHistory,
     #[cfg(target_os = "linux")]
+    GraphHistoryWatch,
+    #[cfg(target_os = "linux")]
+    GraphHistoryUnwatch,
+    #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
     AgentConversationSourceWatch,
@@ -979,6 +983,8 @@ pub(super) async fn run(
     let mut conversation: Option<ConversationPending> = None;
     #[cfg(target_os = "linux")]
     let mut graph_links = None;
+    #[cfg(target_os = "linux")]
+    let mut graph_runs = graph::runs::Screen::default();
     let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
     let mut conversation_source: Option<ConversationSource> = None;
@@ -1025,6 +1031,10 @@ pub(super) async fn run(
     type GraphReply = graph::Reply;
     #[cfg(not(target_os = "linux"))]
     type GraphReply = ();
+    #[cfg(target_os = "linux")]
+    type GraphResultEvent = graph::runs::Event;
+    #[cfg(not(target_os = "linux"))]
+    type GraphResultEvent = ();
     enum Event {
         Incoming(Option<Result<Message, axum::Error>>),
         Pane(usize, bool),
@@ -1034,6 +1044,7 @@ pub(super) async fn run(
         Questions(bool),
         Conversation(ConversationReply),
         GraphLinks(GraphReply),
+        GraphResult(GraphResultEvent),
         ConversationSource(uuid::Uuid),
         Preview(PreviewReply),
         PreviewController(PreviewControllerReply),
@@ -1129,6 +1140,12 @@ pub(super) async fn run(
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending().await }
                 }=>Event::GraphLinks(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { graph_runs.next().await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::GraphResult(value),
                 id=changed_conversation_source(&mut conversation_source)=>Event::ConversationSource(id),
                 value=async { match deferred_preview.pop_front() {
                     Some(reply) => reply,
@@ -1170,6 +1187,16 @@ pub(super) async fn run(
             Event::GraphLinks(_reply) => {
                 #[cfg(target_os = "linux")]
                 if graph::deliver(_reply, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Event::GraphResult(_event) => {
+                #[cfg(target_os = "linux")]
+                if graph_runs
+                    .deliver(_event, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
                 {
@@ -1622,6 +1649,24 @@ pub(super) async fn run(
                 if !within_rate {
                     code = 1008;
                     break;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::GraphHistoryWatch | Method::GraphHistoryUnwatch
+                ) {
+                    if request.id == 0 {
+                        code = 1008;
+                        break;
+                    }
+                    if graph_runs
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(

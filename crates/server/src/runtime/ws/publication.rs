@@ -235,7 +235,7 @@ pub(super) fn queue(
     authority: Authority,
     encoded: String,
 ) -> agents::Result<Result<Queued, ()>> {
-    enqueue(socket, shared, Protection::Pane(authority), encoded)
+    enqueue(socket, shared, Protection::Pane(authority), encoded, None)
 }
 
 pub(super) fn queue_live_notices(
@@ -250,6 +250,7 @@ pub(super) fn queue_live_notices(
         shared,
         Protection::Notices(observed, actor),
         encoded,
+        None,
     )
 }
 
@@ -266,6 +267,27 @@ pub(super) fn queue_connection(
         shared,
         Protection::Connection(connection, actor, deadline),
         encoded,
+        None,
+    )
+}
+
+pub(super) fn queue_graph_result(
+    socket: &mut WebSocket,
+    shared: &Shared,
+    connection: ConnectionGrant,
+    deadline: Instant,
+    encoded: String,
+    link: &RunSendGate,
+) -> agents::Result<Result<Queued, ()>> {
+    if shared.actor.is_some() || shared.ws_output.is_some() {
+        return Err(Failure::Unauthorized);
+    }
+    enqueue(
+        socket,
+        shared,
+        Protection::Connection(connection, None, deadline),
+        encoded,
+        Some(link),
     )
 }
 
@@ -274,6 +296,7 @@ fn enqueue(
     shared: &Shared,
     authority: Protection,
     encoded: String,
+    current_link: Option<&RunSendGate>,
 ) -> agents::Result<Result<Queued, ()>> {
     let authority = Arc::new(authority);
     let protected = if let Some(output) = &shared.ws_output {
@@ -284,13 +307,17 @@ fn enqueue(
     } else {
         None
     };
-    let send = || Pin::new(socket).start_send(Message::Text(encoded.into()));
+    let write = || Pin::new(socket).start_send(Message::Text(encoded.into()));
+    let send = || match current_link {
+        Some(link) => link.while_open(write).ok_or(Failure::Changed),
+        None => Ok(write()),
+    };
     let sent = if protected.is_some() {
         // The protected mux channel orders the actual write. Its OwnedIo
         // checks authentication during polling, outside the authority locks.
-        authority.publish(|| ()).map(|()| send())
+        authority.publish(|| ()).and_then(|()| send())
     } else {
-        authority.publish(send)
+        authority.publish(send).and_then(std::convert::identity)
     };
     match sent {
         Ok(Ok(())) => Ok(Ok(Queued {

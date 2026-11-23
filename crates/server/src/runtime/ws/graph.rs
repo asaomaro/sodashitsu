@@ -17,6 +17,8 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(super) mod runs;
+
 const CAPTURE_TIME: Duration = Duration::from_secs(2);
 const UPDATE_TIME: Duration = Duration::from_secs(8);
 const SEND_TIME: Duration = Duration::from_secs(3);

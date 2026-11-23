@@ -4,7 +4,7 @@
       対象 `crates/server/src/runtime/panes/{graph_history,graph_delivery,hub,mod}.rs`。[現在の履歴と構成](research.md#rustの現在の保存と配信先)。試験 `cargo test --locked -p sodashitsu-server --lib graph_history`。
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2。Linuxの通常管理WSに購読・解除、記録順の配信と欠落通知を追加する。登録応答を先に受理する。同じ購読・正しい接続・現在の線でのみ同期書込みを行う。入力形、別機器の拒否、終了と遅延時の受信口の破棄を確認する。独立点検対象。
+- [x] T2。Linuxの通常管理WSに購読・解除、記録順の配信と欠落通知を追加する。登録応答を先に受理する。同じ購読・正しい接続・現在の線でのみ同期書込みを行う。入力形、別機器の拒否、終了と遅延時の受信口の破棄を確認する。独立点検対象。
       対象 `runtime/ws.rs`、`runtime/ws/graph{.rs,/runs.rs}`、`runtime/ws/publication.rs`、`runtime/bridge/service_tests/graph_links.rs`。[購読と同期受理](architecture.md#購読の所有と送信の順序)。試験 `cargo test --locked -p sodashitsu-server --lib graph`。
       依存: T1
       AC: AC1, AC2, AC3
