@@ -3,7 +3,7 @@
 ## A1 · 固定したTypeScriptの状態機械
 
 `/tmp/soda-node-reference.lWon63BX/source` の `176b20258b2082fa92b70abebc07e08e3023caef` を調査した。
-`packages/server/src/graph/TriggerState.ts` の source/target/config/tick、`TriggerState.test.ts` の実例、`GraphEngine.ts` の状態の受取と送信前の確認を参照する。安定期間1秒、待機30分、時間を入力とする判定、同じ完了番号や起動時の値から発火しない、待機中は新しい候補で置換する、設定変更時に進行中のapprovalを基準とする、送り先が承認待ちなら見送る条件を利用する。Rust側の実行IDを含む送信根拠を返し、待機後の別の実行やエージェントへ配送先を変えない。
+`packages/server/src/graph/TriggerState.ts` の source/target/config/tick、`TriggerState.test.ts` の実例、`GraphEngine.ts` の状態の受取と送信前の確認を参照する。安定期間1秒、待機30分、時間を入力とする判定、同じ完了番号や起動時の値から発火しない、待機中の新しい発火は先に旧候補を失効させてから送り先を判定する、設定変更時に進行中のapprovalを基準とする、送り先が承認待ちなら見送る条件を利用する。Rust側の実行IDを含む送信根拠を返し、待機後の別の実行やエージェントへ配送先を変えない。
 
 発火元の `AgentTracker.ts` は現在のエージェントの稼働から待機への確定で番号を増やす。固定元の `LocalAgentPort.ts` は変化イベントを受け、既存の読取りと入力に配線する。
 

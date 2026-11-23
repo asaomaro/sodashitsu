@@ -4,6 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+pub mod trigger;
+
 const SCHEMA: u16 = 1;
 const MAX_LINKS: usize = 512;
 const MAX_OPERATIONS: usize = 64;
@@ -184,6 +186,14 @@ impl Rule {
 impl Link {
     fn present(&self, terminals: &HashSet<Uuid>) -> bool {
         terminals.contains(&self.from) && terminals.contains(&self.to)
+    }
+}
+
+impl View<'_> {
+    pub fn triggers(&self) -> impl Iterator<Item = trigger::TriggerLink<'_>> {
+        self.links
+            .iter()
+            .filter_map(|link| trigger::TriggerLink::new(link, self.paused))
     }
 }
 
