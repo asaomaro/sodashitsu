@@ -1,4 +1,5 @@
 """One identical outer keypress and one witnessed logical screen update."""
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +11,19 @@ TYPING_KEY = b"j"
 KEY_DEADLINE_SECONDS = 3
 ROW_START = b"\x1b[H\x1b[2K"
 DIGITS = (b"ABCDEFGHJKLMNPQR", b"STUVWXYZ01234567")
+
+@dataclass
+class TypingTerminal:
+    roles: dict[str, int]
+    fd: int
+    projects: tuple[Path, ...]
+
+    def verify_input(self, count):
+        first, *others = self.projects
+        if (first / "received").read_bytes() != TYPING_KEY * count:
+            raise ValueError("first pane did not receive exactly the measured keys")
+        if any((project / "received").stat().st_size for project in others):
+            raise ValueError("key arrived in a different pane")
 
 
 def typing_marker(sequence):

@@ -20,7 +20,7 @@
       対象: `scripts/smoke_terminal_tab.py::INNER`、`tools/perf/pty_load.py::watch_output` / research A3, A4
       依存: なし
       AC: AC1, AC3
-- [ ] T2: 両版の実アダプターへ接続し、選択runの入力・描画、同じ寸法、別ペインへの入力なしを確かめる。
+- [x] T2: 両版の実アダプターへ接続し、選択runの入力・描画、同じ寸法、別ペインへの入力なしを確かめる。
       対象: `tools/perf/linux_tab_idle.py::observed_tab`、`tools/perf/linux_node_idle.py::observed_node_tab` / research A1, A2, A3
       依存: T1
       AC: AC1, AC3

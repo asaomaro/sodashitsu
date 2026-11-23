@@ -20,6 +20,7 @@ import time
 from linux_tab_idle import SIZE_OWNER_PING_SECONDS, calibration, isolate
 from node_reference_artifact import REFERENCE, identify
 from pty_load import LoadTerminal, prepare_replay, with_load
+from pty_input_latency import TypingTerminal, with_input_latency
 from smoke_machine_ssh import until
 from smoke_terminal_tab import INNER
 from smoke_terminal_viewer import OPEN, Outer, resize, screen
@@ -119,7 +120,9 @@ def assert_geometry(projects, dimensions):
 
 
 @contextmanager
-def observed_node_tab(binary, count, settings, *, source, paired=False, load=False):
+def observed_node_tab(binary, count, settings, *, source, paired=False, load=False, latency=False):
+    if latency and (load or not paired):
+        raise ValueError("latency needs its own paired terminal fixture")
     entry = source / "packages/server/dist/main.js"
     addon = (source / "packages/server/node_modules/node-pty/prebuilds/linux-x64/pty.node").resolve(strict=True)
     dimensions = settings["columns"], settings["rows"]
@@ -130,7 +133,8 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
         project.mkdir()
         state = root / "state"
         shell = root / "inner"
-        shell.write_text(with_load(INNER) if load else INNER)
+        program = with_input_latency(INNER) if latency else with_load(INNER) if load else INNER
+        shell.write_text(program)
         shell.chmod(0o700)
         env = {"PATH": f"{binary.parent}:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": directory,
                "TMPDIR": directory, "XDG_CONFIG_HOME": str(root / "config"), "TERM": "xterm-256color"}
@@ -154,6 +158,8 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
         assert token is not None
         owner = Path(__file__).with_name("node_reference_layout.mjs")
         keepalive = [str(SIZE_OWNER_PING_SECONDS)] if paired else []
+        if latency:
+            keepalive.append("1")
         setup = subprocess.Popen(
             [binary, owner, source, f"http://127.0.0.1:{port}", root, str(count),
              *(str(value) for value in dimensions), str(settings["scrollback"]), *keepalive],
@@ -185,10 +191,14 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
             assert all(os.path.samefile(f"/proc/{pid}/exe", binary) for pid in roles.values())
             maps = Path(f"/proc/{server.pid}/maps").read_text()
             assert any(line.endswith(f" {addon}") for line in maps.splitlines())
-            yield LoadTerminal(roles, trace.fd, work) if work else roles
+            if latency:
+                yield TypingTerminal(roles, trace.fd, tuple(projects))
+            else:
+                yield LoadTerminal(roles, trace.fd, work) if work else roles
             assert setup.poll() is None and server.poll() is None
             assert all((pane / "sizes").read_bytes() == size for pane, size in zip(projects, before_sizes))
-            assert not any((pane / "received").stat().st_size for pane in projects)
+            if not latency:
+                assert not any((pane / "received").stat().st_size for pane in projects)
         assert server.poll() is None
 
 

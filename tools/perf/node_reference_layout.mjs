@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const [source, url, root, ...geometry] = process.argv.slice(2);
-const [count, cols, rows, scrollback, pingSeconds] = geometry.map(Number);
+const [count, cols, rows, scrollback, pingSeconds, focusFirst] = geometry.map(Number);
 assert.equal(new URL(url).hostname, "127.0.0.1");
 
 const input = createInterface({ input: process.stdin });
@@ -85,11 +85,21 @@ try {
 
   await divide(paneId, count, "right");
   assert.equal(paneIds.length, count);
+  if (focusFirst) {
+    await rpc("pane.focus", { paneId });
+  }
   await rpc("client.view", {
     workspaceId,
     tabId,
     visible: paneIds.map((id) => ({ paneId: id, cols, rows })),
   });
+  if (focusFirst) {
+    // Real typing transfers tab size authority to the TUI. The established
+    // direct-attachment size contract keeps the inner geometry identical.
+    for (const id of paneIds) {
+      await rpc("pane.attach", { paneId: id, cols, rows });
+    }
+  }
   console.log("layout-ready");
   if (pingSeconds) {
     keepalive = setInterval(() => ws.ping(), pingSeconds * 1000);
