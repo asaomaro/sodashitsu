@@ -209,6 +209,7 @@ async fn run_target(
                     quit_prefix,
                     cursor_mode,
                     input,
+                    (*endpoint, session),
                 )
                 .await
             }

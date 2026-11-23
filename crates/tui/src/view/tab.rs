@@ -1,8 +1,11 @@
 //! Paint verified tab projections and optionally operate one of those runs.
-use super::{Error, Exit, Outer, SEND_TIME, Stop, expiry, keyboard};
+use super::{
+    ClipboardJob, ClipboardResult, Error, Exit, Outer, SEND_TIME, Stop, clipboard_notice, expiry,
+    keyboard,
+};
 use crate::{
     connection::{
-        KEEPALIVE_INTERVAL,
+        Endpoint, KEEPALIVE_INTERVAL,
         tab::{Stamp, TabConnection, TabEvent},
     },
     interactive::{Interactive, Job, LocalAction},
@@ -13,7 +16,10 @@ use crate::{
     tty::Terminal,
 };
 use sodashitsu_protocol::pane_invocation::Target;
-use std::{collections::HashMap, future::Future};
+use std::{
+    collections::HashMap,
+    future::{Future, pending},
+};
 use tokio::{
     signal::unix::Signal,
     time::{Instant, MissedTickBehavior, interval_at, sleep_until},
@@ -28,6 +34,7 @@ pub(super) async fn run(
     quit_prefix: bool,
     cursor_mode: CursorMode,
     input: Option<Interactive>,
+    upload: (Endpoint, &str),
 ) -> Result<Exit, Error> {
     let panes: HashMap<_, _> = connection
         .targets()
@@ -53,6 +60,9 @@ pub(super) async fn run(
         boxes: Vec::new(),
         active,
         queued: None,
+        clipboard: None,
+        endpoint: upload.0,
+        session: upload.1,
         signals: Signals {
             stop,
             resize,
@@ -79,8 +89,16 @@ struct Viewer<'a> {
     boxes: Vec<PaneBox>,
     active: Option<Uuid>,
     queued: Option<TabEvent>,
+    clipboard: Option<ClipboardUpload>,
+    endpoint: Endpoint,
+    session: &'a str,
     signals: Signals,
     cursor_mode: CursorMode,
+}
+
+struct ClipboardUpload {
+    target: Target,
+    job: ClipboardJob,
 }
 
 struct Signals {
@@ -94,6 +112,7 @@ struct Signals {
 enum Event {
     Socket(TabEvent),
     Outer(Outer),
+    Clipboard(ClipboardResult),
     SendInput,
     Resize,
     Control,
@@ -151,6 +170,14 @@ impl Signals {
 
 impl Viewer<'_> {
     async fn drive(mut self) -> Result<Exit, Error> {
+        let outcome = self.view().await;
+        if let Some(upload) = self.clipboard.take() {
+            upload.job.cancel().await;
+        }
+        outcome
+    }
+
+    async fn view(&mut self) -> Result<Exit, Error> {
         if let Some(exit) = self.redraw().await? {
             return Ok(exit);
         }
@@ -186,12 +213,22 @@ impl Viewer<'_> {
                     }
                 } => Event::Socket(event?),
                 // A ready scope change must be applied before a key can be sent.
+                result = async {
+                    match self.clipboard.as_mut() {
+                        Some(upload) => upload.job.wait().await,
+                        None => pending().await,
+                    }
+                } => Event::Clipboard(result),
                 _ = expiry(send_at) => Event::SendInput,
                 _ = async {}, if repaint => Event::Resize,
             };
             prefer_socket = matches!(event, Event::Outer(_));
             let exit = match event {
                 Event::Outer(outer) => self.signals.handle_outer(outer),
+                Event::Clipboard(result) => {
+                    self.finish_clipboard(result).await?;
+                    None
+                }
                 Event::SendInput => {
                     self.send_input().await?;
                     None
@@ -325,6 +362,12 @@ impl Viewer<'_> {
     }
 
     async fn focus_next(&mut self, direction: Cycle) -> Result<Option<Exit>, Error> {
+        if let Some(upload) = self.clipboard.take() {
+            upload.job.cancel().await;
+            if let Some(input) = self.signals.input.as_mut() {
+                input.begin_switch();
+            }
+        }
         let visible = self
             .boxes
             .iter()
@@ -375,17 +418,62 @@ impl Viewer<'_> {
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(());
         };
-        let bytes = match input.take() {
-            Some(Job::Keys(bytes) | Job::Paste(bytes)) => bytes,
-            Some(Job::Clipboard) => input.clipboard_input(None),
-            None => return Ok(()),
+        let Some(job) = input.take() else {
+            return Ok(());
         };
-        let target = self
+        let target = self.active_target()?;
+        match job {
+            Job::Keys(bytes) | Job::Paste(bytes) => self.send_bytes(target, &bytes).await?,
+            Job::Clipboard => {
+                let scope = self.connection.clipboard_target(target)?;
+                self.clipboard = Some(ClipboardUpload {
+                    target,
+                    job: ClipboardJob::start(self.endpoint, self.session, scope),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn active_target(&self) -> Result<Target, Error> {
+        Ok(self
             .active
             .and_then(|pane| self.panes.get(&pane))
+            .filter(|pane| pane.painted)
             .ok_or(super::connection::Error::PaneUnavailable)?
-            .target;
-        input.sent(self.connection.input(target, &bytes).await?);
+            .target)
+    }
+
+    async fn send_bytes(&mut self, target: Target, bytes: &[u8]) -> Result<(), Error> {
+        let input = self
+            .signals
+            .input
+            .as_mut()
+            .ok_or(super::connection::Error::Protocol)?;
+        input.sent(self.connection.input(target, bytes).await?);
+        Ok(())
+    }
+
+    async fn finish_clipboard(&mut self, result: ClipboardResult) -> Result<(), Error> {
+        let upload = self
+            .clipboard
+            .take()
+            .ok_or(super::connection::Error::Protocol)?;
+        if upload.target != self.active_target()? {
+            return Err(super::connection::Error::PaneUnavailable.into());
+        }
+        let input = self
+            .signals
+            .input
+            .as_mut()
+            .ok_or(super::connection::Error::Protocol)?;
+        match result {
+            Ok(path) => {
+                let bytes = input.clipboard_input(path);
+                self.send_bytes(upload.target, &bytes).await?;
+            }
+            Err(error) => input.clipboard_failed(clipboard_notice(error)?),
+        }
         Ok(())
     }
 
