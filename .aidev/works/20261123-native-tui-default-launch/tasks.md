@@ -12,7 +12,7 @@
       AC: AC1, AC2, AC3
       既存選択と初回作成、再起動後の選択タブの開始をペイン処理内で順序付ける。独立点検。
 
-- [ ] T3 · 引数なし・明示rootの操作用入口を結線する。
+- [x] T3 · 引数なし・明示rootの操作用入口を結線する。
       対象: `crates/server/src/bin/soda.rs::terminal_viewer,Signals`、`soda/launch.rs`、`crates/tui/src/view.rs::run_tab`。
       依存: T1, T2
       AC: AC1, AC2, AC3

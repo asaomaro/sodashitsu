@@ -15,7 +15,7 @@ mod launch;
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve { config: Config, detached: bool },
     Reset(PathBuf),
@@ -172,6 +172,10 @@ async fn run(action: Action) -> Result<(), Error> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(target_os = "linux")]
+    if args.first().is_none_or(|flag| flag == "--state-dir") {
+        return launch::run(&args);
+    }
+    #[cfg(target_os = "linux")]
     if let Some((command, options)) = args.split_first() {
         if command == "tui" {
             return terminal_viewer(options);
@@ -323,13 +327,22 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
             }
         }
     };
-    match runtime.block_on(async {
+    report_terminal_exit(runtime.block_on(async {
         if tab {
             view::run_tab(&endpoint, id, session.expose(), interactive).await
         } else {
             view::run(&endpoint, id, session.expose(), interactive).await
         }
-    }) {
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn report_terminal_exit(
+    result: Result<sodashitsu_tui::view::Exit, sodashitsu_tui::view::Error>,
+) -> ExitCode {
+    use sodashitsu_tui::{connection::Error as ConnectionError, view::Error as ViewError};
+    use std::io::IsTerminal;
+    match result {
         Ok(reason) => {
             eprintln!("{reason}");
             ExitCode::SUCCESS

@@ -122,6 +122,11 @@ impl Stop {
     }
 }
 
+/// Check the foreground terminal in the current runtime without changing its mode.
+pub fn check_terminal() -> Result<(), Error> {
+    Terminal::open().map(drop).map_err(|_| Error::NotTerminal)
+}
+
 pub async fn run(
     endpoint: &Endpoint,
     pane: Uuid,
