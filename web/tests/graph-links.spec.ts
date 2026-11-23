@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { GraphLinks } from '../src/graph-links';
-import { activePane, command, create, frames, input, login, root, test, type Harness } from './harness';
+import { activePane, binary, command, create, frames, input, login, root, test, type Harness } from './harness';
 
 const opener = (page: Page) => page.getByRole('button', { name: '連携グラフ', exact: true });
 const graph = (page: Page) => page.getByRole('dialog', { name: '連携グラフ', exact: true });
@@ -810,11 +810,17 @@ async function codexGraphTerminals(directory: string) {
     'while True:',
     '    mode = pathlib.Path(path).read_text() if source else "idle"',
     '    rows = os.get_terminal_size(0).lines',
-    '    if mode in ("idle", "working") and rows > 4 and (mode, rows) != seen:',
+    '    if mode in ("idle", "working", "blocked") and rows > 4 and (mode, rows) != seen:',
     '        seen = (mode, rows)',
     '        p = rows - 2',
     '        skin = f"\\x1b[2J\\x1b[{p};1H› \\x1b[{p+1};1H  ? for shortcuts"',
     '        if mode == "working": skin += f"\\x1b[{p-1};1H  ◦ Working (2s • esc to interrupt)"',
+    '        if mode == "blocked":',
+    '            skin = (f"\\x1b[2J\\x1b[{p-2};1HWould you like to run the following command?"',
+    '                    f"\\x1b[{p-1};1H› 1. Yes, proceed (y)"',
+    '                    f"\\x1b[{p};1H  2. No, and tell Codex what to do differently (esc)"',
+    '                    f"\\x1b[{p+1};1HPress enter to confirm or esc to cancel")',
+    '            p -= 1',
     '        os.write(1, (skin + f"\\x1b[{p};3H").encode())',
     '    if select.select([0], [], [], 0.02)[0]:',
     '        got = os.read(0, 16384)',
@@ -833,6 +839,69 @@ async function codexGraphTerminals(directory: string) {
   };
   return { from: await launch('source', phase), to: await launch('target', recorded), phase, recorded };
 }
+
+test('shows explicit delegation and its real delivery without changing ordinary notices', async ({ page, soda }) => {
+  test.setTimeout(60_000);
+  const terminals = await codexGraphTerminals(soda.directory);
+  await login(page, soda);
+  await create(page, soda, terminals.from);
+  const from = await paneId(page);
+  const created = await page.request.post(soda.url + '/api/v1/workspaces', {
+    data: { cwd: soda.project, shell: terminals.to },
+  });
+  expect(created.status()).toBe(201);
+  const to = (await created.json()).pane_id as string;
+  await open(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '元の端末', exact: true }).selectOption(from);
+  await panel(page).getByRole('combobox', { name: '先の端末', exact: true }).selectOption(to);
+  await panel(page).getByRole('combobox', { name: '線の種類', exact: true }).selectOption('approval');
+  const mode = panel(page).getByRole('combobox', { name: '監督役に任せること', exact: true });
+  const description = panel(page).getByText('監督役が、配下の現在の承認待ちを確定または取り消します。', { exact: true });
+  await expect(mode).toHaveValue('notify');
+  await expect(description).toHaveCount(0);
+  await mode.selectOption('delegate');
+  await expect(description).toBeVisible();
+  await limit(page).fill('1');
+  await save(page);
+  const approval = row(page, '承認の代理');
+  await approval.getByRole('button', { name: '編集', exact: true }).click();
+  await expect(mode).toHaveValue('delegate');
+  await panel(page).getByRole('button', { name: '編集を取り消す', exact: true }).click();
+  await approval.getByRole('button', { name: '履歴', exact: true }).click();
+  const history = graphHistoryRegion(page);
+  await expect(history.getByText('配送履歴はありません。')).toBeVisible();
+  // Keep a baseline for the actual graph sampler before changing the fixture's screen.
+  await page.waitForTimeout(3200);
+  await writeFile(terminals.phase, 'blocked');
+  await expect(history.getByText('送信済み', { exact: true })).toBeVisible();
+  await expect(history.locator('pre')).toContainText('が承認待ちです');
+  await expect(history.locator('pre')).not.toContainText('reply-approval');
+  await expect.poll(async () => (await readFile(terminals.recorded)).toString()).toMatch(
+    /^\x1b\[200~[\s\S]+sodactl agent reply-approval [0-9a-f-]{36} approve[\s\S]+\x1b\[201~\r$/,
+  );
+  await expect(approval.getByRole('button', { name: '再開', exact: true })).toBeVisible();
+  await history.getByRole('button', { name: '履歴を閉じる', exact: true }).click();
+  await closeGraph(page);
+
+  const cli = process.env.SODA_TEST_SODACTL_BIN ?? join(dirname(binary), 'sodactl');
+  const script = join(soda.project, 'ordinary-notice.sh');
+  const shell = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const session_id = 'native-delegate-and-ordinary-notice';
+  const hook = (value: object) => `printf '%s' ${shell(JSON.stringify(value))} | ${shell(cli)} agent report-hook --engine claude`;
+  await writeFile(script, ['#!/bin/sh', 'set -eu',
+    hook({ hook_event_name: 'SessionStart', source: 'startup', session_id }),
+    hook({ hook_event_name: 'Notification', notification_type: 'idle_prompt', session_id }),
+    'echo ORDINARY-NOTICE-REPORTED', ''].join('\n'), { mode: 0o700 });
+  await page.getByRole('button', { name: '＋ 新規作成', exact: true }).click();
+  await page.getByLabel('作業フォルダ（絶対パス）').fill(soda.project);
+  await page.getByRole('button', { name: '作成して起動', exact: true }).click();
+  await expect(input(page)).toBeFocused();
+  await command(page, './ordinary-notice.sh', 'ORDINARY-NOTICE-REPORTED');
+  await page.locator('[data-notification-opener]').click();
+  const notices = page.getByRole('dialog', { name: '通知', exact: true });
+  await expect(notices.locator('[data-notice-id]')).toHaveCount(1);
+});
 
 test('shows one real PTY delivery on both current Vue edges and updates the open histories', async ({ page, browser, soda }) => {
   test.setTimeout(60_000);

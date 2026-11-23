@@ -16,7 +16,7 @@
       対象 `crates/sodactl/src/{main.rs,pane_invocation.rs,approval_reply.rs}`、`docs/sodactl.md`、`web/src/components/GraphLinksPanel.vue` と配布ファイル。 `cargo test --locked -p sodactl approval_reply`、`pnpm --dir web build` と関連Vitest。 [CLIと設定](design.md#受領後と返答)
       依存: T3
       AC: AC1, AC2, AC3
-- [ ] T5。配布Linuxサーバー・CLI・Vueを別作業ツリーの固定コミットから生成する。実PTY二端で現在のグラフ・履歴を確かめる。通知のみの線と、委任を選んでも選択画面を証明できない線で、人向けの通常通知と案内を確認し、返答IDがなく返答を利用できないことを観測する。確定と取消の正確な一バイト、完全配送後の一回、他の端末・旧run・失効・切断・未読の無書込みを実行する。現在の版で一般管理キーには通常認証が要ることを観測する。部分・不明の案内では返答できないこと、答えた後の結果不明でも再送されないことを確認する。実Chromiumで設定、通知、履歴を観測する。負の対照と独立最終レビューを行う。
+- [x] T5。配布Linuxサーバー・CLI・Vueを別作業ツリーの固定コミットから生成する。実PTY二端で現在のグラフ・履歴を確かめる。通知のみの線と、委任を選んでも選択画面を証明できない線で、人向けの通常通知と案内を確認し、返答IDがなく返答を利用できないことを観測する。確定と取消の正確な一バイト、完全配送後の一回、他の端末・旧run・失効・切断・未読の無書込みを実行する。現在の版で一般管理キーには通常認証が要ることを観測する。部分・不明の案内では返答できないこと、答えた後の結果不明でも再送されないことを確認する。実Chromiumで設定、通知、履歴を観測する。負の対照と独立最終レビューを行う。
       対象 `scripts/{smoke,smoke_cli_approval_reply.py}` と `web/tests/{graph-links,graph-local}.spec.ts`。固定ツリーで `pnpm --dir web build` と `git diff --exit-code -- web/dist` を実行し、同じツリーで配布Vueを取り込んで `cargo build --locked --release -p sodashitsu-server --bin soda -p sodactl --bin sodactl`。次に`python3 scripts/smoke_cli_approval_reply.py /absolute/path/to/soda /absolute/path/to/sodactl`、`SODA_SERVER_BIN=/absolute/path/to/soda pnpm --dir web exec playwright test tests/graph-links.spec.ts tests/graph-local.spec.ts`、外部の `aidev smoke`。 [実機の受入](design.md#受入)
       依存: T4
       AC: AC1, AC2, AC3
