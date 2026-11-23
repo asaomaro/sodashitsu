@@ -54,6 +54,16 @@ impl<'a> TriggerLink<'a> {
         self.is_completion_trigger() && !self.graph_paused && !self.link.paused
     }
 
+    pub fn waits_for_busy_destination(&self) -> bool {
+        matches!(
+            self.link.rule,
+            Rule::Trigger {
+                when_busy: Busy::Wait,
+                ..
+            }
+        )
+    }
+
     pub fn completion_output_lines(&self) -> Option<usize> {
         match &self.link.rule {
             Rule::Trigger {
