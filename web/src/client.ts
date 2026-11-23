@@ -89,6 +89,7 @@ export interface Hooks {
   machinesReset?: () => void;
   machinesUnavailable?: () => void;
   machineMonitor?: boolean;
+  inlineImages?: boolean;
 }
 interface Pending {
   resolve: (value: unknown) => void;
@@ -482,7 +483,12 @@ export class Client {
     if (!entry) throw new ProtocolError();
     if (value.event === 'terminal_begin') this.displayPane = value.pane_id;
     if (entry.draining) return;
-    const snapshot = entry.model.apply(value, new TextEncoder().encode(raw).length);
+    let terminalEvent = value;
+    if (value.event === 'terminal_commit' && value.graphics && !this.hooks.inlineImages) {
+      const { graphics: _graphics, ...text } = value;
+      terminalEvent = text;
+    }
+    const snapshot = entry.model.apply(terminalEvent, new TextEncoder().encode(raw).length);
     // A logical retained-payload budget; not a claim about the JS engine's heap.
     let retained = 0; for (const item of this.entries.values()) retained += item.model.retainedBytes;
     if (retained > 64 * 1024 * 1024) {
@@ -806,7 +812,10 @@ export class Client {
             entry.settle(); continue;
           }
           entry.model.expect(pane, status.run_id);
-          await this.control('pane_subscribe', { pane_id: pane, run_id: status.run_id }, undefined, () => {
+          await this.control('pane_subscribe', {
+            pane_id: pane, run_id: status.run_id,
+            ...(this.hooks.inlineImages ? { inline_images: true } : {}),
+          }, undefined, () => {
             if (target && (entry.draining || !desktopAgentPane(this.state, target))) {
               throw new OperationError('stale_connection');
             }

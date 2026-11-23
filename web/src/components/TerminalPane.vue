@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { TerminalImages } from '../terminal-images';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
@@ -8,6 +9,7 @@ import type { Snapshot } from '../protocol';
 const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean}>();
 const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
+let images:TerminalImages|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
@@ -40,6 +42,8 @@ function scheduleFit(){clearTimeout(timer);timer=setTimeout(fit,150);}
 async function apply(value:Snapshot){
   if(disposed)return;await nextTick();await mountedReady;if(!display||disposed)return;
   const first=snapshot===null;snapshot=value;await display.apply(value);
+  if(disposed||snapshot!==value)return;
+  images?.update(value);
   if(first){painted.value=true;if(term){term.options.disableStdin=!props.enabled;if(term.textarea)term.textarea.tabIndex=props.enabled?0:-1;}scheduleFit();}
 }
 function focus(){if(painted.value&&!props.blocked)term?.focus();}
@@ -52,6 +56,9 @@ onMounted(async()=>{
     linkHandler:{activate:(event,uri)=>{const url=safeLink(uri);if(url&&(event.ctrlKey||event.metaKey))window.open(url,'_blank','noopener,noreferrer');}},
   });
   term.open(host.value);display=new NativeDisplay(term);markReady();term.textarea?.setAttribute('aria-label','端末への入力');if(term.textarea)term.textarea.tabIndex=-1;
+  images=new TerminalImages(term);
+  const scroll=term.onScroll(images.refresh),selection=term.onSelectionChange(images.refresh),rendered=term.onRender(images.refresh);
+  handlers.push(()=>scroll.dispose(),()=>selection.dispose(),()=>rendered.dispose());
   term.attachCustomKeyEventHandler(event=>{
     const press=clipboardKeyPress(document,event);
     if(press&&press.scope!==clipboardScope.signal){
@@ -139,7 +146,7 @@ onMounted(async()=>{
     event.preventDefault();event.stopPropagation();focus();emit('input',utf8Mouse(button,x,y));
   };
   for(const name of ['mousedown','mouseup','mousemove','wheel'] as const)listen(host.value,name,mouse,true);
-  observer=new ResizeObserver(scheduleFit);observer.observe(host.value);window.addEventListener('focus',scheduleFit);handlers.push(()=>window.removeEventListener('focus',scheduleFit));
+  observer=new ResizeObserver(()=>{scheduleFit();images?.refresh();});observer.observe(host.value);window.addEventListener('focus',scheduleFit);handlers.push(()=>window.removeEventListener('focus',scheduleFit));
   const keyboard=(navigator as Navigator&{keyboard?:{getLayoutMap:()=>Promise<ReadonlyMap<string,string>>}}).keyboard;
   void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
   if(snapshot)await display.apply(snapshot);
@@ -147,6 +154,6 @@ onMounted(async()=>{
 watch(()=>props.enabled,enabled=>{if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
 watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
 watch(()=>props.blocked,blocked=>{if(blocked)resetClipboard();else scheduleFit();});
-onBeforeUnmount(()=>{disposed=true;clipboardScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();display?.dispose();term?.dispose();term=null;});
+onBeforeUnmount(()=>{disposed=true;clipboardScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});
 </script>
 <template><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></template>

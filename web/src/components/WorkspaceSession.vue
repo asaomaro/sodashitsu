@@ -122,6 +122,7 @@ const messages:Record<string,string>={view_changed:'表示するペインが変�
 function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
+  inlineImages: !remote,
   summarySourceChanged: subscription => summaryView.value?.sourceChanged(subscription),
   notifications: packet => notifications.receive(packet),
   ...(questionsSupported ? { questionsChanged: () => questions?.changed() } : {}),
