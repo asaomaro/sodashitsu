@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_linux_release.py", line 247, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_linux_release.py", line 242, in main
+    run(args.original, args.replacement, args.original_commit, args.replacement_commit,
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_linux_release.py", line 169, in run
+    assert original_manifest["files"]["bin/soda"] != replacement_manifest["files"]["bin/soda"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_linux_release.py", line 247, in <module>
+    main()
+  File "/workspaces/sodashiitsu-rust/scripts/smoke_linux_release.py", line 232, in main
+    subprocess.run([
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--propagation', 'private', '--pid', '--fork', '--kill-child', '--mount-proc', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_linux_release.py', '/tmp/soda-linux-release.tbdFGv6X/verified/sodashitsu-linux-x86_64-0df246ee25e8.tar.gz', '/tmp/soda-linux-release.tbdFGv6X/sodashitsu-linux-x86_64-836cfff661ab.tar.gz', '--original-commit', '0df246ee25e8a03513f7ae9abc67b366f06ad349', '--replacement-commit', '836cfff661ab815367148a7ee1f9a15983e3c829', '--outside', 'mnt:[4026532219]', 'net:[4026531840]', 'pid:[4026532221]']' returned non-zero exit status 1.
