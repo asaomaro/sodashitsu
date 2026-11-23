@@ -251,6 +251,32 @@ fn global_budget_survives_cache_drop_until_last_snapshot_and_is_reusable_after_d
     verify(&other, &next);
 }
 #[test]
+fn failed_capture_releases_cached_rows_without_invalidating_the_published_snapshot() {
+    let mut session = live();
+    let bytes = RenderCache::default()
+        .capture(&session)
+        .unwrap()
+        .copied_bytes();
+    let budget = RenderBudget::new(bytes);
+    let mut cache = RenderCache::new(PANE_BYTES, budget.clone());
+    let previous = cache.capture(&session).unwrap();
+
+    session.feed(b"modified").unwrap();
+    assert!(matches!(
+        cache.capture(&session),
+        Err(Error::ObservationBudget)
+    ));
+    assert_eq!(cache.cached_rows(), 0);
+    assert_eq!(budget.used(), bytes);
+    assert!(!previous.normal.lines[0].text.contains("modified"));
+
+    drop(previous);
+    assert_eq!(budget.used(), 0);
+    let current = cache.capture(&session).unwrap();
+    assert!(current.normal.lines[0].text.contains("modified"));
+    verify(&session, &current);
+}
+#[test]
 fn observation_admission_is_independent_of_terminal_health_and_query_ownership() {
     let mut session = live();
     let global = RenderBudget::new(1);

@@ -12,7 +12,7 @@ use alacritty_terminal::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     mem::size_of,
     sync::{
         Arc,
@@ -359,11 +359,17 @@ impl RenderSnapshot {
             .sum()
     }
 }
+struct CachedRow {
+    row: Arc<RenderRow>,
+    generation: u64,
+}
+
 /// Caller creates lazily on first observer and drops after the last observer leaves.
 pub struct RenderCache {
     maximum: usize,
     budget: RenderBudget,
-    rows: HashMap<RowStamp, Arc<RenderRow>>,
+    rows: HashMap<RowStamp, CachedRow>,
+    generation: u64,
 }
 impl Default for RenderCache {
     fn default() -> Self {
@@ -376,6 +382,7 @@ impl RenderCache {
             maximum,
             budget,
             rows: HashMap::new(),
+            generation: 0,
         }
     }
     pub fn cached_rows(&self) -> usize {
@@ -402,11 +409,20 @@ impl RenderCache {
             allocated_cells: config.limits.allocated_cells,
             scrollback: config.scrollback,
         };
-        let mut old = std::mem::take(&mut self.rows);
-        let mut next = HashMap::new();
+        // Keep the table's allocation across captures. Keeping it local until
+        // both buffers succeed also releases all cached rows on capture failure.
+        let mut cached = std::mem::take(&mut self.rows);
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            cached.clear();
+        }
         let mut used = 0;
-        let normal = self.buffer(view.normal(), &mut old, &mut next, &mut used)?;
-        let alternate = self.buffer(view.alternate(), &mut old, &mut next, &mut used)?;
+        let normal = self.buffer(view.normal(), &mut cached, &mut used)?;
+        let alternate = self.buffer(view.alternate(), &mut cached, &mut used)?;
+        cached.retain(|_, row| row.generation == self.generation);
+        if cached.capacity() > cached.len() * 4 {
+            cached.shrink_to_fit();
+        }
         let style = term.cursor_style();
         let cursor = Cursor {
             visible: term.mode().contains(TermMode::SHOW_CURSOR),
@@ -451,7 +467,7 @@ impl RenderCache {
             }),
         };
         let (cols, rows) = terminal.dimensions();
-        self.rows = next;
+        self.rows = cached;
         Ok(RenderSnapshot {
             cols,
             rows,
@@ -469,26 +485,32 @@ impl RenderCache {
     fn buffer(
         &self,
         buffer: BufferView<'_>,
-        old: &mut HashMap<RowStamp, Arc<RenderRow>>,
-        next: &mut HashMap<RowStamp, Arc<RenderRow>>,
+        cached: &mut HashMap<RowStamp, CachedRow>,
         used: &mut usize,
     ) -> Result<RenderBuffer, Error> {
         let mut lines = Vec::with_capacity(buffer.line_range().len());
         for y in buffer.line_range() {
             let stamp = buffer.grid[Line(y)].stamp();
-            let row = if let Some(row) = old.remove(&stamp) {
-                row
-            } else {
-                Arc::new(self.row(buffer, y, stamp, self.maximum.saturating_sub(*used))?)
+            let entry = match cached.entry(stamp) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(CachedRow {
+                    row: Arc::new(self.row(
+                        buffer,
+                        y,
+                        stamp,
+                        self.maximum.saturating_sub(*used),
+                    )?),
+                    generation: self.generation,
+                }),
             };
             *used = used
-                .checked_add(row.copied_bytes())
+                .checked_add(entry.row.copied_bytes())
                 .ok_or(Error::ObservationBudget)?;
             if *used > self.maximum {
                 return Err(Error::ObservationBudget);
             }
-            next.insert(stamp, row.clone());
-            lines.push(row);
+            entry.generation = self.generation;
+            lines.push(entry.row.clone());
         }
         Ok(RenderBuffer {
             history: buffer.history_lines(),

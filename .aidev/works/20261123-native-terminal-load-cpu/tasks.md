@@ -22,7 +22,7 @@
       対象: `crates/tui/src/projection.rs::Projection::{begin,rows,commit}` / Research A3
       依存: T1
       AC: AC1, AC2
-- [ ] T3: サーバーの行表を同じ行スタンプで再利用し、失効した行を解放する。
+- [x] T3: サーバーの行表を同じ行スタンプで再利用し、失効した行を解放する。
       対象: `crates/terminal/src/render.rs::RenderCache::{capture,buffer}` / Research A2
       依存: なし
       AC: AC1, AC2
