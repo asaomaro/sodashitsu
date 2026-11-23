@@ -17,7 +17,8 @@ import uuid
 
 assert len(sys.argv) in (2, 3)
 binary = Path(sys.argv[1]).resolve()
-cli = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
+graph_read = len(sys.argv) == 3 and sys.argv[2] == '--graph-read'
+cli = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 and not graph_read else None
 processes = []
 
 
@@ -147,6 +148,30 @@ try:
             assert agent_read(cli, url, cookie, 'get', workspace, pane, '0000', expected=2) == 'InputError'
             assert 'pid' not in printed and str(root) not in json.dumps(printed)
         live = WebSocket(url, cookie.split('=', 1)[1])
+        if graph_read:
+            other, _ = request('/api/v1/workspaces', {'cwd': str(project), 'shell': '/bin/sh'}, 201)
+            assert other['workspace_id'] != workspace
+
+        def graph_pane():
+            reply = live.request(41, 'graph_read')
+            expected = live.state()['snapshot']['workspaces']
+            graph = reply['result']['workspaces']
+            assert [group['workspace_id'] for group in graph] == [group['id'] for group in expected]
+            assert len(graph) == 2
+            for group, source in zip(graph, expected):
+                assert group['label'] == source['label'] and group['group_id'] == source['group_id']
+                assert [tab['tab_id'] for tab in group['tabs']] == [tab['id'] for tab in source['tabs']]
+                for tab, source_tab in zip(group['tabs'], source['tabs']):
+                    assert [row['pane_id'] for row in tab['panes']] == [row['id'] for row in source_tab['panes']]
+            assert str(root) not in json.dumps(graph) and 'pid' not in json.dumps(graph)
+            return next(row for group in graph for tab in group['tabs'] for row in tab['panes']
+                        if row['pane_id'] == pane)
+
+        if graph_read:
+            assert graph_pane() == {
+                'pane_id': pane, 'label': None, 'kind': 'terminal', 'run_id': run, 'agent': None, 'subagents': None,
+            }
+            assert live.request(42, 'graph_read', {'workspace_id': workspace})['error']['code'] == 'invalid_request'
         glyphs = '\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H'
         live.input(pane, run, glyphs.encode())
         deadline = time.monotonic() + 4
@@ -165,6 +190,8 @@ try:
         }, 400)[0] == {'error': {'code': 'agent_invalid'}}
         request(f'/api/v1/panes/{pane}/stop', method='POST', grant=live.connection, run=run)
         assert observe()['status'] == 'not_running'
+        if graph_read:
+            assert graph_pane()['run_id'] is None
         old_run = run
         request(f'/api/v1/panes/{pane}/start', method='POST')
         assert observe(409)['error']['code'] == 'agent_changed'
@@ -173,6 +200,9 @@ try:
         status, _ = request(f'/api/v1/panes/{pane}/status')
         run = status['run_id']
         assert run != old_run
+        if graph_read:
+            row = graph_pane()
+            assert row['run_id'] == run and row['agent'] is None and row['subagents'] is None
         fresh = native()
         assert fresh['agent']['id'] != first['agent']['id'] and fresh['agent']['state'] == 'unknown'
         request(f'/api/v1/panes/{pane}/stop', method='POST', grant=live.connection, run=run)
@@ -187,6 +217,9 @@ try:
             assert agent_read(cli, url, cookie, 'get', workspace, pane, run, expected=3) == 'AuthenticationError'
         stop(process)
     print('native agent runtime smoke passed: actual cookie/owned PTY/VT, bounded private DTO, fixed errors, stop/restart and joined shutdown')
+    if graph_read:
+        print('ok local graph: ordered workspaces and tabs, current PTY run, stop and restart, and strict arguments',
+              flush=True)
     if cli:
         print('ok sodactl agent get: actual Codex foreground, exact run, invalid selection and real revoked session', flush=True)
 finally:

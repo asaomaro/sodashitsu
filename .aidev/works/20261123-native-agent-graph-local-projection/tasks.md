@@ -8,7 +8,7 @@
       対象: `crates/server/src/runtime/ws.rs`、`ws/graph.rs` / [A2](research.md#a2--rustの現行構成と報告)
       依存: T1
       AC: AC1, AC2
-- [ ] T3: 配布サーバーの実PTYと管理WSで所属と保存順、担当、子の未取得と確定0、停止とrun交代を確認する。アプリの区別、64ペインの全件応答と65件目を拒む既存構成、未認証・SSH actor・物理出力前の認証失効は対象を絞った結合試験で確認する。
+- [x] T3: 配布サーバーの実PTYと管理WSで所属と保存順、担当、子の未取得と確定0、停止とrun交代を確認する。アプリの区別、64ペインの全件応答と65件目を拒む既存構成、未認証・SSH actor・物理出力前の認証失効は対象を絞った結合試験で確認する。
       対象: `scripts/smoke_agent_observation_runtime.py` と管理WSの試験 / [A3](research.md#a3--実行検証)
       依存: T1, T2
       AC: AC1, AC2, AC3

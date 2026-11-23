@@ -98,6 +98,8 @@ login bodyは`{"token":"現在のtoken"}`だけ、logout bodyは空です。Cook
 
 TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を保持し、専用同時8枠・5秒までです。満杯/失敗した接続だけを閉じ、停止時には待機handshakeも中断します。HTTP header16KiB/64件/buffer32KiB、bodyは既定8KiB（登録編集の明示POSTだけ認証/実画面接続を本文前に確認し128KiB）、header読み5秒/body5秒/handler10秒/接続全体20秒。普通のHTTP応答は接続を閉じ、WSの101ではUpgradeを保ちます。WS入力message/frame最大16KiB（pane_input以外のJSON textは1KiB）/readbuffer4KiB/writebuffer0、最大write4MiB+8KiB、送信3秒/idle60秒。loginはglobal8件/秒、WS queryはconnection20件/秒、pane_inputは別枠240件/秒です。これらは資源予算で、実RSS/PSSの上限ではありません。
 
+通常の管理WSへ `{"id":1,"method":"graph_read"}` を送ると、現行のローカルワークスペース、タブ、ペインを保存順で読み取れます。稼働中の端末は同じrunのUUIDと報告済みの担当・子の件数を返します。停止中の端末と拡張アプリの実行情報、未取得の子の件数は `null`、取得済みの空の件数は `0` です。観測後に構成が変わった場合は、次の要求で更新を取得できます。
+
 ## ワークスペースとPTYの操作
 
 全操作に現在のsession Cookieを使用します。UUIDは完全な小文字のUUIDで指定します。ワークスペース作成は通常の1tab/1paneを作り、明示したcwdとprogramを実PTYで起動します。cwdとshellは4KiB以下の絶対パスで、shellはprogram pathだけです。文字列のshell評価・PATH検索・argv分割は行いません。
