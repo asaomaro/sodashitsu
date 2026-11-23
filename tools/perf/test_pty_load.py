@@ -30,6 +30,26 @@ class LoadReplay(unittest.TestCase):
         self.assertEqual(sum(item["bytes"] for item in report["blocks"]), len(data))
         self.assertEqual(report["blocks"][0]["writtenAtNs"], 1_000_000_000)
 
+    def test_repeated_corpus_wraps_and_keeps_a_final_partial_block(self):
+        corpus = b"A" * BLOCK_BYTES + b"B" * BLOCK_BYTES
+        output = bytearray()
+        report = {}
+        now = 0
+
+        def sleep(seconds):
+            nonlocal now
+            now += round(seconds * 1_000_000_000)
+
+        def write(data):
+            output.extend(data)
+            return len(data)
+
+        replay(corpus, BLOCK_BYTES, write, report, clock=lambda: now, sleep=sleep,
+               output_bytes=3 * BLOCK_BYTES + 100)
+        self.assertEqual(output, corpus + b"A" * BLOCK_BYTES + b"B" * 100 + FINAL_PAINT)
+        self.assertEqual([block["bytes"] for block in report["blocks"]], [BLOCK_BYTES] * 3 + [100])
+        self.assertEqual(report["inputEndNs"], (3 * BLOCK_BYTES + 100) * 1_000_000_000 // BLOCK_BYTES)
+
     def test_split_end_marker_must_come_from_the_outer_pty(self):
         master, slave = pty.openpty()
         try:

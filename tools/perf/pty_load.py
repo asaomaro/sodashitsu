@@ -1,4 +1,5 @@
 """Feed a fixed corpus through the measured pane and witness its actual TUI output."""
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -50,11 +51,16 @@ def write_all(write, data):
         remaining = remaining[written:]
 
 
-def replay(corpus, bytes_per_second, write, report, clock=time.monotonic_ns, sleep=time.sleep):
+def replay(corpus, bytes_per_second, write, report, clock=time.monotonic_ns, sleep=time.sleep,
+           *, output_bytes=None):
+    total = len(corpus) if output_bytes is None else output_bytes
+    if not corpus or total < 1 or (total > len(corpus) and len(corpus) % BLOCK_BYTES != 0):
+        raise ValueError("a repeated replay requires block-aligned input")
     started = report["inputStartNs"] = clock()
     report["blocks"] = []
-    for offset in range(0, len(corpus), BLOCK_BYTES):
-        data = corpus[offset:offset + BLOCK_BYTES]
+    for offset in range(0, total, BLOCK_BYTES):
+        within = offset % len(corpus)
+        data = corpus[within:within + min(BLOCK_BYTES, total - offset)]
         target = started + (offset + len(data)) * NANOSECONDS // bytes_per_second
         wait_until(target, clock, sleep)
         write_all(write, data)
@@ -73,9 +79,10 @@ def inner_load(root):
             request = json.loads(signal.read(4096))
         corpus = Path(request["corpus"]).read_bytes()
         report["corpusSha256"] = sha256(corpus).hexdigest()
-        if report["corpusSha256"] != request["sha256"] or len(corpus) != request["bytes"]:
+        if report["corpusSha256"] != request["sha256"] or len(corpus) != request["corpusBytes"]:
             raise ValueError("replay corpus identity changed")
-        replay(corpus, request["bytesPerSecond"], lambda data: os.write(1, data), report)
+        replay(corpus, request["bytesPerSecond"], lambda data: os.write(1, data), report,
+               output_bytes=request["bytes"])
     except (OSError, ValueError, KeyError) as error:
         report["failure"] = str(error)
     finally:
@@ -113,10 +120,27 @@ class TerminalDrain:
         self.marker = marker
         self.marker_at = None
         self.failure = None
-        self.paint = b""
+        self._paint = deque()
+        self._paint_bytes = 0
         self.ready = threading.Event()
         self.finished = threading.Event()
         self.stop = threading.Event()
+
+    @property
+    def paint(self):
+        return b"".join(self._paint)
+
+    def keep_tail(self, data):
+        self._paint.append(data)
+        self._paint_bytes += len(data)
+        while self._paint_bytes > TTY_TAIL_BYTES:
+            excess = self._paint_bytes - TTY_TAIL_BYTES
+            first = self._paint.popleft()
+            if len(first) > excess:
+                self._paint.appendleft(first[excess:])
+                self._paint_bytes -= excess
+            else:
+                self._paint_bytes -= len(first)
 
     def drain(self, fd):
         self.ready.set()
@@ -140,7 +164,7 @@ class TerminalDrain:
                     if start != end:
                         synchronizing = start > end
                     matching |= self.marker in CSI.sub(b"", combined)
-                    self.paint = (self.paint + data)[-TTY_TAIL_BYTES:]
+                    self.keep_tail(data)
                     if matching and not synchronizing:
                         self.marker_at = time.monotonic_ns()
                         self.finished.set()

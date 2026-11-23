@@ -11,14 +11,16 @@ from smoke_terminal_viewer import screen
 DRAIN_DEADLINE_SECONDS = 10
 
 
-def load_input(settings):
+def load_input(settings, *, seconds=None):
     path = ROOT / "fixtures" / "perf" / settings["corpus"]["path"]
     data = path.read_bytes()
     digest = sha256(data).hexdigest()
     if digest != settings["corpus"]["sha256"] or len(data) != settings["load"]["corpusBytes"]:
         raise ValueError("fixed corpus identity does not match the measurement conditions")
-    return {"corpus": str(path), "sha256": digest, "bytes": len(data),
-            "bytesPerSecond": settings["load"]["bytesPerSecond"]}
+    rate = settings["load"]["bytesPerSecond"]
+    count = len(data) if seconds is None else seconds * rate
+    return {"corpus": str(path), "sha256": digest, "bytes": count, "corpusBytes": len(data),
+            "bytesPerSecond": rate}
 
 
 def add_replay(trial, receipt, marker_at, start, request, tolerance):

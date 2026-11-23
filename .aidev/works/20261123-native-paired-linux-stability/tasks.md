@@ -15,7 +15,7 @@
 
 ## タスク
 
-- [ ] T1: 固定コーパスをメモリに増やさず繰り返し、末尾の実描画まで時刻を取る。
+- [x] T1: 固定コーパスをメモリに増やさず繰り返し、末尾の実描画まで時刻を取る。
       対象: `tools/perf/pty_load.py::replay`、`tools/perf/linux_tab_load.py::load_input` / research A1, A2
       依存: なし
       AC: AC1, AC3
