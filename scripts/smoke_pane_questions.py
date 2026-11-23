@@ -61,6 +61,14 @@ def wait(path):
         time.sleep(.01)
 
 
+def assert_no_question_changes(screen):
+    deadline = time.monotonic() + 0.25
+    with selectors.DefaultSelector() as selector:
+        selector.register(screen.socket, selectors.EVENT_READ)
+        while (remaining := deadline - time.monotonic()) > 0 and selector.select(remaining):
+            assert screen.event().get('event') != 'questions_changed'
+
+
 def exercise(root):
     (root / 'probe.py').write_text(PROBE)
     wrapper = root / 'shell'
@@ -134,11 +142,13 @@ def exercise(root):
                 assert single.request(205, 'question_respond', stale)['error'] == {'code': 'not_found'}
                 assert single.request(206, 'question_respond', answer)['result']['accepted']
                 assert result() == {'status': 'answered', 'answers': answer['answers']}
+                assert single.event() == {'event': 'questions_changed'}
                 print('ok single screen accepted its form and refused other forms and a stale run', flush=True)
 
                 assert responder.request(101, 'question_subscribe')['result']['questions'] == []
                 start(dict(args, form=media))
                 assert responder.event() == {'event': 'questions_changed'}
+                assert_no_question_changes(single)
                 [rich] = responder.request(107, 'question_list')['result']['questions']
                 assert single.request(207, 'question_list')['result']['questions'] == []
                 rich_id = {'id': rich['id']}
@@ -153,6 +163,7 @@ def exercise(root):
                 assert responder.request(110, 'question_respond', cancel)['result']['accepted']
                 assert result() == {'status': 'cancelled', 'reason': 'screen_cancelled'}
                 assert responder.request(111, 'question_list')['result']['questions'] == []
+                assert_no_question_changes(single)
                 print('ok a full screen retained access to rich forms while the single screen could not inspect or cancel them',
                       flush=True)
                 start(args)
