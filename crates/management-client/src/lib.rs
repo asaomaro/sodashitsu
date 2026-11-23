@@ -1,5 +1,5 @@
 //! Bounded sequential RPCs over the current management WebSocket.
-use futures_util::{Sink, SinkExt, StreamExt};
+use futures_util::{FutureExt, Sink, SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sodashitsu_protocol::{
@@ -224,6 +224,7 @@ pub enum CallError {
 
 pub struct Socket<Io> {
     ws: WebSocketStream<Io>,
+    read_ahead: Option<Message>,
     next: u32,
     reusable: bool,
     #[cfg(any(test, feature = "test-support"))]
@@ -249,6 +250,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         before_deadline(deadline, async {
             let mut socket = Self {
                 ws,
+                read_ahead: None,
                 next: 1,
                 reusable: true,
                 #[cfg(any(test, feature = "test-support"))]
@@ -269,6 +271,27 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
         })
         .await
         .unwrap_or(Err(CallError::Transport))
+    }
+
+    /// Detect an already readable disconnect before attempting a side effect.
+    pub fn check_before_send(&mut self) -> Result<(), CallError> {
+        if !self.reusable {
+            return Err(CallError::Unsent);
+        }
+        if self.read_ahead.is_none()
+            && let Some(next) = self.ws.next().now_or_never()
+        {
+            match next {
+                Some(Ok(message @ (Message::Text(_) | Message::Ping(_) | Message::Pong(_)))) => {
+                    self.read_ahead = Some(message);
+                }
+                _ => {
+                    self.reusable = false;
+                    return Err(CallError::Unsent);
+                }
+            }
+        }
+        Ok(())
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -374,7 +397,11 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
     }
 
     async fn next_text(&mut self) -> Result<Utf8Bytes, CallError> {
-        while let Some(message) = self.ws.next().await {
+        loop {
+            let message = match self.read_ahead.take() {
+                Some(message) => Ok(message),
+                None => self.ws.next().await.ok_or(CallError::Transport)?,
+            };
             match message.map_err(|_| CallError::Transport)? {
                 Message::Text(text) => return Ok(text),
                 Message::Ping(_) => self.ws.flush().await.map_err(|_| CallError::Transport)?,
@@ -383,7 +410,6 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Socket<Io> {
                 Message::Binary(_) | Message::Frame(_) => return Err(CallError::InvalidReply),
             }
         }
-        Err(CallError::Transport)
     }
 }
 

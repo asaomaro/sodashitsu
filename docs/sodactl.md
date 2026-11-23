@@ -14,6 +14,18 @@ sodactl agent subagents --url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$P
 
 成功は標準出力にJSONを1行返し、終了コードは0です。失敗は標準エラーにJSONを返します。対象の消失や実行交代、通信・応答の失敗は1、引数の誤りは2、サーバーの認証拒否は3です。実行交代はエラー名 `AgentRunChanged` で確認できます。
 
+## ローカルのエージェントへキーを送る
+
+Linuxサーバー上で稼働中のエージェントを対象に、通常ログインの `SODA_SESSION` を使います。`TARGET` は端末ペインの完全UUIDか4文字以上の一意な先頭部分です。
+
+```sh
+sodactl agent send-keys "$PANE_ID" y enter --url "$SODA_URL"
+```
+
+キーは1〜256個です。文字、`enter`、`escape`、`up` などの名前や `C-c` のような修飾を使えます。キー列全体を先に検証し、現在の実行と担当を確認したうえで送ります。現在の呼出し元ペインを確認できたときは、そのペインへの送信を拒みます。HTTPSの専用認証局は `--ca-file` で指定できます。
+
+全バイトを書き込めた場合に限り、標準出力へ `{"ok":true,"pane_id":"…"}` を返して終了0になります。失敗時は標準エラーのJSONを確認してください。引数は終了2、認証拒否は終了3、その他は終了1です。`InputNotSent` は送信前、`InputUnwritten` はサーバーでの書込み前、`PartialInput` は一部の書込み、`OutcomeUnknown` は結果を確認できなかった場合です。
+
 ## ローカルグラフと配送履歴を読む
 
 通常ログインのセッションを環境変数 `SODA_SESSION` に設定します。専用の認証局を使うHTTPSでは、`--ca-file` に絶対パスを渡せます。

@@ -1,6 +1,6 @@
 //! Read one exact current agent run through the ordinary authenticated API.
-use super::{Failure, client};
-use reqwest::{StatusCode, Url, header};
+use super::{Failure, client, machines::Server};
+use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, header};
 use serde_json::Value;
 use sodashitsu_agent_observation::{Reply, Request, limits};
 use sodashitsu_protocol::{agent_usage, json as wire, pane_invocation::parse_id};
@@ -8,6 +8,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 const USAGE: &str = "expected sodactl agent get|usage|subagents --workspace UUID --pane UUID --run UUID --url URL [--ca-file ABS]";
@@ -47,10 +48,7 @@ impl Read {
 
     fn response(self, reply: &[u8], target: Request) -> Result<Vec<u8>, Failure> {
         if matches!(self, Self::Observation) {
-            let observed = Reply::parse(reply).map_err(|_| client::network())?;
-            if observed.request() != target {
-                return Err(client::network());
-            }
+            let observed = parse_observation(reply, target)?;
             return observed.encode().map_err(|_| client::network());
         }
         let maximum = self.maximum();
@@ -161,32 +159,70 @@ impl Command {
             .url
             .join(self.read.route())
             .map_err(|_| client::network())?;
-        let response = client::http(self.ca)
+        let request = client::http(self.ca)
             .await?
             .post(address)
-            .header(header::COOKIE, format!("soda_rust_session={session}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(self.target.encode().map_err(|_| invalid())?)
-            .send()
-            .await
-            .map_err(|_| client::network())?;
-        match response.status() {
-            StatusCode::UNAUTHORIZED => return Err(client::unauthorized()),
-            StatusCode::NOT_FOUND => {
-                return Err(unavailable(
-                    "AgentTargetUnavailable",
-                    "the agent target is unavailable",
-                ));
-            }
-            StatusCode::CONFLICT => {
-                return Err(unavailable("AgentRunChanged", "the agent run has changed"));
-            }
-            StatusCode::OK if client::json_response(&response) => (),
-            _ => return Err(client::network()),
-        }
-        let bytes = client::bounded_body(response, self.read.maximum()).await?;
+            .header(header::COOKIE, format!("soda_rust_session={session}"));
+        let bytes = fetch(send(request, self.target).await?, self.read).await?;
         self.read.response(&bytes, self.target)
     }
+}
+
+fn parse_observation(reply: &[u8], target: Request) -> Result<Reply, Failure> {
+    let observed = Reply::parse(reply).map_err(|_| client::network())?;
+    if observed.request() != target {
+        return Err(client::network());
+    }
+    Ok(observed)
+}
+
+pub(super) async fn observe(server: &Server, target: Request) -> Result<Reply, Failure> {
+    let read = Read::Observation;
+    let mut retries = 3;
+    let response = loop {
+        let response = send(server.request(Method::POST, read.route())?, target).await?;
+        if response.status() != StatusCode::TOO_MANY_REQUESTS {
+            break response;
+        }
+        if retries == 0 {
+            return Err(unavailable(
+                "InputBusy",
+                "the current agent observation is busy",
+            ));
+        }
+        retries -= 1;
+        drop(response);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let bytes = fetch(response, read).await?;
+    parse_observation(&bytes, target)
+}
+
+async fn send(request: RequestBuilder, target: Request) -> Result<Response, Failure> {
+    request
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(target.encode().map_err(|_| invalid())?)
+        .send()
+        .await
+        .map_err(|_| client::network())
+}
+
+async fn fetch(response: Response, read: Read) -> Result<Vec<u8>, Failure> {
+    match response.status() {
+        StatusCode::UNAUTHORIZED => return Err(client::unauthorized()),
+        StatusCode::NOT_FOUND => {
+            return Err(unavailable(
+                "AgentTargetUnavailable",
+                "the agent target is unavailable",
+            ));
+        }
+        StatusCode::CONFLICT => {
+            return Err(unavailable("AgentRunChanged", "the agent run has changed"));
+        }
+        StatusCode::OK if client::json_response(&response) => (),
+        _ => return Err(client::network()),
+    }
+    client::bounded_body(response, read.maximum()).await
 }
 
 fn unavailable(name: &'static str, message: &'static str) -> Failure {

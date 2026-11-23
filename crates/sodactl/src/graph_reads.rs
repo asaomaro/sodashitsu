@@ -28,13 +28,13 @@ const READ_TIME: Duration = Duration::from_secs(10);
 enum Query {
     Show,
     History {
-        line: Option<Line>,
+        line: Option<IdSelector>,
         limit: Option<usize>,
     },
 }
 
-enum Line {
-    Exact(Id),
+pub(super) enum IdSelector {
+    Exact(uuid::Uuid),
     Prefix(String),
 }
 
@@ -45,10 +45,10 @@ struct Options {
     ca_file: Option<PathBuf>,
 }
 
-impl Line {
-    fn parse(raw: &str) -> Result<Self, Failure> {
+impl IdSelector {
+    pub(super) fn parse(raw: &str) -> Option<Self> {
         if let Some(id) = parse_id(raw) {
-            return Ok(Self::Exact(Id(id)));
+            return Some(Self::Exact(id));
         }
         if (4..36).contains(&raw.len())
             && raw.bytes().enumerate().all(|(index, byte)| {
@@ -59,11 +59,16 @@ impl Line {
                 }
             })
         {
-            return Ok(Self::Prefix(raw.to_owned()));
+            return Some(Self::Prefix(raw.to_owned()));
         }
-        Err(Failure::input(
-            "LINE must be a canonical UUID or a prefix of at least four characters",
-        ))
+        None
+    }
+
+    pub(super) fn matches(&self, id: uuid::Uuid) -> bool {
+        match self {
+            Self::Exact(expected) => *expected == id,
+            Self::Prefix(prefix) => id.to_string().starts_with(prefix),
+        }
     }
 }
 
@@ -130,7 +135,11 @@ impl Options {
                     );
                 }
                 Some(raw) if history && line.is_none() && !raw.starts_with('-') => {
-                    line = Some(Line::parse(raw)?);
+                    line = Some(IdSelector::parse(raw).ok_or_else(|| {
+                        Failure::input(
+                            "LINE must be a canonical UUID or a prefix of at least four characters",
+                        )
+                    })?);
                 }
                 _ => return Err(invalid()),
             }
@@ -294,6 +303,22 @@ fn call_error(error: CallError) -> Failure {
     }
 }
 
+async fn projection(socket: &mut Socket, deadline: Instant) -> Result<Projection, Failure> {
+    let reply = socket
+        .call(Method::GraphRead, Value::Null, deadline)
+        .await
+        .map_err(call_error)?;
+    Projection::decode(reply).ok_or_else(invalid_reply)
+}
+
+pub(super) async fn current_terminal(
+    socket: &mut Socket,
+    selector: &IdSelector,
+    deadline: Instant,
+) -> Result<sodashitsu_agent_observation::Request, Failure> {
+    projection(socket, deadline).await?.terminal(selector)
+}
+
 async fn settings(socket: &mut Socket, deadline: Instant) -> Result<Settings, Failure> {
     let reply = socket
         .call(Method::GraphLinksGet, Value::Null, deadline)
@@ -324,18 +349,14 @@ async fn fetch(options: Options) -> Result<String, Failure> {
     match options.query {
         Query::Show => {
             let settings = settings(&mut socket, deadline).await?;
-            let reply = socket
-                .call(Method::GraphRead, Value::Null, deadline)
-                .await
-                .map_err(call_error)?;
-            let projection = Projection::decode(reply).ok_or_else(invalid_reply)?;
+            let projection = projection(&mut socket, deadline).await?;
             let show = Show::new(settings, projection);
             format_result(options.json, &show, || show.table())
         }
         Query::History { line, limit } => {
             let link = match line {
-                Some(Line::Exact(id)) => Some(id),
-                Some(Line::Prefix(prefix)) => Some(resolve_prefix(
+                Some(IdSelector::Exact(id)) => Some(Id(id)),
+                Some(IdSelector::Prefix(prefix)) => Some(resolve_prefix(
                     &settings(&mut socket, deadline).await?,
                     &prefix,
                 )?),

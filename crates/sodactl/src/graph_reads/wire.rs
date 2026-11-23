@@ -1,5 +1,8 @@
+use super::IdSelector;
+use crate::Failure;
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use serde_json::Value;
+use sodashitsu_agent_observation::Request as AgentRequest;
 use sodashitsu_domain::MAX_PANES;
 use sodashitsu_protocol::pane_invocation::parse_id;
 use std::collections::{HashMap, HashSet};
@@ -128,6 +131,38 @@ impl Projection {
             }
         }
         ids.is_disjoint(&groups).then_some(projection)
+    }
+
+    pub(super) fn terminal(&self, selector: &IdSelector) -> Result<AgentRequest, Failure> {
+        let mut matches = self.workspaces.iter().flat_map(|workspace| {
+            workspace
+                .tabs
+                .iter()
+                .flat_map(|tab| &tab.panes)
+                .filter(|pane| pane.kind == PaneKind::Terminal && selector.matches(pane.pane_id.0))
+                .map(|pane| (workspace.workspace_id, pane))
+        });
+        let error = |name, message: &str| Failure {
+            name,
+            message: message.into(),
+            code: 1,
+        };
+        let (workspace, pane) = matches.next().ok_or_else(|| {
+            error(
+                "AgentTargetUnavailable",
+                "no current local terminal matches TARGET",
+            )
+        })?;
+        if matches.next().is_some() {
+            return Err(error(
+                "AgentTargetAmbiguous",
+                "more than one current local terminal matches TARGET",
+            ));
+        }
+        let run = pane
+            .run_id
+            .ok_or_else(|| error("AgentTargetUnavailable", "the selected terminal is stopped"))?;
+        AgentRequest::new(workspace.0, pane.pane_id.0, run.0).map_err(|_| super::invalid_reply())
     }
 }
 

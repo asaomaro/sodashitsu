@@ -61,6 +61,21 @@ pub(super) mod linux {
         Some((address, Request::status(target, capability)))
     }
 
+    pub(crate) async fn proves_running_target(target: Target) -> bool {
+        let Some((address, request)) = scope().filter(|(_, request)| request.target == target)
+        else {
+            return false;
+        };
+        exchange(
+            &address,
+            &request,
+            nix::unistd::geteuid().as_raw(),
+            TokioInstant::now() + DEADLINE,
+        )
+        .await
+        .is_ok()
+    }
+
     async fn exchange(
         address: &tokio::net::unix::SocketAddr,
         request: &Request,

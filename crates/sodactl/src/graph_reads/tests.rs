@@ -40,12 +40,15 @@ fn distinguishes_canonical_ids_prefixes_and_argument_errors() {
     for (raw, expected) in [("1", 1), ("6400", 6400)] {
         assert!(matches!(
             options(&["history", "--json", FIRST, "--limit", raw]).unwrap().query,
-            Query::History { line: Some(Line::Exact(_)), limit: Some(limit) } if limit == expected
+            Query::History { line: Some(IdSelector::Exact(_)), limit: Some(limit) } if limit == expected
         ));
     }
     let settings = Settings::decode(settings()).unwrap();
     let prefix = "11111111-11";
-    assert!(matches!(Line::parse(prefix).unwrap(), Line::Prefix(_)));
+    assert!(matches!(
+        IdSelector::parse(prefix).unwrap(),
+        IdSelector::Prefix(_)
+    ));
     assert_eq!(
         resolve_prefix(&settings, prefix).unwrap().0.to_string(),
         FIRST
