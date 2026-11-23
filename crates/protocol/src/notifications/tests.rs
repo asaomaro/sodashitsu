@@ -53,6 +53,7 @@ fn notification_requests_are_exact_and_require_current_target_and_nonnil_ids() {
         Request::parse(Method::Update, input.clone()),
         Ok(Request::Update(decision))
     );
+    assert_eq!(serde_json::to_value(decision).unwrap(), input);
     input["at"] = json!(123);
     assert!(Request::parse(Method::Update, input.clone()).is_err());
     input.as_object_mut().unwrap().remove("at");
@@ -72,6 +73,44 @@ fn notification_requests_are_exact_and_require_current_target_and_nonnil_ids() {
         Ok(Request::Subscribe)
     );
     assert!(Request::parse(Method::Subscribe, json!({"run_id": target().run_id})).is_err());
+}
+
+#[test]
+fn a_notification_receipt_binds_revision_target_and_intent() {
+    let deferred = decision(4, Status::Deferred);
+    let resolved = decision(4, Status::Resolved);
+    let (first, record) = update(&Snapshot::default(), 4, Status::Deferred, 100);
+    assert_eq!(deferred.receipt_revision(first.receipt(record)), Ok(1));
+    assert!(resolved.receipt_revision(first.receipt(record)).is_err());
+    let (second, record) = update(&first, 4, Status::Resolved, 200);
+    let receipt = second.receipt(record);
+    assert_eq!(resolved.receipt_revision(receipt.clone()), Ok(2));
+    assert_eq!(deferred.receipt_revision(receipt.clone()), Ok(2));
+    for (field, bad) in [
+        ("workspace_id", json!(Uuid::from_u128(5))),
+        ("pane_id", json!(Uuid::from_u128(5))),
+        ("run_id", json!(Uuid::from_u128(5))),
+        ("notice_id", json!(Uuid::from_u128(5))),
+        ("kind", json!("other")),
+        ("at", json!(MAX_TIMESTAMP_MS + 1)),
+    ] {
+        let mut wrong = receipt.clone();
+        wrong["record"][field] = bad;
+        assert!(resolved.receipt_revision(wrong).is_err(), "{field}");
+    }
+    for revision in [
+        json!("0"),
+        json!("02"),
+        json!(2),
+        json!("18446744073709551616"),
+    ] {
+        let mut wrong = receipt.clone();
+        wrong["revision"] = revision;
+        assert!(resolved.receipt_revision(wrong).is_err());
+    }
+    let mut extra = receipt;
+    extra["notices"] = json!([]);
+    assert!(resolved.receipt_revision(extra).is_err());
 }
 
 #[test]

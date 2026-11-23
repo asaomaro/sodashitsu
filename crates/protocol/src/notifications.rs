@@ -68,11 +68,31 @@ impl Status {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Decision {
+    #[serde(flatten)]
     pub target: Target,
     pub notice_id: Uuid,
     pub status: Status,
+}
+
+impl Decision {
+    pub fn receipt_revision(self, value: Value) -> wire::Result<u64> {
+        let Value::Object(mut fields) = value else {
+            return Err(wire::Error::InvalidJson);
+        };
+        let revision = take_revision(&mut fields)?;
+        let record = Record::parse(fields.remove("record").ok_or(wire::Error::InvalidJson)?)?;
+        if revision == 0
+            || !fields.is_empty()
+            || record.target != self.target
+            || record.notice.notice_id != self.notice_id
+            || (record.status != self.status && record.status != Status::Resolved)
+        {
+            return Err(wire::Error::InvalidJson);
+        }
+        Ok(revision)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -309,14 +329,7 @@ impl Snapshot {
     }
 
     fn parse_records(mut fields: Map<String, Value>) -> wire::Result<Self> {
-        let revision = fields
-            .remove("revision")
-            .and_then(|value| {
-                let text = value.as_str()?;
-                let number = text.parse::<u64>().ok()?;
-                (number.to_string() == text).then_some(number)
-            })
-            .ok_or(wire::Error::InvalidJson)?;
+        let revision = take_revision(&mut fields)?;
         let Some(Value::Array(raw)) = fields.remove("notices") else {
             return Err(wire::Error::InvalidJson);
         };
@@ -334,6 +347,17 @@ impl Snapshot {
         }
         Ok(Self { revision, records })
     }
+}
+
+fn take_revision(fields: &mut Map<String, Value>) -> wire::Result<u64> {
+    fields
+        .remove("revision")
+        .and_then(|value| {
+            let text = value.as_str()?;
+            let number = text.parse::<u64>().ok()?;
+            (number.to_string() == text).then_some(number)
+        })
+        .ok_or(wire::Error::InvalidJson)
 }
 
 #[cfg(test)]
