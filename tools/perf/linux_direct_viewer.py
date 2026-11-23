@@ -1,4 +1,5 @@
 """Prove that the two measured clients reach the isolated IPv4 server directly."""
+import os
 from pathlib import Path
 import re
 import socket
@@ -30,21 +31,33 @@ def established(pid):
     return addresses
 
 
-def verify_connections(url, server, viewer, owner, *, settle_seconds=0):
+def proc_address(host, port):
+    address = int.from_bytes(socket.inet_aton(host), sys.byteorder)
+    return f"{address:08X}:{port:04X}"
+
+
+def verify_connections(url, server, viewer, owner, *, settle_seconds=0, extra=None):
     endpoint = urlsplit(url)
     if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
         raise ValueError("direct comparison requires the isolated IPv4 loopback listener")
     if len({server, viewer, owner}) != 3:
         raise ValueError("the server, TUI and size owner require separate PIDs")
-    address = int.from_bytes(socket.inet_aton(endpoint.hostname), sys.byteorder)
-    target = f"{address:08X}:{endpoint.port:04X}"
+    target = proc_address(endpoint.hostname, endpoint.port)
+    extra_endpoints = []
+    if extra is not None:
+        extra_endpoint = proc_address(*extra.getsockname())
+        if (proc_address(*extra.getpeername()) != target
+                or (extra_endpoint, target) not in established(os.getpid())):
+            raise ValueError("RPC probe did not connect directly to the isolated server")
+        extra_endpoints.append(extra_endpoint)
     deadline = monotonic() + settle_seconds
     while True:
         servers = [remote for local, remote in established(server) if local == target]
         viewers = [local for local, remote in established(viewer) if remote == target]
-        owners = [local for local, remote in established(owner) if remote == target]
+        owners = [local for local, remote in established(owner)
+                  if remote == target and local not in extra_endpoints]
         if (len(viewers) == len(owners) == 1 and viewers != owners
-                and sorted(servers) == sorted(viewers + owners)):
+                and sorted(servers) == sorted(viewers + owners + extra_endpoints)):
             return
         remaining = deadline - monotonic()
         if remaining <= 0:

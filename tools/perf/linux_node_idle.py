@@ -19,6 +19,7 @@ import time
 
 from linux_direct_viewer import verify_connections
 from linux_tab_idle import SIZE_OWNER_PING_SECONDS, calibration, isolate
+from linux_rpc_wire import management_link, reference_cookie
 from node_reference_artifact import REFERENCE, identify
 from pty_load import LoadTerminal, prepare_replay, with_load
 from pty_input_latency import TypingTerminal, with_input_latency
@@ -121,9 +122,9 @@ def assert_geometry(projects, dimensions):
 
 
 @contextmanager
-def observed_node_tab(binary, count, settings, *, source, paired=False, load=False, latency=False):
-    if latency and (load or not paired):
-        raise ValueError("latency needs its own paired terminal fixture")
+def observed_node_tab(binary, count, settings, *, source, paired=False, load=False, latency=False, layout_rpc=False):
+    if sum((load, latency, layout_rpc)) > 1 or (latency or layout_rpc) and not paired:
+        raise ValueError("the measurement needs its own paired terminal fixture")
     entry = source / "packages/server/dist/main.js"
     addon = (source / "packages/server/node_modules/node-pty/prebuilds/linux-x64/pty.node").resolve(strict=True)
     dimensions = settings["columns"], settings["rows"]
@@ -160,7 +161,7 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
         assert token is not None
         owner = Path(__file__).with_name("node_reference_layout.mjs")
         keepalive = [str(SIZE_OWNER_PING_SECONDS)] if paired else []
-        if latency:
+        if latency or layout_rpc:
             keepalive.append("1")
         setup = subprocess.Popen(
             [binary, owner, source, url, root, str(count),
@@ -197,7 +198,11 @@ def observed_node_tab(binary, count, settings, *, source, paired=False, load=Fal
                 # The normal local login and size-owner login may briefly leave
                 # pooled HTTP connections. Start measuring only after they close.
                 verify_connections(url, server.pid, tui, setup.pid, settle_seconds=8)
-            if latency:
+            if layout_rpc:
+                cookie = reference_cookie(url, token[1].decode())
+                with management_link(url, cookie, roles, setup.pid, projects, reference=True) as link:
+                    yield link
+            elif latency:
                 yield TypingTerminal(roles, trace.fd, tuple(projects))
             else:
                 yield LoadTerminal(roles, trace.fd, work) if work else roles

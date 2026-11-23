@@ -1,5 +1,5 @@
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from linux_direct_viewer import verify_connections
 
@@ -30,3 +30,16 @@ class DirectConnections(TestCase):
                 self.trace(connections)
         with self.assertRaisesRegex(ValueError, "separate PIDs"):
             verify_connections(URL, 101, 102, 102)
+
+    def test_authenticated_rpc_extra_is_verified_even_when_it_shares_the_owner_pid(self):
+        sockets = {101: [(SERVER, TUI), (SERVER, OWNER), (SERVER, RELAY)],
+                   102: [(TUI, SERVER)], 103: [(OWNER, SERVER), (RELAY, SERVER)]}
+        probe = Mock()
+        probe.getsockname.return_value = ("127.0.0.1", 0x8423)
+        probe.getpeername.return_value = ("127.0.0.1", 4096)
+        with (patch("linux_direct_viewer.established", side_effect=sockets.__getitem__),
+              patch("linux_direct_viewer.os.getpid", return_value=103)):
+            verify_connections(URL, 101, 102, 103, extra=probe)
+            probe.getpeername.return_value = ("127.0.0.1", 9000)
+            with self.assertRaisesRegex(ValueError, "RPC probe did not connect directly"):
+                verify_connections(URL, 101, 102, 103, extra=probe)

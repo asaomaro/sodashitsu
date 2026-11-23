@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from native_ws import WebSocket
 from linux_direct_viewer import verify_connections
+from linux_rpc_wire import management_link
 import smoke_machine_ssh as fixture
 from smoke_terminal_cycle import edit
 from smoke_terminal_input import restored, start_probe
@@ -107,9 +108,9 @@ def direct_viewer(soda, url, tab, projects, cookie, pid_path, dimensions):
 
 
 @contextmanager
-def observed_tab(binary, count, settings, *, paired=False, load=False, latency=False):
-    if latency and (load or not paired):
-        raise ValueError("latency needs its own paired terminal fixture")
+def observed_tab(binary, count, settings, *, paired=False, load=False, latency=False, layout_rpc=False):
+    if sum((load, latency, layout_rpc)) > 1 or (latency or layout_rpc) and not paired:
+        raise ValueError("the measurement needs its own paired terminal fixture")
     fixture.binary = str(binary)
     with tempfile.TemporaryDirectory(prefix="soda-rust-idle-") as directory, ExitStack() as stack:
         root = Path(directory)
@@ -125,7 +126,7 @@ def observed_tab(binary, count, settings, *, paired=False, load=False, latency=F
         stack.callback(setup.socket.close)
         tab, targets, projects = make_tab(root, url, cookie, setup, script, count)
         first_pane = next(iter(projects))
-        if latency:
+        if latency or layout_rpc:
             edit(url, cookie, {"op": "focus_pane", "pane_id": first_pane})
         check_geometry(url, cookie, setup, targets, projects, settings)
         if not paired:
@@ -150,7 +151,11 @@ def observed_tab(binary, count, settings, *, paired=False, load=False, latency=F
             if paired:
                 verify_connections(url, server.pid, roles["tui"], os.getpid())
             with keep_size_owner(setup) if paired else nullcontext():
-                if latency:
+                if layout_rpc:
+                    with management_link(url, login(url, token), roles, os.getpid(),
+                                         projects.values(), reference=False) as link:
+                        yield link
+                elif latency:
                     yield TypingTerminal(roles, terminal.fd, tuple(projects.values()))
                 else:
                     yield LoadTerminal(roles, terminal.fd, work) if work else roles

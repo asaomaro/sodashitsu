@@ -14,7 +14,7 @@ T1で既存の両版の観測アダプターに採取接続を加え、T2で操�
 
 ## タスク
 
-- [ ] T1: 通常認証の追加管理WSを両版の実TUIと合わせ、直結と実端点を検証する。
+- [x] T1: 通常認証の追加管理WSを両版の実TUIと合わせ、直結と実端点を検証する。
       対象: `tools/perf/linux_node_idle.py`、`tools/perf/linux_tab_idle.py`、`tools/perf/linux_direct_viewer.py` / Research A1–A3
       依存: なし
       AC: AC1, AC3
