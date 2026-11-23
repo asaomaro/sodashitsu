@@ -13,3 +13,9 @@
 同試行のTUI3312標本のうち、`Projection::receive`631、SipHash182、Serdeの一時データ構築と再読取が複数箇所に現れた。Cライブラリ内の標本は1461で集約した。実装は `crates/tui/src/projection.rs::apply` が内部タグのenumとして汎用の一時表現を作り、フィールドを振り直す。`begin` でヘッダーの全行キーを複製して別の集合に置き、`rows` でハッシュ表を操作し、`commit` で全行の表を作り直す。保持済みの行はArcで共有できる。フレームの正当性を先に検査し、現在の表示を触らず次の表を組み立てれば、同じ境界のまま処理を減らせる。
 
 Nodeの実装では `packages/tui/src/render/Renderer.ts` が最後の格子を保持し、`packages/tui/src/render/Screen.ts` がセル差分をANSIにする。今回のRust計測では `screen::paint_row` の標本は29。本作業ではまずRustで多く観測された転送投影とキャッシュの処理を狙う。Node参照は固定 `176b2025`。
+
+## A4 · 最初の候補を再計測
+
+固定 `836cfff6` の短縮負荷6試行が成功。1・9・32ペインのRust CPUは9.940・10.587・10.175%、固定Node 7.292・8.820・9.309%。正式比較とは異なる論理CPU0–3を使った。実TTYのタブ表示、再接続、質問、待機一覧もすべて通過した。 [短縮生値](evidence/first-optimized-quick-load.json.gz)
+
+同じ候補の1ペイン診断で、TUIのユーザーCPU1649標本のうち `Projection::begin` 364、Cライブラリ552、行表の破棄90。サーバーは1505標本のうち `RenderCache::buffer` 622。行のキーは `RowStamp::token` の小文字16進2値が通常で、TUIは各ヘッダーで通常キーをStringへ割当し、行表にも複製する。表記を変えず内部の通常キーから割当を除く。 [CPU標本](evidence/first-optimized-1-pane-profile.log.gz)
