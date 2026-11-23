@@ -387,7 +387,7 @@ impl TestOutput {
         (ready, release)
     }
 
-    fn before_write(&self, connection: uuid::Uuid) {
+    pub(super) fn before_write(&self, connection: uuid::Uuid) {
         let pause = {
             let mut slot = self.0.lock().unwrap();
             if slot

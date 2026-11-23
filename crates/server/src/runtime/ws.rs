@@ -26,6 +26,8 @@ mod clipboard;
 #[cfg(target_os = "linux")]
 mod conversation;
 #[cfg(target_os = "linux")]
+mod graph;
+#[cfg(target_os = "linux")]
 mod history;
 #[cfg(target_os = "linux")]
 mod notifications;
@@ -164,6 +166,8 @@ pub(super) fn large_relay_input(
 #[serde(rename_all = "snake_case")]
 enum Method {
     StateRead,
+    #[cfg(target_os = "linux")]
+    GraphRead,
     #[cfg(target_os = "linux")]
     AgentConversation,
     #[cfg(target_os = "linux")]
@@ -1560,6 +1564,21 @@ pub(super) async fn run(
                 if !within_rate {
                     code = 1008;
                     break;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::GraphRead) {
+                    if request.id == 0 {
+                        code = 1008;
+                        break;
+                    }
+                    if graph::respond(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        shared.work_transfer.owner_left(lease.id());
+                        return;
+                    }
+                    continue;
                 }
                 #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.preview_controller() {

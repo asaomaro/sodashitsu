@@ -4,7 +4,7 @@
       対象: `crates/server/src/runtime/panes/{hub,graph}.rs`、`crates/protocol/src/{agent_report,subagent_report}.rs` / [A1](research.md#a1--固定のグラフの種別と構成) [A2](research.md#a2--rustの現行構成と報告)
       依存: なし
       AC: AC1, AC2
-- [ ] T2: 通常管理WSへ読取りを結線し、SSH actorの拒否、引数、認証と公開上限を確認する。独立点検対象。
+- [x] T2: 通常管理WSへ読取りを結線し、SSH actorの拒否、引数、認証と公開上限を確認する。独立点検対象。
       対象: `crates/server/src/runtime/ws.rs`、`ws/graph.rs` / [A2](research.md#a2--rustの現行構成と報告)
       依存: T1
       AC: AC1, AC2

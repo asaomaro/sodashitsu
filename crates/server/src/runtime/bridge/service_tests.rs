@@ -1900,3 +1900,31 @@ async fn actual_terminal_bridge_cannot_manage_or_watch_local_schedules() {
     connection.finish().await;
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn graph_read_rejects_a_current_remote_terminal_actor() {
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::{Value, json};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    let remote = connection.realm(Role::TerminalClient).await;
+    let (mut socket, _) = connection.open_websocket(remote.realm_id).await;
+    socket
+        .send(Message::Text(
+            json!({"id":1,"method":"graph_read"}).to_string().into(),
+        ))
+        .await
+        .unwrap();
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(4), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let reply: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+    assert_eq!(reply["id"], 1);
+    assert_eq!(reply["error"]["code"], "authentication_required");
+    drop((socket, connection));
+    fixture.finish().await;
+}
