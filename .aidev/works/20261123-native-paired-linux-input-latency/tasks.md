@@ -24,7 +24,7 @@
       対象: `tools/perf/linux_tab_idle.py::observed_tab`、`tools/perf/linux_node_idle.py::observed_node_tab` / research A1, A2, A3
       依存: T1
       AC: AC1, AC3
-- [ ] T3: 固定成果物での交互実行、全標本・失敗の永続記録、正式p95と比較をつなぐ。
+- [x] T3: 固定成果物での交互実行、全標本・失敗の永続記録、正式p95と比較をつなぐ。
       対象: `tools/perf/linux_paired_idle.py::run`、`tools/perf/protocol.py::validate` / research A5
       依存: T1, T2
       AC: AC2, AC3

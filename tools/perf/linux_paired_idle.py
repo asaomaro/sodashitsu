@@ -13,6 +13,7 @@ from linux_tab_idle import (
     ROOT, SIZE_OWNER_PING_SECONDS, artifact_digest, isolate, observed_tab, summarize, take_trial, utc_now,
 )
 from linux_tab_load import load_input, take_load_trial
+from linux_tab_input_latency import OPERATION, WARMUP_KEYS, compare_input, take_input_group
 from node_reference_artifact import REFERENCE, identify
 from protocol import validate
 
@@ -45,6 +46,9 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata, *, scenar
     for entry in trials:
         if entry["implementation"] != side or entry["panes"] != panes:
             continue
+        if scenario == "input-latency":
+            records.extend(entry["samples"])
+            continue
         trial = dict(entry.get("collector", {}).get("trial", {}))
         trial.update(index=entry["round"] - 1, failure=entry["failure"], noise=trial.get("noise", []))
         records.append(trial)
@@ -65,6 +69,8 @@ def manifest(trials, side, panes, settings, conditions_hash, metadata, *, scenar
     }
     if scenario == "load":
         record["corpusSha256"] = settings["corpus"]["sha256"]
+    if scenario == "input-latency":
+        record.update(scenario="latency", operation=OPERATION)
     return record
 
 
@@ -145,12 +151,20 @@ def run(args):
     conditions_hash = sha256(conditions).hexdigest()
     idle = settings["idle"]
     scenario = args.scenario
+    timing_input = scenario == "input-latency"
     workload = load_input(settings) if scenario == "load" else None
     warmup, samples, repetitions = (
         (1, 2, 1) if args.quick else
         (idle["warmupSeconds"], idle["sampleSeconds"], idle["repetitions"])
     )
-    if workload:
+    if timing_input:
+        repetitions = 1
+        samples = 3 if args.quick else settings["latencySamples"]
+        features = dict(FEATURES, oneIdleShellPerPane=False, operatorInputDuringSample=True,
+                        inputOperation=OPERATION, inputPane="first visible pane")
+        schedule = {"warmupKeys": WARMUP_KEYS, "measuredKeysPerPaneCount": samples,
+                    "operation": OPERATION}
+    elif workload:
         repetitions = 1 if args.quick else settings["load"]["repetitions"]
         features = dict(FEATURES, oneIdleShellPerPane=False, operatorInputDuringSample=False,
                         replayPane="first visible pane; other panes remain idle",
@@ -168,6 +182,9 @@ def run(args):
                           runtime="Node.js " + node_before["node"]["version"]),
         "candidate": dict(common, sourceCommit=args.commit, artifactSha256=rust_before, runtime=args.rust_runtime),
     }
+    if timing_input:
+        metadata["reference"]["sizeController"] = "fixed pane.attach dimensions on the owner connection"
+        metadata["candidate"]["sizeController"] = "fixed pane resize dimensions on the owner connection"
     record = {
         "schemaVersion": 1,
         "kind": "linux-paired-" + scenario,
@@ -179,8 +196,8 @@ def run(args):
         "referenceBuild": node_before,
     }
     observe = {
-        "reference": partial(observed_node_tab, source=source, paired=True, load=bool(workload)),
-        "candidate": partial(observed_tab, paired=True, load=bool(workload)),
+        "reference": partial(observed_node_tab, source=source, paired=True, load=bool(workload), latency=timing_input),
+        "candidate": partial(observed_tab, paired=True, load=bool(workload), latency=timing_input),
     }
     trials = []
     journal = args.out.with_name(args.out.name + ".trials.jsonl")
@@ -188,7 +205,9 @@ def run(args):
         journal_line(log, record)
         for index, panes, side in observations(settings["panes"], repetitions):
             start_load = os.getloadavg()
-            if workload:
+            if timing_input:
+                entry = take_input_group(paths[side], settings, panes, samples, observe=observe[side])
+            elif workload:
                 entry = take_load_trial(paths[side], settings, panes, index, workload, observe=observe[side])
             else:
                 entry = take_trial(paths[side], settings, panes, index, samples, warmup, observe=observe[side])
@@ -222,7 +241,12 @@ def run(args):
             record["validationError"] = str(error)
         record["validation"] = validation
         valid = valid and bool(validation) and all(item["eligibleRecord"] for item in validation)
-        if valid:
+        if valid and timing_input:
+            record["comparison"] = [
+                compare_input(panes, validation[index * 2], validation[index * 2 + 1], settings["budgets"])
+                for index, panes in enumerate(settings["panes"])
+            ]
+        elif valid:
             record["comparison"] = [
                 compare(trials, panes, settings["budgets"], scenario=scenario) for panes in settings["panes"]
             ]
@@ -250,7 +274,7 @@ def main():
     parser.add_argument("--provenance", required=True, type=Path)
     parser.add_argument("--power-mode", required=True, help="measured host power plan")
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--scenario", choices=["idle", "load"], default="idle")
+    parser.add_argument("--scenario", choices=["idle", "load", "input-latency"], default="idle")
     parser.add_argument("--quick", action="store_true", help="check the live path without forming a comparison")
     parser.add_argument("--parent-namespaces", nargs=3, help=argparse.SUPPRESS)
     return isolate(parser.parse_args(), parser, __file__, run)
