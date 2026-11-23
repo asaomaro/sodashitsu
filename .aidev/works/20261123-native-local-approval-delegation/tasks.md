@@ -1,6 +1,6 @@
 # タスク · 現在のローカル承認へ返答する
 
-- [ ] T1。既存の厳密なCodex/Claudeの選択画面を返答の証拠として公開し、追加ルールや不一致の画面と区別する。依頼の完全UUID、承認・取消の列挙、一バイト受理・未書込み・結果不明の返信の型を追加する。通常管理のキー型と分離し、未知・余分・重複・部分UUIDと異なる返信IDを検証する。独立点検対象。
+- [x] T1。既存の厳密なCodex/Claudeの選択画面を返答の証拠として公開し、追加ルールや不一致の画面と区別する。依頼の完全UUID、承認・取消の列挙、一バイト受理・未書込み・結果不明の返信の型を追加する。通常管理のキー型と分離し、未知・余分・重複・部分UUIDと異なる返信IDを検証する。独立点検対象。
       対象 `crates/agent-observation/src/{detect.rs,detect/tests.rs,lib.rs}`、`crates/protocol/src/pane_invocation/{approval_reply.rs,approval_reply/tests.rs}` とそのモジュール入口。 `cargo test --locked -p sodashitsu-agent-observation detect` と `cargo test --locked -p sodashitsu-protocol --features json approval_reply`。 [画面と既存の境界](research.md#実装アンカー)
       依存: なし
       AC: AC1, AC2, AC3

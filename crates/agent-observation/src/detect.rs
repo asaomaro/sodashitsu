@@ -1,6 +1,13 @@
 use crate::{Evidence, Kind, Screen};
 use sodashitsu_terminal::ProgressHint;
 
+/// The visible choice has Yes selected, with Enter to confirm and Escape to cancel.
+pub fn explicit_approval_choice(kind: Kind, screen: &Screen) -> bool {
+    matches!(kind, Kind::Claude | Kind::Codex)
+        && blocker(kind, screen)
+        && detect(kind, screen) == Evidence::ScreenBlocked
+}
+
 /// Deliberately narrow English screen inference. Missing/contradictory markers are unknown.
 pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
     if !matches!(kind, Kind::Claude | Kind::Codex) {

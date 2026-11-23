@@ -7,7 +7,7 @@ mod model;
 mod process;
 mod screen;
 mod tracker;
-pub use detect::{detect, editable_composer};
+pub use detect::{detect, editable_composer, explicit_approval_choice};
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
 pub use tracker::{GraphState, Observation, Tracker};

@@ -183,6 +183,21 @@ fn explicit_current_permission_choice_and_confirm_cancel_are_blocked_inferences(
         );
     }
 }
+
+#[test]
+fn explicit_approval_choice_requires_the_supported_current_selection() {
+    for kind in [Kind::Claude, Kind::Codex] {
+        let mut decision = blocked(kind, false);
+        let screen = Screen::capture_visible(&decision).unwrap();
+        assert!(explicit_approval_choice(kind, &screen));
+        let contradicted = blocked(kind, true);
+        let screen = Screen::capture_visible(&contradicted).unwrap();
+        assert!(!explicit_approval_choice(kind, &screen));
+        feed(&mut decision, "\x1b[22;3H");
+        let screen = Screen::capture_visible(&decision).unwrap();
+        assert!(!explicit_approval_choice(kind, &screen));
+    }
+}
 #[test]
 fn contradictory_busy_permission_or_wrong_cursor_is_unknown() {
     for kind in [Kind::Claude, Kind::Codex] {
@@ -247,6 +262,8 @@ fn actual_grok_osc_has_private_screen_evidence_with_original_rule_priority() {
     }
     feed(&mut t, "\x1b]2;Action Required\x1b\\");
     assert_eq!(evidence(Kind::Grok, &t), Evidence::ScreenBlocked);
+    let screen = Screen::capture_visible(&t).unwrap();
+    assert!(!explicit_approval_choice(Kind::Grok, &screen));
     feed(&mut t, "\x1b]2;\x07\x1b]9;4;0;0\x07");
     let idle = Screen::capture(&t).unwrap();
     assert_eq!(detect(Kind::Grok, &idle), Evidence::ScreenIdle);

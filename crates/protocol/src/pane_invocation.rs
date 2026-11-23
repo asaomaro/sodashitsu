@@ -7,6 +7,7 @@ use crate::{
 use serde_json::{Value, json as value};
 use uuid::Uuid;
 
+pub mod approval_reply;
 pub mod display;
 pub mod project_read;
 
