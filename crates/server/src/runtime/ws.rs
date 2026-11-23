@@ -22,6 +22,8 @@ use std::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
+mod clipboard;
+#[cfg(target_os = "linux")]
 mod conversation;
 #[cfg(target_os = "linux")]
 mod history;
@@ -253,6 +255,14 @@ enum Method {
     WorkImportFinish,
     #[cfg(target_os = "linux")]
     WorkImportInstall,
+    #[cfg(target_os = "linux")]
+    ClipboardImageBegin,
+    #[cfg(target_os = "linux")]
+    ClipboardImageChunk,
+    #[cfg(target_os = "linux")]
+    ClipboardImageCommit,
+    #[cfg(target_os = "linux")]
+    ClipboardImageCancel,
     PaneSubscribe,
     PaneUnsubscribe,
     PaneUnsubscribeAll,
@@ -571,6 +581,22 @@ type TransferReply = ();
 async fn next_transfer(_pending: &mut Option<TransferPending>) -> TransferReply {
     #[cfg(target_os = "linux")]
     return transfer::next(_pending).await;
+    #[cfg(not(target_os = "linux"))]
+    std::future::pending().await
+}
+
+#[cfg(target_os = "linux")]
+type ClipboardScreen = clipboard::Screen;
+#[cfg(not(target_os = "linux"))]
+type ClipboardScreen = ();
+#[cfg(target_os = "linux")]
+type ClipboardEvent = clipboard::Event;
+#[cfg(not(target_os = "linux"))]
+type ClipboardEvent = ();
+
+async fn next_clipboard(_screen: &mut ClipboardScreen) -> ClipboardEvent {
+    #[cfg(target_os = "linux")]
+    return _screen.next().await;
     #[cfg(not(target_os = "linux"))]
     std::future::pending().await
 }
@@ -918,6 +944,9 @@ pub(super) async fn run(
     let mut deferred_preview = VecDeque::new();
     let mut history: Option<HistoryPending> = None;
     let mut transfer: Option<TransferPending> = None;
+    let mut clipboard_screen = ClipboardScreen::default();
+    #[cfg(target_os = "linux")]
+    let mut clipboard_requests = Window::new();
     #[cfg(target_os = "linux")]
     let mut finished_upload = None;
     #[cfg(target_os = "linux")]
@@ -953,6 +982,7 @@ pub(super) async fn run(
         Notification(NotificationEvent),
         History(HistoryReply),
         Transfer(TransferReply),
+        Clipboard(ClipboardEvent),
         Schedules(Option<u64>),
         Idle,
         AckTimeout,
@@ -1044,6 +1074,7 @@ pub(super) async fn run(
                 value=next_notification(&mut notification)=>Event::Notification(value),
                 value=next_history(&mut history)=>Event::History(value),
                 value=next_transfer(&mut transfer)=>Event::Transfer(value),
+                value=next_clipboard(&mut clipboard_screen)=>Event::Clipboard(value),
                 revision=next_schedule(&mut schedules)=>Event::Schedules(revision),
             }}=>event,
         };
@@ -1180,6 +1211,17 @@ pub(super) async fn run(
                     return;
                 }
             }
+            Event::Clipboard(_event) => {
+                #[cfg(target_os = "linux")]
+                if clipboard_screen
+                    .deliver(_event, &mut socket, &shared, &mut lease)
+                    .await
+                    .is_err()
+                {
+                    shared.work_transfer.owner_left(lease.id());
+                    return;
+                }
+            }
             Event::Questions(_changed) =>
             {
                 #[cfg(target_os = "linux")]
@@ -1279,6 +1321,8 @@ pub(super) async fn run(
                         drop(history.take());
                         drop(transfer.take());
                         #[cfg(target_os = "linux")]
+                        drop(clipboard_screen);
+                        #[cfg(target_os = "linux")]
                         shared.work_transfer.owner_left(lease.id());
                         #[cfg(all(test, target_os = "linux"))]
                         shared.questions.before_screen_close().await;
@@ -1298,6 +1342,10 @@ pub(super) async fn run(
                     _ => break,
                 };
                 let maximum = match request.method {
+                    #[cfg(target_os = "linux")]
+                    Method::ClipboardImageChunk => {
+                        sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES
+                    }
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
                     Method::DisplaySubscribe => 8192,
                     #[cfg(target_os = "linux")]
@@ -1405,6 +1453,27 @@ pub(super) async fn run(
                         code = 1008;
                         break;
                     }
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(
+                    request.method,
+                    Method::ClipboardImageBegin
+                        | Method::ClipboardImageChunk
+                        | Method::ClipboardImageCommit
+                        | Method::ClipboardImageCancel
+                ) {
+                    if request.id == 0 || !clipboard_requests.take(128) {
+                        code = 1008;
+                        break;
+                    }
+                    if clipboard_screen
+                        .request(request, &mut socket, &shared, &mut lease)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(
@@ -1817,6 +1886,8 @@ pub(super) async fn run(
     notification.clear();
     drop(history.take());
     drop(transfer.take());
+    #[cfg(target_os = "linux")]
+    drop(clipboard_screen);
     #[cfg(target_os = "linux")]
     shared.work_transfer.owner_left(lease.id());
     #[cfg(all(test, target_os = "linux"))]

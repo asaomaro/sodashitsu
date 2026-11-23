@@ -12,6 +12,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod clipboard;
 mod conversation;
 mod history;
 mod operator_exec;

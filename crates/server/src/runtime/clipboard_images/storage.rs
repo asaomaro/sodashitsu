@@ -41,15 +41,41 @@ pub(super) fn write(
     prune(context, files, &parent, Some(bytes.len() as u64), now()?)?;
     let basename = name.to_string();
     let prepared = PreparedWrite::prepare(context, &parent, Path::new(&basename), bytes)?;
-    prepared.commit_with_check(context, None, CommitMode::CreateOnly, || {
+    #[cfg(test)]
+    let (early_gate, final_gate) = match target {
+        Target::Local { .. } => (gate, None),
+        Target::Remote(_) => (None, gate),
+    };
+    let check = || {
         #[cfg(test)]
-        if let Some(gate) = gate {
+        if let Some(gate) = early_gate {
             let _ = gate.entered.send(());
             let _ = gate.release.recv();
         }
         target.check().map_err(target_error)?;
         check_lease(context, files)
-    })?;
+    };
+    match target {
+        Target::Local { .. } => {
+            prepared.commit_with_check(context, None, CommitMode::CreateOnly, check)?;
+        }
+        Target::Remote(remote) => {
+            prepared.commit_with_publication(
+                context,
+                None,
+                CommitMode::CreateOnly,
+                check,
+                |rename| {
+                    #[cfg(test)]
+                    if let Some(gate) = final_gate {
+                        let _ = gate.entered.send(());
+                        let _ = gate.release.recv();
+                    }
+                    remote.publish_file(rename)
+                },
+            )?;
+        }
+    }
     Ok(path)
 }
 
@@ -75,7 +101,7 @@ fn error(kind: Kind, stage: Stage) -> Error {
     Error::new(kind, stage)
 }
 
-fn target_error(failure: Failure) -> Error {
+pub(super) fn target_error(failure: Failure) -> Error {
     match failure {
         Failure::Changed | Failure::Unauthorized => error(Kind::ConditionChanged, Stage::Commit),
         _ => error(Kind::WorkerLost, Stage::Operation),

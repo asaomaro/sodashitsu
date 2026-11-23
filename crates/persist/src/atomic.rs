@@ -535,12 +535,29 @@ mod linux {
         /// The final predicate runs after the staging, directory and lease
         /// checks. The rename itself never follows the destination name.
         pub fn commit_with_final_check(
-            mut self,
+            self,
             context: &Context,
             lease: Option<&crate::lock::LockLease<'_>>,
             mode: CommitMode,
             check: impl FnOnce() -> Result<()>,
             final_check: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_publication(context, lease, mode, check, |rename| {
+                final_check()?;
+                rename()
+            })
+        }
+
+        /// Runs the actual rename inside the caller's final publication guard.
+        /// The one-shot closure must be called to publish; acquire the guard
+        /// only after all namespace checks and release it before cleanup.
+        pub fn commit_with_publication(
+            mut self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+            publish: impl FnOnce(Box<dyn FnOnce() -> Result<()> + '_>) -> Result<()>,
         ) -> Result<AtomicReport> {
             file::check_context(self.temporary.context, context)?;
             #[cfg(not(target_env = "gnu"))]
@@ -559,9 +576,16 @@ mod linux {
                 if let Some(lease) = lease {
                     lease.verify_for(context, self.destination, &self.target)?;
                 }
-                final_check()?;
-                self.temporary
-                    .rename(context, self.destination, &self.target, mode, false)?;
+                let mut replaced = false;
+                publish(Box::new(|| {
+                    self.temporary
+                        .rename(context, self.destination, &self.target, mode, false)?;
+                    replaced = true;
+                    Ok(())
+                }))?;
+                if !replaced {
+                    return Err(Error::new(Kind::ConditionChanged, Stage::Commit));
+                }
                 if let Err(error) = self.temporary.cleanup() {
                     context.cleanup_failed(error.os_code);
                     return Err(error);

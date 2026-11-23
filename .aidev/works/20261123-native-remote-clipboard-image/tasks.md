@@ -6,7 +6,7 @@ T1〜T4を独立点検する。各境界は対応する異常と、渡さない�
       対象: `crates/protocol/src/clipboard_image.rs` / [A1](research.md#a1--固定typescriptの分割転送)
       依存: なし
       AC: AC1, AC2
-- [ ] T2: BのWSと既存brokerを同じ枠で結び、現在の対象とactor、保存前と結果公開前、切断と期限を検証する。
+- [x] T2: BのWSと既存brokerを同じ枠で結び、現在の対象とactor、保存前と結果公開前、切断と期限を検証する。
       対象: `crates/server/src/runtime/{ws,clipboard_images,panes/hub}.rs` / [A2](research.md#a2--現行の転送と既存の画像保存)
       依存: T1
       AC: AC1, AC2
