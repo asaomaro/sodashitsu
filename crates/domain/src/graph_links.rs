@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+mod message;
 pub mod trigger;
 
 const SCHEMA: u16 = 1;
