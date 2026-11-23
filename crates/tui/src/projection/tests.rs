@@ -51,7 +51,8 @@ fn tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge() {
         width: 2,
         height: 3,
     };
-    let output = pane_body(snapshot, area).unwrap();
+    let mut output = String::new();
+    pane_body(&mut output, snapshot, area, false).unwrap();
     assert!(output.contains("\x1b[7;13H\x1b[2X"));
     assert!(output.contains("\x1b[8;13H\x1b[2X"));
     assert!(!output.contains("\x1b[2J"));
@@ -59,6 +60,47 @@ fn tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge() {
     let mut name = String::new();
     pane_heading(&mut name, area, "pane");
     assert_eq!(name, "\x1b[6;13Hpa");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn tab_cursor_maps_into_the_visible_region_and_respects_hidden_or_clipped_cells() {
+    use crate::{
+        screen::{pane_body, pane_cursor},
+        tab_layout::Area,
+    };
+
+    let area = Area {
+        column: 12,
+        row: 5,
+        width: 4,
+        height: 3,
+    };
+    for (input, visible) in [(&b"abc"[..], true), (&b"abc\x1b[?25l"[..], false)] {
+        let (mut terminal, mut cache) = fixture();
+        terminal.feed(input).unwrap();
+        let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+        let mut viewer = Projection::new(OWNER);
+        send(&mut viewer, &begin).unwrap();
+        send(&mut viewer, &rows).unwrap();
+        let snapshot = send(&mut viewer, &commit).unwrap().unwrap();
+
+        let mut output = String::new();
+        pane_cursor(&mut output, snapshot, area);
+        assert_eq!(output, if visible { "\x1b[7;16H\x1b[?25h" } else { "" });
+
+        output.clear();
+        pane_body(&mut output, snapshot, area, true).unwrap();
+        assert_eq!(output.contains("\x1b[0;7;38"), visible);
+        assert!(!output.contains("\x1b[?25h"));
+
+        output.clear();
+        let clipped = Area { width: 3, ..area };
+        pane_cursor(&mut output, snapshot, clipped);
+        assert!(output.is_empty());
+        pane_body(&mut output, snapshot, clipped, true).unwrap();
+        assert!(!output.contains("\x1b[0;7;38"));
+    }
 }
 
 fn capture(

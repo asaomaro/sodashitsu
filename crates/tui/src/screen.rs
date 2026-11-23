@@ -53,32 +53,53 @@ pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn pane_body(snapshot: &Snapshot, area: Area) -> Result<String, Error> {
+pub(crate) fn pane_body(
+    output: &mut String,
+    snapshot: &Snapshot,
+    area: Area,
+    highlight_cursor: bool,
+) -> Result<(), Error> {
     if !area.can_show_content() {
         return Err(Error::Invalid);
     }
-    let mut output = String::new();
     let header = &snapshot.header;
     let buffer = snapshot.buffer();
     let columns = area.width.min(header.cols);
     let height = area.height - 1;
-    let (_, visible) = viewport(buffer, height);
+    let (start, visible) = viewport(buffer, height);
+    let cursor = highlight_cursor
+        .then(|| visible_cursor(snapshot, columns, height, start))
+        .flatten();
     let mut rows = visible.iter();
     for index in 0..height {
         output.push_str("\x1b[0m");
-        position(&mut output, area.column, area.row + 1 + index);
+        position(output, area.column, area.row + 1 + index);
         // Erase only this pane's columns, preserving its neighbors on the same row.
         let _ = write!(output, "\x1b[{}X", area.width);
         if let Some(key) = rows.next() {
             let row = snapshot.row(key).ok_or(Error::Invalid)?;
-            paint_row(&mut output, row, header, columns, None);
+            paint_row(output, row, header, columns, cursor_on_row(cursor, index));
         }
         if output.len() > DRAW_BYTES {
             return Err(Error::Limit);
         }
     }
     output.push_str("\x1b[0m");
-    Ok(output)
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_cursor(output: &mut String, snapshot: &Snapshot, area: Area) {
+    if !area.can_show_content() {
+        return;
+    }
+    let columns = area.width.min(snapshot.header.cols);
+    let height = area.height - 1;
+    let (start, _) = viewport(snapshot.buffer(), height);
+    if let Some((x, y)) = visible_cursor(snapshot, columns, height, start) {
+        position(output, area.column + x, area.row + 1 + y);
+        output.push_str("\x1b[?25h");
+    }
 }
 
 pub fn paint(
@@ -97,19 +118,12 @@ pub fn paint(
     let columns = size.columns.min(header.cols);
     let height = size.rows.saturating_sub(1);
     let (start, visible) = viewport(buffer, height);
-    let cursor = buffer.cursor;
-    let cursor = (header.cursor.visible
-        && header.cursor.shape != Shape::Hidden
-        && cursor.0.min(header.cols - 1) < columns
-        && (start..start + height).contains(&cursor.1))
-    .then(|| (cursor.0.min(header.cols - 1), cursor.1 - start));
+    let cursor = visible_cursor(snapshot, columns, height, start);
     for (y, key) in visible.iter().take(height).enumerate() {
         position(&mut output, 0, y + 1);
         let row = snapshot.row(key).ok_or(Error::Invalid)?;
         let highlighted = match cursor_mode {
-            CursorMode::Cell => cursor
-                .filter(|(_, row_number)| *row_number == y)
-                .map(|(x, _)| x),
+            CursorMode::Cell => cursor_on_row(cursor, y),
             CursorMode::Terminal => None,
         };
         paint_row(&mut output, row, header, columns, highlighted);
@@ -123,6 +137,28 @@ pub fn paint(
         output.push_str("\x1b[?25h");
     }
     Ok(output)
+}
+
+fn visible_cursor(
+    snapshot: &Snapshot,
+    columns: usize,
+    height: usize,
+    start: usize,
+) -> Option<(usize, usize)> {
+    let header = &snapshot.header;
+    let (column, row) = snapshot.buffer().cursor;
+    let column = column.min(header.cols - 1);
+    (header.cursor.visible
+        && header.cursor.shape != Shape::Hidden
+        && column < columns
+        && (start..start + height).contains(&row))
+    .then(|| (column, row - start))
+}
+
+fn cursor_on_row(cursor: Option<(usize, usize)>, row: usize) -> Option<usize> {
+    cursor
+        .filter(|(_, cursor_row)| *cursor_row == row)
+        .map(|(x, _)| x)
 }
 
 fn viewport(buffer: &Buffer, height: usize) -> (usize, &[String]) {

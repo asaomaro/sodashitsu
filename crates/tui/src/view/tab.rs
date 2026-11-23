@@ -354,7 +354,8 @@ impl Viewer<'_> {
                 .filter(|pane| pane.painted)
                 .and_then(|pane| pane.projection.current())
             {
-                let output = pane_body(snapshot, entry.area)?;
+                let mut output = String::new();
+                pane_body(&mut output, snapshot, entry.area, false)?;
                 if let Some(exit) = self.write(&output, None).await? {
                     return Ok(Some(exit));
                 }
@@ -491,7 +492,8 @@ impl Viewer<'_> {
             .and_then(|pane| pane.projection.current())
             .filter(|snapshot| snapshot.sequence() == stamp.sequence)
             .ok_or(super::connection::Error::Protocol)?;
-        let output = pane_body(snapshot, entry.area)?;
+        let mut output = String::new();
+        pane_body(&mut output, snapshot, entry.area, false)?;
         if let Some(exit) = self
             .write(&output, self.connection.initial_deadline(stamp.target))
             .await?
