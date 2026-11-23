@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Client, type Phase } from '../client';
 import type { ClipboardImageInput } from '../clipboard-image';
+import { droppedFileMessage, type DroppedFileInput } from '../dropped-file';
 import { desktopAgentPane, type DesktopAgentTarget } from '../desktop-agent-target';
 import { paneCaption, type Pane, type PaneStatus } from '../protocol';
 import { ResizeScheduler, type Size } from '../resize';
@@ -102,10 +103,17 @@ function paste(request: ClipboardImageInput): void {
   catch (error) { client.report(error); }
 }
 
+function drop(request: DroppedFileInput): void {
+  if (!target || !current()) return;
+  terminal.value?.focus();
+  try { client.inputDroppedFile(target.pane_id, { ...request, modes: () => current() ? request.modes() : null }); }
+  catch (error) { client.report(error); }
+}
+
 function show(code: string): void {
   if (code === 'not_found') invalidate('指定された端末は利用できません。');
   else if (code === 'run_changed') invalidate(expiredRun);
-  else error.value = messages[code] ?? `操作を完了できませんでした（${code}）。`;
+  else error.value = messages[code] ?? droppedFileMessage(code) ?? `操作を完了できませんでした（${code}）。`;
 }
 
 function resize(...size: Size): void {
@@ -147,7 +155,7 @@ onBeforeUnmount(() => {
       <span v-if="!invalid" class="connection" :data-phase="phase" role="status">{{ connectionLabel[phase] }}</span>
     </header>
     <p v-if="invalid || error" class="notice" role="alert">{{ invalid || error }}</p>
-    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images
-      @input="input" @clipboard-image="paste" @resize="resize" @notice="show" />
+    <TerminalPane v-if="active" ref="terminal" enabled resizable :blocked="false" clipboard-images dropped-files
+      @input="input" @clipboard-image="paste" @dropped-file="drop" @resize="resize" @notice="show" />
   </main>
 </template>

@@ -9,6 +9,7 @@ import type { WorkspaceEdit } from '../workspace';
 import LoginView from './LoginView.vue';
 import PaneView from './PaneView.vue';
 import type { ClipboardImageInput } from '../clipboard-image';
+import { droppedFileMessage, type DroppedFileInput } from '../dropped-file';
 import PaneLayout from './PaneLayout.vue';
 import { ResizeScheduler } from '../resize';
 import WorkspaceTabs from './WorkspaceTabs.vue';
@@ -119,7 +120,7 @@ const createButton=ref<HTMLButtonElement>(),dialog=ref<HTMLDialogElement>(),cwdI
 const modal=ref<Modal|null>(null),target=ref<Target|null>(null),cwd=ref(''),shell=ref('/bin/sh'),label=ref('');
 let opener:HTMLElement|null=null,selectionRevision=0,selectionRequest=0,focusRevision=0,closedFocusRevision=0;
 const messages:Record<string,string>={view_changed:'表示するペインが変わりました。入力先を確認し、端末を選んでから入力してください。',target_changed:'対象の端末が変わりました。更新された内容を確認し、もう一度確定してください。',invalid_input:'入力を確認してください。パス・名前・指定内容が有効ではありません。',not_found:'操作対象がなくなりました。一覧を確認してください。',clipboard_unavailable:'クリップボードへの書き込みが許可されていません。ブラウザの権限を確認してください。',clipboard_image_limit:'画像は16 MiBまで貼り付けられます。',clipboard_image_invalid:'画像の形式を確認してください。',clipboard_image_busy:'別の画像を貼り付けています。',clipboard_image_failed:'画像の保存を確認できませんでした。保存先のパスは入力していません。',unauthorized:'認証が失効しました。ログインし直してください。',forbidden:'接続元が許可されていません。',busy:'処理が混み合っています。入力は再送していません。',conflict:'実行状態が変わりました。対象を選び直してください。',outcome_unknown:'操作結果を確認できませんでした。一覧や出力を確認してください。自動では再送していません。',input_discarded:'接続・選択が変わったため未送信の入力を破棄しました。',input_limit:'入力が上限を超えています。分けて貼り付けてください。',protocol_error:'画面の更新を検証できませんでした。再接続してください。',not_running:'この端末は現在入力を受け付けていません。',unavailable:'接続できませんでした。',observation_limit:'端末の表示量が上限に達しました。'};
-function show(code:string){notice.value=messages[code]??`操作を完了できませんでした（${code}）。`;}
+function show(code:string){notice.value=messages[code]??droppedFileMessage(code)??`操作を完了できませんでした（${code}）。`;}
 let reconnectFocus:{pane:UUID;revision:number}|null=null,requestedView='';
 const client: Client = new Client({
   inlineImages: !remote,
@@ -479,7 +480,7 @@ interface PaneOpenCheck {
   commit: () => boolean;
   selected: () => void;
 }
-async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck, scope?:()=>boolean):Promise<boolean>{
+async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,notification?:PaneOpenCheck, scope?:()=>boolean, beforeReady?:()=>void):Promise<boolean>{
  const previous=selected.value;if(user)selectionRevision++;const request=++selectionRequest,focusBefore=focusRevision;
  const epoch=client.appGeneration,binding=props.environment?.binding?.();
  const currentRequest = () => request === selectionRequest && epoch === client.appGeneration && binding === props.environment?.binding?.();
@@ -510,7 +511,9 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
   selected.value=pane;
   notification?.selected();
   requestedView=terminalVisibleKey.value+'/'+(pane??'');
-  await client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);await nextTick();
+  const shown=client.view(terminalVisible.value,pane&&terminalVisible.value.includes(pane)?pane:null);
+  if(currentScope())beforeReady?.();
+  await shown;await nextTick();
   const accepted=ready.value&&currentScope();
   if(accepted&&focusTerminal&&!managementOpen.value&&focusBefore===focusRevision&&
     (!notification||status.value?.run_id===notification.run))terminal.value?.focus();
@@ -687,6 +690,25 @@ function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
   if(inputBlocked())return;
   try{client.inputClipboardImage(pane,request);}catch(error){client.report(error);}
+}
+function droppedFile(pane:UUID,request:DroppedFileInput){
+  if(remote||inputBlocked()||request.scope.aborted)return;
+  const admit=(selected?:Promise<boolean>)=>{
+    try{client.inputDroppedFile(pane,{...request,selected});}catch(error){client.report(error);}
+  };
+  if(selected.value===pane){
+    views.get(pane)?.focus();
+    admit();
+    return;
+  }
+  const generation=client.appGeneration, focusAtDrop=focusRevision;
+  // Selection may take time to reconcile. Only its own final autofocus can
+  // transfer the drop's focus ownership to the newly selected terminal.
+  const current=()=>!inputBlocked()&&!request.scope.aborted&&client.appGeneration===generation
+    && focusRevision===focusAtDrop&&terminalVisible.value.includes(pane)&&statuses.get(pane)?.run_id===request.run;
+  let settle!:(chosen:boolean)=>void;
+  const chosen=new Promise<boolean>(resolve=>{settle=resolve;});
+  void choose(pane,true,true,false,undefined,current,()=>admit(chosen)).then(settle);
 }
 async function resizeSplit(split:UUID,ratio:number){if(pending.value||!ready.value)return;pending.value=true;try{await client.edit({op:'resize_split',split_id:split,ratio});}catch(error){client.report(error);}finally{pending.value=false;}}
 async function zoom(){const c=current.value;if(!c||pending.value||!ready.value)return;const pane=c.pane.id,revision=selectionRevision,focusBefore=focusRevision,trigger=document.activeElement as HTMLElement;pending.value=true;try{await client.edit({op:'zoom_pane',pane_id:pane,enabled:c.tab.zoomed_pane_id===null});}catch(error){client.report(error);}finally{pending.value=false;await nextTick();if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&usable(trigger))trigger.focus();}}
@@ -932,7 +954,7 @@ onBeforeUnmount(() => { void retire(); });
           :capture-controller="view => previewController(owner, view)" :machine="previewMachine"
           :visible="selected === owner.target.pane_id" :current="() => currentPreview(owner)"
           @close="closePreview(owner)" />
-        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" clipboard-images @clipboard-image="clipboardImage" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
+        <div v-if="displayLayout" class="pane-layout-scroll app-regions tab-app-regions"><div class="app-region-center"><PaneLayout :layout="displayLayout" :disabled="!ready||pending||modal!==null||managementOpen" @resize-split="resizeSplit"><template #pane="{id}"><PaneView v-if="paneOf(id)" :key="id" :ref="view=>registerView(id,view)" :pane="paneOf(id)!" :app-catalog="appCatalog" :workspace-id="current!.workspace.id" :tab-id="current!.tab.id" :app-views="remote?[]:current!.tab.views" :status="statuses.get(id)??null" :retained-run="retainedRuns.get(id)" :displays="displayRows.filter(entry=>entry.metadata.pane_id===id)" :display-manager="displays??undefined" :display-operations="displayOperations" :active="selected===id" :blocked="!ready||modal!==null||pending||managementOpen" clipboard-images :dropped-files="!remote" @clipboard-image="clipboardImage" @dropped-file="droppedFile" @close-app="pane=>openModal('close_pane',pane)" @close-view="closeView" @activate="activate" @input="input" @resize="(pane,run,...size)=>resizeQueue.resize(pane,run,...size)" @notice="show" @escape-u-i="focusUI" /></template></PaneLayout></div><template v-if="displays"><div v-for="placement in placements" :key="placement" class="app-region" :data-placement="placement"><AppViewHost v-for="view in tabViews.filter(v=>v.placement===placement)" :key="view.id" :face="viewFace(appCatalog,current!.workspace.id,current!.tab.id,view,displayRows,exactJSONSupported())" :placement="placement" :manager="displays" :operations="displayOperations" :blocked="!ready||modal!==null||pending||managementOpen" @close="closeView(view.id)" /></div></template></div>
         <div v-else-if="workspaceUnavailable" class="empty" role="alert">選択したワークスペースを利用できません。一覧から選び直してください。</div>
         <div v-else class="empty"><span aria-hidden="true" class="empty-mark">⌘</span><h1>{{current?'端末は停止しています':'作業を始める'}}</h1><p>{{current?'起動ボタンで新しい実行を開始できます。':'ワークスペースを作成して、エージェントやシェルを起動できます。'}}</p><button v-if="!current" :disabled="!ready||pending" @click="openModal('create')">ワークスペースを作成</button></div>
         <footer class="terminal-footer"><span>{{pending?'操作の結果を確認中…':current?.pane.id.slice(0,8)??'端末未選択'}}</span><span>Ctrl + Shift + M：画面の操作へ</span></footer>

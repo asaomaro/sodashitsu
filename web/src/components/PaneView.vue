@@ -12,9 +12,10 @@ import DisplaySurface from './DisplaySurface.vue';
 import type { DisplayClient, DisplayView } from '../display-client';
 import type { DisplayOperationView } from '../display-operations';
 import type { ClipboardImageInput } from '../clipboard-image';
+import type { DroppedFileInput } from '../dropped-file';
 import { computed } from 'vue';
-const props=defineProps<{pane:Pane;appCatalog?:AppCatalog|null;workspaceId?:UUID;tabId?:UUID;appViews?:readonly ViewBinding[];status:PaneStatus|null;retainedRun?:UUID;active:boolean;blocked:boolean;displays?:readonly DisplayView[];displayManager?:DisplayClient;displayOperations?:readonly DisplayOperationView[];clipboardImages?:boolean}>();
-const emit=defineEmits<{activate:[UUID,boolean];input:[UUID,Uint8Array,(() => boolean)?];clipboardImage:[UUID,ClipboardImageInput];resize:[UUID,UUID,number,number,number,number];notice:[string];escapeUI:[];closeApp:[UUID];closeView:[UUID]}>();
+const props=defineProps<{pane:Pane;appCatalog?:AppCatalog|null;workspaceId?:UUID;tabId?:UUID;appViews?:readonly ViewBinding[];status:PaneStatus|null;retainedRun?:UUID;active:boolean;blocked:boolean;displays?:readonly DisplayView[];displayManager?:DisplayClient;displayOperations?:readonly DisplayOperationView[];clipboardImages?:boolean;droppedFiles?:boolean}>();
+const emit=defineEmits<{activate:[UUID,boolean];input:[UUID,Uint8Array,(() => boolean)?];clipboardImage:[UUID,ClipboardImageInput];droppedFile:[UUID,DroppedFileInput];resize:[UUID,UUID,number,number,number,number];notice:[string];escapeUI:[];closeApp:[UUID];closeView:[UUID]}>();
 const ordinary=computed(()=>props.workspaceId&&props.tabId?ordinaryFaces(props.appCatalog??null,props.workspaceId,props.tabId,props.pane,props.appViews??[],props.displays??[]):props.displays??[]);
 const bands=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='band'));
 const panels=computed(()=>ordinary.value.filter(view=>view.metadata.kind==='panel'));
@@ -43,7 +44,7 @@ onBeforeUnmount(()=>{disposed=true;widthObserver?.disconnect();});
   <div v-if="displayManager&&bands.length" class="display-bands"><DisplaySurface v-for="entry in bands" :key="entry.metadata.id" :entry="entry" :manager="displayManager" :operations="displayOperations??[]" :blocked="blocked" /></div>
   <div class="pane-content" :class="{'has-display-panels':panels.length>0}">
   <div class="pane-terminal">
-  <TerminalPane v-if="pane.content.kind==='terminal'&&displayedRun" ref="terminal" :key="displayedRun" :enabled="active&&status?.status==='running'" :resizable="status?.status==='running'" :blocked="blocked" :clipboard-images="clipboardImages" @input="(bytes,guard)=>emit('input',pane.id,bytes,guard)" @clipboard-image="request=>emit('clipboardImage',pane.id,request)" @resize="resize" @notice="code=>emit('notice',code)" @escape-u-i="emit('escapeUI')" />
+  <TerminalPane v-if="pane.content.kind==='terminal'&&displayedRun" ref="terminal" :key="displayedRun" :enabled="active&&status?.status==='running'" :resizable="status?.status==='running'" :blocked="blocked" :clipboard-images="clipboardImages" :dropped-files="droppedFiles && status?.status==='running'" @input="(bytes,guard)=>emit('input',pane.id,bytes,guard)" @clipboard-image="request=>emit('clipboardImage',pane.id,request)" @dropped-file="request=>emit('droppedFile',pane.id,request)" @resize="resize" @notice="code=>emit('notice',code)" @escape-u-i="emit('escapeUI')" />
   <AppPrimary v-else-if="pane.content.kind==='app'&&displayManager&&workspaceId&&tabId" ref="primary" :face="narrow===null?{title:'アプリ',entry:null,reason:'表示領域を確認しています。'}:primaryFace(appCatalog??null,workspaceId,tabId,pane,displays??[],narrow,exactJSONSupported())" :manager="displayManager" :operations="displayOperations" :blocked="blocked" @close="emit('closeApp',pane.id)" /><div v-else-if="pane.content.kind==='app'" class="pane-empty">接続先ではアプリを表示できません。</div>
   <div v-else class="pane-empty">{{status?'端末は停止しています。入力先に選び、起動してください。':'端末の状態を取得しています。'}}</div>
   </div>

@@ -5,15 +5,16 @@ import { Terminal } from '@xterm/xterm';
 import { NativeDisplay, safeLink } from '../terminal';
 import { kittyKey, pasteInput, textInput, utf8Mouse } from '../keyboard';
 import { beginClipboardKey, clipboardKeyPress, imageFromPaste, nativeClipboardRequestId, nativeClipboardStart, readClipboardImage, readNativeClipboardImage, type ClipboardImageInput } from '../clipboard-image';
+import { fileDrag, readDroppedFile, type DroppedFileInput } from '../dropped-file';
 import type { Snapshot } from '../protocol';
-const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean}>();
-const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
+const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipboardImages?:boolean;droppedFiles?:boolean}>();
+const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];droppedFile:[DroppedFileInput];resize:[number,number,number,number];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let images:TerminalImages|null=null;
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
-let clipboardScope=new AbortController();
+let clipboardScope=new AbortController(),fileDropScope=new AbortController();
 let markReady!:()=>void;const mountedReady=new Promise<void>(resolve=>{markReady=resolve;});
 const handlers:(()=>void)[]=[];
 const allowed=()=>props.enabled&&painted.value&&!props.blocked&&!disposed&&document.activeElement===term?.textarea;
@@ -22,6 +23,10 @@ function clipboardImage(read:ClipboardImageInput['read'],fallback?:string,onFall
   emit('clipboardImage',{read,fallback,onFallback,scope:clipboardScope.signal,modes:()=>allowed()?snapshot?.header.input??null:null});
 }
 function resetClipboard(){clipboardScope.abort();clipboardScope=new AbortController();}
+function resetFileDrop(){fileDropScope.abort();fileDropScope=new AbortController();}
+function canDrop(event:DragEvent):boolean{
+  return !!props.droppedFiles&&painted.value&&!props.blocked&&!disposed&&snapshot!==null&&fileDrag(event.dataTransfer);
+}
 function listen<K extends keyof HTMLElementEventMap>(element:HTMLElement,name:K,handler:(event:HTMLElementEventMap[K])=>void,capture=false){element.addEventListener(name,handler,capture);handlers.push(()=>element.removeEventListener(name,handler,capture));}
 function fit(){
   if(!term||!host.value||!snapshot||!props.resizable||props.blocked)return;
@@ -107,7 +112,24 @@ onMounted(async()=>{
     keyTextSent=null;
   },true);
   listen(host.value,'compositionstart',()=>{composition=true;},true);listen(host.value,'compositionend',event=>{composition=false;compositionFinishing=event.data.length>0;},true);
-  listen(host.value,'focusout',resetClipboard);
+  listen(host.value,'focusout',event=>{
+    resetClipboard();
+    if(event.target===term?.textarea)resetFileDrop();
+  });
+  window.addEventListener('blur',resetFileDrop);
+  handlers.push(()=>window.removeEventListener('blur',resetFileDrop));
+  listen(host.value,'dragover',event=>{
+    if(!canDrop(event)||!event.dataTransfer)return;
+    event.preventDefault();event.dataTransfer.dropEffect='copy';
+  },true);
+  listen(host.value,'drop',event=>{
+    if(!canDrop(event)||!event.dataTransfer||!snapshot)return;
+    event.preventDefault();event.stopPropagation();
+    const beganAt=performance.now(), result=readDroppedFile(event.dataTransfer);
+    if('code' in result){emit('notice',result.code);return;}
+    emit('droppedFile',{file:result.file,run:snapshot.header.run_id,beganAt,scope:fileDropScope.signal,
+      modes:()=>allowed()?snapshot?.header.input??null:null});
+  },true);
   const nativePaste = (event: Event) => {
     if (!(event instanceof CustomEvent) || event.target !== term?.textarea ||
         !props.clipboardImages || !allowed() || !snapshot || composition || compositionFinishing) return;
@@ -151,9 +173,9 @@ onMounted(async()=>{
   void keyboard?.getLayoutMap().then(value=>{layout=value;}).catch(()=>{});
   if(snapshot)await display.apply(snapshot);
 });
-watch(()=>props.enabled,enabled=>{if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
+watch(()=>props.enabled,enabled=>{if(!enabled)resetFileDrop();if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
 watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
-watch(()=>props.blocked,blocked=>{if(blocked)resetClipboard();else scheduleFit();});
-onBeforeUnmount(()=>{disposed=true;clipboardScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});
+watch(()=>props.blocked,blocked=>{if(blocked){resetClipboard();resetFileDrop();}else scheduleFit();});
+onBeforeUnmount(()=>{disposed=true;clipboardScope.abort();fileDropScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});
 </script>
 <template><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></template>

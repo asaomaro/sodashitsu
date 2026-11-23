@@ -1,0 +1,220 @@
+import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { activePane, create, frames, input, login, output, state, status, test, type Harness } from './harness';
+
+const endpoint = /\/api\/v1\/panes\/[^/]+\/dropped-file$/;
+const content = [0, 13, 200, 255, 0, 13, 10];
+const name = "報告 ' copy.bin";
+
+async function drag(target: Locator, kind: 'file' | 'multiple' | 'folder' | 'empty' = 'file') {
+  return target.evaluate((el, { kind, content, name }) => {
+    const data = new DataTransfer();
+    data.items.add(new File(kind === 'empty' ? [] : [Uint8Array.from(content)],
+      kind === 'empty' ? 'empty.txt' : name, { type: kind === 'empty' ? 'text/plain' : 'application/octet-stream' }));
+    if (kind === 'multiple') data.items.add(new File(['second'], 'second.txt'));
+    const original = DataTransferItem.prototype.webkitGetAsEntry;
+    if (kind === 'folder') {
+      // Blink can create a fresh wrapper for an item when DataTransferItemList is read.
+      DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: true, isFile: false }) as FileSystemEntry;
+    }
+    try {
+      return ['dragover', 'drop'].map(type => !el.dispatchEvent(new DragEvent(type, {
+        dataTransfer: data, bubbles: true, cancelable: true,
+      })));
+    } finally {
+      DataTransferItem.prototype.webkitGetAsEntry = original;
+    }
+  }, { kind, content, name });
+}
+
+async function split(page: Page): Promise<string> {
+  await page.getByRole('button', { name: '右に分割', exact: true }).click();
+  await page.getByRole('button', { name: '作成して起動' }).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await expect(page.locator('.terminal-host[aria-busy=false]')).toHaveCount(2);
+  await expect(input(page)).toBeFocused();
+  return (await activePane(page).getAttribute('data-pane-id'))!;
+}
+
+const pane = (page: Page, id: string) => page.locator('.pane-surface[data-pane-id="' + id + '"]');
+async function holdAdditionalPaneStatus(page: Page, soda: Harness, splitFrom: string, known: string[]) {
+  const statusPath = /\/api\/v1\/panes\/([^/]+)\/status$/;
+  let blocked: string | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(statusPath, async route => {
+    const id = statusPath.exec(new URL(route.request().url()).pathname)?.[1];
+    if (!id || known.includes(id)) {
+      await route.continue();
+      return;
+    }
+    blocked = id;
+    await gate;
+    await route.continue();
+  });
+  const created = await page.request.post(soda.url + '/api/v1/workspace-operations', {
+    data: { op: 'split_pane', pane_id: splitFrom, direction: 'down', ratio: 0.5,
+      cwd: soda.project, shell: '/bin/sh' },
+  });
+  expect(created.status()).toBe(200);
+  const id = (await created.json() as {pane_id: string}).pane_id;
+  await expect.poll(() => blocked).toBe(id);
+  await expect(pane(page, id)).toBeVisible();
+  return { id, release };
+}
+const isUpload = (url: string) => endpoint.test(new URL(url).pathname);
+const quote = (path: string) => /^[A-Za-z0-9_./-]+$/.test(path) ? path + ' '
+  : "'" + path.replaceAll("'", "'\\''") + "' ";
+
+test('dropping onto an unselected terminal reserves input order and inserts a safely quoted path', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda);
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  await input(page).pressSequentially('sha256sum < ');
+  await expect.poll(() => wire.bytes().toString()).toBe('sha256sum < ');
+  await expect(output(page)).toContainText('sha256sum <');
+  const second = await split(page);
+  expect(second).not.toBe(first);
+  const selection = await holdAdditionalPaneStatus(page, soda, second, [first, second]);
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
+
+  let release!: () => void;
+  let savedPath = '';
+  let requestRun = '';
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(endpoint, async route => {
+    requestRun = route.request().headers()['soda-run-id']!;
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    savedPath = (await saved.json() as {path: string}).path;
+    await gate;
+    await route.fulfill({ response: saved });
+  });
+  const baseline = wire.bytes().length;
+  const suffix = " > verified.sha256 && printf 'DROP_%s\\n' OK";
+  try {
+    expect(await drag(pane(page, first).locator('.terminal-host'))).toEqual([true, true]);
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', first);
+    await expect(input(page)).not.toBeFocused();
+    expect(requestRun).toBe('');
+    selection.release();
+    await expect(input(page)).toBeFocused();
+    await expect.poll(() => savedPath).toContain('soda-drop-');
+    expect(requestRun).toBe((await status(page, soda, first)).run_id);
+    await input(page).pressSequentially(suffix);
+    expect(wire.bytes().subarray(baseline)).toHaveLength(0);
+  } finally { selection.release(); release(); }
+  await expect.poll(() => wire.bytes().subarray(baseline).toString()).toBe(quote(savedPath) + suffix);
+  await expect(output(page)).not.toContainText('DROP_OK');
+  await expect(readFile(join(soda.project, 'verified.sha256'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await input(page).press('Enter');
+  await expect(output(page)).toContainText('DROP_OK');
+  expect(await readFile(savedPath)).toEqual(Buffer.from(content));
+  expect((await readFile(join(soda.project, 'verified.sha256'), 'utf8')).split(' ')[0])
+    .toBe(createHash('sha256').update(Buffer.from(content)).digest('hex'));
+});
+
+test('a late response and buffered keys stay off a replacement terminal, and invalid drops never navigate', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, '/bin/cat');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  const second = await split(page);
+  const firstTarget = pane(page, first).locator('.terminal-host');
+  let requests = 0;
+  page.on('request', request => { if (isUpload(request.url())) requests++; });
+  expect(await drag(page.locator('.pane-heading').first())).toEqual([true, true]);
+  expect(await drag(firstTarget, 'multiple')).toEqual([true, true]);
+  await expect(page.getByRole('alert')).toContainText('1件ずつ');
+  expect(await drag(firstTarget, 'folder')).toEqual([true, true]);
+  await expect(page.getByRole('alert')).toContainText('フォルダ');
+  expect(requests).toBe(0);
+  await expect(page).toHaveURL(soda.url + '/');
+
+  let release!: () => void;
+  let delayed = '';
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(endpoint, async route => {
+    const saved = await route.fetch();
+    delayed = (await saved.json() as {path: string}).path;
+    await gate;
+    await route.fulfill({ response: saved }).catch(() => {});
+  });
+  const baseline = wire.bytes().length;
+  try {
+    await drag(firstTarget);
+    await expect.poll(() => delayed).toContain('soda-drop-');
+    await expect(input(page)).toBeFocused();
+    await input(page).pressSequentially('RETIRED');
+    await pane(page, second).locator('.pane-heading button').click();
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', second);
+    await expect(input(page)).toBeFocused();
+  } finally { release(); }
+  await input(page).pressSequentially('LIVE');
+  await input(page).press('Enter');
+  await expect(output(page)).toContainText('LIVE');
+  await expect(output(page)).not.toContainText('RETIRED');
+  expect(wire.bytes().subarray(baseline).toString()).toBe('LIVE\r');
+  expect(requests).toBe(1);
+  expect(await readFile(delayed)).toEqual(Buffer.from(content));
+});
+
+test('changing focus during held selection cancels the drop even when the target is focused again', async ({ page, soda }) => {
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, '/bin/cat');
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  const second = await split(page);
+  const selection = await holdAdditionalPaneStatus(page, soda, second, [first, second]);
+  let uploads = 0;
+  page.on('request', request => { if (isUpload(request.url())) uploads++; });
+  const baseline = wire.bytes().length;
+  try {
+    await drag(pane(page, first).locator('.terminal-host'));
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', first);
+    await expect(input(page)).not.toBeFocused();
+    await page.getByRole('button', { name: '右に分割', exact: true }).focus();
+    await input(page).focus();
+    await expect(input(page)).toBeFocused();
+    expect(uploads).toBe(0);
+  } finally { selection.release(); }
+  await expect(pane(page, selection.id).locator('.terminal-host')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('alert')).toContainText('入力');
+  await input(page).pressSequentially('AFTER_CANCEL');
+  await input(page).press('Enter');
+  await expect(output(page)).toContainText('AFTER_CANCEL');
+  expect(uploads).toBe(0);
+  expect(wire.bytes().subarray(baseline).toString()).toBe('AFTER_CANCEL\r');
+});
+
+test('the fixed local agent window accepts an empty file on its exact run', async ({ page, context, soda }) => {
+  await login(page, soda);
+  await create(page, soda);
+  const first = (await activePane(page).getAttribute('data-pane-id'))!;
+  const workspace = (await state(page, soda)).snapshot.workspaces[0]!.id;
+  const run = (await status(page, soda, first)).run_id!;
+  const agent = await context.newPage();
+  const wire = frames(agent);
+  await agent.goto(soda.url + '/#soda-native-agent=' + workspace + '&pane=' + first + '&run=' + run);
+  const textarea = agent.getByLabel('端末への入力', { exact: true });
+  await expect(agent.locator('.terminal-host')).toHaveAttribute('aria-busy', 'false');
+  await expect(textarea).toBeVisible();
+  await textarea.focus();
+  await textarea.pressSequentially('wc -c < ');
+  const response = agent.waitForResponse(value => isUpload(value.url()));
+  expect(await drag(agent.locator('.terminal-host'), 'empty')).toEqual([true, true]);
+  const saved = await response;
+  expect(saved.status()).toBe(201);
+  expect(saved.request().headers()['soda-run-id']).toBe(run);
+  const path = (await saved.json() as {path: string}).path;
+  await expect.poll(() => wire.bytes().toString()).toContain(quote(path));
+  await textarea.pressSequentially(" > verified-empty && printf 'EMPTY_%s\\n' OK");
+  await textarea.press('Enter');
+  await expect(agent.locator('.xterm-accessibility-tree')).toContainText('EMPTY_OK');
+  expect((await readFile(join(soda.project, 'verified-empty'), 'utf8')).trim()).toBe('0');
+  expect(await readdir(join(soda.directory, 'state', 'dropped-files'))).toHaveLength(1);
+  await agent.close();
+});
