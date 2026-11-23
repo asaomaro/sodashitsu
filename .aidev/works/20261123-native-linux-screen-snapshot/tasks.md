@@ -1,6 +1,6 @@
 # タスク · X11の画面取得
 
-- [ ] T1: モニターの識別・bounds・選択期限と一回の消費、対象の一致、PNGの上限を実装する。独立点検対象。
+- [x] T1: モニターの識別・bounds・選択期限と一回の消費、対象の一致、PNGの上限を実装する。独立点検対象。
       対象: `crates/desktop-assistant/src/screenshot.rs`、同ファイルの試験（一覧と再読込み・取消の読取り0回、確定1回、期限内外、同寸法の別モニター、寸法・画素とバッファ上限） / [A1](research.md#a1--固定typescriptの画面取得) [A2](research.md#a2--現行rust-gtkと永続化)
       依存: なし
       AC: AC1, AC2, AC3

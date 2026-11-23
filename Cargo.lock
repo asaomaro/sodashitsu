@@ -2998,6 +2998,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "gtk",
+ "png",
  "serde",
  "serde_json",
  "sodashitsu-domain",
