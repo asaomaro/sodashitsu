@@ -1,7 +1,7 @@
 //! Current local graph relationship settings. No process actions are owned here.
 use super::{BoundedWriter, Error as SessionError, budget_depth, new_id};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeSeq};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 mod message;
@@ -110,6 +110,15 @@ impl Usage {
 pub struct DeliveryReservation {
     link: Uuid,
     slot: Uuid,
+}
+
+/// An existing line that reaches its cap after a settings edit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LoweredLimit {
+    pub link_id: Uuid,
+    pub limit: u16,
+    /// The cap depends on this slot being used rather than refunded.
+    pub awaiting: Option<DeliveryReservation>,
 }
 
 fn serialize_public_links<S: Serializer>(
@@ -373,6 +382,52 @@ impl Document {
         next.validate()?;
         let bytes = next.encode()?;
         Ok((next, bytes))
+    }
+
+    /// Compare an atomic edit with its prior document, discounting only a live reservation.
+    pub fn lowered_limits_from(
+        &self,
+        previous: &Self,
+        terminals: &HashSet<Uuid>,
+        in_progress: Option<DeliveryReservation>,
+    ) -> Vec<LoweredLimit> {
+        let previous: HashMap<_, _> = previous.links.iter().map(|link| (link.id, link)).collect();
+        let mut lowered = Vec::new();
+        for link in &self.links {
+            let Some(old) = previous.get(&link.id) else {
+                continue;
+            };
+            if old.paused
+                || link.paused
+                || old.usage.epoch != link.usage.epoch
+                || link.limit >= old.limit
+                || !link.limit_reached()
+                || !link.present(terminals)
+            {
+                continue;
+            }
+            let pending = in_progress.filter(|reservation| {
+                reservation.link == link.id && Some(reservation.slot) == link.usage.last_slot
+            });
+            let confirmed = link.usage.used - u16::from(pending.is_some());
+            if confirmed >= old.limit {
+                continue;
+            }
+            let awaiting = if confirmed < link.limit {
+                pending
+            } else {
+                None
+            };
+            if self.paused && awaiting.is_some() {
+                continue;
+            }
+            lowered.push(LoweredLimit {
+                link_id: link.id,
+                limit: link.limit,
+                awaiting,
+            });
+        }
+        lowered
     }
 
     /// Charge one slot in the replacement document before starting any PTY write.

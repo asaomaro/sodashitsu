@@ -725,3 +725,171 @@ fn a_limit_notice_matches_only_the_current_charged_slot_and_present_endpoints() 
     assert_eq!(second.limit_for_reservation(final_slot, &terms), None);
     assert_eq!(second.limit_for_reservation(replacement, &terms), Some(2));
 }
+
+#[test]
+fn lowering_a_limit_discounts_only_the_current_pending_slot() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[json!({"op":"add","from":id(1),"to":id(2),"rule":trigger("run",None),"limit":2})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let identity = document.view(&terms).triggers().next().unwrap().identity();
+    let (first, _, early) = document
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    let (last, _, pending) = first
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    let lower = || {
+        patch(
+            1,
+            &[json!({
+                "op":"edit","id":identity.id,"rule":trigger("run",None),"limit":1
+            })],
+        )
+    };
+    let (edited, _) = last.apply(lower(), &terms).unwrap();
+    let reached = LoweredLimit {
+        link_id: identity.id,
+        limit: 1,
+        awaiting: None,
+    };
+    assert_eq!(
+        edited.lowered_limits_from(&last, &terms, Some(pending)),
+        [reached]
+    );
+    // An old slot or a recovery with no in-flight delivery counts both saved uses.
+    assert!(
+        edited
+            .lowered_limits_from(&last, &terms, Some(early))
+            .is_empty()
+    );
+    assert!(edited.lowered_limits_from(&last, &terms, None).is_empty());
+
+    let (edited, bytes) = first.apply(lower(), &terms).unwrap();
+    assert_eq!(Document::parse(&bytes), Ok(edited.clone()));
+    assert_eq!(edited.lowered_limits_from(&first, &terms, None), [reached]);
+    assert_eq!(
+        edited.lowered_limits_from(&first, &terms, Some(early)),
+        [LoweredLimit {
+            awaiting: Some(early),
+            ..reached
+        }]
+    );
+    assert_eq!(edited.limit_for_reservation(early, &terms), Some(1));
+    let (refunded, _) = edited.release_unwritten(early).unwrap().unwrap();
+    assert_eq!(refunded.limit_for_reservation(early, &terms), None);
+    assert!(
+        refunded
+            .lowered_limits_from(&first, &terms, Some(early))
+            .is_empty()
+    );
+    assert!(
+        edited
+            .lowered_limits_from(&first, &[id(1)].into(), None)
+            .is_empty()
+    );
+}
+
+#[test]
+fn lowering_a_limit_only_uses_the_final_individual_settings() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(patch(0, &[add(id(1), id(2), trigger("run", None))]), &terms)
+        .unwrap();
+    let identity = document.view(&terms).triggers().next().unwrap().identity();
+    let (paid, _, pending) = document
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    let edit =
+        |limit| json!({"op":"edit","id":identity.id,"rule":trigger("run",None),"limit":limit});
+    let stop_all = json!({"op":"pause_all","paused":true});
+    let stop_link = json!({"op":"pause_link","id":identity.id,"paused":true});
+    let resume_link = json!({"op":"pause_link","id":identity.id,"paused":false});
+    let (globally_stopped, _) = paid.apply(patch(1, &[edit(1), stop_all]), &terms).unwrap();
+    assert_eq!(
+        globally_stopped
+            .lowered_limits_from(&paid, &terms, None)
+            .len(),
+        1
+    );
+    assert!(
+        globally_stopped
+            .lowered_limits_from(&paid, &terms, Some(pending))
+            .is_empty()
+    );
+
+    for steps in [
+        vec![edit(11)],
+        vec![edit(10)],
+        vec![edit(1), edit(2)],
+        vec![edit(1), stop_link.clone()],
+        vec![edit(1), resume_link],
+        vec![edit(1), json!({"op":"remove","id":identity.id})],
+    ] {
+        let (edited, _) = paid.apply(patch(1, &steps), &terms).unwrap();
+        assert!(
+            edited.lowered_limits_from(&paid, &terms, None).is_empty(),
+            "{steps:?}"
+        );
+    }
+
+    let (already_stopped, _) = paid.apply(patch(1, &[stop_link]), &terms).unwrap();
+    let (edited, _) = already_stopped.apply(patch(2, &[edit(1)]), &terms).unwrap();
+    assert!(
+        edited
+            .lowered_limits_from(&already_stopped, &terms, None)
+            .is_empty()
+    );
+    assert!(
+        document
+            .lowered_limits_from(&Document::default(), &terms, None)
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_limit_notice_accepts_the_same_line_across_a_global_pause_only() {
+    let terms = terminals();
+    let (document, _) = Document::default()
+        .apply(
+            patch(
+                0,
+                &[json!({"op":"add","from":id(1),"to":id(2),"rule":trigger("run",None),"limit":1})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let identity = document.view(&terms).triggers().next().unwrap().identity();
+    let (paid, _, _) = document
+        .reserve_delivery(identity, trigger::DeliveryKind::Completion, &terms)
+        .unwrap();
+    let (globally_paused, _) = paid
+        .apply(patch(1, &[json!({"op":"pause_all","paused":true})]), &terms)
+        .unwrap();
+    let (edited, _) = paid
+        .apply(
+            patch(
+                1,
+                &[json!({"op":"edit","id":identity.id,"rule":trigger("other",None),"limit":1})],
+            ),
+            &terms,
+        )
+        .unwrap();
+    let before = paid.view(&terms);
+    let globally_paused = globally_paused.view(&terms);
+    let rule_changed = edited.view(&terms);
+    let original = before.triggers().next().unwrap();
+    let stopped = globally_paused.triggers().next().unwrap();
+    let edited = rule_changed.triggers().next().unwrap();
+    assert!(original.stopped_at_limit());
+    assert!(stopped.stopped_at_limit());
+    assert!(stopped.same_link_configuration(&original));
+    assert!(!stopped.same_configuration(&original));
+    assert!(!edited.same_link_configuration(&original));
+}

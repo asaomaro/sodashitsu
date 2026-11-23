@@ -66,6 +66,10 @@ impl<'a> TriggerLink<'a> {
         self.delivery_configured() && !self.link.limit_reached()
     }
 
+    pub fn stopped_at_limit(&self) -> bool {
+        !self.link.paused && self.link.limit_reached()
+    }
+
     pub fn delivery_output_lines(&self) -> Option<usize> {
         self.delivery_kind()?;
         match self.link.rule {
@@ -89,8 +93,11 @@ impl<'a> TriggerLink<'a> {
     }
 
     pub fn same_configuration(&self, previous: &Self) -> bool {
+        self.graph_paused == previous.graph_paused && self.same_link_configuration(previous)
+    }
+
+    pub fn same_link_configuration(&self, previous: &Self) -> bool {
         self.identity() == previous.identity()
-            && self.graph_paused == previous.graph_paused
             && self.link.paused == previous.link.paused
             && self.link.limit == previous.link.limit
             && self.link.rule == previous.link.rule
