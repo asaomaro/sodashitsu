@@ -13,3 +13,5 @@
 固定 `176b20258b2082fa92b70abebc07e08e3023caef` の `packages/server/src/surface/methods/subscribe.ts` は `pane.subscribe` と `pane.unsubscribe` を持つ。 `packages/protocol/src/frames.ts` の種別0x02はペインID、寸法とUTF-8の端末直列化を持つ。試験用実PTYの表示文字と大きさを両実装で照合してから結果を集計する。
 
 最初の下見はRustで通常バッファの実履歴が1行、Nodeが0行で、同条件の検査が失敗した。Rustのその行は空。既存fixtureの全画面消去の直後に両版共通で履歴消去を追加し、初期マーカー・寸法・カーソルと履歴0行を確認する。これは採取前の隔離した実PTY出力で、製品による画面消去の処理は変えない。
+
+最初の正式候補は購読と解除の2要求を80ms間隔で繰り返した。Rustの3組とも待機3回、測定6回の次の解除で切断した。初回構成取得を含めた21件目に一致し、`crates/protocol/src/lib.rs::MANAGEMENT_REQUESTS_PER_SECOND` の現行20件/秒を踏む。試行を保存し、同じ接続と測定対象を125ms間隔で固定する。

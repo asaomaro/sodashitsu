@@ -12,7 +12,9 @@ from smoke_terminal_viewer import screen
 
 OPERATION = "management-initial-terminal-snapshot-to-complete-receive"
 WARMUP_SNAPSHOTS = 3
-INTERVAL_NS = 80_000_000
+# Every trial makes two ordinary requests. Keep both sides below the
+# native 20/s ceiling, including the initial topology read.
+INTERVAL_NS = 125_000_000
 
 
 def command(stream, serial, method, params):
@@ -138,8 +140,10 @@ def unsubscribe(link, serial, pane, run, sequence):
         if opcode == 9:
             link.stream.send(10, frame)
             continue
+        if opcode == 8 and len(frame) >= 2:
+            raise ValueError(f"management connection closed with code {int.from_bytes(frame[:2], 'big')}")
         if opcode != 1:
-            raise ValueError("unexpected data after snapshot unsubscribe")
+            raise ValueError(f"unexpected opcode {opcode} after snapshot unsubscribe")
         packet = json.loads(frame)
         if "id" in packet:
             if packet["id"] != request_id or packet.get("result") != expected:
