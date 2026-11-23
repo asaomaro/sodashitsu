@@ -8,7 +8,7 @@
       対象 `crates/server/src/runtime/ws{.rs,/graph/runs.rs,/graph/tests.rs}` と `crates/server/src/runtime/bridge/service_tests/graph_links.rs`。 [管理購読の調査](research.md#a3-現行の管理購読と実機試験)。現在と異なるID、重複、通常読取りに加え、保留した受信器であふれを作り、新規登録と結果の別購読を実WSで照合する。実行は `cargo test --release --locked -p sodashitsu-server --lib graph_limit_watch` と実ブリッジの `cargo test --release --locked -p sodashitsu-server --lib active_terminal_bridge_actor_cannot_read_or_replace_local_graph_settings`。
       依存: T1
       AC: AC2, AC3
-- [ ] T3。隔離した実PTYでトリガと承認通知を各上限1で動かす。二つの通常接続で実配送から発生した到達の回数と内容を照合し、本文・Enterと通常管理の履歴、消費後の上限を確認する。確定前の上限を抑止し、0バイト返金では通知0件、部分・確認消失では保存枠1と配送・到達各1件を確認する。通常再開・再起動、設定変更、出力直前の線削除・失効を試験し、既存の配送結果との共存を確かめる。
+- [x] T3。隔離した実PTYでトリガと承認通知を各上限1で動かす。二つの通常接続で実配送から発生した到達の回数と内容を照合し、本文・Enterと通常管理の履歴、消費後の上限を確認する。確定前の上限を抑止し、0バイト返金では通知0件、部分・確認消失では保存枠1と配送・到達各1件を確認する。通常再開・再起動、設定変更、出力直前の線削除・失効を試験し、既存の配送結果との共存を確かめる。
       対象 `crates/server/src/runtime/{ws/graph/tests.rs,agents/tests/owner_tests.rs}` と既存の実PTY試験用部品、`scripts/smoke_cli_graph_reads.py` の実バイナリフィクスチャ。 [実機試験の調査](research.md#a3-現行の管理購読と実機試験)。外部作業ツリーの `aidev smoke` で `cargo test --release --locked -p sodashitsu-server --lib graph_` を実行する。 `cargo build --release --locked -p sodashitsu-server --bin soda -p sodactl --bin sodactl` で固定候補をビルドし、`python3 scripts/smoke_cli_graph_reads.py <sodaの絶対パス> <sodactlの絶対パス>` で実機経路を確認する。予約だけで配信する変更と送出時のgateを抜く変更では、対象の実PTY・実WS試験が失敗することを確認する。
       依存: T1, T2
       AC: AC1, AC2, AC3

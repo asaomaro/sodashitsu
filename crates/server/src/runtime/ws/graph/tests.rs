@@ -1022,6 +1022,8 @@ async fn assert_graph_web_approval(notice: bool) {
     let saved = reply(&mut socket, 2).await;
     assert_eq!(saved["result"]["revision"], 1, "{saved}");
     let link = saved["result"]["links"][0]["id"].clone();
+    let (mut limit_socket, _) = connected(&fixture).await;
+    let limit_id = graph_limit_watch(&mut limit_socket, 1).await;
     let from_owner = fixture
         .server
         .shared
@@ -1114,6 +1116,7 @@ async fn assert_graph_web_approval(notice: bool) {
             tokio::time::sleep(Duration::from_millis(1050)).await;
             assert!(std::fs::read(&recorded).unwrap_or_default().is_empty());
             assert!(history(&mut socket, 6, None).await.is_empty());
+            no_graph_limit(&mut limit_socket).await;
         }
     }
 
@@ -1153,6 +1156,12 @@ async fn assert_graph_web_approval(notice: bool) {
     tokio::time::sleep(Duration::from_millis(1050)).await;
     assert_eq!(std::fs::read(&recorded).unwrap(), raw);
     assert_eq!(history(&mut socket, 8, None).await, runs);
+    assert_eq!(
+        next_graph_limit(&mut limit_socket, "graph_limit_reached", &limit_id).await,
+        limit_packet(&limit_id, &link),
+    );
+    no_graph_limit(&mut limit_socket).await;
+    drop(limit_socket);
     if notice {
         send(
             &mut socket,
@@ -1886,4 +1895,189 @@ async fn graph_limit_watch_slow_subscription_gaps_without_stopping_history_or_an
     assert_eq!(live["limit"], 67);
     drop((healthy, slow));
     fixture.finish().await;
+}
+
+async fn add_limit_trigger(socket: &mut Socket, from: Uuid, to: Uuid, text: &str) -> Value {
+    send(socket, edit(20, 0, vec![json!({
+        "op":"add","from":from,"to":to,"limit":1,
+        "rule":{"kind":"trigger","on":"done","prompt":text,"output_lines":null,"when_busy":"wait"},
+    })])).await;
+    let settings = reply(socket, 20).await;
+    assert_eq!(settings["result"]["revision"], 1, "{settings}");
+    settings["result"]["links"][0]["id"].clone()
+}
+
+async fn wait_for_graph_bytes(path: &std::path::Path, expected: &[u8]) {
+    timeout(WAIT, async {
+        loop {
+            let actual = std::fs::read(path).unwrap_or_default();
+            assert!(expected.starts_with(&actual), "{actual:?}");
+            if actual == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+fn limit_packet(subscription: &Value, link: &Value) -> Value {
+    json!({"event":"graph_limit_reached","subscription_id":subscription,"link_id":link,"limit":1})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_limit_reaches_two_current_sockets_after_enter_and_again_only_after_reset() {
+    let mut fixture = AgentHttpFixture::new().await;
+    let (mut control, _) = connected(&fixture).await;
+    let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut control).await;
+    let link = add_limit_trigger(&mut control, from, to, "durable limit").await;
+    let (mut first, _) = connected(&fixture).await;
+    let history_id = graph_result_watch(&mut first, 1).await;
+    let first_id = graph_limit_watch(&mut first, 2).await;
+    let (mut second, _) = connected(&fixture).await;
+    let second_id = graph_limit_watch(&mut second, 1).await;
+    let body = b"\x1b[200~durable limit\x1b[201~";
+    let delivered = [body.as_slice(), b"\r"].concat();
+    graph_web_completion(&fixture, &mut control, from, run, to).await;
+    wait_for_graph_bytes(&recorded, body).await;
+    assert_eq!(
+        get(&mut control, 21).await["result"]["links"][0]["paused"],
+        true,
+        "the final slot is already reserved while Enter is pending",
+    );
+    no_graph_limit(&mut second).await;
+    assert_eq!(std::fs::read(&recorded).unwrap(), body);
+
+    let notice = next_graph_limit(&mut second, "graph_limit_reached", &second_id).await;
+    assert_eq!(notice, limit_packet(&second_id, &link));
+    wait_for_graph_bytes(&recorded, &delivered).await;
+    let mut history_run = None;
+    let mut limit_seen = false;
+    while history_run.is_none() || !limit_seen {
+        let packet = receive(&mut first).await;
+        match packet["event"].as_str() {
+            Some("graph_fired") => {
+                assert!(history_run.is_none(), "{packet}");
+                assert_eq!(packet["subscription_id"], history_id);
+                history_run = Some(packet["run"].clone());
+            }
+            Some("graph_limit_reached") => {
+                assert!(!limit_seen, "{packet}");
+                assert_eq!(packet, limit_packet(&first_id, &link));
+                limit_seen = true;
+            }
+            _ => {}
+        }
+    }
+    let history_run = history_run.unwrap();
+    assert_eq!(history_run["result"], "sent");
+    assert_eq!(history_run["text"], "durable limit");
+    assert_eq!(
+        recorded_history(&mut control, &link).await,
+        vec![history_run]
+    );
+    no_graph_limit(&mut second).await;
+
+    send(
+        &mut control,
+        edit(
+            22,
+            1,
+            vec![json!({
+                "op":"pause_link","id":link,"paused":false,
+            })],
+        ),
+    )
+    .await;
+    let reset = reply(&mut control, 22).await;
+    assert_eq!(reset["result"]["links"][0]["paused"], false, "{reset}");
+    // The recording PTY stays idle. Let this delivery's assumed busy window end.
+    tokio::time::sleep(Duration::from_millis(5100)).await;
+    graph_web_completion(&fixture, &mut control, from, run, to).await;
+    let twice = [delivered.as_slice(), delivered.as_slice()].concat();
+    wait_for_graph_bytes(&recorded, &twice).await;
+    assert_eq!(
+        next_graph_limit(&mut second, "graph_limit_reached", &second_id).await,
+        limit_packet(&second_id, &link)
+    );
+    assert_eq!(recorded_history(&mut control, &link).await.len(), 2);
+    no_graph_limit(&mut second).await;
+    drop((control, first, second));
+
+    fixture = restart_graph_fixture(fixture, [from, to]).await;
+    let (mut resumed, _) = connected(&fixture).await;
+    let fresh = graph_limit_watch(&mut resumed, 30).await;
+    assert_ne!(fresh, second_id);
+    let state = get(&mut resumed, 31).await;
+    assert_eq!(state["result"]["links"][0]["paused"], true, "{state}");
+    assert!(history(&mut resumed, 32, None).await.is_empty());
+    no_graph_limit(&mut resumed).await;
+    drop(resumed);
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_limit_reached_is_discarded_when_a_captured_notice_loses_its_line_or_session() {
+    for action in ["edit", "delete", "logout"] {
+        let fixture = AgentHttpFixture::new().await;
+        let (mut control, _) = connected(&fixture).await;
+        let ([(from, run), (to, _)], recorded) = graph_web_endpoints(&fixture, &mut control).await;
+        let link = add_limit_trigger(&mut control, from, to, "private notice").await;
+        let (mut listener, connection) = connected(&fixture).await;
+        let subscription = graph_limit_watch(&mut listener, 21).await;
+        let (paused, release) = fixture.server.shared.ws_output_test.pause_for(connection);
+        graph_web_completion(&fixture, &mut control, from, run, to).await;
+        wait_for_graph_bytes(&recorded, b"\x1b[200~private notice\x1b[201~\r").await;
+        timeout(WAIT, paused).await.unwrap().unwrap();
+        if action == "logout" {
+            let response = fixture
+                .client
+                .post(format!("{}/api/v1/logout", fixture.server.url()))
+                .header("cookie", &fixture.cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200);
+            release.send(()).unwrap();
+            timeout(WAIT, async {
+                while let Some(Ok(frame)) = listener.next().await {
+                    if let Message::Text(text) = frame {
+                        let packet: Value = serde_json::from_str(&text).unwrap();
+                        assert_ne!(packet["event"], "graph_limit_reached", "{packet}");
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        } else {
+            let operation = if action == "delete" {
+                json!({"op":"remove","id":link})
+            } else {
+                json!({
+                    "op":"edit","id":link,"limit":2,
+                    "rule":{"kind":"trigger","on":"done","prompt":"private notice",
+                        "output_lines":null,"when_busy":"wait"}
+                })
+            };
+            send(&mut control, edit(22, 1, vec![operation])).await;
+            let result = reply(&mut control, 22).await;
+            assert_eq!(result["result"]["revision"], 2, "{result}");
+            release.send(()).unwrap();
+            no_graph_limit(&mut listener).await;
+            assert_eq!(
+                request(
+                    &mut listener,
+                    23,
+                    "graph_limit_unwatch",
+                    Some(json!({"subscription_id":subscription})),
+                )
+                .await["result"],
+                json!({"completed":true})
+            );
+            assert!(rpc(&mut listener, 24, None).await["result"]["workspaces"].is_array());
+        }
+        drop((control, listener));
+        fixture.finish().await;
+    }
 }

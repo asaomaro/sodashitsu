@@ -1590,11 +1590,42 @@ async fn assert_approval_settled(
     assert_eq!(wait_for_graph_history(live).await, runs);
 }
 
+fn approval_limit_receiver(
+    live: &Live,
+) -> tokio::sync::broadcast::Receiver<crate::runtime::panes::LimitEvent> {
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    live.hub.subscribe_graph_limits(&grant).unwrap()
+}
+
+async fn assert_approval_limit(
+    live: &Live,
+    subscribed: &mut tokio::sync::broadcast::Receiver<crate::runtime::panes::LimitEvent>,
+    expected: bool,
+) {
+    if expected {
+        let notice = tokio::time::timeout(Duration::from_secs(2), subscribed.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let runs = wait_for_graph_history(live).await;
+        assert_eq!(runs[0]["link_id"], notice.link_id.to_string());
+        assert_eq!(notice.limit, 1);
+        assert!(notice.current.while_open(|| ()).is_some());
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(260), subscribed.recv())
+            .await
+            .is_err(),
+        "unexpected additional cap notice"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_approval_resolution_before_body_refunds_the_reservation() {
     use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE};
 
     let (live, to, recorded) = approval_fixture().await;
+    let mut subscribed = approval_limit_receiver(&live);
     let (saving, release) = live.f.files.pause_next_graph_save(false);
     live.input(CODEX_APPROVAL.as_bytes()).await;
     tokio::time::timeout(Duration::from_secs(6), saving)
@@ -1606,6 +1637,7 @@ async fn graph_approval_resolution_before_body_refunds_the_reservation() {
     release.send(()).unwrap();
     assert_approval_settled(&live, &recorded, b"", "unwritten").await;
     assert_eq!(approval_slots(&live, to), 0);
+    assert_approval_limit(&live, &mut subscribed, false).await;
     live.finish().await;
 }
 
@@ -1614,12 +1646,14 @@ async fn graph_approval_resolution_after_body_revokes_enter_and_keeps_the_reserv
     use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE};
 
     let (live, to, recorded) = approval_fixture().await;
+    let mut subscribed = approval_limit_receiver(&live);
     live.input(CODEX_APPROVAL.as_bytes()).await;
     let body = b"\x1b[200~approval follow-up\x1b[201~";
     received_prefix(&recorded, body).await;
     approval_source_marker(&live, CODEX_IDLE).await;
     assert_approval_settled(&live, &recorded, body, "partial").await;
     assert_eq!(approval_slots(&live, to), 1);
+    assert_approval_limit(&live, &mut subscribed, true).await;
     live.finish().await;
 }
 
@@ -1646,6 +1680,7 @@ async fn graph_approval_missing_write_receipt_keeps_the_reservation_without_repl
     use crate::runtime::test_graph_pty::CODEX_APPROVAL;
 
     let (live, to, recorded) = approval_fixture().await;
+    let mut subscribed = approval_limit_receiver(&live);
     live.hub
         .graph_owner_for_test(to)
         .await
@@ -1656,6 +1691,7 @@ async fn graph_approval_missing_write_receipt_keeps_the_reservation_without_repl
     received_prefix(&recorded, bytes).await;
     assert_approval_settled(&live, &recorded, bytes, "write_unknown").await;
     assert_eq!(approval_slots(&live, to), 1);
+    assert_approval_limit(&live, &mut subscribed, true).await;
     live.finish().await;
 }
 

@@ -104,6 +104,8 @@ def real(cli_binary, root):
     with server(root) as (url, token), ExitStack() as stack:
         cookie = login(url, token)
         ws = setup_screen(stack, url, cookie)
+        limit_socket = setup_screen(stack, url, cookie)
+        limit_id = limit_socket.request(1, "graph_limit_watch")["result"]["subscription_id"]
 
         def workspace(launcher):
             return call(url, "/api/v1/workspaces", {"cwd": str(root), "shell": str(launcher)},
@@ -124,13 +126,13 @@ def real(cli_binary, root):
         prompt = "private CLI graph 日本語"
         rule = {"kind": "trigger", "on": "done", "prompt": prompt,
                 "output_lines": None, "when_busy": "wait"}
-        settings = update(ws, 21, 0, [add(from_id, to_id, rule)])["result"]
+        settings = update(ws, 21, 0, [{**add(from_id, to_id, rule), "limit": 1}])["result"]
         link, = settings["links"]
         link_id = link["id"]
         projection = ws.request(22, "graph_read")["result"]
         assert invoke("show", "--json") == {**settings, **projection}
         table = invoke("show")
-        assert f"line {link_id} trigger {from_id} -> {to_id} active limit=10" in table
+        assert f"line {link_id} trigger {from_id} -> {to_id} active limit=1" in table
 
         # Keep both source screens stable across the actual sampler and its debounce.
         time.sleep(3.2)
@@ -139,6 +141,17 @@ def real(cli_binary, root):
         change_screen(phase, "idle")
         expected_input = b"\x1b[200~" + prompt.encode() + b"\x1b[201~\r"
         wait_for(lambda: capture.read_bytes() == expected_input)
+
+        for _ in range(16):
+            cap = limit_socket.event()
+            assert cap.get("event") != "graph_limit_gap", cap
+            if cap.get("event") == "graph_limit_reached":
+                break
+        else:
+            raise AssertionError("current graph limit notification did not arrive")
+        assert cap == {"event": "graph_limit_reached", "subscription_id": limit_id,
+                       "link_id": link_id, "limit": 1}
+        assert invoke("show", "--json")["links"][0]["paused"]
 
         current = []
 
@@ -171,7 +184,7 @@ def real(cli_binary, root):
         invoke("history", link_id[:8], "--json", code=1, error="GraphLinkNotFound")
         call(url, "/api/v1/logout", cookie=cookie, method="POST")
         invoke("show", "--json", code=3, error="AuthenticationError")
-    print("ok actual graph CLI: two real PTYs, exact delivery and Enter, table and JSON, stopped terminal, removal and logout")
+    print("ok actual graph CLI: two real PTYs, exact delivery and Enter, limit event, table and JSON, stopped terminal, removal and logout")
 
 
 def send_packet(connection, value):
