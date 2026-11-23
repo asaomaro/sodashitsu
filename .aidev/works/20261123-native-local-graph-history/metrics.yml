@@ -30,3 +30,19 @@ events:
   - { ts: 2026-11-23T16:13:12Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T3, findings: 0 } }
   - { ts: 2026-11-23T16:18:38Z, phase: coding, event: taskcheck, metrics: { stage: start, task: T2, mode: delegated } }
   - { ts: 2026-11-23T16:19:14Z, phase: coding, event: taskcheck, metrics: { stage: report, task: T2, findings: 0 } }
+  - { ts: 2026-11-23T16:21:14Z, phase: coding, event: taskcheck, metrics: { stage: start, task: cross, mode: delegated } }
+  - { ts: 2026-11-23T16:21:57Z, phase: coding, event: taskcheck, metrics: { stage: report, task: cross, findings: 0 } }
+  - { ts: 2026-11-23T16:21:57Z, phase: coding, event: approved, metrics: { task_checks: 3, task_check_findings: 1, task_check_must: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-23T16:21:57Z, phase: test, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T16:27:28Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 2, commands: 1, failed_index: 1 } }
+  - { ts: 2026-11-23T16:28:01Z, phase: test, event: sent_back }
+  - { ts: 2026-11-23T16:28:01Z, phase: coding, event: sent_back, metrics: { by: unapprove } }
+  - { ts: 2026-11-23T16:28:01Z, phase: coding, event: start }
+  - { ts: 2026-11-23T16:28:34Z, phase: coding, event: approved, metrics: { task_checks: 3, task_check_findings: 1, task_check_must: 0, task_check_mode: delegated } }
+  - { ts: 2026-11-23T16:28:34Z, phase: test, event: start, metrics: { marks: 2 } }
+  - { ts: 2026-11-23T16:30:06Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 1 } }
+  - { ts: 2026-11-23T16:30:25Z, phase: test, event: approved, metrics: { passed: 687, failed: 0 } }
+  - { ts: 2026-11-23T16:30:25Z, phase: review, event: start, metrics: { marks: 0 } }
+  - { ts: 2026-11-23T16:31:22Z, phase: review, event: approved, metrics: { findings: 0, ac_total: 4, ac_covered: 4, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-11-23T16:31:22Z, phase: deliver, event: start }
+  - { ts: 2026-11-23T16:31:22Z, phase: deliver, event: approved, metrics: { remote: none } }
