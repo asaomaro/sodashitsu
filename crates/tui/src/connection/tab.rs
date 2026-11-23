@@ -4,7 +4,7 @@ use super::{
     SessionDocument, Socket, Subscribed, Welcome, decode, json, kind, load_state, loopback,
     pane_input_request, parse_document, parse_id, read_text, receive_reply, response, send_json,
 };
-use crate::navigation::{Cycle, TabMove, TabScope, collect};
+use crate::navigation::{Cycle, TabMove, TabScope, WorkspaceChoice, collect, workspace_choices};
 use futures_util::SinkExt;
 use serde::Deserialize;
 use sodashitsu_domain::Layout;
@@ -91,6 +91,7 @@ impl TabSelection {
 enum TabRequest {
     Exact(Uuid),
     Move(TabScope, TabMove),
+    Workspace(TabScope, Uuid),
 }
 
 fn tab_for_move(
@@ -119,6 +120,27 @@ fn tab_for_move(
         .get(index)
         .map(|tab| tab.id)
         .filter(|id| *id != scope.tab))
+}
+
+fn tab_for_workspace(
+    document: &SessionDocument,
+    from: TabScope,
+    selected: Uuid,
+) -> Result<Option<Uuid>, Error> {
+    let workspaces = &document.snapshot().workspaces;
+    if !workspaces.iter().any(|workspace| {
+        workspace.id == from.workspace && workspace.tabs.iter().any(|tab| tab.id == from.tab)
+    }) {
+        return Err(Error::TabUnavailable);
+    }
+    if selected == from.workspace {
+        return Ok(None);
+    }
+    workspaces
+        .iter()
+        .find(|workspace| workspace.id == selected)
+        .map(|workspace| Some(workspace.active_tab_id))
+        .ok_or(Error::TabUnavailable)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +224,33 @@ impl Endpoint {
             .await
     }
 
+    pub(crate) async fn enter_workspace(
+        &self,
+        from: TabScope,
+        selected: Uuid,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        self.request_tab(TabRequest::Workspace(from, selected), session)
+            .await
+    }
+
+    pub(crate) async fn workspace_choices(
+        &self,
+        current: Uuid,
+        session: &str,
+    ) -> Result<Vec<WorkspaceChoice>, Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        let (_, _, document) = timeout(OPEN_DEADLINE, self.read_tab_state(session))
+            .await
+            .map_err(|_| Error::Transport)??;
+        Ok(workspace_choices(&document, current))
+    }
+
     async fn request_tab(
         &self,
         request: TabRequest,
@@ -213,11 +262,10 @@ impl Endpoint {
             .map_err(|_| Error::Transport)?
     }
 
-    async fn open_tab(
+    async fn read_tab_state(
         &self,
-        request: TabRequest,
         session: &str,
-    ) -> Result<Option<TabConnection>, Error> {
+    ) -> Result<(Socket, Uuid, SessionDocument), Error> {
         let mut socket = self.open_socket(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
@@ -228,11 +276,27 @@ impl Endpoint {
         send_json(&mut socket, json!({"id":1,"method":"state_read"})).await?;
         let text = receive_reply(&mut socket, 1, &mut None).await?;
         let document = parse_document(response(&text, 1)?.get())?;
-        let relative = matches!(request, TabRequest::Move(..));
+        Ok((socket, connection_id, document))
+    }
+
+    async fn open_tab(
+        &self,
+        request: TabRequest,
+        session: &str,
+    ) -> Result<Option<TabConnection>, Error> {
+        let (socket, connection_id, document) = self.read_tab_state(session).await?;
+        let navigating = !matches!(request, TabRequest::Exact(_));
+        let require_run = matches!(request, TabRequest::Move(..));
         let id = match request {
             TabRequest::Exact(id) => id,
             TabRequest::Move(from, movement) => {
                 let Some(id) = tab_for_move(&document, from, movement)? else {
+                    return Ok(None);
+                };
+                id
+            }
+            TabRequest::Workspace(from, selected) => {
+                let Some(id) = tab_for_workspace(&document, from, selected)? else {
                     return Ok(None);
                 };
                 id
@@ -261,12 +325,16 @@ impl Endpoint {
                 },
             );
         }
-        if relative && remaining.is_empty() {
+        if require_run && remaining.is_empty() {
             return Ok(None);
         }
         // The saved focus can be outside a zoomed layout or currently stopped.
-        let initial_focus = if relative && !subscriptions.contains_key(&initial_focus) {
-            remaining.front().ok_or(Error::TabUnavailable)?.pane_id
+        let initial_focus = if navigating && !subscriptions.contains_key(&initial_focus) {
+            remaining
+                .front()
+                .map(|target| target.pane_id)
+                .or(selection.zoom)
+                .unwrap_or(initial_focus)
         } else {
             initial_focus
         };
@@ -611,7 +679,74 @@ fn frame_target(text: &Utf8Bytes) -> Result<Target, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sodashitsu_domain::{Snapshot, Workspace};
+    use sodashitsu_domain::{Group, Snapshot, Workspace};
+
+    #[test]
+    fn workspace_choices_use_the_rendered_order_and_keep_the_shown_identity() {
+        let create = |folder: &str| Workspace::single(folder.into(), "/bin/sh".into()).unwrap();
+        let group = Group {
+            id: Uuid::from_u128(100),
+            label: "Project".into(),
+            collapsed: true,
+        };
+        let mut current = create("/tmp/current");
+        current.group_id = Some(group.id);
+        let mut hidden = create("/tmp/hidden");
+        hidden.group_id = Some(group.id);
+        let mut selected = create("/tmp/fallback");
+        selected.label = "Visible title".into();
+        let latest = create("/tmp/latest").tabs.pop().unwrap();
+        selected.active_tab_id = latest.id;
+        selected.tabs.push(latest);
+        let plain = create("/tmp/plain");
+        let scope = TabScope {
+            workspace: current.id,
+            tab: current.active_tab_id,
+        };
+        let make_doc = |workspaces| {
+            SessionDocument::new(Snapshot {
+                saved_ms: 0,
+                workspaces,
+                focus: None,
+                groups: vec![group.clone()],
+            })
+            .unwrap()
+        };
+        let shown = make_doc(vec![
+            plain.clone(),
+            selected.clone(),
+            hidden.clone(),
+            current.clone(),
+        ]);
+        let items = workspace_choices(&shown, current.id);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.id, item.title.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (current.id, "current"),
+                (plain.id, "plain"),
+                (selected.id, "Visible title")
+            ],
+        );
+        let after = make_doc(vec![
+            selected.clone(),
+            current.clone(),
+            plain.clone(),
+            hidden.clone(),
+        ]);
+        let target = items[2].id;
+        assert_eq!(
+            tab_for_workspace(&after, scope, target),
+            Ok(Some(selected.active_tab_id))
+        );
+        assert_eq!(tab_for_workspace(&after, scope, current.id), Ok(None));
+        assert_eq!(
+            tab_for_workspace(&make_doc(vec![current, plain, hidden]), scope, target),
+            Err(Error::TabUnavailable)
+        );
+    }
 
     #[test]
     fn tab_selection_uses_the_current_workspaces_order_and_wraps() {

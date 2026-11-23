@@ -22,6 +22,51 @@ pub(crate) enum TabMove {
     Number(u8),
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct WorkspaceChoice {
+    pub(crate) id: Uuid,
+    pub(crate) title: String,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn workspace_choices(document: &SessionDocument, current: Uuid) -> Vec<WorkspaceChoice> {
+    use std::path::Path;
+
+    let snapshot = document.snapshot();
+    snapshot
+        .groups
+        .iter()
+        .map(Some)
+        .chain(std::iter::once(None))
+        .flat_map(|group| {
+            let id = group.map(|group| group.id);
+            let collapsed = group.is_some_and(|group| group.collapsed);
+            snapshot.workspaces.iter().filter(move |workspace| {
+                workspace.group_id == id && (!collapsed || workspace.id == current)
+            })
+        })
+        .take(9)
+        .map(|workspace| {
+            let title = if workspace.label.is_empty() {
+                Path::new(&workspace.cwd)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map_or_else(
+                        || workspace.id.simple().to_string()[..8].to_owned(),
+                        str::to_owned,
+                    )
+            } else {
+                workspace.label.clone()
+            };
+            WorkspaceChoice {
+                id: workspace.id,
+                title,
+            }
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Neighbor {
     pub(crate) from: Uuid,

@@ -1,6 +1,6 @@
 # タスク · Linux端末でワークスペースを番号で選ぶ
 
-- [ ] T1 · 現在の状態から候補一覧と選択先を解決する。
+- [x] T1 · 現在の状態から候補一覧と選択先を解決する。
       対象: `crates/tui/src/connection/tab.rs`、`crates/tui/src/navigation.rs`。
       依存: なし
       AC: AC1, AC2, AC3
