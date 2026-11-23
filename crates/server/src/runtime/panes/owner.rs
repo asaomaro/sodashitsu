@@ -134,6 +134,10 @@ impl ApprovalRecipient {
 #[derive(Clone)]
 pub(super) enum PromptAuthority {
     Operator(Arc<super::PromptScope>),
+    Supervision {
+        scope: Arc<super::graph_delivery::SupervisionWrite>,
+        text: Arc<str>,
+    },
     Graph {
         scope: Arc<super::GraphWrite>,
         text: Arc<str>,
@@ -158,20 +162,28 @@ impl PromptAuthority {
         observation: &observation::Observation,
         actor: Option<&super::PromptActor>,
     ) -> bool {
-        let Self::Graph { scope, source, .. } = self else {
-            return true;
-        };
-        let destination = super::GraphEndpoint::Destination;
-        scope
-            .selection(destination)
-            .is_some_and(|selection| observation.is_graph_owner(selection))
-            && actor.is_some_and(|actor| actor.id == scope.actor(destination).agent_id)
-            && source.current()
+        match self {
+            Self::Operator(_) => true,
+            Self::Supervision { scope, .. } => {
+                actor.is_some_and(|actor| actor.id == scope.actor())
+                    && scope
+                        .selection()
+                        .is_some_and(|selection| observation.is_graph_owner(selection))
+            }
+            Self::Graph { scope, source, .. } => {
+                let destination = super::GraphEndpoint::Destination;
+                scope
+                    .selection(destination)
+                    .is_some_and(|selection| observation.is_graph_owner(selection))
+                    && actor.is_some_and(|actor| actor.id == scope.actor(destination).agent_id)
+                    && source.current()
+            }
+        }
     }
 
     fn graph_source(&self) -> Option<&observation::PinnedActor> {
         match self {
-            Self::Operator(_) => None,
+            Self::Operator(_) | Self::Supervision { .. } => None,
             Self::Graph { source, .. } => Some(source),
         }
     }
@@ -188,7 +200,7 @@ impl PromptAuthority {
 
     fn graph_scope(&self) -> Option<&Arc<super::GraphWrite>> {
         match self {
-            Self::Operator(_) => None,
+            Self::Operator(_) | Self::Supervision { .. } => None,
             Self::Graph { scope, .. } => Some(scope),
         }
     }
@@ -196,22 +208,28 @@ impl PromptAuthority {
     fn protected_text(&self) -> Option<&str> {
         match self {
             Self::Operator(scope) => scope.scheduled_text(),
-            Self::Graph { text, .. } => Some(text),
+            Self::Graph { text, .. } | Self::Supervision { text, .. } => Some(text),
         }
     }
 
     fn check(&self) -> Result<()> {
-        match self {
-            Self::Operator(scope) => scope.check(),
-            Self::Graph { scope, .. } => scope.write_if_current(|| ()).ok_or(Error::Conflict),
+        if let Self::Operator(scope) = self {
+            return scope.check();
         }
+        self.with_current(|| ()).ok_or(Error::Conflict)
     }
 
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
+            Self::Supervision { scope, .. } => scope.with_current(write),
         }
+    }
+
+    #[cfg(test)]
+    fn graph_prompt(&self) -> bool {
+        matches!(self, Self::Graph { .. } | Self::Supervision { .. })
     }
 }
 
@@ -625,6 +643,11 @@ impl Handle {
 
     #[cfg(target_os = "linux")]
     pub(super) fn input_tracked(&self, input: PromptInput) {
+        self.try_input_tracked(input);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn try_input_tracked(&self, input: PromptInput) -> bool {
         if let Err(error) = self.send.try_send(Control::PromptInput(input)) {
             let reason = match &error {
                 mpsc::error::TrySendError::Full(_) => Error::Busy,
@@ -634,7 +657,9 @@ impl Handle {
                 unreachable!("queued tracked input")
             };
             input.reply_with(Err(reason));
+            return false;
         }
+        true
     }
     pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<()> {
         let (send, receive) = oneshot::channel();
@@ -1231,8 +1256,9 @@ impl PromptVerification {
             #[cfg(test)]
             let receipt_pause = input
                 .scope
-                .graph_scope()
-                .and_then(|_| observation.take_graph_receipt_pause());
+                .graph_prompt()
+                .then(|| observation.take_graph_receipt_pause())
+                .flatten();
             #[cfg(test)]
             if receipt_pause
                 .as_ref()
@@ -1401,7 +1427,7 @@ impl PromptVerification {
                 return accepted;
             }
             #[cfg(test)]
-            if accepted && input.scope.graph_scope().is_some() && observation.omit_graph_receipt() {
+            if accepted && input.scope.graph_prompt() && observation.omit_graph_receipt() {
                 // Settle the physical write before dropping its confirmation to the Hub.
                 let pending = result.unwrap();
                 tokio::spawn(async move {

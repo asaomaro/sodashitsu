@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(target_os = "linux")]
-use crate::runtime::panes::{GraphEndpoint, GraphSelection, GraphWrite, PromptScope};
+use crate::runtime::panes::{
+    GraphEndpoint, GraphSelection, GraphWrite, PromptScope, SupervisionWrite,
+};
 use crate::{
     auth::{AuthService, Secret},
     runtime::{
@@ -33,6 +35,8 @@ enum TargetAuthority {
     Graph(GraphSelection),
     #[cfg(target_os = "linux")]
     GraphInput(Arc<GraphWrite>, GraphEndpoint),
+    #[cfg(target_os = "linux")]
+    SupervisionInput(Arc<SupervisionWrite>),
 }
 
 impl Context {
@@ -192,6 +196,18 @@ impl Context {
         self.bind_with(TargetAuthority::GraphInput(scope, endpoint), request)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_supervision_input(
+        self: &Arc<Self>,
+        scope: Arc<SupervisionWrite>,
+    ) -> Result<Target> {
+        if !scope.is_for(self) {
+            return Err(Failure::Unauthorized);
+        }
+        let request = scope.request();
+        self.bind_with(TargetAuthority::SupervisionInput(scope), request)
+    }
+
     fn bind_with(self: &Arc<Self>, authority: TargetAuthority, request: Request) -> Result<Target> {
         if let TargetAuthority::Session { caller, held } = &authority {
             self.check(caller, *held)?;
@@ -257,7 +273,9 @@ impl Target {
     pub(super) fn for_input(&self) -> bool {
         match &self.authority {
             TargetAuthority::Session { held, .. } => *held,
-            TargetAuthority::Scheduled(_) | TargetAuthority::GraphInput(..) => true,
+            TargetAuthority::Scheduled(_)
+            | TargetAuthority::GraphInput(..)
+            | TargetAuthority::SupervisionInput(_) => true,
             TargetAuthority::Graph(_) => false,
         }
     }
@@ -273,7 +291,7 @@ impl Target {
     pub(in crate::runtime) fn is_graph_input(&self) -> bool {
         match &self.authority {
             #[cfg(target_os = "linux")]
-            TargetAuthority::GraphInput(..) => true,
+            TargetAuthority::GraphInput(..) | TargetAuthority::SupervisionInput(_) => true,
             _ => false,
         }
     }
@@ -292,6 +310,7 @@ impl Target {
     pub(in crate::runtime) fn graph_owner_selection(&self) -> Option<&GraphSelection> {
         match &self.authority {
             TargetAuthority::GraphInput(scope, endpoint) => scope.selection(*endpoint),
+            TargetAuthority::SupervisionInput(scope) => scope.selection(),
             _ => self.graph_selection(),
         }
     }
@@ -336,6 +355,13 @@ impl Target {
     ) -> Result<T> {
         #[cfg(target_os = "linux")]
         if let TargetAuthority::GraphInput(scope, _) = &self.authority {
+            if self.context.resources.stopping() {
+                return Err(Failure::Cancelled);
+            }
+            return scope.with_current(operation).ok_or(Failure::Changed)?;
+        }
+        #[cfg(target_os = "linux")]
+        if let TargetAuthority::SupervisionInput(scope) = &self.authority {
             if self.context.resources.stopping() {
                 return Err(Failure::Cancelled);
             }
@@ -403,7 +429,9 @@ impl Target {
             #[cfg(target_os = "linux")]
             TargetAuthority::Graph(scope) => scope.current().then_some(()).ok_or(Failure::Changed),
             #[cfg(target_os = "linux")]
-            TargetAuthority::GraphInput(..) => Err(Failure::Unauthorized),
+            TargetAuthority::GraphInput(..) | TargetAuthority::SupervisionInput(_) => {
+                Err(Failure::Unauthorized)
+            }
             #[cfg(target_os = "linux")]
             TargetAuthority::Scheduled(scope) => {
                 // Snapshot checks may already hold Source. The scheduling

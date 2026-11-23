@@ -264,7 +264,7 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_delivery: GraphDelivery,
     #[cfg(target_os = "linux")]
-    graph_flight: Option<graph_jobs::Flight>,
+    graph_flight: Option<graph_jobs::ActiveFlight>,
     #[cfg(target_os = "linux")]
     pub(super) graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
     #[cfg(target_os = "linux")]
@@ -372,7 +372,7 @@ impl State {
             let pending = self
                 .graph_flight
                 .as_ref()
-                .and_then(graph_jobs::Flight::reservation);
+                .and_then(graph_jobs::ActiveFlight::reservation);
             let lowered = candidate.lowered_limits_from(saved, &terminals, pending);
             // The Hub retains the same topology and revision through this check.
             // An accepted save continues even if its response can no longer be sent.
@@ -2241,7 +2241,16 @@ pub(super) async fn run(
         #[cfg(not(target_os = "linux"))]
         let graph_deadline = None;
         #[cfg(target_os = "linux")]
-        let delivery_deadline = state.graph_delivery.deadline();
+        let delivery_deadline = state
+            .graph_delivery
+            .deadline()
+            .into_iter()
+            .chain(
+                state
+                    .graph_delivery
+                    .supervision_deadline(std::time::Instant::now()),
+            )
+            .min();
         #[cfg(not(target_os = "linux"))]
         let delivery_deadline = None;
         #[cfg(target_os = "linux")]

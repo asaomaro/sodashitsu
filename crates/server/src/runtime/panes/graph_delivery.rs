@@ -1,16 +1,17 @@
 //! Current local observations and one decision state for each configured delivery link.
-use super::graph_history::{History, Outcome};
+use super::graph_history::{Failure, History, Outcome};
 use super::owner::ApprovalSource;
 use crate::runtime::{agents::GraphObservation, lifecycle::RunSendGate};
 use sodashitsu_agent_observation::{Evidence, Kind, State, limits};
 use sodashitsu_domain::graph_links::{
     self,
+    supervision::Group,
     trigger::{
         Actor, Candidate, Cause, Decision, Event, LinkIdentity, Reason, Source, Target,
         TargetState, Trigger, TriggerLink, WAIT_LIMIT,
     },
 };
-use sodashitsu_pty::InputGate;
+use sodashitsu_pty::{InputGate, InputWrite};
 use std::{
     collections::{BTreeMap, HashSet},
     sync::{Arc, Weak},
@@ -20,7 +21,7 @@ use uuid::Uuid;
 
 mod authority;
 mod supervision;
-pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite};
+pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite, SupervisionWrite};
 
 pub(super) const LIMIT_EVENT_CAPACITY: usize = 64;
 
@@ -98,6 +99,14 @@ pub(super) struct Intent {
     pub candidate: Candidate,
     pub from_kind: Kind,
     pub to_kind: Kind,
+    pub gate: Arc<RunSendGate>,
+}
+
+pub(super) struct SupervisionIntent {
+    pub pane: Uuid,
+    pub actor: Actor,
+    pub kind: Kind,
+    pub group: Group,
     pub gate: Arc<RunSendGate>,
 }
 
@@ -411,6 +420,109 @@ impl GraphDelivery {
                 .is_some_and(supervision::State::needs_observation)
     }
 
+    pub(super) fn supervision_deadline(&self, now: Instant) -> Option<tokio::time::Instant> {
+        self.supervision
+            .groups
+            .iter()
+            .filter_map(|(&pane, state)| {
+                let due = state.due.filter(|due| *due > now)?;
+                (state.needs_observation() && self.ready_supervisor(pane, now).is_some())
+                    .then_some(due.into())
+            })
+            .min()
+    }
+
+    fn ready_supervisor(&self, pane: Uuid, now: Instant) -> Option<&GraphObservation> {
+        self.observed.get(&pane).filter(|sample| {
+            !self.busy.contains_key(&pane)
+                && fresh(sample, now)
+                && sample.state.evidence == Evidence::ScreenIdle
+                && matches!(sample.kind, Kind::Claude | Kind::Codex)
+        })
+    }
+
+    pub(super) fn take_supervision(&mut self, now: Instant) -> Option<SupervisionIntent> {
+        self.advance(now);
+        let (pane, observed) = self.supervision.groups.iter().find_map(|(&pane, state)| {
+            if !state.needs_observation() || state.due.is_none_or(|due| due > now) {
+                return None;
+            }
+            self.ready_supervisor(pane, now)
+                .map(|sample| (pane, *sample))
+        })?;
+        let state = self.supervision.groups.get_mut(&pane)?;
+        state.due = None;
+        let intent = SupervisionIntent {
+            pane,
+            actor: actor(&observed),
+            kind: observed.kind,
+            group: state.group.clone(),
+            gate: state.gate.clone(),
+        };
+        self.mark_busy(pane, intent.actor, now);
+        Some(intent)
+    }
+
+    pub(super) fn supervised_kind(&self, pane: Uuid, run: Uuid, now: Instant) -> Option<Kind> {
+        self.observed
+            .get(&pane)
+            .filter(|sample| sample.state.run_id == run && fresh(sample, now))
+            .map(|sample| sample.kind)
+    }
+
+    pub(super) fn settle_supervision(
+        &mut self,
+        intent: SupervisionIntent,
+        receipt: Option<InputWrite>,
+        text: &str,
+        now: Instant,
+    ) {
+        let unwritten = matches!(
+            receipt,
+            None | Some(InputWrite::Unwritten | InputWrite::Written(0))
+        );
+        if let Some(state) = self.supervision.groups.get_mut(&intent.pane) {
+            if let Some(receipt) = receipt {
+                for (pane, link) in intent.group.members() {
+                    if state.group.members().get(pane) != Some(link) {
+                        continue;
+                    }
+                    let outcome = match receipt {
+                        InputWrite::Unwritten | InputWrite::Written(0) => {
+                            Outcome::failed(Failure::Unwritten)
+                        }
+                        InputWrite::Partial(_) => Outcome::failed(Failure::Partial),
+                        InputWrite::Unknown => Outcome::failed(Failure::WriteUnknown),
+                        InputWrite::Written(_) => Outcome::sent(text.to_owned()),
+                    };
+                    self.history.record(*link, outcome);
+                }
+            }
+            if unwritten
+                && state.due.is_none()
+                && state
+                    .group
+                    .members()
+                    .keys()
+                    .eq(intent.group.members().keys())
+            {
+                state.due = Some(now + supervision::DEBOUNCE);
+            }
+        }
+        if unwritten
+            && self
+                .busy
+                .get(&intent.pane)
+                .is_some_and(|busy| busy.actor == intent.actor)
+        {
+            self.busy.remove(&intent.pane);
+            self.feed(intent.pane, self.observed.get(&intent.pane).copied(), now);
+        } else {
+            self.settle_target(intent.pane, intent.actor, true, now);
+        }
+        self.update_deadline();
+    }
+
     pub(super) fn take_ready(&mut self, now: Instant) -> Option<Intent> {
         self.advance(now);
         let intent = self.rules.values_mut().find_map(|rule| {
@@ -448,22 +560,30 @@ impl GraphDelivery {
             })
         })?;
         let pane = intent.candidate.link.to;
+        self.mark_busy(pane, intent.candidate.target, now);
+        Some(intent)
+    }
+
+    fn mark_busy(&mut self, pane: Uuid, actor: Actor, now: Instant) {
         self.busy.insert(
             pane,
             AssumedBusy {
-                actor: intent.candidate.target,
+                actor,
                 started: now,
                 until: None,
             },
         );
         self.feed(pane, self.observed.get(&pane).copied(), now);
         self.update_deadline();
-        Some(intent)
     }
 
     pub(super) fn settle(&mut self, candidate: Candidate, may_have_written: bool, now: Instant) {
-        if let Some(busy) = self.busy.get_mut(&candidate.link.to)
-            && busy.actor == candidate.target
+        self.settle_target(candidate.link.to, candidate.target, may_have_written, now);
+    }
+
+    fn settle_target(&mut self, pane: Uuid, actor: Actor, may_have_written: bool, now: Instant) {
+        if let Some(busy) = self.busy.get_mut(&pane)
+            && busy.actor == actor
         {
             let base = if may_have_written { now } else { busy.started };
             busy.until = Some(base + ASSUMED_BUSY);
@@ -825,6 +945,70 @@ mod tests {
         graph.reconcile(None, Some(&replacement), &terminals, due);
         assert!(!graph.samples_pane(supervisor));
         assert!(graph.observed.is_empty());
+    }
+
+    #[test]
+    fn supervision_selects_later_ready_groups_and_retries_only_known_zero() {
+        let start = Instant::now();
+        let due = start + supervision::DEBOUNCE;
+        let terminals: HashSet<_> = (1..=8).map(id).collect();
+        let empty = graph_links::Document::default();
+        let ops: Vec<_> = [(1, 3), (2, 4), (5, 6), (7, 8)]
+            .into_iter()
+            .map(|(from, to)| {
+                json!({
+                    "op":"add","from":id(from),"to":id(to),"limit":10,"rule":{"kind":"supervise"},
+                })
+            })
+            .collect();
+        let (document, _) = empty
+            .apply(
+                serde_json::from_value(json!({"base_revision":0,"operations":ops})).unwrap(),
+                &terminals,
+            )
+            .unwrap();
+        let paused_link = document.view(&terminals).supervision_groups()[&id(4)].members()[&id(2)];
+        let (document, _) = document.apply(serde_json::from_value(json!({
+            "base_revision":1,"operations":[{"op":"pause_link","id":paused_link,"paused":true}],
+        })).unwrap(), &terminals).unwrap();
+        let mut graph = GraphDelivery::default();
+        graph.reconcile(None, Some(&empty), &terminals, start);
+        graph.reconcile(Some(&empty), Some(&document), &terminals, start);
+        for (number, evidence) in [
+            (3, Evidence::ScreenWorking),
+            (4, Evidence::ScreenIdle),
+            (6, Evidence::ScreenIdle),
+            (8, Evidence::ScreenIdle),
+        ] {
+            graph.observe(id(number), Some(sample(number, start, evidence, 0)), start);
+        }
+        assert_eq!(graph.supervision_deadline(start), Some(due.into()));
+        assert!(
+            graph
+                .take_supervision(due - Duration::from_millis(1))
+                .is_none()
+        );
+        let first = graph.take_supervision(due).unwrap();
+        assert_eq!(first.pane, id(6));
+        graph.settle_supervision(first, Some(InputWrite::Unwritten), "", due);
+        assert_eq!(
+            graph.supervision.groups[&id(6)].due,
+            Some(due + supervision::DEBOUNCE)
+        );
+
+        let second = graph.take_supervision(due).unwrap();
+        assert_eq!(second.pane, id(8));
+        graph.settle_supervision(second, Some(InputWrite::Unknown), "", due);
+        assert!(graph.supervision.groups[&id(8)].due.is_none());
+        assert!(graph.take_supervision(due).is_none());
+        assert_eq!(
+            graph
+                .take_supervision(due + supervision::DEBOUNCE)
+                .unwrap()
+                .pane,
+            id(6)
+        );
+        assert!(!graph.samples_pane(id(8)));
     }
 
     #[test]

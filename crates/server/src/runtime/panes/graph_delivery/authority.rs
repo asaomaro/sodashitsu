@@ -12,6 +12,95 @@ use std::{
     sync::{Arc, OnceLock},
     time::Instant,
 };
+use uuid::Uuid;
+
+/// A committed supervision group authorizes a prompt to one current owner.
+pub(in crate::runtime) struct SupervisionWrite {
+    source: Source,
+    clients: Arc<Clients>,
+    target: Target,
+    actor: Uuid,
+    members: Vec<Uuid>,
+    gate: Arc<RunSendGate>,
+    deadline: Instant,
+}
+
+impl SupervisionWrite {
+    pub(in crate::runtime::panes) fn new(
+        source: Source,
+        clients: Arc<Clients>,
+        target: Target,
+        intent: &super::SupervisionIntent,
+        deadline: Instant,
+    ) -> Self {
+        Self {
+            source,
+            clients,
+            target,
+            actor: intent.actor.agent_id,
+            members: intent.group.members().keys().copied().collect(),
+            gate: intent.gate.clone(),
+            deadline,
+        }
+    }
+
+    pub(in crate::runtime) fn selection(&self) -> Option<&GraphSelection> {
+        self.target.graph_selection()
+    }
+
+    pub(in crate::runtime) fn request(&self) -> Request {
+        self.target.request()
+    }
+
+    pub(in crate::runtime) fn is_for(
+        &self,
+        context: &Arc<crate::runtime::agents::Context>,
+    ) -> bool {
+        self.target.is_for(context)
+    }
+
+    pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    pub(in crate::runtime::panes) fn actor(&self) -> Uuid {
+        self.actor
+    }
+
+    pub(in crate::runtime) fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        if Instant::now() >= self.deadline {
+            return None;
+        }
+        let workspace = self.target.request().workspace_id();
+        self.clients.while_running(|| {
+            self.source
+                .with_workspace_epochs(&[(workspace, self.target.workspace_epoch())], |document| {
+                    self.target.check_snapshot(document).ok()?;
+                    let members = document
+                        .snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|workspace| &workspace.tabs)
+                        .flat_map(|tab| &tab.panes)
+                        .filter(|pane| {
+                            pane.content.terminal().is_some()
+                                && self.members.binary_search(&pane.id).is_ok()
+                        })
+                        .count();
+                    if members != self.members.len() {
+                        return None;
+                    }
+                    let _group = self.gate.lock_open()?;
+                    let selection = self.selection()?;
+                    let _run = selection.run().lock_current()?;
+                    let _actor = selection.lock_observed(self.actor, None, Instant::now())?;
+                    (Instant::now() < self.deadline).then(write)
+                })
+                .ok()
+                .flatten()
+        })
+    }
+}
 
 /// The graph-owned lease for an input on the destination.
 pub(in crate::runtime) struct GraphWrite {

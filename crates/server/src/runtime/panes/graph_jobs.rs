@@ -3,14 +3,19 @@ use crate::runtime::{
     agents::{self, ObservationReply},
     panes::{
         GraphEndpoint, GraphWrite, PromptActor,
-        graph_delivery::{ApprovalOffer, Intent, LimitEvent},
+        graph::Run as GraphRun,
+        graph_delivery::{ApprovalOffer, Intent, LimitEvent, SupervisionIntent, SupervisionWrite},
         graph_history::{Failure, Outcome, preview},
         owner::{GraphMaterial, PromptAuthority, PromptInput},
     },
 };
 use sodashitsu_agent_observation::{Evidence, Kind, Reply as AgentReply, Request};
-use sodashitsu_domain::graph_links::{DeliveryReservation, LoweredLimit, trigger::DeliveryKind};
-use sodashitsu_pty::{InputGate, InputWrite};
+use sodashitsu_domain::graph_links::{
+    DeliveryReservation, LoweredLimit,
+    supervision::{MemberSummary, notice},
+    trigger::DeliveryKind,
+};
+use sodashitsu_pty::{InputGate, InputWrite, PendingInput};
 use std::{
     future::Future,
     pin::Pin,
@@ -23,6 +28,27 @@ const GRAPH_BODY_BYTES: usize = 16 * 1024;
 
 type Waiting = Pin<Box<dyn Future<Output = Progress> + Send + Sync>>;
 
+pub(super) enum ActiveFlight {
+    Link(Flight),
+    Supervision(SupervisionFlight),
+}
+
+impl ActiveFlight {
+    pub(super) fn reservation(&self) -> Option<DeliveryReservation> {
+        match self {
+            Self::Link(flight) => flight.reservation,
+            Self::Supervision(_) => None,
+        }
+    }
+}
+
+pub(super) struct SupervisionFlight {
+    intent: SupervisionIntent,
+    scope: Arc<SupervisionWrite>,
+    preview: String,
+    waiting: Waiting,
+}
+
 pub(super) struct Flight {
     intent: Intent,
     scope: Arc<GraphWrite>,
@@ -34,18 +60,15 @@ pub(super) struct Flight {
     approval_offer: Option<ApprovalOffer>,
 }
 
-impl Flight {
-    pub(super) fn reservation(&self) -> Option<DeliveryReservation> {
-        self.reservation
-    }
-}
-
 pub(super) enum Progress {
     Retry,
     Source(agents::Result<AgentReply>),
     Material(Result<GraphMaterial>),
     Destination(GraphMaterial, agents::Result<AgentReply>),
     Written(InputWrite),
+    SupervisionRetry,
+    SupervisionObserved(agents::Result<AgentReply>),
+    SupervisionWritten(InputWrite),
     Persist(Persistence, PublicationRouting),
     Cancelled,
 }
@@ -55,9 +78,10 @@ pub(super) enum Persistence {
     Refund,
 }
 
-pub(super) async fn completed(flight: &mut Option<Flight>) -> Progress {
+pub(super) async fn completed(flight: &mut Option<ActiveFlight>) -> Progress {
     match flight {
-        Some(flight) => flight.waiting.as_mut().await,
+        Some(ActiveFlight::Link(flight)) => flight.waiting.as_mut().await,
+        Some(ActiveFlight::Supervision(flight)) => flight.waiting.as_mut().await,
         None => std::future::pending().await,
     }
 }
@@ -90,6 +114,7 @@ impl State {
         }
         let now = Instant::now();
         let Some(intent) = self.graph_delivery.take_ready(now) else {
+            self.kick_supervision(now);
             return;
         };
         let candidate = intent.candidate;
@@ -110,7 +135,7 @@ impl State {
         })();
         if let Some(scope) = targets {
             let waiting = Box::pin(async { Progress::Retry });
-            self.graph_flight = Some(Flight {
+            self.graph_flight = Some(ActiveFlight::Link(Flight {
                 intent,
                 scope,
                 waiting,
@@ -119,12 +144,214 @@ impl State {
                 preview: None,
                 outcome: None,
                 approval_offer: None,
-            });
+            }));
         } else {
             self.graph_delivery
                 .history
                 .record(candidate.link.id, Outcome::failed(Failure::Revoked));
             self.graph_delivery.settle(candidate, false, now);
+        }
+    }
+
+    fn kick_supervision(&mut self, now: Instant) {
+        let Some(intent) = self.graph_delivery.take_supervision(now) else {
+            return;
+        };
+        let target = self
+            .current()
+            .ok()
+            .and_then(|document| self.graph_endpoint(&document, intent.pane, intent.actor.run_id));
+        if let Some(target) = target {
+            let scope = Arc::new(SupervisionWrite::new(
+                self.source.clone(),
+                self.clients.clone(),
+                target,
+                &intent,
+                now + PREPARE_LIFETIME,
+            ));
+            self.graph_flight = Some(ActiveFlight::Supervision(SupervisionFlight {
+                intent,
+                scope,
+                preview: String::new(),
+                waiting: Box::pin(async { Progress::SupervisionRetry }),
+            }));
+        } else {
+            self.graph_delivery
+                .settle_supervision(intent, None, "", now);
+            self.refresh_graph_sampling();
+        }
+    }
+
+    fn admit_supervision_prompt(
+        &mut self,
+        intent: &SupervisionIntent,
+        scope: &Arc<SupervisionWrite>,
+        now: Instant,
+    ) -> Option<(Waiting, String)> {
+        let document = self.current().ok()?;
+        let members = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|workspace| &workspace.tabs)
+            .flat_map(|tab| &tab.panes)
+            .filter(|pane| {
+                pane.content.terminal().is_some() && intent.group.members().contains_key(&pane.id)
+            })
+            .map(|pane| {
+                let kind = self.slots.get(&pane.id).and_then(|slot| {
+                    let run = slot.run_id.filter(|run| slot.active_run(*run))?;
+                    self.graph_delivery
+                        .supervised_kind(pane.id, run, now)
+                        .map(|kind| format!("{kind:?}"))
+                        .or_else(|| {
+                            GraphRun::from_report(run, &slot.report)
+                                .agent
+                                .map(str::to_owned)
+                        })
+                });
+                (pane.id, (pane.label.as_deref().unwrap_or_default(), kind))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if members.len() != intent.group.members().len() {
+            return None;
+        }
+        let rows = members
+            .iter()
+            .map(|(&pane, (label, kind))| MemberSummary {
+                pane,
+                label,
+                kind: kind.as_deref(),
+            })
+            .collect::<Vec<_>>();
+        let text = notice(&rows, GRAPH_BODY_BYTES).ok()?;
+        let history = preview(&text);
+        let deadline = scope.deadline();
+        scope.with_current(|| ())?;
+        let current = Arc::new(InputGate::default());
+        let slot = self
+            .slots
+            .get_mut(&intent.pane)
+            .filter(|slot| slot.active_run(intent.actor.run_id))?;
+        if slot
+            .active_prompt
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .is_some_and(|input| input.is_current())
+        {
+            return None;
+        }
+        let owner = slot.handle.as_ref()?;
+        let (reply, receive) = oneshot::channel();
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(b'\r');
+        if !owner.try_input_tracked(PromptInput {
+            scope: PromptAuthority::Supervision {
+                scope: scope.clone(),
+                text: Arc::from(text),
+            },
+            current: current.clone(),
+            notice: None,
+            observed: Some(PromptActor {
+                id: intent.actor.agent_id,
+                kind: intent.kind,
+                context: self.agents.clone(),
+            }),
+            bytes,
+            verify: Box::pin(async { Ok(()) }),
+            deadline,
+            reply,
+        }) {
+            return None;
+        }
+        slot.active_prompt = Some(Arc::downgrade(&current));
+        Some((
+            Box::pin(async move { Progress::SupervisionWritten(graph_receipt(receive).await) }),
+            history,
+        ))
+    }
+
+    fn observe_supervision(&self, flight: &SupervisionFlight) -> agents::Result<Waiting> {
+        use agents::Failure as AgentFailure;
+        let owner = self
+            .slots
+            .get(&flight.intent.pane)
+            .filter(|slot| slot.active_run(flight.intent.actor.run_id))
+            .and_then(|slot| slot.handle.as_ref())
+            .ok_or(AgentFailure::Changed)?;
+        let admission = self
+            .agents
+            .bind_supervision_input(flight.scope.clone())
+            .and_then(|target| self.agents.admit(target))?;
+        let (reply, receive) = oneshot::channel();
+        owner.observe_agent(agents::Job {
+            admission,
+            reply: ObservationReply::Caller(reply),
+        });
+        let deadline = flight.scope.deadline();
+        Ok(Box::pin(async move {
+            Progress::SupervisionObserved(wait_for_actor(receive, deadline).await)
+        }))
+    }
+
+    fn progress_supervision(&mut self, mut flight: SupervisionFlight, progress: Progress) {
+        let now = Instant::now();
+        let retry_observation = || -> Waiting {
+            Box::pin(async {
+                tokio::time::sleep(agents::RUN_INTERVAL).await;
+                Progress::SupervisionRetry
+            })
+        };
+        let waiting = match progress {
+            Progress::SupervisionWritten(receipt) => {
+                self.graph_delivery.settle_supervision(
+                    flight.intent,
+                    Some(receipt),
+                    &flight.preview,
+                    now,
+                );
+                self.refresh_graph_sampling();
+                self.kick_graph_delivery();
+                return;
+            }
+            Progress::SupervisionRetry => match self.observe_supervision(&flight) {
+                Ok(waiting) => Some(waiting),
+                Err(agents::Failure::Busy)
+                    if now + agents::RUN_INTERVAL < flight.scope.deadline() =>
+                {
+                    Some(retry_observation())
+                }
+                Err(_) => None,
+            },
+            Progress::SupervisionObserved(Err(agents::Failure::Busy))
+                if now + agents::RUN_INTERVAL < flight.scope.deadline() =>
+            {
+                Some(retry_observation())
+            }
+            Progress::SupervisionObserved(Ok(reply))
+                if reply.agent().is_some_and(|actor| {
+                    actor.id() == flight.intent.actor.agent_id
+                        && actor.kind() == flight.intent.kind
+                        && actor.evidence() == Evidence::ScreenIdle
+                }) =>
+            {
+                self.admit_supervision_prompt(&flight.intent, &flight.scope, now)
+                    .map(|(waiting, preview)| {
+                        flight.preview = preview;
+                        waiting
+                    })
+            }
+            Progress::SupervisionObserved(_) => None,
+            _ => unreachable!("supervision flight progress"),
+        };
+        if let Some(waiting) = waiting {
+            flight.waiting = waiting;
+            self.graph_flight = Some(ActiveFlight::Supervision(flight));
+        } else {
+            self.graph_delivery
+                .settle_supervision(flight.intent, None, "", now);
+            self.refresh_graph_sampling();
+            self.kick_graph_delivery();
         }
     }
 
@@ -149,8 +376,13 @@ impl State {
         progress: Progress,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) {
-        let Some(mut flight) = self.graph_flight.take() else {
-            return;
+        let mut flight = match self.graph_flight.take() {
+            Some(ActiveFlight::Link(flight)) => flight,
+            Some(ActiveFlight::Supervision(flight)) => {
+                self.progress_supervision(flight, progress);
+                return;
+            }
+            None => return,
         };
         let progress = match progress {
             Progress::Written(outcome) => {
@@ -198,14 +430,14 @@ impl State {
         match step {
             Ok(waiting) => {
                 flight.waiting = waiting;
-                self.graph_flight = Some(flight);
+                self.graph_flight = Some(ActiveFlight::Link(flight));
             }
             Err(Error::Busy) => {
                 flight.waiting = Box::pin(async {
                     tokio::time::sleep(agents::RUN_INTERVAL).await;
                     Progress::Retry
                 });
-                self.graph_flight = Some(flight);
+                self.graph_flight = Some(ActiveFlight::Link(flight));
             }
             Err(_) => {
                 flight.outcome = Some(Outcome::failed(Failure::Revoked));
@@ -261,7 +493,7 @@ impl State {
         match result {
             Ok(Some(waiting)) => {
                 flight.waiting = waiting;
-                self.graph_flight = Some(flight);
+                self.graph_flight = Some(ActiveFlight::Link(flight));
             }
             Ok(None) | Err(_) => self.finish_or_refund(flight, InputWrite::Unwritten),
         }
@@ -458,18 +690,7 @@ impl State {
             reply,
         });
         Ok(Some(Box::pin(async move {
-            let outcome = match receive.await {
-                Ok(Ok(pending)) => {
-                    let expected = pending.expected_bytes();
-                    match pending.wait().await {
-                        InputWrite::Written(bytes) if bytes != expected => InputWrite::Unknown,
-                        outcome => outcome,
-                    }
-                }
-                Ok(Err(_)) => InputWrite::Unwritten,
-                Err(_) => InputWrite::Unknown,
-            };
-            Progress::Written(outcome)
+            Progress::Written(graph_receipt(receive).await)
         })))
     }
 
@@ -521,7 +742,7 @@ impl State {
             && let Ok(waiting) = self.ordered_graph_save(Persistence::Refund)
         {
             flight.waiting = waiting;
-            self.graph_flight = Some(flight);
+            self.graph_flight = Some(ActiveFlight::Link(flight));
             return;
         }
         self.settle_graph_flight(flight, !unwritten);
@@ -534,10 +755,8 @@ impl State {
     ) {
         for lower in lowered {
             if let Some(reservation) = lower.awaiting {
-                if let Some(flight) = self
-                    .graph_flight
-                    .as_mut()
-                    .filter(|flight| flight.reservation == Some(reservation))
+                if let Some(ActiveFlight::Link(flight)) = self.graph_flight.as_mut()
+                    && flight.reservation == Some(reservation)
                 {
                     flight.limit_after_edit = Some(self.graph_delivery.register_edited_limit(
                         lower.link_id,
@@ -598,6 +817,20 @@ impl State {
         self.graph_delivery
             .settle(flight.intent.candidate, may_have_written, Instant::now());
         self.kick_graph_delivery();
+    }
+}
+
+async fn graph_receipt(receive: oneshot::Receiver<Result<PendingInput>>) -> InputWrite {
+    match receive.await {
+        Ok(Ok(pending)) => {
+            let expected = pending.expected_bytes();
+            match pending.wait().await {
+                InputWrite::Written(bytes) if bytes != expected => InputWrite::Unknown,
+                outcome => outcome,
+            }
+        }
+        Ok(Err(_)) => InputWrite::Unwritten,
+        Err(_) => InputWrite::Unknown,
     }
 }
 
