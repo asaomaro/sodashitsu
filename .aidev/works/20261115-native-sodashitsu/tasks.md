@@ -233,7 +233,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | ID | 機能 | 状態 | 根拠・残る作業 |
 |---|---|---|---|
 | T11.01 | Linux、WSL、Windows、macOSの配布と機能別実機検証 | 部分受入 | Linux x86_64 GNUのサーバー、標準TUI、組込みVueとCLIの一体配布をWSL2で受入。固定出所・SHA-256、新規起動、実PTYと実TTYを確認した。ほかのLinux環境、Windows/macOSと個別拡張・音声・デスクトップを含む配布が残る。 [配布の実機](../20261123-native-linux-core-release/test-result.md) |
-| T11.02 | 同条件のNode版とRust版のPSS・CPU・遅延比較 | 部分受入 | WSL2の初回アイドル・端末出力負荷・打鍵の生値を保存した。RustのTUIにだけ入っていた検査用中継が打鍵に約40msを加えることを確認した。両版を直結した1・9・32ペインの打鍵から表示のp95はNode 6.559・6.099・7.089ms、Rust 1.846・1.654・2.931msで全条件を受入。直結の端末出力負荷ではPSSを80.9%・73.5%・55.8%削減し、CPUは3条件で予算超過のため改善中。アイドル・連続負荷を再採取し、スナップショット・RPC・起動、全体と他OSを測る。 [直結の端末出力負荷](../20261123-native-paired-linux-load/test-result.md) [直結の打鍵](../20261123-native-paired-linux-input-latency/test-result.md) [初回アイドル](../20261123-native-paired-linux-idle/test-result.md) [実経路の調査](../20261123-native-paired-linux-direct/research.md) |
+| T11.02 | 同条件のNode版とRust版のPSS・CPU・遅延比較 | 部分受入 | WSL2の初回アイドル・端末出力負荷・打鍵の生値を保存した。RustのTUIにだけ入っていた検査用中継が打鍵に約40msを加えることを確認した。両版を直結した1・9・32ペインの打鍵から表示のp95はNode 6.559・6.099・7.089ms、Rust 1.846・1.654・2.931msで全条件を受入。直結の端末出力負荷ではPSSを80.9%・73.5%・55.8%削減し、CPUは3条件で予算超過のため改善中。通常管理WSの構成取得RPCは直結180標本のp95で3条件すべて予算内。アイドル・連続負荷を再採取し、端末スナップショット・起動、全体と他OSを測る。 [管理RPC](../20261123-native-paired-linux-layout-rpc/test-result.md) [直結の端末出力負荷](../20261123-native-paired-linux-load/test-result.md) [直結の打鍵](../20261123-native-paired-linux-input-latency/test-result.md) [初回アイドル](../20261123-native-paired-linux-idle/test-result.md) [実経路の調査](../20261123-native-paired-linux-direct/research.md) |
 | T11.03 | 新規インストール、Rust版の通常更新・再起動・障害復旧 | 部分受入 | Linux x86_64 GNUの二つの固定Rust配布物で新規起動、通常更新と再起動、起動失敗時に状態を保った復旧、古いペインの終了をWSL2で受入。対象全体の配布、他OSと異なる状態スキーマが生まれた場合の範囲が残る。 [更新・復旧](../20261123-native-linux-core-release/test-result.md) |
 
 ### T12
@@ -516,3 +516,5 @@ Linuxのペイン内質問を `20261119-native-pane-questions` の全5基準で�
 **T11.02のWSL2直結での出力負荷を測定した。** 両版の実TTYで全18試行の描画完了を確認し、PSSは全条件で目標を満たした。CPUはRust 15.821〜16.194%、Node 8.486〜10.225%で全条件超過。負荷CPUの改善と続く測定を残す。全体は45/67項目（67.2%）、部分受入12項目。 [検証](../20261123-native-paired-linux-load/test-result.md)
 
 **T11.01・T11.03のLinux基盤配布、新規起動、通常更新と復旧を受け入れた。** WSL2の異なるRust固定版をアーカイブから展開し、認証、実PTY/TUI、Vue、保存状態、旧runの終了、ポート競合失敗からの回復を確認した。固定検証 `4360199a` の外部2コマンドと独立最終レビューの残指摘0件。全体は45/67項目（67.2%）、部分受入14項目。 [検証](../20261123-native-linux-core-release/test-result.md)
+
+**T11.02のWSL2直結での管理RPCを受け入れた。** 1・9・32ペインで通常管理WSの構成取得を各版30回ずつ測り、Rust版のp95は0.517・0.629・0.833ms。全標本と等価な構成を照合し、独立最終レビューの残指摘0件。全体は45/67項目（67.2%）、部分受入14項目。 [検証](../20261123-native-paired-linux-layout-rpc/test-result.md)
