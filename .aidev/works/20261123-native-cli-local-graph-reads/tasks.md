@@ -1,6 +1,6 @@
 # タスク · 通常sodactlからローカルの構成と履歴を読む
 
-- [ ] T1。既存management-clientに現在の三つの読取りを追加し、同じ通常WebSocketの確定応答、送受信サイズとJSON全域、一回の読取り、途中切断・不正応答の扱いを確認する。独立点検対象。
+- [x] T1。既存management-clientに現在の三つの読取りを追加し、同じ通常WebSocketの確定応答、送受信サイズとJSON全域、一回の読取り、途中切断・不正応答の扱いを確認する。独立点検対象。
       対象 `crates/management-client/src/lib.rs` と既存試験。[現在のAPI](research.md#a2-現在のrust-apiと資格)。試験は `cargo test --locked -p sodashitsu-management-client`。
       依存: なし
       AC: AC1, AC2, AC3

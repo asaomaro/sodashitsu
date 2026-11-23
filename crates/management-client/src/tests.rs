@@ -147,3 +147,60 @@ async fn an_upgraded_transport_validates_welcome_before_sending_native_requests(
         peer.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn graph_reads_share_a_socket_and_accept_bounded_results_beyond_default_nodes() {
+    let (client, server) = tokio::io::duplex(4096);
+    let welcome = json!({
+        "event":"welcome",
+        "connection_id":"11111111-1111-4111-8111-111111111111"
+    });
+    let responses = json!({"rows": vec![json!({"key": "v"}); DEFAULT_NODES]});
+    let expected = responses.clone();
+    let peer = tokio::spawn(async move {
+        let mut socket = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        socket
+            .send(Message::Text(welcome.to_string().into()))
+            .await
+            .unwrap();
+        for (id, method, params) in [
+            (1, "graph_links_get", Value::Null),
+            (2, "graph_read", Value::Null),
+            (3, "graph_history", json!({"limit":1})),
+        ] {
+            let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&request).unwrap(),
+                json!({"id":id, "method":method, "params":params})
+            );
+            socket
+                .send(Message::Text(
+                    json!({"id":id,"result":responses}).to_string().into(),
+                ))
+                .await
+                .unwrap();
+        }
+        let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&request).unwrap()["id"], 4);
+        socket.close(None).await.unwrap();
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut socket = Socket::from_upgraded(client, deadline).await.unwrap();
+    for (method, params) in [
+        (Method::GraphLinksGet, Value::Null),
+        (Method::GraphRead, Value::Null),
+        (Method::GraphHistory, json!({"limit":1})),
+    ] {
+        assert_eq!(method.wire().1, SMALL_REQUEST_BYTES);
+        assert_eq!(method.wire().2, MESSAGE_BYTES);
+        assert_eq!(
+            socket.call(method, params, deadline).await.unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        socket.call(Method::GraphRead, Value::Null, deadline).await,
+        Err(CallError::Transport)
+    );
+    peer.await.unwrap();
+}

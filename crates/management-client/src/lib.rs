@@ -59,6 +59,9 @@ pub async fn before_deadline<T>(deadline: Instant, work: impl Future<Output = T>
 
 #[derive(Clone, Copy)]
 pub enum Method {
+    GraphLinksGet,
+    GraphRead,
+    GraphHistory,
     ExportStart,
     ExportRead,
     ImportStart,
@@ -72,6 +75,9 @@ pub enum Method {
 impl Method {
     fn wire(&self) -> (&'static str, usize, usize) {
         match self {
+            Self::GraphLinksGet => ("graph_links_get", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
+            Self::GraphRead => ("graph_read", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
+            Self::GraphHistory => ("graph_history", SMALL_REQUEST_BYTES, MESSAGE_BYTES),
             Self::Preview(method) => method.wire(),
             Self::PreviewSelect => (managed::SELECT, SMALL_REQUEST_BYTES, SMALL_REQUEST_BYTES),
             Self::ExportStart => ("work_export_start", SMALL_REQUEST_BYTES, START_REPLY_BYTES),
@@ -100,6 +106,7 @@ impl Method {
     }
     fn max_nodes(self) -> usize {
         match self {
+            Self::GraphLinksGet | Self::GraphRead | Self::GraphHistory => wire::MAX_NODES,
             Self::Preview(PreviewMethod::Http(_) | PreviewMethod::AppSocket(_)) => {
                 sodashitsu_protocol::web_preview::http::MAX_NODES
             }
