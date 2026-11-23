@@ -30,6 +30,7 @@ pub(in crate::runtime) const PROTOCOL: &str = "soda.v1";
 pub(in crate::runtime) fn websocket_input_bytes(scope: &Scope) -> usize {
     use sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES;
     let base = IMPORT_CHUNK_REQUEST_BYTES
+        .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
         .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     if allows_questions(scope) {
         QUESTION_RESPONSE_BYTES.max(base)
@@ -593,6 +594,57 @@ mod tests {
             request["method"] = serde_json::json!(other);
             assert!(check_browser_input(&request.to_string(), WRITE_REQUEST_BYTES, false).is_err());
         }
+    }
+
+    #[test]
+    fn clipboard_chunk_is_the_only_large_clipboard_command_and_keeps_b_correlation() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use serde_json::json;
+        use sodashitsu_protocol::clipboard_image::remote::{CHUNK_BYTES, CHUNK_REQUEST_BYTES};
+
+        let transfer = sodashitsu_domain::new_id().unwrap();
+        let mut part = json!({
+            "id": 7, "method": "clipboard_image_chunk",
+            "params": {"transfer_id":transfer,"offset":0,"data":STANDARD.encode(vec![0; CHUNK_BYTES])}
+        });
+        assert_eq!(
+            check_browser_input(&part.to_string(), CHUNK_REQUEST_BYTES, false),
+            Ok(None)
+        );
+        part["params"]["offset"] = json!("wrong");
+        assert_eq!(
+            check_browser_input(&part.to_string(), CHUNK_REQUEST_BYTES, false),
+            Ok(None)
+        );
+        part["params"]["transfer_id"] = json!(uuid::Uuid::nil());
+        assert_eq!(
+            check_browser_input(&part.to_string(), CHUNK_REQUEST_BYTES, false),
+            Ok(Some(7))
+        );
+        part["params"]["transfer_id"] = json!(transfer);
+        for method in [
+            "clipboard_image_begin",
+            "clipboard_image_commit",
+            "clipboard_image_cancel",
+        ] {
+            part["method"] = json!(method);
+            assert_eq!(
+                check_browser_input(&part.to_string(), CHUNK_REQUEST_BYTES, false),
+                Err(Error::InvalidInput)
+            );
+        }
+        part["method"] = json!("clipboard_image_chunk");
+        part["id"] = json!(0);
+        assert_eq!(
+            check_browser_input(&part.to_string(), CHUNK_REQUEST_BYTES, false),
+            Err(Error::InvalidInput)
+        );
+        part["id"] = json!(7);
+        let oversized = format!("{}{}", part, " ".repeat(CHUNK_REQUEST_BYTES));
+        assert_eq!(
+            check_browser_input(&oversized, CHUNK_REQUEST_BYTES, false),
+            Err(Error::InvalidInput)
+        );
     }
 
     #[tokio::test]

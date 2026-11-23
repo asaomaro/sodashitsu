@@ -10,7 +10,7 @@ T1〜T4を独立点検する。各境界は対応する異常と、渡さない�
       対象: `crates/server/src/runtime/{ws,clipboard_images,panes/hub}.rs` / [A2](research.md#a2--現行の転送と既存の画像保存)
       依存: T1
       AC: AC1, AC2
-- [ ] T3: 現行SSHの大型WSリクエストに画像分割の型を追加する。許可する接続とサイズに限定する。
+- [x] T3: 現行SSHの大型WSリクエストに画像分割の型を追加する。許可する接続とサイズに限定する。
       対象: `crates/server/src/runtime/machines/proxy/websocket.rs` と `ws.rs::large_relay_input` / [A2](research.md#a2--現行の転送と既存の画像保存)
       依存: T1, T2
       AC: AC1, AC2

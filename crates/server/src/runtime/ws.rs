@@ -67,6 +67,7 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
     {
         return questions::RESPOND_BYTES
             .max(sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES)
+            .max(sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     }
@@ -103,6 +104,7 @@ pub(super) fn large_relay_input(
     allow_questions: bool,
 ) -> super::Result<Option<u32>> {
     use sodashitsu_protocol::agent_transfer::{IMPORT_CHUNK_REQUEST_BYTES, ImportChunk};
+    use sodashitsu_protocol::clipboard_image::remote::{CHUNK_REQUEST_BYTES, Selection};
     use sodashitsu_protocol::web_preview::{app_socket, http};
     let request = parse_request(text, maximum).ok_or(Error::InvalidInput)?;
     match request.method {
@@ -116,6 +118,17 @@ pub(super) fn large_relay_input(
                 .params
                 .is_some_and(|params| ImportChunk::parse(params).is_ok());
             Ok((!valid).then_some(request.id))
+        }
+        Method::ClipboardImageChunk if request.id != 0 && text.len() <= CHUNK_REQUEST_BYTES => {
+            // B owns upload state and must receive malformed parts that can
+            // be correlated to its current transfer. A validates the bounded
+            // envelope without decoding or storing the image.
+            let correlated = request
+                .params
+                .as_ref()
+                .and_then(Selection::supplied_id)
+                .is_some();
+            Ok((!correlated).then_some(request.id))
         }
         method @ (Method::PreviewHttpBegin | Method::PreviewHttpWrite)
             if text.len() <= http::LARGE_REQUEST_BYTES =>
