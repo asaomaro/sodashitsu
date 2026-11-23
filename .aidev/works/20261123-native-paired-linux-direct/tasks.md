@@ -14,7 +14,7 @@ T1で経路の検査を作り、T2でNodeとRustのアダプターを同じ経�
 
 ## タスク
 
-- [ ] T1: 同じ実待受ポート、TUI、寸法保持プロセスの直結を両端で検証する。
+- [x] T1: 同じ実待受ポート、TUI、寸法保持プロセスの直結を両端で検証する。
       対象: `tools/perf/linux_direct_viewer.py::verify_connections` / Research A3
       依存: なし
       AC: AC1, AC2
