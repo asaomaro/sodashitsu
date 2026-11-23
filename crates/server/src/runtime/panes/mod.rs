@@ -265,6 +265,7 @@ enum Job {
         grant: ConnectionGrant,
         link_id: Option<Uuid>,
         limit: usize,
+        routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<Result<Vec<Arc<graph_history::Run>>>>,
     },
     #[cfg(all(test, target_os = "linux"))]
@@ -1206,17 +1207,17 @@ impl Hub {
         }
         grant.check()?;
         let (reply, receive) = oneshot::channel();
-        self.send
-            .try_send(Job::GraphHistory {
+        hub::operator_jobs::PublicationRouting::enqueue(
+            &self.send,
+            &self.operator_publications,
+            |routing| Job::GraphHistory {
                 grant,
                 link_id,
                 limit,
+                routing,
                 reply,
-            })
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })?;
+            },
+        )?;
         receive.await.map_err(|_| Error::Internal)?
     }
 

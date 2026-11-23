@@ -315,6 +315,22 @@ fn terminal_tab_digest(tab: &sodashitsu_domain::Tab) -> Result<[u8; 32]> {
 
 impl State {
     #[cfg(target_os = "linux")]
+    async fn ensure_graph_links(
+        &mut self,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        if self.graph_links.is_none() {
+            let files = self.files.clone();
+            let document = self
+                .graph_io(live, files.load_graph_links())
+                .await?
+                .unwrap_or_default();
+            self.publish_graph_links(Some(document));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
     async fn local_graph_links(
         &mut self,
         grant: ConnectionGrant,
@@ -333,14 +349,7 @@ impl State {
             .flat_map(|workspace| &workspace.tabs)
             .flat_map(terminal_ids)
             .collect();
-        let files = self.files.clone();
-        if self.graph_links.is_none() {
-            let document = self
-                .graph_io(live, files.load_graph_links())
-                .await?
-                .unwrap_or_default();
-            self.publish_graph_links(Some(document));
-        }
+        self.ensure_graph_links(live).await?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         if let Some((patch, deadline)) = patch {
             let (candidate, bytes) =
@@ -363,6 +372,7 @@ impl State {
                     Err(Error::Unavailable)
                 }
             })??;
+            let files = self.files.clone();
             match self.graph_io(live, files.save_graph_links(bytes)).await {
                 Ok(()) => self.publish_graph_links(Some(candidate)),
                 Err(error) => {
@@ -376,6 +386,26 @@ impl State {
         grant.check()?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
         serde_json::to_value(saved.view(&terminals)).map_err(|_| Error::Internal)
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn local_graph_history(
+        &mut self,
+        grant: ConnectionGrant,
+        link_id: Option<Uuid>,
+        limit: usize,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<Vec<Arc<super::graph_history::Run>>> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        grant.check()?;
+        self.current()?;
+        self.ensure_graph_links(live).await?;
+        grant.check()?;
+        let runs = self.graph_delivery.history.snapshot(link_id, limit);
+        grant.check()?;
+        Ok(runs)
     }
 
     #[cfg(target_os = "linux")]
@@ -1331,25 +1361,15 @@ impl State {
                 grant,
                 link_id,
                 limit,
+                mut routing,
                 reply,
             } => {
-                if reply.is_closed() {
-                    return;
+                if !reply.is_closed() {
+                    let result = self.local_graph_history(grant, link_id, limit, _live).await;
+                    let _ = reply.send(result);
                 }
-                let result = (|| {
-                    if !grant.is_normal_for(&self.clients) {
-                        return Err(Error::Unauthorized);
-                    }
-                    grant.check()?;
-                    self.current()?;
-                    if self.graph_links.is_none() {
-                        return Err(Error::Unavailable);
-                    }
-                    let runs = self.graph_delivery.history.snapshot(link_id, limit);
-                    grant.check()?;
-                    Ok(runs)
-                })();
-                let _ = reply.send(result);
+                let admitted = routing.release(Some(_live), 4);
+                self.drain_graph_publication(_live, admitted).await;
             }
             #[cfg(all(test, target_os = "linux"))]
             Job::InternalStop(pane, reply) => {
