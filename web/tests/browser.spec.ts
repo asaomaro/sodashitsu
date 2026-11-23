@@ -483,7 +483,7 @@ test('restored app content has no terminal renderer or terminal subscriptions',a
  await writeFile(join(soda.directory,'state/session.json'),JSON.stringify(fixture),{mode:0o600});await soda.start();
  const wire=frames(page),requests:string[]=[];page.on('request',request=>requests.push(new URL(request.url()).pathname));
  await login(page,soda);
- const appPane=page.locator(`[data-pane-id="${app}"]`);
+ const appPane=page.getByRole('region',{name:`アプリ ${app.slice(0,8)}`,exact:true});
  await expect(appPane).toBeVisible();await expect(appPane.getByRole('status')).toContainText('拡張が停止中、または現在の対象外です。');
  await expect(appPane.locator('.terminal-host')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'起動',exact:true})).toHaveCount(0);
