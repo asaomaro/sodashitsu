@@ -17,6 +17,8 @@ pub const RESULT_LINE_BYTES: usize = ANSWER_BYTES + 1024;
 pub const MEDIA_CHUNK_BYTES: usize = 512 * 1024;
 pub const MEDIA_FILE_BYTES: usize = 8 * 1024 * 1024;
 pub const MEDIA_COUNT: usize = 32;
+pub const SUBSCRIBE_SINGLE: &str = "question_subscribe_single";
+pub const TERMINAL_CHOICE_COUNT: usize = 9;
 pub const DEFAULT_TIMEOUT_MS: u64 = 540_000;
 const MIN_TIMEOUT_MS: u64 = 100;
 const MAX_TIMEOUT_MS: u64 = 600_000;
@@ -509,6 +511,24 @@ impl Form {
         let form = Self(raw);
         form.check()?;
         Ok(form)
+    }
+
+    /// The simple terminal screen can present only one required plain-text choice.
+    pub fn is_terminal_single_choice(&self) -> bool {
+        let [question] = self.0.questions.as_slice() else {
+            return false;
+        };
+        question.kind == Kind::Single
+            && question.required
+            && question.show_if.is_none()
+            && question.preview.is_none()
+            && question.thumb.is_none()
+            && question.options.as_ref().is_some_and(|choices| {
+                (1..=TERMINAL_CHOICE_COUNT).contains(&choices.len())
+                    && choices.iter().all(|choice| {
+                        choice.code.is_none() && choice.lang.is_none() && choice.group.is_none()
+                    })
+            })
     }
 
     fn check(&self) -> Result<()> {

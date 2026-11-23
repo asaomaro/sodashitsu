@@ -1,6 +1,49 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn terminal_single_choice_classifies_only_its_visible_plain_form() {
+    let plain = |options| {
+        json!({
+            "title":"Choose", "intro":"Intro",
+            "questions":[{"id":"choice","label":"Choice","help":"Hint","required":true,
+                "type":"single","options":options}]
+        })
+    };
+    let options = |count| {
+        (1..=count)
+            .map(
+                |index| json!({"value":format!("choice{index}"),"label":format!("Option {index}")}),
+            )
+            .collect::<Vec<_>>()
+    };
+    let supports = |value: Value| {
+        Form::parse(value.to_string().as_bytes())
+            .unwrap()
+            .is_terminal_single_choice()
+    };
+    assert!(supports(plain(options(1))));
+    assert!(supports(plain(options(9))));
+    assert!(!supports(plain(options(10))));
+    assert!(!supports(fixture()));
+    for (key, extra) in [
+        ("type", json!("multi")),
+        ("required", json!(false)),
+        ("show_if", json!({"choice":"choice1"})),
+        ("preview", json!("side")),
+        ("thumb", json!(64)),
+    ] {
+        let mut form = plain(options(2));
+        form["questions"][0][key] = extra;
+        assert!(!supports(form), "{key}");
+    }
+    for key in ["code", "lang", "group"] {
+        let mut form = plain(options(2));
+        form["questions"][0]["options"][0][key] = json!("extra");
+        assert!(!supports(form), "{key}");
+    }
+}
+
 fn fixture() -> Value {
     json!({
         "title":"設定を選ぶ", "intro":"一行目\n二行目",
