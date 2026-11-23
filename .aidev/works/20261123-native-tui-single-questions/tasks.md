@@ -28,7 +28,7 @@
       対象: `crates/tui/src/view/tab.rs::Viewer`、`crates/tui/src/interactive.rs`、`crates/tui/src/input.rs`
       依存: T2
       AC: AC1, AC2, AC3, AC4
-- [ ] T4: 実CLIと外側TTYの再現スクリプト、固定対象と操作の利用説明を追加する。
+- [x] T4: 実CLIと外側TTYの再現スクリプト、固定対象と操作の利用説明を追加する。
       対象: `scripts/smoke_pane_questions.py`、`scripts/smoke_terminal_default_launch.py`、`docs/tui.md`
       依存: T3
       AC: AC1, AC2, AC3, AC4
