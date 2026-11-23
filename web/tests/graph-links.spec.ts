@@ -412,12 +412,13 @@ test('shows current delivery history and fences late line and connection replies
   const oldConnection = await refresh;
   await expect(history.getByRole('status')).toHaveText('配送履歴を読み込み中');
   await page.evaluate(() => {
-    const state = window as Window & {
-      historyTestSockets: WebSocket[];
+    const state = window as typeof window & {
+      historyTestSockets?: WebSocket[];
       releasePreviousHistory?: (data: string) => void;
     };
-    const socket = state.historyTestSockets.at(-1)!;
-    const receive = socket.onmessage!;
+    const socket = state.historyTestSockets?.at(-1);
+    const receive = socket?.onmessage;
+    if (!socket || !receive) throw new Error('missing old WebSocket receive handler');
     state.releasePreviousHistory = data => receive.call(socket, new MessageEvent('message', { data }));
   });
   const physical = delay.sockets();
@@ -429,8 +430,9 @@ test('shows current delivery history and fences late line and connection replies
   await approvalHistory.click();
   await expect(history.getByText('配送履歴はありません。')).toBeVisible();
   await page.evaluate(data => {
-    const state = window as Window & { releasePreviousHistory?: (data: string) => void };
-    state.releasePreviousHistory!(data);
+    const state = window as typeof window & { releasePreviousHistory?: (data: string) => void };
+    if (!state.releasePreviousHistory) throw new Error('missing delayed WebSocket callback');
+    state.releasePreviousHistory(data);
   }, JSON.stringify({
     id: oldConnection.message.id,
     result: { runs: [{ link_id: approvalId, at_ms: 4000, result: 'sent', text: '以前の接続の配送メモ' }] },
