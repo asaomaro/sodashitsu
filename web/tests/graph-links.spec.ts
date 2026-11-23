@@ -198,6 +198,10 @@ test('served settings distinguish real stopped, running and app panes and preser
   await page.keyboard.press('Enter');
   await expect(graph(page).getByRole('button', { name: '更新', exact: true })).toBeFocused();
   await expect(graph(page).locator('[data-graph-pane]')).toHaveCount(3);
+  const appNode = graph(page).locator('[data-graph-pane]').filter({ hasText: 'アプリ' });
+  await expect(appNode).toHaveCount(1);
+  const appPane = await appNode.getAttribute('data-graph-pane');
+  if (!appPane) throw new Error('the app has no current pane id');
   await expect.poll(() => reads(wire).length).toBe(1);
   await page.keyboard.press('Shift+Tab');
   await expect(toggle(page)).toBeFocused();
@@ -295,6 +299,35 @@ test('served settings distinguish real stopped, running and app panes and preser
   await graph(page).locator(`[data-graph-pane="${second}"]`).click();
   await expect(input(page)).toBeFocused();
   await command(page, "printf 'GRAPH_%s\\n' 'PTY_OK'", 'GRAPH_PTY_OK');
+
+  const point = { pane_id: appPane, x: 27.625, y: -16.25 };
+  const placement = await page.evaluate(position => new Promise<unknown>((resolve, reject) => {
+    const url = new URL('/api/v1/ws', location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(url, 'soda.v1');
+    socket.addEventListener('close', () => reject(new Error('app position socket closed')), { once: true });
+    socket.addEventListener('message', event => {
+      const response = JSON.parse(String(event.data));
+      if (response.error) {
+        reject(new Error(String(response.error.code)));
+        socket.close();
+      } else if (response.event === 'welcome') {
+        socket.send(JSON.stringify({ id: 1, method: 'graph_links_get' }));
+      } else if (response.id === 1) {
+        socket.send(JSON.stringify({ id: 2, method: 'graph_links_update', params: {
+          base_revision: response.result.revision, operations: [{ op: 'move_node', ...position }],
+        } }));
+      } else if (response.id === 2) {
+        socket.send(JSON.stringify({ id: 3, method: 'graph_layout_get' }));
+      } else if (response.id === 3) {
+        resolve(response.result);
+        socket.close();
+      }
+    });
+  }), point);
+  expect(placement).toMatchObject({ positions: [point] });
+  await opener(page).click();
+  await expect(graph(page).locator(`[data-graph-pane="${appPane}"]`)).toBeVisible();
 });
 
 test('independent browser edits merge and overlapping edits and stale deletion remain explicit', async ({ browser, page, soda }) => {

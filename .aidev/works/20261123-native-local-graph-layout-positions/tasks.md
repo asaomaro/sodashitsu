@@ -8,7 +8,7 @@
       対象 `crates/server/src/runtime/{panes/mod.rs,panes/hub.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs,ws/graph/tests/positions_tests.rs}` と既存のブリッジのグラフ試験。 `cargo test --locked -p sodashitsu-server --lib graph_layout` と既存グラフの回帰試験。 [確定順と応答](architecture.md#文書と確定順)
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3。固定コミットの配布Linuxサーバーと二つの通常管理接続で、小数位置の保存・更新・解除、終了済みのペイン、通常再起動、競合後の確定値を確認する。残るペインの小数座標を再起動の前後で照合し、解除と削除の両方で位置が再起動後も返らないことを確認する。既存の配布CLIで構成と線を読み、実Chromiumで既存のグラフの構成と線の編集を観測する。負の対照と固定外部の起動、独立最終レビューを記録する。
+- [x] T3。固定コミットの配布Linuxサーバーと二つの通常管理接続で、小数位置の保存・更新・解除、終了済みのペイン、通常再起動、競合後の確定値を確認する。残るペインの小数座標を再起動の前後で照合し、解除と削除の両方で位置が再起動後も返らないことを確認する。既存の配布CLIで構成と線を読み、実Chromiumで既存のグラフの構成と線の編集を観測する。負の対照と固定外部の起動、独立最終レビューを記録する。
       対象 `scripts/{smoke,smoke_graph_positions.py}` と既存 `web/tests/{graph-links,graph-local}.spec.ts`。固定ツリーで `pnpm --dir web build` と `git diff --exit-code -- web/dist` を実行してから、配布アセットを含めて `cargo build --locked --release -p sodashitsu-server --bin soda -p sodactl --bin sodactl`、 `python3 scripts/smoke_graph_positions.py /absolute/path/to/soda /absolute/path/to/sodactl` と `SODA_SERVER_BIN=/absolute/path/to/soda SODA_TEST_SODACTL_BIN=/absolute/path/to/sodactl pnpm --dir web exec playwright test tests/graph-links.spec.ts tests/graph-local.spec.ts`、 `./scripts/aidev smoke`。存在確認を外す対照で削除済みIDの混在更新が通る誤り、投影の存在フィルターを外す対照で保存後に閉じたペインの旧位置の表示を検出する。 [検証方針](research.md#検証方針)
       依存: T2
       AC: AC1, AC2, AC3
