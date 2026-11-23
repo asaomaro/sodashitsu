@@ -89,8 +89,9 @@ impl ExtendedKey {
                     | 'j'
                     | 'k'
                     | 'l'
+                    | 'O'
                     | '0'..='9'
-            ) | (SHIFT, '\t')
+            ) | (SHIFT, '\t' | 'o' | 'O')
                 | (CONTROL, 'b' | 'B' | 'v' | 'V')
         )
     }

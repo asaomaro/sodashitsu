@@ -34,6 +34,7 @@ pub(crate) enum Action {
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
     Question(QuestionKey),
+    Waiting(WaitingKey),
     EditTab(TabEdit),
 }
 
@@ -53,6 +54,14 @@ pub(crate) enum QuestionKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitingKey {
+    Open,
+    Choose(Scroll),
+    Confirm,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scroll {
     Up,
     Down,
@@ -66,6 +75,7 @@ pub(crate) enum Overlay {
     None,
     Workspace,
     Question,
+    Waiting,
 }
 
 impl Action {
@@ -326,6 +336,7 @@ fn route_key(
         return Some(match overlay {
             Overlay::Workspace => Action::Workspace(WorkspaceKey::Cancel),
             Overlay::Question => Action::Question(QuestionKey::Cancel),
+            Overlay::Waiting => Action::Waiting(WaitingKey::Cancel),
             Overlay::None => unreachable!("no overlay"),
         });
     }
@@ -334,7 +345,7 @@ fn route_key(
             if !local {
                 return None;
             }
-            if overlay == Overlay::Question {
+            if matches!(overlay, Overlay::Question | Overlay::Waiting) {
                 return (key == b"q").then_some(Action::Quit);
             }
             let tab_action_allowed = overlay == Overlay::None && eligible_prefix && eligible;
@@ -349,6 +360,7 @@ fn route_key(
                     Some(Action::MoveTab(TabMove::Relative(Cycle::Previous)))
                 }
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
+                b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
@@ -377,6 +389,13 @@ fn route_key(
             .then(|| question_key(key))
             .flatten()
             .map(Action::Question);
+    }
+    if overlay == Overlay::Waiting {
+        return match (local && eligible).then(|| question_key(key)).flatten()? {
+            QuestionKey::Confirm => Some(Action::Waiting(WaitingKey::Confirm)),
+            QuestionKey::Scroll(movement) => Some(Action::Waiting(WaitingKey::Choose(movement))),
+            _ => None,
+        };
     }
     if overlay == Overlay::Workspace
         && local

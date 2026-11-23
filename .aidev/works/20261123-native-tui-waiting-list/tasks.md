@@ -24,7 +24,7 @@
       対象: `crates/tui/src/connection/tab/waiting.rs::Waiting`、`crates/tui/src/connection/tab.rs::Endpoint::open_tab` / research A2, A3
       依存: T1
       AC: AC1, AC2
-- [ ] T3: 外側TTYの一覧、選択、既存の描画の休止・復帰と、同じrunへのフォーカスを結線する。
+- [x] T3: 外側TTYの一覧、選択、既存の描画の休止・復帰と、同じrunへのフォーカスを結線する。
       対象: `crates/tui/src/view/tab.rs::show_question`、`crates/tui/src/input.rs`、`crates/tui/src/interactive.rs` / research A1, A5
       依存: T2
       AC: AC1, AC2, AC3

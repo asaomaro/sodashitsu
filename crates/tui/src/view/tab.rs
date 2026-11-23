@@ -8,7 +8,7 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL,
         tab::{Question, Stamp, TabConnection, TabEvent},
     },
-    input::{Overlay, QuestionKey, WorkspaceKey},
+    input::{Overlay, QuestionKey, WaitingKey, WorkspaceKey},
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
@@ -19,7 +19,7 @@ use crate::{
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
 };
-use sodashitsu_protocol::pane_invocation::Target;
+use sodashitsu_protocol::{notifications::live::LiveNotice, pane_invocation::Target};
 use std::{
     collections::{HashMap, VecDeque},
     future::{Future, pending},
@@ -29,12 +29,14 @@ use std::{
 };
 use tokio::{
     signal::unix::Signal,
-    time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout},
+    time::{Instant, Interval, MissedTickBehavior, interval_at, sleep_until, timeout},
 };
 use uuid::Uuid;
 
 mod questions;
 use questions::QuestionView;
+mod waiting;
+use waiting::WaitingView;
 
 const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
 const WORKSPACE_CHOICE_TIME: Duration = Duration::from_secs(3);
@@ -67,6 +69,7 @@ pub(super) async fn run(
         clipboard: None,
         presenting: false,
         focus_after_draw: None,
+        focus_waiting_notice: None,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -79,6 +82,7 @@ pub(super) async fn run(
             tab_move: None,
             workspace_key: None,
             question_key: None,
+            waiting_key: None,
             edit_tab: None,
             restore_by: None,
         },
@@ -86,6 +90,12 @@ pub(super) async fn run(
     }
     .drive()
     .await
+}
+
+fn overlay_heartbeat() -> Interval {
+    let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    heartbeat
 }
 
 fn projections(connection: &TabConnection) -> HashMap<Uuid, Pane> {
@@ -121,6 +131,7 @@ struct Viewer<'a> {
     clipboard: Option<ClipboardUpload>,
     presenting: bool,
     focus_after_draw: Option<Uuid>,
+    focus_waiting_notice: Option<Uuid>,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -142,6 +153,7 @@ struct Signals {
     tab_move: Option<TabMove>,
     workspace_key: Option<WorkspaceKey>,
     question_key: Option<QuestionKey>,
+    waiting_key: Option<WaitingKey>,
     edit_tab: Option<TabEdit>,
     restore_by: Option<Instant>,
 }
@@ -154,6 +166,13 @@ enum Event {
     Resize,
     Control,
     Keepalive,
+}
+
+enum OverlayEvent {
+    Redraw,
+    WaitingChanged,
+    Activity,
+    Exit(Exit),
 }
 
 #[derive(Clone, Copy)]
@@ -173,6 +192,15 @@ impl Signals {
             Some(LocalAction::Quit) => Some(Exit::Quit),
             Some(LocalAction::Question(key)) => {
                 self.question_key = Some(key);
+                None
+            }
+            Some(LocalAction::Waiting(key)) => {
+                self.waiting_key = Some(key);
+                if key == WaitingKey::Open {
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
                 None
             }
             Some(LocalAction::Workspace(key)) => {
@@ -285,6 +313,7 @@ impl Viewer<'_> {
             && self.signals.pane_direction.is_none()
             && self.signals.tab_move.is_none()
             && self.signals.workspace_key.is_none()
+            && self.signals.waiting_key.is_none()
             && self.signals.edit_tab.is_none()
             && !self.signals.quit_prefix
             && self.connection.is_settled()
@@ -400,6 +429,22 @@ impl Viewer<'_> {
                 && let Some(exit) = self.focus_next(direction).await?
             {
                 return Ok(exit);
+            }
+            if self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && self
+                    .signals
+                    .waiting_key
+                    .take_if(|key| *key == WaitingKey::Open)
+                    .is_some()
+            {
+                if let Some(exit) = self.show_waiting().await? {
+                    return Ok(exit);
+                }
+                continue;
             }
             if self.signals.reply_by().is_none()
                 && self.signals.restore_by.is_none()
@@ -715,10 +760,10 @@ impl Viewer<'_> {
         }
     }
 
-    async fn show_question(&mut self, question: Arc<Question>) -> Result<Option<Exit>, Error> {
+    async fn pause_for_overlay(&mut self) -> Result<Option<Exit>, Error> {
         self.overlay_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         self.suspend_for_switch().await;
-        let pause = self.signals.guard(self.terminal, async {
+        self.signals.guard(self.terminal, async {
             self.connection.pause_projections().await?;
             loop {
                 let deadline = self.connection.control_at().ok_or(connection::Error::Protocol)?;
@@ -732,62 +777,111 @@ impl Viewer<'_> {
                     }
                 }
             }
-        }).await?;
-        if pause.is_some() {
-            return Ok(pause);
+        }).await
+    }
+
+    async fn write_overlay(
+        &mut self,
+        frame: &str,
+        overlay: Overlay,
+    ) -> Result<Option<Exit>, Error> {
+        self.signals.question_key = None;
+        self.signals.waiting_key = None;
+        self.signals
+            .input
+            .as_mut()
+            .ok_or(connection::Error::Protocol)?
+            .suspend_input();
+        if let Some(exit) = self.write(frame, None).await? {
+            return Ok(Some(exit));
+        }
+        let pending = self
+            .terminal
+            .pending_input()
+            .map_err(|_| Error::TerminalIo)?;
+        self.signals
+            .input
+            .as_mut()
+            .ok_or(connection::Error::Protocol)?
+            .begin_overlay(overlay, pending);
+        Ok(None)
+    }
+
+    async fn paused_overlay_event(
+        &mut self,
+        heartbeat: &mut Interval,
+    ) -> Result<OverlayEvent, Error> {
+        let control = self.connection.control_at();
+        tokio::select! {
+            biased;
+            _ = self.signals.stop.wait() => Ok(OverlayEvent::Exit(Exit::Signal)),
+            _ = expiry(control) => {
+                self.connection.send_control().await?;
+                Ok(OverlayEvent::Activity)
+            }
+            _ = self.signals.resize.recv() => Ok(OverlayEvent::Redraw),
+            _ = heartbeat.tick() => {
+                self.connection.keepalive().await?;
+                Ok(OverlayEvent::Activity)
+            }
+            event = async {
+                match self.queued.pop_front() {
+                    Some(event) => Ok(event),
+                    None => self.connection.receive().await,
+                }
+            } => match event? {
+                TabEvent::QuestionChanged => Ok(OverlayEvent::Activity),
+                TabEvent::WaitingChanged => Ok(OverlayEvent::WaitingChanged),
+                _ => Err(connection::Error::Protocol.into()),
+            },
+            outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
+                Ok(self.signals.handle_outer(outer?).map_or(OverlayEvent::Activity, OverlayEvent::Exit))
+            }
+        }
+    }
+
+    async fn resume_paused_tab(&mut self) -> Result<Option<Exit>, Error> {
+        self.signals.question_key = None;
+        self.signals.waiting_key = None;
+        if let Some(input) = self.signals.input.as_mut() {
+            input.suspend_input();
+        }
+        self.connection.resume_projections()?;
+        self.panes = projections(&self.connection);
+        self.queued.clear();
+        self.overlay_restore_by = None;
+        self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        match self.redraw().await? {
+            Some(exit) => Ok(Some(exit)),
+            None => self.finish_switch().await,
+        }
+    }
+
+    async fn show_question(&mut self, question: Arc<Question>) -> Result<Option<Exit>, Error> {
+        if let Some(exit) = self.pause_for_overlay().await? {
+            return Ok(Some(exit));
         }
         let mut form = QuestionView::default();
         let mut repaint = true;
-        let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
-        heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut heartbeat = overlay_heartbeat();
         while self
             .connection
             .active_question()
             .is_some_and(|current| current.id() == question.id())
         {
             if repaint {
-                self.signals.question_key = None;
-                let input = self
-                    .signals
-                    .input
-                    .as_mut()
-                    .ok_or(connection::Error::Protocol)?;
-                input.suspend_input();
                 let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
                 let frame = form.frame(size, &question, self.cursor_mode);
-                if let Some(exit) = self.write(&frame, None).await? {
+                if let Some(exit) = self.write_overlay(&frame, Overlay::Question).await? {
                     return Ok(Some(exit));
                 }
-                let pending = self
-                    .terminal
-                    .pending_input()
-                    .map_err(|_| Error::TerminalIo)?;
-                self.signals
-                    .input
-                    .as_mut()
-                    .ok_or(connection::Error::Protocol)?
-                    .begin_overlay(Overlay::Question, pending);
                 repaint = false;
                 continue;
             }
-            let control = self.connection.control_at();
-            tokio::select! {
-                biased;
-                _ = self.signals.stop.wait() => return Ok(Some(Exit::Signal)),
-                _ = expiry(control) => self.connection.send_control().await?,
-                _ = self.signals.resize.recv() => repaint = true,
-                _ = heartbeat.tick() => self.connection.keepalive().await?,
-                event = self.connection.receive() => {
-                    match event? {
-                        TabEvent::QuestionChanged | TabEvent::WaitingChanged => {}
-                        _ => return Err(connection::Error::Protocol.into()),
-                    }
-                }
-                outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
-                    if let Some(exit) = self.signals.handle_outer(outer?) {
-                        return Ok(Some(exit));
-                    }
-                }
+            match self.paused_overlay_event(&mut heartbeat).await? {
+                OverlayEvent::Exit(exit) => return Ok(Some(exit)),
+                OverlayEvent::Redraw => repaint = true,
+                OverlayEvent::WaitingChanged | OverlayEvent::Activity => {}
             }
             let Some(key) = self.signals.question_key.take() else {
                 continue;
@@ -815,18 +909,81 @@ impl Viewer<'_> {
                 }
             }
         }
-        self.signals.question_key = None;
-        if let Some(input) = self.signals.input.as_mut() {
-            input.suspend_input();
+        self.resume_paused_tab().await
+    }
+
+    async fn show_waiting(&mut self) -> Result<Option<Exit>, Error> {
+        if let Some(exit) = self.pause_for_overlay().await? {
+            return Ok(Some(exit));
         }
-        self.connection.resume_projections()?;
-        self.panes = projections(&self.connection);
-        self.queued.clear();
-        self.overlay_restore_by = None;
-        self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
-        match self.redraw().await? {
-            Some(exit) => Ok(Some(exit)),
-            None => self.finish_switch().await,
+        let mut list = WaitingView::new(self.connection.waiting_rows());
+        let mut repaint = true;
+        let mut heartbeat = overlay_heartbeat();
+        loop {
+            if repaint {
+                let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+                let frame = list.frame(size, &self.connection, self.cursor_mode);
+                if let Some(exit) = self.write_overlay(&frame, Overlay::Waiting).await? {
+                    return Ok(Some(exit));
+                }
+                repaint = false;
+                continue;
+            }
+            match self.paused_overlay_event(&mut heartbeat).await? {
+                OverlayEvent::Exit(exit) => return Ok(Some(exit)),
+                OverlayEvent::WaitingChanged | OverlayEvent::Redraw => {
+                    repaint = true;
+                    continue;
+                }
+                OverlayEvent::Activity => {}
+            }
+            match self.signals.waiting_key.take() {
+                Some(WaitingKey::Cancel) => return self.resume_paused_tab().await,
+                Some(WaitingKey::Choose(movement)) => {
+                    list.choose(self.connection.waiting_rows(), movement);
+                    repaint = true;
+                }
+                Some(WaitingKey::Confirm) => {
+                    if let Some(selected) = list.chosen().filter(|selected| {
+                        self.connection.waiting_rows().contains(selected)
+                            && self
+                                .connection
+                                .waiting_label(selected.target.pane_id)
+                                .is_some_and(|label| label.visible)
+                    }) {
+                        return self.open_waiting(selected).await;
+                    }
+                }
+                Some(WaitingKey::Open) | None => {}
+            }
+        }
+    }
+
+    async fn open_waiting(&mut self, notice: LiveNotice) -> Result<Option<Exit>, Error> {
+        self.suspend_for_switch().await;
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let mut replacement = None;
+        let exit = self
+            .signals
+            .guard(self.terminal, async {
+                replacement = Some(endpoint.open_waiting_notice(notice, session).await);
+                Ok(())
+            })
+            .await?;
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        match replacement.ok_or(connection::Error::Protocol)? {
+            Ok(Some(connection)) => {
+                self.focus_waiting_notice = Some(notice.notice.notice_id);
+                self.display_tab(connection, true).await
+            }
+            Ok(None)
+            | Err(connection::Error::TabUnavailable | connection::Error::PaneUnavailable) => {
+                self.resume_paused_tab().await
+            }
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -1060,6 +1217,7 @@ impl Viewer<'_> {
             || self.signals.pane_direction.is_some()
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
+            || self.signals.waiting_key.is_some()
             || self.signals.edit_tab.is_some()
             || self.signals.restore_by.is_some()
         {
@@ -1230,7 +1388,8 @@ impl Viewer<'_> {
         if let Some(pane) = self.focus_after_draw {
             let endpoint = self.endpoint;
             let session = self.session;
-            let (connection, focus) = self.connection.focus_request(pane)?;
+            let (connection, mut focus) = self.connection.focus_request(pane)?;
+            focus.waiting_notice_id = self.focus_waiting_notice;
             let exit = self
                 .signals
                 .guard(self.terminal, async {
@@ -1250,6 +1409,7 @@ impl Viewer<'_> {
                 return Ok(exit);
             }
             self.focus_after_draw = None;
+            self.focus_waiting_notice = None;
         }
         self.signals.restore_by = None;
         self.resume_input()?;

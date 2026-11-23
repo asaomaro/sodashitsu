@@ -925,6 +925,7 @@ impl Controls<'_> {
             LocalAction::MoveTab(_)
             | LocalAction::Workspace(_)
             | LocalAction::Question(_)
+            | LocalAction::Waiting(_)
             | LocalAction::EditTab(_)
             | LocalAction::FocusDirection(_) => None,
             LocalAction::Cycle(direction) => {

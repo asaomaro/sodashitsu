@@ -1,7 +1,10 @@
 //! Keep input local to one painted run and one request in flight.
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
-    input::{Action, CLIPBOARD_KEY, Decoder, Overlay, PASTE_OVERHEAD, QuestionKey, WorkspaceKey},
+    input::{
+        Action, CLIPBOARD_KEY, Decoder, Overlay, PASTE_OVERHEAD, QuestionKey, WaitingKey,
+        WorkspaceKey,
+    },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
 };
@@ -39,6 +42,7 @@ pub(crate) enum LocalAction {
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
     Question(QuestionKey),
+    Waiting(WaitingKey),
     EditTab(TabEdit),
 }
 
@@ -172,6 +176,12 @@ impl Interactive {
             if let Action::Question(key) = action {
                 return Some(LocalAction::Question(key));
             }
+            if let Action::Waiting(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::Waiting(key));
+                }
+                continue;
+            }
             if self.decoder.overlay_open() {
                 continue;
             }
@@ -197,6 +207,7 @@ impl Interactive {
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
                 Action::Question(_) => unreachable!("local question action was consumed"),
+                Action::Waiting(_) => unreachable!("local waiting action was consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
@@ -385,6 +396,32 @@ mod tests {
         assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
         input.suspend_input();
         assert!(input.read(b"5").is_none());
+    }
+
+    #[test]
+    fn waiting_list_uses_the_existing_hotkey_and_a_separate_input_boundary() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(input.read(b"\x02O").is_none());
+        input.enable_workspace_tabs();
+        for chord in [b"\x02O".as_slice(), b"\x02\x1b[111;2u"] {
+            assert!(matches!(
+                input.read(chord),
+                Some(LocalAction::Waiting(WaitingKey::Open))
+            ));
+        }
+        input.begin_overlay(Overlay::Waiting, 1);
+        assert!(input.read(b"\r").is_none());
+        assert!(input.read(b"ordinary\x1b[200~\r\x1b[201~").is_none());
+        assert!(input.take().is_none());
+        assert!(matches!(
+            input.read(b"\x1b[B"),
+            Some(LocalAction::Waiting(WaitingKey::Choose(_)))
+        ));
+        assert!(matches!(
+            input.read(b"\x1b[13u"),
+            Some(LocalAction::Waiting(WaitingKey::Confirm))
+        ));
     }
 
     #[test]
