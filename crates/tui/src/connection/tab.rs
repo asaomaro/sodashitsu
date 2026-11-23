@@ -502,10 +502,8 @@ impl TabConnection {
     pub(crate) fn inherit_waiting(&mut self, previous: &Self) {
         if let Some(previous) = previous.waiting.as_ref() {
             self.enable_waiting();
-            if previous.decisions.write_unconfirmed()
-                && let Some(waiting) = self.waiting.as_mut()
-            {
-                waiting.decisions.block();
+            if let Some(waiting) = self.waiting.as_mut() {
+                waiting.decisions.inherit(&previous.decisions);
             }
         }
     }

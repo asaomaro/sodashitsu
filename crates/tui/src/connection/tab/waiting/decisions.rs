@@ -45,6 +45,7 @@ enum Write {
 
 pub(in crate::connection::tab) struct Decisions {
     snapshot: Option<Snapshot>,
+    previous_snapshot: Option<Snapshot>,
     subscribed: bool,
     read: Read,
     write: Write,
@@ -54,6 +55,7 @@ impl Default for Decisions {
     fn default() -> Self {
         Self {
             snapshot: None,
+            previous_snapshot: None,
             subscribed: false,
             read: Read::Subscribe,
             write: Write::Ready,
@@ -85,6 +87,7 @@ impl Decisions {
     pub(in crate::connection::tab) fn status(&self, row: LiveNotice) -> Option<Status> {
         self.snapshot
             .as_ref()
+            .or(self.previous_snapshot.as_ref())
             .and_then(|value| value.decision_for(row))
     }
 
@@ -145,12 +148,19 @@ impl Decisions {
         }
     }
 
-    pub(in crate::connection::tab) fn write_unconfirmed(&self) -> bool {
+    fn write_unconfirmed(&self) -> bool {
         matches!(self.write, Write::Sent { .. } | Write::Blocked)
     }
 
-    pub(in crate::connection::tab) fn block(&mut self) {
-        self.write = Write::Blocked;
+    pub(in crate::connection::tab) fn inherit(&mut self, previous: &Self) {
+        self.previous_snapshot = previous
+            .snapshot
+            .as_ref()
+            .or(previous.previous_snapshot.as_ref())
+            .cloned();
+        if previous.write_unconfirmed() {
+            self.write = Write::Blocked;
+        }
     }
 
     pub(in crate::connection::tab) fn waiting_for(&self, id: u32) -> bool {
@@ -230,6 +240,7 @@ impl Decisions {
         }
         let changed = self.snapshot.as_ref() != Some(&snapshot);
         self.snapshot = Some(snapshot);
+        self.previous_snapshot = None;
         let before = self.display();
         self.settle();
         self.display() != before || changed
@@ -414,10 +425,17 @@ mod tests {
         assert!(decisions.editable());
         assert!(decisions.display() == DecisionDisplay::Failed);
 
+        let (published, _) = apply(&empty, row(4), Status::Deferred);
+        decisions.changed(&published.event(100).to_string());
+        decisions
+            .start(4, row(4), Status::Resolved, Instant::now())
+            .unwrap();
         let mut replacement = Decisions::default();
-        replacement.block();
+        replacement.inherit(&decisions);
+        assert_eq!(replacement.status(row(4)), Some(Status::Deferred));
         replacement.progress(4).unwrap();
         reply(&mut replacement, 4, empty.state(100));
+        assert_eq!(replacement.status(row(4)), None);
         assert!(replacement.display() == DecisionDisplay::Blocked);
         assert!(!replacement.editable());
         assert!(replacement.write_unconfirmed());

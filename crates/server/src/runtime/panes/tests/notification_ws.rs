@@ -117,6 +117,14 @@ async fn notification_ws_preserves_the_durable_decision_across_clients_and_save_
     let (admitted, resume) = shared.notifications.pause(Point::AfterAdmission);
     let first = a.send_call("notification_update", Some(resolved)).await;
     timeout(WAIT, admitted).await.unwrap().unwrap();
+    // A normal read shares the socket and can finish before an admitted write.
+    // Reaching the client deadline does not make this read a write barrier.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(state(&mut a).await, before);
+    rejected(
+        a.call("notification_update", Some(deferred.clone())).await,
+        "capacity",
+    );
     let late = b.send_call("notification_update", Some(deferred)).await;
     resume.send(()).unwrap();
     let (resolved, late) = tokio::join!(a.reply(first), b.reply(late));

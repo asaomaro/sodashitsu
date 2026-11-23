@@ -412,7 +412,7 @@ mod tests {
         }
         input.begin_overlay(Overlay::Waiting, 1);
         assert!(input.read(b"\r").is_none());
-        assert!(input.read(b"ordinary\x1b[200~\r\x1b[201~").is_none());
+        assert!(input.read(b"xyz\x1b[200~\r\x1b[201~").is_none());
         assert!(input.take().is_none());
         assert!(matches!(
             input.read(b"\x1b[B"),

@@ -32,7 +32,7 @@ def focused(url, cookie):
 
 def row_drawn(terminal, label, after):
     row = terminal.until(label, terminal.until(HEADING + b"(1)", after))
-    footer = terminal.until(b"Up/Down  Enter opens  Esc closes", row)
+    footer = terminal.until(b"Enter opens  Esc closes", row)
     time.sleep(.025)
     return footer
 

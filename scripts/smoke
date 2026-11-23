@@ -81,6 +81,14 @@ for line in sys.stdin:
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_waiting_notices.py "$soda_target/release/soda" "$soda_target/release/sodactl"
     exit 0
     ;;
+  --tui-waiting-decisions)
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda -p sodactl --bin sodactl
+    "$soda_cargo" build --release --locked --quiet -p sodashitsu-tui --example workspace_tab_smoke
+    "$soda_cargo" test --locked --quiet -p sodashitsu-server --lib notification_ws -- --test-threads=2
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_waiting_list.py "$soda_target/release/soda" "$soda_target/release/sodactl"
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_waiting_decisions.py "$soda_target/release/soda" "$soda_target/release/sodactl" "$soda_target/release/examples/workspace_tab_smoke"
+    exit 0
+    ;;
   --tui-terminal-input)
     "$soda_cargo" build --release --locked --quiet -p sodashitsu-server --bin soda
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_terminal_input.py "$soda_target/release/soda"
