@@ -12,7 +12,7 @@
       対象 `runtime/panes/{graph_delivery,graph_jobs,hub}.rs` と `View::observation_panes`。[配送とUI](research.md#a3-現在の配送とui)。試験は `cargo test --locked -p sodashitsu-server --lib graph`。
       依存: T1, T2
       AC: AC1, AC2, AC3
-- [ ] T4。管理WSと隔離Codexの実PTYで、1秒前の解消では書込みなし、次のラウンドに承認待ちトリガのテンプレート・通知の固定文と両方のEnterを一回確認する。作業中の先、担当交代と起動時の基準を照合する。候補が準備された時点で本文の前を待たせ、元のPTYに解消後の印を出して現在画面で見てから本文側の検査を進める。本文後も同じ順番で解消し、Enterなし・部分1件・枠の保持を確認する。未書込みが確定した場合は枠の返却、書込み結果が不明なら枠の保持と履歴1件を確認する。どちらも同じラウンドを再観測して再試行が発生しないことを確かめる。完了線と手動入力も固定候補で確認する。
+- [x] T4。管理WSと隔離Codexの実PTYで、1秒前の解消では書込みなし、次のラウンドに承認待ちトリガのテンプレート・通知の固定文と両方のEnterを一回確認する。作業中の先、担当交代と起動時の基準を照合する。候補が準備された時点で本文の前を待たせ、元のPTYに解消後の印を出して現在画面で見てから本文側の検査を進める。本文後も同じ順番で解消し、Enterなし・部分1件・枠の保持を確認する。未書込みが確定した場合は枠の返却、書込み結果が不明なら枠の保持と履歴1件を確認する。どちらも同じラウンドを再観測して再試行が発生しないことを確かめる。完了線と手動入力も固定候補で確認する。
       対象 `runtime/ws/graph/tests.rs`、`runtime/agents/tests/owner_tests.rs`、隔離PTYと観測器。[実機経路](research.md#a4-検証)。試験は `cargo test --locked -p sodashitsu-server --lib graph` と `--lib runtime::agents::tests::owner_tests`。
       依存: T1, T2, T3
       AC: AC1, AC2, AC3, AC4

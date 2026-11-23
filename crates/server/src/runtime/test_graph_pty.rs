@@ -5,6 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) const CODEX_IDLE: &str = "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H";
+pub(super) const CODEX_APPROVAL: &str = concat!(
+    "\x1b[2J\x1b[20;1HWould you like to run the following command?",
+    "\x1b[21;1H› 1. Yes, proceed (y)",
+    "\x1b[22;1H  2. No, and tell Codex what to do differently (esc)",
+    "\x1b[23;1HPress enter to confirm or esc to cancel\x1b[21;3H",
+);
+
 fn executable(path: &Path, script: &str) {
     fs::write(path, script).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();

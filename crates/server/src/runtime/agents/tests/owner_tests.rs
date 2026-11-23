@@ -1515,3 +1515,239 @@ async fn graph_completion_does_not_submit_into_a_replacement_run() {
     assert!(fs::read(&recorded).unwrap().is_empty());
     live.finish().await;
 }
+
+async fn approval_fixture() -> (Live, Uuid, PathBuf) {
+    use crate::runtime::test_graph_pty::CODEX_IDLE;
+    use sodashitsu_agent_observation::Evidence;
+
+    let live = Live::mode(true, true).await;
+    let (to, _, recorded) = graph_delivery_destination(&live).await;
+    owner_graph_patch(
+        &live,
+        0,
+        vec![serde_json::json!({
+            "op":"add","from":live.f.pane,"to":to,"limit":1,
+            "rule":{"kind":"trigger","on":"blocked","prompt":"approval follow-up","output_lines":null,"when_busy":"wait"},
+        })],
+    )
+    .await;
+    live.input(CODEX_IDLE.as_bytes()).await;
+    wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
+    wait_graph_evidence(&live, to, Evidence::ScreenIdle).await;
+    (live, to, recorded)
+}
+
+async fn approval_source_marker(live: &Live, screen: &str) {
+    let marked = format!("{screen}\x1b[18;1Happroval source changed\x1b[22;3H");
+    live.input(marked.as_bytes()).await;
+    tokio::time::timeout(Duration::from_millis(800), async {
+        loop {
+            let snapshot = live
+                .hub
+                .call(live.f.session.clone(), Operation::Info(live.f.pane))
+                .await
+                .unwrap();
+            if snapshot["terminal"]["screen"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|line| {
+                    line.as_str()
+                        .is_some_and(|line| line.contains("approval source changed"))
+                })
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("source update must reach the terminal before the next physical write");
+}
+
+fn approval_slots(live: &Live, to: Uuid) -> u64 {
+    let saved = fs::read(live.f.path.join("state/graph-links.json")).unwrap();
+    let document = sodashitsu_domain::graph_links::Document::parse(&saved).unwrap();
+    let panes = [live.f.pane, to].into();
+    document
+        .view(&panes)
+        .triggers()
+        .next()
+        .unwrap()
+        .used_slots()
+}
+
+async fn assert_approval_settled(
+    live: &Live,
+    recorded: &std::path::Path,
+    bytes: &[u8],
+    reason: &str,
+) {
+    let runs = wait_for_graph_history(live).await;
+    assert_single_graph_failure(&runs, reason);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(fs::read(recorded).unwrap_or_default(), bytes);
+    assert_eq!(wait_for_graph_history(live).await, runs);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_resolution_before_body_refunds_the_reservation() {
+    use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE};
+
+    let (live, to, recorded) = approval_fixture().await;
+    let (saving, release) = live.f.files.pause_next_graph_save(false);
+    live.input(CODEX_APPROVAL.as_bytes()).await;
+    tokio::time::timeout(Duration::from_secs(6), saving)
+        .await
+        .unwrap()
+        .unwrap();
+    approval_source_marker(&live, CODEX_IDLE).await;
+    assert!(fs::read(&recorded).unwrap_or_default().is_empty());
+    release.send(()).unwrap();
+    assert_approval_settled(&live, &recorded, b"", "unwritten").await;
+    assert_eq!(approval_slots(&live, to), 0);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_resolution_after_body_revokes_enter_and_keeps_the_reservation() {
+    use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE};
+
+    let (live, to, recorded) = approval_fixture().await;
+    live.input(CODEX_APPROVAL.as_bytes()).await;
+    let body = b"\x1b[200~approval follow-up\x1b[201~";
+    received_prefix(&recorded, body).await;
+    approval_source_marker(&live, CODEX_IDLE).await;
+    assert_approval_settled(&live, &recorded, body, "partial").await;
+    assert_eq!(approval_slots(&live, to), 1);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_repaint_in_the_same_round_refunds_an_unwritten_body() {
+    use crate::runtime::test_graph_pty::CODEX_APPROVAL;
+
+    let (live, to, recorded) = approval_fixture().await;
+    let (saving, release) = live.f.files.pause_next_graph_save(false);
+    live.input(CODEX_APPROVAL.as_bytes()).await;
+    tokio::time::timeout(Duration::from_secs(6), saving)
+        .await
+        .unwrap()
+        .unwrap();
+    approval_source_marker(&live, CODEX_APPROVAL).await;
+    release.send(()).unwrap();
+    assert_approval_settled(&live, &recorded, b"", "unwritten").await;
+    assert_eq!(approval_slots(&live, to), 0);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_missing_write_receipt_keeps_the_reservation_without_replay() {
+    use crate::runtime::test_graph_pty::CODEX_APPROVAL;
+
+    let (live, to, recorded) = approval_fixture().await;
+    live.hub
+        .graph_owner_for_test(to)
+        .await
+        .unwrap()
+        .omit_next_graph_receipt();
+    live.input(CODEX_APPROVAL.as_bytes()).await;
+    let bytes = b"\x1b[200~approval follow-up\x1b[201~\r";
+    received_prefix(&recorded, bytes).await;
+    assert_approval_settled(&live, &recorded, bytes, "write_unknown").await;
+    assert_eq!(approval_slots(&live, to), 1);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_replacement_cannot_use_the_old_source_after_body() {
+    use crate::runtime::test_graph_pty::CODEX_APPROVAL;
+
+    let (live, to, recorded) = approval_fixture().await;
+    live.input(CODEX_APPROVAL.as_bytes()).await;
+    let body = b"\x1b[200~approval follow-up\x1b[201~";
+    received_prefix(&recorded, body).await;
+    live.hub
+        .call(
+            live.f.session.clone(),
+            Operation::Stop(
+                live.f.pane,
+                live.run,
+                live.client.grant(&live.f.auth).unwrap(),
+            ),
+        )
+        .await
+        .unwrap();
+    live.hub
+        .call(live.f.session.clone(), Operation::Start(live.f.pane))
+        .await
+        .unwrap();
+    let source = live.hub.graph_owner_for_test(live.f.pane).await.unwrap();
+    assert_ne!(source.run, live.run);
+    assert_approval_settled(&live, &recorded, body, "partial").await;
+    assert_eq!(approval_slots(&live, to), 1);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn graph_approval_waiting_for_a_working_target_is_cancelled_by_source_resolution() {
+    use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE, drawable_agent};
+    use sodashitsu_agent_observation::Evidence;
+
+    let live = Live::mode(true, true).await;
+    let program = drawable_agent(&live.f.path.join("working-receiver"));
+    let pane = live
+        .hub
+        .call(
+            live.f.session.clone(),
+            Operation::Create {
+                cwd: live.f.path.to_str().unwrap().into(),
+                shell: program.to_str().unwrap().into(),
+            },
+        )
+        .await
+        .unwrap();
+    let to = serde_json::from_value(pane["pane_id"].clone()).unwrap();
+    let owner = live.hub.graph_owner_for_test(to).await.unwrap();
+    let set_target_screen = |screen: &str| {
+        let input = Operation::Input(
+            to,
+            owner.run,
+            live.client.grant(&live.f.auth).unwrap(),
+            screen.as_bytes().to_vec(),
+        );
+        live.hub.call(live.f.session.clone(), input)
+    };
+    owner_graph_patch(
+        &live,
+        0,
+        vec![serde_json::json!({
+            "op":"add","from":live.f.pane,"to":to,"limit":1,
+            "rule":{"kind":"approval","mode":"notify","output_lines":5},
+        })],
+    )
+    .await;
+    let working = format!("{CODEX_IDLE}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
+    set_target_screen(&working).await.unwrap();
+    live.input(CODEX_IDLE.as_bytes()).await;
+    wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
+    wait_graph_evidence(&live, to, Evidence::ScreenWorking).await;
+    live.input(CODEX_APPROVAL.as_bytes()).await;
+    let waiting = wait_for_graph_history(&live).await;
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0]["result"], "waiting");
+    assert_eq!(approval_slots(&live, to), 0);
+
+    live.input(CODEX_IDLE.as_bytes()).await;
+    wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
+    set_target_screen(CODEX_IDLE).await.unwrap();
+    wait_graph_evidence(&live, to, Evidence::ScreenIdle).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let runs = wait_for_graph_history(&live).await;
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs[0]["result"], "skipped");
+    assert_eq!(runs[0]["reason"], "resolved");
+    assert_eq!(runs[1], waiting[0]);
+    assert_eq!(approval_slots(&live, to), 0);
+    live.finish().await;
+}
