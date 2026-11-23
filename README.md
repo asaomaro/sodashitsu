@@ -12,6 +12,7 @@ backend/CLI/TUI/desktop処理はRust。Vueと必要時WebView、JS拡張のNode�
 
 Linuxで、`soda serve`を新規stateから起動し、HTTP/WebSocketと`sodactl`でログイン・状態読取り・通常再起動できます。使い方は[サーバー起動とCLI](docs/server-runtime.md)。互換専用部分は撤去済みです。明示証明書によるHTTPS/WSSと検証済みCLIも利用できます。認証済みHTTPS APIからworkspace作成/保存と実PTYの入力・状態読取り・resize・停止・再起動・削除を使えます。現在の継続WS配信とVueで、端末・タブ/ペイン整理・拡張の登録/承認/管理を操作できます。[ブラウザの手順](docs/web.md)と[拡張の表示面](docs/display.md)を参照してください。表示面全体の結合検証は進行中です。製品全体、OS実機、正式性能比較は未完了です。
 
+- [Linux x86_64の基盤配布と更新](docs/linux-release.md)
 - [PJファイルの読込・検索・保存](docs/workspace-files.md)
 - [現在のPJの規約・スキル参照](docs/work-inspection.md)
 - [現行方針](docs/migration/policy.md)
