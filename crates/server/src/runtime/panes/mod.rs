@@ -5,6 +5,8 @@ pub(in crate::runtime) use display_author::DisplayAuthor;
 #[cfg(target_os = "linux")]
 mod graph;
 #[cfg(target_os = "linux")]
+mod graph_delivery;
+#[cfg(target_os = "linux")]
 mod graph_sampling;
 mod hub;
 #[cfg(target_os = "linux")]

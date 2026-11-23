@@ -1,14 +1,17 @@
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
-use super::graph_sampling::GraphSampling;
-#[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
     owner::{self, Handle},
     snapshot::{self, ExitInfo, PaneInfo, TextSnapshot},
     valid_path,
+};
+#[cfg(target_os = "linux")]
+use super::{
+    graph_delivery::GraphDelivery,
+    graph_sampling::{self, GraphSampling},
 };
 #[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
@@ -255,6 +258,8 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
     #[cfg(target_os = "linux")]
+    graph_delivery: GraphDelivery,
+    #[cfg(target_os = "linux")]
     summary_ids: Vec<(
         crate::runtime::agent_summary::record::Key,
         std::sync::Weak<RunSendGate>,
@@ -369,8 +374,9 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn publish_graph_links(&mut self, document: Option<graph_links::Document>) {
-        self.graph_links = document;
+        let previous = std::mem::replace(&mut self.graph_links, document);
         self.refresh_graph_owners();
+        self.reconcile_graph_delivery(previous.as_ref());
     }
 
     #[cfg(target_os = "linux")]
@@ -399,6 +405,35 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    fn reconcile_graph_delivery(&mut self, previous: Option<&graph_links::Document>) {
+        self.graph_delivery.reconcile(
+            previous.or(self.graph_links.as_ref()),
+            self.graph_links.as_ref(),
+            &self.slots.keys().copied().collect(),
+            std::time::Instant::now(),
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    fn graph_observed(&mut self, result: graph_sampling::Settled) {
+        let pane = result.target.request().pane_id();
+        let observation = if self.graph_owners.contains(&pane) && result.target.check().is_ok() {
+            result.observation
+        } else {
+            None
+        };
+        self.graph_delivery
+            .observe(pane, observation, std::time::Instant::now());
+    }
+
+    #[cfg(target_os = "linux")]
+    fn forget_graph_run(&mut self, pane: Uuid) {
+        self.graph_sampling.remove(pane);
+        self.graph_delivery
+            .observe(pane, None, std::time::Instant::now());
+    }
+
+    #[cfg(target_os = "linux")]
     fn graph_sample(&mut self) {
         use crate::runtime::agents::{Job, ObservationReply};
         use sodashitsu_agent_observation::Request;
@@ -410,21 +445,21 @@ impl State {
             let run = slot.run_id.filter(|run| slot.active_run(*run))?;
             Some((run, slot.handle.as_ref()?))
         }) else {
-            self.graph_sampling.remove(pane);
+            self.forget_graph_run(pane);
             return;
         };
         let Ok(document) = self.current() else {
             return;
         };
         let Ok(workspace) = Self::workspace_for_pane(&document, pane) else {
-            self.graph_sampling.remove(pane);
+            self.forget_graph_run(pane);
             return;
         };
         let Ok(request) = Request::new(workspace, pane, run) else {
             return;
         };
         let Some(selection) = owner.graph_selection(request) else {
-            self.graph_sampling.remove(pane);
+            self.forget_graph_run(pane);
             return;
         };
         let Ok(admission) = self
@@ -434,9 +469,10 @@ impl State {
         else {
             return;
         };
+        let reply = self.graph_sampling.start(admission.target().clone());
         owner.observe_agent(Job {
             admission,
-            reply: ObservationReply::Graph,
+            reply: ObservationReply::Graph(reply),
         });
     }
 
@@ -500,6 +536,8 @@ impl State {
             graph_owners: HashSet::new(),
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
+            #[cfg(target_os = "linux")]
+            graph_delivery: GraphDelivery::default(),
             #[cfg(target_os = "linux")]
             summary_ids: Vec::new(),
             #[cfg(target_os = "linux")]
@@ -808,6 +846,7 @@ impl State {
         slot.error = None;
         #[cfg(target_os = "linux")]
         if self.graph_owners.contains(&id) {
+            self.forget_graph_run(id);
             self.graph_sampling.insert(id);
         }
         Ok(())
@@ -1105,6 +1144,7 @@ impl State {
                     }
                     #[cfg(target_os = "linux")]
                     self.refresh_graph_owners();
+                    self.reconcile_graph_delivery(None);
                 }
                 publication.saved.result?;
                 Ok(json!({"removed":true}))
@@ -2089,6 +2129,14 @@ pub(super) async fn run(
         let graph_deadline = state.graph_sampling.deadline(tokio::time::Instant::now());
         #[cfg(not(target_os = "linux"))]
         let graph_deadline = None;
+        #[cfg(target_os = "linux")]
+        let delivery_deadline = state.graph_delivery.deadline();
+        #[cfg(not(target_os = "linux"))]
+        let delivery_deadline = None;
+        #[cfg(target_os = "linux")]
+        let graph_result = state.graph_sampling.completed();
+        #[cfg(not(target_os = "linux"))]
+        let graph_result = std::future::pending::<()>();
         tokio::select! {
             biased;
             _ = status.changed() => {}
@@ -2096,6 +2144,16 @@ pub(super) async fn run(
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();
                 }
+            }
+            result = graph_result => {
+                #[cfg(target_os = "linux")]
+                state.graph_observed(result);
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
+            }
+            _ = wait_for_graph_sample(delivery_deadline), if delivery_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                state.graph_delivery.advance(std::time::Instant::now());
             }
             _ = wait_for_graph_sample(graph_deadline), if graph_deadline.is_some() => {
                 #[cfg(target_os = "linux")]

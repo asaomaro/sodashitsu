@@ -27,14 +27,22 @@ pub(in crate::runtime) struct Job {
 pub(in crate::runtime) enum ObservationReply {
     Caller(tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>),
     #[cfg(target_os = "linux")]
-    Graph,
+    Graph(tokio::sync::oneshot::Sender<Result<Option<GraphObservation>>>),
+}
+
+/// Only data committed at the actual PTY owner, with no screen or input data.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(in crate::runtime) struct GraphObservation {
+    pub state: sodashitsu_agent_observation::GraphState,
+    pub kind: sodashitsu_agent_observation::Kind,
 }
 impl ObservationReply {
     pub(in crate::runtime) fn is_closed(&self) -> bool {
         match self {
             Self::Caller(reply) => reply.is_closed(),
             #[cfg(target_os = "linux")]
-            Self::Graph => false,
+            Self::Graph(reply) => reply.is_closed(),
         }
     }
 
@@ -45,7 +53,19 @@ impl ObservationReply {
         match self {
             Self::Caller(reply) => reply.send(result).is_ok(),
             #[cfg(target_os = "linux")]
-            Self::Graph => true,
+            Self::Graph(reply) => reply.send(result.map(|_| None)).is_ok(),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn send_graph(
+        self,
+        result: Result<sodashitsu_agent_observation::Reply>,
+        observation: Option<GraphObservation>,
+    ) -> bool {
+        match self {
+            Self::Graph(reply) => reply.send(result.map(|_| observation)).is_ok(),
+            Self::Caller(reply) => reply.send(result).is_ok(),
         }
     }
 }

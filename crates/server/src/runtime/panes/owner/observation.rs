@@ -552,6 +552,23 @@ impl Observation {
         if pending.graph_generation != self.activity.graph_generation() {
             self.retire_graph_generation();
         }
+        #[cfg(target_os = "linux")]
+        let delivered = if graph {
+            let observation = result.as_ref().ok().and_then(|value| {
+                let agent = value.agent()?;
+                let state = self.tracker.as_ref()?.graph_state(Instant::now())?;
+                (state.agent_id == agent.id() && state.captured_at == pending.captured).then_some(
+                    agents::GraphObservation {
+                        state,
+                        kind: agent.kind(),
+                    },
+                )
+            });
+            reply.send_graph(result, observation)
+        } else {
+            reply.send(result)
+        };
+        #[cfg(not(target_os = "linux"))]
         let delivered = reply.send(result);
         if !observed || !delivered {
             #[cfg(target_os = "linux")]

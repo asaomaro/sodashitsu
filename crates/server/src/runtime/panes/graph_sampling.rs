@@ -1,4 +1,6 @@
+use crate::runtime::agents::{self, GraphObservation, Target};
 use std::{collections::BTreeSet, ops::Bound};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -7,11 +9,29 @@ pub(super) struct GraphSampling {
     panes: BTreeSet<Uuid>,
     last: Option<Uuid>,
     not_before: Option<Instant>,
+    pending: Option<Pending>,
+}
+
+struct Pending {
+    target: Target,
+    receive: oneshot::Receiver<agents::Result<Option<GraphObservation>>>,
+}
+
+pub(super) struct Settled {
+    pub target: Target,
+    pub observation: Option<GraphObservation>,
 }
 
 impl GraphSampling {
     pub(super) fn replace(&mut self, panes: impl Iterator<Item = Uuid>) {
         self.panes = panes.collect();
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| !self.panes.contains(&pending.target.request().pane_id()))
+        {
+            self.pending = None;
+        }
     }
 
     pub(super) fn insert(&mut self, pane: Uuid) {
@@ -20,10 +40,46 @@ impl GraphSampling {
 
     pub(super) fn remove(&mut self, pane: Uuid) {
         self.panes.remove(&pane);
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.target.request().pane_id() == pane)
+        {
+            self.pending = None;
+        }
     }
 
     pub(super) fn deadline(&self, now: Instant) -> Option<Instant> {
-        (!self.panes.is_empty()).then(|| self.not_before.unwrap_or(now))
+        (self.pending.is_none() && !self.panes.is_empty()).then(|| self.not_before.unwrap_or(now))
+    }
+
+    pub(super) fn start(
+        &mut self,
+        target: Target,
+    ) -> oneshot::Sender<agents::Result<Option<GraphObservation>>> {
+        let (reply, receive) = oneshot::channel();
+        debug_assert!(self.pending.is_none());
+        self.pending = Some(Pending { target, receive });
+        reply
+    }
+
+    pub(super) async fn completed(&mut self) -> Settled {
+        let Some(pending) = &mut self.pending else {
+            return std::future::pending().await;
+        };
+        let observation = (&mut pending.receive)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        let pending = self
+            .pending
+            .take()
+            .expect("completed an active graph sample");
+        Settled {
+            target: pending.target,
+            observation,
+        }
     }
 
     pub(super) fn attempt(&mut self, now: Instant) -> Option<Uuid> {

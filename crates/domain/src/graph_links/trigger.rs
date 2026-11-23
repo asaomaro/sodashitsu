@@ -46,6 +46,21 @@ impl<'a> TriggerLink<'a> {
         )
     }
 
+    pub fn enables_completion_delivery(&self) -> bool {
+        self.is_completion_trigger()
+            && !self.graph_paused
+            && !self.link.paused
+            && !self.link.limit_reached()
+    }
+
+    pub fn same_configuration(&self, previous: &Self) -> bool {
+        self.identity() == previous.identity()
+            && self.graph_paused == previous.graph_paused
+            && self.link.paused == previous.link.paused
+            && self.link.limit == previous.link.limit
+            && self.link.rule == previous.link.rule
+    }
+
     pub fn settings(&self, executed: u64) -> Settings {
         let (transition, busy, action) = match &self.link.rule {
             Rule::Trigger { on, when_busy, .. } => (*on, *when_busy, Action::Trigger),

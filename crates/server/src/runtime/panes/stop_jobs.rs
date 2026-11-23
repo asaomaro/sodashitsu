@@ -48,6 +48,8 @@ impl State {
                 let _ = reply.send(Ok(value));
             }
             Ok(Ok(mut completed)) => {
+                #[cfg(target_os = "linux")]
+                self.forget_graph_run(id);
                 let clients = self.clients.clone();
                 self.stops.spawn(async move {
                     let result = loop {
