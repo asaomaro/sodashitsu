@@ -1,0 +1,206 @@
+//! Current control preamble for a private Linux terminal connection.
+use std::net::SocketAddr;
+use uuid::Uuid;
+
+const MAGIC: &[u8; 4] = b"SDT1";
+const MAX_ADDRESS_BYTES: usize = 64;
+const SESSION_BYTES: usize = 43;
+pub const REQUEST_BYTES: usize = 37;
+pub const BOOTSTRAP_HEADER_BYTES: usize = 2;
+pub const ACCEPTED: u8 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scope {
+    pub instance: Uuid,
+    pub device: u64,
+    pub inode: u64,
+}
+
+impl Scope {
+    pub fn socket_name(self) -> String {
+        format!("soda-tui-{}", self.instance)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Operation {
+    IssueSession = 1,
+    Http = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub scope: Scope,
+    pub operation: Operation,
+}
+
+impl Request {
+    pub fn encode(self) -> [u8; REQUEST_BYTES] {
+        let mut bytes = [0; REQUEST_BYTES];
+        bytes[..4].copy_from_slice(MAGIC);
+        bytes[4] = self.operation as u8;
+        bytes[5..21].copy_from_slice(self.scope.instance.as_bytes());
+        bytes[21..29].copy_from_slice(&self.scope.device.to_be_bytes());
+        bytes[29..].copy_from_slice(&self.scope.inode.to_be_bytes());
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let bytes: &[u8; REQUEST_BYTES] = bytes.try_into().ok()?;
+        if &bytes[..4] != MAGIC {
+            return None;
+        }
+        let operation = match bytes[4] {
+            1 => Operation::IssueSession,
+            2 => Operation::Http,
+            _ => return None,
+        };
+        let instance = Uuid::from_bytes(bytes[5..21].try_into().ok()?);
+        if instance.is_nil() {
+            return None;
+        }
+        Some(Self {
+            scope: Scope {
+                instance,
+                device: u64::from_be_bytes(bytes[21..29].try_into().ok()?),
+                inode: u64::from_be_bytes(bytes[29..].try_into().ok()?),
+            },
+            operation,
+        })
+    }
+}
+
+pub struct Bootstrap<'a> {
+    pub address: SocketAddr,
+    pub session: &'a str,
+}
+
+impl<'a> Bootstrap<'a> {
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        let address = loopback(self.address)?.to_string();
+        if address.len() > MAX_ADDRESS_BYTES || !valid_session(self.session) {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(BOOTSTRAP_HEADER_BYTES + address.len() + SESSION_BYTES);
+        bytes.extend([ACCEPTED, address.len() as u8]);
+        bytes.extend_from_slice(address.as_bytes());
+        bytes.extend_from_slice(self.session.as_bytes());
+        Some(bytes)
+    }
+
+    pub fn body_len(header: [u8; BOOTSTRAP_HEADER_BYTES]) -> Option<usize> {
+        let address_len = usize::from(header[1]);
+        (header[0] == ACCEPTED && (1..=MAX_ADDRESS_BYTES).contains(&address_len))
+            .then_some(address_len + SESSION_BYTES)
+    }
+
+    pub fn decode(bytes: &'a [u8]) -> Option<Self> {
+        let (head, body) = bytes.split_at_checked(BOOTSTRAP_HEADER_BYTES)?;
+        let body_len = Self::body_len(head.try_into().ok()?)?;
+        if body.len() != body_len {
+            return None;
+        }
+        let (address, session) = body.split_at(usize::from(head[1]));
+        let address = loopback(std::str::from_utf8(address).ok()?.parse().ok()?)?;
+        let session = std::str::from_utf8(session).ok()?;
+        valid_session(session).then_some(Self { address, session })
+    }
+}
+
+fn loopback(address: SocketAddr) -> Option<SocketAddr> {
+    (address.ip().is_loopback() && address.port() != 0).then_some(address)
+}
+
+fn valid_session(session: &str) -> bool {
+    session.len() == SESSION_BYTES
+        && session
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCOPE: Scope = Scope {
+        instance: Uuid::from_u128(0x1234),
+        device: 0x0102030405060708,
+        inode: 0x090a0b0c0d0e0f10,
+    };
+    const SESSION: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    #[test]
+    fn binds_both_intents_to_the_exact_server_and_state_identity() {
+        for operation in [Operation::IssueSession, Operation::Http] {
+            let request = Request {
+                scope: SCOPE,
+                operation,
+            };
+            let encoded = request.encode();
+            assert_eq!(&encoded[..4], b"SDT1");
+            assert_eq!(encoded[4], operation as u8);
+            assert_eq!(&encoded[5..21], SCOPE.instance.as_bytes());
+            assert_eq!(&encoded[21..], &(1..=16).collect::<Vec<u8>>());
+            assert_eq!(Request::decode(&encoded), Some(request));
+        }
+        assert_eq!(
+            SCOPE.socket_name(),
+            "soda-tui-00000000-0000-0000-0000-000000001234"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_versions_intents_and_lengths() {
+        let original = Request {
+            scope: SCOPE,
+            operation: Operation::Http,
+        }
+        .encode();
+        let mut invalid = original;
+        invalid[3] = b'2';
+        assert_eq!(Request::decode(&invalid), None);
+        invalid = original;
+        invalid[4] = 3;
+        assert_eq!(Request::decode(&invalid), None);
+        invalid = original;
+        invalid[5..21].fill(0);
+        assert_eq!(Request::decode(&invalid), None);
+        assert_eq!(Request::decode(&original[..36]), None);
+        assert_eq!(Request::decode(&[0; 38]), None);
+    }
+
+    #[test]
+    fn accepts_only_a_bounded_exact_loopback_bootstrap() {
+        for address in ["127.0.0.1:43210", "[::1]:1234"] {
+            let reply = Bootstrap {
+                address: address.parse().unwrap(),
+                session: SESSION,
+            };
+            let encoded = reply.encode().unwrap();
+            let decoded = Bootstrap::decode(&encoded).unwrap();
+            assert_eq!(decoded.address, reply.address);
+            assert_eq!(decoded.session, reply.session);
+            let mut surplus = encoded.clone();
+            surplus.push(b'A');
+            assert!(Bootstrap::decode(&surplus).is_none());
+            assert!(Bootstrap::decode(&encoded[..encoded.len() - 1]).is_none());
+        }
+        for address in ["127.0.0.1:0", "0.0.0.0:1234", "192.0.2.1:1234"] {
+            let encoded = format!("{address}{SESSION}");
+            let mut wire = vec![ACCEPTED, address.len() as u8];
+            wire.extend_from_slice(encoded.as_bytes());
+            assert!(Bootstrap::decode(&wire).is_none());
+        }
+        assert_eq!(Bootstrap::body_len([ACCEPTED, 65]), None);
+        assert_eq!(Bootstrap::body_len([0, 13]), None);
+        let mut invalid = Bootstrap {
+            address: "127.0.0.1:43210".parse().unwrap(),
+            session: SESSION,
+        }
+        .encode()
+        .unwrap();
+        *invalid.last_mut().unwrap() = b'=';
+        assert!(Bootstrap::decode(&invalid).is_none());
+    }
+}

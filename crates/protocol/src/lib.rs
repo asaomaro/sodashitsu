@@ -189,6 +189,7 @@ pub mod git_diff;
 pub mod git_history;
 #[cfg(feature = "json")]
 pub mod json;
+pub mod local_tui;
 #[cfg(feature = "json")]
 pub mod notifications;
 #[cfg(feature = "json")]
