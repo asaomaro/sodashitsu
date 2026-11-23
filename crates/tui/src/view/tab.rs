@@ -545,12 +545,13 @@ impl Viewer<'_> {
                     None
                 }
                 Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
-                Event::Socket(TabEvent::Frame(target, text)) => {
+                Event::Socket(TabEvent::Frame(target, kind, text)) => {
                     let pane = self
                         .panes
                         .get_mut(&target.pane_id)
                         .ok_or(super::connection::Error::Protocol)?;
-                    let Some(snapshot) = pane.projection.receive(text.as_bytes())? else {
+                    let Some(snapshot) = pane.projection.receive_kind(kind, text.as_bytes())?
+                    else {
                         continue;
                     };
                     if snapshot.failed() {

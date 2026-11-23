@@ -30,6 +30,49 @@ fn fixture() -> (LiveSession, RenderCache) {
     (terminal, RenderCache::default())
 }
 
+#[test]
+fn an_already_classified_frame_still_checks_its_tag_and_complete_transaction() {
+    let (terminal, mut cache) = fixture();
+    let [begin, rows, commit] = capture(&terminal, &mut cache, 1, None);
+    let mut viewer = Projection::new(OWNER);
+    for bad_tag in [json!("terminal_rows"), json!({"terminal_begin": null})] {
+        let mut invalid = begin.clone();
+        invalid["event"] = bad_tag;
+        assert!(
+            viewer
+                .receive_kind(
+                    FrameKind::TerminalBegin,
+                    &serde_json::to_vec(&invalid).unwrap()
+                )
+                .is_err()
+        );
+        assert!(send(&mut viewer, &invalid).is_err());
+        assert!(viewer.current().is_none() && !viewer.has_pending());
+    }
+    for (kind, value) in [
+        (FrameKind::TerminalBegin, begin),
+        (FrameKind::TerminalRows, rows),
+    ] {
+        assert!(
+            viewer
+                .receive_kind(kind, &serde_json::to_vec(&value).unwrap())
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(
+        viewer
+            .receive_kind(
+                FrameKind::TerminalCommit,
+                &serde_json::to_vec(&commit).unwrap()
+            )
+            .unwrap()
+            .unwrap()
+            .sequence(),
+        1
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn tab_pane_paints_only_its_assigned_cells_and_clips_a_wide_edge() {

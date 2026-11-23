@@ -4,7 +4,10 @@ use super::{
     SessionDocument, Socket, Subscribed, Welcome, decode, json, kind, load_state, loopback,
     pane_input_request, parse_document, parse_id, read_text, receive_reply, response, send_json,
 };
-use crate::navigation::{Cycle, TabMove, TabScope, WorkspaceChoice, collect, workspace_choices};
+use crate::{
+    navigation::{Cycle, TabMove, TabScope, WorkspaceChoice, collect, workspace_choices},
+    projection::FrameKind,
+};
 use futures_util::SinkExt;
 use serde::Deserialize;
 use sodashitsu_domain::Layout;
@@ -194,7 +197,7 @@ pub(crate) struct Stamp {
 pub(crate) enum TabEvent {
     Subscribed,
     ProjectionsPaused,
-    Frame(Target, Utf8Bytes),
+    Frame(Target, FrameKind, Utf8Bytes),
     Confirmed(Stamp),
     InputReply(Utf8Bytes),
     WaitingChanged,
@@ -204,7 +207,7 @@ pub(crate) enum TabEvent {
 impl TabEvent {
     pub(crate) fn wire_bytes(&self) -> usize {
         match self {
-            Self::Frame(_, text) | Self::InputReply(text) => text.len(),
+            Self::Frame(_, _, text) | Self::InputReply(text) => text.len(),
             Self::Subscribed
             | Self::ProjectionsPaused
             | Self::Confirmed(_)
@@ -898,7 +901,24 @@ impl TabConnection {
     pub(crate) async fn receive(&mut self) -> Result<TabEvent, Error> {
         loop {
             let text = read_text(&mut self.socket).await?;
-            match kind(&text)? {
+            let event = kind(&text)?;
+            if let Some(frame) = FrameKind::from_event(event) {
+                let target = frame_target(&text)?;
+                self.subscription(target)?;
+                if self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| matches!(pending.command, Control::PauseProjections))
+                {
+                    // The ordered stream may still contain frames from before the pause reply.
+                    continue;
+                }
+                if self.projections_paused {
+                    return Err(Error::Protocol);
+                }
+                return Ok(TabEvent::Frame(target, frame, text));
+            }
+            match event {
                 "state_changed" => {
                     let document = load_state(&text)?;
                     self.selection.verify(&document)?;
@@ -938,22 +958,6 @@ impl TabConnection {
                     let questions = self.questions.as_mut().ok_or(Error::Protocol)?;
                     questions.changed();
                     return Ok(TabEvent::QuestionChanged);
-                }
-                "terminal_begin" | "terminal_rows" | "terminal_commit" => {
-                    let target = frame_target(&text)?;
-                    self.subscription(target)?;
-                    if self
-                        .pending
-                        .as_ref()
-                        .is_some_and(|pending| matches!(pending.command, Control::PauseProjections))
-                    {
-                        // The ordered stream may still contain frames from before the pause reply.
-                        continue;
-                    }
-                    if self.projections_paused {
-                        return Err(Error::Protocol);
-                    }
-                    return Ok(TabEvent::Frame(target, text));
                 }
                 "" => {
                     if take_input_reply(&mut self.input_id, &text)? {

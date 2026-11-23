@@ -5,7 +5,7 @@ use sodashitsu_terminal::render::{
     Cursor, HostPalette, InputModes, ProgressKind, RenderColor, RenderLimits, RenderMetadata,
     StyleSpan,
 };
-use std::{borrow::Cow, collections::HashMap, fmt, mem::size_of, sync::Arc};
+use std::{collections::HashMap, fmt, mem::size_of, sync::Arc};
 use unicode_width::UnicodeWidthChar;
 use uuid::Uuid;
 
@@ -49,13 +49,61 @@ fn sequence(raw: &str) -> Result<u64, Error> {
 }
 
 #[derive(Deserialize)]
-struct EventTag<'a> {
-    #[serde(borrow)]
-    event: Cow<'a, str>,
+struct EventTag {
+    event: FrameKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameKind {
+    TerminalBegin,
+    TerminalRows,
+    TerminalCommit,
+}
+
+impl FrameKind {
+    pub(crate) fn from_event(event: &str) -> Option<Self> {
+        match event {
+            "terminal_begin" => Some(Self::TerminalBegin),
+            "terminal_rows" => Some(Self::TerminalRows),
+            "terminal_commit" => Some(Self::TerminalCommit),
+            _ => None,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FrameKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl de::Visitor<'_> for Visitor {
+            type Value = FrameKind;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a terminal frame event string")
+            }
+
+            fn visit_str<E: de::Error>(self, event: &str) -> Result<Self::Value, E> {
+                FrameKind::from_event(event)
+                    .ok_or_else(|| E::custom("unknown terminal frame event"))
+            }
+        }
+
+        deserializer.deserialize_str(Visitor)
+    }
 }
 
 fn decode<'a, T: Deserialize<'a>>(input: &'a [u8]) -> Result<T, Error> {
     serde_json::from_slice(input).map_err(|_| Error::Invalid)
+}
+
+fn validate_frame(input: &[u8]) -> Result<(), Error> {
+    if input.len() > FRAME_BYTES {
+        return Err(Error::Limit);
+    }
+    if input.trim_ascii_start().first() != Some(&b'{') {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -78,8 +126,7 @@ impl Buffer {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Begin {
-    #[serde(rename = "event")]
-    _event: de::IgnoredAny,
+    event: FrameKind,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -303,8 +350,7 @@ fn valid_cell_text(text: &str, width: usize) -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Batch {
-    #[serde(rename = "event")]
-    _event: de::IgnoredAny,
+    event: FrameKind,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -316,8 +362,7 @@ struct Batch {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Commit {
-    #[serde(rename = "event")]
-    _event: de::IgnoredAny,
+    event: FrameKind,
     #[serde(deserialize_with = "id")]
     pane_id: Uuid,
     #[serde(deserialize_with = "id")]
@@ -428,7 +473,24 @@ impl Projection {
     }
 
     pub fn receive(&mut self, input: &[u8]) -> Result<Option<&Snapshot>, Error> {
-        match self.apply(input) {
+        let result = validate_frame(input)
+            .and_then(|()| decode::<EventTag>(input))
+            .and_then(|tag| self.apply(tag.event, input));
+        self.complete(result)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn receive_kind(
+        &mut self,
+        kind: FrameKind,
+        input: &[u8],
+    ) -> Result<Option<&Snapshot>, Error> {
+        let result = validate_frame(input).and_then(|()| self.apply(kind, input));
+        self.complete(result)
+    }
+
+    fn complete(&mut self, result: Result<bool, Error>) -> Result<Option<&Snapshot>, Error> {
+        match result {
             Ok(true) => Ok(self.current()),
             Ok(false) => Ok(None),
             Err(error) => {
@@ -438,20 +500,11 @@ impl Projection {
         }
     }
 
-    fn apply(&mut self, input: &[u8]) -> Result<bool, Error> {
-        if input.len() > FRAME_BYTES {
-            return Err(Error::Limit);
-        }
-        if input.trim_ascii_start().first() != Some(&b'{') {
-            return Err(Error::Invalid);
-        }
-        // Select the concrete decoder without materializing the internally
-        // tagged enum's temporary copy of every field and row.
-        match decode::<EventTag<'_>>(input)?.event.as_ref() {
-            "terminal_begin" => self.begin(decode(input)?, input.len()).map(|()| false),
-            "terminal_rows" => self.rows(decode(input)?, input.len()).map(|()| false),
-            "terminal_commit" => self.commit(decode(input)?, input.len()).map(|()| true),
-            _ => Err(Error::Invalid),
+    fn apply(&mut self, kind: FrameKind, input: &[u8]) -> Result<bool, Error> {
+        match kind {
+            FrameKind::TerminalBegin => self.begin(decode(input)?, input.len()).map(|()| false),
+            FrameKind::TerminalRows => self.rows(decode(input)?, input.len()).map(|()| false),
+            FrameKind::TerminalCommit => self.commit(decode(input)?, input.len()).map(|()| true),
         }
     }
 
@@ -467,7 +520,8 @@ impl Projection {
             .map(self::sequence)
             .transpose()?;
         let previous = self.current.as_ref().map(Snapshot::sequence);
-        if self.pending.is_some()
+        if header.event != FrameKind::TerminalBegin
+            || self.pending.is_some()
             || self.owner != header.owner()
             || !header.valid()
             || previous != base
@@ -537,7 +591,7 @@ impl Projection {
     }
 
     fn rows(&mut self, batch: Batch, bytes: usize) -> Result<(), Error> {
-        if !self.matches(batch.pane_id, batch.run_id) {
+        if batch.event != FrameKind::TerminalRows || !self.matches(batch.pane_id, batch.run_id) {
             return Err(Error::Invalid);
         }
         let pending = self.transaction(&batch.sequence, bytes)?;
@@ -562,7 +616,8 @@ impl Projection {
     }
 
     fn commit(&mut self, commit: Commit, bytes: usize) -> Result<(), Error> {
-        if !self.matches(commit.pane_id, commit.run_id)
+        if commit.event != FrameKind::TerminalCommit
+            || !self.matches(commit.pane_id, commit.run_id)
             || commit.error.as_ref().is_some_and(|error| {
                 error.is_empty()
                     || error.len() > 64

@@ -6,7 +6,7 @@
       対象: `crates/terminal/src/render.rs::RenderCache` / [A2](research.md#a2--残りの処理)
       依存: なし
       AC: AC1, AC2
-- [ ] T2: タブ接続が読み取った投影種別を受け渡し、同じ本文を同じ厳密さで読む。
+- [x] T2: タブ接続が読み取った投影種別を受け渡し、同じ本文を同じ厳密さで読む。
       対象: `crates/tui/src/connection/tab.rs::receive` と `crates/tui/src/projection.rs::Projection` / [A2](research.md#a2--残りの処理)
       依存: なし
       AC: AC1, AC2
