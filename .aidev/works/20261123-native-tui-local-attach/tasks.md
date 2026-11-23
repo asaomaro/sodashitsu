@@ -14,7 +14,7 @@
       AC: AC1, AC2, AC3
       UIDと同一rootを確かめ、既存セッション発行と通常HTTP/WSを使う。停止・期限・発行済み応答不能・接続枠を試験する。
 
-- [ ] T3 · CLIとTUIの実接続を同じサーバーへ束縛する。
+- [x] T3 · CLIとTUIの実接続を同じサーバーへ束縛する。
       対象: `crates/server/src/bin/soda.rs`、`crates/tui/src/connection.rs` と `connection/`、`crates/management-client/src/loopback.rs`。
       依存: T1, T2
       AC: AC1, AC2, AC3

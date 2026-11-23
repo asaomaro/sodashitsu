@@ -1,4 +1,4 @@
-use super::{Endpoint, Target, decode};
+use super::{Endpoint, Error, Target, decode};
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, StatusCode, body::Bytes, client::conn::http1, header};
 use hyper_util::rt::TokioIo;
@@ -7,7 +7,7 @@ use sodashitsu_protocol::clipboard_image::{
     DIRECTORY, Format, ImageError, ImageName, MAX_PATH_BYTES,
 };
 use std::{path::Path, time::Duration};
-use tokio::{net::TcpStream, time::timeout};
+use tokio::time::timeout;
 use uuid::Uuid;
 
 const REPLY_BYTES: usize = 2 * MAX_PATH_BYTES + 64;
@@ -74,10 +74,11 @@ impl Endpoint {
             .header("soda-run-id", scope.target.run_id.to_string())
             .body(Full::new(Bytes::from(bytes)))
             .map_err(|_| UploadError::Failed)?;
-        let tcp = TcpStream::connect(self.address())
-            .await
-            .map_err(|_| UploadError::Failed)?;
-        let (mut sender, connection) = http1::handshake(TokioIo::new(tcp))
+        let socket = self.connect_http().await.map_err(|error| match error {
+            Error::Unauthorized => UploadError::Unauthorized,
+            _ => UploadError::Failed,
+        })?;
+        let (mut sender, connection) = http1::handshake(TokioIo::new(socket))
             .await
             .map_err(|_| UploadError::Failed)?;
         let exchange = async {
@@ -112,7 +113,7 @@ impl Endpoint {
             image_path(&reply, format)
         };
         tokio::pin!(exchange);
-        // Keep the TCP driver in this future so a cancelled clipboard job drops it.
+        // Keep the HTTP driver in this future so a cancelled clipboard job drops it.
         tokio::select! {
             biased;
             result = &mut exchange => result,

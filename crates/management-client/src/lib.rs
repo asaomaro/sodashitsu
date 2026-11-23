@@ -31,6 +31,8 @@ use tokio_tungstenite::{
     },
 };
 
+#[cfg(target_os = "linux")]
+pub mod local_tui;
 pub mod loopback;
 
 pub const PROTOCOL: &str = "soda.v1";

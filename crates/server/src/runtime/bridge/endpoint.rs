@@ -323,6 +323,11 @@ impl Located {
         if uid != self.root.uid || uid != file::current_uid().map_err(|_| Error::Unsupported)? {
             return Err(Error::Unauthorized);
         }
+        self.verify_current().await?;
+        Ok(stream)
+    }
+
+    pub(super) async fn verify_current(&self) -> Result<()> {
         // Keep the root/record check current after connect and before private Attach.
         let root = self.root.clone();
         let instance = self.record.instance();
@@ -347,8 +352,7 @@ impl Located {
             }
             Ok(())
         })
-        .await?;
-        Ok(stream)
+        .await
     }
 }
 

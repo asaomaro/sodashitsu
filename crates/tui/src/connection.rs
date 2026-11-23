@@ -17,10 +17,16 @@ use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use sodashitsu_domain::SessionDocument;
+#[cfg(target_os = "linux")]
+use sodashitsu_management_client::local_tui::LocalSocket;
 use sodashitsu_management_client::loopback::{self, Loopback, WebSocket as Socket};
 use sodashitsu_protocol::pane_invocation::{Target, parse_id};
 use std::{fmt, net::SocketAddr, time::Duration};
-use tokio::{net::TcpStream, time::timeout};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    time::timeout,
+};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
@@ -79,7 +85,14 @@ impl From<loopback::Error> for Error {
 }
 
 #[derive(Clone, Copy)]
-pub struct Endpoint(Loopback);
+pub struct Endpoint {
+    loopback: Loopback,
+    #[cfg(target_os = "linux")]
+    local: Option<LocalSocket>,
+}
+
+trait SocketIo: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> SocketIo for T {}
 
 #[derive(Clone, Copy)]
 struct Selection {
@@ -90,11 +103,65 @@ struct Selection {
 
 impl Endpoint {
     pub fn parse(value: &str) -> Result<Self, Error> {
-        Ok(Self(Loopback::parse(value)?))
+        Ok(Self {
+            loopback: Loopback::parse(value)?,
+            #[cfg(target_os = "linux")]
+            local: None,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn local(address: SocketAddr, socket: LocalSocket) -> Result<Self, Error> {
+        Ok(Self {
+            loopback: Loopback::parse(&format!("http://{address}"))?,
+            local: Some(socket),
+        })
     }
 
     pub fn address(&self) -> SocketAddr {
-        self.0.address()
+        self.loopback.address()
+    }
+
+    async fn open_socket(&self, session: &str) -> Result<Socket, Error> {
+        #[cfg(target_os = "linux")]
+        if let Some(local) = self.local {
+            return Ok(self.loopback.open_via(session, local.http()).await?);
+        }
+        Ok(self.loopback.open(session).await?)
+    }
+
+    async fn connect_http(&self) -> Result<Box<dyn SocketIo>, Error> {
+        #[cfg(target_os = "linux")]
+        if let Some(local) = self.local {
+            return Ok(Box::new(local.http().await?));
+        }
+        Ok(Box::new(
+            TcpStream::connect(self.address())
+                .await
+                .map_err(|_| Error::Transport)?,
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub async fn logout_local(&self, session: &str) -> Result<(), Error> {
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        loopback::validate_session(session)?;
+        let request = self
+            .request("/api/v1/logout", session)
+            .method(hyper::Method::POST)
+            .header(header::ORIGIN, format!("http://{}", self.address()))
+            .body(Empty::new())
+            .map_err(|_| Error::Protocol)?;
+        let response = timeout(Duration::from_secs(5), self.send(request))
+            .await
+            .map_err(|_| Error::Transport)??;
+        if matches!(response.status(), StatusCode::OK | StatusCode::UNAUTHORIZED) {
+            Ok(())
+        } else {
+            Err(Error::Protocol)
+        }
     }
 
     pub async fn connect(&self, pane: Uuid, session: &str) -> Result<Connection, Error> {
@@ -167,7 +234,7 @@ impl Endpoint {
         {
             return Err(Error::PaneUnavailable);
         }
-        let mut socket = self.0.open(session).await?;
+        let mut socket = self.open_socket(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
         if event.event != "welcome" {
@@ -272,10 +339,8 @@ impl Endpoint {
     }
 
     async fn send(&self, request: Request<Empty<Bytes>>) -> Result<Response<Incoming>, Error> {
-        let tcp = TcpStream::connect(self.address())
-            .await
-            .map_err(|_| Error::Transport)?;
-        let (mut sender, connection) = http1::handshake(TokioIo::new(tcp))
+        let socket = self.connect_http().await?;
+        let (mut sender, connection) = http1::handshake(TokioIo::new(socket))
             .await
             .map_err(|_| Error::Transport)?;
         tokio::spawn(async move {

@@ -192,6 +192,21 @@ pub struct StopReport {
     pub complete: bool,
 }
 pub struct Server;
+
+#[cfg(target_os = "linux")]
+pub async fn local_terminal_session(
+    state_dir: PathBuf,
+) -> Result<(sodashitsu_tui::connection::Endpoint, crate::auth::Secret)> {
+    if !state_dir.is_absolute() {
+        return Err(Error::InvalidConfig);
+    }
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        bridge::local_tui::attach(state_dir),
+    )
+    .await
+    .map_err(|_| Error::Unavailable)?
+}
 pub struct ServerHandle {
     address: SocketAddr,
     token: Option<Secret>,

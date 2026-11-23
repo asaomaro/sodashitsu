@@ -1,14 +1,18 @@
 //! Same-owner terminal access to the existing management router.
 use super::{
     super::{Error, Result, Shared, http, lifecycle::Status, transport},
-    endpoint::Published,
+    endpoint::{Located, Published},
 };
 use crate::auth::{Command, Reply, Secret};
+use sodashitsu_management_client::{local_tui::LocalSocket, loopback};
 use sodashitsu_protocol::local_tui::{
-    ACCEPTED, Bootstrap, Operation, REQUEST_BYTES, Request, Scope, socket_name,
+    ACCEPTED, BOOTSTRAP_HEADER_BYTES, Bootstrap, Operation, REQUEST_BYTES, Request, Scope,
+    socket_name,
 };
+use sodashitsu_tui::connection::Endpoint as TerminalEndpoint;
 use std::{
-    future::pending, net::SocketAddr, os::linux::net::SocketAddrExt, sync::Arc, time::Duration,
+    future::pending, net::SocketAddr, os::linux::net::SocketAddrExt, path::PathBuf, sync::Arc,
+    time::Duration,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -20,6 +24,44 @@ use uuid::Uuid;
 
 const CONNECTIONS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(5);
+
+pub(in crate::runtime) async fn attach(state_dir: PathBuf) -> Result<(TerminalEndpoint, Secret)> {
+    let located = Located::read(state_dir).await?;
+    let socket = LocalSocket::new(
+        Scope {
+            instance: located.record.instance(),
+            device: located.root.identity.device,
+            inode: located.root.identity.inode,
+        },
+        located.root.uid,
+    );
+    let mut stream = socket.begin_session().await.map_err(|error| match error {
+        loopback::Error::Unauthorized => Error::Unauthorized,
+        _ => Error::Unavailable,
+    })?;
+    located.verify_current().await?;
+    let mut header = [0; BOOTSTRAP_HEADER_BYTES];
+    stream
+        .read_exact(&mut header)
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    let len = Bootstrap::body_len(header).ok_or(Error::InvalidInput)?;
+    let mut bytes = header.to_vec();
+    bytes.resize(header.len() + len, 0);
+    stream
+        .read_exact(&mut bytes[header.len()..])
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    let grant = Bootstrap::decode(&bytes).ok_or(Error::InvalidInput)?;
+    let session = Secret::parse(grant.session).map_err(|_| Error::Unauthorized)?;
+    let endpoint =
+        TerminalEndpoint::local(grant.address, socket).map_err(|_| Error::InvalidState)?;
+    stream
+        .write_u8(ACCEPTED)
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    Ok((endpoint, session))
+}
 
 pub(in crate::runtime) struct Endpoint {
     listener: UnixListener,

@@ -3,8 +3,12 @@ use super::{MESSAGE_BYTES, PROTOCOL, accepted_upgrade, before_deadline};
 use http_body_util::Empty;
 use hyper::{Request, StatusCode, body::Bytes, client::conn::http1, header, upgrade::Upgraded};
 use hyper_util::rt::TokioIo;
-use std::{net::SocketAddr, time::Duration};
-use tokio::{net::TcpStream, time::Instant};
+use std::{future::Future, net::SocketAddr, time::Duration};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    time::Instant,
+};
 use tokio_tungstenite::{
     WebSocketStream,
     tungstenite::{
@@ -46,13 +50,39 @@ impl Loopback {
     }
 
     pub async fn open(self, session: &str) -> Result<WebSocket, Error> {
-        validate_session(session)?;
-        before_deadline(Instant::now() + CONNECT_TIME, self.upgrade(session))
-            .await
-            .ok_or(Error::Transport)?
+        self.open_via(session, async {
+            TcpStream::connect(self.0)
+                .await
+                .map_err(|_| Error::Transport)
+        })
+        .await
     }
 
-    async fn upgrade(self, session: &str) -> Result<WebSocket, Error> {
+    pub async fn open_via<S>(
+        self,
+        session: &str,
+        connecting: impl Future<Output = Result<S, Error>>,
+    ) -> Result<WebSocket, Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        validate_session(session)?;
+        before_deadline(
+            Instant::now() + CONNECT_TIME,
+            self.upgrade(session, connecting),
+        )
+        .await
+        .ok_or(Error::Transport)?
+    }
+
+    async fn upgrade<S>(
+        self,
+        session: &str,
+        connecting: impl Future<Output = Result<S, Error>>,
+    ) -> Result<WebSocket, Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
         let key = generate_key();
         let host = self.0.to_string();
         let request = Request::get("/api/v1/ws")
@@ -66,10 +96,8 @@ impl Loopback {
             .header(header::SEC_WEBSOCKET_KEY, &key)
             .body(Empty::<Bytes>::new())
             .map_err(|_| Error::Protocol)?;
-        let tcp = TcpStream::connect(self.0)
-            .await
-            .map_err(|_| Error::Transport)?;
-        let (mut sender, connection) = http1::handshake(TokioIo::new(tcp))
+        let stream = connecting.await?;
+        let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
             .await
             .map_err(|_| Error::Transport)?;
         let exchange =

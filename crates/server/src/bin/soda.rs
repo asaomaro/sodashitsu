@@ -12,7 +12,7 @@ use std::{
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve(Config),
     Reset(PathBuf),
@@ -226,22 +226,21 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
     };
     use std::io::IsTerminal;
 
+    enum Source {
+        Url(Endpoint, Secret),
+        Local(PathBuf),
+    }
+
     let (interactive, options) = match options {
         [flag, rest @ ..] if flag == "--input" => (true, rest),
         _ => (false, options),
     };
-    let (url, scope, id) = match options {
-        [url_flag, url, scope, id] if url_flag == "--url" => (url, scope, id),
-        [scope, id, url_flag, url] if url_flag == "--url" => (url, scope, id),
+    let source_flag = |flag: &OsString| flag == "--url" || flag == "--state-dir";
+    let (flag, address, scope, id) = match options {
+        [flag, address, scope, id] if source_flag(flag) => (flag, address, scope, id),
+        [scope, id, flag, address] if source_flag(flag) => (flag, address, scope, id),
         _ => {
             eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
-    let endpoint = match url.to_str().and_then(|url| Endpoint::parse(url).ok()) {
-        Some(endpoint) => endpoint,
-        None => {
-            eprintln!("{}", ConnectionError::Address);
             return ExitCode::from(2);
         }
     };
@@ -255,12 +254,30 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         eprintln!("a full {kind} UUID is required");
         return ExitCode::from(2);
     };
-    let Some(session) = std::env::var("SODA_SESSION")
-        .ok()
-        .and_then(|value| Secret::parse(&value).ok())
-    else {
-        eprintln!("a current SODA_SESSION is required");
-        return ExitCode::from(3);
+    let source = if flag == "--state-dir" {
+        let directory = PathBuf::from(address);
+        if !directory.is_absolute() {
+            eprintln!("an absolute state directory is required");
+            return ExitCode::from(2);
+        }
+        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+            eprintln!("{}", ViewError::NotTerminal);
+            return ExitCode::from(2);
+        }
+        Source::Local(directory)
+    } else {
+        let Some(endpoint) = address.to_str().and_then(|url| Endpoint::parse(url).ok()) else {
+            eprintln!("{}", ConnectionError::Address);
+            return ExitCode::from(2);
+        };
+        let Some(session) = std::env::var("SODA_SESSION")
+            .ok()
+            .and_then(|value| Secret::parse(&value).ok())
+        else {
+            eprintln!("a current SODA_SESSION is required");
+            return ExitCode::from(3);
+        };
+        Source::Url(endpoint, session)
     };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -269,12 +286,31 @@ fn terminal_viewer(options: &[OsString]) -> ExitCode {
         eprintln!("terminal viewer runtime unavailable");
         return ExitCode::from(1);
     };
+    let (endpoint, session, local) = match source {
+        Source::Url(endpoint, session) => (endpoint, session, false),
+        Source::Local(directory) => {
+            match runtime.block_on(sodashitsu_server::runtime::local_terminal_session(
+                directory,
+            )) {
+                Ok((endpoint, session)) => (endpoint, session, true),
+                Err(error) => {
+                    eprintln!("local terminal connection failed: {error}");
+                    return ExitCode::from(if error == Error::Unauthorized { 3 } else { 1 });
+                }
+            }
+        }
+    };
     match runtime.block_on(async {
-        if tab {
+        let outcome = if tab {
             view::run_tab(&endpoint, id, session.expose(), interactive).await
         } else {
             view::run(&endpoint, id, session.expose(), interactive).await
+        };
+        if local {
+            // A stopped daemon may already have closed the private endpoint.
+            let _ = endpoint.logout_local(session.expose()).await;
         }
+        outcome
     }) {
         Ok(reason) => {
             eprintln!("{reason}");

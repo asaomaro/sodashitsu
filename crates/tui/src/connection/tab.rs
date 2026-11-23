@@ -158,7 +158,7 @@ impl Endpoint {
     }
 
     async fn open_tab(&self, id: Uuid, session: &str) -> Result<TabConnection, Error> {
-        let mut socket = self.0.open(session).await?;
+        let mut socket = self.open_socket(session).await?;
         let welcome = read_text(&mut socket).await?;
         let event: Welcome<'_> = decode(welcome.as_bytes())?;
         if event.event != "welcome" {
