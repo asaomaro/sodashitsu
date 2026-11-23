@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from agent_read_cli_fixture import read as agent_read
 from native_ws import WebSocket
 import json
 import os
@@ -673,6 +674,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             assert a_usage['usage']['basis'] == 'transcript' and not a_usage['partial']
             assert a_usage['usage']['tokens']['total'] == 36
             assert a_usage['usage']['breakdown']['subagents']['total'] == 5
+            assert agent_read(SODACTL, url, cookie, 'usage', workspace_a, a, arun) == a_usage
             assert all(secret not in json.dumps(a_usage) for secret in
                        ('private prompt', 'fixture-private-id', 'a_legitimate', str(root)))
             hook(ws, b, brun, dirs[1], 'codex', codex_id, source='startup')
@@ -681,6 +683,7 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             assert b_usage['usage']['tokens']['total'] == 140
             assert b_usage['usage']['tokens']['input'] == 90
             assert b_usage['usage']['context'] == {'tokens': 25, 'window': 100}
+            assert agent_read(SODACTL, url, cookie, 'usage', workspace_b, b, brun) == b_usage
             (project_logs / 'empty_usage.jsonl').write_text(
                 json.dumps({'type': 'user', 'private': 'not counted'}) + '\n')
             hook(ws, a, arun, dirs[0], 'claude', 'empty_usage', source='clear')
@@ -734,6 +737,9 @@ def run(root, verify_reports, verify_children, verify_binding, verify_memory, ve
             children(workspace_a, a, arun)
             child_hook(ws, a, arun, dirs[0], parent, child, kind=kind)
             children(workspace_a, a, arun, [(child, kind)])
+            printed = agent_read(SODACTL, url, cookie, 'subagents', workspace_a, a, arun)
+            assert printed['run_id'] == arun and printed['count'] == 1
+            assert printed['agents'] == [{'agent_id': child, 'agent_type': kind}]
             hook(ws, a, arun, dirs[0], 'claude', parent, source='resume')
             children(workspace_a, a, arun, [(child, kind)])
             child_hook(ws, a, arun, dirs[0], parent, child)

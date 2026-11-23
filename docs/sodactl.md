@@ -1,5 +1,19 @@
 # sodactl
 
+## 現在の担当とペインの利用状況を読む
+
+通常ログインのセッションを環境変数 `SODA_SESSION` に設定して使います。ワークスペース、ペイン、現在の実行の完全なUUIDを指定してください。
+
+```sh
+sodactl agent get --url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$PANE_ID" --run "$RUN_ID"
+sodactl agent usage --url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$PANE_ID" --run "$RUN_ID"
+sodactl agent subagents --url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$PANE_ID" --run "$RUN_ID"
+```
+
+`get` は指定した実行の担当と観測時刻を返します。`usage` はLinuxサーバーが会話記録から確認できるペインごとの使用量、`subagents` は同じ実行から報告されたサブエージェントの件数と一覧を返します。HTTPSで専用の認証局を指定する場合は `--ca-file` に絶対パスを渡します。 [担当の観測](agent-observation.md) [利用量の数え方](agent-usage.md)
+
+成功は標準出力にJSONを1行返し、終了コードは0です。失敗は標準エラーにJSONを返します。対象の消失や実行交代、通信・応答の失敗は1、引数の誤りは2、サーバーの認証拒否は3です。実行交代はエラー名 `AgentRunChanged` で確認できます。
+
 ## ペインから質問する
 
 起動中のペインで `sodactl ask --timeout 30000 < ./question.json` を実行すると、ブラウザーに質問を表示し、標準出力に回答を返します。フォームには条件付きの質問、選択肢につける画像・音声・コード、回答前に読める成果物を指定できます。SSH接続先のファイルはそのペインの作業フォルダーを基準に読みます。 [フォームの例と結果の形式](pane-questions.md)

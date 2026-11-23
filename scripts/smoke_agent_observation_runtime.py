@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Actual private server/cookie/owned PTY/VT observation, never a real model CLI."""
 from pathlib import Path
+from agent_read_cli_fixture import read as agent_read
 from native_ws import WebSocket
 import json
 import os
@@ -14,8 +15,9 @@ import urllib.error
 import urllib.request
 import uuid
 
-assert len(sys.argv) == 2
+assert len(sys.argv) in (2, 3)
 binary = Path(sys.argv[1]).resolve()
+cli = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
 processes = []
 
 
@@ -137,6 +139,13 @@ try:
                 time.sleep(.26)
 
         first = native()  # Cookie only: no websocket/input grant for observation.
+        if cli:
+            time.sleep(.26)
+            printed = agent_read(cli, url, cookie, 'get', workspace, pane, run)
+            assert printed['agent'] == first['agent']
+            assert printed['run_id'] == run and printed['expires_at'] - printed['observed_at'] == 5000
+            assert agent_read(cli, url, cookie, 'get', workspace, pane, '0000', expected=2) == 'InputError'
+            assert 'pid' not in printed and str(root) not in json.dumps(printed)
         live = WebSocket(url, cookie.split('=', 1)[1])
         glyphs = '\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H'
         live.input(pane, run, glyphs.encode())
@@ -159,6 +168,8 @@ try:
         old_run = run
         request(f'/api/v1/panes/{pane}/start', method='POST')
         assert observe(409)['error']['code'] == 'agent_changed'
+        if cli:
+            assert agent_read(cli, url, cookie, 'get', workspace, pane, old_run, expected=1) == 'AgentRunChanged'
         status, _ = request(f'/api/v1/panes/{pane}/status')
         run = status['run_id']
         assert run != old_run
@@ -171,8 +182,13 @@ try:
         restored, _ = request('/api/v1/state')
         assert restored['snapshot']['workspaces'][0]['id'] == workspace
         assert observe(409)['error']['code'] == 'agent_changed'
+        if cli:
+            request('/api/v1/logout', method='POST')
+            assert agent_read(cli, url, cookie, 'get', workspace, pane, run, expected=3) == 'AuthenticationError'
         stop(process)
     print('native agent runtime smoke passed: actual cookie/owned PTY/VT, bounded private DTO, fixed errors, stop/restart and joined shutdown')
+    if cli:
+        print('ok sodactl agent get: actual Codex foreground, exact run, invalid selection and real revoked session', flush=True)
 finally:
     for process in processes:
         if process.poll() is None:
