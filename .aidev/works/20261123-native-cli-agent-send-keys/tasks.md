@@ -12,7 +12,7 @@
       対象 `crates/sodactl/src/{agent_keys,agent_read,graph_reads,main,pane_invocation}.rs` の既存実装に必要な範囲、利用者向け手順。[通常観測と管理CLI](research.md#a2-通常接続と現在の対象)。`cargo test --locked -p sodactl agent_keys`。
       依存: T1, T2
       AC: AC1, AC2, AC3
-- [ ] T4。固定の配布RustサーバーとCLIから隔離Linux実PTYへ送り、標準／アプリケーションモードの正確なバイト列、承認待ち、通常入力とフォーカス、完全・一意／曖昧な接頭辞、自己指定、後半の未知のキーの無入力、資格の失効と結果・終了コードを確認する。送信試行前の切断と、試行後の応答喪失を別に観測する。部分書込みで受け取った実PTYの先頭バイト、部分・結果不明の標準出力が空で再送がないことも確認する。同じ実行ファイルが通常管理と呼出し元ソケットの経路を区別すること、物理資格または事前検証を外すと該当試験が落ちることを確認する。
+- [x] T4。固定の配布RustサーバーとCLIから隔離Linux実PTYへ送り、標準／アプリケーションモードの正確なバイト列、承認待ち、通常入力とフォーカス、完全・一意／曖昧な接頭辞、自己指定、後半の未知のキーの無入力、資格の失効と結果・終了コードを確認する。送信試行前の切断と、試行後の応答喪失を別に観測する。部分書込みで受け取った実PTYの先頭バイト、部分・結果不明の標準出力が空で再送がないことも確認する。同じ実行ファイルが通常管理と呼出し元ソケットの経路を区別すること、物理資格または事前検証を外すと該当試験が落ちることを確認する。
       対象 `scripts/{smoke_cli_agent_keys.py,smoke}` の配布CLI隔離実機試験。 [固定版の実PTY](research.md#a1-固定cliとキーの規則)。別作業ツリーの固定コミットから `cargo build --locked --release -p sodashitsu-server --bin soda -p sodactl --bin sodactl` で配布ファイルを生成し、`python3 scripts/smoke_cli_agent_keys.py /absolute/path/to/soda /absolute/path/to/sodactl` を外部作業ツリーの `aidev smoke` で行う。差分全体を独立最終レビューする。
       依存: T2, T3
       AC: AC1, AC2, AC3
