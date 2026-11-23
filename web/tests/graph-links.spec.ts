@@ -759,9 +759,11 @@ const graphHistoryRegion = (page: Page) => panel(page).getByRole('region', { nam
 const watches = (wire: ReturnType<typeof frames>) => wire.sent.filter(frame => frame.method === 'graph_history_watch');
 const unwatches = (wire: ReturnType<typeof frames>) => wire.sent.filter(frame => frame.method === 'graph_history_unwatch');
 
-async function graphSubscription(wire: ReturnType<typeof frames>, index: number): Promise<string> {
+async function graphSubscription(
+  wire: ReturnType<typeof frames>, index: number, method = 'graph_history_watch',
+): Promise<string> {
   const id = () => {
-    const request = watches(wire)[index];
+    const request = wire.sent.filter(frame => frame.method === method)[index];
     const reply = request && wire.received.find(frame => frame.id === request.id);
     return (reply?.result as { subscription_id?: string } | undefined)?.subscription_id;
   };
@@ -1008,4 +1010,83 @@ test('refreshes an open history after concurrent results and fences an old reply
   expect(reads()).toHaveLength(4);
   await history.getByRole('button', { name: '履歴を閉じる', exact: true }).click();
   await closeGraph(page);
+});
+
+test('shows one actual graph limit notice in each current view with and without the graph open', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const terminals = await codexGraphTerminals(soda.directory);
+  const wire = frames(page);
+  await login(page, soda);
+  await create(page, soda, terminals.from);
+  const from = await paneId(page);
+  const created = await page.request.post(soda.url + '/api/v1/workspaces', {
+    data: { cwd: soda.project, shell: terminals.to },
+  });
+  expect(created.status()).toBe(201);
+  const to = (await created.json()).pane_id as string;
+  await open(page);
+  await add(page);
+  await panel(page).getByRole('combobox', { name: '元の端末', exact: true }).selectOption(from);
+  await panel(page).getByRole('combobox', { name: '先の端末', exact: true }).selectOption(to);
+  await panel(page).getByLabel('出力を受け渡す', { exact: true }).uncheck();
+  await prompt(page).fill('graph limit toast');
+  await limit(page).fill('1');
+  await save(page);
+  const link = await row(page, 'トリガ').getAttribute('data-graph-link');
+  expect(link).toEqual(expect.any(String));
+  await closeGraph(page);
+  await input(page).click();
+  await expect(input(page)).toBeFocused();
+
+  const context = await browser.newContext();
+  try {
+    const other = await context.newPage();
+    const otherWire = frames(other);
+    await login(other, soda);
+    await opener(other).click();
+    const otherRefresh = graph(other).getByRole('button', { name: '更新', exact: true });
+    await expect(otherRefresh).toBeFocused();
+    const [firstId, secondId] = await Promise.all([
+      graphSubscription(wire, 0, 'graph_limit_watch'),
+      graphSubscription(otherWire, 0, 'graph_limit_watch'),
+    ]);
+    expect(firstId).not.toBe(secondId);
+
+    await page.waitForTimeout(3200);
+    await writeFile(terminals.phase, 'working');
+    await page.waitForTimeout(1200);
+    await writeFile(terminals.phase, 'idle');
+    const toast = (view: Page) => view.locator('[data-graph-limit-notice]');
+    const region = (view: Page) => view.locator('[data-graph-limit-notices]');
+    const caption = '連携の線（' + link!.slice(0, 8) + '）が上限の 1 回に達したので止めました。';
+    await Promise.all([expect(toast(page)).toHaveText(caption), expect(toast(other)).toHaveText(caption)]);
+    await expect(toast(page)).toHaveAttribute('data-graph-limit-notice', link!);
+    await expect(toast(other)).toHaveAttribute('data-graph-limit-notice', link!);
+    await expect(region(page)).toHaveAttribute('role', 'status');
+    await expect(graph(other).locator('[data-graph-limit-notices]')).toHaveAttribute('aria-live', 'polite');
+    await expect(graph(page)).toHaveCount(0);
+    await expect(input(page)).toBeFocused();
+    await expect(otherRefresh).toBeFocused();
+    await expect.poll(async () => (await readFile(terminals.recorded)).toString('hex'))
+      .toBe(Buffer.from('\x1b[200~graph limit toast\x1b[201~\r').toString('hex'));
+    for (const [stream, subscription] of [[wire, firstId], [otherWire, secondId]] as const) {
+      expect(stream.received.filter(frame => frame.event === 'graph_limit_reached')).toEqual([
+        { event: 'graph_limit_reached', subscription_id: subscription, link_id: link, limit: 1 },
+      ]);
+    }
+
+    await other.waitForTimeout(1500);
+    await closeGraph(other);
+    await expect(toast(other)).toHaveText(caption);
+    await expect(graph(other)).toHaveCount(0);
+    await opener(other).click();
+    await expect(graph(other).locator('[data-graph-limit-notice]')).toHaveText(caption);
+    await expect(otherRefresh).toBeFocused();
+    await other.waitForTimeout(2550);
+    await expect(toast(other)).toHaveCount(0, { timeout: 850 });
+    await expect(otherRefresh).toBeFocused();
+    await expect(toast(page)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

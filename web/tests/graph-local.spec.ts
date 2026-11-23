@@ -18,6 +18,9 @@ test('local graph opens by keyboard and selects exact same-name stopped and runn
   await openButton(page).focus();
   await page.keyboard.press('Enter');
   await expect(refresh(page)).toBeFocused();
+  const announcements = graph(page).locator('[data-graph-limit-notices]');
+  await expect(announcements).toHaveAttribute('aria-live', 'polite');
+  await expect(announcements).not.toHaveAttribute('role', 'status');
   await expect(graph(page).getByRole('status')).toHaveText('ペインがありません。');
   await page.keyboard.press('Escape');
   await expect(openButton(page)).toBeFocused();

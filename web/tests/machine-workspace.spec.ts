@@ -1,5 +1,6 @@
 import { test, expect, type WebSocketRoute } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -70,7 +71,7 @@ test('the served Vue workspace sends terminal input through the selected machine
       expect(response.ok).toBe(true);
       expect(Buffer.from(await response.arrayBuffer()).equals(expected)).toBe(true);
     }
-    const sockets: { path: string; physical: string | null; input: Buffer[] }[] = [];
+    const sockets: { path: string; physical: string | null; input: Buffer[]; limitMethods: string[] }[] = [];
     await page.addInitScript(() => {
       const delay: DelayState = {
         hold: false, digestCount: 0, digestFinished: false, delayedSockets: [],
@@ -106,15 +107,35 @@ test('the served Vue workspace sends terminal input through the selected machine
     });
     let localWire: WebSocketRoute | undefined;
     let connections = 0, machineSubscriptions = 0;
+    let releaseMachineRetry: (() => void) | undefined;
+    const limitRegistrations = new Map<WebSocketRoute, string>();
     await page.routeWebSocket('**/api/v1/ws', route => {
       localWire = route;
       connections++;
       const server = route.connectToServer();
+      let limitRequest: number | undefined;
       route.onMessage(message => {
         const packet = JSON.parse(String(message));
-        if (packet.method === 'machines_subscribe' && ++machineSubscriptions === 1) {
-          route.send(JSON.stringify({ id: packet.id, error: { code: 'busy' } }));
-        } else server.send(message);
+        if (packet.method === 'graph_limit_watch') limitRequest = packet.id;
+        if (packet.method === 'machines_subscribe') {
+          machineSubscriptions++;
+          if (machineSubscriptions === 1) {
+            route.send(JSON.stringify({ id: packet.id, error: { code: 'busy' } }));
+            return;
+          }
+          if (machineSubscriptions === 2) {
+            releaseMachineRetry = () => server.send(message);
+            return;
+          }
+        }
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const packet = JSON.parse(String(message));
+        if (limitRequest !== undefined && packet.id === limitRequest && typeof packet.result?.subscription_id === 'string') {
+          limitRegistrations.set(route, packet.result.subscription_id);
+        }
+        route.send(message);
       });
     });
     const requests: { path: string; connection: string | undefined }[] = [];
@@ -125,12 +146,13 @@ test('the served Vue workspace sends terminal input through the selected machine
     page.on('websocket', websocket => {
       const url = new URL(websocket.url());
       const match = url.pathname.match(/^(\/api\/v1\/machine-channels\/[a-f0-9-]+\/ws)\/([a-f0-9-]{36})$/);
-      const entry = { path: match?.[1] ?? url.pathname, physical: match?.[2] ?? null, input: [] as Buffer[] };
+      const entry = { path: match?.[1] ?? url.pathname, physical: match?.[2] ?? null, input: [] as Buffer[], limitMethods: [] as string[] };
       sockets.push(entry);
       websocket.on('framesent', frame => {
         try {
           const value = JSON.parse(String(frame.payload));
           if (value.method === 'pane_input') entry.input.push(Buffer.from(value.params.data_base64, 'base64url'));
+          if (typeof value.method === 'string' && value.method.startsWith('graph_limit_')) entry.limitMethods.push(value.method);
         } catch { /* all assertions use validated application frames */ }
       });
     });
@@ -148,6 +170,8 @@ test('the served Vue workspace sends terminal input through the selected machine
     await pickerOpener.press('Space');
     await expect(machines).toBeFocused();
     await expect(picker.getByText('接続先の一覧を取得できませんでした。')).toBeVisible();
+    await expect.poll(() => typeof releaseMachineRetry).toBe('function');
+    releaseMachineRetry!();
     await expect(machines.getByRole('option', { name: 'private native B' })).toBeEnabled();
     expect(machineSubscriptions).toBe(2);
     expect(connections).toBe(1);
@@ -217,6 +241,8 @@ test('the served Vue workspace sends terminal input through the selected machine
     await expect(page.locator('.workspace-group button').filter({ hasText: ready.pane.slice(0, 8) })).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('.connection')).toHaveText('接続済み');
 
+    await expect.poll(() => localWire && limitRegistrations.get(localWire)).toEqual(expect.any(String));
+    const formerWire = localWire!, formerLimit = limitRegistrations.get(formerWire)!;
     await chooseB();
     await picker.getByRole('button', { name: '未保存を破棄して切り替える' }).press('Enter');
     await expect(page.locator('[data-machine-picker]')).toHaveText(/private native B/);
@@ -234,6 +260,17 @@ test('the served Vue workspace sends terminal input through the selected machine
     expect(scoped).toHaveLength(1);
     expect(scoped[0]!.physical).toMatch(/^[a-f0-9-]{36}$/);
     expect(Buffer.concat(scoped[0]!.input).toString()).toContain('REMOTE_%s');
+    expect(scoped[0]!.limitMethods).toEqual([]);
+    await expect.poll(() => localWire !== formerWire && localWire && limitRegistrations.get(localWire)).toEqual(expect.any(String));
+    const monitor = localWire!, currentLimit = limitRegistrations.get(monitor)!;
+    expect(currentLimit).not.toBe(formerLimit);
+    const currentLine = randomUUID(), oldLine = randomUUID();
+    monitor.send(JSON.stringify({ event: 'graph_limit_reached', subscription_id: formerLimit, link_id: oldLine, limit: 10 }));
+    monitor.send(JSON.stringify({ event: 'graph_limit_reached', subscription_id: currentLimit, link_id: currentLine, limit: 1 }));
+    const toast = page.locator('[data-graph-limit-notice]');
+    await expect(toast).toHaveAttribute('data-graph-limit-notice', currentLine);
+    await expect(toast).toHaveText('連携の線（' + currentLine.slice(0, 8) + '）が上限の 1 回に達したので止めました。');
+    await expect(terminal).toBeFocused();
     const prefix = scoped[0]!.path.slice(0, -3);
     const mark = requests.length;
     await page.getByRole('button', { name: 'ファイル', exact: true }).click();

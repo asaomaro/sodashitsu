@@ -8,7 +8,7 @@
       対象 `web/src/App.vue`、 `web/src/graph-limit-notice.ts`、 `web/src/components/{WorkspaceSession,LocalGraph,GraphLimitNotices}.vue`、 `web/tests/graph-limit-notice.test.ts`。 [固定TypeScriptの表示](research.md#a1-固定typescriptの通知)。 `pnpm --dir web exec vitest run tests/graph-limit-notice.test.ts` と `pnpm --dir web typecheck`。
       依存: T1
       AC: AC1, AC2, AC3
-- [ ] T3。固定の実バイナリと組込みVueで、二つのChromiumで、片方は通常画面でグラフを閉じ、片方はモーダルのグラフを開く。実PTYが同じ配送の本文とEnterを受け、両画面に同じ線と上限1回が一件ずつ表示されることを確かめる。グラフ開閉の読み上げ先、元の消灯、フォーカス、既存の入力を確認する。実OpenSSHの表示でも通常監視から現在の通知を受け取り、別機器WSに購読を送らず、旧表示を抑止することを確認する。
-      対象 `web/tests/{graph-links,graph-local,machine-workspace}.spec.ts` と再生成した `web/dist/assets/app.{css,js}`。 [実画面の入口](research.md#a3-実画面の試験入口)。 `pnpm --dir web build`、`pnpm --dir web test`、`SODA_SERVER_BIN=/absolute/path/to/soda pnpm --dir web exec playwright test tests/graph-links.spec.ts tests/graph-local.spec.ts tests/machine-workspace.spec.ts` と外部作業ツリーの `aidev smoke`。graph-localは従来のグラフ開閉とフォーカスを再確認する。期限切れで通常接続が途切れる変更と、旧接続の消去が新しい表示に届く変更を試験で検出する。
+- [x] T3。固定の実バイナリと組込みVueで、二つのChromiumで、片方は通常画面でグラフを閉じ、片方はモーダルのグラフを開く。実PTYが同じ配送の本文とEnterを受け、両画面に同じ線と上限1回が一件ずつ表示されることを確かめる。グラフ開閉の読み上げ先、元の消灯、フォーカス、既存の入力を確認する。実OpenSSHの表示でも通常監視から現在の通知を受け取り、別機器WSに購読を送らず、旧表示を抑止することを確認する。
+      対象 `web/tests/{graph-links,graph-local,machine-workspace}.spec.ts` 、空の通知と既存状態の読み上げを区別する `web/src/components/GraphLimitNotices.vue` の修正、再生成した `web/dist/assets/app.{css,js}`。 [実画面の入口](research.md#a3-実画面の試験入口)。 `pnpm --dir web build`、`pnpm --dir web test`、`SODA_SERVER_BIN=/absolute/path/to/soda pnpm --dir web exec playwright test tests/graph-links.spec.ts tests/graph-local.spec.ts` と `SODA_SERVER_BIN=/absolute/path/to/soda pnpm --dir web exec playwright test --config playwright.machine.config.ts tests/machine-workspace.spec.ts` と外部作業ツリーの `aidev smoke`。graph-localは従来のグラフ開閉とフォーカスを再確認する。期限切れで通常接続が途切れる変更と、旧接続の消去が新しい表示に届く変更を試験で検出する。
       依存: T1, T2
       AC: AC1, AC2, AC3

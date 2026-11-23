@@ -1959,6 +1959,7 @@ it('keeps ordinary input and reads alive while an optional graph limit registrat
     else if (failure === 'invalid receipt') socket.reply(watches[0]!.id, { subscription_id: R, extra: true });
     else {
       await vi.advanceTimersByTimeAsync(5001);
+      expect(f.c.phase).toBe('ready');
       socket.reply(watches[0]!.id, { subscription_id: R });
     }
     socket.frame(limitReached(R));

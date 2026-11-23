@@ -5,7 +5,7 @@ defineProps<{ rows: readonly GraphLimitNoticeRow[] }>();
 </script>
 
 <template>
-  <div class="graph-limit-notices" data-graph-limit-notices role="status" aria-live="polite">
+  <div class="graph-limit-notices" data-graph-limit-notices :role="rows.length ? 'status' : undefined" aria-live="polite">
     <p v-for="row in rows" :key="row.id" :data-graph-limit-notice="row.link" :title="row.link">
       連携の線（{{ row.link.slice(0, 8) }}）が上限の {{ row.limit }} 回に達したので止めました。
     </p>
