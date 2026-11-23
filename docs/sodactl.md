@@ -14,6 +14,23 @@ sodactl agent subagents --url "$SODA_URL" --workspace "$WORKSPACE_ID" --pane "$P
 
 成功は標準出力にJSONを1行返し、終了コードは0です。失敗は標準エラーにJSONを返します。対象の消失や実行交代、通信・応答の失敗は1、引数の誤りは2、サーバーの認証拒否は3です。実行交代はエラー名 `AgentRunChanged` で確認できます。
 
+## ローカルグラフと配送履歴を読む
+
+通常ログインのセッションを環境変数 `SODA_SESSION` に設定します。専用の認証局を使うHTTPSでは、`--ca-file` に絶対パスを渡せます。
+
+```sh
+sodactl graph show --url "$SODA_URL"
+sodactl graph show --json --url "$SODA_URL"
+sodactl graph history "$LINE_ID" --limit 10 --json --url "$SODA_URL"
+sodactl graph history --url "$SODA_URL"
+```
+
+`show` は設定の改訂、全体の停止状態、ワークスペース・タブ・ペイン、線の向きと規則を表示します。同じ接続で先に線の設定を取得し、次に現在の構成を取得します。後から取得した構成に両方の端末がある線を表示し、停止中の端末も含めます。JSONは `revision`、`paused`、`workspaces`、`links` を返します。
+
+`history` は新しい順に配送結果を表示します。時刻 `at_ms` はUTCのUnixミリ秒です。線は完全UUIDか4文字以上の一意な先頭部分で指定します。省略時は現在のローカルグラフ全体の履歴を読みます。指定した完全UUIDに履歴がなければ空の結果が返ります。各線の最新50件が保持されます。`--limit` は1〜6400件で、既定は6400件です。返信のバイト上限に達すると取得件数が少なくなることがあります。表では本文を80文字以内で表示し、JSONの `runs` にはサーバーが返した本文のプレビューを含めます。
+
+成功は終了0です。失敗時の標準出力は空で、標準エラーにJSONを返します。通信、不正応答、先頭部分が一致しない `GraphLinkNotFound`、複数に一致する `GraphLinkAmbiguous` は終了1、引数や資格情報の形式不正は終了2、認証拒否は終了3です。
+
 ## ペインから質問する
 
 起動中のペインで `sodactl ask --timeout 30000 < ./question.json` を実行すると、ブラウザーに質問を表示し、標準出力に回答を返します。フォームには条件付きの質問、選択肢につける画像・音声・コード、回答前に読める成果物を指定できます。SSH接続先のファイルはそのペインの作業フォルダーを基準に読みます。 [フォームの例と結果の形式](pane-questions.md)
