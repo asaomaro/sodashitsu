@@ -188,6 +188,55 @@ pub(super) mod linux {
         ))
     }
 
+    pub(crate) fn call_approval_reply(
+        approval: sodashitsu_protocol::pane_invocation::approval_reply::Request,
+    ) -> Result<sodashitsu_protocol::pane_invocation::approval_reply::Outcome, Failure> {
+        use crate::{approval_reply::failure, client};
+        use sodashitsu_protocol::pane_invocation::{Failure as Rejection, approval_reply::Outcome};
+
+        let (address, mut request) = scope().ok_or_else(client::unauthorized)?;
+        request.operation = Operation::ApprovalReply(approval);
+        let mut started = false;
+        let executor = runtime().map_err(|reason| failure("InputNotSent", &reason.message))?;
+        let result = executor.block_on(exchange_bytes(
+            &address,
+            &request,
+            nix::unistd::geteuid().as_raw(),
+            TokioInstant::now() + DEADLINE,
+            LINE_BYTES,
+            Some(&mut started),
+        ));
+        let unknown = || {
+            failure(
+                "OutcomeUnknown",
+                "the approval result could not be confirmed",
+            )
+        };
+        let line = result.map_err(|reason| {
+            if started {
+                unknown()
+            } else {
+                failure("InputNotSent", &reason.message)
+            }
+        })?;
+        if let Some(outcome) = Outcome::parse(&line, approval) {
+            return Ok(outcome);
+        }
+        match Reply::parse(&line) {
+            Some(Reply::Rejected(Rejection::Unauthorized)) => Err(client::unauthorized()),
+            Some(Reply::Rejected(Rejection::OutcomeUnknown)) | None => Err(unknown()),
+            Some(Reply::Rejected(reason)) => Err(match reason {
+                Rejection::Busy => failure("ApprovalBusy", "an approval reply is being prepared"),
+                Rejection::NotFound | Rejection::Conflict | Rejection::StalePane => failure(
+                    "ApprovalUnavailable",
+                    "the approval is no longer available here",
+                ),
+                _ => failure("ApprovalRejected", reason.code()),
+            }),
+            _ => Err(unknown()),
+        }
+    }
+
     pub(crate) fn call_preview(
         address: &tokio::net::unix::SocketAddr,
         request: &Request,

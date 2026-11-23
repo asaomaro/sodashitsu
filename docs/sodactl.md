@@ -26,6 +26,17 @@ sodactl agent send-keys "$PANE_ID" y enter --url "$SODA_URL"
 
 全バイトを書き込めた場合に限り、標準出力へ `{"ok":true,"pane_id":"…"}` を返して終了0になります。失敗時は標準エラーのJSONを確認してください。引数は終了2、認証拒否は終了3、その他は終了1です。`InputNotSent` は送信前、`InputUnwritten` はサーバーでの書込み前、`PartialInput` は一部の書込み、`OutcomeUnknown` は結果を確認できなかった場合です。
 
+## 監督役として承認待ちに返答する
+
+連携グラフで「返答まで任せる」を選んだ線の監督役が、Linux端末へ届いた案内のIDを使います。案内が完全に届いてから60秒間、現在の同じ承認待ちに一度だけ返答できます。CodexとClaudeの現在の選択画面で確定と取消を確認できるときに、案内へ応答方法を表示します。
+
+```sh
+sodactl agent reply-approval "$REQUEST_ID" approve
+sodactl agent reply-approval "$REQUEST_ID" cancel
+```
+
+案内を受け取ったペインで、どちらか一方を実行してください。実際に一バイト書き込めた場合は、終了0で `{"ok":true,"request_id":"…","decision":"approve"}` を返します。引数は終了2、ペイン資格の拒否は終了3、その他は終了1です。`ApprovalUnavailable` は案内が失効したか、現在のペインから利用できない場合です。`InputNotSent`、`InputUnwritten`、`OutcomeUnknown` は送信前、書込み前、結果を照合できなかった場合を区別します。結果が不明なら元のペインで状態を確認してください。
+
 ## ローカルグラフと配送履歴を読む
 
 通常ログインのセッションを環境変数 `SODA_SESSION` に設定します。専用の認証局を使うHTTPSでは、`--ca-file` に絶対パスを渡せます。

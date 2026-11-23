@@ -452,6 +452,7 @@ onBeforeUnmount(() => { live = false; });
         </template>
         <template v-if="draft.kind === 'approval'">
           <label>監督役に任せること <select v-model="draft.approval.mode"><option value="notify">知らせるだけ</option><option value="delegate">返答まで任せる</option></select></label>
+          <p v-if="draft.approval.mode === 'delegate'">監督役が、配下の現在の承認待ちを確定または取り消します。</p>
           <label>出力行数 <input v-model.number="draft.approval.output_lines" type="number" min="1" :max="graphLinkLimits.lines" step="1"></label>
         </template>
       </fieldset>

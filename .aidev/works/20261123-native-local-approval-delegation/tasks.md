@@ -12,7 +12,7 @@
       対象 `crates/protocol/src/pane_invocation.rs`、`crates/server/src/runtime/{pane_invocation.rs,pane_invocation/approval_reply.rs,panes.rs,panes/hub.rs,panes/owner.rs,panes/graph_delivery/authority.rs,panes/approval_reply.rs,agents/resources.rs,agents/binding.rs,ws/graph/tests/approval_reply_tests.rs}`、出力世代に関する `crates/pty/src/linux/{mod.rs,io.rs}`、既存の実PTY・pane socket試験。 `cargo test --locked -p sodashitsu-server --lib approval_reply`、`cargo test --locked -p sodashitsu-pty --features process --lib output_stamp`。 [物理入口と照合](architecture.md#応答経路と物理確認)
       依存: T1, T2
       AC: AC2, AC3
-- [ ] T4。配布CLIの `sodactl agent reply-approval REQUEST approve|cancel` に既存の有界ペインソケット送受信と一回の結果・終了コードを結線する。配布Vueの既存設定で選択の意味を表示し、既存の通知・履歴・線の表示を使う。利用手順にコマンドと有効時間、結果の追跡を記載する。CLIの公開入口は独立点検対象。
+- [x] T4。配布CLIの `sodactl agent reply-approval REQUEST approve|cancel` に既存の有界ペインソケット送受信と一回の結果・終了コードを結線する。配布Vueの既存設定で選択の意味を表示し、既存の通知・履歴・線の表示を使う。利用手順にコマンドと有効時間、結果の追跡を記載する。CLIの公開入口は独立点検対象。
       対象 `crates/sodactl/src/{main.rs,pane_invocation.rs,approval_reply.rs}`、`docs/sodactl.md`、`web/src/components/GraphLinksPanel.vue` と配布ファイル。 `cargo test --locked -p sodactl approval_reply`、`pnpm --dir web build` と関連Vitest。 [CLIと設定](design.md#受領後と返答)
       依存: T3
       AC: AC1, AC2, AC3
