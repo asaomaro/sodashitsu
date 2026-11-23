@@ -1,7 +1,9 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use gtk::{gio, glib, prelude::*};
-    use sodashitsu_desktop_assistant::notices::{self, OpenCheck, OpenRequest, Row, Update, View};
+    use sodashitsu_desktop_assistant::notices::{
+        self, Action, OpenCheck, OpenRequest, Row, Update, View,
+    };
     use sodashitsu_desktop_assistant::preferences::Store;
     use sodashitsu_management_client::loopback::{Loopback, validate_session};
     use sodashitsu_protocol::{notifications::live::Selection, pane_invocation::parse_id};
@@ -167,7 +169,7 @@ mod linux {
 
     struct Launcher {
         endpoint: Loopback,
-        actions: mpsc::Sender<OpenRequest>,
+        actions: mpsc::Sender<Action>,
         updates: watch::Receiver<Update>,
         feedback: gtk::Label,
         pending: Cell<bool>,
@@ -197,7 +199,7 @@ mod linux {
                 row,
                 reply,
             };
-            if self.actions.try_send(request).is_err() {
+            if self.actions.try_send(Action::Open(request)).is_err() {
                 self.feedback.set_label(CHECK_FAILED);
                 return;
             }
@@ -279,7 +281,7 @@ mod linux {
     fn window(
         mut updates: watch::Receiver<Update>,
         endpoint: Loopback,
-        actions: mpsc::Sender<OpenRequest>,
+        actions: mpsc::Sender<Action>,
     ) -> gtk::Window {
         let window = gtk::Window::builder()
             .title("操舵室の待機通知")

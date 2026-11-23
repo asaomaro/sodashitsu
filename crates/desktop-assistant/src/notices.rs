@@ -9,7 +9,7 @@ use sodashitsu_management_client::{
 use sodashitsu_protocol::{
     json as wire,
     notifications::{
-        self, LIMITS, Open, Snapshot as Decisions, Status, Target,
+        self, Decision, LIMITS, Open, Snapshot as Decisions, Status, Target,
         live::{self, Selection, Snapshot},
     },
     pane_invocation::parse_id,
@@ -42,11 +42,22 @@ pub enum View {
     AuthorizationRequired,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecisionState {
+    Ready,
+    Saving,
+    Failed,
+    Unconfirmed,
+    Blocked,
+}
+
 /// A disconnected display replaces the previous rows before another watch starts.
 #[derive(Clone)]
 pub struct Update {
     pub view: View,
     pub selection: Option<Selection>,
+    pub decision_state: DecisionState,
+    pub decision_epoch: u32,
     cleared: Option<Arc<Notify>>,
 }
 
@@ -73,6 +84,8 @@ impl From<View> for Update {
         Self {
             view,
             selection: None,
+            decision_state: DecisionState::Ready,
+            decision_epoch: 0,
             cleared: None,
         }
     }
@@ -83,6 +96,16 @@ pub struct Row {
     pub pane_id: Uuid,
     pub run_id: Uuid,
     pub notice_id: Uuid,
+}
+
+impl Row {
+    fn target(self, selection: Selection) -> Target {
+        Target {
+            workspace_id: selection.workspace_id,
+            pane_id: self.pane_id,
+            run_id: self.run_id,
+        }
+    }
 }
 
 impl From<live::LiveNotice> for Row {
@@ -108,12 +131,24 @@ pub struct OpenRequest {
     pub reply: oneshot::Sender<OpenCheck>,
 }
 
+pub struct DecisionRequest {
+    pub selection: Selection,
+    pub row: Row,
+    pub status: Status,
+    pub epoch: u32,
+}
+
+pub enum Action {
+    Open(OpenRequest),
+    Decide(DecisionRequest),
+}
+
 pub async fn follow(
     endpoint: Loopback,
     session: &str,
     workspace_id: Uuid,
     updates: watch::Sender<Update>,
-    mut actions: Option<mpsc::Receiver<OpenRequest>>,
+    mut actions: Option<mpsc::Receiver<Action>>,
     stop: oneshot::Receiver<()>,
 ) {
     tokio::select! {
@@ -146,16 +181,24 @@ async fn watch_connection(
     session: &str,
     workspace_id: Uuid,
     updates: &watch::Sender<Update>,
-    actions: &mut Option<mpsc::Receiver<OpenRequest>>,
+    actions: &mut Option<mpsc::Receiver<Action>>,
 ) {
     let mut delay = FIRST_RETRY;
+    let mut write_unconfirmed = false;
     loop {
         updates.send_replace(Update::connecting());
         let connection = open(endpoint, session, workspace_id).await;
         let error = match connection {
             Ok((mut socket, snapshot)) => {
                 delay = FIRST_RETRY;
-                receive(&mut socket, snapshot, updates, actions).await
+                receive(
+                    &mut socket,
+                    snapshot,
+                    updates,
+                    actions,
+                    &mut write_unconfirmed,
+                )
+                .await
             }
             Err(error) => error,
         };
@@ -167,6 +210,12 @@ async fn watch_connection(
         updates.send_replace(Update {
             view: View::Disconnected,
             selection: None,
+            decision_state: if write_unconfirmed {
+                DecisionState::Blocked
+            } else {
+                DecisionState::Ready
+            },
+            decision_epoch: 0,
             cleared: Some(Arc::clone(&cleared)),
         });
         // Keep the clearing update visible to even a temporarily stalled GUI.
@@ -240,7 +289,22 @@ struct Confirmation {
     owned: bool,
 }
 
-async fn next_open(actions: &mut Option<mpsc::Receiver<OpenRequest>>) -> Option<OpenRequest> {
+struct Mutation {
+    id: u32,
+    decision: Decision,
+    after: u64,
+    warn_at: Option<Instant>,
+    revision: Option<u64>,
+}
+
+impl Mutation {
+    fn applied(&self, feed: &Feed) -> bool {
+        self.revision
+            .is_some_and(|revision| feed.decision_revision() >= revision)
+    }
+}
+
+async fn next_action(actions: &mut Option<mpsc::Receiver<Action>>) -> Option<Action> {
     match actions {
         Some(receiver) => receiver.recv().await,
         None => pending().await,
@@ -258,15 +322,25 @@ async fn receive(
     socket: &mut WebSocket,
     mut feed: Feed,
     updates: &watch::Sender<Update>,
-    actions: &mut Option<mpsc::Receiver<OpenRequest>>,
+    actions: &mut Option<mpsc::Receiver<Action>>,
+    write_unconfirmed: &mut bool,
 ) -> Error {
-    updates.send_replace(feed.update());
+    let mut decision_state = if *write_unconfirmed {
+        DecisionState::Blocked
+    } else {
+        DecisionState::Ready
+    };
+    let mut decision_epoch = 0;
+    let publish =
+        |feed: &Feed, mode: DecisionState, epoch| updates.send_replace(feed.update(mode, epoch));
+    publish(&feed, decision_state, decision_epoch);
     let mut ticker = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut ping = 0u64;
     let mut waiting = false;
     let mut issued = DECISIONS_ID;
     let mut confirmation: Option<Confirmation> = None;
+    let mut mutation: Option<Mutation> = None;
     loop {
         tokio::select! {
             biased;
@@ -285,26 +359,66 @@ async fn receive(
                     let _ = pending.request.reply.send(OpenCheck::Unavailable);
                 }
             }
+            _ = wait_until(mutation.as_ref().and_then(|pending| pending.warn_at)) => {
+                if let Some(pending) = &mut mutation {
+                    pending.warn_at = None;
+                    decision_state = DecisionState::Unconfirmed;
+                    publish(&feed, decision_state, decision_epoch);
+                }
+            }
             frame = socket.next() => match frame {
                 Some(Ok(Message::Text(text))) => {
                     match packet(&text) {
-                        Ok(Packet::OpenReply(id, reply)) => {
+                        Ok(Packet::ActionReply(id, reply)) => {
                             if id > issued { return Error::Protocol; }
                             if confirmation.as_ref().is_some_and(|pending| pending.id == id) {
                                 let pending = confirmation.take().expect("matching confirmation");
                                 let result = if !pending.owned || Instant::now() >= pending.deadline {
                                     OpenCheck::Stale
-                                } else { match reply {
-                                    OpenReply::Notice(id) if id == Some(pending.request.row.notice_id) => OpenCheck::Current,
-                                    OpenReply::Notice(_) => OpenCheck::Stale,
-                                    OpenReply::Unavailable => OpenCheck::Unavailable,
+                                } else { match reply.map(open_notice) {
+                                    Ok(Ok(id)) if id == Some(pending.request.row.notice_id) => OpenCheck::Current,
+                                    Ok(Ok(_)) | Err(ActionFailure::Stale) => OpenCheck::Stale,
+                                    Ok(Err(error)) => return error,
+                                    Err(_) => OpenCheck::Unavailable,
                                 }};
                                 let _ = pending.request.reply.send(result);
+                            } else if let Some(pending) = mutation.as_mut().filter(|pending| pending.id == id && pending.revision.is_none()) {
+                                match reply {
+                                    Ok(result) => {
+                                        if let Ok(revision) = pending.decision.receipt_revision(result)
+                                            && revision > pending.after
+                                        {
+                                            pending.revision = Some(revision);
+                                            *write_unconfirmed = false;
+                                            if pending.applied(&feed) {
+                                                mutation = None;
+                                                decision_state = DecisionState::Ready;
+                                            }
+                                        } else {
+                                            pending.warn_at = None;
+                                            decision_state = DecisionState::Unconfirmed;
+                                        }
+                                    }
+                                    Err(ActionFailure::Stale | ActionFailure::Rejected) => {
+                                        *write_unconfirmed = false;
+                                        mutation = None;
+                                        decision_state = DecisionState::Failed;
+                                    }
+                                    Err(ActionFailure::Uncertain) => {
+                                        pending.warn_at = None;
+                                        decision_state = DecisionState::Unconfirmed;
+                                    }
+                                }
+                                publish(&feed, decision_state, decision_epoch);
                             }
                         }
                         other => match other.and_then(|packet| feed.apply(packet)) {
                             Ok(true) => {
-                                let fresh = feed.update();
+                                if mutation.as_ref().is_some_and(|pending| pending.applied(&feed)) {
+                                    mutation = None;
+                                    decision_state = DecisionState::Ready;
+                                }
+                                let fresh = feed.update(decision_state, decision_epoch);
                                 if let Some(pending) = &mut confirmation {
                                     pending.owned &= fresh.owns(pending.request.selection, pending.request.row);
                                 }
@@ -328,27 +442,48 @@ async fn receive(
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return Error::Transport,
                 Some(Ok(_)) => return Error::Protocol,
             },
-            action = next_open(actions) => {
-                let Some(request) = action else { *actions = None; continue; };
-                if !updates.borrow().owns(request.selection, request.row) {
-                    let _ = request.reply.send(OpenCheck::Stale);
-                    continue;
-                }
-                if confirmation.is_some() {
-                    let _ = request.reply.send(OpenCheck::Unavailable);
-                    continue;
-                }
+            action = next_action(actions) => {
+                let Some(action) = action else { *actions = None; continue; };
                 let Some(id) = issued.checked_add(1) else { return Error::Protocol; };
-                issued = id;
-                let target = Target { workspace_id: request.selection.workspace_id,
-                    pane_id: request.row.pane_id, run_id: request.row.run_id };
-                let open = Open { target, notice_id: request.row.notice_id };
-                let outgoing = json!({"id":id,"method":notifications::CONFIRM_OPEN,"params":open});
                 let deadline = Instant::now() + CONFIRM_TIME;
+                let outgoing = match action {
+                    Action::Open(request) => {
+                        if !updates.borrow().owns(request.selection, request.row) {
+                            let _ = request.reply.send(OpenCheck::Stale);
+                            continue;
+                        }
+                        if confirmation.is_some() || mutation.is_some() {
+                            let _ = request.reply.send(OpenCheck::Unavailable);
+                            continue;
+                        }
+                        let open = Open { target: request.row.target(request.selection), notice_id: request.row.notice_id };
+                        confirmation = Some(Confirmation { id, request, deadline, owned: true });
+                        json!({"id":id,"method":notifications::CONFIRM_OPEN,"params":open})
+                    }
+                    Action::Decide(request) => {
+                        if request.epoch != decision_epoch || *write_unconfirmed || confirmation.is_some() || mutation.is_some() {
+                            continue;
+                        }
+                        if !updates.borrow().owns(request.selection, request.row) {
+                            decision_state = DecisionState::Failed;
+                            publish(&feed, decision_state, decision_epoch);
+                            continue;
+                        }
+                        let decision = Decision { target: request.row.target(request.selection),
+                            notice_id: request.row.notice_id, status: request.status };
+                        mutation = Some(Mutation { id, decision, after: feed.decision_revision(),
+                            warn_at: Some(deadline), revision: None });
+                        *write_unconfirmed = true;
+                        decision_state = DecisionState::Saving;
+                        decision_epoch = id;
+                        publish(&feed, decision_state, decision_epoch);
+                        json!({"id":id,"method":"notification_update","params":decision})
+                    }
+                };
+                issued = id;
                 if let Err(error) = send(socket, Message::Text(outgoing.to_string().into())).await {
                     return error;
                 }
-                confirmation = Some(Confirmation { id, request, deadline, owned: true });
             }
         }
     }
@@ -371,6 +506,10 @@ impl Feed {
 
     fn ready(&self) -> bool {
         self.live.is_some() && self.decisions.is_some()
+    }
+
+    fn decision_revision(&self) -> u64 {
+        self.decisions.as_ref().map_or(0, Decisions::revision)
     }
 
     fn apply(&mut self, packet: Packet) -> Result<bool, Error> {
@@ -408,7 +547,7 @@ impl Feed {
                 }
                 self.decisions = Some(snapshot);
             }
-            Packet::OpenReply(_, _) => return Err(Error::Protocol),
+            Packet::ActionReply(_, _) => return Err(Error::Protocol),
             Packet::Other => return Ok(false),
         }
         Ok(self.ready())
@@ -421,10 +560,12 @@ impl Feed {
         }
     }
 
-    fn update(&self) -> Update {
+    fn update(&self, decision_state: DecisionState, decision_epoch: u32) -> Update {
         Update {
             view: self.view(),
             selection: Some(self.selection),
+            decision_state,
+            decision_epoch,
             cleared: None,
         }
     }
@@ -449,13 +590,35 @@ enum Packet {
     DecisionsReply(Decisions),
     LiveChanged(Snapshot),
     DecisionsChanged(Decisions),
-    OpenReply(u32, OpenReply),
+    ActionReply(u32, Result<Value, ActionFailure>),
     Other,
 }
 
-enum OpenReply {
-    Notice(Option<Uuid>),
-    Unavailable,
+enum ActionFailure {
+    Stale,
+    Rejected,
+    Uncertain,
+}
+
+fn open_notice(value: Value) -> Result<Option<Uuid>, Error> {
+    let notice = value
+        .as_object()
+        .filter(|entry| entry.len() == 1)
+        .and_then(|entry| entry.get("notice"))
+        .ok_or(Error::Protocol)?;
+    if notice.is_null() {
+        return Ok(None);
+    }
+    notice
+        .as_object()
+        .filter(|fields| {
+            fields.len() == 2 && fields.get("kind").and_then(Value::as_str) == Some("waiting")
+        })
+        .and_then(|fields| fields.get("notice_id"))
+        .and_then(Value::as_str)
+        .and_then(parse_id)
+        .map(Some)
+        .ok_or(Error::Protocol)
 }
 
 fn packet(text: &str) -> Result<Packet, Error> {
@@ -498,30 +661,7 @@ fn packet(text: &str) -> Result<Packet, Error> {
     }
     if let Some(result) = reply.remove("result") {
         if id > DECISIONS_ID {
-            let notice = result
-                .as_object()
-                .filter(|entry| entry.len() == 1)
-                .and_then(|entry| entry.get("notice"))
-                .ok_or(Error::Protocol)?;
-            let matched = if notice.is_null() {
-                None
-            } else {
-                let notice = notice
-                    .as_object()
-                    .filter(|fields| {
-                        fields.len() == 2
-                            && fields.get("kind").and_then(Value::as_str) == Some("waiting")
-                    })
-                    .ok_or(Error::Protocol)?;
-                Some(
-                    notice
-                        .get("notice_id")
-                        .and_then(Value::as_str)
-                        .and_then(parse_id)
-                        .ok_or(Error::Protocol)?,
-                )
-            };
-            return Ok(Packet::OpenReply(id, OpenReply::Notice(matched)));
+            return Ok(Packet::ActionReply(id, Ok(result)));
         }
         return if id == LIVE_ID {
             Snapshot::parse(result, false)
@@ -533,18 +673,24 @@ fn packet(text: &str) -> Result<Packet, Error> {
                 .map_err(|_| Error::Protocol)
         };
     }
-    let code = reply.get("error").and_then(|err| err["code"].as_str());
+    let code = reply
+        .get("error")
+        .and_then(Value::as_object)
+        .filter(|fields| fields.len() == 1)
+        .and_then(|fields| fields.get("code"))
+        .and_then(Value::as_str);
     if code == Some("authentication_required") {
         return Err(Error::Unauthorized);
     }
     if id > DECISIONS_ID
         && let Some(code) = code
     {
-        let result = match code {
-            "notification_changed" | "notification_not_found" => OpenReply::Notice(None),
-            _ => OpenReply::Unavailable,
+        let failure = match code {
+            "notification_changed" | "notification_not_found" => ActionFailure::Stale,
+            "capacity" | "invalid_request" | "persistence_failed" => ActionFailure::Rejected,
+            _ => ActionFailure::Uncertain,
         };
-        return Ok(Packet::OpenReply(id, result));
+        return Ok(Packet::ActionReply(id, Err(failure)));
     }
     Err(Error::Protocol)
 }
@@ -671,18 +817,18 @@ mod tests {
     }
 
     async fn request_open(
-        actions: &mpsc::Sender<OpenRequest>,
+        actions: &mpsc::Sender<Action>,
         selection: Selection,
         row: Row,
     ) -> oneshot::Receiver<OpenCheck> {
         let (reply, outcome) = oneshot::channel();
         assert!(
             actions
-                .send(OpenRequest {
+                .send(Action::Open(OpenRequest {
                     selection,
                     row,
                     reply
-                })
+                }))
                 .await
                 .is_ok()
         );
@@ -701,6 +847,196 @@ mod tests {
             })
         );
         frame["id"].as_u64().unwrap()
+    }
+
+    async fn shared_peer(
+        listener: &TcpListener,
+        display: &mut watch::Receiver<Update>,
+        shared: &Decisions,
+    ) -> (Peer, Selection, LiveNotice) {
+        let (mut socket, selection) = peer(listener).await;
+        let live = snapshot(selection, 1, 10);
+        let notice = live.notices()[0];
+        server_send(&mut socket, json!({"id":LIVE_ID,"result":live.state()})).await;
+        shared_reply(&mut socket, shared).await;
+        display
+            .wait_for(|item| item.selection == Some(selection))
+            .await
+            .unwrap();
+        (socket, selection, notice)
+    }
+
+    async fn choose(
+        actions: &mpsc::Sender<Action>,
+        selection: Selection,
+        notice: LiveNotice,
+        status: Status,
+        epoch: u32,
+    ) {
+        assert!(
+            actions
+                .send(Action::Decide(DecisionRequest {
+                    selection,
+                    row: Row::from(notice),
+                    status,
+                    epoch
+                }))
+                .await
+                .is_ok()
+        );
+    }
+
+    async fn decision_frame(
+        socket: &mut Peer,
+        notice: LiveNotice,
+        status: Status,
+    ) -> (u32, Decision) {
+        let text = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        let frame: Value = serde_json::from_str(&text).unwrap();
+        let decision = Decision {
+            target: notice.target,
+            notice_id: notice.notice.notice_id,
+            status,
+        };
+        assert_eq!(frame["method"], "notification_update");
+        assert_eq!(frame["params"], json!(decision));
+        (frame["id"].as_u64().unwrap().try_into().unwrap(), decision)
+    }
+
+    #[tokio::test]
+    async fn a_desktop_mutation_requires_receipt_and_publication_and_retires_old_clicks() {
+        timeout(Duration::from_secs(5), async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint =
+                Loopback::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let (updates, mut display) = watch::channel(Update::connecting());
+            let (actions, requests) = mpsc::channel(1);
+            let (stop, cancelled) = oneshot::channel();
+            let worker = tokio::spawn(follow(
+                endpoint,
+                SESSION,
+                WORKSPACE,
+                updates,
+                Some(requests),
+                cancelled,
+            ));
+            let empty = Decisions::default();
+            let (mut socket, selection, notice) =
+                shared_peer(&listener, &mut display, &empty).await;
+
+            choose(&actions, selection, notice, Status::Deferred, 0).await;
+            let (first, defer) = decision_frame(&mut socket, notice, Status::Deferred).await;
+            let (deferred, record) = empty.updated(defer, notice.notice, 500).unwrap();
+            server_send(&mut socket, deferred.event(500)).await;
+            inspection_fence(&mut socket).await;
+            assert_eq!(display.borrow().decision_state, DecisionState::Saving);
+            assert_eq!(display.borrow().decision_epoch, first);
+            choose(&actions, selection, notice, Status::Resolved, first).await;
+            assert!(
+                timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err()
+            );
+            server_send(
+                &mut socket,
+                json!({"id":first,"result":deferred.receipt(record)}),
+            )
+            .await;
+            display
+                .wait_for(|value| value.decision_state == DecisionState::Ready)
+                .await
+                .unwrap();
+
+            choose(&actions, selection, notice, Status::Deferred, 0).await;
+            assert!(
+                timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err()
+            );
+            choose(&actions, selection, notice, Status::Resolved, first).await;
+            let (second, resolve) = decision_frame(&mut socket, notice, Status::Resolved).await;
+            let (resolved, record) = deferred.updated(resolve, notice.notice, 500).unwrap();
+            server_send(
+                &mut socket,
+                json!({"id":second,"result":resolved.receipt(record)}),
+            )
+            .await;
+            inspection_fence(&mut socket).await;
+            assert_eq!(display.borrow().decision_state, DecisionState::Saving);
+            server_send(&mut socket, resolved.event(500)).await;
+            display
+                .wait_for(|value| value.decision_state == DecisionState::Ready)
+                .await
+                .unwrap();
+            assert!(!display.borrow().owns(selection, Row::from(notice)));
+
+            stop.send(()).unwrap();
+            worker.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_lost_desktop_receipt_blocks_writes_after_resubscribe_but_keeps_open_available() {
+        timeout(Duration::from_secs(12), async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint =
+                Loopback::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let (updates, mut display) = watch::channel(Update::connecting());
+            let (actions, requests) = mpsc::channel(1);
+            let (stop, cancelled) = oneshot::channel();
+            let worker = tokio::spawn(follow(
+                endpoint,
+                SESSION,
+                WORKSPACE,
+                updates,
+                Some(requests),
+                cancelled,
+            ));
+            let empty = Decisions::default();
+            let (mut socket, selection, notice) =
+                shared_peer(&listener, &mut display, &empty).await;
+            choose(&actions, selection, notice, Status::Deferred, 0).await;
+            let (id, defer) = decision_frame(&mut socket, notice, Status::Deferred).await;
+            let (published, _) = empty.updated(defer, notice.notice, 500).unwrap();
+            server_send(&mut socket, published.event(500)).await;
+            display
+                .wait_for(|value| value.decision_state == DecisionState::Unconfirmed)
+                .await
+                .unwrap();
+            choose(&actions, selection, notice, Status::Resolved, id).await;
+            assert!(
+                timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err()
+            );
+            socket.close(None).await.unwrap();
+            observe(&mut display, View::Disconnected).await;
+
+            let (mut socket, replacement, latest) =
+                shared_peer(&listener, &mut display, &published).await;
+            assert_ne!(replacement, selection);
+            assert_eq!(display.borrow().decision_state, DecisionState::Blocked);
+            choose(&actions, replacement, latest, Status::Resolved, 0).await;
+            assert!(
+                timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err()
+            );
+            let open = request_open(&actions, replacement, Row::from(latest)).await;
+            let id = confirm_frame(&mut socket, latest).await;
+            server_send(
+                &mut socket,
+                json!({"id":id,"result":{"notice":latest.notice}}),
+            )
+            .await;
+            assert_eq!(open.await.unwrap(), OpenCheck::Current);
+            stop.send(()).unwrap();
+            worker.await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
