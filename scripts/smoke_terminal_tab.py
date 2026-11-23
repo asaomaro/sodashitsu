@@ -11,7 +11,7 @@ import time
 from native_ws import WebSocket
 import smoke_machine_ssh as fixture
 from smoke_terminal_cycle import edit, stop
-from smoke_terminal_input import create_pane, restored
+from smoke_terminal_input import create_pane, restored, start_probe
 from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_viewer import OPEN, QUERY, login, outer, query_session, resize, screen, suspended_output, wait_for_panel
 
@@ -76,12 +76,16 @@ def make_tab(root, url, cookie, control, program, count):
 
 
 @contextmanager
-def viewer(soda, tap, tab, targets, projects, cookie, pid_path, dimensions=DIMENSIONS):
+def viewer(soda, tap, tab, targets, projects, cookie, pid_path, dimensions=DIMENSIONS, *, interactive=False):
     first = len(tap.commands)
     socket_count = len(tap.sockets)
-    with outer(soda, tap.url, tab, cookie, pid_path, selector="--tab", dimensions=dimensions) as (terminal, attrs):
-        baseline = terminal.until(QUERY)
-        os.write(terminal.fd, b"\x1b[?25;2$y\x1b[?1049;2$y")
+    with outer(soda, tap.url, tab, cookie, pid_path, selector="--tab",
+               dimensions=dimensions, interactive=interactive) as (terminal, attrs):
+        if interactive:
+            baseline = start_probe(terminal)
+        else:
+            baseline = terminal.until(QUERY)
+            os.write(terminal.fd, b"\x1b[?25;2$y\x1b[?1049;2$y")
         terminal.until(OPEN, baseline)
         for pane in targets:
             terminal.until(projects[pane].name.upper().encode(), baseline)
@@ -99,18 +103,22 @@ def viewer(soda, tap, tab, targets, projects, cookie, pid_path, dimensions=DIMEN
         yield terminal, attrs, baseline, first
 
 
-def positions(trace, dimensions, tab, targets, projects, changed=None):
+def positions(trace, dimensions, tab, targets, projects, changed=None, *, interactive=False):
     observed = screen(trace, dimensions)
     assert observed["active"] == "alternate"
     lines = observed["lines"]
-    assert tab[:8] in lines[0] and "/ view" in lines[0]
+    assert tab[:8] in lines[0]
+    if interactive:
+        assert lines[0].startswith("input ")
+    else:
+        assert "/ view" in lines[0]
     points = set()
     for pane in targets:
         name = changed[pane] if changed and pane in changed else projects[pane].name.upper()
         found = [(column, row) for row, line in enumerate(lines) if (column := line.find(name)) >= 0]
         assert len(found) == 1, (name, lines)
         column, row = found[0]
-        assert row >= 2 and lines[row - 1][column:].startswith(pane[:8]), (pane, name, found, lines)
+        assert row >= 2 and lines[row - 1][column:].removeprefix("> ").startswith(pane[:8]), (pane, name, found, lines)
         points.add((column, row))
     assert len(points) == len(targets)
     return points

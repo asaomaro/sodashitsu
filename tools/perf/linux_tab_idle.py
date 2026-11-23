@@ -52,7 +52,7 @@ def check_geometry(url, cookie, setup, targets, projects, settings):
 
 
 @contextmanager
-def observed_tab(binary, count, settings):
+def observed_tab(binary, count, settings, *, paired=False):
     fixture.binary = str(binary)
     with tempfile.TemporaryDirectory(prefix="soda-rust-idle-") as directory, ExitStack() as stack:
         root = Path(directory)
@@ -63,18 +63,19 @@ def observed_tab(binary, count, settings):
         server, url, token = stack.enter_context(fixture.server(root / "state", env, root))
         cookie = login(url, token)
         setup = WebSocket(url, query_session(cookie))
-        try:
-            tab, targets, projects = make_tab(root, url, cookie, setup, script, count)
-            check_geometry(url, cookie, setup, targets, projects, settings)
-        finally:
+        stack.callback(setup.socket.close)
+        tab, targets, projects = make_tab(root, url, cookie, setup, script, count)
+        check_geometry(url, cookie, setup, targets, projects, settings)
+        if not paired:
             setup.socket.close()
+        expected_sizes = [(project / "sizes").read_bytes() for project in projects.values()]
         tap = stack.enter_context(reconnect_tap(url))
         tap.idle_timeout = 45
         pid_path = root / "viewer.pid"
         dimensions = settings["columns"], settings["rows"]
         with viewer(str(binary), tap, tab, targets, projects, login(url, token),
-                    pid_path, dimensions=dimensions) as (terminal, attrs, baseline, start):
-            positions(terminal.data, dimensions, tab, targets, projects)
+                    pid_path, dimensions=dimensions, interactive=paired) as (terminal, attrs, baseline, start):
+            positions(terminal.data, dimensions, tab, targets, projects, interactive=paired)
             assert len(tap.sockets) == 1
             roles = {"server": server.pid, "tui": int(pid_path.read_text())}
             assert roles["server"] != roles["tui"]
@@ -83,8 +84,15 @@ def observed_tab(binary, count, settings):
             yield roles
             assert len(tap.sockets) == 1
             assert not any(event["method"] in ("pane_input", "pane_resize") for event in tap.commands[start:])
+            if paired:
+                assert setup.request(61, "ping")["result"] == {"pong": True}
+                assert [(project / "sizes").read_bytes() for project in projects.values()] == expected_sizes
+                assert all((project / "received").stat().st_size == 0 for project in projects.values())
+                for pane, run in targets.items():
+                    status, _, result = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=cookie)
+                    assert status == 200 and result["status"] == "running" and result["run_id"] == run
             os.write(terminal.fd, b"\x02q")
-            restored(terminal, baseline, attrs, 0, owned=False)
+            restored(terminal, baseline, attrs, 0, owned=paired)
 
 
 def utc_now():

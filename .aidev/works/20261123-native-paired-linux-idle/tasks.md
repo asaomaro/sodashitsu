@@ -1,6 +1,6 @@
 # タスク · 同条件でLinuxのSodashitsuのアイドル資源を比較する
 
-- [ ] T1 · Rustの測定アダプターで操作用TUIと補助接続を使う。
+- [x] T1 · Rustの測定アダプターで操作用TUIと補助接続を使う。
       対象: `tools/perf/linux_tab_idle.py`、既存のTTY試験の起動部。
       依存: なし
       AC: AC1, AC3
