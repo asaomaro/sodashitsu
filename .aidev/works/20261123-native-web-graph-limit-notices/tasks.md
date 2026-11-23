@@ -1,6 +1,6 @@
 # タスク · Vueの現在の画面に回数上限を表示する
 
-- [ ] T1。厳格な通知の解析、通常Clientの選択式購読、世代・接続と登録ID、期限切れ・不正・欠落の処理を作る。上限を提供しないRustサーバーは通常の利用不可を返す。監視Clientのreadyが先のケースと有効化が先のケースを分け、各物理接続への初回要求が一度であることを確かめる。通常の入力・構成取得、登録中の期限切れ、旧応答と旧通常ソケット、別機器の要求なし、有効な通知、形・サイズ・件数の拒否を確かめる。独立点検対象。
+- [x] T1。厳格な通知の解析、通常Clientの選択式購読、世代・接続と登録ID、期限切れ・不正・欠落の処理を作る。上限を提供しないRustサーバーは通常の利用不可を返す。監視Clientのreadyが先のケースと有効化が先のケースを分け、各物理接続への初回要求が一度であることを確かめる。通常の入力・構成取得、登録中の期限切れ、旧応答と旧通常ソケット、別機器の要求なし、有効な通知、形・サイズ・件数の拒否を確かめる。独立点検対象。
       対象 `web/src/{graph-limit-notice,client}.ts`、 `web/tests/client.test.ts`、 `crates/server/src/runtime/ws.rs`。 [既存のClientとwire](research.md#a2-現在の通常管理接続と資格)。 `pnpm --dir web exec vitest run tests/client.test.ts`、 `pnpm --dir web typecheck`、 `cargo check --locked -p sodashitsu-server --lib`。
       依存: なし
       AC: AC1, AC2, AC3

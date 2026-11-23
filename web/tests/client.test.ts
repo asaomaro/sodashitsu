@@ -1834,3 +1834,144 @@ it('never writes a malformed upload path or submits a file from a remote Client'
   expect(() => remote.c.inputDroppedFile(P, dropped())).toThrow(new OperationError('not_running'));
   expect(remote.fetches.some(x=>x.path.endsWith(fileURL))).toBe(false);
 });
+
+function limitReached(subscription: string, link = P, limit = 1) {
+  return { event: 'graph_limit_reached', subscription_id: subscription, link_id: link, limit };
+}
+
+function holdLimitWatch(socket: FakeSocket): Sent[] {
+  const requests: Sent[] = [], original = socket.handler;
+  socket.handler = command => {
+    if (command.method === 'graph_limit_watch') requests.push(command);
+    else original(command);
+  };
+  return requests;
+}
+
+it('registers limits exactly once in either readiness order on the already open ordinary socket', async () => {
+  for (const early of [true, false]) {
+    const f = fixture();
+    const notice = f.hooks.graphLimit = vi.fn();
+    if (early) {
+      f.c.enableGraphLimitNotices();
+      expect(f.sockets).toHaveLength(0);
+      await f.c.start();
+    } else {
+      await f.ready();
+    }
+    const socket = f.sockets[0]!, watches = holdLimitWatch(socket);
+    if (early) socket.frame({ event: 'welcome', connection_id: C });
+    f.c.enableGraphLimitNotices();
+    await tick();
+    expect(watches).toHaveLength(1);
+    expect(watches[0]!.params).toBeUndefined();
+    f.c.enableGraphLimitNotices();
+    socket.frame(limitReached(R));
+    await tick();
+    expect(watches).toHaveLength(1);
+    expect(notice).not.toHaveBeenCalled();
+    socket.reply(watches[0]!.id, { subscription_id: R });
+    socket.frame(limitReached(R));
+    await tick();
+    expect(notice).toHaveBeenCalledExactlyOnceWith(C, { link: P, limit: 1 });
+    expect(f.sockets).toHaveLength(1);
+  }
+
+  const remote = fixture(true);
+  remote.hooks.graphLimit = vi.fn();
+  remote.c.enableGraphLimitNotices();
+  await remote.ready();
+  remote.c.enableGraphLimitNotices();
+  await tick();
+  expect(remote.sockets[0]!.sent.some(row => row.method.startsWith('graph_limit_'))).toBe(false);
+});
+
+it('only adopts valid notices for the current registration and physical socket', async () => {
+  const f = fixture();
+  const notice = f.hooks.graphLimit = vi.fn();
+  const retired = f.hooks.graphLimitRetired = vi.fn();
+  await f.selected();
+  const first = f.sockets[0]!, watches = holdLimitWatch(first);
+  f.c.enableGraphLimitNotices();
+  await tick();
+  first.reply(watches[0]!.id, { subscription_id: R });
+  first.frame(limitReached(T));
+  first.frame({ ...limitReached(R), extra: true });
+  first.frame(limitReached(R, 'invalid'));
+  first.frame(limitReached(R, P, 101));
+  first.frame(limitReached(R, P, 0));
+  first.onmessage?.(new MessageEvent('message', {
+    data: JSON.stringify(limitReached(R)).padEnd(513, ' '),
+  }));
+  await tick();
+  expect(notice).not.toHaveBeenCalled();
+  await f.c.refreshState();
+  f.c.input(P, Uint8Array.of(65));
+  await tick();
+  expect(first.sent.find(row => row.method === 'pane_input')?.params?.data_base64).toBe('QQ');
+
+  first.frame(limitReached(R));
+  first.frame({ event: 'graph_limit_gap', subscription_id: T });
+  first.frame({ event: 'graph_limit_gap', subscription_id: R });
+  first.frame(limitReached(R));
+  first.frame({ event: 'graph_limit_gap', subscription_id: R });
+  await tick();
+  expect(notice).toHaveBeenCalledExactlyOnceWith(C, { link: P, limit: 1 });
+  expect(watches).toHaveLength(2);
+  first.reply(watches[1]!.id, { subscription_id: T });
+  first.frame(limitReached(R));
+  first.frame(limitReached(T, P, 100));
+  await tick();
+  expect(notice.mock.calls).toEqual([[C, { link: P, limit: 1 }], [C, { link: P, limit: 100 }]]);
+
+  await f.c.start();
+  const second = f.sockets[1]!, fresh = holdLimitWatch(second);
+  second.frame({ event: 'welcome', connection_id: W });
+  first.frame(limitReached(T));
+  await tick();
+  expect(retired).toHaveBeenCalledExactlyOnceWith(C);
+  expect(fresh).toHaveLength(1);
+  second.reply(fresh[0]!.id, { subscription_id: R });
+  second.frame(limitReached(T));
+  second.frame(limitReached(R, P, 2));
+  await tick();
+  expect(notice.mock.calls).toEqual([
+    [C, { link: P, limit: 1 }], [C, { link: P, limit: 100 }], [W, { link: P, limit: 2 }],
+  ]);
+  expect(f.c.phase).toBe('ready');
+});
+
+it('keeps ordinary input and reads alive while an optional graph limit registration expires or is unavailable', async () => {
+  vi.useFakeTimers();
+  for (const failure of ['deadline', 'unavailable', 'invalid receipt']) {
+    const f = fixture();
+    const notice = f.hooks.graphLimit = vi.fn();
+    await f.selected();
+    const socket = f.sockets[0]!, watches = holdLimitWatch(socket);
+    f.c.enableGraphLimitNotices();
+    await tick();
+    expect(watches).toHaveLength(1);
+    await f.c.refreshState();
+    f.c.input(P, Uint8Array.of(66));
+    await tick();
+    expect(socket.sent.find(row => row.method === 'pane_input')?.params?.data_base64).toBe('Qg');
+    if (failure === 'unavailable') socket.frame({ id: watches[0]!.id, error: { code: 'unavailable' } });
+    else if (failure === 'invalid receipt') socket.reply(watches[0]!.id, { subscription_id: R, extra: true });
+    else {
+      await vi.advanceTimersByTimeAsync(5001);
+      socket.reply(watches[0]!.id, { subscription_id: R });
+    }
+    socket.frame(limitReached(R));
+    await tick();
+    f.c.enableGraphLimitNotices();
+    await f.c.refreshState();
+    f.c.input(P, Uint8Array.of(67));
+    await tick();
+    expect(socket.sent.filter(row => row.method === 'pane_input').at(-1)?.params?.data_base64).toBe('Qw');
+    expect(f.c.phase).toBe('ready');
+    expect(socket.closed).toBe(false);
+    expect(f.sockets).toHaveLength(1);
+    expect(watches).toHaveLength(1);
+    expect(notice).not.toHaveBeenCalled();
+  }
+});

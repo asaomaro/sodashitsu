@@ -42,6 +42,7 @@ import {
 import { localGraph, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
 import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
+import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -86,6 +87,8 @@ export interface Hooks {
   status: (pane: UUID, status: PaneStatus | null) => void;
   render: (snapshot: Snapshot) => Promise<boolean>;
   notice: (code: string) => void;
+  graphLimit?: (connection: UUID, notice: GraphLimitNotice) => void;
+  graphLimitRetired?: (connection: UUID) => void;
   questionsChanged?: () => void;
   summarySourceChanged?: (subscription: UUID) => void;
   notifications?: (packet: NotificationPacket) => void;
@@ -108,6 +111,11 @@ interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
+}
+interface GraphLimitWatch {
+  readonly epoch: number;
+  readonly connection: UUID;
+  subscription: UUID | null;
 }
 interface GraphWatch {
   epoch: number;
@@ -208,6 +216,8 @@ export class Client {
   private controls: Promise<unknown> = Promise.resolve();
   private graphLinkRequests: Promise<void> = Promise.resolve();
   private graphLinkRequestCount = 0;
+  private graphLimitEnabled = false;
+  private graphLimitWatch: GraphLimitWatch | undefined;
   private graphWatch: GraphWatch | undefined;
   private graphWatchQueue: Promise<void> = Promise.resolve();
   private inputs: InputJob[] = [];
@@ -257,10 +267,13 @@ export class Client {
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.welcomeTimer) clearTimeout(this.welcomeTimer);
     this.heartbeat = null; this.welcomeTimer = null;
-    const socket = this.socket; this.socket = null; this.connection = null;
+    const socket = this.socket, connection = this.connection;
+    this.socket = null; this.connection = null;
     if (socket) { socket.onmessage = null; socket.onclose = null; socket.onerror = null; socket.close(); }
     for (const value of this.pending.values()) { clearTimeout(value.timer); value.reject(new OperationError(code)); }
     this.pending.clear(); this.expiredRequests.clear(); this.controls = Promise.resolve(); this.controlCount = 0;
+    this.graphLimitWatch = undefined;
+    if (this.graphLimitEnabled && connection !== null) this.hooks.graphLimitRetired?.(connection);
     this.graphWatch = undefined;
     this.graphWatchQueue = Promise.resolve();
     for (const [pane, entry] of this.entries) this.release(pane, entry);
@@ -438,6 +451,11 @@ export class Client {
   }
   private async receive(raw: string, epoch: number, wireBytes: number): Promise<void> {
     const parsed = parseJSON(raw);
+    const graphLimit = graphLimitPacket(parsed, wireBytes);
+    if (graphLimit !== null) {
+      if (graphLimit !== 'ignored') this.receiveGraphLimit(graphLimit);
+      return;
+    }
     const graphRun = graphRunPacket(parsed, wireBytes);
     if (graphRun) {
       if (!this.connection || this.env.binding) throw new ProtocolError();
@@ -496,6 +514,7 @@ export class Client {
       if (this.welcomeTimer) clearTimeout(this.welcomeTimer); this.welcomeTimer = null;
       const ready = () => {
         this.phaseTo('ready');
+        this.startGraphLimitWatch();
         this.heartbeat = setInterval(() => {
           void this.control('ping').then(() => { if (epoch === this.epoch) this.attempt = 0; }).catch(() => this.lost(epoch));
         }, 20000);
@@ -578,14 +597,15 @@ export class Client {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        if (current && !current()) {
-          // Monotonic request IDs let a retired selection ignore its late reply.
+        const stale = current !== undefined && !current();
+        if (stale || method === 'graph_limit_watch') {
+          // Monotonic request IDs let retired requests ignore their late replies.
           if (this.expiredRequests.size >= 64) {
             const oldest = this.expiredRequests.values().next().value;
             if (oldest !== undefined) this.expiredRequests.delete(oldest);
           }
           this.expiredRequests.add(id);
-          reject(new OperationError('stale_connection'));
+          reject(new OperationError(stale ? 'stale_connection' : 'unavailable'));
           return;
         }
         reject(new OperationError('outcome_unknown'));
@@ -612,6 +632,7 @@ export class Client {
       || method === 'agent_summary_models' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
+      || method === 'graph_limit_watch'
       || (method === 'state_read' && current !== undefined)
       || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch';
     let sent: (() => void) | undefined;
@@ -1749,6 +1770,41 @@ export class Client {
       value => { result = graphHistory(value, link); }, check, valid);
     check();
     return result;
+  }
+
+  enableGraphLimitNotices(): void {
+    if (this.graphLimitEnabled || !this.hooks.graphLimit || this.env.binding) return;
+    this.graphLimitEnabled = true;
+    this.startGraphLimitWatch();
+  }
+
+  private graphLimitCurrent(watch: GraphLimitWatch): boolean {
+    return this.graphLimitWatch === watch && this.phase === 'ready' &&
+      this.epoch === watch.epoch && this.connection === watch.connection;
+  }
+
+  private startGraphLimitWatch(): void {
+    const connection = this.connection;
+    if (!this.graphLimitEnabled || this.graphLimitWatch || !connection || this.phase !== 'ready') return;
+    const watch: GraphLimitWatch = { epoch: this.epoch, connection, subscription: null };
+    this.graphLimitWatch = watch;
+    const current = () => this.graphLimitCurrent(watch);
+    void this.control('graph_limit_watch', undefined, reply => {
+      watch.subscription = graphLimitSubscription(reply);
+    }, () => {
+      if (!current()) throw new OperationError('stale_connection');
+    }, current).catch(() => {});
+  }
+
+  private receiveGraphLimit(packet: GraphLimitPacket): void {
+    const watch = this.graphLimitWatch;
+    if (!watch || !this.graphLimitCurrent(watch) || watch.subscription !== packet.subscription) return;
+    if (packet.kind === 'gap') {
+      this.graphLimitWatch = undefined;
+      this.startGraphLimitWatch();
+    } else {
+      this.hooks.graphLimit?.(watch.connection, packet.notice);
+    }
   }
 
   watchGraphRuns(current: () => boolean, deliver: (update: GraphRunUpdate) => void): () => void {

@@ -179,9 +179,7 @@ enum Method {
     GraphHistoryWatch,
     #[cfg(target_os = "linux")]
     GraphHistoryUnwatch,
-    #[cfg(target_os = "linux")]
     GraphLimitWatch,
-    #[cfg(target_os = "linux")]
     GraphLimitUnwatch,
     #[cfg(target_os = "linux")]
     AgentConversation,
@@ -1863,7 +1861,9 @@ pub(super) async fn run(
                     | Method::NotificationState
                     | Method::NotificationSubscribe
                     | Method::NotificationUpdate
-                    | Method::NotificationLiveSubscribe => Err(Error::Unavailable),
+                    | Method::NotificationLiveSubscribe
+                    | Method::GraphLimitWatch
+                    | Method::GraphLimitUnwatch => Err(Error::Unavailable),
                     #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {
