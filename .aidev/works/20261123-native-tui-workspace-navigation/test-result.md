@@ -81,3 +81,9 @@ Traceback (most recent call last):
     raise CalledProcessError(retcode, process.args,
 subprocess.CalledProcessError: Command '['unshare', '--user', '--map-root-user', '--mount', '--net', '/usr/bin/python3', '/workspaces/sodashiitsu-rust/scripts/smoke_terminal_workspace_navigation.py', '/tmp/soda-native-tui-workspace-b3495bbb-negative', '--isolated']' returned non-zero exit status 1.
 ```
+
+## 再検証の固定候補
+
+`7d3344e9` を別のdetached worktreeでリリースビルドした。Rust 77件、実端末35観測、aidev smoke 7コマンドすべて成功。取り消し後の保留描画と、更新を受けた状態での終了を実PTYで確認した。後者は元の実行からの新しい描画を一覧に出さず、終了後に外側の端末属性を戻した。
+
+実行記録 `/tmp/soda-native-tui-workspace-navigation-fixed-7d3344e9.log`。
