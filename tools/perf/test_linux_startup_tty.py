@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from linux_startup_tty import (
     TimedOuter, marker, marker_points, observe_input, receipt_name, size_name,
-    startup_program, validate_receipts,
+    startup_program, validate_receipts, viewport_reader,
 )
 from smoke_terminal_tab import INNER
 from smoke_terminal_viewer import resize
@@ -82,6 +82,17 @@ class StartupTtyTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         marker_points(b"", markers, decode=decode, dimensions=(132, 43))
+
+    def test_streaming_viewport_reassembles_delta_cells_without_replaying_the_prefix(self):
+        trace = TimedOuter(-1)
+        with viewport_reader((132, 43)) as reader:
+            trace.record(b"\x1b[?1049h\x1b[2;10HP0900AAT")
+            self.assertEqual(reader.observe(trace, ["P0900AAT", "P0900AAR"]), ("alternate", [1, 0]))
+            trace.record(b"\x1b[2;17HR")
+            self.assertEqual(reader.observe(trace, ["P0900AAT", "P0900AAR"]), ("alternate", [0, 1]))
+            self.assertEqual(reader.observe(trace, ["P0900AAR"]), ("alternate", [1]))
+            trace.record(b"\x1b[?1049l")
+            self.assertEqual(reader.observe(trace, ["P0900AAR"]), ("normal", [0]))
 
 
 if __name__ == "__main__":

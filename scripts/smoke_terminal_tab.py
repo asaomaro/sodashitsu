@@ -43,7 +43,7 @@ while data := os.read(0, 8192):
 """
 
 
-def make_tab(root, url, cookie, control, program, count):
+def make_tab(root, url, cookie, control, program, count, *, receipt="received"):
     project = root / f"p{count:02d}00"
     project.mkdir()
     first, _ = create_pane(url, cookie, project, program)
@@ -71,7 +71,7 @@ def make_tab(root, url, cookie, control, program, count):
         code, _, status = fixture.http(url, "GET", f"/api/v1/panes/{pane}/status", cookie=cookie)
         assert code == 200 and status["status"] == "running"
         targets[pane] = status["run_id"]
-        fixture.until((folder / "received").is_file)
+        fixture.until((folder / receipt).is_file)
     return tab["id"], targets, projects
 
 

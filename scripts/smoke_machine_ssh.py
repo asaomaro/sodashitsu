@@ -398,8 +398,10 @@ def check_metadata(url, cookie, scope, remote_url, remote_cookie, root, pane, tr
 
 
 @contextlib.contextmanager
-def server(state, env, cwd):
+def server(state, env, cwd, *, before_spawn=None):
     had_auth = (state / 'auth.json').exists()
+    if before_spawn is not None:
+        before_spawn()
     process = subprocess.Popen([binary, 'serve', '--state-dir', str(state)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         bufsize=0, env=env, cwd=cwd)

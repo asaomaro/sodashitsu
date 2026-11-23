@@ -423,7 +423,7 @@ class Outer:
 
 
 @contextmanager
-def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False, extra_env=None, *, selector="--pane", dimensions=(COLUMNS, ROWS), source="--url"):
+def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate=False, stderr_log="", interactive=False, initial_paste=False, extra_env=None, *, selector="--pane", dimensions=(COLUMNS, ROWS), source="--url", trace_factory=Outer):
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -442,7 +442,7 @@ def outer(soda, url, pane, cookie, pid_path, alternate_tty="", initial_alternate
         finally:
             os._exit(127)
     try:
-        trace = Outer(fd)
+        trace = trace_factory(fd)
         cached = termios.tcgetattr(fd)
         os.write(fd, b"\n")
         yield trace, cached

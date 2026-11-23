@@ -1,10 +1,16 @@
 """Observe a first usable tab at the real, read-complete outer TTY boundary."""
 from bisect import bisect_left
+import base64
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import re
+import select
+import shutil
+import subprocess
 import time
 
 from pty_input_latency import TYPING_KEY
@@ -12,6 +18,7 @@ from smoke_terminal_viewer import Outer, screen
 
 GENERATION = re.compile(r"[A-Z0-9]{2}")
 KEY_DEADLINE_SECONDS = 4
+OBSERVER = Path(__file__).resolve().parents[2] / "web/scripts/observe-startup-tui.mjs"
 MARKER_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 # Change every cell so a delta-only viewer emits the complete response marker.
 RESPONSE_ALPHABET = MARKER_ALPHABET[13:] + MARKER_ALPHABET[:13]
@@ -88,6 +95,67 @@ class TimedOuter(Outer):
         return bytes(self.data[:offset]), instant
 
 
+@contextmanager
+def viewport_reader(dimensions, executable=None):
+    binary = str(executable) if executable else shutil.which("node")
+    if not binary:
+        raise ValueError("Node is required for the independent TUI observer")
+    with subprocess.Popen(
+        [binary, str(OBSERVER), *map(str, dimensions)], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as process:
+        view = ViewportReader(process)
+        try:
+            if view.line() != b"ready":
+                raise ValueError("the startup TUI observer did not become ready")
+            yield view
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+                raise ValueError("the startup TUI observer did not exit")
+
+
+class ViewportReader:
+    def __init__(self, process):
+        self.process = process
+        self.offset = 0
+
+    def line(self):
+        if not select.select([self.process.stdout], [], [], 4)[0]:
+            raise TimeoutError("the startup TUI observer did not respond")
+        response = self.process.stdout.readline(1024)
+        if not response.endswith(b"\n"):
+            raise ValueError("invalid startup TUI observer line")
+        return response[:-1]
+
+    def observe(self, trace, labels):
+        data = base64.b64encode(trace.data[self.offset:]).decode()
+        self.offset = len(trace.data)
+        message = json.dumps({"data": data, "labels": labels}, ensure_ascii=False).encode()
+        self.process.stdin.write(message + b"\n")
+        self.process.stdin.flush()
+        view = json.loads(self.line())
+        counts = view["matches"]
+        if view["active"] not in ("normal", "alternate") or len(counts) != len(labels):
+            raise ValueError("invalid viewport marker response")
+        return view["active"], counts
+
+    def wait(self, trace, labels, predicate, *, timeout=8):
+        deadline = time.monotonic() + timeout
+        while True:
+            active, counts = self.observe(trace, labels)
+            if active == "alternate" and predicate(counts):
+                return counts
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("startup markers did not become visible")
+            trace.receive(remaining, "startup viewport markers")
+
+
 @dataclass(frozen=True)
 class ObservedStartup:
     ready_ns: int
@@ -97,10 +165,16 @@ class ObservedStartup:
     reply_screen: bytes
 
 
-def observe_input(trace, projects, stamp, *, after=0):
+def observe_input(trace, projects, stamp, *, after=0, reader=None, forbidden=()):
     initial_markers = [marker(project, stamp) for project in projects]
     first_reply = marker(projects[0], stamp, response=True)
-    initial_end = max(trace.until(label, after=after) for label in initial_markers)
+    if reader is None:
+        initial_end = max(trace.until(label, after=after) for label in initial_markers)
+    else:
+        labels = [label.decode() for label in initial_markers] + list(forbidden)
+        reader.wait(trace, labels, lambda counts: all(count == 1 for count in counts[:len(initial_markers)])
+                    and not any(counts[len(initial_markers):]))
+        initial_end = len(trace.data)
     ready_screen, ready_ns = trace.capture(initial_end)
     if first_reply in trace.data:
         raise ValueError("generation response was visible before the input")
@@ -108,7 +182,15 @@ def observe_input(trace, projects, stamp, *, after=0):
     sent_ns = time.monotonic_ns()
     if os.write(trace.fd, TYPING_KEY) != len(TYPING_KEY):
         raise OSError("outer PTY did not accept the startup key")
-    reply_end = trace.until(first_reply, after=start, timeout=KEY_DEADLINE_SECONDS)
+    if reader is None:
+        reply_end = trace.until(first_reply, after=start, timeout=KEY_DEADLINE_SECONDS)
+    else:
+        # Require at least one real read after sending the key even if the decoder is current.
+        trace.receive(KEY_DEADLINE_SECONDS, first_reply)
+        labels = [first_reply.decode(), *[label.decode() for label in initial_markers[1:]]]
+        reader.wait(trace, labels, lambda counts: all(count == 1 for count in counts),
+                    timeout=KEY_DEADLINE_SECONDS)
+        reply_end = len(trace.data)
     reply_screen, reply_ns = trace.capture(reply_end)
     if not ready_ns <= sent_ns <= reply_ns:
         raise ValueError("startup markers and physical read clock are inconsistent")

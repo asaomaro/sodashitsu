@@ -53,7 +53,7 @@ def reap_setup(process):
 
 
 @contextmanager
-def standard_tui(binary, entry, project, state, env, dimensions):
+def standard_tui(binary, entry, project, state, env, dimensions, *, trace_factory=Outer):
     read_gate, write_gate = os.pipe()
     pid, fd = pty.fork()
     if not pid:
@@ -73,7 +73,7 @@ def standard_tui(binary, entry, project, state, env, dimensions):
     os.close(write_gate)
     reaped = False
     try:
-        trace = Outer(fd)
+        trace = trace_factory(fd)
         yield pid, trace
         os.kill(pid, signal.SIGTERM)
         trace.until(CLOSE)
