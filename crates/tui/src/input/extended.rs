@@ -76,7 +76,19 @@ impl ExtendedKey {
             (self.modifiers, self.character),
             (
                 0,
-                'q' | '\t' | '\x1b' | 'n' | 'p' | 'u' | 'z' | 'v' | '-' | '0'..='9'
+                'q' | '\t'
+                    | '\x1b'
+                    | 'n'
+                    | 'p'
+                    | 'u'
+                    | 'z'
+                    | 'v'
+                    | '-'
+                    | 'h'
+                    | 'j'
+                    | 'k'
+                    | 'l'
+                    | '0'..='9'
             ) | (SHIFT, '\t')
                 | (CONTROL, 'b' | 'B' | 'v' | 'V')
         )

@@ -10,7 +10,7 @@ use crate::{
     },
     input::WorkspaceKey,
     interactive::{Interactive, Job, LocalAction},
-    navigation::{Cycle, TabEdit, TabMove},
+    navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
     screen::{
         CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, workspace_picker,
@@ -70,6 +70,7 @@ pub(super) async fn run(
             quit_prefix,
             input,
             cycle: None,
+            pane_direction: None,
             tab_move: None,
             workspace_key: None,
             edit_tab: None,
@@ -131,6 +132,7 @@ struct Signals {
     quit_prefix: bool,
     input: Option<Interactive>,
     cycle: Option<Cycle>,
+    pane_direction: Option<PaneDirection>,
     tab_move: Option<TabMove>,
     workspace_key: Option<WorkspaceKey>,
     edit_tab: Option<TabEdit>,
@@ -167,6 +169,7 @@ impl Signals {
                 if key == WorkspaceKey::Open {
                     self.tab_move = None;
                     self.cycle = None;
+                    self.pane_direction = None;
                     if let Some(input) = self.input.as_mut() {
                         input.suspend_input();
                     }
@@ -176,6 +179,7 @@ impl Signals {
             Some(LocalAction::MoveTab(movement)) => {
                 self.tab_move = Some(movement);
                 self.cycle = None;
+                self.pane_direction = None;
                 if let Some(input) = self.input.as_mut() {
                     input.suspend_input();
                 }
@@ -183,6 +187,15 @@ impl Signals {
             }
             Some(LocalAction::EditTab(edit)) => {
                 self.edit_tab = Some(edit);
+                self.cycle = None;
+                self.pane_direction = None;
+                if let Some(input) = self.input.as_mut() {
+                    input.suspend_input();
+                }
+                None
+            }
+            Some(LocalAction::FocusDirection(direction)) => {
+                self.pane_direction = Some(direction);
                 self.cycle = None;
                 if let Some(input) = self.input.as_mut() {
                     input.suspend_input();
@@ -257,6 +270,7 @@ impl Viewer<'_> {
             && !self.presenting
             && self.clipboard.is_none()
             && self.signals.cycle.is_none()
+            && self.signals.pane_direction.is_none()
             && self.signals.tab_move.is_none()
             && self.signals.workspace_key.is_none()
             && self.signals.edit_tab.is_none()
@@ -354,6 +368,12 @@ impl Viewer<'_> {
             if self.signals.reply_by().is_none()
                 && let Some(edit) = self.signals.edit_tab.take()
                 && let Some(exit) = self.edit_displayed_tab(edit).await?
+            {
+                return Ok(exit);
+            }
+            if self.signals.reply_by().is_none()
+                && let Some(direction) = self.signals.pane_direction.take()
+                && let Some(exit) = self.focus_direction(direction).await?
             {
                 return Ok(exit);
             }
@@ -614,6 +634,29 @@ impl Viewer<'_> {
         }
     }
 
+    async fn focus_direction(&mut self, direction: PaneDirection) -> Result<Option<Exit>, Error> {
+        let selection = &self.connection.selection;
+        let target = self
+            .active
+            .filter(|_| selection.zoom.is_none() && self.connection.is_settled())
+            .and_then(|active| {
+                let running = self.panes.keys().copied().collect();
+                pane_in_direction(&selection.layout, active, direction, &running)
+            });
+        let Some(target) = target else {
+            self.resume_input()?;
+            return Ok(None);
+        };
+        self.suspend_for_switch().await;
+        self.active = Some(target);
+        self.focus_after_draw = Some(target);
+        self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
+        match self.redraw().await? {
+            Some(exit) => Ok(Some(exit)),
+            None => self.finish_switch().await,
+        }
+    }
+
     async fn pick_workspace(&mut self) -> Result<Option<Exit>, Error> {
         self.picker_restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
         self.suspend_for_switch().await;
@@ -829,6 +872,7 @@ impl Viewer<'_> {
             self.picker_restore_by = None;
         }
         if self.signals.cycle.is_some()
+            || self.signals.pane_direction.is_some()
             || self.signals.tab_move.is_some()
             || self.signals.workspace_key.is_some()
             || self.signals.edit_tab.is_some()

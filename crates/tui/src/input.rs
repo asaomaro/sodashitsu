@@ -1,7 +1,7 @@
 //! Decode the outer TTY before routing any bytes to the selected pane.
 
 use crate::connection::INPUT_REQUEST_BYTES as REQUEST_BYTES;
-use crate::navigation::{Cycle, TabEdit, TabMove};
+use crate::navigation::{Cycle, PaneDirection, TabEdit, TabMove};
 use sodashitsu_domain::Direction;
 use sodashitsu_terminal::render::InputModes;
 use std::time::Duration;
@@ -30,6 +30,7 @@ pub(crate) enum Action {
     PasteInvalid,
     Quit,
     Cycle(Cycle),
+    FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
     EditTab(TabEdit),
@@ -304,7 +305,7 @@ fn route_key(
             if !local {
                 return None;
             }
-            let edit_allowed = !workspace_picker && eligible_prefix && eligible;
+            let tab_action_allowed = !workspace_picker && eligible_prefix && eligible;
             return match key {
                 b"q" => Some(Action::Quit),
                 b"\t" if eligible_prefix && eligible => Some(Action::Cycle(Cycle::Next)),
@@ -315,10 +316,18 @@ fn route_key(
                 b"p" if eligible_prefix && eligible => {
                     Some(Action::MoveTab(TabMove::Relative(Cycle::Previous)))
                 }
-                b"u" if edit_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
-                b"z" if edit_allowed => Some(Action::EditTab(TabEdit::Zoom)),
-                b"v" if edit_allowed => Some(Action::EditTab(TabEdit::Split(Direction::Right))),
-                b"-" if edit_allowed => Some(Action::EditTab(TabEdit::Split(Direction::Down))),
+                b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
+                b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
+                b"v" if tab_action_allowed => {
+                    Some(Action::EditTab(TabEdit::Split(Direction::Right)))
+                }
+                b"-" if tab_action_allowed => {
+                    Some(Action::EditTab(TabEdit::Split(Direction::Down)))
+                }
+                b"h" if tab_action_allowed => Some(Action::FocusDirection(PaneDirection::Left)),
+                b"j" if tab_action_allowed => Some(Action::FocusDirection(PaneDirection::Down)),
+                b"k" if tab_action_allowed => Some(Action::FocusDirection(PaneDirection::Up)),
+                b"l" if tab_action_allowed => Some(Action::FocusDirection(PaneDirection::Right)),
                 [digit @ b'1'..=b'9'] if eligible_prefix && eligible => {
                     Some(Action::MoveTab(TabMove::Number(digit - b'0')))
                 }

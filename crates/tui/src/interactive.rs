@@ -2,7 +2,7 @@
 use crate::{
     connection::{Error as ConnectionError, INPUT_REQUEST_BYTES, PendingInput},
     input::{Action, CLIPBOARD_KEY, Decoder, PASTE_OVERHEAD, WorkspaceKey},
-    navigation::{Cycle, TabEdit, TabMove},
+    navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
 };
 use sodashitsu_protocol::clipboard_image::MAX_PATH_BYTES;
@@ -35,6 +35,7 @@ impl Job {
 pub(crate) enum LocalAction {
     Quit,
     Cycle(Cycle),
+    FocusDirection(PaneDirection),
     MoveTab(TabMove),
     Workspace(WorkspaceKey),
     EditTab(TabEdit),
@@ -185,6 +186,10 @@ impl Interactive {
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit => unreachable!("local quit was consumed"),
                 Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
+                Action::FocusDirection(direction) if self.workspace_tabs => {
+                    return Some(LocalAction::FocusDirection(direction));
+                }
+                Action::FocusDirection(_) => (),
                 Action::MoveTab(_) => unreachable!("local tab action was consumed"),
                 Action::Workspace(_) => unreachable!("local workspace action was consumed"),
                 Action::EditTab(edit) if self.workspace_tabs => {
@@ -422,6 +427,32 @@ mod tests {
         }
         assert!(input.read(b"\x02\x1b[118;2u").is_none());
         assert!(input.read(b"\x02\x1b[45;3u").is_none());
+    }
+
+    #[test]
+    fn focus_direction_requires_a_running_workspace_view_and_unmodified_keys() {
+        use PaneDirection::*;
+
+        let mut input = Interactive::new();
+        let modes = crate::input::test_modes(false, false, false);
+        input.ready(&modes, 0);
+        assert!(input.read(b"\x02l").is_none());
+        input.enable_workspace_tabs();
+        for (chord, direction) in [
+            (b"\x02h".as_slice(), Left),
+            (b"\x02j", Down),
+            (b"\x02\x1b[107u", Up),
+            (b"\x1b[27;5;98~\x1b[27;1;108~", Right),
+        ] {
+            assert!(
+                matches!(input.read(chord), Some(LocalAction::FocusDirection(actual))
+                if actual == direction)
+            );
+        }
+        assert!(input.read(b"\x02\x1b[108;2u").is_none());
+        input.suspend_input();
+        input.ready_navigation_only(0);
+        assert!(input.read(b"\x02h").is_none());
     }
 
     #[test]
