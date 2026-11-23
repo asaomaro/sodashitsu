@@ -8,10 +8,13 @@ use crate::{
         self, Endpoint, KEEPALIVE_INTERVAL,
         tab::{Stamp, TabConnection, TabEvent},
     },
+    input::WorkspaceKey,
     interactive::{Interactive, Job, LocalAction},
     navigation::{Cycle, TabMove},
     projection::Projection,
-    screen::{CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading},
+    screen::{
+        CursorMode, clear_and_heading, pane_body, pane_cursor, pane_heading, workspace_picker,
+    },
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
 };
@@ -29,6 +32,7 @@ use tokio::{
 use uuid::Uuid;
 
 const RESTORE_TAB_TIME: Duration = Duration::from_secs(20);
+const WORKSPACE_CHOICE_TIME: Duration = Duration::from_secs(3);
 
 pub(super) async fn run(
     terminal: &Terminal,
@@ -54,7 +58,7 @@ pub(super) async fn run(
         queued: None,
         clipboard: None,
         presenting: false,
-        save_focus: false,
+        focus_after_draw: None,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -64,6 +68,7 @@ pub(super) async fn run(
             input,
             cycle: None,
             tab_move: None,
+            workspace_key: None,
             restore_by: None,
         },
         cursor_mode,
@@ -103,7 +108,7 @@ struct Viewer<'a> {
     queued: Option<TabEvent>,
     clipboard: Option<ClipboardUpload>,
     presenting: bool,
-    save_focus: bool,
+    focus_after_draw: Option<Uuid>,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -122,6 +127,7 @@ struct Signals {
     input: Option<Interactive>,
     cycle: Option<Cycle>,
     tab_move: Option<TabMove>,
+    workspace_key: Option<WorkspaceKey>,
     restore_by: Option<Instant>,
 }
 
@@ -135,6 +141,12 @@ enum Event {
     Keepalive,
 }
 
+#[derive(Clone, Copy)]
+enum Destination {
+    Tab(TabMove),
+    Workspace(Uuid),
+}
+
 impl Signals {
     fn handle_outer(&mut self, event: Outer) -> Option<Exit> {
         let action = match event {
@@ -144,7 +156,17 @@ impl Signals {
         };
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
-            Some(LocalAction::Workspace(_)) => None,
+            Some(LocalAction::Workspace(key)) => {
+                self.workspace_key = Some(key);
+                if key == WorkspaceKey::Open {
+                    self.tab_move = None;
+                    self.cycle = None;
+                    if let Some(input) = self.input.as_mut() {
+                        input.suspend_input();
+                    }
+                }
+                None
+            }
             Some(LocalAction::MoveTab(movement)) => {
                 self.tab_move = Some(movement);
                 self.cycle = None;
@@ -221,6 +243,7 @@ impl Viewer<'_> {
             && self.clipboard.is_none()
             && self.signals.cycle.is_none()
             && self.signals.tab_move.is_none()
+            && self.signals.workspace_key.is_none()
             && !self.signals.quit_prefix
             && self.connection.is_settled()
             && self
@@ -293,8 +316,18 @@ impl Viewer<'_> {
         let mut prefer_socket = false;
         loop {
             if self.signals.reply_by().is_none()
+                && self
+                    .signals
+                    .workspace_key
+                    .take_if(|key| *key == WorkspaceKey::Open)
+                    .is_some()
+                && let Some(exit) = self.pick_workspace().await?
+            {
+                return Ok(exit);
+            }
+            if self.signals.reply_by().is_none()
                 && let Some(movement) = self.signals.tab_move.take()
-                && let Some(exit) = self.switch_tab(movement).await?
+                && let Some(exit) = self.switch_to(Destination::Tab(movement)).await?
             {
                 return Ok(exit);
             }
@@ -545,13 +578,99 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
-    async fn switch_tab(&mut self, movement: TabMove) -> Result<Option<Exit>, Error> {
+    async fn suspend_for_switch(&mut self) {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
         if let Some(input) = self.signals.input.as_mut() {
             input.begin_switch();
         }
+    }
+
+    async fn pick_workspace(&mut self) -> Result<Option<Exit>, Error> {
+        self.suspend_for_switch().await;
+        let endpoint = self.endpoint;
+        let current = self.connection.selection.scope.workspace;
+        let session = self.session;
+        let mut choices = None;
+        let exit = self
+            .signals
+            .guard(self.terminal, async {
+                choices = Some(endpoint.workspace_choices(current, session).await?);
+                Ok(())
+            })
+            .await?;
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        let mut choices = choices.ok_or(connection::Error::Protocol)?;
+        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        choices.truncate(size.rows.saturating_sub(1));
+        if choices.is_empty() || size.columns < 2 {
+            self.resume_input()?;
+            return Ok(None);
+        }
+        let frame = workspace_picker(size, &choices, self.cursor_mode);
+        if let Some(exit) = self.write(&frame, None).await? {
+            return Ok(Some(exit));
+        }
+        let input = self
+            .signals
+            .input
+            .as_mut()
+            .ok_or(connection::Error::Protocol)?;
+        input.begin_workspace_picker(
+            self.terminal
+                .pending_input()
+                .map_err(|_| Error::TerminalIo)?,
+        );
+        let deadline = Instant::now() + WORKSPACE_CHOICE_TIME;
+        let selected = loop {
+            tokio::select! {
+                biased;
+                _ = self.signals.stop.wait() => return Ok(Some(Exit::Signal)),
+                _ = self.signals.resize.recv() => break None,
+                _ = sleep_until(deadline) => break None,
+                outer = keyboard(self.terminal, &mut self.signals.quit_prefix, self.signals.input.as_ref(), false) => {
+                    if let Some(exit) = self.signals.handle_outer(outer?) {
+                        return Ok(Some(exit));
+                    }
+                }
+                event = self.connection.receive(), if self.queued.is_none() => {
+                    self.queued = Some(event?);
+                }
+            }
+            match self.signals.workspace_key.take() {
+                Some(WorkspaceKey::Choose(number)) => {
+                    break usize::from(number)
+                        .checked_sub(1)
+                        .and_then(|index| choices.get(index))
+                        .map(|choice| choice.id);
+                }
+                Some(WorkspaceKey::Cancel) => break None,
+                Some(WorkspaceKey::Open) | None => (),
+            }
+        };
+        if let Some(input) = self.signals.input.as_mut() {
+            input.suspend_input();
+        }
+        if let Some(selected) = selected {
+            self.switch_to(Destination::Workspace(selected)).await
+        } else {
+            self.restore_after_picker().await
+        }
+    }
+
+    async fn restore_after_picker(&mut self) -> Result<Option<Exit>, Error> {
+        let exit = self.redraw().await?;
+        if exit.is_none() {
+            self.resume_input()?;
+        }
+        Ok(exit)
+    }
+
+    async fn switch_to(&mut self, destination: Destination) -> Result<Option<Exit>, Error> {
+        self.suspend_for_switch().await;
         let endpoint = self.endpoint;
         let from = self.connection.selection.scope;
         let session = self.session;
@@ -559,7 +678,12 @@ impl Viewer<'_> {
         let exit = self
             .signals
             .guard(self.terminal, async {
-                replacement = Some(endpoint.move_tab(from, movement, session).await);
+                replacement = Some(match destination {
+                    Destination::Tab(movement) => endpoint.move_tab(from, movement, session).await,
+                    Destination::Workspace(selected) => {
+                        endpoint.enter_workspace(from, selected, session).await
+                    }
+                });
                 Ok(())
             })
             .await?;
@@ -568,15 +692,26 @@ impl Viewer<'_> {
         }
         match replacement.ok_or(connection::Error::Protocol)? {
             Ok(Some(connection)) => {
-                self.active = Some(connection.initial_focus);
                 self.panes = projections(&connection);
+                self.active = self
+                    .panes
+                    .contains_key(&connection.initial_focus)
+                    .then_some(connection.initial_focus);
+                self.focus_after_draw = Some(connection.initial_focus);
                 self.connection = connection;
                 self.queued = None;
-                self.save_focus = true;
                 self.signals.restore_by = Some(Instant::now() + RESTORE_TAB_TIME);
-                self.redraw().await
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.finish_switch().await
+                } else {
+                    Ok(exit)
+                }
             }
             Ok(None) => {
+                if matches!(destination, Destination::Workspace(_)) {
+                    return self.restore_after_picker().await;
+                }
                 self.resume_input()?;
                 Ok(None)
             }
@@ -588,6 +723,9 @@ impl Viewer<'_> {
                 if let Some(input) = self.signals.input.as_mut() {
                     input.tab_switch_failed();
                 }
+                if matches!(destination, Destination::Workspace(_)) {
+                    return self.restore_after_picker().await;
+                }
                 self.resume_input()?;
                 Ok(None)
             }
@@ -598,6 +736,7 @@ impl Viewer<'_> {
     fn resume_input(&mut self) -> Result<(), Error> {
         if self.signals.cycle.is_some()
             || self.signals.tab_move.is_some()
+            || self.signals.workspace_key.is_some()
             || self.signals.restore_by.is_some()
         {
             return Ok(());
@@ -750,40 +889,47 @@ impl Viewer<'_> {
                 .ok_or(super::connection::Error::Protocol)?
                 .painted = true;
             self.presenting = false;
-            let restored = self.signals.restore_by.is_some() && self.connection.is_settled();
-            if restored {
-                if self.save_focus {
-                    let pane = self.active.ok_or(connection::Error::PaneUnavailable)?;
-                    let endpoint = self.endpoint;
-                    let session = self.session;
-                    let (connection, focus) = self.connection.focus_request(pane)?;
-                    let exit = self
-                        .signals
-                        .guard(self.terminal, async {
-                            let save = endpoint.save_tab_focus(session, connection, &focus);
-                            tokio::pin!(save);
-                            tokio::select! {
-                                biased;
-                                event = self.connection.receive(), if self.queued.is_none() => {
-                                    self.queued = Some(event?);
-                                    save.await.map_err(Error::from)
-                                }
-                                result = &mut save => result.map_err(Error::from),
-                            }
-                        })
-                        .await?;
-                    if exit.is_some() {
-                        return Ok(exit);
-                    }
-                    self.save_focus = false;
-                }
-                self.signals.restore_by = None;
+            if self.signals.restore_by.is_some() {
+                return self.finish_switch().await;
             }
-            if restored || self.active == Some(stamp.target.pane_id) {
+            if self.active == Some(stamp.target.pane_id) {
                 self.resume_input()?;
             }
         }
         Ok(result)
+    }
+
+    async fn finish_switch(&mut self) -> Result<Option<Exit>, Error> {
+        if self.signals.restore_by.is_none() || !self.connection.is_settled() {
+            return Ok(None);
+        }
+        if let Some(pane) = self.focus_after_draw {
+            let endpoint = self.endpoint;
+            let session = self.session;
+            let (connection, focus) = self.connection.focus_request(pane)?;
+            let exit = self
+                .signals
+                .guard(self.terminal, async {
+                    let save = endpoint.save_tab_focus(session, connection, &focus);
+                    tokio::pin!(save);
+                    tokio::select! {
+                        biased;
+                        event = self.connection.receive(), if self.queued.is_none() => {
+                            self.queued = Some(event?);
+                            save.await.map_err(Error::from)
+                        }
+                        result = &mut save => result.map_err(Error::from),
+                    }
+                })
+                .await?;
+            if exit.is_some() {
+                return Ok(exit);
+            }
+            self.focus_after_draw = None;
+        }
+        self.signals.restore_by = None;
+        self.resume_input()?;
+        Ok(None)
     }
 
     async fn write(

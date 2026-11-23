@@ -654,7 +654,7 @@ impl State {
             .collect();
         if expected.len() != focus.runs.len()
             || expected.len() > sodashitsu_domain::MAX_PANES
-            || !expected.contains_key(&focus.pane_id)
+            || (!expected.is_empty() && !expected.contains_key(&focus.pane_id))
         {
             return Err(Error::InvalidInput);
         }
@@ -666,6 +666,10 @@ impl State {
             .find(|workspace| workspace.id == focus.workspace_id)
             .and_then(|workspace| workspace.tabs.iter().find(|tab| tab.id == focus.tab_id))
             .ok_or(Error::Conflict)?;
+        if expected.is_empty() && focus.pane_id != tab.zoomed_pane_id.unwrap_or(tab.focused_pane_id)
+        {
+            return Err(Error::Conflict);
+        }
         let terminals = || {
             tab.panes
                 .iter()

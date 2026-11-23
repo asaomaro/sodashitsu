@@ -12,7 +12,7 @@
       AC: AC1, AC2, AC3
       開くキー、数字、Esc、終了、貼り付け境界と修飾を照合する。独立点検。
 
-- [ ] T3 · 実端末に一覧を描き、既存のタブ切替と復元に結線する。
+- [x] T3 · 実端末に一覧を描き、既存のタブ切替と復元に結線する。
       対象: `crates/tui/src/view/tab.rs`、`screen.rs`、`crates/server/src/runtime/panes/hub.rs`。
       依存: T1, T2
       AC: AC1, AC2, AC3

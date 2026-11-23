@@ -393,7 +393,12 @@ impl TabConnection {
         pane: Uuid,
     ) -> Result<(Uuid, sodashitsu_protocol::local_tui::TabFocus), Error> {
         use sodashitsu_protocol::local_tui::{DisplayedRun, TabFocus};
-        if !self.is_settled() || !self.subscriptions.contains_key(&pane) {
+        let selected = if self.subscriptions.is_empty() {
+            pane == self.initial_focus
+        } else {
+            self.subscriptions.contains_key(&pane)
+        };
+        if !self.is_settled() || !selected {
             return Err(Error::PaneUnavailable);
         }
         let selection = &self.selection;

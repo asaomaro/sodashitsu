@@ -53,6 +53,33 @@ pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn workspace_picker(
+    size: Size,
+    choices: &[crate::navigation::WorkspaceChoice],
+    cursor_mode: CursorMode,
+) -> String {
+    use unicode_width::UnicodeWidthChar;
+
+    let mut output = clear_and_heading(size, "Choose workspace (1-9, Esc)", cursor_mode);
+    for (index, choice) in choices.iter().take(size.rows.saturating_sub(1)).enumerate() {
+        position(&mut output, 0, index + 1);
+        let line = format!("{}. {}", index + 1, choice.title);
+        let mut columns = size.columns;
+        for character in line.chars() {
+            let Some(width) = character.width() else {
+                continue;
+            };
+            if width > columns {
+                break;
+            }
+            columns -= width;
+            output.push(character);
+        }
+    }
+    output
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn pane_body(
     output: &mut String,
     snapshot: &Snapshot,
