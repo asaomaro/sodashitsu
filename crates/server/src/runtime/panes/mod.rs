@@ -2,6 +2,8 @@
 mod display_author;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use display_author::DisplayAuthor;
+#[cfg(target_os = "linux")]
+mod graph;
 mod hub;
 #[cfg(target_os = "linux")]
 mod notifications;
@@ -177,6 +179,8 @@ pub(super) enum Operation {
     App(crate::runtime::apps::control::AppJob),
     Info(Uuid),
     Status(Uuid),
+    #[cfg(target_os = "linux")]
+    GraphRead(ConnectionGrant),
     #[cfg(target_os = "linux")]
     ConfirmProjection(Uuid, Uuid, ConnectionGrant),
     Start(Uuid),

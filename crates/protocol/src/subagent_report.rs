@@ -70,6 +70,12 @@ pub struct Entry {
     pub kind: Kind,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Count {
+    pub count: usize,
+    pub count_incomplete: bool,
+}
+
 pub struct Snapshot {
     pub count: Option<usize>,
     pub agents: Vec<Entry>,
@@ -105,9 +111,16 @@ impl Tracker {
         }
     }
 
+    pub(crate) fn count(&self) -> Option<Count> {
+        self.observed.then_some(Count {
+            count: self.active.len(),
+            count_incomplete: self.incomplete,
+        })
+    }
+
     pub(crate) fn snapshot(&self) -> Snapshot {
         Snapshot {
-            count: self.observed.then_some(self.active.len()),
+            count: self.count().map(|count| count.count),
             agents: self.active.iter().take(LIST_LIMIT).cloned().collect(),
             list_truncated: self.active.len() > LIST_LIMIT,
             count_incomplete: self.incomplete,

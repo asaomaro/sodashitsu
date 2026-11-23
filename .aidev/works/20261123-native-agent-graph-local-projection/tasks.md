@@ -1,6 +1,6 @@
 # タスク · グラフ用ローカルペインの読取り
 
-- [ ] T1: Hubで保存順を維持した現在の構成と実行を観測し、子件数を既存トラッカーから得る。独立点検対象。
+- [x] T1: Hubで保存順を維持した現在の構成と実行を観測し、子件数を既存トラッカーから得る。独立点検対象。
       対象: `crates/server/src/runtime/panes/{hub,graph}.rs`、`crates/protocol/src/{agent_report,subagent_report}.rs` / [A1](research.md#a1--固定のグラフの種別と構成) [A2](research.md#a2--rustの現行構成と報告)
       依存: なし
       AC: AC1, AC2

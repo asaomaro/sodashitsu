@@ -525,6 +525,10 @@ impl Reports {
         &self.parent
     }
 
+    pub fn child_count(&self) -> Option<subagent_report::Count> {
+        self.children.count()
+    }
+
     pub fn children(&self) -> subagent_report::Snapshot {
         self.children.snapshot()
     }

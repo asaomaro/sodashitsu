@@ -941,6 +941,22 @@ impl State {
                     .await
             }
             #[cfg(target_os = "linux")]
+            Operation::GraphRead(grant) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                let observation = super::graph::observe(&document, |pane| {
+                    let slot = self.slots.get(&pane)?;
+                    let run = slot.run_id.filter(|run| slot.active_run(*run))?;
+                    Some(super::graph::Run::from_report(run, &slot.report))
+                });
+                let graph = serde_json::to_value(observation).map_err(|_| Error::Internal)?;
+                grant.check()?;
+                Ok(graph)
+            }
+            #[cfg(target_os = "linux")]
             Operation::ConfirmProjection(pane, run, grant) => {
                 grant.check()?;
                 let slot = self.slots.get_mut(&pane).ok_or(Error::NotFound)?;
