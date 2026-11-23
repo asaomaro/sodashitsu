@@ -100,6 +100,14 @@ TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を�
 
 通常の管理WSへ `{"id":1,"method":"graph_read"}` を送ると、現行のローカルワークスペース、タブ、ペインを保存順で読み取れます。稼働中の端末は同じrunのUUIDと報告済みの担当・子の件数を返します。停止中の端末と拡張アプリの実行情報、未取得の子の件数は `null`、取得済みの空の件数は `0` です。観測後に構成が変わった場合は、次の要求で更新を取得できます。
 
+ローカル端末の線設定を読むには `graph_links_get` を引数なしで送ります。変更には `graph_links_update` を使い、読取り結果の `revision` を `base_revision` に渡します。操作は1〜64件をまとめられます。同じ改訂を他の接続が先に更新した場合は `revision_conflict` が返ります。現在の状態を取得し直してから変更してください。
+
+```json
+{"id":2,"method":"graph_links_update","params":{"base_revision":0,"operations":[{"op":"pause_all","paused":true}]}}
+```
+
+`add` は `from`、`to`、`rule`、`limit`、`edit` は `id`、`rule`、`limit` を指定します。`remove` と `pause_link` は線の完全なUUIDを使い、`pause_link` と `pause_all` は `paused` を指定します。両端に同じサーバーの端末ペインの完全なUUIDを渡してください。線種は `trigger`、`supervise`、`approval` です。この入口で管理するのは連携の設定です。保存中に返事が途切れた場合は、再接続して現在の改訂と設定を確認できます。
+
 ## ワークスペースとPTYの操作
 
 全操作に現在のsession Cookieを使用します。UUIDは完全な小文字のUUIDで指定します。ワークスペース作成は通常の1tab/1paneを作り、明示したcwdとprogramを実PTYで起動します。cwdとshellは4KiB以下の絶対パスで、shellはprogram pathだけです。文字列のshell評価・PATH検索・argv分割は行いません。

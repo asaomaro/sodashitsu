@@ -8,7 +8,7 @@
       対象: `crates/server/src/runtime/{panes/{mod.rs,hub.rs,operator_jobs.rs},storage.rs,ws.rs,ws/graph.rs,ws/graph/tests.rs}`、`runtime/bridge/service_tests/graph_links.rs` と登録 / [A2](research.md#a2--現行rustの構成と管理権限) [A3](research.md#a3--実測への入口)
       依存: T1
       AC: AC1, AC2, AC3, AC4
-- [ ] T3。固定releaseと実PTY、2接続を使って作成から閉鎖・再起動まで観測し、コマンドと生の試験結果を残す。試験差分は横断点検に含める。
-      対象: `scripts/smoke_agent_graph_links.py`、作業の検証記録 / [A3](research.md#a3--実測への入口)
+- [x] T3。固定releaseと実PTY、2接続を使って作成から閉鎖・再起動まで観測し、コマンドと生の試験結果を残す。試験差分は横断点検に含める。
+      対象: `scripts/smoke_agent_graph_links.py`、作業の検証記録、`docs/server-runtime.md` の管理WS / [A3](research.md#a3--実測への入口)
       依存: T2
       AC: AC1, AC2, AC3, AC4
