@@ -7,12 +7,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 from native_ws import buffered_frames
 from smoke_agent_graph_links import wait_for
@@ -61,6 +63,7 @@ import select
 import socket
 import subprocess
 import sys
+import time
 import tty
 
 root, binary, url, session = sys.argv[1:]
@@ -100,6 +103,11 @@ with (root / "bytes").open("wb", buffering=0) as captured:
                                                    err=result.stderr, status=self_status.returncode,
                                                    socket=rejected)))
             result_file.replace(root / "self.json")
+        if (root / "hold").exists():
+            if not (root / "held").exists():
+                (root / "held").touch()
+            time.sleep(0.02)
+            continue
         if select.select([0], [], [], 0.02)[0]:
             data = os.read(0, 4096)
             if not data:
@@ -166,6 +174,23 @@ def real(binary, root):
         expected += b"direct"
         wait_for(lambda: captured.read_bytes() == expected)
         assert ws.state() == layout
+        (root / "hold").touch()
+        wait_for((root / "held").exists)
+        # Leave enough room for a prefix of the largest key sequence in the raw Linux PTY.
+        for size in (8192, 4608):
+            assert ws.input(pane, run, b"z" * size)["accepted_bytes"] == size
+            time.sleep(0.04)
+        keys = ["shift+alt+ctrl+f12"] * 256
+        packet = b"\x1b[24;8~" * len(keys)
+        partial = invoke(pane, *keys, code=1, error="PartialInput")
+        confirmed = re.fullmatch(r"the terminal accepted only (\d+) bytes of the key sequence",
+                                 partial["message"])
+        assert confirmed, partial
+        count = int(confirmed[1])
+        assert 0 < count < len(packet), count
+        expected += b"z" * (8192 + 4608) + packet[:count]
+        (root / "hold").unlink()
+        wait_for(lambda: captured.read_bytes() == expected)
 
         call(url, f"/api/v1/panes/{pane}/stop", cookie=cookie, connection=ws.connection,
              run=run, method="POST")
@@ -175,6 +200,8 @@ def real(binary, root):
         assert captured.read_bytes() == expected
     print("ok shipped CLI: exact PTY bytes, cursor modes, working and approval, direct input, "
           "layout, own pane, local invocation permission, invalid list, stopped run and revoked login")
+    print(f"ok physical partial: CLI reported {count} of {len(packet)} bytes, "
+          "matching the PTY capture without replay")
 
 
 def http_request(incoming):

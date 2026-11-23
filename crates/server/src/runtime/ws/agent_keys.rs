@@ -11,6 +11,8 @@ use std::{
 };
 
 const SEND_TIME: Duration = Duration::from_secs(4);
+// The PTY stops at SEND_TIME. Give its tracked write time to return the exact prefix.
+const RECEIPT_GRACE: Duration = Duration::from_millis(250);
 type Completion = Pin<Box<dyn Future<Output = Result<Value, Error>> + Send>>;
 
 pub(super) struct Pending {
@@ -52,7 +54,7 @@ pub(super) fn start(
     let current = gate.clone();
     let completion = Box::pin(async move {
         let write = tokio::time::timeout_at(
-            deadline.into(),
+            (deadline + RECEIPT_GRACE).into(),
             panes.agent_send_keys(grant, caller, input, current, deadline),
         )
         .await
