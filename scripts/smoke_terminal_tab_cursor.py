@@ -11,7 +11,7 @@ from smoke_terminal_input import restored
 from smoke_terminal_reconnect import reconnect_tap
 from smoke_terminal_tab import DIMENSIONS, INNER, SMALLER, make_tab, viewer
 from smoke_terminal_tab_input import focused, observe_for, operate, order, painted
-from smoke_terminal_viewer import fixture, login, query_session, resize, screen
+from smoke_terminal_viewer import fixture, login, query_session, resize, screen, suspended_output
 
 SHOW = b"\x1b[?25h"
 HIDE = b"\x1b[?25l"
@@ -47,9 +47,25 @@ def native(soda, tap, group, control, url, operator, token, root):
     right_suffix = projects[right].name[-2:]
     right_updated = "UPD" + right_suffix
     edit(url, operator, {"op": "focus_pane", "pane_id": left})
+    gate = tap.hold_commit(left_marker)
     with operate(soda, tap, tab, login(url, token), root) as (terminal, attrs, baseline, first):
+        terminal.until(f"input {left[:8]}".encode(), baseline)
+        assert gate.held.wait(3)
+        assert gate.projection[:2] == (left, targets[left])
+        with suspended_output(root / "viewer.pid"):
+            gate.release.set()
+            assert gate.sent.wait(3)
+            fixture.until(lambda: any(
+                command["method"] == "pane_confirm"
+                and (command["params"]["pane_id"], command["params"]["run_id"], command["params"]["sequence"])
+                == gate.projection
+                for command in tap.commands[first:]))
+            observe_for(terminal, 0.12)
+            assert left_marker.encode() not in terminal.data[baseline:]
+            assert SHOW not in terminal.data[baseline:] and not tap.acked(gate)
         painted(tap, terminal, left, targets, projects, first, baseline)
         left_position = visible_cursor(terminal, left_marker)
+        assert tap.acked(gate)
         watcher = WebSocket(url, query_session(operator))
         try:
             watcher.subscribe(right, targets[right])
@@ -80,6 +96,7 @@ def native(soda, tap, group, control, url, operator, token, root):
         os.write(terminal.fd, QUIT)
         restored(terminal, baseline, attrs, 0, owned=True)
     print("ok real active cursor followed selection and resize, survived background updates, and hid out of bounds", flush=True)
+    print("ok physical output backpressure kept both the active cursor and its exact projection ACK pending", flush=True)
 
 
 def inverse_cells(frame):

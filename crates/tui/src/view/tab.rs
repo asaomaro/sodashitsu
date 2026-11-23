@@ -19,6 +19,7 @@ use sodashitsu_protocol::pane_invocation::Target;
 use std::{
     collections::HashMap,
     future::{Future, pending},
+    ops::AsyncFnOnce,
 };
 use tokio::{
     signal::unix::Signal,
@@ -547,18 +548,24 @@ impl Viewer<'_> {
                 self.place_painted_cursor(&mut output);
             }
         }
-        if let Some(exit) = self
-            .write(&output, self.connection.initial_deadline(stamp.target))
-            .await?
-        {
-            return Ok(Some(exit));
-        }
-        let result = self
-            .signals
-            .guard(self.terminal, async {
-                self.connection.ack(stamp).await.map_err(Error::from)
-            })
-            .await?;
+        let result = write_then_ack(
+            self,
+            stamp,
+            &output,
+            async |viewer, stamp, frame| {
+                let deadline = viewer.connection.initial_deadline(stamp.target);
+                viewer.write(frame, deadline).await
+            },
+            async |viewer, stamp| {
+                viewer
+                    .signals
+                    .guard(viewer.terminal, async {
+                        viewer.connection.ack(stamp).await.map_err(Error::from)
+                    })
+                    .await
+            },
+        )
+        .await?;
         if result.is_none() {
             self.panes
                 .get_mut(&stamp.target.pane_id)
@@ -604,5 +611,71 @@ impl Viewer<'_> {
                 }
             })
             .await
+    }
+}
+
+async fn write_then_ack<T>(
+    context: &mut T,
+    stamp: Stamp,
+    frame: &str,
+    write: impl AsyncFnOnce(&mut T, Stamp, &str) -> Result<Option<Exit>, Error>,
+    ack: impl AsyncFnOnce(&mut T, Stamp) -> Result<Option<Exit>, Error>,
+) -> Result<Option<Exit>, Error> {
+    if let Some(exit) = write(context, stamp, frame).await? {
+        return Ok(Some(exit));
+    }
+    ack(context, stamp).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use tokio::sync::oneshot;
+
+    #[tokio::test]
+    async fn ack_waits_for_the_cursor_tail_of_the_same_frame() {
+        let stamp = Stamp {
+            target: Target {
+                pane_id: Uuid::from_u128(1),
+                run_id: Uuid::from_u128(2),
+            },
+            sequence: 3,
+        };
+        let caret = "\x1b[7;16H\x1b[?25h";
+        let frame = format!("pane body{caret}");
+        let (started, mut entered) = oneshot::channel();
+        let (release, unblocked) = oneshot::channel();
+        let written = Cell::new(false);
+        let acked = Cell::new(None);
+        let mut context = ();
+        let written_ref = &written;
+        let render = write_then_ack(
+            &mut context,
+            stamp,
+            &frame,
+            async move |_, received, output| {
+                assert_eq!(received, stamp);
+                assert!(output.ends_with(caret));
+                started.send(()).unwrap();
+                unblocked.await.unwrap();
+                written_ref.set(true);
+                Ok(None)
+            },
+            async |_, received| {
+                assert!(written.get(), "ACK preceded the cursor write");
+                acked.set(Some(received));
+                Ok(None)
+            },
+        );
+        tokio::pin!(render);
+        tokio::select! {
+            result = &mut render => panic!("render ended while the cursor was pending: {result:?}"),
+            result = &mut entered => result.unwrap(),
+        }
+        assert_eq!(acked.get(), None);
+        release.send(()).unwrap();
+        assert!(render.await.unwrap().is_none());
+        assert_eq!(acked.get(), Some(stamp));
     }
 }
