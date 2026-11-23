@@ -108,6 +108,8 @@ TCP全体64接続、pending/active WS合計32。TLS handshakeはこのTCP枠を�
 
 `add` は `from`、`to`、`rule`、`limit`、`edit` は `id`、`rule`、`limit` を指定します。`remove` と `pause_link` は線の完全なUUIDを使い、`pause_link` と `pause_all` は `paused` を指定します。両端に同じサーバーの端末ペインの完全なUUIDを渡してください。線種は `trigger`、`supervise`、`approval` です。この入口で管理するのは連携の設定です。保存中に返事が途切れた場合は、再接続して現在の改訂と設定を確認できます。
 
+ブラウザーではローカルの「連携グラフ」から「線の管理」を開きます。「線を更新」で設定と端末一覧を読み直せます。同名の端末は所属と短縮UUIDで区別できます。停止中の端末も選べます。別の画面から同じ線を編集すると、変更項目が重ならない場合は両方を保存します。同じ項目に異なる変更があれば、編集内容と最新値を表示して確認を求めます。閉じる前に送信した変更の結果は、開き直した画面で確認できます。
+
 ## ワークスペースとPTYの操作
 
 全操作に現在のsession Cookieを使用します。UUIDは完全な小文字のUUIDで指定します。ワークスペース作成は通常の1tab/1paneを作り、明示したcwdとprogramを実PTYで起動します。cwdとshellは4KiB以下の絶対パスで、shellはprogram pathだけです。文字列のshell評価・PATH検索・argv分割は行いません。

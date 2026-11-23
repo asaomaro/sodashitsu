@@ -278,6 +278,7 @@ test('served Vue switches notification authority across the real OpenSSH scope',
     await page.getByRole('button', { name: 'ログイン', exact: true }).click();
     await expect(page.locator('.connection')).toHaveText('接続済み');
     expect(await selectedPane(page)).toBe(fixture.aPane);
+    await expect(page.getByRole('button', { name: '連携グラフ', exact: true })).toBeEnabled();
     const peer = await isolated.newPage();
     await peer.goto(fixture.url);
     await peer.getByLabel('ログイントークン').fill(fixture.token);
@@ -312,6 +313,8 @@ test('served Vue switches notification authority across the real OpenSSH scope',
     await workspaces.selectOption(fixture.workspace);
     await picker.getByRole('button', { name: '切り替える', exact: true }).click();
     await expect(page.locator(`.pane-surface[data-pane-id="${fixture.bPane}"]`)).toBeVisible();
+    await expect(page.getByRole('button', { name: '連携グラフ', exact: true })).toHaveCount(0);
+    expect(machineWire.sent.some(frame => frame.method === 'graph_links_get' || frame.method === 'graph_links_update')).toBe(false);
     await expect(output(page)).toContainText('BEGIN-NOTICE-REPORTED');
     await open(page);
     await expect(liveRow(page)).toHaveCount(1);
