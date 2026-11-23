@@ -21,3 +21,5 @@ Nodeの実装では `packages/tui/src/render/Renderer.ts` が最後の格子を�
 同じ候補の1ペイン診断で、TUIのユーザーCPU1649標本のうち `Projection::begin` 364、Cライブラリ552、行表の破棄90。サーバーは1505標本のうち `RenderCache::buffer` 622。行のキーは `RowStamp::token` の小文字16進2値が通常で、TUIは各ヘッダーで通常キーをStringへ割当し、行表にも複製する。表記を変えず内部の通常キーから割当を除く。 [CPU標本](evidence/first-optimized-1-pane-profile.log.gz)
 
 既存Web試験で、表示中のアプリのペインID属性と担当情報ボタンの同じ属性に1つのlocatorが一致した。固定基準 `eed0a514` と最適化候補 `5301a9ed` の両方で同じstrict-mode失敗を再現し、試験では表示領域をaccessible nameで識別する。 [基準の生ログ](evidence/browser-existing-locator-negative.log.gz)
+
+前の確認対象を直した後、一覧を閉じた後の残存端末でも同じ属性の重複が現れた。アプリと端末をともに領域のラベルで識別する。 [二つ目の生ログ](evidence/browser-surviving-locator-negative.log.gz)
