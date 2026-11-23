@@ -253,6 +253,7 @@ impl Viewer<'_> {
             && self.signals.input.as_ref().is_none_or(|input| {
                 input.input_idle()
                     && !input.decoder.has_local_prefix()
+                    && !input.decoder.workspace_picker()
                     && self
                         .terminal
                         .pending_input()
