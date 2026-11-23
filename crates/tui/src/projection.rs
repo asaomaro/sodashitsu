@@ -5,7 +5,13 @@ use sodashitsu_terminal::render::{
     Cursor, HostPalette, InputModes, ProgressKind, RenderColor, RenderLimits, RenderMetadata,
     StyleSpan,
 };
-use std::{collections::HashMap, fmt, mem::size_of, sync::Arc};
+use std::{
+    collections::HashMap,
+    fmt,
+    hash::{Hash, Hasher},
+    mem::size_of,
+    sync::Arc,
+};
 use unicode_width::UnicodeWidthChar;
 use uuid::Uuid;
 
@@ -194,10 +200,25 @@ impl Begin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RowKey {
     Stamp(u64, u64),
     Text(Box<str>),
+}
+
+impl Hash for RowKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Stamp(row, revision) => {
+                // Keep both full words while feeding the map's randomly keyed hasher once.
+                state.write_u128((u128::from(*row) << 64) | u128::from(*revision));
+            }
+            Self::Text(value) => {
+                state.write_u8(1);
+                value.hash(state);
+            }
+        }
+    }
 }
 
 impl RowKey {

@@ -18,7 +18,7 @@
       対象: `crates/tui/src/connection/tab.rs::TabConnection::receive` / [A3](research.md#a3--追加改善後に残る解析とハッシュ)
       依存: T2, T3
       AC: AC1, AC2
-- [ ] T5: 通常の行キーの二値を一つのハッシュ入力にし、正確な比較とランダムシードを維持する。独立点検対象。
+- [x] T5: 通常の行キーの二値を一つのハッシュ入力にし、正確な比較とランダムシードを維持する。独立点検対象。
       対象: `crates/tui/src/projection.rs::RowKey` / [A3](research.md#a3--追加改善後に残る解析とハッシュ)
       依存: T3
       AC: AC1, AC2
