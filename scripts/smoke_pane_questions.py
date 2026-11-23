@@ -101,8 +101,8 @@ def exercise(root):
             args = {'command': 'ask', 'timeout': 5000, 'form': form}
 
             with ExitStack() as stack:
-                sender, responder = [WebSocket(url, cookie.split('=', 1)[1]) for _ in range(2)]
-                for socket in (sender, responder):
+                sender, responder, single = [WebSocket(url, cookie.split('=', 1)[1]) for _ in range(3)]
+                for socket in (sender, responder, single):
                     stack.callback(socket.socket.close)
 
                 def start(arguments):
@@ -117,11 +117,53 @@ def exercise(root):
 
                 start(args)
                 assert result() == {'status': 'unavailable', 'reason': 'no_screen'}
+                assert single.request(201, 'question_subscribe_single')['result']['questions'] == []
+                assert single.request(202, 'question_subscribe')['error'] == {'code': 'invalid_request'}
+                plain = dict(form, questions=form['questions'][:1])
+                media = dict(plain, view={'text': '添付の確認文面', 'title': 'プレビュー'})
+                for excluded in (form, media):
+                    start(dict(args, form=excluded))
+                    assert result() == {'status': 'unavailable', 'reason': 'no_screen'}
+
+                start(dict(args, form=plain))
+                assert single.event() == {'event': 'questions_changed'}
+                [summary] = single.request(203, 'question_list')['result']['questions']
+                assert single.request(204, 'question_read', {'id': summary['id']})['result']['form'] == plain
+                answer = {'id': summary['id'], 'run_id': run, 'action': 'answer', 'answers': {'kind': 'run'}}
+                stale = dict(answer, run_id='00000000-0000-4000-8000-000000000001')
+                assert single.request(205, 'question_respond', stale)['error'] == {'code': 'not_found'}
+                assert single.request(206, 'question_respond', answer)['result']['accepted']
+                assert result() == {'status': 'answered', 'answers': answer['answers']}
+                print('ok single screen accepted its form and refused other forms and a stale run', flush=True)
+
                 assert responder.request(101, 'question_subscribe')['result']['questions'] == []
+                start(dict(args, form=media))
+                assert responder.event() == {'event': 'questions_changed'}
+                [rich] = responder.request(107, 'question_list')['result']['questions']
+                assert single.request(207, 'question_list')['result']['questions'] == []
+                rich_id = {'id': rich['id']}
+                unavailable = {'code': 'not_found'}
+                assert single.request(208, 'question_read', rich_id)['error'] == unavailable
+                media_ref = {'question_id': rich['id'], 'run_id': run, 'media_id': 0, 'offset': 0}
+                assert single.request(209, 'question_media_read', media_ref)['error'] == unavailable
+                cancel = dict(rich_id, run_id=run, action='cancel')
+                assert single.request(210, 'question_respond', cancel)['error'] == unavailable
+                assert responder.request(108, 'question_read', rich_id)['result']['presentation']['media']
+                assert responder.request(109, 'question_media_read', media_ref)['result']['data_base64']
+                assert responder.request(110, 'question_respond', cancel)['result']['accepted']
+                assert result() == {'status': 'cancelled', 'reason': 'screen_cancelled'}
+                assert responder.request(111, 'question_list')['result']['questions'] == []
+                print('ok a full screen retained access to rich forms while the single screen could not inspect or cancel them',
+                      flush=True)
                 start(args)
-                change = responder.event()
-                assert change == {'event': 'questions_changed'}
-                question = responder.request(102, 'question_list')['result']['questions'][0]
+                for _ in range(2):
+                    assert responder.event() == {'event': 'questions_changed'}
+                    questions = responder.request(102, 'question_list')['result']['questions']
+                    if questions:
+                        break
+                else:
+                    raise AssertionError('the new rich question did not reach the full screen')
+                [question] = questions
                 assert question['origin']['pane_id'] == pane and question['origin']['run_id'] == run
                 assert 'form' not in question
                 content = responder.request(103, 'question_read', {'id': question['id']})['result']
