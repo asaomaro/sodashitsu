@@ -10,3 +10,4 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 uuid = { workspace = true }
 getrandom = "=0.4.3"
+sha2 = "=0.11.1"

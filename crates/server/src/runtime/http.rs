@@ -554,6 +554,37 @@ async fn initial_terminal_tab(
     })
     .await
 }
+#[cfg(target_os = "linux")]
+async fn focus_terminal_tab(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let operation = (|| -> super::Result<_> {
+        let secret = session(&headers, &shared).ok_or(super::Error::Unauthorized)?;
+        let connection =
+            target(single(&headers, "soda-connection-id").ok_or(super::Error::InvalidInput)?)?;
+        let grant = shared
+            .clients
+            .connection(&shared.auth, secret.clone(), connection)?;
+        if single(&headers, "content-type") != Some("application/json") {
+            return Err(super::Error::InvalidInput);
+        }
+        let focus = serde_json::from_slice::<sodashitsu_protocol::local_tui::TabFocus>(&body)
+            .map_err(|_| super::Error::InvalidInput)?;
+        Ok((
+            secret,
+            super::panes::Operation::FocusTerminalTab(focus, grant),
+        ))
+    })();
+    match operation {
+        Ok((secret, operation)) => match shared.panes.call(secret, operation).await {
+            Ok(result) => Json(result).into_response(),
+            Err(error) => operation_error(error),
+        },
+        Err(error) => operation_error(error),
+    }
+}
 async fn workspace_input(
     shared: &Shared,
     headers: HeaderMap,
@@ -822,10 +853,15 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
     complete_router(
-        Router::new().route(
-            sodashitsu_protocol::local_tui::INITIAL_TAB_PATH,
-            post(initial_terminal_tab),
-        ),
+        Router::new()
+            .route(
+                sodashitsu_protocol::local_tui::INITIAL_TAB_PATH,
+                post(initial_terminal_tab),
+            )
+            .route(
+                sodashitsu_protocol::local_tui::FOCUS_TAB_PATH,
+                post(focus_terminal_tab),
+            ),
         shared,
     )
 }

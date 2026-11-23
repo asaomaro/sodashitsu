@@ -174,12 +174,21 @@ impl Endpoint {
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) async fn save_tab_focus(&self, session: &str, pane: Uuid) -> Result<(), Error> {
-        let request = self.local_json_post(
-            "/api/v1/workspace-operations",
-            session,
-            &sodashitsu_domain::Edit::FocusPane { pane_id: pane },
-        )?;
+    pub(crate) async fn save_tab_focus(
+        &self,
+        session: &str,
+        connection: Uuid,
+        focus: &sodashitsu_protocol::local_tui::TabFocus,
+    ) -> Result<(), Error> {
+        use sodashitsu_protocol::local_tui::FOCUS_TAB_PATH;
+        let mut request = self.local_json_post(FOCUS_TAB_PATH, session, focus)?;
+        request.headers_mut().insert(
+            "soda-connection-id",
+            connection
+                .to_string()
+                .parse()
+                .map_err(|_| Error::Protocol)?,
+        );
         let response = timeout(OPEN_DEADLINE, self.send(request))
             .await
             .map_err(|_| Error::Transport)??;

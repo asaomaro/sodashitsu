@@ -320,6 +320,40 @@ impl TabConnection {
                 .all(|entry| entry.painted(entry.target))
     }
 
+    pub(crate) fn focus_request(
+        &self,
+        pane: Uuid,
+    ) -> Result<(Uuid, sodashitsu_protocol::local_tui::TabFocus), Error> {
+        use sodashitsu_protocol::local_tui::{DisplayedRun, TabFocus};
+        if !self.is_settled() || !self.subscriptions.contains_key(&pane) {
+            return Err(Error::PaneUnavailable);
+        }
+        let selection = &self.selection;
+        let layout_digest = sodashitsu_domain::terminal_layout_digest(
+            &selection.layout,
+            selection.zoom,
+            selection.terminals.iter().copied(),
+        )
+        .map_err(|_| Error::Protocol)?;
+        let runs = self
+            .targets()
+            .map(|target| DisplayedRun {
+                pane_id: target.pane_id,
+                run_id: target.run_id,
+            })
+            .collect();
+        Ok((
+            self.connection_id,
+            TabFocus {
+                workspace_id: selection.scope.workspace,
+                tab_id: selection.scope.tab,
+                pane_id: pane,
+                layout_digest,
+                runs,
+            },
+        ))
+    }
+
     fn subscription(&self, target: Target) -> Result<&Subscription, Error> {
         self.subscriptions
             .get(&target.pane_id)

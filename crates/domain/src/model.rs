@@ -173,6 +173,19 @@ pub struct Focus {
     pub tab_id: Uuid,
     pub pane_id: Uuid,
 }
+
+/// Identify the terminal layout verified by both ends of a tab connection.
+pub fn terminal_layout_digest(
+    layout: &Layout,
+    zoom: Option<Uuid>,
+    terminals: impl IntoIterator<Item = Uuid>,
+) -> Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let ids: std::collections::BTreeSet<_> = terminals.into_iter().collect();
+    let bytes =
+        serde_json::to_vec(&(layout, zoom, ids)).map_err(|_| crate::Error::InvalidSession)?;
+    Ok(Sha256::digest(bytes).into())
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Layout {

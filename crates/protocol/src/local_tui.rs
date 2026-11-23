@@ -9,6 +9,26 @@ pub const REQUEST_BYTES: usize = 37;
 pub const BOOTSTRAP_HEADER_BYTES: usize = 2;
 pub const ACCEPTED: u8 = 1;
 pub const INITIAL_TAB_PATH: &str = "/api/v1/terminal/initial-tab";
+pub const FOCUS_TAB_PATH: &str = "/api/v1/terminal/focus-tab";
+
+#[cfg(feature = "json")]
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TabFocus {
+    pub workspace_id: Uuid,
+    pub tab_id: Uuid,
+    pub pane_id: Uuid,
+    pub layout_digest: [u8; 32],
+    pub runs: Vec<DisplayedRun>,
+}
+
+#[cfg(feature = "json")]
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayedRun {
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scope {

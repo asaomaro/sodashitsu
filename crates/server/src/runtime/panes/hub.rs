@@ -640,6 +640,61 @@ impl State {
         }
         Ok(json!({"tab_id":tab_id}))
     }
+    #[cfg(target_os = "linux")]
+    async fn focus_terminal_tab(
+        &mut self,
+        focus: sodashitsu_protocol::local_tui::TabFocus,
+        grant: super::super::lifecycle::ConnectionGrant,
+    ) -> Result<Value> {
+        grant.check()?;
+        let expected: BTreeMap<_, _> = focus
+            .runs
+            .iter()
+            .map(|run| (run.pane_id, run.run_id))
+            .collect();
+        if expected.len() != focus.runs.len()
+            || expected.len() > sodashitsu_domain::MAX_PANES
+            || !expected.contains_key(&focus.pane_id)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let document = self.current()?;
+        let tab = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id == focus.workspace_id)
+            .and_then(|workspace| workspace.tabs.iter().find(|tab| tab.id == focus.tab_id))
+            .ok_or(Error::Conflict)?;
+        let terminals = || {
+            tab.panes
+                .iter()
+                .filter(|pane| pane.content.terminal().is_some())
+                .map(|pane| pane.id)
+        };
+        let current_digest =
+            sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, terminals())
+                .map_err(|_| Error::Internal)?;
+        if current_digest != focus.layout_digest {
+            return Err(Error::Conflict);
+        }
+        let mut observed = BTreeMap::new();
+        for pane in terminals().filter(|pane| tab.zoomed_pane_id.is_none_or(|zoom| zoom == *pane)) {
+            let slot = self.slots.get_mut(&pane).ok_or(Error::Internal)?;
+            slot.refresh().await?;
+            if let Some(run) = slot.run_id.filter(|&run| slot.active_run(run)) {
+                observed.insert(pane, run);
+            }
+        }
+        if observed != expected {
+            return Err(Error::Conflict);
+        }
+        grant.check()?;
+        self.edit(sodashitsu_domain::Edit::FocusPane {
+            pane_id: focus.pane_id,
+        })
+        .await
+    }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => self.edit(edit).await,
@@ -665,6 +720,10 @@ impl State {
             #[cfg(target_os = "linux")]
             Operation::InitialTerminalTab { cwd, shell } => {
                 self.initial_terminal_tab(cwd, shell).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::FocusTerminalTab(focus, grant) => {
+                self.focus_terminal_tab(focus, grant).await
             }
             Operation::Remove(id) => {
                 let expected = self.current()?;

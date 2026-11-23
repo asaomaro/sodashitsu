@@ -5,8 +5,13 @@ use crate::{
         Config, Server, auth_command, bridge::endpoint::Located, http::AgentHttpFixture, panes,
     },
 };
-use sodashitsu_protocol::local_tui::BOOTSTRAP_HEADER_BYTES;
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::header};
+use sodashitsu_protocol::local_tui::{
+    BOOTSTRAP_HEADER_BYTES, DisplayedRun, FOCUS_TAB_PATH, TabFocus,
+};
+use tokio_tungstenite::{
+    WebSocketStream,
+    tungstenite::{client::IntoClientRequest, http::header},
+};
 
 #[tokio::test]
 async fn private_local_tui_initial_tab_is_atomic_and_restores_current_selection() {
@@ -200,6 +205,191 @@ async fn http_stream(scope: Scope) -> UnixStream {
     stream
 }
 
+async fn websocket(
+    scope: Scope,
+    address: SocketAddr,
+    session: &Secret,
+) -> WebSocketStream<UnixStream> {
+    let mut upgrade = format!("ws://{address}/api/v1/ws")
+        .into_client_request()
+        .unwrap();
+    let headers = upgrade.headers_mut();
+    headers.insert(header::ORIGIN, format!("http://{address}").parse().unwrap());
+    headers.insert(
+        header::SEC_WEBSOCKET_PROTOCOL,
+        sodashitsu_management_client::PROTOCOL.parse().unwrap(),
+    );
+    headers.insert(
+        header::COOKIE,
+        format!("soda_rust_session={}", session.expose())
+            .parse()
+            .unwrap(),
+    );
+    let stream = http_stream(scope).await;
+    let (socket, _) = timeout(DEADLINE, tokio_tungstenite::client_async(upgrade, stream))
+        .await
+        .unwrap()
+        .unwrap();
+    socket
+}
+
+#[tokio::test]
+async fn private_local_tui_focus_requires_the_displayed_tab_and_all_running_panes() {
+    use futures_util::StreamExt;
+    use sodashitsu_domain::{Direction, Edit, terminal_layout_digest};
+
+    let fixture = AgentHttpFixture::new().await;
+    let scope = scope(&fixture).await;
+    let session = attach(fixture.config.state_dir.clone()).await.unwrap();
+    let address = fixture.server.address();
+    let mut socket = websocket(scope, address, &session.credential).await;
+    let welcome = timeout(DEADLINE, socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let connection = welcome["connection_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
+    let panes = &fixture.server.shared.panes;
+    let apply = async |edit| {
+        panes
+            .call(session.credential.clone(), panes::Operation::Edit(edit))
+            .await
+            .unwrap()
+    };
+    let split = apply(Edit::SplitPane {
+        pane_id: fixture.pane,
+        direction: Direction::Right,
+        ratio: 0.5,
+        cwd: fixture.root.to_str().unwrap().to_owned(),
+        shell: "/bin/cat".to_owned(),
+    })
+    .await;
+    let sibling = split["pane_id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let status = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Status(sibling),
+        )
+        .await
+        .unwrap();
+    let sibling_run = status["run_id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let snapshot = || panes.source().current().unwrap();
+    let original = snapshot();
+    let workspace = &original.snapshot().workspaces[0];
+    let tab = &workspace.tabs[0];
+    let mut focus = TabFocus {
+        workspace_id: workspace.id,
+        tab_id: tab.id,
+        pane_id: fixture.pane,
+        layout_digest: terminal_layout_digest(
+            &tab.layout,
+            tab.zoomed_pane_id,
+            [fixture.pane, sibling],
+        )
+        .unwrap(),
+        runs: vec![
+            DisplayedRun {
+                pane_id: fixture.pane,
+                run_id: fixture.run,
+            },
+            DisplayedRun {
+                pane_id: sibling,
+                run_id: sibling_run,
+            },
+        ],
+    };
+    let submit = async |focus: &TabFocus, expected: &[u8]| {
+        let body = serde_json::to_string(focus).unwrap();
+        let mut stream = http_stream(scope).await;
+        let request = format!(
+            "POST {FOCUS_TAB_PATH} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nCookie: soda_rust_session={}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nsoda-connection-id: {connection}\r\nConnection: close\r\n\r\n{body}",
+            session.credential.expose(),
+            body.len(),
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        timeout(DEADLINE, stream.read_to_end(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            response.starts_with(expected),
+            "unexpected focus response status"
+        );
+    };
+    // A different pane is still a valid focus target in the ordinary editor, which
+    // would clear this newer zoom. An older tab projection must not do so.
+    apply(Edit::ZoomPane {
+        pane_id: sibling,
+        enabled: true,
+    })
+    .await;
+    submit(&focus, b"HTTP/1.1 409").await;
+    assert_eq!(
+        snapshot().snapshot().workspaces[0].tabs[0].zoomed_pane_id,
+        Some(sibling)
+    );
+    apply(Edit::FocusPane {
+        pane_id: fixture.pane,
+    })
+    .await;
+    assert!(
+        snapshot().snapshot().workspaces[0].tabs[0]
+            .zoomed_pane_id
+            .is_none()
+    );
+
+    let grant = fixture
+        .server
+        .shared
+        .clients
+        .connection(
+            &fixture.server.shared.auth,
+            session.credential.clone(),
+            connection,
+        )
+        .unwrap();
+    panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Stop(sibling, sibling_run, grant),
+        )
+        .await
+        .unwrap();
+    panes
+        .call(session.credential.clone(), panes::Operation::Start(sibling))
+        .await
+        .unwrap();
+    apply(Edit::FocusPane { pane_id: sibling }).await;
+    submit(&focus, b"HTTP/1.1 409").await;
+    assert_eq!(
+        snapshot().snapshot().focus.as_ref().unwrap().pane_id,
+        sibling
+    );
+    let status = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Status(sibling),
+        )
+        .await
+        .unwrap();
+    focus.runs[1].run_id = status["run_id"].as_str().unwrap().parse().unwrap();
+    assert_ne!(focus.runs[1].run_id, sibling_run);
+    submit(&focus, b"HTTP/1.1 200").await;
+    assert_eq!(
+        snapshot().snapshot().focus.as_ref().unwrap().pane_id,
+        fixture.pane
+    );
+    drop(socket);
+    drop(session);
+    fixture.finish().await;
+}
+
 #[tokio::test]
 async fn private_local_tui_matches_the_actual_root_and_reuses_session_revocation() {
     let fixture = AgentHttpFixture::new().await;
@@ -323,26 +513,7 @@ async fn private_local_tui_retains_its_slot_after_websocket_upgrade() {
     let (address, session) = bootstrap(&mut bootstrap_stream).await;
     bootstrap_stream.write_u8(ACCEPTED).await.unwrap();
 
-    let mut upgrade = format!("ws://{address}/api/v1/ws")
-        .into_client_request()
-        .unwrap();
-    let headers = upgrade.headers_mut();
-    headers.insert(header::ORIGIN, format!("http://{address}").parse().unwrap());
-    headers.insert(
-        header::SEC_WEBSOCKET_PROTOCOL,
-        sodashitsu_management_client::PROTOCOL.parse().unwrap(),
-    );
-    headers.insert(
-        header::COOKIE,
-        format!("soda_rust_session={}", session.expose())
-            .parse()
-            .unwrap(),
-    );
-    let stream = http_stream(scope).await;
-    let (socket, _) = timeout(DEADLINE, tokio_tungstenite::client_async(upgrade, stream))
-        .await
-        .unwrap()
-        .unwrap();
+    let socket = websocket(scope, address, &session).await;
 
     let mut open = Vec::new();
     for _ in 1..CONNECTIONS {

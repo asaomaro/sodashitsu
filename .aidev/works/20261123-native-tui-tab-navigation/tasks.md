@@ -24,6 +24,12 @@
       AC: AC1, AC2, AC3
       現在の画面を観測してユーザー操作を確かめる。全体点検に含める。
 
+- [x] T5 · フォーカス保存時に描画した配置とrunを照合する。
+      対象: `crates/domain/src/model.rs`、`crates/protocol/src/local_tui.rs`、`crates/server/src/runtime/{http.rs,panes/hub.rs}`、`crates/tui/src/connection/`。
+      依存: T1, T3
+      AC: AC2, AC3
+      独立レビューで判明した競合を修正する。実際のズームと別runを検証し、変更があればフォーカスを書き込まない。独立点検。
+
 ## テスト方針
 
 スナップショット順序、キーデコード、切替状態をRustで確認し、実PTYで切替先の確認と描画・ACKを個別に止めて入力先を観測する。フォーカス保存は管理APIと通常起動の両方から確認する。既存の固定タブ操作も同じリリースで起動して確かめる。

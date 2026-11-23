@@ -755,13 +755,20 @@ impl Viewer<'_> {
                     let pane = self.active.ok_or(connection::Error::PaneUnavailable)?;
                     let endpoint = self.endpoint;
                     let session = self.session;
+                    let (connection, focus) = self.connection.focus_request(pane)?;
                     let exit = self
                         .signals
                         .guard(self.terminal, async {
-                            endpoint
-                                .save_tab_focus(session, pane)
-                                .await
-                                .map_err(Error::from)
+                            let save = endpoint.save_tab_focus(session, connection, &focus);
+                            tokio::pin!(save);
+                            tokio::select! {
+                                biased;
+                                event = self.connection.receive(), if self.queued.is_none() => {
+                                    self.queued = Some(event?);
+                                    save.await.map_err(Error::from)
+                                }
+                                result = &mut save => result.map_err(Error::from),
+                            }
                         })
                         .await?;
                     if exit.is_some() {
