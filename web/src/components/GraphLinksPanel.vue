@@ -23,11 +23,12 @@ import {
 } from '../graph-links';
 
 const props = defineProps<{ connection: GraphLinkConnection; historyScope: GraphHistoryScope }>();
-const emit = defineEmits<{ close: []; settings: [document: GraphLinks]; invalidated: [] }>();
+const emit = defineEmits<{ close: []; settings: [document: GraphLinks]; settingsStarted: []; invalidated: [] }>();
 const heading = ref<HTMLElement>(), editor = ref<HTMLFormElement>(), confirmDialog = ref<HTMLDialogElement>();
 const keepEditing = ref<HTMLButtonElement>(), addButton = ref<HTMLButtonElement>();
 const snapshot = ref<GraphLinks>(), workspaces = shallowRef<GraphWorkspace[]>([]);
 const busy = ref<'loading' | 'saving' | null>(null);
+const settingsBusy = computed(() => busy.value !== null);
 const problem = ref(''), status = ref('');
 const conflicts = ref<GraphLinkConflict[]>([]);
 const readable = ref(false);
@@ -135,11 +136,18 @@ function newGeneration(): () => boolean {
   return () => live && generation === mine;
 }
 
+function adoptPassiveSettings(document: GraphLinks): void {
+  if (live && !settingsBusy.value && (!snapshot.value || document.revision >= snapshot.value.revision)) {
+    snapshot.value = document;
+  }
+}
+
 async function reload(): Promise<void> {
   if (busy.value || !live) return;
   const current = newGeneration();
   resetFeedback();
   busy.value = 'loading';
+  emit('settingsStarted');
   readable.value = false;
   try {
     const latest = await props.connection.request(current);
@@ -259,6 +267,7 @@ async function update(
   const current = newGeneration();
   resetFeedback();
   busy.value = 'saving';
+  emit('settingsStarted');
   dispatched = false;
   try {
     const latest = await props.connection.request(current);
@@ -392,7 +401,7 @@ function readHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
   return props.connection.history(link, () => current() && historyLink.value?.id === link);
 }
 
-defineExpose({ requestClose, reload });
+defineExpose({ requestClose, reload, settingsBusy, adoptPassiveSettings });
 onMounted(() => {
   heading.value?.focus();
   void reload();

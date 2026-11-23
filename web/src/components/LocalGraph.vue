@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
 import GraphEdges from './GraphEdges.vue';
 import GraphLimitNotices from './GraphLimitNotices.vue';
@@ -35,6 +35,10 @@ const connection = props.linkConnection();
 let stopWatching: (() => void) | undefined;
 let live = true;
 let settingsGeneration = 0;
+let settingsReads = 0;
+let limitRefreshPending = false;
+let limitRefreshActive = false;
+let limitRefreshObsolete = false;
 let latestRevision = -1;
 let runRevision = 0;
 let needsHistoryRecovery = false;
@@ -67,8 +71,8 @@ function requestClose(): void {
   else emit('close');
 }
 
-function adoptSettings(document: GraphLinks): void {
-  if (!live || document.revision < latestRevision) return;
+function adoptSettings(document: GraphLinks): boolean {
+  if (!live || document.revision < latestRevision) return false;
   settingsGeneration++;
   latestRevision = document.revision;
   edgeSettings.value = document;
@@ -76,6 +80,7 @@ function adoptSettings(document: GraphLinks): void {
   const current = new Set(document.links.map(link => link.id));
   for (const link of highlights.keys()) if (!current.has(link)) clearHighlight(link);
   for (const link of historyScope.changes.keys()) if (!current.has(link)) historyScope.changes.delete(link);
+  return true;
 }
 
 function invalidateSettings(): void {
@@ -89,14 +94,53 @@ function invalidateSettings(): void {
 
 async function fetchSettings(): Promise<void> {
   const mine = ++settingsGeneration;
+  settingsReads++;
   const current = () => live && settingsGeneration === mine;
   try {
     const document = await connection.request(current);
     if (current()) adoptSettings(document);
   } catch {
     if (current()) invalidateSettings();
+  } finally {
+    settingsReads--;
+    void refreshAfterLimit();
   }
 }
+
+function panelSettingsStarted(): void {
+  if (limitRefreshActive) limitRefreshObsolete = true;
+}
+
+async function refreshAfterLimit(): Promise<void> {
+  if (!live || !limitRefreshPending || limitRefreshActive || settingsReads || linksPanel.value?.settingsBusy) return;
+  limitRefreshPending = false;
+  limitRefreshActive = true;
+  limitRefreshObsolete = false;
+  const mine = settingsGeneration;
+  const panel = linksPanel.value;
+  let adopted = false;
+  const current = () => live && !limitRefreshObsolete && settingsGeneration === mine;
+  try {
+    const document = await connection.request(current);
+    adopted = current() && adoptSettings(document);
+    if (adopted && panel === linksPanel.value) panel?.adoptPassiveSettings(document);
+  } catch {
+    if (current()) edgeError.value = true;
+  } finally {
+    if (live && (limitRefreshObsolete || settingsGeneration !== mine) && !adopted) {
+      limitRefreshPending = true;
+    }
+    limitRefreshActive = false;
+    void refreshAfterLimit();
+  }
+}
+
+watch(() => props.limitNotices.at(-1)?.id, (id, previous) => {
+  if (id === undefined || id <= (previous ?? 0)) return;
+  limitRefreshPending = true;
+  void refreshAfterLimit();
+}, { flush: 'post' });
+watch(() => linksPanel.value?.settingsBusy, () => { void refreshAfterLimit(); });
 
 function clearHighlight(link: UUID): void {
   clearTimeout(highlightTimers.get(link));
@@ -189,7 +233,8 @@ onBeforeUnmount(() => {
     <p v-if="watchError" role="status">配送結果を受信できません。更新してください。</p>
 
     <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
-      :history-scope="historyScope" @settings="adoptSettings" @invalidated="invalidateSettings" />
+      :history-scope="historyScope" @settings="adoptSettings" @settings-started="panelSettingsStarted"
+      @invalidated="invalidateSettings" />
 
     <div ref="surface" class="graph-canvas">
       <GraphEdges :surface="surface" :workspaces="workspaces" :settings="edgeSettings" :highlights="highlights" />
