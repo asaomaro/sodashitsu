@@ -22,7 +22,7 @@ import {
 } from '../graph-links';
 
 const props = defineProps<{ connection: GraphLinkConnection }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; settings: [document: GraphLinks]; invalidated: [] }>();
 const heading = ref<HTMLElement>(), editor = ref<HTMLFormElement>(), confirmDialog = ref<HTMLDialogElement>();
 const keepEditing = ref<HTMLButtonElement>(), addButton = ref<HTMLButtonElement>();
 const snapshot = ref<GraphLinks>(), workspaces = shallowRef<GraphWorkspace[]>([]);
@@ -147,9 +147,13 @@ async function reload(): Promise<void> {
       snapshot.value = latest;
       workspaces.value = terminals;
       readable.value = true;
+      emit('settings', latest);
     }
   } catch (error) {
-    if (current()) problem.value = errorText(error);
+    if (current()) {
+      problem.value = errorText(error);
+      emit('invalidated');
+    }
   } finally {
     if (current()) busy.value = null;
   }
@@ -258,6 +262,7 @@ async function update(
     const latest = await props.connection.request(current);
     if (!current()) return;
     snapshot.value = latest;
+    emit('settings', latest);
     const action = await prepare(latest, current);
     if (!current()) return;
     if ('message' in action) {
@@ -270,6 +275,7 @@ async function update(
         { base_revision: latest.revision, operations: [action.op] }, () => { dispatched = true; });
       if (!current()) return;
       snapshot.value = result;
+      emit('settings', result);
       status.value = '線の設定を保存しました。';
     } else {
       status.value = '現在の設定と一致しています。';
@@ -278,7 +284,10 @@ async function update(
   } catch (error) {
     if (current()) {
       if (!dispatched || error instanceof OperationError &&
-        (error.code === 'outcome_unknown' || error.code === 'revision_conflict')) readable.value = false;
+        (error.code === 'outcome_unknown' || error.code === 'revision_conflict')) {
+        readable.value = false;
+        emit('invalidated');
+      }
       problem.value = errorText(error);
     }
   } finally {

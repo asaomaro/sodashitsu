@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, shallowRef } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import GraphLinksPanel, { type GraphLinkConnection } from './GraphLinksPanel.vue';
 import type { GraphLocation, GraphPane, GraphWorkspace } from '../agent-graph';
+import type { GraphLinks } from '../graph-links';
 
 const props = defineProps<{
   workspaces: readonly GraphWorkspace[];
@@ -14,6 +15,12 @@ const emit = defineEmits<{ refresh: []; close: []; select: [location: GraphLocat
 const dialog = ref<HTMLDialogElement>(), refresh = ref<HTMLButtonElement>();
 const linksButton = ref<HTMLButtonElement>(), linksPanel = ref<InstanceType<typeof GraphLinksPanel>>();
 const links = shallowRef<GraphLinkConnection>();
+const edgeSettings = shallowRef<GraphLinks>();
+const edgeError = ref(false);
+const connection = props.linkConnection();
+let live = true;
+let settingsGeneration = 0;
+let latestRevision = -1;
 const names = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot CLI' };
 
 function caption(row: GraphPane): string {
@@ -25,7 +32,7 @@ function focusRefresh(): void {
 }
 
 function openLinks(): void {
-  if (!links.value) links.value = props.linkConnection();
+  if (!links.value) links.value = connection;
 }
 
 function closeLinks(): void {
@@ -43,16 +50,46 @@ function requestClose(): void {
   else emit('close');
 }
 
+function adoptSettings(document: GraphLinks): void {
+  if (!live || document.revision < latestRevision) return;
+  settingsGeneration++;
+  latestRevision = document.revision;
+  edgeSettings.value = document;
+  edgeError.value = false;
+}
+
+function invalidateSettings(): void {
+  if (!live) return;
+  settingsGeneration++;
+  edgeSettings.value = undefined;
+  edgeError.value = true;
+}
+
+async function fetchSettings(): Promise<void> {
+  const mine = ++settingsGeneration;
+  const current = () => live && settingsGeneration === mine;
+  try {
+    const document = await connection.request(current);
+    if (current()) adoptSettings(document);
+  } catch {
+    if (current()) invalidateSettings();
+  }
+}
+
 function reload(): void {
   emit('refresh');
-  void linksPanel.value?.reload();
+  const panel = linksPanel.value;
+  if (panel) void panel.reload();
+  else void fetchSettings();
 }
 
 defineExpose({ focusRefresh });
 onMounted(() => {
   dialog.value?.showModal();
   focusRefresh();
+  void fetchSettings();
 });
+onBeforeUnmount(() => { live = false; });
 </script>
 
 <template>
@@ -69,8 +106,10 @@ onMounted(() => {
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading || checking" role="status">{{ checking ? '移動先を確認中' : '読み込み中' }}</p>
     <p v-else-if="!error && !workspaces.length" role="status">ペインがありません。</p>
+    <p v-if="edgeError" role="status">連携線の現在の設定を読み込めませんでした。</p>
 
-    <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks" />
+    <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
+      @settings="adoptSettings" @invalidated="invalidateSettings" />
 
     <section v-for="workspace in workspaces" :key="workspace.workspace_id" class="graph-workspace">
       <h3>{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>

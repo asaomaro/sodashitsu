@@ -95,7 +95,7 @@ test('served settings distinguish real stopped, running and app panes and preser
   await page.keyboard.press('Enter');
   await expect(graph(page).getByRole('button', { name: '更新', exact: true })).toBeFocused();
   await expect(graph(page).locator('[data-graph-pane]')).toHaveCount(3);
-  expect(reads(wire)).toHaveLength(0);
+  await expect.poll(() => reads(wire).length).toBe(1);
   await page.keyboard.press('Shift+Tab');
   await expect(toggle(page)).toBeFocused();
   await page.keyboard.press('Enter');
