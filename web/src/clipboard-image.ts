@@ -3,6 +3,7 @@ import { object, parseJSON, ProtocolError, text, uuid, type InputModes } from '.
 const formats = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const pathBytes = 4096;
 export const clipboardImageBytes = 16 * 1024 * 1024;
+export const clipboardChunkBytes = 256 * 1024;
 export const clipboardReplyBytes = 2 * pathBytes + 64;
 export const nativeClipboardStart = 'soda-native-clipboard-start';
 export const nativeClipboardResult = 'soda-native-clipboard-result';
@@ -141,9 +142,21 @@ export function readNativeClipboardImage(
 }
 
 export function clipboardImagePath(raw: string, maximum: number): string {
-  const path = text(object(parseJSON(raw, maximum), ['path']).path, pathBytes);
+  return clipboardPathReply(parseJSON(raw, maximum));
+}
+
+export function clipboardPathReply(result: unknown): string {
+  const path = text(object(result, ['path']).path, pathBytes);
   const leaf = /\/clipboard-images\/soda-image-([\da-f-]+)\.(?:png|jpg|gif|webp)$/u.exec(path);
   if (!path.startsWith('/') || !leaf || /\p{Cc}/u.test(path)) throw new ProtocolError();
   uuid(leaf[1]);
   return path;
+}
+
+export function clipboardChunkData(bytes: Uint8Array): string {
+  const blocks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    blocks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+  }
+  return btoa(blocks.join(''));
 }

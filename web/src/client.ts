@@ -31,7 +31,10 @@ import {
   questionAccepted, questionChanged, questionList, questionMediaChunk, questionMediaRequest, questionRead, questionResponse,
   type PendingQuestion, type QuestionAnswers, type QuestionSummary,
 } from './pane-questions';
-import { clipboardImageBytes, clipboardImagePath, clipboardReplyBytes, type ClipboardImageInput } from './clipboard-image';
+import {
+  clipboardChunkBytes, clipboardChunkData, clipboardImageBytes, clipboardImagePath, clipboardPathReply,
+  clipboardReplyBytes, type ClipboardImageInput,
+} from './clipboard-image';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
@@ -99,9 +102,15 @@ interface Entry {
   cancelled: Promise<void>; cancel: () => void;
 }
 interface InputJob { bytes: Uint8Array; epoch: number; pane: UUID; run: UUID; image?: ImageInput; guard?: () => boolean }
+interface ClipboardTarget {
+  binding: object;
+  connection: UUID;
+  workspace: UUID;
+}
 interface ImageInput {
   request: ClipboardImageInput; read: Promise<Blob | null>;
   controller: AbortController; cancelled: Promise<void>;
+  remote?: ClipboardTarget;
 }
 const defaultEnvironment = (): Environment => ({
   fetch: (...args) => fetch(...args),
@@ -837,10 +846,17 @@ export class Client {
 
   inputClipboardImage(pane: UUID, request: ClipboardImageInput): void {
     const entry = this.entries.get(pane), status = entry?.status;
-    if (this.env.binding || !this.connection || pane !== this.active || this.phase !== 'ready' ||
+    const binding = this.env.binding?.();
+    if (binding === null || !this.connection || pane !== this.active || this.phase !== 'ready' ||
         entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id ||
         request.scope?.aborted || !request.modes()) {
       throw new OperationError('not_running');
+    }
+    let remote: ClipboardTarget | undefined;
+    if (binding) {
+      const workspace = this.clipboardWorkspace(pane);
+      if (!workspace) throw new OperationError('not_running');
+      remote = { binding, workspace, connection: this.connection };
     }
     const active = this.activeInput?.epoch === this.epoch ? this.activeInput : null;
     if (active?.image || this.inputs.some(job => job.image)) throw new OperationError('clipboard_image_busy');
@@ -860,7 +876,7 @@ export class Client {
     const read = Promise.race([clipboard.catch(() => null), cutoff])
       .finally(() => clearTimeout(timer));
     const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: status.run_id,
-      image: { request, read, controller, cancelled } };
+      image: { request, read, controller, cancelled, remote } };
     this.inputs.push(job);
     const scopeLost = () => {
       if (job.epoch === this.epoch && (this.activeInput === job || this.inputs.includes(job))) this.discardInput();
@@ -871,10 +887,67 @@ export class Client {
     if (!this.pumping) void this.pump();
   }
 
+  private clipboardWorkspace(pane: UUID): UUID | undefined {
+    return this.state?.snapshot.workspaces
+      .find(workspace => workspace.tabs.some(tab => tab.panes.some(item => item.id === pane)))?.id;
+  }
+
+  private clipboardConnection(job: InputJob, remote: ClipboardTarget): boolean {
+    return this.epoch === job.epoch && this.phase === 'ready' &&
+      this.connection === remote.connection && this.env.binding?.() === remote.binding;
+  }
+
   private inputEntry(job: InputJob): Entry | undefined {
     const entry = this.entries.get(job.pane);
     if (job.epoch !== this.epoch || job.pane !== this.active || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
+    if (job.image?.controller.signal.aborted) return;
+    const remote = job.image?.remote;
+    if (remote && (!this.clipboardConnection(job, remote) || this.clipboardWorkspace(job.pane) !== remote.workspace)) return;
     return entry;
+  }
+
+  private async uploadRemoteClipboard(job: InputJob, image: ImageInput, remote: ClipboardTarget, blob: Blob): Promise<string> {
+    const connected = () => this.clipboardConnection(job, remote);
+    const current = () => Boolean(this.inputEntry(job)?.status?.status === 'running' && image.request.modes());
+    const check = () => {
+      if (!current()) throw new OperationError('input_discarded');
+    };
+    let transfer: UUID | undefined;
+    const cancel = () => {
+      if (!transfer || !connected()) return;
+      const transfer_id = transfer;
+      transfer = undefined;
+      void this.request('clipboard_image_cancel', { transfer_id }, undefined, connected).catch(() => {});
+    };
+    image.controller.signal.addEventListener('abort', cancel, { once: true });
+    try {
+      check();
+      const began = await this.request('clipboard_image_begin', {
+        workspace_id: remote.workspace, pane_id: job.pane, run_id: job.run, mime: blob.type, size: blob.size,
+      }, undefined, connected);
+      const transfer_id = uuid(object(began, ['transfer_id']).transfer_id);
+      transfer = transfer_id;
+      check();
+      for (let offset = 0; offset < blob.size;) {
+        const end = Math.min(offset + clipboardChunkBytes, blob.size);
+        const bytes = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+        check();
+        const part = await this.request('clipboard_image_chunk', {
+          transfer_id, offset, data: clipboardChunkData(bytes),
+        }, undefined, current);
+        if (integer(object(part, ['next_offset']).next_offset, 1, blob.size) !== end) throw new ProtocolError();
+        offset = end;
+      }
+      check();
+      const saved = await this.request('clipboard_image_commit', { transfer_id }, undefined, current);
+      const path = clipboardPathReply(saved);
+      check();
+      transfer = undefined;
+      return path;
+    } finally {
+      image.controller.signal.removeEventListener('abort', cancel);
+      cancel();
+    }
   }
 
   private async prepareImage(job: InputJob, image: ImageInput): Promise<Uint8Array> {
@@ -898,7 +971,7 @@ export class Client {
     let path;
     try {
       path = await Promise.race([
-        this.http(`/api/v1/panes/${job.pane}/clipboard-image`, {
+        image.remote ? this.uploadRemoteClipboard(job, image, image.remote, blob) : this.http(`/api/v1/panes/${job.pane}/clipboard-image`, {
           method: 'POST', body: blob,
           headers: { 'Content-Type': blob.type, 'Soda-Connection-Id': this.connection!, 'Soda-Run-Id': job.run },
         }, image.cancelled, { expectedStatus: 201, maximum: clipboardReplyBytes, parse: clipboardImagePath, timeout: 30000 }),
@@ -908,7 +981,9 @@ export class Client {
       check();
       const code = error instanceof OperationError ? error.code : '';
       throw new OperationError(({ observation_limit:'clipboard_image_limit', invalid_input:'clipboard_image_invalid',
-        busy:'clipboard_image_busy', conflict:'input_discarded', unauthorized:'input_discarded' } as Record<string,string>)[code] ?? 'clipboard_image_failed');
+        clipboard_image_limit:'clipboard_image_limit', capacity:'clipboard_image_busy', busy:'clipboard_image_busy',
+        conflict:'input_discarded', unauthorized:'input_discarded', authentication_required:'input_discarded',
+        run_changed:'input_discarded', stale_connection:'input_discarded' } as Record<string,string>)[code] ?? 'clipboard_image_failed');
     }
     const modes = check();
     if (typeof path !== 'string') throw new OperationError('clipboard_image_failed');

@@ -14,7 +14,7 @@ T1〜T4を独立点検する。各境界は対応する異常と、渡さない�
       対象: `crates/server/src/runtime/machines/proxy/websocket.rs` と `ws.rs::large_relay_input` / [A2](research.md#a2--現行の転送と既存の画像保存)
       依存: T1, T2
       AC: AC1, AC2
-- [ ] T4: 配布Vueの画像取得・順序・破棄を遠隔WSの経路と結線する。
+- [x] T4: 配布Vueの画像取得・順序・破棄を遠隔WSの経路と結線する。
       対象: `web/src/client.ts` と `web/src/components/WorkspaceSession.vue` / [A3](research.md#a3--端末と試験)
       依存: T1, T2, T3
       AC: AC1, AC2

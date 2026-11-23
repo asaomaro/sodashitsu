@@ -10,6 +10,7 @@ import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
 import { extensionCandidate, extensionRecord, extensionRow } from './extension-fixtures';
 import { registrationSourceFixture, registrationRecordFixture } from './registration-fixtures';
 import { previewHelperProbe } from '../src/preview';
+import { clipboardChunkBytes } from '../src/clipboard-image';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
   readyState=1;onmessage:Socket['onmessage']=null;onclose:Socket['onclose']=null;onerror:Socket['onerror']=null;
@@ -306,6 +307,70 @@ it('ignores late image replies after switching away and back, preserving the new
   expect(upload?.signal?.aborted).toBe(true);
   expect(delivered(f.sockets[0]!)).toEqual(['current']);
   expect(f.fetches.filter(request=>request.path.endsWith('/clipboard-image'))).toHaveLength(1);
+});
+
+it('uses the selected SSH WebSocket for bounded image chunks before later keys', async () => {
+  const f = fixture(true);
+  await f.selected();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const bytes = new Uint8Array(clipboardChunkBytes + 2).fill(97);
+  const transfer = C;
+  let finish!: Sent;
+  const parts: Buffer[] = [];
+  socket.handler = command => {
+    if (command.method === 'clipboard_image_begin') {
+      expect(command.params).toEqual({workspace_id: W, pane_id: P, run_id: R, mime: 'image/png', size: bytes.length});
+      queueMicrotask(() => socket.reply(command.id, {transfer_id: transfer}));
+    } else if (command.method === 'clipboard_image_chunk') {
+      const offset = parts.reduce((length, part) => length + part.length, 0);
+      expect(command.params).toMatchObject({transfer_id: transfer, offset});
+      const part = Buffer.from(String(command.params?.data), 'base64');
+      parts.push(part);
+      queueMicrotask(() => socket.reply(command.id, {next_offset: offset + part.length}));
+    } else if (command.method === 'clipboard_image_commit') {
+      finish = command;
+    } else original(command);
+  };
+  f.c.input(P, new TextEncoder().encode('before'));
+  f.c.inputClipboardImage(P, {read: async () => new Blob([bytes], {type:'image/png'}), modes: () => header().input});
+  f.c.input(P, new TextEncoder().encode('after'));
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  expect(parts.map(part => part.length)).toEqual([clipboardChunkBytes, 2]);
+  expect(Buffer.concat(parts)).toEqual(Buffer.from(bytes));
+  expect(delivered(socket)).toEqual(['before']);
+  expect(f.fetches.some(request => request.path.endsWith('/clipboard-image'))).toBe(false);
+  expect(finish.params).toEqual({transfer_id: transfer});
+  socket.reply(finish.id, {path: savedImage});
+  await tick();
+  expect(delivered(socket)).toEqual(['before', savedImage, 'after']);
+});
+
+it('cancels a late begin on the retained SSH socket after retiring its input scope', async () => {
+  const f = fixture(true);
+  await f.selected();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const scope = new AbortController();
+  let begin!: Sent;
+  socket.handler = command => {
+    if (command.method === 'clipboard_image_begin') begin = command;
+    else if (command.method === 'clipboard_image_cancel') socket.reply(command.id, {cancelled: true});
+    else original(command);
+  };
+  f.c.inputClipboardImage(P, {read: async () => image, scope: scope.signal, modes: () => header().input});
+  f.c.input(P, new TextEncoder().encode('retired'));
+  await tick();
+  expect(begin).toBeDefined();
+  scope.abort();
+  await tick();
+  socket.reply(begin.id, {transfer_id: C});
+  await tick();
+  expect(socket.sent.filter(command => command.method.startsWith('clipboard_image_')).map(command => command.method))
+    .toEqual(['clipboard_image_begin', 'clipboard_image_cancel']);
+  expect(socket.sent.at(-1)?.params).toEqual({transfer_id: C});
+  expect(delivered(socket)).toEqual([]);
+  f.c.input(P, new TextEncoder().encode('current'));
+  await tick();
+  expect(delivered(socket)).toEqual(['current']);
 });
 
 it('restores the terminal key and its event order when clipboard permission fails', async () => {
