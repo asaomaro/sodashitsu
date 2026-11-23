@@ -1,6 +1,6 @@
 # 性能比較の固定条件と採取
 
-正典は[conditions.json](../../fixtures/perf/conditions.json)。[全体design](../../.aidev/works/20261114-rust-migration/design.md)の予算を弱めず固定する。現在は条件・採取部品の準備で、正式な新旧比較は未実施。
+正典は[conditions.json](../../fixtures/perf/conditions.json)。[全体design](../../.aidev/works/20261114-rust-migration/design.md)の予算を弱めず固定する。同一WSL2ホストでサーバーと操作用TUIの正式アイドル比較を実施した。負荷・遅延・連続運転と製品全体の性能は別の測定で扱う。
 
 ```sh
 python3 tools/perf/protocol.py generate fixtures/perf --check
@@ -58,7 +58,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_tab_idle.py \
   --binary /path/to/soda --commit FULL_SOURCE_COMMIT --out /tmp/soda-idle-new.json
 ```
 
-Linuxのユーザー名前空間を利用できる環境と `unshare`、`ip`、既存の実PTY試験の依存が必要。外側端末の描画確認には `web/` のNode.js依存を使い、CPUとPSSの採取対象はRustの二つのPID。出力先には新規ファイルを指定し、`--quick` で各条件の採取経路を約数秒ずつ観測できる。正式なNode/Rust比較と削減率は引き続き未測定。
+Linuxのユーザー名前空間を利用できる環境と `unshare`、`ip`、既存の実PTY試験の依存が必要。外側端末の描画確認には `web/` のNode.js依存を使い、CPUとPSSの採取対象はRustの二つのPID。出力先には新規ファイルを指定し、`--quick` で各条件の採取経路を約数秒ずつ観測できる。ここで示す短時間値と正式比較の条件は後で揃えた。結果は「WSL2の正式アイドル比較」を参照。
 
 ## 固定Node版のアイドル校正
 
@@ -71,4 +71,16 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/perf/linux_node_idle.py \
   --out "$node_dir/idle-calibration.json"
 ```
 
-Nodeの通常TUIは操作可能で、内側PTYの132×43を保持するため制御WSを1本追加する。その接続の処理はNodeサーバーに含まれる。Rustの短時間校正は読み取り専用タブと一つの接続を使う。両版それぞれの数値を示し、正式な削減率は同じ有効機能と接続数で負荷・長時間も含めて比較できた段階で報告する。
+Nodeの通常TUIは操作可能で、内側PTYの132×43を保持するため制御WSを1本追加する。その接続の処理はNodeサーバーに含まれる。Rustの短時間校正は読み取り専用タブと一つの接続を使う。以下の正式アイドル比較では、両版で操作用TUIと寸法保持の追加接続を使う。
+
+## WSL2の正式アイドル比較
+
+2026-11-23に、固定Node版とRust版のサーバー＋操作用TUIを同じWSL2ホストで交互に測定した。1・9・32ペイン、132列43行、履歴5000、両版で2本の管理WSを使った。各条件・各版で60秒待機した後、1秒間隔で180点を3回採取した。[固定条件と全生データ](../../.aidev/works/20261123-native-paired-linux-idle/test-result.md)
+
+| ペイン数 | Node PSS (MiB) | Rust PSS (MiB) | PSS削減率 | Node CPU | Rust CPU |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 133.38 | 26.17 | 80.4% | 1.031% | 0.043% |
+| 9 | 147.83 | 46.03 | 68.9% | 1.618% | 0.046% |
+| 32 | 167.84 | 102.69 | 38.8% | 2.157% | 0.046% |
+
+全条件でPSSはNode版の70%以下、CPUはNode版の80%と0.5%の大きい方以下だった。PSSは計測群の合計の中央値、CPUは1論理コアを100%とした時間加重平均。Rustの実行物は `eed0a514`、Nodeの固定ソースは `176b2025`。この結果の範囲は同じ環境の基盤アイドル時。端末出力負荷、応答、長時間、拡張や音声・デスクトップを含む製品全体はそれぞれ個別に測る。
