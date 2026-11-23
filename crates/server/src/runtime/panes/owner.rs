@@ -7,7 +7,7 @@ use super::{
     snapshot::{TextSnapshot, complete},
 };
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Kind, Screen, editable_composer};
+use sodashitsu_agent_observation::{Evidence, Kind, Screen, detect, editable_composer};
 #[cfg(target_os = "linux")]
 use sodashitsu_pty::InputGate;
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
@@ -60,6 +60,7 @@ pub(super) struct GraphMaterial {
     pub lines: Vec<String>,
     scope: Arc<super::GraphWrite>,
     source: observation::PinnedActor,
+    output: Option<sodashitsu_pty::OutputStamp>,
 }
 
 #[cfg(target_os = "linux")]
@@ -70,6 +71,7 @@ pub(super) enum PromptAuthority {
         scope: Arc<super::GraphWrite>,
         text: Arc<str>,
         source: observation::PinnedActor,
+        output: Option<sodashitsu_pty::OutputStamp>,
     },
 }
 
@@ -80,6 +82,7 @@ impl PromptAuthority {
             scope: material.scope,
             text,
             source: material.source,
+            output: material.output,
         }
     }
 
@@ -103,6 +106,16 @@ impl PromptAuthority {
         match self {
             Self::Operator(_) => None,
             Self::Graph { source, .. } => Some(source),
+        }
+    }
+
+    fn with_source_output<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        match self {
+            Self::Graph {
+                output: Some(output),
+                ..
+            } => output.with_current(write),
+            _ => Some(write()),
         }
     }
 
@@ -277,11 +290,11 @@ impl GraphSelection {
     pub(super) fn lock_observed(
         &self,
         agent: uuid::Uuid,
-        completed: Option<u64>,
+        cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
         now: Instant,
     ) -> Option<impl Drop + '_> {
         self.activity
-            .graph_observed(self.generation, agent, completed, now)
+            .graph_observed(self.generation, agent, cause, now)
     }
 }
 
@@ -1020,13 +1033,17 @@ impl PromptVerification {
                                         .graph_source()
                                         .is_none_or(observation::PinnedActor::current)
                                 {
-                                    let written = step.perform()?;
-                                    if written.is_some_and(|bytes| bytes > 0)
-                                        && let Some(notice) = &notice
-                                    {
-                                        notice.retire();
-                                    }
-                                    Ok(written)
+                                    scope
+                                        .with_source_output(|| {
+                                            let written = step.perform()?;
+                                            if written.is_some_and(|bytes| bytes > 0)
+                                                && let Some(notice) = &notice
+                                            {
+                                                notice.retire();
+                                            }
+                                            Ok(written)
+                                        })
+                                        .unwrap_or(Ok(None))
                                 } else {
                                     Ok(None)
                                 }
@@ -1096,11 +1113,26 @@ fn read_graph_tail(
     let source = observation
         .graph_actor(scope, endpoint, request.kind)
         .ok_or(Error::Busy)?;
+    let output = if scope.requires_approval() {
+        let output = pty.output_stamp().ok_or(Error::Busy)?;
+        let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+        if detect(request.kind, &screen) != Evidence::ScreenBlocked {
+            return Err(Error::Conflict);
+        }
+        Some(output)
+    } else {
+        None
+    };
     let lines = terminal
         .view()
         .active()
         .logical_tail(request.lines, 16 * 1024);
-    if !source.current() || !pty.output_consumed() {
+    if !source.current()
+        || !pty.output_consumed()
+        || output
+            .as_ref()
+            .is_some_and(|stamp| stamp.with_current(|| ()).is_none())
+    {
         return Err(Error::Busy);
     }
     scope
@@ -1108,6 +1140,7 @@ fn read_graph_tail(
             lines,
             scope: scope.clone(),
             source,
+            output,
         })
         .ok_or(Error::Conflict)
 }

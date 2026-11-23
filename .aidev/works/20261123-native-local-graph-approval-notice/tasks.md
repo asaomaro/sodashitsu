@@ -4,8 +4,8 @@
       対象 `crates/domain/src/graph_links{.rs,/trigger.rs,/message.rs}`。[文面と判定](research.md#a1-固定の発火と文面)。試験は `cargo test --locked -p sodashitsu-domain graph_links`。
       依存: なし
       AC: AC1, AC2, AC3
-- [ ] T2。元の実画面と保留した出力改訂の資格を、現在の承認番号と両端の物理書込みへ繋ぐ。出力読取りの順序と未読状態、出力ロックが混んでいる場合の拒否、現在の担当、本文後の変化と先の通常入力に影響しないことを確認する。独立点検対象。
-      対象 `crates/pty/src/linux`、`runtime/panes/{owner,graph_delivery/authority}.rs` と既存の入力経路。[現在の所有者](research.md#a2-現在の所有者と発火決定)。試験は `cargo test --locked -p sodashitsu-pty output_stamp` とサーバーの `--lib graph`。
+- [x] T2。元の実画面と保留した出力改訂の資格を、現在の承認番号と両端の物理書込みへ繋ぐ。出力読取りの順序と未読状態、出力ロックが混んでいる場合の拒否、現在の担当、本文後の変化と先の通常入力に影響しないことを確認する。独立点検対象。
+      対象 `crates/pty/src/linux`、`runtime/panes/{owner,graph_delivery/authority}.rs` と既存の入力経路。[現在の所有者](research.md#a2-現在の所有者と発火決定)。試験は `cargo test --locked -p sodashitsu-pty --features process output_stamp` とサーバーの `--lib graph`。
       依存: T1
       AC: AC2, AC4
 - [ ] T3。有効な線の採取、初回の基準、承認1秒の期限、待機中の解消と新しいラウンド、T1の枠の候補を既存のHubの開始順で確定保存し、必要時に返却する。本文・Enter、履歴を組み込む。完了線と異なるモードの現在の動きを確認する。独立点検対象。

@@ -95,15 +95,24 @@ impl Activity {
         &self,
         generation: GraphGeneration,
         agent: Uuid,
-        completed: Option<u64>,
+        cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
         now: Instant,
     ) -> Option<impl Drop + '_> {
+        use sodashitsu_domain::graph_links::trigger::Cause;
+
         let observed = self.graph_observed.lock().ok()?;
         let (epoch, state) = observed.as_ref()?;
+        let matches_cause = match cause {
+            None => true,
+            Some(Cause::Completed(completed)) => state.completed >= completed,
+            Some(Cause::Approval(round)) => {
+                state.approval_round == Some(round) && state.evidence == Evidence::ScreenBlocked
+            }
+        };
         let current = *epoch == generation
             && generation == self.graph_generation()
             && state.agent_id == agent
-            && completed.is_none_or(|minimum| state.completed >= minimum)
+            && matches_cause
             && now
                 .checked_duration_since(state.captured_at)
                 .is_some_and(|age| {

@@ -6,7 +6,7 @@ use crate::runtime::{
 use sodashitsu_agent_observation::Request;
 use sodashitsu_domain::graph_links::{
     DeliveryReservation,
-    trigger::{Action, Actor, Candidate, Cause},
+    trigger::{Actor, Candidate, Cause, DeliveryKind},
 };
 use std::{
     sync::{Arc, OnceLock},
@@ -31,7 +31,7 @@ pub(in crate::runtime) enum GraphEndpoint {
     Destination,
 }
 
-type CheckedActor<'a> = (&'a GraphSelection, Actor, Option<u64>);
+type CheckedActor<'a> = (&'a GraphSelection, Actor, Option<Cause>);
 
 impl GraphWrite {
     pub(in crate::runtime::panes) fn new(
@@ -51,8 +51,7 @@ impl GraphWrite {
             || source_request.run_id() != candidate.source.run_id
             || target_request.run_id() != candidate.target.run_id
             || source_request.run_id() == target_request.run_id()
-            || candidate.action != Action::Trigger
-            || !matches!(candidate.cause, Cause::Completed(_))
+            || DeliveryKind::for_candidate(candidate).is_none()
         {
             return None;
         }
@@ -95,6 +94,10 @@ impl GraphWrite {
             GraphEndpoint::Source => self.candidate.source,
             GraphEndpoint::Destination => self.candidate.target,
         }
+    }
+
+    pub(in crate::runtime::panes) fn requires_approval(&self) -> bool {
+        matches!(self.candidate.cause, Cause::Approval(_))
     }
 
     pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
@@ -144,13 +147,10 @@ impl GraphWrite {
     }
 
     fn ordered_selection(&self) -> Option<(CheckedActor<'_>, CheckedActor<'_>)> {
-        let Cause::Completed(completed) = self.candidate.cause else {
-            return None;
-        };
         let from = (
             self.from.graph_selection()?,
             self.candidate.source,
-            Some(completed),
+            Some(self.candidate.cause),
         );
         let to = (self.to.graph_selection()?, self.candidate.target, None);
         if self.candidate.source.run_id < self.candidate.target.run_id {

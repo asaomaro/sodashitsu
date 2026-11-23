@@ -11,7 +11,7 @@ use io::{Counters, InputPacket, TrackedInput, WriteAuthorization};
 use owned::Master;
 pub use owned::{ProjectDirectoryGuard, ReadyFd};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, Weak,
     atomic::{AtomicBool, Ordering},
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -39,6 +39,28 @@ pub struct PendingInput(oneshot::Receiver<InputWrite>);
 impl PendingInput {
     pub async fn wait(self) -> InputWrite {
         self.0.await.unwrap_or(InputWrite::Unknown)
+    }
+}
+
+/// The output consumed by one terminal owner before preparing a write elsewhere.
+#[derive(Clone)]
+pub struct OutputStamp {
+    master: Weak<Master>,
+    counters: Arc<Counters>,
+    closed: Arc<AtomicBool>,
+    epoch: u64,
+}
+
+impl OutputStamp {
+    /// Serialize a short synchronous action with source output reads.
+    /// Cross-PTY callers must be able to decline immediately on lock contention.
+    pub fn with_current<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
+        let master = self.master.upgrade()?;
+        let output = self.counters.output_epoch.try_lock().ok()?;
+        (*output == self.epoch
+            && !self.closed.load(Ordering::Acquire)
+            && rustix::io::ioctl_fionread(master.get_ref()) == Ok(0))
+        .then(action)
     }
 }
 
@@ -326,6 +348,18 @@ impl Pty {
             .is_ok_and(|output| *output == self.consumed_output)
     }
 
+    pub fn output_stamp(&self) -> Option<OutputStamp> {
+        let master = Arc::downgrade(self.master.try_lock().ok()?.as_ref()?);
+        let stamp = OutputStamp {
+            master,
+            counters: self.counters.clone(),
+            closed: self.closed.clone(),
+            epoch: self.consumed_output,
+        };
+        stamp.with_current(|| ())?;
+        Some(stamp)
+    }
+
     /// Called after the owner has parsed and reviewed the latest consumed output.
     pub fn refresh_split_output(&self, gate: &InputGate) -> bool {
         let Ok(mut state) = gate.0.lock() else {
@@ -413,6 +447,72 @@ mod tests {
         }
         bytes
     }
+
+    #[tokio::test]
+    async fn output_stamp_rejects_contention_unread_kernel_output_and_stale_consumed_output() {
+        let _serial = SERIAL.lock().await;
+        let mut pty = Pty::spawn(
+            shell("stty -echo; printf READY; IFS= read -r line; printf CHANGED; IFS= read -r line"),
+            limits(),
+        )
+        .unwrap();
+        let ready = timeout(Duration::from_secs(3), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ready, b"READY");
+        let stamp = pty.output_stamp().unwrap();
+        assert_eq!(
+            stamp.with_current(|| pty.counters.output_epoch.try_lock().is_err()),
+            Some(true)
+        );
+        {
+            let output = pty.counters.output_epoch.lock().unwrap();
+            assert_eq!(
+                stamp.with_current(|| panic!("competing source read")),
+                None::<()>
+            );
+            assert_eq!(*output, pty.consumed_output);
+        }
+
+        pty.pause();
+        pty.try_write(b"change\n").unwrap();
+        let master = pty.master.lock().unwrap().as_ref().unwrap().clone();
+        timeout(Duration::from_secs(3), async {
+            while rustix::io::ioctl_fionread(master.get_ref()).unwrap() == 0 {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            pty.output_consumed(),
+            "owner has not received the kernel bytes"
+        );
+        assert_eq!(stamp.with_current(|| panic!("unread output")), None::<()>);
+        assert!(pty.output_stamp().is_none());
+
+        pty.resume();
+        let changed = timeout(Duration::from_secs(3), pty.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(changed, b"CHANGED");
+        assert_eq!(stamp.with_current(|| panic!("old output")), None::<()>);
+        let current = pty.output_stamp().unwrap();
+        assert_eq!(current.with_current(|| 8), Some(8));
+        pty.stop();
+        assert!(current.with_current(|| ()).is_none());
+        drop(master);
+        assert!(
+            timeout(Duration::from_secs(3), pty.exit_observer().wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .leader_reaped
+        );
+    }
+
     #[test]
     fn spawning_without_a_runtime_fails_before_creating_a_child() {
         assert!(matches!(
