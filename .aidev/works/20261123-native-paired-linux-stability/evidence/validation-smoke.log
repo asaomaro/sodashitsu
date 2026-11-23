@@ -1,0 +1,14 @@
+smoke: 20261123-native-paired-linux-stability
+$ /tmp/soda-stability-validation.Klzsk6JN/run-exact.sh
+performance protocol/corpus: regeneration matches
+...............................
+----------------------------------------------------------------------
+Ran 31 tests in 0.190s
+
+OK
+stability-r2: 18 replays, 0 failures, power plan unchanged, bytes and drainage confirmed
+1 pane(s): reference +1.2942%, +5.2213%, +1.6914% / candidate -34.1250%, -30.1885%, +0.9439% / PASS
+9 pane(s): reference +4.3858%, +8.9753%, +4.3564% / candidate +0.4776%, -0.6128%, -0.8064% / PASS
+32 pane(s): reference +3.1338%, +6.7725%, +4.8043% / candidate +0.0810%, +0.0892%, +0.2735% / PASS
+stability-quick-r2: 6 replays, 0 failures, power plan unchanged, bytes and drainage confirmed
+smoke: pass (exit 0)
