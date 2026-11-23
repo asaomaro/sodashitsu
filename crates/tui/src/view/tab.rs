@@ -486,6 +486,9 @@ impl Viewer<'_> {
                 return self.write(&output, None).await;
             }
         }
+        if self.panes.is_empty() {
+            self.resume_input()?;
+        }
         Ok(None)
     }
 
@@ -601,6 +604,14 @@ impl Viewer<'_> {
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(());
         };
+        if self.panes.is_empty() && input.needs_navigation_readiness() {
+            let pending = self
+                .terminal
+                .pending_input()
+                .map_err(|_| Error::TerminalIo)?;
+            input.ready_navigation_only(pending);
+            return Ok(());
+        }
         let Some(snapshot) = self
             .active
             .and_then(|pane| self.panes.get(&pane))

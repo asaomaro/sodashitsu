@@ -14,7 +14,8 @@ from smoke_terminal_cycle import edit
 from smoke_terminal_default_launch import leave, outer, pane_run
 from smoke_terminal_input import create_pane, start_probe
 from smoke_terminal_tab import INNER
-from smoke_terminal_viewer import OPEN, RESTORE, fixture, login
+from native_ws import WebSocket
+from smoke_terminal_viewer import OPEN, RESTORE, fixture, login, management_tap, query_session
 
 NEXT = b"\x02n"
 PREVIOUS = b"\x02p"
@@ -140,16 +141,46 @@ def main(soda):
                 assert active(url, cookie, tabs[1])
                 leave(terminal, start, attrs)
 
-            explicit = ["tui", "--input", "--state-dir", str(state), "--tab", tabs[0]]
-            with outer(soda, explicit, root / "fixed.pid", root, env) as (terminal, attrs):
-                os.write(terminal.fd, b"\n")
-                start = started(terminal, b"ALPHA")
-                os.write(terminal.fd, NEXT)
-                os.write(terminal.fd, b"FIXED_TAB")
-                fixture.until(lambda: received(folders[0]) == b"FIXED_TAB")
-                assert active(url, cookie, tabs[1])
-                leave(terminal, start, attrs)
+            with management_tap(url) as tap:
+                explicit = ["tui", "--input", "--url", tap.url, "--tab", tabs[0]]
+                with outer(soda, explicit, root / "fixed.pid", root,
+                           dict(env, SODA_SESSION=query_session(cookie))) as (terminal, attrs):
+                    os.write(terminal.fd, b"\n")
+                    start = started(terminal, b"ALPHA")
+                    fixture.until(lambda: any(command.get("method") == "pane_ack" and
+                                              command["params"]["run_id"] == runs[0]
+                                              for command in tap.commands))
+                    os.write(terminal.fd, NEXT)
+                    os.write(terminal.fd, b"FIXED_TAB")
+                    fixture.until(lambda: received(folders[0]) == b"FIXED_TAB")
+                    assert active(url, cookie, tabs[1])
+                    leave(terminal, start, attrs)
             print("ok a later default TUI opened the saved tab and explicit tabs kept their scope", flush=True)
+
+            control = WebSocket(url, query_session(cookie))
+            try:
+                edit(url, cookie, {"op":"focus_pane", "pane_id":panes[2]})
+                code, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{panes[2]}/stop",
+                                           cookie=cookie, extra_headers={
+                                               "soda-connection-id":control.connection, "soda-run-id":runs[2],
+                                           })
+                assert code == 200
+            finally:
+                control.socket.close()
+            with outer(soda, args, root / "stopped.pid", root, env) as (terminal, attrs):
+                os.write(terminal.fd, b"\n")
+                start = started(terminal, b"no running pane")
+                offset = len(terminal.data)
+                os.write(terminal.fd, PREVIOUS)
+                try:
+                    show_tab(terminal, offset, url, cookie, tabs[1], folders[1])
+                except AssertionError as error:
+                    raise AssertionError("tab navigation was unavailable on a saved tab without a running pane") from error
+                leave(terminal, start, attrs)
+            code, _, _ = fixture.http(url, "POST", f"/api/v1/panes/{panes[2]}/start", cookie=cookie)
+            assert code == 200
+            assert pane_run(url, cookie, panes[2]) != runs[2]
+            print("ok the normal TUI navigated from a stopped tab without forwarding its keys", flush=True)
 
             viewer = root / "deleted.pid"
             with outer(soda, args, viewer, root, env) as (terminal, attrs):

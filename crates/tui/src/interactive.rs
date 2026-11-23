@@ -47,6 +47,7 @@ pub(crate) struct Interactive {
     working_bytes: usize,
     waiting: Option<(PendingInput, Instant)>,
     workspace_tabs: bool,
+    navigation_only: bool,
     next_input: Instant,
     notice: Option<&'static str>,
     repaint: bool,
@@ -63,6 +64,7 @@ impl Interactive {
             working_bytes: 0,
             waiting: None,
             workspace_tabs: false,
+            navigation_only: false,
             next_input: Instant::now(),
             notice: None,
             repaint: false,
@@ -75,6 +77,15 @@ impl Interactive {
 
     pub(crate) fn enable_workspace_tabs(&mut self) {
         self.workspace_tabs = true;
+    }
+
+    pub(crate) fn needs_navigation_readiness(&self) -> bool {
+        self.workspace_tabs && !self.navigation_only && !self.is_ready()
+    }
+
+    pub(crate) fn ready_navigation_only(&mut self, pending: usize) {
+        self.navigation_only = true;
+        self.before_ready = pending;
     }
 
     pub(crate) fn input_idle(&self) -> bool {
@@ -92,6 +103,7 @@ impl Interactive {
     pub(crate) fn suspend_input(&mut self) {
         self.decoder.discard_input();
         self.modes = None;
+        self.navigation_only = false;
         self.before_ready = 0;
         self.queue.clear();
         self.bytes = self.working_bytes;
@@ -112,6 +124,7 @@ impl Interactive {
             self.before_ready = pending;
         }
         self.modes = Some(modes.clone());
+        self.navigation_only = false;
     }
 
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Option<LocalAction> {
@@ -124,9 +137,8 @@ impl Interactive {
                 return Some(action);
             }
         }
-        let actions = self
-            .decoder
-            .feed(&bytes[before_ready..], self.is_ready(), now);
+        let eligible = self.is_ready() || self.navigation_only;
+        let actions = self.decoder.feed(&bytes[before_ready..], eligible, now);
         self.route(actions)
     }
 
@@ -140,6 +152,12 @@ impl Interactive {
             return Some(LocalAction::Quit);
         }
         for action in actions {
+            if let Action::MoveTab(movement) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::MoveTab(movement));
+                }
+                continue;
+            }
             let Some(modes) = &self.modes else { continue };
             match action.encode(modes) {
                 Action::Key(bytes) => self.enqueue(Job::Keys(bytes)),
@@ -149,10 +167,7 @@ impl Interactive {
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit => unreachable!("local quit was consumed"),
                 Action::Cycle(direction) => return Some(LocalAction::Cycle(direction)),
-                Action::MoveTab(movement) if self.workspace_tabs => {
-                    return Some(LocalAction::MoveTab(movement));
-                }
-                Action::MoveTab(_) => (),
+                Action::MoveTab(_) => unreachable!("local tab action was consumed"),
             }
         }
         None
@@ -295,6 +310,24 @@ mod tests {
         input.begin_switch();
         assert!(input.read(b"\x02p").is_none());
         assert!(matches!(input.read(b"\x02q"), Some(LocalAction::Quit)));
+    }
+
+    #[test]
+    fn a_painted_stopped_tab_enables_only_local_navigation() {
+        let mut input = Interactive::new();
+        input.enable_workspace_tabs();
+        assert!(input.needs_navigation_readiness());
+        input.ready_navigation_only(2);
+        assert!(input.read(b"\x02n").is_none());
+        assert!(input.read(b"text\x1b[200~PASTE\x1b[201~").is_none());
+        assert!(input.take().is_none());
+        assert!(matches!(
+            input.read(b"\x02n"),
+            Some(LocalAction::MoveTab(TabMove::Relative(Cycle::Next)))
+        ));
+        input.suspend_input();
+        assert!(input.read(b"\x02n").is_none());
+        assert!(input.needs_navigation_readiness());
     }
 
     #[test]
