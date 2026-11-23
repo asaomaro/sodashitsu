@@ -18,7 +18,7 @@ T1で小さな配布物と利用手順を作る。T2で隔離状態と固定し�
       対象: `scripts/package-linux.py`、`docs/linux-release.md` / Research A1–A3
       依存: なし
       AC: AC1
-- [ ] T2: 展開先からの起動・再起動、異版切替、起動失敗と復旧の実試験を実装する。
+- [x] T2: 展開先からの起動・再起動、異版切替、起動失敗と復旧の実試験を実装する。
       対象: `scripts/smoke_linux_release.py`、`scripts/smoke_terminal_default_launch.py` / Research A2
       依存: T1
       AC: AC2, AC3
