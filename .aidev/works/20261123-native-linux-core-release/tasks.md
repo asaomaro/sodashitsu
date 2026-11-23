@@ -14,7 +14,7 @@ T1で小さな配布物と利用手順を作る。T2で隔離状態と固定し�
 
 ## タスク
 
-- [ ] T1: 現在のGNU Linuxバイナリ2本をアーカイブにする経路と利用手順を実装する。
+- [x] T1: 現在のGNU Linuxバイナリ2本をアーカイブにする経路と利用手順を実装する。
       対象: `scripts/package-linux.py`、`docs/linux-release.md` / Research A1–A3
       依存: なし
       AC: AC1
