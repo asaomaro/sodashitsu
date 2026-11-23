@@ -1,21 +1,27 @@
 """Observe real extensions through authenticated Linux WebKit, in isolated X11."""
 from contextlib import ExitStack, contextmanager
+import http.client
 import json
 import os
 from pathlib import Path
 import secrets
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import uuid
 
 import desktop_accessibility as gui
 import smoke_machine_ssh as fixture
 from smoke_agent_conversation import login
-from smoke_agent_extra_detection import with_socket
-from smoke_desktop_webview import ENTRY, TOKEN, WINDOW, close, physical_type, trace_browser, window
+from smoke_agent_extra_detection import output, pane_status, with_socket
+from smoke_desktop_webview import (
+    ENTRY, TOKEN, WINDOW, WebViewTrace, close, physical_type, terminal_output, trace_browser, window,
+)
 from smoke_terminal_clipboard import terminate
 from smoke_web_preview_registration import pane
 
@@ -73,10 +79,11 @@ def prepare_project(project, execution, extension_id, environment):
     registry.chmod(0o600)
 
 
-def connect(screen, child, token):
+def connect(screen, child, token, require_terminal=True):
     form = screen.observe(child.pid, WINDOW, TOKEN, "ログイン")
     physical_type(token + "\n", form[TOKEN])
-    screen.observe(child.pid, ENTRY, "ログアウト", absent=(TOKEN,))
+    names = (ENTRY, "ログアウト") if require_terminal else ("ログアウト",)
+    screen.observe(child.pid, *names, absent=(TOKEN,))
 
 
 def accessible_nodes(node, depth):
@@ -151,6 +158,132 @@ def open_app(screen, child):
     screen.observe(child.pid, TITLE)
 
 
+ACTION_PATH = "/api/v1/displays/action"
+ACTION_LINE = b"POST " + ACTION_PATH.encode() + b" "
+
+
+class HeldAction:
+    def __init__(self):
+        self.seen = threading.Event()
+        self.release = threading.Event()
+        self.completed = threading.Event()
+        self.command = None
+        self.status = None
+
+
+class ExtensionTrace(WebViewTrace):
+    """Delay one real browser HTTP action, keeping its WS and other HTTP independent."""
+
+    def handle(self):
+        gate = self.server.action_gate
+        if gate is None or not self.take_action_request():
+            return super().handle()
+        self.server.action_gate = None
+        client = self.request
+        try:
+            received = bytearray()
+            while b"\r\n\r\n" not in received:
+                chunk = client.recv(4096)
+                assert chunk and len(received) + len(chunk) <= 16_384
+                received.extend(chunk)
+            head, body = received.split(b"\r\n\r\n", 1)
+            start, *lines = head.decode("ascii").split("\r\n")
+            assert start == "POST " + ACTION_PATH + " HTTP/1.1"
+            headers = {key.lower(): value.strip() for key, value in (line.split(":", 1) for line in lines)}
+            length = int(headers["content-length"])
+            assert 0 < length <= 16_384 and len(body) <= length
+            while len(body) < length:
+                chunk = client.recv(length - len(body))
+                assert chunk
+                body.extend(chunk)
+            command = json.loads(body)
+            assert command["action"] == "increment"
+            assert "cookie" in headers and "soda-connection-id" in headers
+            gate.command = command
+            gate.seen.set()
+            assert gate.release.wait(14)
+            target = self.server.origin
+            forwarding = {key: headers[key] for key in ("cookie", "content-type", "soda-connection-id")}
+            forwarding["connection"] = "close"
+            if "origin" in headers:
+                assert headers["origin"] == self.server.url
+                forwarding["origin"] = target.geturl()
+            upstream = http.client.HTTPConnection(target.hostname, target.port, timeout=4)
+            try:
+                upstream.request("POST", ACTION_PATH, body=bytes(body), headers=forwarding)
+                reply = upstream.getresponse()
+                raw = reply.read(4097)
+                assert len(raw) <= 4096
+                gate.status = reply.status
+                response_header = (f"HTTP/1.1 {reply.status} {reply.reason}\r\n"
+                    f"Content-Type: application/json\r\nContent-Length: {len(raw)}\r\n"
+                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n").encode()
+                client.sendall(response_header + raw)
+            finally:
+                upstream.close()
+        except OSError:
+            pass
+        finally:
+            gate.completed.set()
+
+    def take_action_request(self):
+        client = self.request
+        client.settimeout(4)
+        end = time.monotonic() + 4
+        try:
+            while time.monotonic() < end:
+                incoming = client.recv(len(ACTION_LINE), socket.MSG_PEEK)
+                if len(incoming) >= len(ACTION_LINE):
+                    return incoming == ACTION_LINE
+                if not incoming or not ACTION_LINE.startswith(incoming):
+                    return False
+                time.sleep(0.003)
+        except OSError:
+            pass
+        return False
+
+
+def increment(screen, child, count):
+    face = positive(screen, child, count)
+    physical_type("\n", face[BUTTON])
+
+
+def cut_over(screen, child, observer, operator, current):
+    increment(screen, child, 0)
+    positive(screen, child, 1)
+    old_run = current["run_id"]
+    gate = observer.action_gate = HeldAction()
+    try:
+        increment(screen, child, 1)
+        assert gate.seen.wait(4), "the real WebKit action was not captured"
+        assert not observer.browser_sockets[0].is_set()
+        for enabled in (False, True):
+            operator.change("extensions", {"key": current["key"], "digest": current["digest"],
+                                            "change": {"kind": "enabled", "enabled": enabled}})
+            if not enabled:
+                screen.observe(child.pid, "アプリを閉じる", absent=(BUTTON, "拡張の表示"))
+                fixture.until(lambda: operator.extension(current["id"])["run_id"] is None)
+        fixture.until(lambda: (operator.extension(current["id"]) or {}).get("run_id") not in (None, old_run))
+        positive(screen, child, 0)
+    finally:
+        gate.release.set()
+    assert gate.completed.wait(5), "the real server did not answer the delayed action"
+    assert gate.status in (404, 409), gate.status
+    print(f"old {current['id']} browser action: HTTP {gate.status}", flush=True)
+    assert not observer.browser_sockets[0].is_set()
+    positive(screen, child, 0)
+    increment(screen, child, 0)
+    positive(screen, child, 1)
+    return operator.extension(current["id"])
+
+
+def active_registration(row):
+    assert row["run_id"] and row["decision"] == "eligible"
+    assert row["configured_enabled"] and not row["disabled_by_user"]
+    fields = ("key", "digest", "decision", "configured_enabled", "disabled_by_user", "run_id")
+    return {key: row[key] for key in fields}
+
+
 def experiment(desktop, screen, root, execution, name):
     with ExitStack() as stack:
         root.mkdir(mode=0o700)
@@ -161,7 +294,7 @@ def experiment(desktop, screen, root, execution, name):
         extension_id = "desktop-" + name
         prepare_project(project, execution, extension_id, environment)
         _, url, token = stack.enter_context(fixture.server(root / "state", environment, home))
-        _, terminal = pane(stack, url, token, project)
+        third_party_terminal, terminal = pane(stack, url, token, project)
         workspace = terminal["workspace_id"]
         cookie = login(url, token)
         socket = with_socket(url, cookie)
@@ -178,6 +311,8 @@ def experiment(desktop, screen, root, execution, name):
         assert row["decision"] == "pending" and row["run_id"] is None, row
         observer = stack.enter_context(trace_browser(url))
 
+        observer.RequestHandlerClass = ExtensionTrace
+        observer.action_gate = None
         observer.idle_timeout = 35
         with window(desktop, observer.url) as child:
             screen.observe(child.pid, WINDOW, "ログイントークン", "ログイン", absent=(BUTTON,))
@@ -195,9 +330,23 @@ def experiment(desktop, screen, root, execution, name):
                                     "selection":candidate["selection"]})
             open_app(screen, child)
             positive(screen, child, 0)
+            active = active_registration(cut_over(screen, child, observer, operator, row))
+            assert active["run_id"] != row["run_id"]
             close(screen, child)
-        assert observer.browser_sockets[0].wait(3)
-        print(f"PASS {name} extension: approved real panel displayed by the authenticated WebKit window", flush=True)
+        assert observer.browser_sockets[0].wait(3), "the closed WebView retained its management connection"
+        assert active_registration(operator.extension(extension_id)) == active
+        assert pane_status(url, cookie, terminal["pane_id"])["run_id"] == terminal["run_id"]
+        output(third_party_terminal, terminal, "echo DESKTOP_EXTENSION_PTY_ALIVE\r")
+        terminal_output(url, cookie, terminal, "DESKTOP_EXTENSION_PTY_ALIVE")
+        with window(desktop, observer.url) as reopened:
+            screen.observe(reopened.pid, WINDOW, TOKEN, "ログイン", absent=(BUTTON,))
+            connect(screen, reopened, token, require_terminal=False)
+            positive(screen, reopened, 1)
+            close(screen, reopened)
+        assert len(observer.browser_sockets) == 2 and observer.browser_sockets[1].wait(3)
+        assert active_registration(operator.extension(extension_id)) == active
+        print(f"PASS {name} extension: real approved panel, stale action rejected, new run, isolated close and reopen",
+              flush=True)
 
 
 @contextmanager
