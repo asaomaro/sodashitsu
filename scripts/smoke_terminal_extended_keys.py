@@ -132,7 +132,8 @@ def positive(soda, tap, root, display, group, control, url, operator, token, for
         window.keys("ctrl+a", "alt+x", "shift+a", "ctrl+slash", "ctrl+shift+b", "q", "Up")
         expected = b"\x01\x1bxA\x1f\x02q\x1b[A"
         delivered(projects[left], expected)
-        os.write(master, b"\x1b[?1u\x1b[97;5:3u" + BEGIN_PASTE + "日本".encode() + END_PASTE)
+        os.write(master, b"\x1b[?1u\x1b[97;5:3u\x1b[;5u\x1b[=1u\x1b[27~"
+                 + BEGIN_PASTE + "日本".encode() + END_PASTE)
         expected += "日本".encode()
         delivered(projects[left], expected)
         delivered_by_pane = {left: expected}

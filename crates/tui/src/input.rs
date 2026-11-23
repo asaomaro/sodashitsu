@@ -589,10 +589,12 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     if report || csi && params.starts_with(b"<") {
         return Some((Token::Ignore, length));
     }
-    if csi
-        && (final_byte == b'u' && params.first().is_some_and(u8::is_ascii_digit)
-            || final_byte == b'~' && params.starts_with(b"27;"))
-    {
+    let extended = match final_byte {
+        b'u' => !params.is_empty(),
+        b'~' => matches!(params.strip_prefix(b"27"), Some([] | [b';' | b':', ..])),
+        _ => false,
+    };
+    if csi && extended {
         return Some((Token::Extended, length));
     }
     Some((Token::Key, length))

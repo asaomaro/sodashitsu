@@ -616,11 +616,16 @@ fn extended_characters_drop_invalid_formats_and_do_not_copy_response_bytes() {
     let now = Instant::now();
     let invalid: &[&[u8]] = &[
         b"\x1b[?1u",
+        b"\x1b[;5u",
+        b"\x1b[:5u",
+        b"\x1b[=1u",
         b"\x1b[97;0u",
         b"\x1b[97;17u",
         b"\x1b[97;5:3u",
         b"\x1b[97;5;1u",
         b"\x1b[27;5~",
+        b"\x1b[27~",
+        b"\x1b[27:5~",
         b"\x1b[27;5;97;42~",
         b"\x1b[27;5;55296~",
         b"\x1b[1114112u",
@@ -638,11 +643,19 @@ fn extended_characters_drop_invalid_formats_and_do_not_copy_response_bytes() {
             "{frame:?}"
         );
     }
+    assert_eq!(decoder.feed(b"\x1b[u", true, now), vec![key(b"\x1b[u")]);
 }
 
 #[test]
 fn extended_characters_started_before_activation_are_discarded_as_units() {
-    let cases: &[&[u8]] = &[b"\x1b[27;5;97~", b"\x1b[97;5u", b"\x1b[97;5:3u"];
+    let cases: &[&[u8]] = &[
+        b"\x1b[27;5;97~",
+        b"\x1b[97;5u",
+        b"\x1b[97;5:3u",
+        b"\x1b[;5u",
+        b"\x1b[=1u",
+        b"\x1b[27~",
+    ];
     let now = Instant::now();
     for &outer in cases {
         for split in 1..outer.len() {
@@ -655,6 +668,20 @@ fn extended_characters_started_before_activation_are_discarded_as_units() {
                 vec![key(b"X")],
                 "{outer:?} split at {split}"
             );
+        }
+    }
+}
+
+#[test]
+fn split_malformed_extended_input_is_discarded_before_the_next_key() {
+    let now = Instant::now();
+    for frame in [b"\x1b[;5u".as_slice(), b"\x1b[=1u", b"\x1b[27~"] {
+        for split in 1..frame.len() {
+            let mut decoder = Decoder::default();
+            let mut rest = frame[split..].to_vec();
+            rest.push(b'x');
+            assert!(decoder.feed(&frame[..split], true, now).is_empty());
+            assert_eq!(decoder.feed(&rest, true, now), vec![key(b"x")]);
         }
     }
 }
