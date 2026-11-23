@@ -1,6 +1,6 @@
 # タスク · Web端末のローカルファイルドロップ
 
-- [ ] T1: ファイル捕捉、メタデータ、保存パス検証とPOSIX入力、HTTP失敗表現を実装する。独立点検対象。
+- [x] T1: ファイル捕捉、メタデータ、保存パス検証とPOSIX入力、HTTP失敗表現を実装する。独立点検対象。
       対象: `web/src/dropped-file.ts` / [A1](research.md#a1--固定-typescript-実装) [A2](research.md#a2--rustサーバーとvueの既存部品)
       依存: なし
       AC: AC1, AC2, AC3
