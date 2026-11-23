@@ -1,6 +1,6 @@
 # Nativeサーバーの起動とCLI
 
-Linuxで、新規状態のRustサーバーを起動できます。現在は認証、ワークスペース作成/保存、実PTYの起動・入出力・resize・停止、HTTPによる表示文字列の読取り、通常停止・再起動を提供します。継続WSのsemantic描画snapshot/差分と再接続も提供します。Vue/TUIの画面接続、デスクトップは後続です。HTTPS/WSSは明示証明書で提供します。保存されたpaneはnot_runningとして読み戻し、明示startで同じUUIDの新規processを起こします。
+Linuxで、新規状態のRustサーバーを起動できます。認証、ワークスペースの作成と保存、実PTYの起動・入出力・サイズ変更・停止、HTTPによる表示文字列の読み取り、WSによる描画と再接続を提供します。HTTPS/WSSには証明書を指定します。`soda serve` で読み戻したペインは未起動から始まり、ペインの明示起動で同じUUIDの新しいプロセスを作ります。
 
 ## 起動
 
@@ -13,7 +13,7 @@ state-dirは絶対パスで明示します。新規missing状態だけを初期�
 
 最初に資格情報を作成したときだけ、stderrの`token_created`にログイン用tokenを表示します。通常の再起動で再表示・再生成しません。token/sessionは32byteのcanonical base64url（43文字）、ディスクにはSHA-256 verifierだけを保存します。この明示出力を共有ログに保存しないでください。
 
-引数なしの`soda`は現時点ではusage/終了コード2です。TUIはまだ接続していません。`soda --help`で現在の操作を確認できます。
+Linuxの端末からは、引数なしの `soda` でサーバーを自動起動して作業を始められます。 [端末版の起動](tui.md#端末版を開く)
 
 ## HTTPS/WSSとLAN
 

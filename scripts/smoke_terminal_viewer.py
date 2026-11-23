@@ -395,8 +395,8 @@ class Outer:
         self.fd = fd
         self.data = bytearray()
 
-    def until(self, marker, after=0, forbidden=None):
-        deadline = time.monotonic() + 8
+    def until(self, marker, after=0, forbidden=None, *, timeout=8):
+        deadline = time.monotonic() + timeout
         while True:
             assert forbidden is None or self.data.find(forbidden, after) < 0, f"outer PTY rendered {forbidden!r} before restoration"
             if (found := self.data.find(marker, after)) >= 0:
