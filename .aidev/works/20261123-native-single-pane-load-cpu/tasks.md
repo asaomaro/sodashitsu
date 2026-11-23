@@ -14,7 +14,7 @@
       対象: `tools/perf/linux_paired_idle.py::run` / [A1](research.md#a1--固定測定)
       依存: T1, T2
       AC: AC1, AC2
-- [ ] T4: タブ接続のイベント種別と投影対象を一度に借用し、同じ対象を検証する。独立点検対象。
+- [x] T4: タブ接続のイベント種別と投影対象を一度に借用し、同じ対象を検証する。独立点検対象。
       対象: `crates/tui/src/connection/tab.rs::TabConnection::receive` / [A3](research.md#a3--追加改善後に残る解析とハッシュ)
       依存: T2, T3
       AC: AC1, AC2

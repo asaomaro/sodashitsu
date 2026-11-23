@@ -1,7 +1,7 @@
 //! One paced management connection for a tab and its selected runs.
 use super::{
     ClipboardTarget, Endpoint, Error, INPUT_REQUEST_BYTES, OPEN_DEADLINE, PendingInput,
-    SessionDocument, Socket, Subscribed, Welcome, decode, json, kind, load_state, loopback,
+    SessionDocument, Socket, Subscribed, Welcome, decode, json, load_state, loopback,
     pane_input_request, parse_document, parse_id, read_text, receive_reply, response, send_json,
 };
 use crate::{
@@ -10,6 +10,7 @@ use crate::{
 };
 use futures_util::SinkExt;
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use sodashitsu_domain::Layout;
 use sodashitsu_protocol::notifications::{
     self, Status,
@@ -901,9 +902,10 @@ impl TabConnection {
     pub(crate) async fn receive(&mut self) -> Result<TabEvent, Error> {
         loop {
             let text = read_text(&mut self.socket).await?;
-            let event = kind(&text)?;
+            let header: PacketHeader<'_> = decode(text.as_bytes())?;
+            let event = header.event.unwrap_or_default();
             if let Some(frame) = FrameKind::from_event(event) {
-                let target = frame_target(&text)?;
+                let target = header.frame_target()?;
                 self.subscription(target)?;
                 if self
                     .pending
@@ -1143,17 +1145,25 @@ impl Stamp {
     }
 }
 
-fn frame_target(text: &Utf8Bytes) -> Result<Target, Error> {
-    #[derive(Deserialize)]
-    struct Identity {
-        pane_id: Uuid,
-        run_id: Uuid,
+#[derive(Deserialize)]
+struct PacketHeader<'a> {
+    #[serde(borrow)]
+    event: Option<&'a str>,
+    #[serde(borrow)]
+    pane_id: Option<&'a RawValue>,
+    #[serde(borrow)]
+    run_id: Option<&'a RawValue>,
+}
+
+impl PacketHeader<'_> {
+    fn frame_target(&self) -> Result<Target, Error> {
+        let pane_id = self.pane_id.ok_or(Error::Protocol)?;
+        let run_id = self.run_id.ok_or(Error::Protocol)?;
+        Ok(Target {
+            pane_id: decode(pane_id.get().as_bytes())?,
+            run_id: decode(run_id.get().as_bytes())?,
+        })
     }
-    let identity: Identity = decode(text.as_bytes())?;
-    Ok(Target {
-        pane_id: identity.pane_id,
-        run_id: identity.run_id,
-    })
 }
 
 #[cfg(test)]
@@ -1161,6 +1171,37 @@ mod tests {
     use super::*;
     use sodashitsu_domain::{Group, Snapshot, Workspace};
     use sodashitsu_protocol::notifications::{Kind, Notice, Target as NoticeTarget};
+
+    #[test]
+    fn one_packet_header_borrows_event_and_identity_without_choosing_a_frame_target_early() {
+        let target = Target {
+            pane_id: Uuid::from_u128(11),
+            run_id: Uuid::from_u128(12),
+        };
+        let raw = json!({"event":"terminal_rows", "pane_id": target.pane_id,
+            "run_id":target.run_id,"rows":[]})
+        .to_string();
+        let header: PacketHeader<'_> = decode(raw.as_bytes()).unwrap();
+        assert_eq!(header.event, Some("terminal_rows"));
+        assert_eq!(header.frame_target().unwrap(), target);
+
+        for raw in [
+            br#"{"event":"terminal_begin","pane_id":[]} "#.as_slice(),
+            br#"{"event":"terminal_commit","run_id":null}"#,
+        ] {
+            let header: PacketHeader<'_> = decode(raw).unwrap();
+            assert!(matches!(header.frame_target(), Err(Error::Protocol)));
+        }
+        assert!(
+            decode::<PacketHeader<'_>>(
+                br#"{"event":"terminal_rows","pane_id":null,"pane_id":null}"#
+            )
+            .is_err()
+        );
+        let header: PacketHeader<'_> =
+            decode(br#"{"event":"state_changed","pane_id":{"other":true}}"#).unwrap();
+        assert_eq!(header.event, Some("state_changed"));
+    }
 
     #[test]
     fn a_waiting_notice_points_to_its_pane_in_the_same_workspace_even_when_not_active() {
