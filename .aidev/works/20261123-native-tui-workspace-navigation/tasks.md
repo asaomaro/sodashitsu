@@ -6,7 +6,7 @@
       AC: AC1, AC2, AC3
       同じ管理ソケットから表示順・折りたたみ・UUIDを読み、指定されたワークスペースの現在のタブを開く。独立点検。
 
-- [ ] T2 · 一覧を開くキーと一覧中のローカル入力を扱う。
+- [x] T2 · 一覧を開くキーと一覧中のローカル入力を扱う。
       対象: `crates/tui/src/input.rs`、`input/extended.rs`、`interactive.rs` と単体テスト。
       依存: T1
       AC: AC1, AC2, AC3

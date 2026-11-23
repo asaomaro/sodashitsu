@@ -144,6 +144,7 @@ impl Signals {
         };
         match action {
             Some(LocalAction::Quit) => Some(Exit::Quit),
+            Some(LocalAction::Workspace(_)) => None,
             Some(LocalAction::MoveTab(movement)) => {
                 self.tab_move = Some(movement);
                 self.cycle = None;

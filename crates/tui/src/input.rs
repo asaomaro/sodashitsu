@@ -30,6 +30,14 @@ pub(crate) enum Action {
     Quit,
     Cycle(Cycle),
     MoveTab(TabMove),
+    Workspace(WorkspaceKey),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkspaceKey {
+    Open,
+    Choose(u8),
+    Cancel,
 }
 
 impl Action {
@@ -91,6 +99,7 @@ fn keypad(code: u8) -> Option<u8> {
 
 #[derive(Default)]
 pub(crate) struct Decoder {
+    workspace_picker: bool,
     pending: Vec<u8>,
     blocked: usize,
     pending_until: Option<Instant>,
@@ -102,6 +111,14 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
+    pub(crate) fn set_workspace_picker(&mut self, open: bool) {
+        self.workspace_picker = open;
+    }
+
+    pub(crate) fn workspace_picker(&self) -> bool {
+        self.workspace_picker
+    }
+
     pub(crate) fn discard_input(&mut self) {
         self.blocked = self.pending.len();
         self.prefix = None;
@@ -217,9 +234,14 @@ impl Decoder {
                     break;
                 }
                 Token::Key => {
-                    if let Some(action) =
-                        route_key(&mut self.prefix, now, &pending[..length], eligible, true)
-                    {
+                    if let Some(action) = route_key(
+                        &mut self.prefix,
+                        now,
+                        &pending[..length],
+                        eligible,
+                        true,
+                        self.workspace_picker,
+                    ) {
                         actions.push(action);
                     }
                     if !eligible && force && ambiguous_escape_prefix(&pending[..length]) {
@@ -237,6 +259,7 @@ impl Decoder {
                             &bytes,
                             eligible,
                             key.allows_local_binding(),
+                            self.workspace_picker,
                         )
                     {
                         actions.push(action);
@@ -268,7 +291,12 @@ fn route_key(
     key: &[u8],
     eligible: bool,
     local: bool,
+    workspace_picker: bool,
 ) -> Option<Action> {
+    if workspace_picker && local && eligible && key == [ESC] {
+        *prefix = None;
+        return Some(Action::Workspace(WorkspaceKey::Cancel));
+    }
     if let Some((deadline, eligible_prefix)) = prefix.take() {
         if now < deadline {
             if !local {
@@ -284,6 +312,9 @@ fn route_key(
                 b"p" if eligible_prefix && eligible => {
                     Some(Action::MoveTab(TabMove::Relative(Cycle::Previous)))
                 }
+                b"u" if !workspace_picker && eligible_prefix && eligible => {
+                    Some(Action::Workspace(WorkspaceKey::Open))
+                }
                 [digit @ b'1'..=b'9'] if eligible_prefix && eligible => {
                     Some(Action::MoveTab(TabMove::Number(digit - b'0')))
                 }
@@ -295,6 +326,13 @@ fn route_key(
     if local && key == [PREFIX] {
         *prefix = Some((now + PREFIX_WAIT, eligible));
         return None;
+    }
+    if workspace_picker
+        && local
+        && eligible
+        && let [digit @ b'0'..=b'9'] = key
+    {
+        return Some(Action::Workspace(WorkspaceKey::Choose(digit - b'0')));
     }
     eligible.then(|| match key {
         [CLIPBOARD_KEY] if local => Action::Clipboard,
