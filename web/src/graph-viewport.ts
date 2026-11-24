@@ -67,20 +67,24 @@ const FRAME_PADDING = GRAPH_GRID;
 const FRAME_MIN_WIDTH = 320;
 
 export function frameRectOf(points: readonly GraphPoint[]): GraphRect | null {
-  if (points.length === 0) return null;
+  return frameAround(points.map(({ x, y }) => ({ x, y, w: GRAPH_NODE_WIDTH, h: GRAPH_NODE_HEIGHT })));
+}
+
+export function frameAround(rectangles: readonly GraphRect[]): GraphRect | null {
+  if (rectangles.length === 0) return null;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const p of points) {
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
+  for (const rectangle of rectangles) {
+    minX = Math.min(minX, rectangle.x);
+    minY = Math.min(minY, rectangle.y);
+    maxX = Math.max(maxX, rectangle.x + rectangle.w);
+    maxY = Math.max(maxY, rectangle.y + rectangle.h);
   }
   const x = minX - FRAME_PADDING;
   const y = minY - FRAME_HEADING;
-  const right = maxX + GRAPH_NODE_WIDTH + FRAME_PADDING;
-  const bottom = maxY + GRAPH_NODE_HEIGHT + FRAME_PADDING;
+  const right = maxX + FRAME_PADDING;
+  const bottom = maxY + FRAME_PADDING;
   return { x, y, w: Math.max(right - x, FRAME_MIN_WIDTH), h: bottom - y };
 }

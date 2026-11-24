@@ -9,3 +9,7 @@ test result: ok. 70 passed; 0 failed
       Tests  162 passed (162)
 test runtime::ws::graph::tests::worktree_topology_tests::local_worktree_topology_uses_real_git_in_the_management_arrangement ... ok
 ```
+
+## 描画の幾何
+
+厳密型検査とVue単体163件を通した。ノードと内枠、内枠と外枠が同じ余白を使い、最小幅と集合の空の扱いを共有する。ログは `/tmp/soda-worktree-frames-t2-web.log`。

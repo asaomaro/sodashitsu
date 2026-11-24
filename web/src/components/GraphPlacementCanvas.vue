@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { GraphArrangement, GraphLocation, GraphPosition, GraphWorkspaceFrame } from '../agent-graph';
 import type { UUID } from '../protocol';
-import { fitGraphView, frameRectOf, graphToScreen, GRAPH_GRID, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, snapToGrid, zoomGraphAt, type GraphViewport } from '../graph-viewport';
+import { fitGraphView, frameAround, frameRectOf, graphToScreen, GRAPH_GRID, GRAPH_NODE_HEIGHT, GRAPH_NODE_WIDTH, snapToGrid, zoomGraphAt, type GraphViewport } from '../graph-viewport';
 import GraphPaneCard from './GraphPaneCard.vue';
 import { usePointerDrag } from './usePointerDrag';
 import { captureMovement, type GraphMovement } from '../graph-placement';
@@ -26,6 +26,19 @@ const frames = computed(() => props.arrangement.workspaces.flatMap(workspace => 
   const frame = props.arrangement.frames.get(workspace.workspace_id);
   return frame ? [{ workspace, frame: workspaceFrame(frame) }] : [];
 }));
+const worktreeFrames = computed(() => {
+  const workspaces = new Map(props.arrangement.workspaces.map(workspace => [workspace.workspace_id, workspace]));
+  const displayedFrames = new Map(frames.value.map(({ workspace, frame }) => [workspace.workspace_id, frame]));
+  return props.arrangement.worktreeFrames.map((original) => {
+    const members = original.workspace_ids.flatMap(id => displayedFrames.get(id) ?? []);
+    const moved = members.some(frame => frame !== props.arrangement.frames.get(frame.workspace_id));
+    const preview = moved ? frameAround(members.map(graphRect)) : null;
+    const frame = preview ? { x: preview.x, y: preview.y, width: preview.w, height: preview.h } : original;
+    const first = original.workspace_ids[0]!;
+    const label = workspaces.get(first)?.label || first.slice(0, 8);
+    return { key: original.key, label, count: original.workspace_ids.length, frame };
+  });
+});
 const worldStyle = computed(() => {
   const { panX, panY, zoom } = view.value;
   return { transform: `translate(${panX}px, ${panY}px) scale(${zoom})` };
@@ -50,6 +63,14 @@ const arrows = {
 
 function displayed(point: GraphPosition): GraphPosition {
   return preview.value.get(point.pane_id) ?? pending.value.get(point.pane_id) ?? point;
+}
+
+type FrameBounds = Omit<GraphWorkspaceFrame, 'workspace_id'>;
+function graphRect(frame: FrameBounds) {
+  return { x: frame.x, y: frame.y, w: frame.width, h: frame.height };
+}
+function frameStyle(frame: FrameBounds) {
+  return { left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` };
 }
 
 function workspaceFrame(original: GraphWorkspaceFrame): GraphWorkspaceFrame {
@@ -190,9 +211,8 @@ defineExpose({ cancelDraft, layout, viewport: surface });
 function fit(): void {
   const element = surface.value;
   if (!element) return;
-  view.value = fitGraphView(frames.value.map(({ frame }) => ({
-    x: frame.x, y: frame.y, w: frame.width, h: frame.height,
-  })), { w: element.clientWidth, h: element.clientHeight });
+  const rectangles = [...worktreeFrames.value, ...frames.value].map(({ frame }) => graphRect(frame));
+  view.value = fitGraphView(rectangles, { w: element.clientWidth, h: element.clientHeight });
 }
 
 function zoomBy(factor: number): void {
@@ -241,9 +261,13 @@ onBeforeUnmount(() => {
   <section class="graph-placement" aria-label="自由配置">
     <div ref="surface" class="graph-canvas placement-viewport" @pointerdown.self="beginDrag($event)">
       <div class="graph-world" :style="worldStyle">
+        <section v-for="{ key, label, count, frame } in worktreeFrames" :key="key"
+          class="placement-worktree" :data-graph-worktree="key" :style="frameStyle(frame)">
+          <h3><strong>{{ label }}</strong><span>worktree グループ・{{ count }} worktree</span></h3>
+        </section>
         <section v-for="{ workspace, frame } in frames" :key="workspace.workspace_id"
           class="placement-frame" :data-graph-workspace="workspace.workspace_id"
-          :style="{ left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` }">
+          :style="frameStyle(frame)">
           <h3 @pointerdown.stop="beginDrag($event, undefined, workspace.workspace_id)">{{ workspace.label || workspace.workspace_id.slice(0, 8) }}</h3>
         </section>
         <GraphPaneCard v-for="{ pane, point, location } in cards" :key="pane.pane_id"
@@ -278,7 +302,11 @@ onBeforeUnmount(() => {
   border-radius: .5rem;
 }
 .graph-world { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
-.placement-frame, .placement-card { position: absolute; }
+.placement-worktree, .placement-frame, .placement-card { position: absolute; }
+.placement-worktree { border: 2px solid var(--border); border-radius: .5rem; pointer-events: none; }
+.placement-worktree h3 { display: flex; gap: .5rem; align-items: center; margin: 0; padding: 4px 10px; font-size: 16px; white-space: nowrap; overflow: hidden; }
+.placement-worktree strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.placement-worktree span { font-weight: normal; font-size: .78em; }
 .placement-frame { border: 1px solid var(--border); border-radius: .5rem; pointer-events: none; }
 .placement-frame h3 {
   pointer-events: auto;

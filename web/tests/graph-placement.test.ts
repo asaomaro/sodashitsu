@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphArrangement, GraphPane, GraphPosition } from '../src/agent-graph';
 import { captureMovement, sameMovementOrigin } from '../src/graph-placement';
-import { frameRectOf } from '../src/graph-viewport';
+import { frameAround, frameRectOf } from '../src/graph-viewport';
 import { P, T, W } from './fixtures';
 
 const secondary = '7a752047-1566-440c-815f-245169c25005';
 const otherTab = 'fdad2a75-57a8-4d93-adef-34cfbb62a8a6';
 const original = { pane_id: P, x: 40, y: 60 };
 const desired = { pane_id: P, x: 240, y: 160 };
+
+it('keeps the same margins when a worktree frame follows the displayed children', () => {
+  const first = frameRectOf([{ x: 40, y: 60 }])!;
+  const next = frameRectOf([{ x: 440, y: 360 }])!;
+  expect(frameAround([first])).toEqual({ x: 0, y: -20, w: 360, h: 200 });
+  expect(frameAround([first, next])).toEqual({ x: 0, y: -20, w: 760, h: 500 });
+  expect(frameAround([])).toBeNull();
+});
 
 function node(pane_id: string): GraphPane {
   return { pane_id, label: null, kind: 'terminal', run_id: null, agent: null, subagents: null };
