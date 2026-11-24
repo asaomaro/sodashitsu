@@ -545,7 +545,11 @@ impl StateFiles {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) async fn save_graph_links(&self, bytes: Vec<u8>) -> Result<()> {
+    pub(super) async fn save_graph_links(
+        &self,
+        bytes: Vec<u8>,
+        lineage_runs: Option<[Arc<super::lifecycle::RunSendGate>; 2]>,
+    ) -> Result<()> {
         let serial = self.writer.clone().lock_owned().await;
         let files = self.clone();
         let operation = self
@@ -568,7 +572,10 @@ impl StateFiles {
                     Some(GraphLinksSave::LoseResult) => true,
                     None => false,
                 };
-                let result = files.replace(ctx, GRAPH_LINKS_FILE, &bytes);
+                let result = match lineage_runs.as_ref() {
+                    Some(runs) => files.replace_lineage(ctx, &bytes, runs),
+                    None => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
+                };
                 #[cfg(test)]
                 if result.is_ok() && lose_result {
                     return Ok(Err(Error::Persistence));
@@ -585,6 +592,46 @@ impl StateFiles {
             }
             _ => Err(Error::OutcomeUnknown),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn replace_lineage(
+        &self,
+        ctx: &Context,
+        bytes: &[u8],
+        runs: &[Arc<super::lifecycle::RunSendGate>; 2],
+    ) -> Result<()> {
+        use sodashitsu_persist::{Stage, atomic::CommitMode};
+
+        let parent = self.lease.parent(ctx)?;
+        let write = PreparedWrite::prepare(ctx, &parent, Path::new(GRAPH_LINKS_FILE), bytes)
+            .map_err(|_| Error::Persistence)?;
+        let changed = || sodashitsu_persist::Error::new(Kind::ConditionChanged, Stage::Commit);
+        let report = write
+            .commit_with_publication(
+                ctx,
+                None,
+                CommitMode::Replace,
+                || Ok(()),
+                |rename| {
+                    self.clients
+                        .while_running(|| {
+                            runs[0].while_open(|| runs[1].while_open(rename)).flatten()
+                        })
+                        .ok_or_else(changed)?
+                },
+            )
+            .map_err(|error| {
+                if error.kind == Kind::ConditionChanged {
+                    Error::Conflict
+                } else {
+                    Error::Persistence
+                }
+            })?;
+        if !report.replaced || report.cleanup_incomplete {
+            return Err(Error::Persistence);
+        }
+        Ok(())
     }
 
     #[cfg(all(test, target_os = "linux"))]

@@ -134,6 +134,48 @@ async fn auto_lineage_does_not_bind_a_child_to_a_replacement_parent_run() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn auto_lineage_requires_both_runs_at_actual_replacement() {
+    use crate::runtime::panes::Operation as PaneOperation;
+
+    for stop_parent in [true, false] {
+        let fixture = AgentHttpFixture::new().await;
+        let (mut graph, connection) = connected(&fixture).await;
+        let child = split(&fixture).await;
+        let reporter = prompt_reporter(&fixture, child.pane_id, child.run_id).await;
+        assert_eq!(get(&mut graph, 1).await["result"]["revision"], 0);
+        let shared = &fixture.server.shared;
+        let secret = fixture.secret();
+        let grant = shared
+            .clients
+            .connection(&shared.auth, secret.clone(), connection)
+            .unwrap();
+        let (saving, release) = shared.files.pause_next_graph_save(false);
+        reporter.send(agent("lineage_commit_gate")).await;
+        timeout(WAIT, saving).await.unwrap().unwrap();
+        let (pane, run) = if stop_parent {
+            (fixture.pane, fixture.run)
+        } else {
+            (child.pane_id, child.run_id)
+        };
+        shared
+            .panes
+            .call(secret, PaneOperation::Stop(pane, run, grant))
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        let settings = get(&mut graph, 2).await;
+        assert_eq!(
+            settings["result"]["revision"], 0,
+            "stop parent: {stop_parent}"
+        );
+        assert_eq!(settings["result"]["links"], json!([]));
+        assert!(!fixture.config.state_dir.join("graph-links.json").exists());
+        drop(graph);
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn auto_lineage_reloads_an_unknown_save_without_replaying_it() {
     let fixture = AgentHttpFixture::new().await;
     let (mut graph, _) = connected(&fixture).await;

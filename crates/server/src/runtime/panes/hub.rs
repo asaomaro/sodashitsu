@@ -664,7 +664,8 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
         grant.publish(|| check_graph_deadline(deadline))??;
-        self.persist_graph_settings(candidate, bytes, live).await
+        self.persist_graph_settings(candidate, bytes, None, live)
+            .await
     }
 
     #[cfg(target_os = "linux")]
@@ -672,10 +673,14 @@ impl State {
         &mut self,
         candidate: graph_links::Document,
         bytes: Vec<u8>,
+        lineage_runs: Option<[Arc<RunSendGate>; 2]>,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
         let files = self.files.clone();
-        match self.graph_io(live, files.save_graph_links(bytes)).await {
+        match self
+            .graph_io(live, files.save_graph_links(bytes, lineage_runs))
+            .await
+        {
             Ok(()) => {
                 self.publish_graph_links(Some(candidate));
                 Ok(())
@@ -1666,16 +1671,6 @@ impl State {
                     self.drain_graph_publication(_live, admitted).await;
                 }
             }
-            #[cfg(target_os = "linux")]
-            Job::GraphLineage {
-                child,
-                parent,
-                mut routing,
-            } => {
-                let _ = self.commit_lineage(child, parent, _live).await;
-                let admitted = routing.release(Some(_live), 4);
-                self.drain_graph_publication(_live, admitted).await;
-            }
             #[cfg(all(test, target_os = "linux"))]
             Job::GraphOwnerForTest(pane, reply) => {
                 let probe = self
@@ -1846,10 +1841,18 @@ impl State {
                         }
                         _ => None,
                     };
-                    if let Some((child, parent)) = lineage {
-                        let _ = self.queue_lineage(child, parent);
-                    }
+                    let lineage = lineage.map(|(child, parent)| {
+                        let routing = operator_jobs::PublicationRouting::activate(
+                            &self.operator_publications,
+                        );
+                        (child, parent, routing)
+                    });
                     let _ = reply.send(result);
+                    if let Some((child, parent, mut routing)) = lineage {
+                        let _ = self.commit_lineage(child, parent, _live).await;
+                        let admitted = routing.release(Some(_live), 4);
+                        self.drain_graph_publication(_live, admitted).await;
+                    }
                 }
             }
             #[cfg(target_os = "linux")]

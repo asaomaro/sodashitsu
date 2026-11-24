@@ -267,6 +267,14 @@ impl Slot {
 pub(in crate::runtime::panes) struct PublicationRouting(Option<Arc<Mutex<usize>>>);
 
 impl PublicationRouting {
+    pub(in crate::runtime::panes) fn activate(publications: &Arc<Mutex<usize>>) -> Self {
+        let mut active = publications
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *active += 1;
+        Self(Some(publications.clone()))
+    }
+
     pub(in crate::runtime::panes) fn enqueue(
         send: &mpsc::Sender<Job>,
         publications: &Arc<Mutex<usize>>,

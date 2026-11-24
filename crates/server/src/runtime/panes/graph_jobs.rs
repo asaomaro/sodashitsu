@@ -701,7 +701,10 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<()> {
         let files = self.files.clone();
-        match self.graph_io(live, files.save_graph_links(bytes)).await {
+        match self
+            .graph_io(live, files.save_graph_links(bytes, None))
+            .await
+        {
             Ok(()) => {
                 self.publish_graph_links(Some(next));
                 Ok(())

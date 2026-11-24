@@ -1,6 +1,5 @@
 use super::{
-    AuthenticatedJob, Job, State, graph_node_ids, graph_settings_error, graph_tabs,
-    operator_jobs::PublicationRouting, terminal_ids,
+    AuthenticatedJob, State, graph_node_ids, graph_settings_error, graph_tabs, terminal_ids,
 };
 use crate::runtime::{Error, Result, lifecycle::RunSendGate};
 use sodashitsu_protocol::{agent_report, pane_invocation::Target};
@@ -16,21 +15,6 @@ impl State {
             return None;
         }
         slot.lineage_parent.take()
-    }
-
-    pub(super) fn queue_lineage(&self, child: Target, parent: Target) -> Result<()> {
-        let route = self
-            .graph_job_route
-            .as_ref()
-            .and_then(mpsc::WeakSender::upgrade)
-            .ok_or(Error::Closed)?;
-        PublicationRouting::enqueue(&route, &self.operator_publications, |routing| {
-            Job::GraphLineage {
-                child,
-                parent,
-                routing,
-            }
-        })
     }
 
     pub(super) async fn commit_lineage(
@@ -63,18 +47,14 @@ impl State {
         let Some(parent_gate) = self.lineage_gate(parent) else {
             return Ok(());
         };
-        if self
-            .clients
-            .while_running(|| {
-                child_gate
-                    .while_open(|| parent_gate.while_open(|| ()))
-                    .flatten()
-            })
-            .is_none()
-        {
-            return Ok(());
-        }
-        self.persist_graph_settings(candidate, bytes, live).await
+        // Graph deliveries take these same gates in run ID order.
+        let runs = if child.run_id < parent.run_id {
+            [child_gate, parent_gate]
+        } else {
+            [parent_gate, child_gate]
+        };
+        self.persist_graph_settings(candidate, bytes, Some(runs), live)
+            .await
     }
 
     fn lineage_gate(&self, target: Target) -> Option<Arc<RunSendGate>> {

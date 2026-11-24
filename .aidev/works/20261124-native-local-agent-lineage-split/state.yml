@@ -1,7 +1,7 @@
 schema: 11
 slug: native-local-agent-lineage-split
 current: coding
-approved: [research, design, architecture, tasks, requirements, coding]
+approved: [research, design, architecture, tasks, requirements, test, coding]
 mode: autonomous
 profile: full
 humanGates: []
