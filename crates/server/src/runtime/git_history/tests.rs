@@ -347,8 +347,8 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
         let cwd =
             ParentDir::open_with_policy(context, &source_at, DirectoryPolicy::project()).unwrap();
         let state_identity = ParentDir::open(context, &state_at).unwrap().identity();
-        let revision = || {
-            fork_preview::read(context, &cwd, &state_at, Some("feature/x"), 0, Some(&git))
+        let revision = |branch: &str| {
+            fork_preview::read(context, &cwd, &state_at, Some(branch), 0, Some(&git))
                 .unwrap()
                 .ok()
                 .unwrap()
@@ -373,7 +373,7 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
                 start,
             )
         };
-        let first = revision();
+        let first = revision("feature/x");
         commit(&source_at, "tracked", "second");
         assert!(matches!(
             create(&first, |_| Ok(())).unwrap(),
@@ -381,7 +381,7 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
                 checkout::CheckoutRejection::Changed
             ))
         ));
-        let current = revision();
+        let current = revision("feature/x");
         assert!(matches!(
             create(&current, |_| Err(Failure::Changed)),
             Err(Failure::Changed)
@@ -412,7 +412,7 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
         ));
         assert!(!state_at.join("worktrees").exists());
 
-        let current = revision();
+        let current = revision("feature/x");
         let result = checkout::create(
             context,
             &cwd,
@@ -429,27 +429,32 @@ async fn fork_checkout_rejects_changed_head_and_authority_before_writing() {
         assert!(matches!(result, Err(Failure::Unsupported)));
         assert!(!state_at.join("worktrees").exists());
 
+        let late_path = state_at.join("worktrees/project/feature-late");
+        let late_revision = revision("feature/late");
         let result = checkout::create(
             context,
             &cwd,
             checkout::Request {
                 state_root: &state_at,
                 state_identity,
-                branch: "feature/x",
-                revision: &current,
+                branch: "feature/late",
+                revision: &late_revision,
             },
             &git,
             |_| Ok(()),
-            |_| Err(Failure::Changed),
+            |_| {
+                fs::rename(&late_path, late_path.with_file_name("relocated")).unwrap();
+                fs::create_dir(&late_path).unwrap();
+                Err(Failure::Changed)
+            },
         );
         assert!(matches!(
             result.unwrap(),
-            checkout::Effect::Rejected(checkout::Rejection::Checkout(
-                checkout::CheckoutRejection::Changed
-            ))
+            checkout::Effect::NotStarted(path) if path == late_path
         ));
+        assert!(late_path.is_dir());
+        assert!(fixture_git(&source_at, &["branch", "--list", "feature/late"]).is_empty());
         let expected = state_at.join("worktrees/project/feature-x");
-        assert!(!expected.exists());
 
         let checkout::Effect::Created(location) = create(&current, |_| Ok(())).unwrap() else {
             panic!("the checkout should have been created");

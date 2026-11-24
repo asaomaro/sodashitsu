@@ -187,14 +187,9 @@ pub(super) fn create(
     match apply() {
         Ok(location) => Ok(Effect::Created(location)),
         Err(Failure::Cleanup) => Err(Failure::Cleanup),
-        Err(error) if !started => {
-            if remove_unstarted_target(context, &repo, Path::new(leaf), &target)
-                && error == Failure::Changed
-            {
-                return Ok(CheckoutRejection::Changed.into());
-            }
-            Ok(Effect::NotStarted(target_path))
-        }
+        // A different process can replace the reserved name after a check.
+        // Report its planned location without removing anything by name.
+        Err(_) if !started => Ok(Effect::NotStarted(target_path)),
         Err(_) => Ok(Effect::Unconfirmed(target_path)),
     }
 }
@@ -224,22 +219,6 @@ fn origin_matches(
         false,
     )?;
     Ok(status.success() && output.strip_suffix(b"\n") == Some(head.as_bytes()))
-}
-
-fn remove_unstarted_target(
-    context: &Context,
-    parent: &ParentDir<'_>,
-    leaf: &Path,
-    target: &ParentDir<'_>,
-) -> bool {
-    use nix::unistd::{UnlinkatFlags, unlinkat};
-
-    target.verify_current(context).is_ok()
-        && parent.verify_current(context).is_ok()
-        && parent
-            .entry_metadata(context, leaf)
-            .is_ok_and(|entry| entry.identity == target.identity())
-        && unlinkat(parent, leaf, UnlinkatFlags::RemoveDir).is_ok()
 }
 
 fn confirm_checkout(
