@@ -63,3 +63,17 @@ smoke: fail (exit 1)
 ## 確定対象
 
 外部作業ツリーの固定 `c817b983` で、配布版の実PTY起動・準備状態を3回確認し、3回とも6項目が通過した。Rustの対象・周辺16件も通過した。現在のrunが生きているときの観測の一時失効を再確認にし、同じ観測結果でも実行終了後は子の変更とする回帰を含む。生ログと配布物のSHA256は `/tmp/soda-fork-readiness-acceptance.VGmpl2/exact-r5.log`。旧配布対照では確認要求がWebSocketのclose code 1008で終了した（`/tmp/soda-fork-readiness-final-negative.log`）。
+
+## 独立レビュー後の再検証
+
+固定 `5c577892` の配布物では準備確認つきの実PTYを2回確認した。CLI経由も含む計16項目と、Rustの対象・周辺19件、CLI78件、管理クライアント10件が通過した。通常の観測処理でPTY出力の更新によるstaleを発生させたあと、同一の前面プロセスの準備確認用IDが変わらず、監視の前後で認証の最終利用時刻も同じだった。生ログと配布物のSHA256は `/tmp/soda-fork-review-acceptance.10bO6L/exact.log`。
+
+同じ固定コードから、実PTYの観測を操作専用の識別に採用する箇所だけを戻した負の対照の生出力。
+
+```text
+assertion `left == right` failed: the same foreground process changed readiness identity
+  left: bb123d89-e132-4300-be5d-e33a64c571be
+ right: d026c46a-2137-4e26-a913-af7b284522dc
+```
+
+生ログは `/tmp/soda-fork-review-acceptance.10bO6L/control-readiness.log`。
