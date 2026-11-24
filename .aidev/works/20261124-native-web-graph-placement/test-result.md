@@ -109,3 +109,19 @@ smoke: pass (exit 0)
   30 passed (3.6m)
 smoke: fail (exit 1)
 ```
+
+## 最終独立レビューの指摘に対する再検証
+
+固定コミット `5df3f48a052bad1fc4ee0917da952b91cb21c144` で、単体156件と実Chromium31件の計187件が通った。Vueを再ビルドし、組み込んだ配布資産と一致することを確認した。
+
+実行中の別画面で枠の対象タブを追加したときは、元座標が同じでも枠の移動を再送しなかった。現在のLinux操作で既存ペインの所属を直接変えられないため、別画面が保存した後の実WebSocketの読戻しにタブID変更を注入した。実際のブラウザーで元座標を保ったまま再送が0回になることを照合した。安全に再送する場合は、読戻し応答の改訂を一度だけ使った。狭い画面に切り替える試験では、両方の実カードが描画されてから線の境界を確認した。
+
+```text
+      Tests  156 passed (156)
+  31 passed (3.6m)
+21ad2c55fd560063f9b7c7d8019f913c06b46d434b9222043f2dfb2ffe5044df  /workspaces/sodashiitsu-rust/target/release/soda
+15899e27427d2e8cbc90dbb7f88b8578e6226fdabe1c68fca2c2f19228380628  /workspaces/sodashiitsu-rust/target/release/sodactl
+988eeedd6bde7e8e3dd8682eaccacb783122a5a35b4d469068b56d92d7812995  web/dist/assets/app.js
+066c008b57701b8b7325124ae51380f7f5d32b7635f019451c4cfcf8e00ed88d  web/dist/assets/app.css
+smoke: pass (exit 0)
+```
