@@ -26,6 +26,7 @@ import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNotice, GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphLinkConnection } from './GraphLinksPanel.vue';
 import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
+import type { GraphForkOrigins } from '../graph-fork-origins';
 import { sameMovementOrigin, type GraphMovement } from '../graph-placement';
 import ConversationSummary from './ConversationSummary.vue';
 import AgentForkDialog from './AgentForkDialog.vue';
@@ -156,6 +157,10 @@ const graphPassiveLoading = ref(false);
 const graphPlacement = shallowRef<GraphArrangement>();
 const graphFallback = shallowRef<readonly GraphWorkspace[]>();
 const graphRows = computed(() => graphPlacement.value?.workspaces ?? graphFallback.value ?? []);
+const graphForkQuery = shallowRef<{ minimum: number }>();
+const graphForkOrigins = shallowRef<GraphForkOrigins>();
+const graphForkOriginsUnavailable = ref(false);
+let activeGraphForkRead: symbol | undefined;
 let graphRevision = -1;
 let graphObservedRevision = -1;
 let graphFallbackRevision: number | undefined;
@@ -297,6 +302,12 @@ function beforeUnload(event:BeforeUnloadEvent){if(fileOps?.document?.dirty){even
 const resizeQueue=new ResizeScheduler((pane,run,...size)=>client.resize(pane,run,...size),(error,pane,run)=>{client.report(error);notice.value=`端末 ${pane.slice(0,8)}（実行 ${run.slice(0,8)}）のサイズ変更: ${notice.value}`;});
 const workspaces=computed(()=>state.value?.snapshot.workspaces??[]);
 const items=computed(()=>workspaces.value.flatMap(w=>w.tabs.flatMap(t=>t.panes.map(p=>({workspace:w,tab:t,pane:p})))));
+const liveGraphForkOrigins = computed(() => {
+  const origins = graphForkOrigins.value?.origins;
+  if (!origins?.length) return [];
+  const terminals = new Set(items.value.filter(item => item.pane.content.kind === 'terminal').map(item => item.pane.id));
+  return origins.filter(origin => terminals.has(origin.source_pane_id) && terminals.has(origin.child_pane_id));
+});
 const current=computed(()=>items.value.find(item=>item.pane.id===selected.value));
 const ready=computed(()=>phase.value==='ready' && !retiring.value);
 function canSummarize(): boolean {
@@ -1233,9 +1244,37 @@ function graphScope(epoch: number): boolean {
 function graphCurrent(epoch: number, generation: number): boolean {
   return graphScope(epoch) && graphOpen.value && generation === graphGeneration;
 }
+function queueGraphForkOrigins(revision: number, force = false): void {
+  const known = Math.max(graphForkQuery.value?.minimum ?? -1, graphForkOrigins.value?.revision ?? -1);
+  if (!force && revision <= known) return;
+  graphForkQuery.value = { minimum: Math.max(0, revision, known) };
+}
+async function refreshGraphForkOrigins(): Promise<void> {
+  const query = graphForkQuery.value;
+  const epoch = client.appGeneration;
+  const current = () => graphOpen.value && graphForkQuery.value === query && graphScope(epoch);
+  if (activeGraphForkRead || !query || !current()) return;
+  const read = Symbol();
+  activeGraphForkRead = read;
+  try {
+    const result = await client.localGraphForkOrigins(current);
+    if (!current()) return;
+    graphForkOriginsUnavailable.value = result.revision < query.minimum;
+    if (!graphForkOriginsUnavailable.value) graphForkOrigins.value = result;
+  } catch (error) {
+    if (!graphAuthLost(error, current) && current()) graphForkOriginsUnavailable.value = true;
+  } finally {
+    if (activeGraphForkRead === read) {
+      activeGraphForkRead = undefined;
+      if (graphForkQuery.value !== query) void refreshGraphForkOrigins();
+    }
+  }
+}
+watch(graphForkQuery, () => { void refreshGraphForkOrigins(); });
 function adoptGraphArrangement(placement: GraphArrangement): boolean {
   if (placement.revision < graphRevision) return false;
   graphRevision = placement.revision;
+  queueGraphForkOrigins(placement.revision);
   graphFallbackRevision = undefined;
   graphFallback.value = undefined;
   graphPlacement.value = placement;
@@ -1299,6 +1338,7 @@ async function refreshGraph(minimum?: number): Promise<void> {
 }
 function graphSettingsRevision(revision: number, source?: 'event' | 'watch'): void {
   graphObservedRevision = Math.max(graphObservedRevision, revision);
+  queueGraphForkOrigins(revision);
   if (graphFallbackRevision !== undefined) {
     if (revision <= graphFallbackRevision || (!source && graphFallback.value !== undefined)) return;
     graphFallbackRevision = revision;
@@ -1425,6 +1465,7 @@ function openGraph(): void {
   graphOpen.value = true;
   void refreshGraph();
   watchGraphRevision();
+  queueGraphForkOrigins(0);
 }
 
 function watchGraphRevision(): void {
@@ -1438,6 +1479,11 @@ function watchGraphRevision(): void {
       return;
     }
     graphRevisionUnavailable.value = update.kind === 'unavailable';
+    if (update.kind === 'readback_required') {
+      const revision = graphForkOrigins.value?.revision ?? 0;
+      graphForkOrigins.value = undefined;
+      queueGraphForkOrigins(revision, true);
+    }
     // A live event can invalidate the placement while the fallback list loads.
     // The watch acknowledgement only reports the initial state during that window.
     if (update.kind === 'readback_required' &&
@@ -1450,6 +1496,7 @@ function watchGraphRevision(): void {
 
 function refreshGraphManually(): void {
   void refreshGraph();
+  queueGraphForkOrigins(graphObservedRevision, true);
   if (graphRevisionUnavailable.value) watchGraphRevision();
 }
 function closeGraph(returnFocus = true): void {
@@ -1470,6 +1517,10 @@ function closeGraph(returnFocus = true): void {
   graphRevisionHint.value = -1;
   graphPlacement.value = undefined;
   graphFallback.value = undefined;
+  graphForkQuery.value = undefined;
+  activeGraphForkRead = undefined;
+  graphForkOrigins.value = undefined;
+  graphForkOriginsUnavailable.value = false;
   graphRevision = -1;
   graphObservedRevision = -1;
   graphFallbackRevision = undefined;
@@ -1553,6 +1604,7 @@ onBeforeUnmount(() => { void retire(); });
     <LocalGraph v-if="graphOpen" ref="graphDialog" :workspaces="graphRows" :arrangement="graphPlacement" :loading="graphLoading" :checking="graphChecking"
       :error="graphError" :moving="graphMoving" :recovering="graphRecovering" :passive-loading="graphPassiveLoading"
       :revision-unavailable="graphRevisionUnavailable"
+      :fork-origins="liveGraphForkOrigins" :fork-origins-unavailable="graphForkOriginsUnavailable"
       :link-connection="graphLinkConnection" :limit-notices="graphLimitNotices"
       @refresh="refreshGraphManually" @close="closeGraph()" @select="selectGraphPane"
       @move="moveGraph" @draft="active => graphDraftActive = active" @settings-revision="graphSettingsRevision" />

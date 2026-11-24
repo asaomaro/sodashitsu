@@ -8,6 +8,7 @@ import GraphLimitNotices from './GraphLimitNotices.vue';
 import type { GraphLimitNoticeRow } from '../graph-limit-notice';
 import type { GraphMovement } from '../graph-placement';
 import type { GraphArrangement, GraphLocation, GraphWorkspace } from '../agent-graph';
+import type { GraphForkOrigin } from '../graph-fork-origins';
 import type { GraphLinks } from '../graph-links';
 import type { GraphRun, GraphRunUpdate } from '../graph-history';
 import type { UUID } from '../protocol';
@@ -22,6 +23,8 @@ const props = defineProps<{
   passiveLoading: boolean;
   error: string;
   revisionUnavailable: boolean;
+  forkOrigins: readonly GraphForkOrigin[];
+  forkOriginsUnavailable: boolean;
   linkConnection: () => GraphLinkConnection;
   limitNotices: readonly GraphLimitNoticeRow[];
 }>();
@@ -301,6 +304,7 @@ onBeforeUnmount(() => {
     <p v-if="edgeError" role="status">連携線の現在の設定を読み込めませんでした。</p>
     <p v-if="watchError" role="status">配送結果を受信できません。更新してください。</p>
     <p v-if="revisionUnavailable" role="status">別の画面の変更を受信できません。更新してください。</p>
+    <p v-if="forkOriginsUnavailable" role="status">分岐元を読み込めませんでした。更新してください。</p>
 
     <GraphLinksPanel v-if="links" ref="linksPanel" :connection="links" @close="closeLinks"
       :history-scope="historyScope" @settings="adoptSettings" @settings-started="panelSettingsStarted"

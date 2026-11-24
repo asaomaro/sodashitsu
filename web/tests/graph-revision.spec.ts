@@ -11,6 +11,8 @@ const arrangements = (wire: ReturnType<typeof frames>) =>
   wire.sent.filter(frame => frame.method === 'graph_arrangement_get');
 const revisionEvents = (wire: ReturnType<typeof frames>) =>
   wire.received.filter(frame => frame.event === 'graph_settings_changed');
+const originReads = (wire: ReturnType<typeof frames>) =>
+  wire.sent.filter(frame => frame.method === 'graph_fork_origins_get');
 
 async function initialize(editor: Page, soda: Harness): Promise<string> {
   await login(editor, soda);
@@ -30,6 +32,70 @@ async function initialize(editor: Page, soda: Harness): Promise<string> {
 async function x(page: Page, id: string): Promise<number> {
   return card(page, id).evaluate(element => parseFloat((element as HTMLElement).style.left));
 }
+
+test('fork origin reads reject a retired reply and follow placement that arrives before its watch event', async ({ page, browser, soda }) => {
+  const pane = await initialize(page, soda);
+  const context = await browser.newContext();
+  try {
+    const observer = await context.newPage();
+    const wire = frames(observer);
+    let holdOrigin = false, holdRevision = false;
+    let deliveredRevisions = 0;
+    let releaseOrigin: (() => void) | undefined, releaseRevision: (() => void) | undefined;
+    await observer.routeWebSocket('**/api/v1/ws', route => {
+      const server = route.connectToServer();
+      let originId: number | undefined;
+      route.onMessage(message => {
+        const request = JSON.parse(String(message));
+        if (holdOrigin && request.method === 'graph_fork_origins_get') originId = request.id;
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const reply = JSON.parse(String(message));
+        if (holdOrigin && originId !== undefined && reply.id === originId) {
+          releaseOrigin = () => route.send(JSON.stringify({ ...reply, result: { malformed: true } }));
+        } else if (reply.event === 'graph_settings_changed') {
+          const deliver = () => { deliveredRevisions++; route.send(message); };
+          if (holdRevision) releaseRevision = deliver;
+          else deliver();
+        } else route.send(message);
+      });
+    });
+    await login(observer, soda);
+    expect(originReads(wire)).toHaveLength(0);
+    await openButton(observer).click();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'false');
+    await expect.poll(() => originReads(wire).length).toBe(1);
+    const refresh = graph(observer).getByRole('button', { name: '更新', exact: true });
+    const unavailable = graph(observer).getByText('分岐元を読み込めませんでした。更新してください。', { exact: true });
+    holdOrigin = true;
+    await refresh.click();
+    await expect.poll(() => !!releaseOrigin).toBe(true);
+
+    await command(page, '全体を一時停止').click();
+    await expect.poll(() => deliveredRevisions).toBe(1);
+    holdOrigin = false;
+    releaseOrigin!();
+    await expect(linkedEdge(observer)).toHaveAttribute('data-graph-paused', 'true');
+    await expect.poll(() => originReads(wire).length).toBe(3);
+    await expect(unavailable).toHaveCount(0);
+
+    holdRevision = true;
+    const originalX = await x(observer, pane);
+    await card(observer, pane).press('ArrowRight');
+    await expect.poll(() => x(observer, pane)).toBe(originalX + 20);
+    await expect.poll(() => !!releaseRevision).toBe(true);
+    expect(deliveredRevisions).toBe(1);
+    await expect.poll(() => originReads(wire).length).toBe(4);
+    holdRevision = false;
+    releaseRevision!();
+    expect(deliveredRevisions).toBe(2);
+    await expect(unavailable).toHaveCount(0);
+    expect(originReads(wire)).toHaveLength(4);
+  } finally {
+    await context.close();
+  }
+});
 
 test('two open graphs share confirmed moves and lines while keeping a draft and ordinary PTY input', async ({ page, browser, soda }) => {
   const editorWire = frames(page);
