@@ -11,7 +11,7 @@
       AC: AC1, AC2, AC3
       依存: T2
       対象: crates/server/src/runtime/ws、panes
-- [ ] T4。配布版で実Git・分岐元と子のPTYを観測し、競合と失効、旧候補の負の対照、利用手順、独立最終レビューを記録する。
+- [x] T4。配布版で実Git・分岐元と子のPTYを観測し、競合と失効、旧候補の負の対照、利用手順、独立最終レビューを記録する。
       AC: AC1, AC2, AC3, AC4
       依存: T3
       対象: scripts、docs
