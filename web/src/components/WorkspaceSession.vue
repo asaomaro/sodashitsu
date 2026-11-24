@@ -896,7 +896,8 @@ function graphSettingsRevision(revision: number): void {
   if (revision > graphRevision) graphRevisionHint.value = Math.max(graphRevisionHint.value, revision);
 }
 watch([graphMoving, graphLoading, graphChecking, graphDraftActive, graphRevisionHint, graphReadbackPending], () => {
-  if (!graphOpen.value || graphMoving.value || graphLoading.value || graphChecking.value || graphDraftActive.value) return;
+  if (!graphOpen.value || !graphPlacement.value || graphMoving.value || graphLoading.value
+    || graphChecking.value || graphDraftActive.value) return;
   if (!graphReadbackPending.value && graphRevisionHint.value <= graphRevision) return;
   const minimum = Math.max(graphRevision, graphRevisionHint.value);
   graphRevisionHint.value = -1;

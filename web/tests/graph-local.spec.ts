@@ -203,13 +203,34 @@ test('a selected graph pane uses the normal unzoom action and logout closes the 
 test('a known placement read failure leaves the list usable, and an auth error retires the graph', async ({ page, soda }) => {
   const observed: string[] = [];
   let issue = 'unavailable';
+  let notifyUnknown: (() => void) | undefined;
+  let deliverFallback: (() => void) | undefined;
   await page.routeWebSocket('**/api/v1/ws', route => {
     const remote = route.connectToServer();
-    remote.onMessage(message => route.send(message));
+    let watch: number | undefined;
+    let fallback: number | undefined;
+    remote.onMessage(message => {
+      if (typeof message === 'string') {
+        const reply = JSON.parse(message);
+        if (watch !== undefined && reply.id === watch && reply.result?.subscription_id) {
+          const subscription = reply.result.subscription_id;
+          notifyUnknown = () => route.send(JSON.stringify({
+            event: 'graph_settings_changed', subscription_id: subscription, state: { kind: 'readback_required' },
+          }));
+        }
+        if (fallback !== undefined && reply.id === fallback && !deliverFallback) {
+          deliverFallback = () => route.send(message);
+          return;
+        }
+      }
+      route.send(message);
+    });
     route.onMessage(message => {
       if (typeof message === 'string') {
         const request = JSON.parse(message) as { id: number; method: string };
         observed.push(request.method);
+        if (request.method === 'graph_settings_watch') watch = request.id;
+        if (request.method === 'graph_read' && fallback === undefined) fallback = request.id;
         if (request.method === 'graph_arrangement_get' && issue) {
           route.send(JSON.stringify({ id: request.id, error: { code: issue } }));
           return;
@@ -223,6 +244,9 @@ test('a known placement read failure leaves the list usable, and an auth error r
   await create(page, soda, '/bin/sh');
   const pane = (await activePane(page).getAttribute('data-pane-id'))!;
   await openButton(page).click();
+  await expect.poll(() => !!notifyUnknown && !!deliverFallback).toBe(true);
+  notifyUnknown!();
+  deliverFallback!();
   await expect(graph(page).getByRole('alert')).toContainText('現在のペインを一覧表示');
   await expect(card(page, pane)).toBeEnabled();
   await card(page, pane).press('Enter');

@@ -52,3 +52,39 @@ review-negative.log:    Expected: > 40
 review-negative.log:    Received:   40
 review-negative.log:  2 failed
 ```
+
+## レビュー修正後の固定版の初回確認
+
+固定候補 `e2b69f1e` の単体159件、Chromium38件が通過した。配置を最初に取得できなかった一覧で設定の確定改訂を受け、不要な配置取得と一覧再取得が発行された試験を差し戻した。
+
+```text
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 3
+
+      233 |   const reads = () => observed.filter(method => method === 'graph_read').length;
+      234 |   const fallbackReads = reads();
+    > 235 |   expect(fallbackReads).toBe(1);
+          |                         ^
+      236 |   await openButton(page).click();
+      237 |   await expect.poll(() => observed.filter(method => method === 'graph_arrangement_get').length).toBe(2);
+      238 |   await expect(graph(page)).toHaveCount(0);
+        at /tmp/soda-vue-revision-refresh-acceptance.rCKrJd/tree/web/tests/graph-local.spec.ts:235:25
+  1 failed
+    tests/graph-local.spec.ts:203:1 › a known placement read failure leaves the list usable, and an auth error retires the graph
+  38 passed (4.4m)
+smoke: fail (exit 1)
+```
+
+## 初回の取得失敗時の負の対照
+
+修正前の固定版で、一覧の初回応答と、実際に登録した購読への結果不明の順を固定した。一覧を二度取得したことを試験が検出した。
+
+```text
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 2
+  1 failed
+```
