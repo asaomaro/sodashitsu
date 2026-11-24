@@ -10,7 +10,7 @@ use crate::{
 };
 use sodashitsu_protocol::clipboard_image::MAX_PATH_BYTES;
 use sodashitsu_terminal::render::InputModes;
-use std::{collections::VecDeque, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, time::Duration};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
@@ -59,7 +59,7 @@ pub(crate) struct Interactive {
     workspace_tabs: bool,
     navigation_only: bool,
     next_input: Instant,
-    notice: Option<&'static str>,
+    notice: Option<Cow<'static, str>>,
     priority_notice: bool,
     repaint: bool,
 }
@@ -347,23 +347,23 @@ impl Interactive {
         self.repaint = false;
     }
 
-    pub(crate) fn notice(&self) -> Option<&'static str> {
-        self.notice
+    pub(crate) fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
     }
 
-    pub(crate) fn priority_notice(&self) -> Option<&'static str> {
-        self.notice.filter(|_| self.priority_notice)
+    pub(crate) fn priority_notice(&self) -> Option<&str> {
+        self.notice.as_deref().filter(|_| self.priority_notice)
     }
 
     pub(crate) fn set_notice(&mut self, notice: Option<&'static str>) {
-        self.set_heading_notice(notice, false);
+        self.set_heading_notice(notice.map(Cow::Borrowed), false);
     }
 
-    pub(crate) fn set_priority_notice(&mut self, notice: Option<&'static str>) {
+    pub(crate) fn set_priority_notice(&mut self, notice: Option<Cow<'static, str>>) {
         self.set_heading_notice(notice, true);
     }
 
-    fn set_heading_notice(&mut self, notice: Option<&'static str>, priority: bool) {
+    fn set_heading_notice(&mut self, notice: Option<Cow<'static, str>>, priority: bool) {
         let priority = notice.is_some() && priority;
         if self.notice != notice || self.priority_notice != priority {
             self.notice = notice;

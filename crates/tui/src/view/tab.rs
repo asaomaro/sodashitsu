@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     connection::{
-        self, Endpoint, KEEPALIVE_INTERVAL,
+        self, Endpoint, KEEPALIVE_INTERVAL, TabScope,
         tab::{DecisionDisplay, Question, Stamp, TabConnection, TabEvent},
     },
     input::{BranchKey, ForkKey, Overlay, QuestionKey, WaitingKey, WorkspaceKey},
@@ -19,11 +19,13 @@ use crate::{
     tab_layout::{PaneBox, arrange},
     tty::Terminal,
 };
+use sodashitsu_management_client::agent_fork::Location;
 use sodashitsu_protocol::{
     notifications::{Status, live::LiveNotice},
     pane_invocation::Target,
 };
 use std::{
+    borrow::Cow,
     collections::{HashMap, VecDeque},
     future::{Future, pending},
     ops::AsyncFnOnce,
@@ -78,6 +80,7 @@ pub(super) async fn run(
         focus_waiting_notice: None,
         fork_watch: None,
         fork_result_to_display: None,
+        worktree_entry: None,
         endpoint: upload.0,
         session: upload.1,
         signals: Signals {
@@ -144,7 +147,8 @@ struct Viewer<'a> {
     focus_after_draw: Option<Uuid>,
     focus_waiting_notice: Option<Uuid>,
     fork_watch: Option<ForkWatch>,
-    fork_result_to_display: Option<&'static str>,
+    fork_result_to_display: Option<Cow<'static, str>>,
+    worktree_entry: Option<WorktreeOrigin>,
     endpoint: Endpoint,
     session: &'a str,
     signals: Signals,
@@ -154,6 +158,12 @@ struct Viewer<'a> {
 struct ClipboardUpload {
     target: Target,
     job: ClipboardJob,
+}
+
+struct WorktreeOrigin {
+    scope: TabScope,
+    source: Location,
+    path: String,
 }
 
 struct Signals {
@@ -181,7 +191,7 @@ enum Event {
     Resize,
     Control,
     WaitingDecisionExpired,
-    ForkStatus(Option<&'static str>),
+    ForkStatus(Option<Cow<'static, str>>),
     Keepalive,
 }
 
@@ -230,7 +240,7 @@ impl Signals {
                 None
             }
             Some(LocalAction::ForkBranch(keys)) => {
-                self.fork_branch_keys = keys;
+                self.fork_branch_keys.extend(keys);
                 None
             }
             Some(LocalAction::Workspace(key)) => {
@@ -316,6 +326,20 @@ impl Viewer<'_> {
     async fn drive(mut self) -> Result<Exit, Error> {
         let outcome = loop {
             match self.view().await {
+                Ok(Exit::PaneEnded)
+                | Err(
+                    Error::PaneFailed
+                    | Error::Connection(
+                        connection::Error::TabUnavailable | connection::Error::PaneUnavailable,
+                    ),
+                ) if self.worktree_entry.is_some() => {
+                    let origin = self.worktree_entry.take().expect("guarded pending entry");
+                    match self.restore_worktree_origin(origin).await {
+                        Ok(None) => continue,
+                        Ok(Some(exit)) => break Ok(exit),
+                        Err(error) => break Err(error),
+                    }
+                }
                 Err(Error::Connection(connection::Error::Transport)) if self.can_reconnect() => {
                     match self.reconnect().await {
                         Ok(None) => continue,
@@ -329,7 +353,7 @@ impl Viewer<'_> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
-        finish_view(outcome, self.fork_result_to_display)
+        finish_view(outcome, self.fork_result_to_display.take())
     }
 
     fn can_reconnect(&self) -> bool {
@@ -565,7 +589,7 @@ impl Viewer<'_> {
                 }
                 Event::ForkStatus(result) => {
                     self.fork_watch = None;
-                    self.fork_result_to_display = result;
+                    self.fork_result_to_display = result.clone();
                     self.fork_notice(result);
                     None
                 }
@@ -676,14 +700,15 @@ impl Viewer<'_> {
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
         }
-        if self.fork_result_to_display.is_some_and(|result| {
-            result != super::FORK_OUTCOME_UNKNOWN
+        if self.fork_result_to_display.as_ref().is_some_and(|result| {
+            matches!(result, Cow::Borrowed(_))
+                && result != super::FORK_OUTCOME_UNKNOWN
                 && self
                     .signals
                     .input
                     .as_ref()
                     .and_then(Interactive::priority_notice)
-                    == Some(result)
+                    == Some(result.as_ref())
         }) {
             self.fork_result_to_display = None;
         }
@@ -1549,6 +1574,7 @@ impl Viewer<'_> {
             self.focus_waiting_notice = None;
         }
         self.signals.restore_by = None;
+        self.worktree_entry = None;
         self.resume_input()?;
         Ok(None)
     }

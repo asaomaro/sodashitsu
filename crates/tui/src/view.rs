@@ -12,7 +12,7 @@ use crate::{
     tty::{Entered, Terminal},
 };
 use sodashitsu_protocol::pane_invocation::Target;
-use std::{fmt, future::pending, time::Duration};
+use std::{borrow::Cow, fmt, future::pending, time::Duration};
 use tokio::{
     signal::unix::{Signal, SignalKind, signal},
     sync::oneshot,
@@ -31,12 +31,12 @@ const RECONNECT_INITIAL_DELAY: Duration = Duration::from_secs(1);
 const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(4);
 const FORK_OUTCOME_UNKNOWN: &str = "Fork outcome unknown; inspect the panes";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Exit {
     Quit,
     Signal,
     PaneEnded,
-    ForkOutcome(&'static str),
+    ForkOutcome(Cow<'static, str>),
 }
 
 impl fmt::Display for Exit {
@@ -64,7 +64,7 @@ pub enum Error {
     ReconnectTimeout,
     PaneFailed,
     ForkDisplay {
-        outcome: &'static str,
+        outcome: Cow<'static, str>,
         error: Box<Error>,
     },
 }

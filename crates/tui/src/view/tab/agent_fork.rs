@@ -3,6 +3,7 @@ use crate::view::FORK_OUTCOME_UNKNOWN;
 use crate::{
     connection::{self, fork::Connection},
     input::{ForkKey, Overlay},
+    navigation::TabScope,
     screen::{clear_and_heading, pane_heading},
     tab_layout::Area,
 };
@@ -10,7 +11,7 @@ use sodashitsu_management_client::{
     CallError,
     agent_fork::{Location, Preview, Stage, Start, Unavailable},
 };
-use std::{future::Future, time::Duration};
+use std::{borrow::Cow, future::Future, time::Duration};
 use tokio::{
     task::JoinHandle,
     time::{Instant, Interval, sleep},
@@ -18,6 +19,7 @@ use tokio::{
 use uuid::Uuid;
 
 mod branch;
+mod worktree;
 
 const NOT_STARTED: &str = "Fork did not start";
 const LAUNCHED: &str = "Fork launched; waiting for the child";
@@ -31,7 +33,7 @@ enum Wait<T> {
 
 pub(super) fn finish_view(
     result: Result<Exit, Error>,
-    pending: Option<&'static str>,
+    pending: Option<Cow<'static, str>>,
 ) -> Result<Exit, Error> {
     match (result, pending) {
         (Err(error), Some(outcome)) => Err(Error::ForkDisplay {
@@ -43,29 +45,37 @@ pub(super) fn finish_view(
     }
 }
 
-pub(super) struct ForkWatch(JoinHandle<&'static str>);
+pub(super) struct ForkWatch(JoinHandle<Cow<'static, str>>);
 
 impl ForkWatch {
-    fn new(mut connection: Connection, operation: Uuid, child: Location) -> Self {
+    fn new(
+        mut connection: Connection,
+        operation: Uuid,
+        child: Location,
+        path: Option<String>,
+    ) -> Self {
         Self(tokio::spawn(async move {
             let expires = Instant::now() + Duration::from_secs(160);
-            loop {
+            let message = loop {
                 if Instant::now() >= expires {
-                    return "Fork child readiness could not be confirmed";
+                    break "Fork child readiness could not be confirmed";
                 }
                 match connection.status(operation, child).await {
-                    Ok(progress) if progress.status == Stage::Ready => return "Fork child is ready",
+                    Ok(progress) if progress.status == Stage::Ready => break "Fork child is ready",
                     Ok(progress) if progress.status == Stage::Failed => {
-                        return "Fork child did not become ready";
+                        break "Fork child did not become ready";
                     }
-                    Err(_) => return "Fork child readiness could not be confirmed",
+                    Err(_) => break "Fork child readiness could not be confirmed",
                     Ok(_) => sleep(Duration::from_secs(1)).await,
                 }
-            }
+            };
+            path.as_deref().map_or(Cow::Borrowed(message), |path| {
+                worktree::at_path(message, path, true)
+            })
         }))
     }
 
-    pub(super) async fn result(&mut self) -> Option<&'static str> {
+    pub(super) async fn result(&mut self) -> Option<Cow<'static, str>> {
         (&mut self.0).await.ok()
     }
 }
@@ -79,7 +89,11 @@ impl Drop for ForkWatch {
 impl Viewer<'_> {
     pub(super) async fn show_fork(&mut self) -> Result<Option<Exit>, Error> {
         if self.fork_watch.is_some() {
-            self.fork_notice(Some(LAUNCHED));
+            self.fork_notice(
+                self.fork_result_to_display
+                    .clone()
+                    .or(Some(Cow::Borrowed(LAUNCHED))),
+            );
             self.resume_input()?;
             return Ok(None);
         }
@@ -126,12 +140,14 @@ impl Viewer<'_> {
                 ))) => (connection, session_head, preview_id),
                 Wait::Reply(Ok((_, Preview::Unavailable { reason }))) => {
                     let exit = self.resume_paused_tab().await?;
-                    self.fork_notice(Some(unavailable(reason)));
+                    self.fork_notice(Some(Cow::Borrowed(unavailable(reason))));
                     return Ok(exit);
                 }
                 Wait::Reply(Err(_)) => {
                     let exit = self.resume_paused_tab().await?;
-                    self.fork_notice(Some("Could not check the Claude conversation"));
+                    self.fork_notice(Some(Cow::Borrowed(
+                        "Could not check the Claude conversation",
+                    )));
                     return Ok(exit);
                 }
                 Wait::Cancelled => return self.resume_paused_tab().await,
@@ -144,7 +160,10 @@ impl Viewer<'_> {
         );
         loop {
             if let Some(exit) = self
-                .paint_fork(&heading, "Same directory: Enter confirms, Esc cancels")
+                .paint_fork(
+                    &heading,
+                    "Same directory: Enter confirms, Esc cancels, W worktree",
+                )
                 .await?
             {
                 return Ok(Some(exit));
@@ -164,6 +183,11 @@ impl Viewer<'_> {
                     Some(ForkKey::Confirm) => {
                         return self
                             .start_fork(source, preview_id, connection, &mut heartbeat)
+                            .await;
+                    }
+                    Some(ForkKey::Worktree) => {
+                        return self
+                            .show_worktree(source, preview_id, connection, &mut heartbeat)
                             .await;
                     }
                     _ => (),
@@ -247,7 +271,7 @@ impl Viewer<'_> {
         {
             return Ok(Some(exit));
         }
-        self.fork_result_to_display = Some(FORK_OUTCOME_UNKNOWN);
+        self.fork_result_to_display = Some(Cow::Borrowed(FORK_OUTCOME_UNKNOWN));
         let result = self
             .wait_fork(heartbeat, false, connection.start(source, preview_id))
             .await?;
@@ -256,10 +280,10 @@ impl Viewer<'_> {
                 operation_id,
                 child,
             })) => {
-                self.fork_result_to_display = Some(LAUNCHED);
+                self.fork_result_to_display = Some(Cow::Borrowed(LAUNCHED));
                 let exit = self.restore_fork_tab(source, Some(child), LAUNCHED).await?;
                 if exit.is_none() && self.active == Some(child.pane_id) {
-                    self.fork_watch = Some(ForkWatch::new(connection, operation_id, child));
+                    self.fork_watch = Some(ForkWatch::new(connection, operation_id, child, None));
                 }
                 return Ok(exit);
             }
@@ -287,7 +311,7 @@ impl Viewer<'_> {
             }
             Wait::Exit(exit) => return Ok(Some(exit)),
         };
-        self.fork_result_to_display = Some(notice);
+        self.fork_result_to_display = Some(Cow::Borrowed(notice));
         self.restore_fork_tab(source, child, notice).await
     }
 
@@ -295,11 +319,23 @@ impl Viewer<'_> {
         &mut self,
         source: Location,
         child: Option<Location>,
-        notice: &'static str,
+        notice: impl Into<Cow<'static, str>>,
+    ) -> Result<Option<Exit>, Error> {
+        let scope = self.connection.selection.scope;
+        self.restore_fork_scope(scope, source, child, notice.into())
+            .await
+    }
+
+    async fn restore_fork_scope(
+        &mut self,
+        scope: TabScope,
+        source: Location,
+        child: Option<Location>,
+        notice: Cow<'static, str>,
     ) -> Result<Option<Exit>, Error> {
         self.signals.fork_key = None;
+        self.signals.fork_branch_keys.clear();
         self.suspend_for_switch().await;
-        let scope = self.connection.selection.scope;
         let endpoint = self.endpoint;
         let session = self.session;
         let mut next = None;
@@ -315,17 +351,13 @@ impl Viewer<'_> {
         }
         let mut next = next.ok_or(connection::Error::Protocol)?;
         let selected_child = child.is_some_and(|child| next.focus_fork_child(scope, child));
-        let message = if selected_child || child.is_none() {
-            notice
+        let message = if !selected_child && child.is_some() && notice == LAUNCHED {
+            Cow::Borrowed("Fork launched; child changed")
         } else {
-            if notice == LAUNCHED {
-                "Fork launched; child changed"
-            } else {
-                notice
-            }
+            notice.clone()
         };
-        if self.fork_result_to_display == Some(notice) {
-            self.fork_result_to_display = Some(message);
+        if self.fork_result_to_display.as_ref() == Some(&notice) {
+            self.fork_result_to_display = Some(message.clone());
         }
         let require_pane_choice = !selected_child && !next.focus_fork_child(scope, source);
         let exit = self
@@ -337,7 +369,7 @@ impl Viewer<'_> {
         Ok(exit)
     }
 
-    pub(super) fn fork_notice(&mut self, message: Option<&'static str>) {
+    pub(super) fn fork_notice(&mut self, message: Option<Cow<'static, str>>) {
         if let Some(input) = self.signals.input.as_mut() {
             input.set_priority_notice(message);
         }
@@ -369,13 +401,13 @@ mod tests {
             FORK_OUTCOME_UNKNOWN,
         ] {
             assert_eq!(
-                finish_view(Ok(Exit::Signal), Some(outcome))
+                finish_view(Ok(Exit::Signal), Some(Cow::Borrowed(outcome)))
                     .unwrap()
                     .to_string(),
                 outcome
             );
             assert!(
-                finish_view(Err(Error::TerminalIo), Some(outcome))
+                finish_view(Err(Error::TerminalIo), Some(Cow::Borrowed(outcome)))
                     .unwrap_err()
                     .to_string()
                     .starts_with(outcome)

@@ -61,6 +61,26 @@ pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn pane_text(output: &mut String, area: Area, text: &str) {
+    use unicode_width::UnicodeWidthChar;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    position(output, area.column, area.row);
+    let mut remaining = area.width;
+    for character in text.chars().filter(|character| !character.is_control()) {
+        let Some(width) = character.width() else {
+            continue;
+        };
+        if width > remaining {
+            break;
+        }
+        remaining -= width;
+        output.push(character);
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn workspace_picker(
     size: Size,
     choices: &[crate::navigation::WorkspaceChoice],
