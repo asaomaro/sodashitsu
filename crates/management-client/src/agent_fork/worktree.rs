@@ -59,6 +59,7 @@ pub enum Preview {
         git: GitPreview,
     },
     Unavailable {
+        #[serde(deserialize_with = "tag")]
         reason: PreviewReason,
     },
 }
@@ -240,6 +241,15 @@ mod tests {
         assert!(Preview::decode(preview.clone()).is_some());
         preview["git"]["checkout_revision"] = json!("B".repeat(43));
         assert!(Preview::decode(preview).is_none());
+        for reason in ["git_unavailable", "reported_agent_changed"] {
+            assert!(Preview::decode(json!({"status":"unavailable","reason":reason})).is_some());
+        }
+        assert!(
+            Preview::decode(json!({
+                "status":"unavailable", "reason": {"git_unavailable":null}
+            }))
+            .is_none()
+        );
         let child = Location::new(id(4), id(5), id(6)).unwrap();
         let mut receipt = json!({
             "status":"checkout_created","operation_id":id(8),"worktree_path":path,
