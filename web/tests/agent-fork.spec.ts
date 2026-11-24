@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { activePane, command, create, frames, input, login, output, root, state, type Harness } from './harness';
+import { activePane, command, create, frames, input, login, output, root, state, status, type Harness } from './harness';
 import { test } from './work-inspection-harness';
 
 const opener = (page: Page) => page.locator('[data-fork-opener]');
@@ -263,7 +263,7 @@ async function blockedChild(page: Page, soda: Harness): Promise<string> {
   return (await dialog(page).locator('code').allTextContents()).at(-1)!;
 }
 
-async function holdChildRead(page: Page, child: string, ordinal: number) {
+async function holdChildRead(page: Page, child: string, ordinal: number, waitBeforeFetch = false) {
   let checking!: () => void, release!: () => void, done!: () => void, count = 0;
   const checked = new Promise<void>(resolve => { checking = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -271,9 +271,9 @@ async function holdChildRead(page: Page, child: string, ordinal: number) {
   await page.route(`**/api/v1/panes/${child}/status`, async route => {
     if (++count !== ordinal) { await route.continue(); return; }
     try {
+      if (waitBeforeFetch) { checking(); await held; }
       const response = await route.fetch();
-      checking();
-      await held;
+      if (!waitBeforeFetch) { checking(); await held; }
       await route.fulfill({response}).catch(() => {});
     } finally { done(); }
   });
@@ -381,4 +381,43 @@ test('a removed source and reconnect never select an unchecked fork child', asyn
     await page.locator('.workspace-list button').filter({hasText: child.slice(0, 8)}).click();
     await expect(activePane(page)).toHaveAttribute('data-pane-id', child);
   } finally { pending.release(); }
+});
+
+test('the first subscription cannot transfer input to a restarted fork child', async ({ page, browser, soda }) => {
+  test.setTimeout(60_000);
+  const child = await blockedChild(page, soda);
+  const previousRun = (await status(page, soda, child)).run_id!;
+  const workspace = (await state(page, soda)).snapshot.workspaces[0]!;
+  await dialog(page).getByRole('button', {name: '閉じる', exact: true}).click();
+  const response = await page.request.post(soda.url + '/api/v1/workspace-operations', {
+    data: {op: 'add_tab', workspace_id: workspace.id, cwd: soda.project, shell: '/bin/sh'},
+  });
+  expect(response.status()).toBe(200);
+  const other = await response.json();
+  await page.locator(`#tab-${other.tab_id}`).click();
+  await expect(activePane(page)).toHaveAttribute('data-pane-id', other.pane_id);
+  await expect(page.locator(`.pane-surface[data-pane-id="${child}"]`)).toHaveCount(0);
+  const separate = await browser.newPage();
+  const wire = frames(separate);
+  await login(separate, soda);
+  const connection = wire.received.find(row => row.event === 'welcome')!.connection_id as string;
+  const pending = await holdChildRead(page, child, 3, true);
+  try {
+    await opener(page).click();
+    await dialog(page).locator('[data-fork-child]').click();
+    await pending.checked;
+    const stopped = await separate.request.post(soda.url + `/api/v1/panes/${child}/stop`, {
+      headers: {'Soda-Connection-Id': connection, 'Soda-Run-Id': previousRun},
+    });
+    expect(stopped.status()).toBe(200);
+    const started = await separate.request.post(soda.url + `/api/v1/panes/${child}/start`);
+    expect(started.status()).toBe(200);
+    expect((await status(separate, soda, child)).run_id).not.toBe(previousRun);
+    pending.release();
+    await expect(page.locator('.notice')).toContainText('分岐先の実行が変わりました。');
+    await expect(activePane(page)).toHaveAttribute('data-pane-id', other.pane_id);
+    await expect(activePane(page).locator('.terminal-host')).toHaveAttribute('aria-busy', 'false');
+    await input(page).focus();
+    await command(page, 'echo ORIGINAL_TAB_"RESTORED"', 'ORIGINAL_TAB_RESTORED');
+  } finally { pending.release(); await separate.close(); }
 });

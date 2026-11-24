@@ -106,6 +106,8 @@ interface ForkAttempt {
 interface ForkView { stage: string; message: string; error?: boolean; child?: ForkPane }
 interface ForkNavigation {
   owner: ForkOwner;
+  child: ForkPane;
+  previous: UUID | null;
   cancel: () => void;
   cancelled: Promise<void>;
   request: number;
@@ -369,7 +371,19 @@ function releaseFork(attempt: ForkAttempt): void {
 
 function cancelForkNavigation(navigation: ForkNavigation): void {
   navigation.cancel();
-  if (forkNavigation.value === navigation) forkNavigation.value = undefined;
+  if (forkNavigation.value !== navigation) return;
+  forkNavigation.value = undefined;
+  // The initial terminal subscription can discover a different run from
+  // the preceding read. Restore only this still-unconfirmed selection.
+  if (selected.value === navigation.child.pane_id && unconfirmedForkChild === selected.value) {
+    selected.value = automaticForkFallback(navigation.previous)?.pane.id ?? null;
+  }
+}
+
+function automaticForkFallback(previous: UUID | null) {
+  const allowed = items.value.filter(item =>
+    (item.tab.zoomed_pane_id ?? item.pane.id) !== unconfirmedForkChild);
+  return allowed.find(item => item.pane.id === previous) ?? allowed[0];
 }
 
 async function closeFork(restoreFocus = true, keepNavigation = false): Promise<void> {
@@ -482,7 +496,7 @@ async function openForkChild(): Promise<void> {
   const owner = attempt.owner;
   let cancel!: () => void;
   const cancelled = new Promise<void>(resolve => { cancel = resolve; });
-  const navigation: ForkNavigation = { owner, cancel, cancelled, request: selectionRequest };
+  const navigation: ForkNavigation = { owner, child, previous: selected.value, cancel, cancelled, request: selectionRequest };
   const sameNavigation = () => forkNavigation.value === navigation && ready.value && owner.connection();
   const valid = () => {
     const status = statuses.get(child.pane_id);
@@ -506,9 +520,10 @@ async function openForkChild(): Promise<void> {
     const confirm = () => client.currentForkChild(child, () => valid() && ownsChoice(), cancelled).catch(() => false);
     const chosen = await choose(child.pane_id, false, true, false, undefined, valid, undefined, confirm);
     if (!ownsChoice()) return;
-    if (chosen && valid() && status.value?.run_id === child.run_id &&
-        !managementOpen.value && focusRevision === focusBefore) terminal.value?.focus();
-    else if (!chosen) {
+    if (chosen && valid() && status.value?.run_id === child.run_id) {
+      unconfirmedForkChild = undefined;
+      if (!managementOpen.value && focusRevision === focusBefore) terminal.value?.focus();
+    } else {
       notice.value = '分岐先の実行が変わりました。';
       if (!managementOpen.value && focusRevision === focusBefore) focusUI();
     }
@@ -758,7 +773,7 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
   if(request!==selectionRequest || scope && !currentScope())return false;
   let item=items.value.find(item=>item.pane.id===pane);
   if(!user&&unconfirmedForkChild&&item&&(item.tab.zoomed_pane_id??item.pane.id)===unconfirmedForkChild){
-   item=items.value.find(candidate=>(candidate.tab.zoomed_pane_id??candidate.pane.id)!==unconfirmedForkChild);
+   item=automaticForkFallback(null);
    pane=item?.pane.id??null;
   }
   if(pane&&!item)throw new OperationError('not_found');
@@ -777,7 +792,7 @@ async function choose(pane:UUID|null,focusTerminal=true,user=true,recover=true,n
   if (confirmSelection && !await confirmSelection()) return false;
   if (scope && !currentScope()) return false;
   if(notification&&(!currentRequest()||!notification.current()||!notification.commit()))return false;
-  if (user) unconfirmedForkChild = undefined;
+  if (user && !confirmSelection) unconfirmedForkChild = undefined;
   selected.value=pane;
   notification?.selected();
   requestedView=terminalVisibleKey.value+'/'+(pane??'');
@@ -814,7 +829,7 @@ function chooseMobilePane(event: Event): void {
   if (!chooseListedPane(input.value)) input.value = selected.value ?? '';
 }
 function chooseTab(id:UUID){const tab=current.value?.workspace.tabs.find(t=>t.id===id);if(tab)void choose(tab.zoomed_pane_id??tab.focused_pane_id,false);}
-watch(()=>visibleKey.value+';'+terminalVisibleKey.value,()=>{
+watch(()=>visibleKey.value+';'+terminalVisibleKey.value+'/'+(selected.value??''),()=>{
  // A removed local selection temporarily has no tab. Let items repair it
  // before publishing a view; otherwise surviving panes are needlessly drained.
  if(selected.value&&!current.value&&items.value.length)return;
@@ -955,7 +970,8 @@ async function start(){
   if(pane===selected.value&&revision===selectionRevision&&focusBefore===focusRevision&&ready.value&&(!remote||epoch===client.appGeneration))terminal.value?.focus();
  }
 }
-function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||!ready.value||retiring.value;}
+function inputBlocked(){return managementOpen.value||modal.value||pending.value||!!forkNavigation.value||
+ selected.value===unconfirmedForkChild||!ready.value||retiring.value;}
 function input(pane:UUID,bytes:Uint8Array,guard?:()=>boolean){if(inputBlocked())return;try{client.input(pane,bytes,guard);}catch(error){client.report(error);}}
 function clipboardImage(pane:UUID,request:ClipboardImageInput){
   if(inputBlocked())return;
