@@ -43,7 +43,7 @@ export type GraphRun = { atMs: number } & (
 
 export type GraphRunUpdate =
   | { kind: 'fired'; link: UUID; run: GraphRun }
-  | { kind: 'gap' | 'ready' | 'unavailable' };
+  | { kind: 'gap' | 'ready' | 'unavailable' | 'authentication_required' };
 
 export interface GraphHistoryScope {
   readonly generation: number;

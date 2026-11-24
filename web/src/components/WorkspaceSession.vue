@@ -979,7 +979,14 @@ function graphLinkConnection(): GraphLinkConnection {
     request: (current, patch, sent) => withAuthority(current, check => client.graphLinkSettings(check, patch, sent)),
     terminals: current => withAuthority(current, check => client.graphLocal(check)),
     history: (link, current) => withAuthority(current, check => client.graphLinkHistory(link, check)),
-    watch: (current, deliver) => client.watchGraphRuns(live(current), deliver),
+    watch: (current, deliver) => {
+      const check = live(current);
+      return client.watchGraphRuns(check, update => {
+        if (update.kind === 'authentication_required') {
+          if (check()) closeGraph(false);
+        } else deliver(update);
+      });
+    },
   };
 }
 function openGraph(): void {

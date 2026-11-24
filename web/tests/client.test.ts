@@ -2031,3 +2031,22 @@ it('requires every current pane to be placed or explicitly unplaced and bounds i
     expect(() => graphArrangement(corrupted)).toThrow(ProtocolError);
   }
 });
+
+it('keeps a retired watch denial quiet and reports the current management denial explicitly', async () => {
+  const f = fixture();
+  await f.ready();
+  const socket = f.sockets[0]!, pending = holdGraphSubscriptions(socket);
+  const old = vi.fn(), current = vi.fn();
+  const stop = f.c.watchGraphRuns(() => true, old);
+  await tick();
+  stop();
+  f.c.watchGraphRuns(() => true, current);
+  socket.frame({ id: pending[0]!.id, error: { code: 'authentication_required' } });
+  await tick();
+  expect(old).not.toHaveBeenCalled();
+  expect(pending.map(job => job.method)).toEqual(['graph_history_watch', 'graph_history_watch']);
+  socket.frame({ id: pending[1]!.id, error: { code: 'authentication_required' } });
+  await tick();
+  expect(current).toHaveBeenCalledExactlyOnceWith({ kind: 'authentication_required' });
+  expect(f.c.phase).toBe('ready');
+});

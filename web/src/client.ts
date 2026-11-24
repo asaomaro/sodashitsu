@@ -1843,7 +1843,10 @@ export class Client {
           (error.code === 'outcome_unknown' || error.code === 'capacity')) {
         this.lost(watch.epoch);
       } else if (this.currentGraphWatch(watch)) {
-        watch.deliver({ kind: 'unavailable' });
+        watch.deliver({
+          kind: error instanceof OperationError && error.code === 'authentication_required'
+            ? 'authentication_required' : 'unavailable',
+        });
       }
     }
   }

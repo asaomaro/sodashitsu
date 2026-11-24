@@ -384,7 +384,7 @@ test('a move keeps card focus when the viewport switches to the list before the 
   await expect(input(page)).toBeFocused();
 });
 
-test('explicit management denial from a selection or line read retires the current graph', async ({ page, soda }) => {
+test('explicit management denial from a selection, line read or history watch retires the graph', async ({ page, soda }) => {
   let deny = '';
   const denied: string[] = [];
   await page.routeWebSocket('**/api/v1/ws', route => {
@@ -418,6 +418,12 @@ test('explicit management denial from a selection or line read retires the curre
   deny = 'graph_links_get';
   await openButton(page).click();
   await expect.poll(() => denied).toEqual(['state_read', 'graph_links_get']);
+  await expect(graph(page)).toHaveCount(0);
+  await expect(openButton(page)).toBeEnabled();
+
+  deny = 'graph_history_watch';
+  await openButton(page).click();
+  await expect.poll(() => denied).toEqual(['state_read', 'graph_links_get', 'graph_history_watch']);
   await expect(graph(page)).toHaveCount(0);
   await expect(openButton(page)).toBeEnabled();
 });

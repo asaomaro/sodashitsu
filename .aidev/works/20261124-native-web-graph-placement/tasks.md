@@ -20,3 +20,8 @@
       対象 web/src/components/{GraphEdges,GraphPlacementCanvas,LocalGraph,WorkspaceSession}.vue、web/tests/{graph-local,graph-links}.spec.ts、配布資産
       依存: T1, T2, T3, T4
       AC: AC1, AC2, AC3, AC4
+
+- [x] T6。配送履歴購読の明示的な管理資格エラーを通常の購読不能と区別する。現在のグラフは閉じ、退役した購読の遅着では新しい画面を閉じない。単体と、物理WSを保ったChromiumのエラー注入で確認する。独立点検対象。
+      対象 web/src/{graph-history,client}.ts、web/src/components/WorkspaceSession.vue、web/tests/{client.test.ts,graph-local.spec.ts}、配布資産
+      依存: T5
+      AC: AC3, AC4
