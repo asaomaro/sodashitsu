@@ -350,3 +350,23 @@ fn invalid_or_gone_targets_are_rejected_before_considering_the_drop() {
         Err(DropError::NoSpace)
     );
 }
+
+#[test]
+fn jointly_moved_workspaces_cannot_create_a_new_overlap_between_themselves() {
+    let topology = [
+        Top::Workspace(member(1, &[11])),
+        Top::Workspace(member(2, &[21])),
+    ];
+    let original = positions(&[(11, 0.0, 0.0), (21, 800.0, 0.0)]);
+    let requested = positions(&[(11, 100.0, 80.0), (21, 300.0, 80.0)]);
+    // A common correction cannot separate these two requests.
+    assert_eq!(
+        resolve_drop(&topology, &original, &requested),
+        Err(DropError::NoSpace)
+    );
+    let side_by_side = positions(&[(11, 100.0, 80.0), (21, 500.0, 80.0)]);
+    assert_eq!(
+        resolve_drop(&topology, &original, &side_by_side).unwrap(),
+        side_by_side
+    );
+}

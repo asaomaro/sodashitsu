@@ -12,7 +12,7 @@
       対象 `crates/domain/src/graph_layout/{drop,tests}.rs` と親の公開入口。 `cargo test --locked -p sodashitsu-domain --lib graph_layout`。 [基準版の値](research.md#基準版の実行例)
       依存: T2
       AC: AC1, AC3, AC4
-- [ ] T4。固定外部作業ツリーでドメイン試験と通常起動を走らせる。重なりの増分を除いた配置、共通補正量を一部の点に適用しない配置の負の対照で試験の失敗を観測する。両方を復元し一致を確認してから固定版で再検証する。横断点検と独立最終レビューを記録する。
+- [x] T4。固定外部作業ツリーでドメイン試験と通常起動を走らせる。重なりの増分を除いた配置、共通補正量を一部の点に適用しない配置の負の対照で試験の失敗を観測する。両方を復元し一致を確認してから固定版で再検証する。横断点検と独立最終レビューを記録する。
       対象 `crates/domain/src/graph_layout/tests.rs` とこの作業の試験記録。 `cargo test --locked -p sodashitsu-domain --lib`、外部 `./scripts/aidev smoke`。 [検証論点](design.md#検証)
       依存: T2, T3
       AC: AC1, AC2, AC3, AC4
