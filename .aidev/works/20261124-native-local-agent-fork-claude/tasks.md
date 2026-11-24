@@ -11,7 +11,7 @@
       AC: AC2, AC3
       依存: T2
       対象: crates/server/src/runtime/panes、crates/server/src/runtime/ws
-- [ ] T4。起動直前の現行会話と作業場所の確認、固定のClaude引数、追跡入力とその確定結果を通常管理WSへ通す。確実な取消と部分・不明、子を閉じる条件を区別する。独立点検対象。
+- [x] T4。起動直前の現行会話と作業場所の確認、固定のClaude引数、追跡入力とその確定結果を通常管理WSへ通す。確実な取消と部分・不明、子を閉じる条件を区別する。独立点検対象。
       AC: AC2, AC3
       依存: T1, T2, T3
       対象: crates/server/src/runtime/panes、crates/pty、crates/server/src/runtime/ws

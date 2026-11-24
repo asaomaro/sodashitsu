@@ -1686,6 +1686,11 @@ impl State {
                     let _ = job.reply.send(result);
                 }
             }
+            #[cfg(target_os = "linux")]
+            Job::DiscardForkChild { pane, run, reply } => {
+                let result = self.discard_empty_fork_child(pane, run).await;
+                let _ = reply.send(result);
+            }
             #[cfg(all(test, target_os = "linux"))]
             Job::GraphOwnerForTest(pane, reply) => {
                 let probe = self

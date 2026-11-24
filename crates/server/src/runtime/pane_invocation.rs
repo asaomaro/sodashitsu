@@ -97,6 +97,10 @@ impl ReportOrigin {
         self.observed.pin_directory(deadline).ok()
     }
 
+    pub(super) fn same_process(&self, other: &Self) -> bool {
+        self.observed.same_process(&other.observed)
+    }
+
     pub(super) fn is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {
         use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
         use std::os::fd::AsFd;

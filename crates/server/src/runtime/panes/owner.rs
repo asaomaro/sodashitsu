@@ -47,6 +47,8 @@ enum Control {
     #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
     #[cfg(target_os = "linux")]
+    ForkInput(super::hub::fork_child::ForkInput),
+    #[cfg(target_os = "linux")]
     ApprovalPin(
         Arc<super::GraphWrite>,
         Kind,
@@ -331,9 +333,23 @@ pub(in crate::runtime) struct BindingRun {
     stop: watch::Receiver<bool>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
     control: mpsc::WeakSender<Control>,
+    activity: Arc<observation::Activity>,
 }
 #[cfg(target_os = "linux")]
 impl BindingRun {
+    pub(super) fn manual_input(&self) -> bool {
+        self.activity
+            .manual_input
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(super) fn fork_input(&self, input: super::hub::fork_child::ForkInput) -> Result<()> {
+        self.control
+            .upgrade()
+            .ok_or(Error::Closed)?
+            .try_send(Control::ForkInput(input))
+            .map_err(control_error)
+    }
     pub(in crate::runtime) async fn ended(&self) {
         let mut stop = self.stop.clone();
         let mut completed = self.completed.clone();
@@ -584,6 +600,7 @@ impl Handle {
             stop: self.stop.subscribe(),
             completed: self.completed.clone(),
             control: self.send.downgrade(),
+            activity: self.activity.clone(),
         }
     }
     #[cfg(target_os = "linux")]
@@ -1056,6 +1073,64 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 const PROMPT_ENTER: &[u8] = b"\r";
 
 impl PromptVerification {
+    #[cfg(target_os = "linux")]
+    fn start_fork_input(
+        &mut self,
+        input: super::hub::fork_child::ForkInput,
+        pty: &Pty,
+        responses_empty: bool,
+    ) -> bool {
+        let super::hub::fork_child::ForkInput {
+            authority,
+            sequence,
+            command,
+            reply,
+        } = input;
+        let current = Arc::new(InputGate::default());
+        let result = (|| {
+            if reply.is_closed()
+                || authority.child_used()
+                || pty.observation_probe().output_sequence() != Ok(sequence)
+            {
+                return Err(Error::Conflict);
+            }
+            if !responses_empty || self.pending.is_some() || pty.pending_write_chunks() != 0 {
+                return Err(Error::Busy);
+            }
+            if !pty.guard_unwritten_output(&current) {
+                return Err(Error::Conflict);
+            }
+            let proof = authority.clone();
+            if !current.prepare_with(move || {
+                let proof = proof.clone();
+                async move { proof.prepare().await }
+            }) {
+                return Err(Error::Conflict);
+            }
+            pty.try_write_split_tracked_when(
+                &command,
+                b"",
+                Duration::ZERO,
+                authority.deadline(),
+                current.clone(),
+                move |step| {
+                    authority
+                        .with_current(|| step.perform())
+                        .unwrap_or(Ok(None))
+                },
+            )
+            .map_err(input_error)
+        })();
+        let queued = result.is_ok();
+        if queued {
+            self.active = Some(Arc::downgrade(&current));
+            self.protected_actor = None;
+            self.pending_screen = false;
+        }
+        let _ = reply.send(result);
+        queued
+    }
+
     #[cfg(target_os = "linux")]
     fn start_approval_reply(
         &mut self,
@@ -1758,6 +1833,14 @@ async fn run(
                         }
                     },
                     #[cfg(target_os = "linux")]
+                    Some(Control::ForkInput(input)) => {
+                        if prompt.start_fork_input(input, &pty, pending.is_empty()) && !observation.changed() {
+                            closing = true;
+                            controls.close();
+                            pty.stop();
+                        }
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::ApprovalPin(scope, kind, reply)) => {
                         let endpoint = super::GraphEndpoint::Destination;
                         let _ = reply.send(observation.graph_actor(&scope, endpoint, kind));
@@ -1778,6 +1861,8 @@ async fn run(
                             prompt.enqueue_manual(&pty,&bytes).map(|_|bytes.len()).map_err(input_error)
                         };
                         if result.is_ok() {
+                            #[cfg(target_os = "linux")]
+                            observation.mark_manual_input();
                             prompt.reject();
                             if !observation.changed() {
                                 closing = true;
@@ -1829,6 +1914,10 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::AgentKeys(input) => input.reply_with(Err(Error::Conflict)),
+            #[cfg(target_os = "linux")]
+            Control::ForkInput(input) => {
+                let _ = input.reply.send(Err(Error::Conflict));
+            }
             #[cfg(target_os = "linux")]
             Control::ApprovalPin(_, _, reply) => {
                 let _ = reply.send(None);

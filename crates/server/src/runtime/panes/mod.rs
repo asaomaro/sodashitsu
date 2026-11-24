@@ -274,6 +274,12 @@ enum Job {
     #[cfg(target_os = "linux")]
     ForkChild(hub::fork_child::Job),
     #[cfg(target_os = "linux")]
+    DiscardForkChild {
+        pane: Uuid,
+        run: Uuid,
+        reply: oneshot::Sender<Result<bool>>,
+    },
+    #[cfg(target_os = "linux")]
     PrepareApprovalReply(
         super::pane_invocation::Authenticated,
         Arc<sodashitsu_pty::InputGate>,

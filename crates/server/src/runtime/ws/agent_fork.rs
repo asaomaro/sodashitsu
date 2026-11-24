@@ -1,16 +1,24 @@
-//! Read the actual local agent and its current reported conversation for a fork.
+//! Management for a local fork from the process that reported its conversation.
 use super::Shared;
 use crate::{
     auth::Secret,
     runtime::{
+        Error,
         agents::{self, Failure},
-        panes::BindingScope,
+        lifecycle::{ConnectionGrant, RunSendGate},
+        panes::{BindingScope, ForkChild, ForkSource},
     },
 };
 use serde::Serialize;
 use sodashitsu_agent_observation::{Kind, Request};
 use sodashitsu_protocol::agent_report::{Engine, ReportedEngine, State};
-use std::{path::Path, time::Instant};
+use sodashitsu_pty::{InputWrite, ProcessDirectory};
+use sodashitsu_tasks::{Cancellation, InitialLaunch};
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -39,6 +47,57 @@ pub(super) enum Reason {
     ReportedAgentChanged,
     UnsupportedShell,
     WorkingDirectoryUnavailable,
+    ExecutableUnavailable,
+}
+
+#[derive(Serialize)]
+pub(super) struct ChildLocation {
+    workspace_id: Uuid,
+    pane_id: Uuid,
+    run_id: Uuid,
+}
+
+impl From<&ForkChild> for ChildLocation {
+    fn from(child: &ForkChild) -> Self {
+        Self {
+            workspace_id: child.workspace_id,
+            pane_id: child.pane_id,
+            run_id: child.run_id,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(super) enum Launch {
+    Unavailable {
+        reason: Reason,
+    },
+    Launched {
+        operation_id: Uuid,
+        child: ChildLocation,
+    },
+    ShellNotReady {
+        operation_id: Uuid,
+        child: ChildLocation,
+    },
+    Cancelled {
+        operation_id: Uuid,
+        child: Option<ChildLocation>,
+    },
+    OutcomeUnknown {
+        operation_id: Uuid,
+        child: Option<ChildLocation>,
+    },
+}
+
+pub(super) fn deadline() -> Instant {
+    Instant::now() + Duration::from_secs(22)
+}
+
+struct Current {
+    session: Uuid,
+    directory: ProcessDirectory,
 }
 
 pub(super) async fn preview(
@@ -47,77 +106,211 @@ pub(super) async fn preview(
     request: Request,
     deadline: Instant,
 ) -> agents::Result<(BindingScope, Preview)> {
+    let (scope, current) = inspect(shared, secret, request, deadline).await?;
+    let preview = match current {
+        Ok(current) => Preview::Available {
+            session_head: current.session.hyphenated().to_string()[..8].to_owned(),
+        },
+        Err(reason) => Preview::Unavailable { reason },
+    };
+    Ok((scope, preview))
+}
+
+async fn inspect(
+    shared: &Shared,
+    secret: Secret,
+    request: Request,
+    deadline: Instant,
+) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
     let caller = shared.agents.caller(secret)?;
     let target = shared.agents.bind(caller, request)?;
     let scope = shared.panes.binding_scope(target.clone()).await?;
     let reported = scope.check_report()?;
-    let preview = match reported_session(reported) {
-        Err(reason) => Preview::Unavailable { reason },
-        Ok(session) => {
-            let document = shared.panes.current().map_err(agents::runtime)?;
-            scope.check_snapshot(&document)?;
-            let shell = document
-                .snapshot()
-                .workspaces
-                .iter()
-                .find(|workspace| workspace.id == request.workspace_id())
-                .and_then(|workspace| {
-                    workspace
-                        .tabs
-                        .iter()
-                        .flat_map(|tab| &tab.panes)
-                        .find(|pane| pane.id == request.pane_id())
-                })
-                .and_then(|pane| pane.content.terminal())
-                .map(|(_, shell)| shell)
-                .ok_or(Failure::Changed)?;
-            if !supported_shell(shell) {
-                Preview::Unavailable {
-                    reason: Reason::UnsupportedShell,
-                }
-            } else {
-                let admitted = shared.agents.admit(target)?;
-                let observed = shared.panes.observe_agent(admitted).await?;
-                match observed.agent().map(|agent| agent.kind()) {
-                    Some(Kind::Claude) => match scope.reported_origin() {
-                        Some(origin) => {
-                            let permit =
-                                DIRECTORY_SLOTS.try_acquire().map_err(|_| Failure::Busy)?;
-                            let directory = tokio::task::spawn_blocking(move || {
-                                let _permit = permit;
-                                origin.directory(deadline)
-                            })
-                            .await
-                            .map_err(|_| Failure::Internal)?;
-                            if directory
-                                .as_ref()
-                                .is_some_and(|path| path.path().to_str().is_some())
-                            {
-                                Preview::Available {
-                                    session_head: session.hyphenated().to_string()[..8].to_owned(),
-                                }
-                            } else {
-                                Preview::Unavailable {
-                                    reason: Reason::WorkingDirectoryUnavailable,
-                                }
-                            }
-                        }
-                        None => Preview::Unavailable {
-                            reason: Reason::ReportedAgentChanged,
-                        },
-                    },
-                    Some(_) => Preview::Unavailable {
-                        reason: Reason::WrongEngine,
-                    },
-                    None => Preview::Unavailable {
-                        reason: Reason::NoAgent,
-                    },
-                }
-            }
-        }
+    let current = match reported_session(reported) {
+        Ok(session) => inspect_process(shared, target, &scope, session, deadline).await?,
+        Err(reason) => Err(reason),
     };
     scope.check_report()?;
-    Ok((scope, preview))
+    Ok((scope, current))
+}
+
+async fn inspect_process(
+    shared: &Shared,
+    target: agents::Target,
+    scope: &BindingScope,
+    session: Uuid,
+    deadline: Instant,
+) -> agents::Result<Result<Current, Reason>> {
+    let document = shared.panes.current().map_err(agents::runtime)?;
+    scope.check_snapshot(&document)?;
+    let request = target.request();
+    let shell = document
+        .snapshot()
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == request.workspace_id())
+        .and_then(|workspace| {
+            workspace
+                .tabs
+                .iter()
+                .flat_map(|tab| &tab.panes)
+                .find(|pane| pane.id == request.pane_id())
+        })
+        .and_then(|pane| pane.content.terminal())
+        .map(|(_, shell)| shell)
+        .ok_or(Failure::Changed)?;
+    if !Path::new(shell)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(sodashitsu_pty::posix_shell_name)
+    {
+        return Ok(Err(Reason::UnsupportedShell));
+    }
+    let admitted = shared.agents.admit(target)?;
+    let observed = shared.panes.observe_agent(admitted).await?;
+    match observed.agent().map(|agent| agent.kind()) {
+        Some(Kind::Claude) => {}
+        Some(_) => return Ok(Err(Reason::WrongEngine)),
+        None => return Ok(Err(Reason::NoAgent)),
+    }
+    let Some(origin) = scope.reported_origin() else {
+        return Ok(Err(Reason::ReportedAgentChanged));
+    };
+    let permit = DIRECTORY_SLOTS.try_acquire().map_err(|_| Failure::Busy)?;
+    let directory = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        origin.directory(deadline)
+    })
+    .await
+    .map_err(|_| Failure::Internal)?;
+    Ok(directory
+        .filter(|path| path.path().to_str().is_some())
+        .map(|directory| Current { session, directory })
+        .ok_or(Reason::WorkingDirectoryUnavailable))
+}
+
+pub(super) async fn launch(
+    shared: Arc<Shared>,
+    secret: Secret,
+    request: Request,
+    connection: ConnectionGrant,
+    cancellation: Arc<RunSendGate>,
+    deadline: Instant,
+) -> agents::Result<Launch> {
+    let (scope, current) = inspect(&shared, secret.clone(), request, deadline).await?;
+    let current = match current {
+        Ok(current) => current,
+        Err(reason) => return Ok(Launch::Unavailable { reason }),
+    };
+    let mut source = ForkSource::new(
+        scope,
+        connection,
+        cancellation,
+        Arc::new(current.directory),
+        deadline,
+    )
+    .map_err(agents::runtime)?;
+    let operation_id = source.operation_id();
+    let search = shared.operator_requests.launch_path();
+    let launch_request = source.clone();
+    let launcher_path = search.clone();
+    let launcher = tokio::task::spawn_blocking(move || {
+        let remaining = launch_request
+            .deadline
+            .checked_duration_since(Instant::now())?;
+        let cancel = Cancellation::new(remaining).ok()?;
+        InitialLaunch::interactive(
+            launch_request.directory.path(),
+            Engine::Claude,
+            &launcher_path,
+            &cancel,
+        )
+        .ok()
+    })
+    .await
+    .map_err(|_| Failure::Internal)?;
+    let Some(launcher) = launcher else {
+        return Ok(Launch::Unavailable {
+            reason: Reason::ExecutableUnavailable,
+        });
+    };
+
+    let child = match shared.panes.create_fork_child(source.clone()).await {
+        Ok(child) => child,
+        Err(Error::OutcomeUnknown | Error::ShutdownIncomplete) => {
+            return Ok(Launch::OutcomeUnknown {
+                operation_id,
+                child: None,
+            });
+        }
+        Err(error) => return Err(agents::runtime(error)),
+    };
+    let sequence = match child.wait_for_shell(&source).await {
+        Ok(sequence) => sequence,
+        Err(Error::Unavailable) => {
+            return Ok(Launch::ShellNotReady {
+                operation_id,
+                child: (&child).into(),
+            });
+        }
+        Err(_) => return Ok(cancelled(&shared, operation_id, &child).await),
+    };
+
+    let latest = async {
+        let origin = source.scope.reported_origin()?;
+        let (scope, current) = inspect(&shared, secret, request, deadline).await.ok()?;
+        let current = current.ok()?;
+        if !current.directory.same_directory(&source.directory)
+            || !scope.reported_origin()?.same_process(&origin)
+        {
+            return None;
+        }
+        Some((scope, fork_command(launcher.program(), current.session)?))
+    }
+    .await;
+    let Some((scope, command)) = latest else {
+        return Ok(cancelled(&shared, operation_id, &child).await);
+    };
+    source.scope = scope;
+    let length = command.len();
+    match child
+        .submit(source, sequence, command, launcher, search)
+        .await
+    {
+        Ok(InputWrite::Written(written)) if written == length => Ok(Launch::Launched {
+            operation_id,
+            child: (&child).into(),
+        }),
+        Ok(InputWrite::Unwritten) | Err(Error::Conflict | Error::Busy | Error::Closed) => {
+            Ok(cancelled(&shared, operation_id, &child).await)
+        }
+        _ => Ok(Launch::OutcomeUnknown {
+            operation_id,
+            child: Some((&child).into()),
+        }),
+    }
+}
+
+async fn cancelled(shared: &Shared, operation_id: Uuid, child: &ForkChild) -> Launch {
+    match shared.panes.discard_empty_fork_child(child).await {
+        Ok(removed) => Launch::Cancelled {
+            operation_id,
+            child: (!removed).then(|| child.into()),
+        },
+        Err(_) => Launch::OutcomeUnknown {
+            operation_id,
+            child: Some(child.into()),
+        },
+    }
+}
+
+fn fork_command(program: &Path, session: Uuid) -> Option<Vec<u8>> {
+    let program = program.to_str()?;
+    if !program.starts_with('/') || program.chars().any(char::is_control) {
+        return None;
+    }
+    let program = program.replace('\'', "'\\''");
+    Some(format!("'{program}' --resume {session} --fork-session\r").into_bytes())
 }
 
 fn reported_session(report: &State) -> Result<Uuid, Reason> {
@@ -136,11 +329,4 @@ fn reported_session(report: &State) -> Result<Uuid, Reason> {
         return Err(Reason::BadSessionId);
     }
     Ok(session)
-}
-
-fn supported_shell(shell: &str) -> bool {
-    Path::new(shell)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(sodashitsu_pty::posix_shell_name)
 }

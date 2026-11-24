@@ -154,6 +154,34 @@ impl BindingScope {
         self.target.is_for(context)
     }
 
+    pub(in crate::runtime) fn publish_report_to_run<T>(
+        &self,
+        connection: &ConnectionGrant,
+        child_id: uuid::Uuid,
+        child: &BindingRun,
+        send: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            connection
+                .publish(|| {
+                    let source_id = self.target.request().run_id();
+                    if source_id == child_id {
+                        return Err(Failure::Changed);
+                    }
+                    let (first, second) = if source_id < child_id {
+                        (&self.run, child)
+                    } else {
+                        (child, &self.run)
+                    };
+                    let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+                    let _first = first.lock_current().ok_or(Failure::Changed)?;
+                    let _second = second.lock_current().ok_or(Failure::Changed)?;
+                    generation.while_open(send).ok_or(Failure::Changed)?
+                })
+                .map_err(crate::runtime::agents::runtime)?
+        })
+    }
+
     /// Call only while checking the actual session and current Source elsewhere.
     pub(in crate::runtime) fn check_live_run(&self) -> Result<()> {
         if self.run.is_current() {

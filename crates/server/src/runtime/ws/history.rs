@@ -46,6 +46,11 @@ enum Action {
     List(ListRequest, Instant),
     Resume(ResumeRequest, Instant, Arc<RunSendGate>),
     ForkPreview(sodashitsu_agent_observation::Request, Instant),
+    ForkStart(
+        sodashitsu_agent_observation::Request,
+        Instant,
+        Arc<RunSendGate>,
+    ),
 }
 
 pub(super) fn start(
@@ -80,21 +85,31 @@ pub(super) fn start(
                 Some(admission),
             )
         }
-        Method::AgentForkPreview => {
+        method @ (Method::AgentForkPreview | Method::AgentForkStart) => {
             if shared.actor.is_some() {
                 return Err((id, Failure::Unauthorized));
             }
             let params = request.params.ok_or((id, Failure::Invalid))?;
             let params = sodashitsu_agent_observation::Request::parse_value(params)
                 .map_err(|_| (id, Failure::Invalid))?;
-            (Action::ForkPreview(params, agent_usage::deadline()), None)
+            if matches!(method, Method::AgentForkPreview) {
+                (Action::ForkPreview(params, agent_usage::deadline()), None)
+            } else {
+                let admission = Arc::new(RunSendGate::default());
+                (
+                    Action::ForkStart(params, super::agent_fork::deadline(), admission.clone()),
+                    Some(admission),
+                )
+            }
         }
         _ => return Err((id, Failure::Invalid)),
     };
     let connection = lease
         .grant(&shared.auth)
         .map_err(|error| (id, agents::runtime(error)))?;
-    if matches!(action, Action::ForkPreview(..)) && !connection.is_normal_for(&shared.clients) {
+    if matches!(action, Action::ForkPreview(..) | Action::ForkStart(..))
+        && !connection.is_normal_for(&shared.clients)
+    {
         return Err((id, Failure::Unauthorized));
     }
     let credential = lease.secret();
@@ -169,6 +184,22 @@ pub(super) fn start(
                         Some(deadline),
                         Some((scope, preview.requires_foreground())),
                     )
+                }
+                Action::ForkStart(params, deadline, admission) => {
+                    // Revocation stops new input, while the fork owner settles
+                    // an already-created terminal or a submitted command.
+                    let work = tokio::spawn(super::agent_fork::launch(
+                        shared.clone(),
+                        credential,
+                        params,
+                        connection.clone(),
+                        admission,
+                        deadline,
+                    ));
+                    let launched = work.await.map_err(|_| Failure::Internal)??;
+                    let encoded = encode(&json!({"id":id,"result":launched}), FRAME_BYTES)
+                        .map_err(|_| Failure::Internal)?;
+                    (encoded, None, None)
                 }
             };
             Ok(Prepared {

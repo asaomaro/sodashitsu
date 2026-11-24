@@ -1,8 +1,9 @@
 use super::{pane_question_ws::Socket, *};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use std::fs;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 const METHOD: &str = "agent_fork_preview";
+const LAUNCH: &str = "agent_fork_start";
 const SESSION: &str = "16be46e5-4d88-4d13-9685-75acd51861ae";
 
 async fn input(screen: &mut Socket, pane: Uuid, run: Uuid, text: &str) {
@@ -225,6 +226,54 @@ sys.stdin.readline()
     source.scope.check_run().unwrap();
     let graph = screen.call("graph_links_get", None).await;
     assert_eq!(graph["result"]["links"], json!([]));
+    drop(source);
+
+    let bin = f.root.join("launch'bin");
+    fs::create_dir(&bin).unwrap();
+    let launched_marker = f.root.join("launched-argv");
+    let executable = bin.join("claude");
+    fs::write(
+        &executable,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" > '{}'\n",
+            launched_marker.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+
+    let started = screen.call(LAUNCH, Some(params.clone())).await;
+    assert_eq!(started["result"]["status"], "launched", "{started}");
+    assert_eq!(started["result"]["child"]["workspace_id"], json!(workspace));
+    let issued_pane: Uuid =
+        serde_json::from_value(started["result"]["child"]["pane_id"].clone()).unwrap();
+    let issued_run: Uuid =
+        serde_json::from_value(started["result"]["child"]["run_id"].clone()).unwrap();
+    assert_ne!(issued_pane, pane);
+    assert_ne!(issued_run, run);
+    wait_for_file(&launched_marker).await;
+    let argv = fs::read_to_string(&launched_marker).unwrap();
+    assert_eq!(
+        argv.lines().collect::<Vec<_>>(),
+        [
+            directory.to_str().unwrap(),
+            "--resume",
+            SESSION,
+            "--fork-session"
+        ]
+    );
+    let shell_returned = f.root.join("child-shell-returned");
+    input(
+        &mut screen,
+        issued_pane,
+        issued_run,
+        &format!(": > '{}'\n", shell_returned.display()),
+    )
+    .await;
+    wait_for_file(&shell_returned).await;
 
     fs::remove_dir(&directory).unwrap();
     let unavailable = tokio::time::timeout(Duration::from_secs(4), async {

@@ -3,9 +3,13 @@
 use super::{ConnectionGrant, RunSendGate, State};
 use crate::runtime::{Error, Result, panes::BindingScope};
 use sodashitsu_domain::{Direction, Edit, EditOutcome};
-use sodashitsu_pty::{ObservationProbe, ProcessDirectory, posix_shell_name};
+use sodashitsu_pty::{
+    InputWrite, ObservationProbe, PendingInput, ProcessDirectory, posix_shell_name,
+};
+use sodashitsu_tasks::{Cancellation, InitialLaunch};
 use std::{
     collections::BTreeSet,
+    ffi::OsString,
     path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -93,6 +97,80 @@ pub(in crate::runtime) struct ForkChild {
     started: Instant,
 }
 
+pub(in crate::runtime::panes) struct ForkInput {
+    pub authority: Arc<ForkWrite>,
+    pub sequence: u64,
+    pub command: Vec<u8>,
+    pub reply: oneshot::Sender<Result<PendingInput>>,
+}
+
+pub(in crate::runtime::panes) struct ForkWrite {
+    source: ForkSource,
+    child_run_id: Uuid,
+    child: super::owner::BindingRun,
+    probe: ObservationProbe,
+    launcher: InitialLaunch,
+    search: OsString,
+}
+
+impl ForkWrite {
+    pub(in crate::runtime::panes) fn deadline(&self) -> Instant {
+        self.source.deadline
+    }
+
+    pub(in crate::runtime::panes) fn child_used(&self) -> bool {
+        self.child.manual_input()
+    }
+
+    pub(in crate::runtime::panes) fn with_current<T>(
+        &self,
+        write: impl FnOnce() -> T,
+    ) -> Option<T> {
+        self.source
+            .scope
+            .publish_report_to_run(
+                &self.source.connection,
+                self.child_run_id,
+                &self.child,
+                || {
+                    Ok(self
+                        .source
+                        .cancellation
+                        .while_open(|| {
+                            (Instant::now() < self.deadline()
+                                && !self.child_used()
+                                && self.source.scope.matches_reported_foreground())
+                            .then(write)
+                        })
+                        .flatten())
+                },
+            )
+            .ok()
+            .flatten()
+    }
+
+    pub(in crate::runtime::panes) async fn prepare(self: Arc<Self>) -> Option<Instant> {
+        tokio::task::spawn_blocking(move || {
+            let checked_at = Instant::now();
+            let origin = self.source.scope.reported_origin()?;
+            let current = origin.directory(self.deadline())?;
+            let child = self.probe.root_shell_directory(self.deadline()).ok()?;
+            if !current.same_directory(&self.source.directory)
+                || !child.same_directory(&self.source.directory)
+            {
+                return None;
+            }
+            let budget = self.deadline().checked_duration_since(Instant::now())?;
+            let cancel = Cancellation::new(budget).ok()?;
+            self.launcher.revalidate(&self.search, &cancel).ok()?;
+            Some(checked_at)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+}
+
 pub(in crate::runtime::panes) struct Job {
     pub(in crate::runtime::panes) source: ForkSource,
     pub(in crate::runtime::panes) reply: oneshot::Sender<Result<ForkChild>>,
@@ -109,9 +187,39 @@ impl super::super::Hub {
             .map_err(super::super::queue_error)?;
         result.await.map_err(|_| Error::OutcomeUnknown)?
     }
+
+    pub(in crate::runtime) async fn discard_empty_fork_child(
+        &self,
+        child: &ForkChild,
+    ) -> Result<bool> {
+        let (reply, result) = oneshot::channel();
+        self.send
+            .try_send(super::Job::DiscardForkChild {
+                pane: child.pane_id,
+                run: child.run_id,
+                reply,
+            })
+            .map_err(super::super::queue_error)?;
+        result.await.map_err(|_| Error::OutcomeUnknown)?
+    }
 }
 
 impl State {
+    pub(super) async fn discard_empty_fork_child(&mut self, pane: Uuid, run: Uuid) -> Result<bool> {
+        let Some(slot) = self.slots.get(&pane) else {
+            return Ok(true);
+        };
+        if !slot.active_run(run)
+            || slot
+                .handle
+                .as_ref()
+                .is_none_or(|handle| handle.binding_run().manual_input())
+        {
+            return Ok(false);
+        }
+        self.edit(Edit::ClosePane { pane_id: pane }).await?;
+        Ok(true)
+    }
     pub(super) async fn create_fork_child(&mut self, source: ForkSource) -> Result<ForkChild> {
         if !source.connection.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
@@ -181,6 +289,33 @@ impl State {
 }
 
 impl ForkChild {
+    pub(in crate::runtime) async fn submit(
+        &self,
+        source: ForkSource,
+        sequence: u64,
+        command: Vec<u8>,
+        launcher: InitialLaunch,
+        search: OsString,
+    ) -> Result<InputWrite> {
+        let (reply, receive) = oneshot::channel();
+        let authority = Arc::new(ForkWrite {
+            source,
+            child_run_id: self.run_id,
+            child: self.run.clone(),
+            probe: self.probe.clone(),
+            launcher,
+            search,
+        });
+        self.run.fork_input(ForkInput {
+            authority,
+            sequence,
+            command,
+            reply,
+        })?;
+        let pending = receive.await.map_err(|_| Error::OutcomeUnknown)??;
+        Ok(pending.wait().await)
+    }
+
     pub(in crate::runtime) async fn wait_for_shell(&self, source: &ForkSource) -> Result<u64> {
         let deadline = source.deadline.min(self.started + Duration::from_secs(15));
         let mut sequence = 0;

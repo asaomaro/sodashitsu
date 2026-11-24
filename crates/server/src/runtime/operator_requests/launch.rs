@@ -210,7 +210,7 @@ impl Drop for LaunchJob {
 }
 
 impl Broker {
-    pub(super) fn launch_path(&self) -> OsString {
+    pub(in crate::runtime) fn launch_path(&self) -> OsString {
         let path = self.search_path.clone();
         #[cfg(test)]
         let path = self
