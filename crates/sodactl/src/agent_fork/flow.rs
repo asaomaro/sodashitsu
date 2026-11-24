@@ -119,8 +119,11 @@ async fn start_worktree(
         branch,
         preview_id,
         git,
-        now + SEND_TIME,
-        now + WORKTREE_START_REPLY_TIME,
+        worktree::StartOptions {
+            first_notice: false,
+            send_by: now + SEND_TIME,
+            reply_by: now + WORKTREE_START_REPLY_TIME,
+        },
     )
     .await
     .map_err(|error| with_worktree_path(start_error(error), "planned worktree", Some(&planned)))?;

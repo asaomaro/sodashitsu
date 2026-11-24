@@ -1,6 +1,6 @@
 # タスク · CLIからworktree分岐先への最初の知らせを選ぶ
 
-- [ ] T1。共有Rust管理クライアントへworktreeの明示選択と通知状態の照会を追加する。独立点検対象。
+- [x] T1。共有Rust管理クライアントへworktreeの明示選択と通知状態の照会を追加する。独立点検対象。
       AC: AC1, AC2, AC3
       対象: `crates/management-client/src/{lib.rs,agent_fork.rs,agent_fork/worktree.rs}`、既存TUI呼び出し
       検証: オプションの有無と開始要求の形、状態と理由を確認する。通知照会と応答はパスや本文を持たず、応答の操作・workspace・pane・runのUUIDが開始時の記録と異なる場合は拒否する。既存TUIからは未選択の形を送る。

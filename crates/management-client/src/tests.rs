@@ -149,6 +149,120 @@ async fn an_upgraded_transport_validates_welcome_before_sending_native_requests(
 }
 
 #[tokio::test]
+async fn worktree_notice_sends_only_an_explicit_selection_and_reads_the_recorded_child() {
+    use crate::agent_fork::{self, Location, NoticeStage, worktree};
+    use uuid::Uuid;
+
+    let (client, server) = tokio::io::duplex(4096);
+    let id = Uuid::from_u128;
+    let source = Location::new(id(1), id(2), id(3)).unwrap();
+    let child = Location::new(id(4), id(5), id(6)).unwrap();
+    let operation = id(7);
+    let preview_id = id(8);
+    let path = "/state/worktrees/repo/branch";
+    let revision = "A".repeat(43);
+    let branch = "branch";
+    let peer = tokio::spawn(async move {
+        let mut socket = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        socket
+            .send(Message::Text(
+                json!({"event":"welcome","connection_id":id(10)})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        let mut request_id = 1;
+        for first_notice in [false, true] {
+            let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&request).unwrap(),
+                json!({
+                    "id":request_id,"method":"agent_fork_worktree_preview","params":{
+                        "workspace_id":source.workspace_id,"pane_id":source.pane_id,"run_id":source.run_id,"branch":branch,
+                    },
+                })
+            );
+            let preview = json!({"id":request_id,"result":{
+                "status":"available","session_head":"1234abcd","preview_id":preview_id,
+                "git":{"repo_root":"/repo","repo_name":"repo","suggested_branch":branch,"branch_exists":false,
+                     "target_path":path,"target_occupied":false,"dirty_count":null,"checkout_revision":revision},
+            }});
+            socket
+                .send(Message::Text(preview.to_string().into()))
+                .await
+                .unwrap();
+            request_id += 1;
+
+            let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let mut params = json!({"workspace_id":source.workspace_id,"pane_id":source.pane_id,"run_id":source.run_id,
+                "branch":branch,"preview_id":preview_id,"checkout_revision":revision});
+            if first_notice {
+                params["first_notice"] = json!(true);
+            }
+            assert_eq!(
+                serde_json::from_str::<Value>(&request).unwrap(),
+                json!({
+                    "id":request_id,"method":"agent_fork_worktree_start","params":params,
+                })
+            );
+            let created = json!({"id":request_id,"result":{
+                "status":"checkout_created","operation_id":operation,"worktree_path":path,
+                "fork":{"status":"launched","operation_id":operation,"child":child},
+            }});
+            socket
+                .send(Message::Text(created.to_string().into()))
+                .await
+                .unwrap();
+            request_id += 1;
+        }
+        let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&request).unwrap(),
+            json!({
+                "id":request_id,"method":"agent_fork_notice_status","params":{"operation_id":operation,
+                    "workspace_id":child.workspace_id,"pane_id":child.pane_id,"run_id":child.run_id},
+            })
+        );
+        let notice = json!({"id":request_id,"result":{"status":"sent","operation_id":operation,"child":child}});
+        socket
+            .send(Message::Text(notice.to_string().into()))
+            .await
+            .unwrap();
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut socket = Socket::from_upgraded(client, deadline).await.unwrap();
+    for first_notice in [false, true] {
+        let worktree::Preview::Available { git, .. } =
+            worktree::preview(&mut socket, source, branch, deadline)
+                .await
+                .unwrap()
+        else {
+            panic!("expected worktree preview");
+        };
+        let options = worktree::StartOptions {
+            first_notice,
+            send_by: deadline,
+            reply_by: deadline,
+        };
+        assert!(matches!(
+            worktree::start(&mut socket, source, branch, preview_id, git, options)
+                .await
+                .unwrap(),
+            worktree::Receipt::CheckoutCreated { .. }
+        ));
+    }
+    assert_eq!(
+        agent_fork::notice_status(&mut socket, operation, child, deadline)
+            .await
+            .unwrap()
+            .status,
+        NoticeStage::Sent
+    );
+    peer.await.unwrap();
+}
+
+#[tokio::test]
 async fn graph_reads_share_a_socket_and_accept_bounded_results_beyond_default_nodes() {
     let (client, server) = tokio::io::duplex(4096);
     let welcome = json!({

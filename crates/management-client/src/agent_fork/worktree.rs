@@ -231,14 +231,19 @@ pub async fn suggest<Io: AsyncRead + AsyncWrite + Unpin>(
     Suggestion::decode_with(reply, |_| true).ok_or(CallError::InvalidReply)
 }
 
+pub struct StartOptions {
+    pub first_notice: bool,
+    pub send_by: Instant,
+    pub reply_by: Instant,
+}
+
 pub async fn start<Io: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut Socket<Io>,
     source: Location,
     branch: &str,
     preview_id: Uuid,
     git: GitPreview,
-    send_by: Instant,
-    reply_by: Instant,
+    options: StartOptions,
 ) -> Result<Receipt, CallError> {
     if !source.valid()
         || !valid_branch(branch)
@@ -253,8 +258,16 @@ pub async fn start<Io: AsyncRead + AsyncWrite + Unpin>(
     params["branch"] = json!(branch);
     params["preview_id"] = json!(preview_id);
     params["checkout_revision"] = json!(git.checkout_revision);
+    if options.first_notice {
+        params["first_notice"] = json!(true);
+    }
     let reply = socket
-        .call_with_start(Method::AgentForkWorktreeStart, params, send_by, reply_by)
+        .call_with_start(
+            Method::AgentForkWorktreeStart,
+            params,
+            options.send_by,
+            options.reply_by,
+        )
         .await?
         .ok_or(CallError::Unsent)?;
     Receipt::decode(reply, source, &git.target_path).ok_or(CallError::InvalidReply)

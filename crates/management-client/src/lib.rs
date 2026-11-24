@@ -70,6 +70,7 @@ pub enum Method {
     AgentForkWorktreePreview,
     AgentForkWorktreeStart,
     AgentForkStatus,
+    AgentForkNoticeStatus,
     ExportStart,
     ExportRead,
     ImportStart,
@@ -107,6 +108,11 @@ impl Method {
             }
             Self::AgentForkStatus => (
                 "agent_fork_status",
+                SMALL_REQUEST_BYTES,
+                SMALL_REQUEST_BYTES,
+            ),
+            Self::AgentForkNoticeStatus => (
+                "agent_fork_notice_status",
                 SMALL_REQUEST_BYTES,
                 SMALL_REQUEST_BYTES,
             ),

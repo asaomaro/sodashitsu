@@ -228,6 +228,73 @@ impl Progress {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeStage {
+    Off,
+    Waiting,
+    Skipped,
+    Sent,
+    Partial,
+    OutcomeUnknown,
+    #[serde(skip_deserializing)]
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeSkip {
+    UnsafePath,
+    Capacity,
+    DetectionTimeout,
+    ReadinessTimeout,
+    AgentChanged,
+    WrongEngine,
+    ChildChanged,
+    AuthorityLost,
+    ServerStopping,
+    NotWritten,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Notice {
+    pub status: NoticeStage,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<NoticeSkip>,
+}
+
+impl Notice {
+    pub const UNAVAILABLE: Self = Self {
+        status: NoticeStage::Unavailable,
+        reason: None,
+    };
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoticeReply {
+    #[serde(deserialize_with = "id")]
+    operation_id: Uuid,
+    child: Location,
+    #[serde(deserialize_with = "tag")]
+    status: NoticeStage,
+    #[serde(default, deserialize_with = "optional_tag")]
+    reason: Option<NoticeSkip>,
+}
+
+impl NoticeReply {
+    fn decode(value: Value, operation_id: Uuid, child: Location) -> Option<Notice> {
+        let reply: Self = serde_json::from_value(value).ok()?;
+        (reply.operation_id == operation_id
+            && reply.child == child
+            && (reply.status == NoticeStage::Skipped) == reply.reason.is_some())
+        .then_some(Notice {
+            status: reply.status,
+            reason: reply.reason,
+        })
+    }
+}
+
 pub async fn preview<Io: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut Socket<Io>,
     source: Location,
@@ -270,20 +337,40 @@ pub async fn status<Io: AsyncRead + AsyncWrite + Unpin>(
     child: Location,
     deadline: Instant,
 ) -> Result<Progress, CallError> {
-    if !child.valid() || operation_id.is_nil() {
-        return Err(CallError::Unsent);
-    }
     let value = socket
         .call(
             Method::AgentForkStatus,
-            json!({
-                "operation_id": operation_id, "workspace_id": child.workspace_id,
-                "pane_id": child.pane_id, "run_id": child.run_id,
-            }),
+            status_parameters(operation_id, child)?,
             deadline,
         )
         .await?;
     Progress::decode(value, operation_id, child).ok_or(CallError::InvalidReply)
+}
+
+pub async fn notice_status<Io: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut Socket<Io>,
+    operation_id: Uuid,
+    child: Location,
+    deadline: Instant,
+) -> Result<Notice, CallError> {
+    let value = socket
+        .call(
+            Method::AgentForkNoticeStatus,
+            status_parameters(operation_id, child)?,
+            deadline,
+        )
+        .await?;
+    NoticeReply::decode(value, operation_id, child).ok_or(CallError::InvalidReply)
+}
+
+fn status_parameters(operation_id: Uuid, child: Location) -> Result<Value, CallError> {
+    if !child.valid() || operation_id.is_nil() {
+        return Err(CallError::Unsent);
+    }
+    Ok(json!({
+        "operation_id": operation_id, "workspace_id": child.workspace_id,
+        "pane_id": child.pane_id, "run_id": child.run_id,
+    }))
 }
 
 #[cfg(test)]
@@ -367,5 +454,51 @@ mod tests {
         status["reason"] = json!("capacity");
         status["args"] = json!(["unexpected"]);
         assert!(Progress::decode(status, id(6), child).is_none());
+    }
+
+    #[test]
+    fn notice_wire_validates_each_identifier_and_strict_status_fields() {
+        let id = Uuid::from_u128;
+        let operation = id(1);
+        let child = Location::new(id(2), id(3), id(4)).unwrap();
+        let sent = json!({ "operation_id": operation, "child": child, "status": "sent" });
+        for status in ["off", "waiting", "sent", "partial", "outcome_unknown"] {
+            let mut value = sent.clone();
+            value["status"] = json!(status);
+            let decoded = NoticeReply::decode(value, operation, child).unwrap();
+            assert_eq!(
+                serde_json::to_value(decoded).unwrap(),
+                json!({"status":status})
+            );
+        }
+        let skipped = json!({ "operation_id": operation, "child": child, "status": "skipped", "reason": "not_written" });
+        assert_eq!(
+            NoticeReply::decode(skipped, operation, child)
+                .unwrap()
+                .reason,
+            Some(NoticeSkip::NotWritten)
+        );
+        assert_eq!(
+            serde_json::to_value(Notice::UNAVAILABLE).unwrap(),
+            json!({"status":"unavailable"})
+        );
+        assert!(NoticeReply::decode(sent.clone(), id(9), child).is_none());
+        for field in ["workspace_id", "pane_id", "run_id"] {
+            let mut different = sent.clone();
+            different["child"][field] = json!(id(20));
+            assert!(NoticeReply::decode(different, operation, child).is_none());
+        }
+        for (field, value) in [
+            ("status", json!("unavailable")),
+            ("status", json!("skipped")),
+            ("reason", Value::Null),
+            ("reason", json!("not_written")),
+            ("text", json!("unexpected notice text")),
+            ("path", json!("/unexpected")),
+        ] {
+            let mut invalid = sent.clone();
+            invalid[field] = value;
+            assert!(NoticeReply::decode(invalid, operation, child).is_none());
+        }
     }
 }

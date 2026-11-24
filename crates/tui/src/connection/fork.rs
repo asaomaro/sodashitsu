@@ -105,8 +105,11 @@ impl Connection {
             branch,
             preview_id,
             git,
-            now + Duration::from_secs(2),
-            now + Duration::from_secs(38),
+            worktree::StartOptions {
+                first_notice: false,
+                send_by: now + Duration::from_secs(2),
+                reply_by: now + Duration::from_secs(38),
+            },
         )
         .await
     }
