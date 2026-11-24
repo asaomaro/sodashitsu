@@ -69,6 +69,7 @@ pub(super) async fn run(
         panes,
         boxes: Vec::new(),
         active,
+        require_pane_choice: false,
         queued: VecDeque::new(),
         overlay_restore_by: None,
         clipboard: None,
@@ -133,6 +134,7 @@ struct Viewer<'a> {
     panes: HashMap<Uuid, Pane>,
     boxes: Vec<PaneBox>,
     active: Option<Uuid>,
+    require_pane_choice: bool,
     queued: VecDeque<TabEvent>,
     overlay_restore_by: Option<Instant>,
     clipboard: Option<ClipboardUpload>,
@@ -636,7 +638,7 @@ impl Viewer<'_> {
         {
             return Err(Error::TabTooSmall);
         }
-        if self.signals.input.is_some() && self.active.is_none() {
+        if self.signals.input.is_some() && self.active.is_none() && !self.require_pane_choice {
             self.active = self
                 .boxes
                 .iter()
@@ -773,13 +775,18 @@ impl Viewer<'_> {
             .map(|entry| entry.pane)
             .filter(|pane| self.panes.contains_key(pane))
             .collect::<Vec<_>>();
-        let Some(index) = visible.iter().position(|&pane| Some(pane) == self.active) else {
+        if visible.is_empty() {
+            self.resume_input()?;
             return Ok(None);
-        };
-        self.active = Some(match direction {
-            Cycle::Next => visible[(index + 1) % visible.len()],
-            Cycle::Previous => visible[(index + visible.len() - 1) % visible.len()],
+        }
+        let current = visible.iter().position(|&pane| Some(pane) == self.active);
+        self.active = Some(match (direction, current) {
+            (Cycle::Next, Some(index)) => visible[(index + 1) % visible.len()],
+            (Cycle::Previous, Some(index)) => visible[(index + visible.len() - 1) % visible.len()],
+            (Cycle::Next, None) => visible[0],
+            (Cycle::Previous, None) => visible[visible.len() - 1],
         });
+        self.require_pane_choice = false;
         let exit = self.redraw().await?;
         if exit.is_none() {
             self.resume_input()?;
@@ -1069,7 +1076,7 @@ impl Viewer<'_> {
         match replacement.ok_or(connection::Error::Protocol)? {
             Ok(Some(connection)) => {
                 self.focus_waiting_notice = Some(notice.notice.notice_id);
-                self.display_tab(connection, true).await
+                self.display_tab(connection, true, false).await
             }
             Ok(None)
             | Err(connection::Error::TabUnavailable | connection::Error::PaneUnavailable) => {
@@ -1199,7 +1206,7 @@ impl Viewer<'_> {
             return Ok(exit);
         }
         match replacement.ok_or(connection::Error::Protocol)? {
-            Ok(Some(connection)) => self.display_tab(connection, true).await,
+            Ok(Some(connection)) => self.display_tab(connection, true, false).await,
             Ok(None) => {
                 if matches!(destination, Destination::Workspace(_)) {
                     return self.restore_after_overlay().await;
@@ -1269,19 +1276,25 @@ impl Viewer<'_> {
         if exit.is_some() {
             return Ok(exit);
         }
-        self.display_tab(replacement.ok_or(connection::Error::Protocol)?, false)
-            .await
+        self.display_tab(
+            replacement.ok_or(connection::Error::Protocol)?,
+            false,
+            self.require_pane_choice,
+        )
+        .await
     }
 
     async fn display_tab(
         &mut self,
         mut connection: TabConnection,
         save_focus: bool,
+        require_pane_choice: bool,
     ) -> Result<Option<Exit>, Error> {
         self.fork_watch = None;
         self.panes = projections(&connection);
         let pane = connection.initial_focus;
-        self.active = self.panes.contains_key(&pane).then_some(pane);
+        self.active = (!require_pane_choice && self.panes.contains_key(&pane)).then_some(pane);
+        self.require_pane_choice = require_pane_choice;
         self.focus_after_draw = save_focus.then_some(pane);
         connection.inherit_waiting(&self.connection);
         if self.connection.observes_questions() {
@@ -1318,7 +1331,8 @@ impl Viewer<'_> {
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(());
         };
-        if self.panes.is_empty() && input.needs_navigation_readiness() {
+        if (self.panes.is_empty() || self.require_pane_choice) && input.needs_navigation_readiness()
+        {
             let pending = self
                 .terminal
                 .pending_input()

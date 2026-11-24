@@ -198,6 +198,11 @@ impl Interactive {
                 }
                 continue;
             }
+            if let Action::Cycle(direction) = action
+                && self.navigation_only
+            {
+                return Some(LocalAction::Cycle(direction));
+            }
             let Some(modes) = &self.modes else { continue };
             match action.encode(modes) {
                 Action::Key(bytes) => self.enqueue(Job::Keys(bytes)),
@@ -376,6 +381,10 @@ mod tests {
         assert!(matches!(
             input.read(b"\x02n"),
             Some(LocalAction::MoveTab(TabMove::Relative(Cycle::Next)))
+        ));
+        assert!(matches!(
+            input.read(b"\x02\t"),
+            Some(LocalAction::Cycle(Cycle::Next))
         ));
         input.suspend_input();
         assert!(input.read(b"\x02n").is_none());

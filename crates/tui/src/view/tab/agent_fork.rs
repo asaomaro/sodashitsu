@@ -299,10 +299,10 @@ impl Viewer<'_> {
         } else {
             "Fork child has changed; inspect the pane list"
         };
-        if !selected_child && !next.focus_fork_child(scope, source) {
-            next.initial_focus = Uuid::nil();
-        }
-        let exit = self.display_tab(next, selected_child).await?;
+        let require_pane_choice = !selected_child && !next.focus_fork_child(scope, source);
+        let exit = self
+            .display_tab(next, selected_child, require_pane_choice)
+            .await?;
         if exit.is_none() {
             self.fork_notice(Some(message));
         }
