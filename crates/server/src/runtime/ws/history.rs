@@ -66,6 +66,7 @@ enum Action {
         Arc<ForkReservation>,
     ),
     ForkStatus(ForkStatusRequest, Instant),
+    ForkNoticeStatus(ForkStatusRequest, Instant),
 }
 
 pub(super) fn start(
@@ -95,6 +96,7 @@ pub(super) fn start(
             | Method::AgentForkWorktreeStart
             | Method::AgentForkStart
             | Method::AgentForkStatus
+            | Method::AgentForkNoticeStatus
     ) && (shared.actor.is_some() || !connection.is_normal_for(&shared.clients))
     {
         return Err((id, Failure::Unauthorized));
@@ -141,6 +143,14 @@ pub(super) fn start(
             let params = request.params.ok_or((id, Failure::Invalid))?;
             let params = ForkStatusRequest::parse(params).map_err(|error| (id, error))?;
             (Action::ForkStatus(params, agent_usage::deadline()), None)
+        }
+        Method::AgentForkNoticeStatus => {
+            let params = request.params.ok_or((id, Failure::Invalid))?;
+            let params = ForkStatusRequest::parse(params).map_err(|error| (id, error))?;
+            (
+                Action::ForkNoticeStatus(params, agent_usage::deadline()),
+                None,
+            )
         }
         Method::AgentForkWorktreePreview => {
             let params = request.params.ok_or((id, Failure::Invalid))?;
@@ -300,6 +310,12 @@ pub(super) fn start(
                     let encoded = encode(&json!({"id":id,"result":status}), FRAME_BYTES)
                         .map_err(|_| Failure::Internal)?;
                     (encoded, Some(deadline), run.map(PublicationScope::Run))
+                }
+                Action::ForkNoticeStatus(params, deadline) => {
+                    let status = shared.fork_readiness.lookup_notice(params)?;
+                    let encoded = encode(&json!({"id":id,"result":status}), FRAME_BYTES)
+                        .map_err(|_| Failure::Internal)?;
+                    (encoded, Some(deadline), None)
                 }
             };
             Ok(Prepared {

@@ -1,7 +1,7 @@
 //! Observe a fork after the initiating operation confirmed its PTY write.
 mod progress;
 
-use super::{ForkChild, Shared};
+use super::{ForkChild, Shared, notice};
 use crate::{
     auth::Secret,
     runtime::{
@@ -34,6 +34,7 @@ struct Child {
 struct Entry {
     child: Child,
     status: Status,
+    notice: notice::Plan,
     finished: Option<Instant>,
 }
 
@@ -69,6 +70,14 @@ pub(in crate::runtime::ws) struct Response {
     status: Status,
 }
 
+#[derive(Serialize)]
+pub(in crate::runtime::ws) struct NoticeResponse {
+    operation_id: Uuid,
+    child: Request,
+    #[serde(flatten)]
+    status: notice::Status,
+}
+
 #[derive(Default)]
 pub(in crate::runtime) struct Registry {
     entries: Mutex<BTreeMap<Uuid, Entry>>,
@@ -81,6 +90,7 @@ impl Registry {
         secret: Secret,
         operation_id: Uuid,
         child: &ForkChild,
+        notice: notice::Plan,
     ) {
         let Ok(request) = Request::new(child.workspace_id, child.pane_id, child.run_id) else {
             return;
@@ -90,7 +100,7 @@ impl Registry {
             run: child.run.clone(),
         };
         let started = Instant::now();
-        if self.insert(operation_id, child.clone(), started) {
+        if self.insert(operation_id, child.clone(), notice, started) {
             let registry = self.clone();
             tokio::spawn(async move {
                 registry
@@ -100,7 +110,7 @@ impl Registry {
         }
     }
 
-    fn insert(&self, operation: Uuid, child: Child, now: Instant) -> bool {
+    fn insert(&self, operation: Uuid, child: Child, notice: notice::Plan, now: Instant) -> bool {
         let Ok(mut entries) = self.entries.lock() else {
             return false;
         };
@@ -133,11 +143,17 @@ impl Registry {
                 Some(now),
             )
         };
+        let notice = if finished.is_some() && matches!(notice, notice::Plan::Waiting(_)) {
+            notice::Plan::Skipped(notice::Reason::Capacity)
+        } else {
+            notice
+        };
         entries.insert(
             operation,
             Entry {
                 child,
                 status,
+                notice,
                 finished,
             },
         );
@@ -177,10 +193,27 @@ impl Registry {
         let registry = Self::default();
         let now = Instant::now();
         for id in 1..=MAX_ACTIVE {
-            assert!(registry.insert(Uuid::from_u128(id as u128), child.clone(), now));
+            assert!(registry.insert(
+                Uuid::from_u128(id as u128),
+                child.clone(),
+                notice::Plan::Off,
+                now
+            ));
         }
         let excess = Uuid::from_u128(MAX_ACTIVE as u128 + 1);
-        assert!(!registry.insert(excess, child.clone(), now));
+        assert!(!registry.insert(
+            excess,
+            child.clone(),
+            notice::Plan::Waiting(Arc::from("notice")),
+            now
+        ));
+        let notice = registry
+            .lookup_notice(StatusRequest {
+                operation_id: excess,
+                child: child.request,
+            })
+            .unwrap();
+        assert_eq!(serde_json::to_value(notice).unwrap()["reason"], "capacity");
         let (limited, _) = registry
             .lookup(StatusRequest {
                 operation_id: excess,
@@ -194,11 +227,16 @@ impl Registry {
             }
         );
         for id in MAX_ACTIVE + 2..=MAX_ENTRIES + 2 {
-            assert!(!registry.insert(Uuid::from_u128(id as u128), child.clone(), now));
+            assert!(!registry.insert(
+                Uuid::from_u128(id as u128),
+                child.clone(),
+                notice::Plan::Off,
+                now
+            ));
         }
         assert_eq!(registry.entries.lock().unwrap().len(), MAX_ENTRIES);
         registry.update(Uuid::from_u128(1), now, Status::Ready);
-        assert!(registry.insert(Uuid::from_u128(1000), child, now));
+        assert!(registry.insert(Uuid::from_u128(1000), child, notice::Plan::Off, now));
         let mut entries = registry.entries.lock().unwrap();
         expire(&mut entries, now + RETENTION);
         assert_eq!(entries.len(), MAX_ACTIVE);
@@ -236,6 +274,23 @@ impl Registry {
             },
             run,
         ))
+    }
+
+    pub(in crate::runtime::ws) fn lookup_notice(
+        &self,
+        request: StatusRequest,
+    ) -> agents::Result<NoticeResponse> {
+        let mut entries = self.entries.lock().map_err(|_| Failure::Internal)?;
+        expire(&mut entries, Instant::now());
+        let entry = entries
+            .get(&request.operation_id)
+            .filter(|entry| entry.child.request == request.child)
+            .ok_or(Failure::NotFound)?;
+        Ok(NoticeResponse {
+            operation_id: request.operation_id,
+            child: request.child,
+            status: entry.notice.status(),
+        })
     }
 
     async fn monitor(

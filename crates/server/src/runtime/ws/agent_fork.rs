@@ -1,4 +1,5 @@
 //! Management for a local fork from the process that reported its conversation.
+mod notice;
 pub(super) mod readiness;
 
 use super::Shared;
@@ -97,6 +98,7 @@ pub(super) struct WorktreeStartRequest {
     preview_id: Uuid,
     branch: String,
     checkout_revision: String,
+    first_notice: bool,
 }
 
 impl WorktreeStartRequest {
@@ -123,12 +125,18 @@ impl WorktreeStartRequest {
         {
             return Err(Failure::Invalid);
         }
+        let first_notice = match fields.remove("first_notice") {
+            None => false,
+            Some(serde_json::Value::Bool(selected)) => selected,
+            Some(_) => return Err(Failure::Invalid),
+        };
         let preview = WorktreePreviewRequest::parse(serde_json::Value::Object(fields))?;
         Ok(Self {
             target: preview.target,
             preview_id,
             branch: preview.branch.ok_or(Failure::Invalid)?,
             checkout_revision,
+            first_notice,
         })
     }
 }
@@ -455,7 +463,15 @@ pub(super) async fn launch(
         Ok(source) => source,
         Err(reason) => return Ok(Launch::Unavailable { reason }),
     };
-    launch_child(shared, secret, request, launch.preview_id, source).await
+    launch_child(
+        shared,
+        secret,
+        request,
+        launch.preview_id,
+        source,
+        notice::Plan::Off,
+    )
+    .await
 }
 
 pub(super) async fn launch_worktree(
@@ -508,6 +524,8 @@ pub(super) async fn launch_worktree(
         }
         CheckoutEffect::Rejected(reason) => return Ok(WorktreeLaunch::CheckoutRejected { reason }),
     };
+    let note =
+        notice::Plan::for_checkout(request.first_notice, &checkout.path, &checkout.source_root);
     let worktree_path = checkout.path.clone();
     source.set_checkout(checkout, request.branch);
     let fork = match launch_child(
@@ -516,6 +534,7 @@ pub(super) async fn launch_worktree(
         request.target,
         Some(request.preview_id),
         source,
+        note,
     )
     .await
     {
@@ -573,6 +592,7 @@ async fn launch_child(
     request: Request,
     preview_id: Option<Uuid>,
     mut source: ForkSource,
+    note: notice::Plan,
 ) -> agents::Result<Launch> {
     let monitor_secret = secret.clone();
     let deadline = source.deadline;
@@ -648,9 +668,13 @@ async fn launch_child(
         .await
     {
         Ok(InputWrite::Written(written)) if written == length => {
-            shared
-                .fork_readiness
-                .record(shared.clone(), monitor_secret, operation_id, &child);
+            shared.fork_readiness.record(
+                shared.clone(),
+                monitor_secret,
+                operation_id,
+                &child,
+                note,
+            );
             if let Ok(target) = Request::new(child.workspace_id, child.pane_id, child.run_id) {
                 let _ = shared.panes.queue_fork_origin(request, target);
             }

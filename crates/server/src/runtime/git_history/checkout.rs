@@ -58,6 +58,7 @@ pub(in crate::runtime) enum CheckoutRejection {
 #[derive(Clone)]
 pub(in crate::runtime) struct Location {
     pub path: PathBuf,
+    pub source_root: PathBuf,
     pub identity: Identity,
     _held: Arc<OwnedFd>,
 }
@@ -180,6 +181,7 @@ pub(super) fn create(
             .map_err(|_| Failure::Failed)?;
         Ok(Location {
             path: target.path().to_owned(),
+            source_root: source.path().to_owned(),
             identity: target.identity(),
             _held: Arc::new(held),
         })
