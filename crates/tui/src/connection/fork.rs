@@ -3,7 +3,7 @@ use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 use sodashitsu_management_client::{
     CallError, Socket,
-    agent_fork::{self, Location, Preview, Progress, Start, worktree},
+    agent_fork::{self, Location, Notice, Preview, Progress, Start, worktree},
 };
 use std::time::Duration;
 use tokio::time::{Instant, sleep};
@@ -12,6 +12,8 @@ use uuid::Uuid;
 pub(crate) struct Connection {
     socket: Socket<TokioIo<Upgraded>>,
 }
+
+const READ_TIME: Duration = Duration::from_secs(5);
 
 pub(crate) enum WorktreePreview {
     Suggestion(worktree::Suggestion),
@@ -119,12 +121,28 @@ impl Connection {
         &mut self,
         operation: Uuid,
         child: Location,
+        deadline: Instant,
     ) -> Result<Progress, CallError> {
         agent_fork::status(
             &mut self.socket,
             operation,
             child,
-            Instant::now() + Duration::from_secs(5),
+            deadline.min(Instant::now() + READ_TIME),
+        )
+        .await
+    }
+
+    pub(crate) async fn notice_status(
+        &mut self,
+        operation: Uuid,
+        child: Location,
+        deadline: Instant,
+    ) -> Result<Notice, CallError> {
+        agent_fork::notice_status(
+            &mut self.socket,
+            operation,
+            child,
+            deadline.min(Instant::now() + READ_TIME),
         )
         .await
     }

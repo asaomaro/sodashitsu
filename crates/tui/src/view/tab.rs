@@ -353,6 +353,11 @@ impl Viewer<'_> {
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
+        if let Some(mut watch) = self.fork_watch.take()
+            && let Some(result) = watch.exit_notice().await
+        {
+            self.fork_result_to_display = Some(result);
+        }
         finish_view(outcome, self.fork_result_to_display.take())
     }
 
@@ -387,8 +392,12 @@ impl Viewer<'_> {
             })
     }
 
+    fn retire_readiness_watch(&mut self) {
+        drop(self.fork_watch.take_if(|watch| !watch.holds_notice()));
+    }
+
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {
-        self.fork_watch = None;
+        self.retire_readiness_watch();
         if let Some(input) = self.signals.input.as_mut() {
             input.begin_switch();
         }
@@ -1346,7 +1355,7 @@ impl Viewer<'_> {
         save_focus: bool,
         require_pane_choice: bool,
     ) -> Result<Option<Exit>, Error> {
-        self.fork_watch = None;
+        self.retire_readiness_watch();
         self.panes = projections(&connection);
         let pane = connection.initial_focus;
         self.active = (!require_pane_choice && self.panes.contains_key(&pane)).then_some(pane);

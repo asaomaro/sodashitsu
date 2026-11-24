@@ -9,20 +9,22 @@ use crate::{
 };
 use sodashitsu_management_client::{
     CallError,
-    agent_fork::{Location, Preview, Stage, Start, Unavailable},
+    agent_fork::{Location, Notice, Preview, Stage, Start, Unavailable},
 };
 use std::{borrow::Cow, future::Future, time::Duration};
 use tokio::{
     task::JoinHandle,
-    time::{Instant, Interval, sleep},
+    time::{Instant, Interval, sleep_until},
 };
 use uuid::Uuid;
 
 mod branch;
+mod notice;
 mod worktree;
 
 const NOT_STARTED: &str = "Fork did not start";
 const LAUNCHED: &str = "Fork launched; waiting for the child";
+const READINESS_UNCONFIRMED: &str = "Fork child readiness could not be confirmed";
 
 enum Wait<T> {
     Reply(T),
@@ -45,45 +47,102 @@ pub(super) fn finish_view(
     }
 }
 
-pub(super) struct ForkWatch(JoinHandle<Cow<'static, str>>);
+pub(super) struct ForkWatch {
+    task: JoinHandle<Cow<'static, str>>,
+    unconfirmed_notice: Option<Cow<'static, str>>,
+}
 
 impl ForkWatch {
-    fn new(
+    fn new(connection: Connection, operation: Uuid, child: Location, path: Option<String>) -> Self {
+        Self::start(connection, operation, child, path, None)
+    }
+
+    fn with_notice(connection: Connection, operation: Uuid, child: Location, path: String) -> Self {
+        let unconfirmed = notice::with_result(
+            worktree::at_path("Fork launched", &path, true),
+            Notice::UNAVAILABLE,
+        );
+        Self::start(connection, operation, child, Some(path), Some(unconfirmed))
+    }
+
+    fn start(
         mut connection: Connection,
         operation: Uuid,
         child: Location,
         path: Option<String>,
+        unconfirmed_notice: Option<Cow<'static, str>>,
     ) -> Self {
-        Self(tokio::spawn(async move {
-            let expires = Instant::now() + Duration::from_secs(160);
-            let message = loop {
-                if Instant::now() >= expires {
-                    break "Fork child readiness could not be confirmed";
-                }
-                match connection.status(operation, child).await {
-                    Ok(progress) if progress.status == Stage::Ready => break "Fork child is ready",
-                    Ok(progress) if progress.status == Stage::Failed => {
-                        break "Fork child did not become ready";
-                    }
-                    Err(_) => break "Fork child readiness could not be confirmed",
-                    Ok(_) => sleep(Duration::from_secs(1)).await,
-                }
-            };
-            path.as_deref().map_or(Cow::Borrowed(message), |path| {
-                worktree::at_path(message, path, true)
-            })
-        }))
+        let first_notice = unconfirmed_notice.is_some();
+        let deadline = Instant::now() + Duration::from_secs(if first_notice { 660 } else { 160 });
+        let task = tokio::spawn(async move {
+            let readiness = wait_readiness(&mut connection, operation, child, deadline).await;
+            let message = path.as_deref().map_or(Cow::Borrowed(readiness), |path| {
+                worktree::at_path(readiness, path, true)
+            });
+            if first_notice {
+                notice::with_result(
+                    message,
+                    notice::wait(&mut connection, operation, child, deadline).await,
+                )
+            } else {
+                message
+            }
+        });
+        Self {
+            task,
+            unconfirmed_notice,
+        }
+    }
+
+    pub(super) fn holds_notice(&self) -> bool {
+        self.unconfirmed_notice.is_some()
+    }
+
+    pub(super) async fn exit_notice(&mut self) -> Option<Cow<'static, str>> {
+        if !self.holds_notice() {
+            return None;
+        }
+        if !self.task.is_finished() {
+            self.task.abort();
+        }
+        self.result().await
     }
 
     pub(super) async fn result(&mut self) -> Option<Cow<'static, str>> {
-        (&mut self.0).await.ok()
+        (&mut self.task)
+            .await
+            .ok()
+            .or_else(|| self.unconfirmed_notice.clone())
     }
 }
 
 impl Drop for ForkWatch {
     fn drop(&mut self) {
-        self.0.abort();
+        self.task.abort();
     }
+}
+
+async fn wait_readiness(
+    connection: &mut Connection,
+    operation: Uuid,
+    child: Location,
+    deadline: Instant,
+) -> &'static str {
+    while Instant::now() < deadline {
+        let reply = connection.status(operation, child, deadline).await;
+        if Instant::now() >= deadline {
+            break;
+        }
+        match reply {
+            Ok(progress) if progress.status == Stage::Ready => return "Fork child is ready",
+            Ok(progress) if progress.status == Stage::Failed => {
+                return "Fork child did not become ready";
+            }
+            Err(_) => break,
+            Ok(_) => sleep_until(deadline.min(Instant::now() + Duration::from_secs(1))).await,
+        }
+    }
+    READINESS_UNCONFIRMED
 }
 
 impl Viewer<'_> {

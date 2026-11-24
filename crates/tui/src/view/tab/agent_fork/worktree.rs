@@ -383,6 +383,7 @@ impl Viewer<'_> {
                             operation_id,
                             worktree_path,
                             connection,
+                            first_notice,
                         )
                         .await;
                 }
@@ -429,9 +430,16 @@ impl Viewer<'_> {
         operation: Uuid,
         path: String,
         fork: Connection,
+        first_notice: bool,
     ) -> Result<Option<Exit>, Error> {
         let message = at_path(LAUNCHED, &path, true);
         self.fork_result_to_display = Some(message.clone());
+        let fork = if first_notice {
+            self.fork_watch = Some(ForkWatch::with_notice(fork, operation, child, path.clone()));
+            None
+        } else {
+            Some(fork)
+        };
         let origin = WorktreeOrigin {
             scope: self.connection.selection.scope,
             source,
@@ -459,7 +467,9 @@ impl Viewer<'_> {
         let exit = self.display_tab(next, true, false).await?;
         if exit.is_none() {
             self.fork_notice(Some(message));
-            self.fork_watch = Some(ForkWatch::new(fork, operation, child, Some(path)));
+            if let Some(fork) = fork {
+                self.fork_watch = Some(ForkWatch::new(fork, operation, child, Some(path)));
+            }
         }
         Ok(exit)
     }
