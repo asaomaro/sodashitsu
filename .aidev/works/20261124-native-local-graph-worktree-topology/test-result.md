@@ -133,3 +133,18 @@ fresh placement write: {'code': 'unavailable'}
 fresh placement write: {'code': 'unavailable'}
 same placement write after restoring foreground: 2
 ```
+
+## 新規要求の作業場所選択を含む固定配布版
+
+候補 `b17d4d8387704958ea29fc4d0b06e0ef1de013cd` に対し、変更に関係するローカルのGit、手動配置、通常配置、改訂購読と配布バイナリの計22件が通過した。前段の固定版174件と合わせ、修正した経路を再確認した。
+
+```text
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1315 filtered out; finished in 3.36s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1318 filtered out; finished in 3.78s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1319 filtered out; finished in 2.95s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1320 filtered out; finished in 1.55s
+ok worktree topology: actual Git main, two linked worktrees, duplicate and ordinary workspace
+ok worktree topology: ordinary terminal input and ACK during Git discovery (0.037s)
+1b0d18d7ecbae678af0f43dd8550c8d8854ffdbb79562cf701fa983c416f6fad  /workspaces/sodashiitsu-rust/target/release/soda
+smoke: pass (exit 0)
+```
