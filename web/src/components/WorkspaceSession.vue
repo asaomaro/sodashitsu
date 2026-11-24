@@ -465,10 +465,10 @@ async function openForkChild(): Promise<void> {
       (!status || status.run_id === child.run_id && status.status === 'running');
   };
   const before = selectionRequest;
-  const viewing = () => valid() && forkOwner.value === owner && forkAttempt.value === attempt;
+  const viewing = () => ready.value && owner.connection() && forkOwner.value === owner && forkAttempt.value === attempt;
   forkOpeningChild.value = true;
   try {
-    if (!await client.currentForkChild(child, viewing)) {
+    if (!await client.currentForkChild(child, () => viewing() && valid())) {
       if (viewing()) forkDisplay.value = { stage: 'child_changed', message: '分岐先の実行が変わりました。', child, error: true };
       return;
     }
