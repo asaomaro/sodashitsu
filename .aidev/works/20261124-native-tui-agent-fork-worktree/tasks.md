@@ -11,7 +11,7 @@
       AC: AC1, AC2, AC3
       依存: T2
       対象: crates/tui/src/view/tab/agent_fork.rsと関連表示・結果の経路
-- [ ] T4。固定配布と実Git・実内外TTYで通常、編集と失効、切断とGit途中効果、同じ場所への分岐を観測する。旧候補と利用手順、独立レビューを記録する。
+- [x] T4。固定配布と実Git・実内外TTYで通常、編集と失効、切断とGit途中効果、同じ場所への分岐を観測する。旧候補と利用手順、独立レビューを記録する。
       AC: AC1, AC2, AC3, AC4
       依存: T3
       対象: scripts、docs/tui.md
