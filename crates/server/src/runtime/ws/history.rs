@@ -1,4 +1,5 @@
 //! History reads and resume requests stay independent of the WebSocket input loop.
+use super::agent_fork::readiness::StatusRequest as ForkStatusRequest;
 use super::*;
 use crate::runtime::{
     agent_usage,
@@ -6,7 +7,7 @@ use crate::runtime::{
     bridge::realm::{Actor, WeakActor},
     lifecycle::{ConnectionGrant, RunSendGate},
     operator_requests::resume::{self, ResumeError},
-    panes::{BindingScope, ForkReservation},
+    panes::{BindingRun, BindingScope, ForkReservation},
 };
 use sodashitsu_machines::control::Role;
 use sodashitsu_protocol::agent_history::{ListRequest, ResumeRequest};
@@ -34,7 +35,12 @@ struct Prepared {
     connection: ConnectionGrant,
     attachment: Option<WeakActor>,
     deadline: Option<Instant>,
-    checked_report: Option<(BindingScope, bool)>,
+    publication_scope: Option<PublicationScope>,
+}
+
+enum PublicationScope {
+    Report(BindingScope, bool),
+    Run(BindingRun),
 }
 
 pub(super) struct Reply {
@@ -52,6 +58,7 @@ enum Action {
         Arc<RunSendGate>,
         Arc<ForkReservation>,
     ),
+    ForkStatus(ForkStatusRequest, Instant),
 }
 
 pub(super) fn start(
@@ -74,6 +81,13 @@ pub(super) fn start(
     let connection = lease
         .grant(&shared.auth)
         .map_err(|error| (id, agents::runtime(error)))?;
+    if matches!(
+        request.method,
+        Method::AgentForkPreview | Method::AgentForkStart | Method::AgentForkStatus
+    ) && (shared.actor.is_some() || !connection.is_normal_for(&shared.clients))
+    {
+        return Err((id, Failure::Unauthorized));
+    }
     let (action, resume_admission) = match request.method {
         Method::AgentSessions => {
             let params = ListRequest::parse(request.params.unwrap_or_else(|| json!({})))
@@ -90,9 +104,6 @@ pub(super) fn start(
             )
         }
         method @ (Method::AgentForkPreview | Method::AgentForkStart) => {
-            if shared.actor.is_some() || !connection.is_normal_for(&shared.clients) {
-                return Err((id, Failure::Unauthorized));
-            }
             let params = request.params.ok_or((id, Failure::Invalid))?;
             let params = sodashitsu_agent_observation::Request::parse_value(params)
                 .map_err(|_| (id, Failure::Invalid))?;
@@ -113,6 +124,11 @@ pub(super) fn start(
                 )
             }
         }
+        Method::AgentForkStatus => {
+            let params = request.params.ok_or((id, Failure::Invalid))?;
+            let params = ForkStatusRequest::parse(params).map_err(|error| (id, error))?;
+            (Action::ForkStatus(params, agent_usage::deadline()), None)
+        }
         _ => return Err((id, Failure::Invalid)),
     };
     let credential = lease.secret();
@@ -121,7 +137,7 @@ pub(super) fn start(
     let (mut send, receive) = oneshot::channel();
     tokio::spawn(async move {
         let operation = async {
-            let (encoded, deadline, checked_report) = match action {
+            let (encoded, deadline, publication_scope) = match action {
                 Action::List(params, deadline) => {
                     let catalogue = tokio::time::timeout_at(
                         deadline.into(),
@@ -185,7 +201,10 @@ pub(super) fn start(
                     (
                         encoded,
                         Some(deadline),
-                        Some((scope, preview.requires_foreground())),
+                        Some(PublicationScope::Report(
+                            scope,
+                            preview.requires_foreground(),
+                        )),
                     )
                 }
                 Action::ForkStart(params, deadline, admission, reservation) => {
@@ -205,13 +224,19 @@ pub(super) fn start(
                         .map_err(|_| Failure::Internal)?;
                     (encoded, None, None)
                 }
+                Action::ForkStatus(params, deadline) => {
+                    let (status, run) = shared.fork_readiness.lookup(params)?;
+                    let encoded = encode(&json!({"id":id,"result":status}), FRAME_BYTES)
+                        .map_err(|_| Failure::Internal)?;
+                    (encoded, Some(deadline), run.map(PublicationScope::Run))
+                }
             };
             Ok(Prepared {
                 encoded,
                 connection,
                 attachment,
                 deadline,
-                checked_report,
+                publication_scope,
             })
         };
         let result = tokio::select! { biased;
@@ -275,19 +300,25 @@ pub(super) async fn deliver(
         }
         Ok(Pin::new(&mut *socket).start_send(Message::Text(prepared.encoded.into())))
     };
-    let result = if let Some((scope, requires_foreground)) = prepared.checked_report {
-        scope.publish_report(&prepared.connection, None, || {
-            if requires_foreground && !scope.matches_reported_foreground() {
-                return Err(Failure::Changed);
-            }
-            send()
-        })
-    } else {
-        prepared
+    let result = match prepared.publication_scope {
+        Some(PublicationScope::Report(scope, requires_foreground)) => {
+            scope.publish_report(&prepared.connection, None, || {
+                if requires_foreground && !scope.matches_reported_foreground() {
+                    return Err(Failure::Changed);
+                }
+                send()
+            })
+        }
+        Some(PublicationScope::Run(run)) => prepared
+            .connection
+            .publish(|| run.while_current(send).ok_or(Failure::Changed)?)
+            .map_err(agents::runtime)
+            .and_then(|result| result),
+        None => prepared
             .connection
             .publish_with_attachment(prepared.attachment.as_ref(), send)
             .map_err(agents::runtime)
-            .and_then(|result| result)
+            .and_then(|result| result),
     };
     match result {
         Ok(Ok(())) => flush(socket, lease).await,

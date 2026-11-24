@@ -11,7 +11,9 @@ use crate::{
     },
 };
 use progress::{Observation, Progress, Reason, Status};
+use serde::Serialize;
 use sodashitsu_agent_observation::{Request, Status as SampleStatus};
+use sodashitsu_protocol::pane_invocation::parse_id;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -34,6 +36,38 @@ struct Entry {
     child: Child,
     status: Status,
     finished: Option<Instant>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::runtime::ws) struct StatusRequest {
+    operation_id: Uuid,
+    child: Request,
+}
+
+impl StatusRequest {
+    pub(in crate::runtime::ws) fn parse(value: serde_json::Value) -> agents::Result<Self> {
+        let serde_json::Value::Object(mut fields) = value else {
+            return Err(Failure::Invalid);
+        };
+        let operation_id = fields
+            .remove("operation_id")
+            .and_then(|raw| raw.as_str().and_then(parse_id))
+            .ok_or(Failure::Invalid)?;
+        let child = Request::parse_value(serde_json::Value::Object(fields))
+            .map_err(|_| Failure::Invalid)?;
+        Ok(Self {
+            operation_id,
+            child,
+        })
+    }
+}
+
+#[derive(Serialize)]
+pub(in crate::runtime::ws) struct Response {
+    operation_id: Uuid,
+    child: Request,
+    #[serde(flatten)]
+    status: Status,
 }
 
 #[derive(Default)]
@@ -128,6 +162,39 @@ impl Registry {
                 .get(&operation)
                 .is_some_and(|entry| entry.child.request == request && entry.child.run.is_current())
         })
+    }
+
+    pub(in crate::runtime::ws) fn lookup(
+        &self,
+        request: StatusRequest,
+    ) -> agents::Result<(Response, Option<BindingRun>)> {
+        let (status, run) = {
+            let mut entries = self.entries.lock().map_err(|_| Failure::Internal)?;
+            expire(&mut entries, Instant::now());
+            let entry = entries
+                .get(&request.operation_id)
+                .filter(|entry| entry.child.request == request.child)
+                .ok_or(Failure::NotFound)?;
+            (entry.status, entry.child.run.clone())
+        };
+        let (status, run) = if run.is_current() {
+            (status, Some(run))
+        } else {
+            (
+                Status::Failed {
+                    reason: Reason::ChildChanged,
+                },
+                None,
+            )
+        };
+        Ok((
+            Response {
+                operation_id: request.operation_id,
+                child: request.child,
+                status,
+            },
+            run,
+        ))
     }
 
     async fn monitor(

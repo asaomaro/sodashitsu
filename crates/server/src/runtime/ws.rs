@@ -223,6 +223,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentForkStart,
     #[cfg(target_os = "linux")]
+    AgentForkStatus,
+    #[cfg(target_os = "linux")]
     PreviewRegister,
     #[cfg(target_os = "linux")]
     PreviewList,
@@ -1908,6 +1910,7 @@ pub(super) async fn run(
                         | Method::AgentResume
                         | Method::AgentForkPreview
                         | Method::AgentForkStart
+                        | Method::AgentForkStatus
                 ) {
                     match history::start(request, &history, &shared, &lease) {
                         Ok(pending) => history = Some(pending),

@@ -7,7 +7,7 @@
       AC: AC1, AC2, AC3
       依存: T1
       対象: crates/server/src/runtime
-- [ ] T3。通常管理WebSocketの状態読取りを厳密な要求と公開のゲートへ結線する。再接続、失効、別run、子なしと通常入出力を試験する。独立点検対象。
+- [x] T3。通常管理WebSocketの状態読取りを厳密な要求と公開のゲートへ結線する。再接続、失効、別run、子なしと通常入出力を試験する。独立点検対象。
       AC: AC1, AC3
       依存: T2
       対象: crates/server/src/runtime/ws

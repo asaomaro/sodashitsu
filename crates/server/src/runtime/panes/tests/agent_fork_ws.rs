@@ -4,6 +4,7 @@ use std::{fs, os::unix::fs::PermissionsExt};
 
 const METHOD: &str = "agent_fork_preview";
 const LAUNCH: &str = "agent_fork_start";
+const STATUS: &str = "agent_fork_status";
 const SESSION: &str = "16be46e5-4d88-4d13-9685-75acd51861ae";
 const CLEARED_SESSION: &str = "5efc90f9-31b6-48da-824d-bce5427b468e";
 
@@ -377,6 +378,20 @@ subprocess.run([actor, script, '-', second], check=True)
         started_operation,
         sodashitsu_agent_observation::Request::new(workspace, issued_pane, issued_run).unwrap()
     ));
+    let mut progress_query = started["result"]["child"].clone();
+    progress_query["operation_id"] = json!(started_operation);
+    let progress = peer.call(STATUS, Some(progress_query.clone())).await;
+    assert_eq!(progress["result"]["operation_id"], json!(started_operation));
+    assert_eq!(progress["result"]["child"], started["result"]["child"]);
+    assert_eq!(progress["result"]["status"], "detecting", "{progress}");
+    let mut other_run = progress_query.clone();
+    other_run["run_id"] = json!(Uuid::new_v4());
+    let unassociated = peer.call(STATUS, Some(other_run)).await;
+    assert_eq!(unassociated["error"]["code"], "agent_not_found");
+    let mut extra = progress_query.clone();
+    extra["session_id"] = json!(SESSION);
+    let malformed = peer.call(STATUS, Some(extra)).await;
+    assert_eq!(malformed["error"]["code"], "invalid_request");
     assert_ne!(issued_pane, pane);
     assert_ne!(issued_run, run);
     wait_for_file(&launched_marker).await;
@@ -400,6 +415,31 @@ subprocess.run([actor, script, '-', second], check=True)
     .await;
     wait_for_file(&shell_returned).await;
 
+    let publication = shared.agent_usage.publication_fixture();
+    let in_flight = screen.send_call(STATUS, Some(progress_query.clone())).await;
+    tokio::time::timeout(Duration::from_secs(2), publication.ready.notified())
+        .await
+        .unwrap();
+    let stopped_child = f
+        .client
+        .post(format!(
+            "{}/api/v1/panes/{issued_pane}/stop",
+            f.server.url()
+        ))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &peer.id)
+        .header("soda-run-id", issued_run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped_child.status(), StatusCode::OK);
+    publication.resume.notify_one();
+    let stale = screen.reply(in_flight).await;
+    assert_eq!(stale["error"]["code"], "agent_changed", "{stale}");
+    let retired = peer.call(STATUS, Some(progress_query)).await;
+    assert_eq!(retired["result"]["status"], "failed");
+    assert_eq!(retired["result"]["reason"], "child_changed");
+
     fs::remove_file(&launched_marker).unwrap();
     shared
         .panes
@@ -418,11 +458,17 @@ subprocess.run([actor, script, '-', second], check=True)
         serde_json::from_value(uncertain["result"]["child"]["run_id"].clone()).unwrap();
     let uncertain_operation: Uuid =
         serde_json::from_value(uncertain["result"]["operation_id"].clone()).unwrap();
-    assert!(!shared.fork_readiness.contains_child(
-        uncertain_operation,
-        sodashitsu_agent_observation::Request::new(workspace, uncertain_pane, uncertain_run)
-            .unwrap()
-    ));
+    assert!(
+        !shared.fork_readiness.contains_child(
+            uncertain_operation,
+            sodashitsu_agent_observation::Request::new(workspace, uncertain_pane, uncertain_run)
+                .unwrap()
+        )
+    );
+    let mut unknown_query = uncertain["result"]["child"].clone();
+    unknown_query["operation_id"] = json!(uncertain_operation);
+    let unverified = peer.call(STATUS, Some(unknown_query)).await;
+    assert_eq!(unverified["error"]["code"], "agent_not_found");
     wait_for_file(&launched_marker).await;
     assert!(
         fs::read_to_string(&launched_marker)
