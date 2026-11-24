@@ -44,6 +44,7 @@ import {
 } from './dropped-file';
 import { graphArrangement, localGraph, type GraphArrangement, type GraphMove, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
+import { graphForkOrigins, type GraphForkOrigins } from './graph-fork-origins';
 import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionUpdate } from './graph-revision';
@@ -630,7 +631,7 @@ export class Client {
         }
         this.pending.delete(id);
         const stale = current !== undefined && !current();
-        if (stale || method === 'graph_limit_watch') {
+        if (stale || method === 'graph_limit_watch' || method === 'graph_fork_origins_get') {
           // Monotonic request IDs let retired requests ignore their late replies.
           if (this.expiredRequests.size >= 64) {
             const oldest = this.expiredRequests.values().next().value;
@@ -665,7 +666,7 @@ export class Client {
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
       || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
-      || method === 'graph_arrangement_get' || method === 'graph_arrangement_move'
+      || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' || method === 'graph_fork_origins_get'
       || method === 'graph_limit_watch'
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
@@ -1856,6 +1857,12 @@ export class Client {
 
   localGraphArrangement(current: () => boolean, move?: GraphMove): Promise<GraphArrangement> {
     return this.graphRequest(move ? 'graph_arrangement_move' : 'graph_arrangement_get', move, current, graphArrangement);
+  }
+
+  async localGraphForkOrigins(current: () => boolean): Promise<GraphForkOrigins> {
+    const value = await this.graphRequest('graph_fork_origins_get', undefined, current, value => value);
+    // An invalid annotation must not retire the terminal and delivery subscriptions.
+    return graphForkOrigins(value);
   }
 
   graphLinkHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {

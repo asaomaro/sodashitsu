@@ -13,6 +13,7 @@ import { previewHelperProbe } from '../src/preview';
 import { graphArrangement, localGraph } from '../src/agent-graph';
 import { forkLaunch, forkPreview, forkProgress, forkWorktreeLaunch, forkWorktreePreview } from '../src/agent-fork';
 import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-history';
+import { graphForkOrigins } from '../src/graph-fork-origins';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
@@ -2301,6 +2302,66 @@ it('serializes arrangement, settings and history on the one available graph repl
   expect(pending.map(request => request.method)).toEqual(['graph_arrangement_get', 'graph_links_get']);
   socket.reply(pending[1]!.id, { revision: 7, links: [], paused: false });
   await expect(settings).resolves.toMatchObject({ revision: 7 });
+});
+
+it('checks fork origin revision, endpoint pairs and the response limit', () => {
+  const pair = { source_pane_id: P, child_pane_id: R };
+  const valid = { revision: 2, origins: [pair, { source_pane_id: P, child_pane_id: T }] };
+  expect(graphForkOrigins(valid)).toEqual(valid);
+  for (const invalid of [
+    { ...valid, revision: -1 },
+    { ...valid, revision: Number.MAX_SAFE_INTEGER + 1 },
+    { ...valid, origins: [{ ...pair, child_pane_id: P }] },
+    { ...valid, origins: [pair, { ...pair, source_pane_id: T }] },
+    { ...valid, origins: [{ ...pair, source_pane_id: '00000000-0000-0000-0000-000000000000' }] },
+    { ...valid, origins: [{ ...pair, delivery: true }] },
+    { ...valid, origins: Array.from({ length: 513 }, () => pair) },
+  ]) expect(() => graphForkOrigins(invalid)).toThrow(ProtocolError);
+});
+
+it('keeps the graph reply slot and lets ordinary connection controls proceed around a failed origin read', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  await f.selected();
+  const socket = f.sockets[0]!, original = socket.handler;
+  const pending: Sent[] = [];
+  socket.handler = command => command.method.startsWith('graph_') ? pending.push(command) : original(command);
+
+  const origins = f.c.localGraphForkOrigins(() => true).catch(error => error);
+  const settings = f.c.graphLinkSettings(() => true);
+  await tick();
+  expect(pending.map(({ method, params }) => ({ method, params }))).toEqual([
+    { method: 'graph_fork_origins_get', params: undefined },
+  ]);
+  await f.c.refreshState();
+  f.c.input(P, Uint8Array.of(66));
+  await tick();
+  expect(socket.sent.find(row => row.method === 'pane_input')?.params?.data_base64).toBe('Qg');
+  await vi.advanceTimersByTimeAsync(5001);
+  await expect(origins).resolves.toMatchObject({ code: 'unavailable' });
+  await tick();
+  expect(pending.map(request => request.method)).toEqual(['graph_fork_origins_get', 'graph_links_get']);
+  socket.reply(pending[0]!.id, { revision: 1, origins: [] });
+  socket.reply(pending[1]!.id, { revision: 2, links: [], paused: false });
+  await expect(settings).resolves.toMatchObject({ revision: 2 });
+
+  const malformed = f.c.localGraphForkOrigins(() => true);
+  await tick();
+  socket.reply(pending[2]!.id, { revision: 1, origins: [{ source_pane_id: P, child_pane_id: P }] });
+  await expect(malformed).rejects.toBeInstanceOf(ProtocolError);
+  expect(f.c.phase).toBe('ready');
+  expect(socket.closed).toBe(false);
+
+  let current = true;
+  const retired = f.c.localGraphForkOrigins(() => current);
+  await tick();
+  current = false;
+  socket.reply(pending[3]!.id, { revision: 2, origins: [] });
+  await expect(retired).rejects.toMatchObject({ code: 'stale_connection' });
+  const remote = fixture(true);
+  await remote.ready();
+  await expect(remote.c.localGraphForkOrigins(() => true)).rejects.toMatchObject({ code: 'stale_connection' });
+  expect(remote.sockets[0]!.sent.some(request => request.method === 'graph_fork_origins_get')).toBe(false);
 });
 
 it('requires every current pane to be placed or explicitly unplaced and bounds its frame', () => {
