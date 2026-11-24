@@ -27,7 +27,7 @@ pub(in crate::runtime) use scheduled::Fixture as ScheduledPaneFixture;
 pub(in crate::runtime) use scheduled::ScheduledTarget;
 
 const READ_TIME: Duration = Duration::from_secs(2);
-const WRITE_TIME: Duration = Duration::from_millis(2250);
+pub(in crate::runtime::panes) const WRITE_TIME: Duration = Duration::from_millis(2250);
 
 #[cfg(test)]
 type BeforePtyWrite = Box<dyn FnOnce() + Send>;

@@ -223,6 +223,11 @@ impl BindingScope {
         self.report_revision
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn run_for_test(&self) -> BindingRun {
+        self.run.clone()
+    }
+
     pub(in crate::runtime) fn check_snapshot(
         &self,
         document: &sodashitsu_domain::SessionDocument,

@@ -6,6 +6,10 @@ use std::{
 };
 
 pub(super) const CODEX_IDLE: &str = "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H";
+const CLAUDE_IDLE: &str = concat!(
+    "\x1b[2J\x1b[21;1H────────────────\x1b[22;1H❯ ",
+    "\x1b[23;1H────────────────\x1b[24;1H? for shortcuts\x1b[22;3H",
+);
 pub(super) const CODEX_APPROVAL: &str = concat!(
     "\x1b[2J\x1b[20;1HWould you like to run the following command?",
     "\x1b[21;1H› 1. Yes, proceed (y)",
@@ -19,20 +23,29 @@ fn executable(path: &Path, script: &str) {
 }
 
 pub(super) fn recording_agent(folder: &Path) -> (PathBuf, PathBuf) {
+    recording_composer(folder, "codex", CODEX_IDLE)
+}
+
+pub(super) fn recording_claude(folder: &Path) -> (PathBuf, PathBuf) {
+    recording_composer(folder, "claude", CLAUDE_IDLE)
+}
+
+fn recording_composer(folder: &Path, process: &str, idle: &str) -> (PathBuf, PathBuf) {
     fs::create_dir(folder).unwrap();
-    let binary = folder.join("codex");
+    let binary = folder.join(process);
     let fixture = folder.join("read.py");
     let launcher = folder.join("launch");
     let observed = folder.join("bytes");
     fs::copy("/usr/bin/python3", &binary).unwrap();
     fs::write(
         &fixture,
-        r#"import os
+        format!("idle = {}\n", serde_json::to_string(idle).unwrap())
+            + r#"import os
 import sys
 import tty
 
 tty.setraw(0)
-os.write(1, "\x1b[?2004h\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts\x1b[22;3H".encode())
+os.write(1, b"\x1b[?2004h" + idle.encode())
 with open(sys.argv[1], "wb", buffering=0) as received:
     while data := os.read(0, 1):
         received.write(data)

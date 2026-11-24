@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::{
     lifecycle::ClientLease,
-    panes::{GraphSettingsRequest, Hub, Operation},
+    panes::{BindingRun, GraphSettingsRequest, Hub, Operation, PromptActor},
 };
 use sodashitsu_agent_observation::{Reply, Status as AgentStatus};
 use uuid::Uuid;
@@ -133,6 +133,193 @@ impl Live {
         drop(hub);
         f.finish().await;
     }
+}
+
+async fn first_notice_owner() -> (Live, BindingRun, PromptActor, PathBuf) {
+    use sodashitsu_agent_observation::{Evidence, Kind};
+    let fixture = Fixture::new().await;
+    let (launcher, recorded) =
+        crate::runtime::test_graph_pty::recording_claude(&fixture.path.join("notice"));
+    let live = Live::launch(fixture, launcher).await;
+    let agent = tokio::time::timeout(Duration::from_secs(7), async {
+        loop {
+            let target = live
+                .f
+                .context
+                .bind_held(live.f.caller(), live.request())
+                .unwrap();
+            let held = live.f.context.admit(target).unwrap();
+            if let Ok(reply) = live.hub.observe_agent(held).await
+                && let Some(agent) = reply.agent()
+                && agent.kind() == Kind::Claude
+                && agent.evidence() == Evidence::ScreenIdle
+            {
+                break agent;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let target = live
+        .f
+        .context
+        .bind(live.f.caller(), live.request())
+        .unwrap();
+    let run = live.hub.binding_scope(target).await.unwrap().run_for_test();
+    let actor = PromptActor {
+        id: agent.id(),
+        kind: Kind::Claude,
+        context: live.f.context.clone(),
+    };
+    (live, run, actor, recorded)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_owner_guards_the_real_pty_before_paste_and_enter() {
+    use sodashitsu_pty::InputWrite;
+    let (live, run, actor, recorded) = first_notice_owner().await;
+    let manual_input = run.manual_input_generation();
+    let expired = live
+        .f
+        .clients
+        .register(&live.f.auth, live.f.session.clone())
+        .unwrap();
+    let revoked = expired.grant(&live.f.auth).unwrap();
+    drop(expired);
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    assert_eq!(
+        run.fork_notice(
+            revoked,
+            PromptActor {
+                id: actor.id,
+                kind: actor.kind,
+                context: actor.context.clone(),
+            },
+            manual_input,
+            Arc::from("never write"),
+            deadline
+        )
+        .await,
+        InputWrite::Unwritten
+    );
+    assert!(fs::read(&recorded).unwrap_or_default().is_empty());
+
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let writing = tokio::spawn(async move {
+        run.fork_notice(
+            grant,
+            actor,
+            manual_input,
+            Arc::from("notice body"),
+            deadline,
+        )
+        .await
+    });
+    let body = b"\x1b[200~notice body\x1b[201~";
+    received_prefix(&recorded, body).await;
+    live.input(b"manual").await;
+    assert_eq!(writing.await.unwrap(), InputWrite::Partial(body.len()));
+    let expected = [body.as_slice(), b"manual"].concat();
+    received_prefix(&recorded, &expected).await;
+    assert_eq!(fs::read(&recorded).unwrap(), expected);
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_owner_does_not_write_after_manual_input_is_accepted_before_queueing() {
+    use sodashitsu_pty::InputWrite;
+    let (live, run, actor, recorded) = first_notice_owner().await;
+    let manual_input = run.manual_input_generation();
+    live.input(b"manual").await;
+    received_prefix(&recorded, b"manual").await;
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    assert_eq!(
+        run.fork_notice(
+            grant,
+            actor,
+            manual_input,
+            Arc::from("notice body"),
+            deadline
+        )
+        .await,
+        InputWrite::Unwritten
+    );
+    assert_eq!(fs::read(&recorded).unwrap(), b"manual");
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_owner_leaves_enter_unwritten_when_the_connection_or_run_ends() {
+    use sodashitsu_pty::InputWrite;
+    for end_run in [false, true] {
+        let (live, run, actor, recorded) = first_notice_owner().await;
+        let initiating = live
+            .f
+            .clients
+            .register(&live.f.auth, live.f.session.clone())
+            .unwrap();
+        let grant = initiating.grant(&live.f.auth).unwrap();
+        let manual_input = run.manual_input_generation();
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        let writing = tokio::spawn(async move {
+            run.fork_notice(
+                grant,
+                actor,
+                manual_input,
+                Arc::from("notice body"),
+                deadline,
+            )
+            .await
+        });
+        let body = b"\x1b[200~notice body\x1b[201~";
+        received_prefix(&recorded, body).await;
+        if end_run {
+            let stop = live.client.grant(&live.f.auth).unwrap();
+            live.hub
+                .call(
+                    live.f.session.clone(),
+                    Operation::Stop(live.f.pane, live.run, stop),
+                )
+                .await
+                .unwrap();
+        } else {
+            drop(initiating);
+        }
+        assert_eq!(writing.await.unwrap(), InputWrite::Partial(body.len()));
+        assert_eq!(fs::read(&recorded).unwrap(), body);
+        live.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_notice_owner_reports_missing_confirmation_after_one_physical_write() {
+    use sodashitsu_pty::InputWrite;
+    let (live, run, actor, recorded) = first_notice_owner().await;
+    let manual_input = run.manual_input_generation();
+    live.hub
+        .graph_owner_for_test(live.f.pane)
+        .await
+        .unwrap()
+        .omit_next_graph_receipt();
+    let grant = live.client.grant(&live.f.auth).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    assert_eq!(
+        run.fork_notice(
+            grant,
+            actor,
+            manual_input,
+            Arc::from("notice body"),
+            deadline
+        )
+        .await,
+        InputWrite::Unknown
+    );
+    let once = b"\x1b[200~notice body\x1b[201~\r";
+    received_prefix(&recorded, once).await;
+    assert_eq!(fs::read(&recorded).unwrap(), once);
+    live.finish().await;
 }
 async fn value(task: tokio::task::JoinHandle<super::super::Result<Reply>>) -> Reply {
     tokio::time::timeout(Duration::from_secs(4), task)

@@ -8,9 +8,9 @@ use super::{
 };
 #[cfg(target_os = "linux")]
 use sodashitsu_agent_observation::{Evidence, Kind, Screen, detect, editable_composer};
-#[cfg(target_os = "linux")]
-use sodashitsu_pty::InputGate;
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
+#[cfg(target_os = "linux")]
+use sodashitsu_pty::{InputGate, InputWrite};
 use sodashitsu_terminal::{
     CellPixels, LiveConfig, LiveSession, QueryContext, ResponseRole, render::RenderBudget,
 };
@@ -146,6 +146,13 @@ pub(super) enum PromptAuthority {
         source: observation::PinnedActor,
         output: Option<sodashitsu_pty::OutputStamp>,
     },
+    ForkNotice {
+        grant: ConnectionGrant,
+        run: BindingRun,
+        text: Arc<str>,
+        deadline: Instant,
+        manual_input: u64,
+    },
 }
 
 #[cfg(target_os = "linux")]
@@ -166,6 +173,7 @@ impl PromptAuthority {
     ) -> bool {
         match self {
             Self::Operator(_) => true,
+            Self::ForkNotice { .. } => actor.is_some_and(|actor| actor.kind == Kind::Claude),
             Self::Supervision { scope, .. } => {
                 actor.is_some_and(|actor| actor.id == scope.actor())
                     && scope
@@ -185,7 +193,7 @@ impl PromptAuthority {
 
     fn graph_source(&self) -> Option<&observation::PinnedActor> {
         match self {
-            Self::Operator(_) | Self::Supervision { .. } => None,
+            Self::Operator(_) | Self::Supervision { .. } | Self::ForkNotice { .. } => None,
             Self::Graph { source, .. } => Some(source),
         }
     }
@@ -202,7 +210,7 @@ impl PromptAuthority {
 
     fn graph_scope(&self) -> Option<&Arc<super::GraphWrite>> {
         match self {
-            Self::Operator(_) | Self::Supervision { .. } => None,
+            Self::Operator(_) | Self::Supervision { .. } | Self::ForkNotice { .. } => None,
             Self::Graph { scope, .. } => Some(scope),
         }
     }
@@ -210,7 +218,9 @@ impl PromptAuthority {
     fn protected_text(&self) -> Option<&str> {
         match self {
             Self::Operator(scope) => scope.scheduled_text(),
-            Self::Graph { text, .. } | Self::Supervision { text, .. } => Some(text),
+            Self::Graph { text, .. }
+            | Self::Supervision { text, .. }
+            | Self::ForkNotice { text, .. } => Some(text),
         }
     }
 
@@ -226,12 +236,32 @@ impl PromptAuthority {
             Self::Operator(scope) => scope.with_current(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
             Self::Supervision { scope, .. } => scope.with_current(write),
+            Self::ForkNotice {
+                grant,
+                run,
+                deadline,
+                manual_input,
+                ..
+            } => grant
+                .publish(|| {
+                    run.while_current(|| {
+                        (Instant::now() < *deadline
+                            && *manual_input == run.manual_input_generation())
+                        .then(write)
+                    })
+                    .flatten()
+                })
+                .ok()
+                .flatten(),
         }
     }
 
     #[cfg(test)]
     fn graph_prompt(&self) -> bool {
-        matches!(self, Self::Graph { .. } | Self::Supervision { .. })
+        matches!(
+            self,
+            Self::Graph { .. } | Self::Supervision { .. } | Self::ForkNotice { .. }
+        )
     }
 }
 
@@ -338,6 +368,10 @@ pub(in crate::runtime) struct BindingRun {
 #[cfg(target_os = "linux")]
 impl BindingRun {
     pub(super) fn manual_input(&self) -> bool {
+        self.manual_input_generation() != 0
+    }
+
+    pub(in crate::runtime) fn manual_input_generation(&self) -> u64 {
         self.activity
             .manual_input
             .load(std::sync::atomic::Ordering::Acquire)
@@ -356,6 +390,70 @@ impl BindingRun {
             .ok_or(Error::Closed)?
             .try_send(Control::ForkInput(input))
             .map_err(control_error)
+    }
+
+    pub(in crate::runtime) async fn fork_notice(
+        &self,
+        grant: ConnectionGrant,
+        actor: super::PromptActor,
+        manual_input: u64,
+        text: Arc<str>,
+        deadline: Instant,
+    ) -> InputWrite {
+        let Some(control) = self.control.upgrade() else {
+            return InputWrite::Unwritten;
+        };
+        let deadline = deadline.min(Instant::now() + super::hub::prompt_input::WRITE_TIME);
+        if Instant::now() >= deadline
+            || grant.check().is_err()
+            || !self.is_current()
+            || manual_input != self.manual_input_generation()
+        {
+            return InputWrite::Unwritten;
+        }
+        let (reply, result) = oneshot::channel();
+        let current = Arc::<InputGate>::default();
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.extend_from_slice(PROMPT_ENTER);
+        let input = PromptInput {
+            scope: PromptAuthority::ForkNotice {
+                grant,
+                run: self.clone(),
+                text,
+                deadline,
+                manual_input,
+            },
+            current: current.clone(),
+            notice: None,
+            observed: Some(actor),
+            bytes,
+            deadline,
+            verify: Box::pin(async { Ok(()) }),
+            reply,
+        };
+        if control.try_send(Control::PromptInput(input)).is_err() {
+            return InputWrite::Unwritten;
+        }
+        let completed = async {
+            match result.await {
+                Ok(Ok(pending)) => {
+                    let expected = pending.expected_bytes();
+                    match pending.wait().await {
+                        InputWrite::Written(bytes) if bytes != expected => InputWrite::Unknown,
+                        completed => completed,
+                    }
+                }
+                Ok(Err(_)) => InputWrite::Unwritten,
+                Err(_) => InputWrite::Unknown,
+            }
+        };
+        match tokio::time::timeout_at(deadline.into(), completed).await {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                current.revoke();
+                InputWrite::Unknown
+            }
+        }
     }
     pub(in crate::runtime) async fn ended(&self) {
         let mut stop = self.stop.clone();

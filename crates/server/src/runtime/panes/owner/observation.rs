@@ -28,7 +28,7 @@ pub(super) struct Activity {
     flags: AtomicU8,
     revision: AtomicU64,
     #[cfg(target_os = "linux")]
-    pub(super) manual_input: std::sync::atomic::AtomicBool,
+    pub(super) manual_input: AtomicU64,
     #[cfg(target_os = "linux")]
     graph: AtomicU64,
     #[cfg(target_os = "linux")]
@@ -264,7 +264,9 @@ impl Observation {
 
     #[cfg(target_os = "linux")]
     pub(super) fn mark_manual_input(&self) {
-        self.activity.manual_input.store(true, Ordering::Release);
+        self.activity
+            .manual_input
+            .store(self.revision().saturating_add(1), Ordering::Release);
     }
 
     pub(super) fn revision(&self) -> u64 {
